@@ -45,6 +45,8 @@ import {
 } from './opened-record.js';
 import { draftSlotPeriod } from './booking-slot-period.js';
 import { draftSlotStock } from './booking-slot-stock.js';
+import { draftSlotCorrections } from './booking-slot-corrections.js';
+import { draftSlotDates } from './booking-slot-dates.js';
 import { draftSlotExchange } from './booking-slot-exchange.js';
 import { draftSlotPause } from './booking-slot-pause.js';
 import { draftSlotStop } from './booking-slot-stop.js';
@@ -531,10 +533,11 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               lineAnswers,
               parts,
               clocks,
+              partsBill,
               signatures,
               ...facts
             }) =>
-              `- ${entityId} — ${label}${booked ? ' (booked by other records: notBooked is possible)' : ''}${parts ? ' (its lines are taken from stock: partsTaken is possible)' : ''}${clocks ? ' (people clock in on it: clocksStopped is possible)' : ''}${lineAnswers?.length ? `. Lines with answers ${lineAnswers.map((t) => `${t.relationId} "${t.label}"${t.stays ? ' (stays is possible)' : ''}: yes/no ${t.flags.map((f) => `${f.fieldId} "${f.label}"`).join(', ') || 'none'}; choices ${t.choices.map((c) => `${c.fieldId} "${c.label}" (${c.options.map((o) => o.label).join(', ')})`).join(', ')}`).join('; ')}` : ''}${offeredRecordFacts(facts)}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}${signatures?.length ? `. Signature slots ${signatures.map((s) => `${s.field} "${s.label}" (signed by ${s.signerLabel})`).join(', ')}` : ''}`,
+              `- ${entityId} — ${label}${booked ? ' (booked by other records: notBooked is possible)' : ''}${parts ? ' (its lines are taken from stock: partsTaken and partsBack are possible)' : ''}${clocks ? ' (people clock in on it: clocksStopped is possible)' : ''}${partsBill ? ' (a button bills what was taken: partsBilled is possible)' : ''}${lineAnswers?.length ? `. Lines with answers ${lineAnswers.map((t) => `${t.relationId} "${t.label}"${t.stays ? ' (stays is possible)' : ''}: yes/no ${t.flags.map((f) => `${f.fieldId} "${f.label}"`).join(', ') || 'none'}; choices ${t.choices.map((c) => `${c.fieldId} "${c.label}" (${c.options.map((o) => o.label).join(', ')})`).join(', ')}`).join('; ')}` : ''}${offeredRecordFacts(facts)}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}${signatures?.length ? `. Signature slots ${signatures.map((s) => `${s.field} "${s.label}" (signed by ${s.signerLabel})`).join(', ')}` : ''}`,
           ),
         ]
       : []),
@@ -599,6 +602,9 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               fields: block.fields,
               current: block.current?.predicate,
               ...(block.steps.length ? { steps: block.steps } : {}),
+              ...(block.laterValues.length
+                ? { laterValues: block.laterValues }
+                : {}),
               ...(block.canPlan
                 ? {
                     capacityFields: block.capacityFields,
@@ -795,6 +801,18 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Booking roles that track hand-over and return, for exchanging the booked record while the booking goes on (addBookingSlotTasks with action allowExchange or stopExchange): whether it can be exchanged today (allowed), whether it moves stock (movesStock), and why it cannot be allowed as the app is now (problem):',
           ...targets.bookingSlotExchange.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.bookingSlotDates?.length
+      ? [
+          'Booking roles whose dates a person could change on the page of the record that books (addBookingSlotTasks with action allowDates or stopDates): the date-and-time fields of that record that can follow (dates), the two that should (suggested), what is allowed today (allowed), and why it cannot be allowed as the app is now (problem):',
+          ...targets.bookingSlotDates.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.bookingSlotCorrections?.length
+      ? [
+          'Booking roles that track hand-over and return, for putting right what was recorded of one (addBookingSlotTasks with action allowCorrections or stopCorrections): whether it can be corrected today (allowed), how many days back (days), the right it asks (right), whether it moves stock (movesStock), and why it cannot be allowed as the app is now (problem):',
+          ...targets.bookingSlotCorrections.map((o) => JSON.stringify(o)),
         ]
       : []),
     ...(targets.workPlans?.length
@@ -2156,10 +2174,24 @@ function guardMoveMember(
     };
   }
   // GREEN-TAG-1: conditions on the record's own lines, parts and clocks.
-  if (req.linesIn || req.partsTaken || req.clocksStopped) {
-    if (!target || !move || req.link || req.states || req.notBooked)
+  const own = [
+    'linesIn',
+    'partsTaken',
+    'clocksStopped',
+    'partsBack',
+    'partsBilled',
+  ].filter((kind) => req[kind]);
+  if (own.length) {
+    if (
+      own.length > 1 ||
+      !target ||
+      !move ||
+      req.link ||
+      req.states ||
+      req.notBooked
+    )
       throw new Error(
-        'Choose a listed record type and one of its listed actions; a condition on its own lines, parts or clocks names no link or stages.',
+        'Choose a listed record type, one of its listed actions and one condition; a condition on its own lines, parts or clocks names no link or stages.',
       );
     const lines = req.linesIn as
       | {
@@ -2175,9 +2207,7 @@ function guardMoveMember(
       kind: 'guardMove',
       entity: target.entityId,
       action: move.label,
-      requires: lines
-        ? { kind: 'linesIn', ...lines }
-        : { kind: req.partsTaken ? 'partsTaken' : 'clocksStopped' },
+      requires: lines ? { kind: 'linesIn', ...lines } : { kind: own[0]! },
       ...otherwise,
     };
   }
@@ -2450,6 +2480,15 @@ function convertMember(
         setting.action === 'stopExchange'
       )
         return [draftSlotExchange(local().bookingSlotExchange ?? [], setting)];
+      if (
+        setting.action === 'allowCorrections' ||
+        setting.action === 'stopCorrections'
+      )
+        return [
+          draftSlotCorrections(local().bookingSlotCorrections ?? [], setting),
+        ];
+      if (setting.action === 'allowDates' || setting.action === 'stopDates')
+        return [draftSlotDates(local().bookingSlotDates ?? [], setting)];
       if (
         setting.action === 'recordDownTime' ||
         setting.action === 'stopDownTime'

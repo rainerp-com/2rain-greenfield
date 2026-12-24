@@ -35,6 +35,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { consumeStaffConfirmation } from './staff-refund-draft.js';
 import {
   everyKindOpened,
+  readyFormMember,
   mayLoosenApproval,
   openedKinds,
   partWaits,
@@ -4848,14 +4849,18 @@ export class PostgresCustomizationService {
       // members carry server-assigned IDs, so the replay is their check.
       const readyForm =
         stored.kind === 'changeSet' &&
-        (matchesCustomerCreditRefund(authored, stored) ||
-          // RENTAL-FORMS-1: the booked record and price rule forms.
-          matchesBookedRecord(authored, stored) ||
-          matchesPriceRule(authored, stored) ||
-          approvalWithStock ||
-          // BUILDER-EXISTING-1: boxes added to a type that already exists.
-          savedRecordAdditions(authored, stored) !== undefined ||
-          matchesLinkedDocument(authored, stored));
+        // PAIRS-FIX-1: its stages of Take are no form's member; the database
+        // admits the pair by its own shape, once `approvalStock` is open.
+        (approvalWithStock ||
+          // BATCH-268: what the database refuses in such a set is refused here.
+          (stored.patches.every(readyFormMember) &&
+            (matchesCustomerCreditRefund(authored, stored) ||
+              // RENTAL-FORMS-1: the booked record and price rule forms.
+              matchesBookedRecord(authored, stored) ||
+              matchesPriceRule(authored, stored) ||
+              // BUILDER-EXISTING-1: boxes added to a type that already exists.
+              savedRecordAdditions(authored, stored) !== undefined ||
+              matchesLinkedDocument(authored, stored))));
       if (!readyForm) {
         // SIGNIN-KINDS-1 (S2): any other set, or a kind that is not on the
         // list by itself, only when every kind in it is open for this

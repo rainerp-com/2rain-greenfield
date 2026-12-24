@@ -1,4 +1,4 @@
-// postgres-suite: postgres-342 (estimate 250 s)
+// postgres-suite: postgres-334 (estimate 250 s)
 /**
  * PROOF-1, SCENARIOS-HIRE.md S7, S9 to S13: a customer's own price, parts of a
  * period, a monthly price by calendar days, percentages, and a bill as soon as
@@ -98,7 +98,7 @@ test('hires, other prices', { timeout: 900_000 }, async (t) => {
         ]);
     });
     await t.test(
-      'TODAY WRONG S10: 8 days and 12 hours are 425.00, expected 450.00 (9 days)',
+      'S10 8 days and 12 hours are 425.00: this plan charges a part week by the time used',
       async () => {
         assert.deepEqual(await (await cost(PARTS, alder, 8.5)).amounts(), [
           '425.00',

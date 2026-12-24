@@ -12,6 +12,10 @@ import {
   doneByOwnStep,
   type MoveConditionDefinition,
 } from '../../canonical-model/src/move-condition.js';
+import {
+  compiledKeptRecords,
+  linksKeptAfterArchive,
+} from '../../canonical-model/src/kept-records.js';
 import { STATEMENT_SURFACE_READER } from '../../canonical-model/src/customer-statement.js';
 import { namedDrafts } from '../../canonical-model/src/line-words.js';
 import {
@@ -20,6 +24,7 @@ import {
 } from '../../canonical-model/src/stock-numbers.js';
 import {
   BOOKING_LIVE_SURFACE_READER,
+  BOOKING_CHANGES_SURFACE_READER,
   BOOKING_PERIOD_SURFACE_READER,
   BOOKING_TASK_SURFACE_READER,
 } from '../../canonical-model/src/booking-binding-schema.js';
@@ -1679,6 +1684,19 @@ function resolvedEffect(
   /** FACTS-1: the package as written, with its counts and read models. */
   original: unknown,
 ): unknown {
+  if (effect.kind === 'archiveRecordEffect' && effect.keeps) {
+    const keeps = compiledKeptRecords(
+      packageRevision,
+      effect.entity.targetId,
+      effect.keeps,
+    );
+    // A rule that is declared and not compiled would let the write through.
+    if (!keeps)
+      throw new Error(
+        `what ${effect.entity.targetId} keeps could not be compiled`,
+      );
+    return { ...effect, keeps };
+  }
   if (effect.kind !== 'transitionStateEffect') return effect;
   const machine = packageRevision.stateMachines.find((candidate) =>
     candidate.transitions.some(
@@ -2317,6 +2335,18 @@ function surfaceManifestPayload(
       ),
     )
       ? BOOKING_PERIOD_SURFACE_READER
+      : 0,
+    [...compositions.values()].some((value) =>
+      value?.actions.some(
+        (action) =>
+          action.inputs.some((input) => input.periodOf) ||
+          action.conditions.some(
+            ({ value }) =>
+              value.source === 'booking' && value.field === 'recorded',
+          ),
+      ),
+    )
+      ? BOOKING_CHANGES_SURFACE_READER
       : 0,
     // BOOKING-SLOT-UI (§2.1): a booking value needs the live bookings read;
     // an interval input alone needs the Task reader that renders it.
@@ -3775,10 +3805,13 @@ function verificationPlanPayload(
       });
     }
   }
+  // JOB-RIGHT-1: a link that stays after an archive refuses none.
+  const staysLinked = linksKeptAfterArchive(packageRevision);
   for (const relation of packageRevision.relations.filter(
     (entry) =>
       entry.lifecycle === 'active' &&
       entry.archiveBehavior === 'restrict' &&
+      !staysLinked.has(entry.relationId) &&
       !confirmedFacts.has(entry.targetEntity.targetId) &&
       !coreWrittenEntityIds.has(entry.sourceEntity.targetId),
   )) {

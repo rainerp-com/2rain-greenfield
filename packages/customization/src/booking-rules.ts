@@ -104,6 +104,9 @@ export const ResourceBlockDraft = z.strictObject({
       /** A required choice field (or the state) and the values that block. */
       fieldId: id.optional(),
       values: BookingResourceBlocks.shape.values.optional(),
+      /** HIRE-RIGHT-1: of `values`, those that let a booking for later be
+       * made; the hand-over still waits. */
+      later: BookingResourceBlocks.shape.later,
       /** RESOURCE-ALLOCATION-1: working hours, days off, capacity, overbooking. */
       plan: BookingResourcePlan.optional(),
       /** The answer for each listed step that asks (`steps` of the resource). */
@@ -160,6 +163,31 @@ function revision(
     .update(canonicalize([kind, targetId, identity]))
     .digest('hex');
   return targetId.split(':')[0] + ':revision.booking_rule_' + digest;
+}
+
+/** Why a status is not offered for later bookings. */
+export const LATER_NOT_OFFERED = (status: string) =>
+  `“${status}” cannot be booked for later: no action leads out of it, so what is in it stays there.`;
+
+/**
+ * HIRE-RIGHT-1: the stages a unit can come back from. One without a way out
+ * ("written off") keeps it for good, so nothing is booked on it for later;
+ * which of the others really pass is the owner's to say. A choice field has no
+ * ways out to look at, so it offers none.
+ */
+function passingStates(source: Catalog, resourceEntity: string): string[] {
+  return (source.stateMachines ?? [])
+    .filter((m) => active(m) && target(m.entity) === resourceEntity)
+    .flatMap((m) => {
+      const left = new Set(
+        ((m.transitions ?? []) as Row[])
+          .filter(active)
+          .map((move) => target(move.fromState)),
+      );
+      return (m.states as Row[])
+        .map((state) => String(state.stateId))
+        .filter((state) => left.has(state));
+    });
 }
 
 /** The materialized state field of a lifecycle (apply/lifecycle.ts). */
@@ -445,6 +473,10 @@ export function bookingRuleTargets(source: Catalog) {
             b.operation === 'hold' &&
             b.kind === 'unit',
         ),
+        // HIRE-RIGHT-1: only where every booking names the one it takes.
+        laterValues: ops.every(({ b }) => b.kind === 'unit')
+          ? passingStates(source, resourceEntity)
+          : [],
         capacityFields: source.fields
           .filter(
             (f) =>
@@ -510,6 +542,7 @@ export function bookingRuleTargets(source: Catalog) {
           // A class member carries no plan (named resources only).
           planAnchor: undefined as string | undefined,
           canPlan: false,
+          laterValues: [] as string[],
           capacityFields: [] as { fieldId: string; label: string }[],
           timeOffSources: [] as ReturnType<typeof timeOffSources>,
           current:
@@ -636,7 +669,7 @@ function invalidBlockField(
 ) {
   const field = offer.fields.find((f) => f.fieldId === predicate.fieldId);
   if (!field) return predicate.fieldId;
-  return predicate.values.find(
+  return [...predicate.values, ...(predicate.later ?? [])].find(
     (id) => !field.values.some((v) => v.valueId === id),
   );
 }
@@ -683,6 +716,7 @@ function blockChoicesFor(
       predicate: {
         fieldId: predicate.fieldId,
         values: ordered(predicate.values),
+        ...(predicate.later && { later: ordered(predicate.later) }),
       },
     }),
     ...(plan && { plan }),
@@ -737,11 +771,15 @@ export function draftResourceBlock(
     throw new Error(
       'Choose an offered resource with the requested rule state.',
     );
-  const pred =
+  const pred: z.infer<typeof BookingResourceBlocks> | undefined =
     d.action === 'retire'
       ? t.current!.predicate
       : d.fieldId !== undefined || d.values !== undefined
-        ? BookingResourceBlocks.parse({ fieldId: d.fieldId, values: d.values })
+        ? BookingResourceBlocks.parse({
+            fieldId: d.fieldId,
+            values: d.values,
+            ...(d.later && { later: d.later }),
+          })
         : undefined;
   const plan =
     d.action === 'retire'
@@ -767,6 +805,15 @@ export function draftResourceBlock(
     throw new Error(
       `${optional.label} can be left empty, so it cannot decide whether ${t.label} is down. Make it required, or use ${t.label}'s status.`,
     );
+  if (pred?.later && d.action === 'declare') {
+    const lasting = pred.later.find((v) => !t.laterValues.includes(v));
+    if (lasting !== undefined) {
+      const name =
+        t.fields.flatMap((f) => f.values).find((v) => v.valueId === lasting)
+          ?.label ?? 'That';
+      throw new Error(LATER_NOT_OFFERED(name));
+    }
+  }
   if (problem)
     throw new Error(
       'Choose an offered field and its choice value IDs. Unavailable ID: ' +
@@ -857,6 +904,7 @@ function draftResourceRuleChange(
         ...(predicate && {
           fieldId: predicate.fieldId,
           values: [...predicate.values],
+          ...(predicate.later && { later: [...predicate.later] }),
         }),
         ...(plan && { plan }),
         ...(steps?.length && { steps: [...steps] }),

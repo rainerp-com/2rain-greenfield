@@ -35,7 +35,7 @@ const refusal = (run: Promise<unknown>) =>
     (error: unknown) => error as Error,
   );
 
-test('Hold starts from the order’s dates; other hours are compared; a later change is said and moves nothing', async () => {
+test('Hold starts from the order’s dates; other hours are compared; a booked date is not changed beside its booking', async () => {
   const w = await shared();
   const make = await w.setting('D1');
   const unit = (await make.unit('Loader D1')).recordId;
@@ -62,31 +62,46 @@ test('Hold starts from the order’s dates; other hours are compared; a later ch
 
   await w.book(rental, unit, starts, ends);
   assert.doesNotMatch(await page.actions(), /data-booking-notice="period"/u);
-  // The order's date changes afterwards.
-  await w.setDate(rental, 'ends_at', later);
-  const said = await page.actions();
-  assert.ok(
-    said.includes(
-      `Fleet unit is booked for ${shown(starts)} to ${shown(ends)}, but this Rental orders says ${shown(starts)} to ${shown(later)}. The booking was not moved.`,
-    ),
-    `the page did not say the dates differ: ${said}`,
-  );
-  // Postponed by moving the start first: the order ends before it starts.
-  await w.setDate(rental, 'ends_at', ends);
+  // HIRE-RIGHT-1: the order's dates are the booking's now: neither is changed
+  // to another time, and the refusal says the way out.
+  for (const [local, side, value] of [
+    ['ends_at', 'end', later],
+    ['starts_at', 'start', later],
+  ] as const) {
+    const kept = await refusal(w.setDate(rental, local, value));
+    assert.equal((kept as { code?: string }).code, 'MODULE_BOOKED_DATE_KEPT');
+    assert.match(
+      kept!.message,
+      new RegExp(
+        `is also the ${side} of this record's booking \\(Fleet unit\\).*cancel the booking, change the dates here and hold Fleet unit again\\.`,
+        'u',
+      ),
+    );
+  }
   assert.doesNotMatch(await page.actions(), /data-booking-notice="period"/u);
-  await w.setDate(rental, 'starts_at', later);
-  const turned = await page.actions();
-  assert.ok(
-    turned.includes(
-      `Fleet unit is booked for ${shown(starts)} to ${shown(ends)}, but this Rental orders ends before it starts: ${shown(later)} to ${shown(ends)}. The booking was not moved.`,
-    ),
-    `the page is silent about dates turned round: ${turned}`,
-  );
   const [booked] = await bookings(w, rental);
   assert.deepEqual(
     [booked!.start, booked!.end, booked!.state],
     [starts, ends, 'confirmed'],
     'the booking moved by itself',
+  );
+  // Other hours were chosen when it was held: the page shows both, and the
+  // order's date may still be put to what is booked, and to nothing else.
+  const other2 = (await make.unit('Loader D1b')).recordId;
+  const second = await w.agreedRental(make, 'Rental D1b', starts, ends);
+  await w.book(second, other2, starts, later);
+  const said = await pageOf(w.world, w.TYPES.rental, second).actions();
+  assert.ok(
+    said.includes(
+      `Fleet unit is booked for ${shown(starts)} to ${shown(later)}, but this Rental orders says ${shown(starts)} to ${shown(ends)}. The booking was not moved.`,
+    ),
+    `the page did not say the dates differ: ${said}`,
+  );
+  assert.ok(await refusal(w.setDate(second, 'ends_at', at(14))));
+  await w.setDate(second, 'ends_at', later);
+  assert.doesNotMatch(
+    await pageOf(w.world, w.TYPES.rental, second).actions(),
+    /data-booking-notice="period"/u,
   );
 });
 

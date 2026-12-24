@@ -50,8 +50,20 @@ import { committedIntervalId } from './service-use.js';
 import {
   issuedChargesUnmatched,
   pauseNeedsReadings,
+  quantityAdded,
   unreadPauseEdges,
 } from '../../../canonical-model/src/billing-refusals.js';
+import {
+  agreedChanges,
+  pinnedSet,
+  pinnedTables,
+  pricedThing,
+  selectedValues,
+  selectSince,
+  type PricedThing,
+  type PriceSource,
+  type SelectedPrices,
+} from '../../../canonical-model/src/billing-selection.js';
 import {
   compileRatePlan,
   digest,
@@ -167,6 +179,44 @@ export interface BillingQuoteLine {
 const sameSpans = (a: readonly Span[], b: readonly Span[]) =>
   a.length === b.length &&
   a.every((s, k) => s.start === b[k]!.start && s.end === b[k]!.end);
+/** An amount of time earned at the prices of one opening. */
+interface PricedPart {
+  readonly opening: number;
+  readonly gross: Fraction;
+  readonly net: Fraction;
+}
+/** What one unit came to, and what of it was earned at which prices. */
+interface UnitComes {
+  readonly total: Fraction;
+  readonly net: Fraction;
+  readonly parts: readonly PricedPart[];
+}
+const sumOf = (parts: readonly PricedPart[], what: 'gross' | 'net') =>
+  parts.reduce((sum, part) => sum.plus(part[what]), zero);
+/** `so` and what a stretch added at each of the prices, for its quantity. */
+function addParts(
+  so: readonly PricedPart[],
+  until: readonly PricedPart[],
+  before: readonly PricedPart[],
+  quantity: Fraction,
+): PricedPart[] {
+  const at = (parts: readonly PricedPart[], opening: number) =>
+    parts.filter((part) => part.opening === opening);
+  return [...new Set([...so, ...until].map((part) => part.opening))].map(
+    (opening) => {
+      const [had, now, was] = [so, until, before].map((parts) => ({
+        gross: sumOf(at(parts, opening), 'gross'),
+        net: sumOf(at(parts, opening), 'net'),
+      })) as [Sums, Sums, Sums];
+      return {
+        opening,
+        gross: had.gross.plus(now.gross.minus(was.gross).times(quantity)),
+        net: had.net.plus(now.net.minus(was.net).times(quantity)),
+      };
+    },
+  );
+}
+type Sums = Pick<PricedPart, 'gross' | 'net'>;
 const occurrenceId = (...parts: string[]) => JSON.stringify(parts);
 type Component = BillingPlan['components'][number];
 /** B2: a recurring fixed fee declared in advance (calculation v5). */
@@ -211,14 +261,34 @@ type CalculationVersion =
   | typeof BILLING_TIMING_CALCULATION;
 
 function termPin(at: number, selection: ReturnType<typeof selectTable>) {
-  const { publishedAt, ...table } = selection.table;
-  return {
-    opening: iso(at),
-    publishedAt,
-    tableDigest: digest(table),
-    version: table.version,
-    assignment: selection.assignment,
+  return { opening: iso(at), ...pinnedSet(selection) };
+}
+/** What a pinned set is for, by its own selector: it was chosen for this
+ * service already, whatever the item belongs to since. */
+const pinnedFor = (
+  {
+    selector,
+    agreedFor,
+  }: Pick<SelectedPrices['table'], 'selector' | 'agreedFor'>,
+  thing: PricedThing | undefined,
+): PricedThing | undefined =>
+  thing && {
+    recordId: thing.recordId,
+    ...('itemId' in selector && { itemId: selector.itemId }),
+    ...('groupId' in selector && { groupId: selector.groupId }),
+    ...agreedFor,
   };
+/** The component with only the rates these prices offer: a price left out
+ * (PRICE-KIND-1) is no way to cover time. */
+function offered(
+  c: TimeComponent,
+  values: Readonly<Record<string, string>>,
+): TimeComponent {
+  const all = Object.entries(c.rates);
+  const rates = all.filter(([, slot]) => values[slot] !== undefined);
+  return rates.length === all.length
+    ? c
+    : { ...c, rates: Object.fromEntries(rates) };
 }
 
 /** EARLY-OUT-1: a price list that billed a period stays its list when the start
@@ -241,10 +311,17 @@ function withinValidity(
   );
 }
 
+type Calculated = ReturnType<typeof calculate>;
+/** BATCH-268: one name for a quote, so the build can write the type of whatever
+ * returns one in another package. */
+export interface BillingQuote extends Calculated {
+  readonly lines: Calculated['lines'];
+}
+
 export function quoteBillingService(
   planInput: unknown,
   evidenceInput: unknown,
-) {
+): BillingQuote {
   return calculate(
     planInput,
     evidenceInput,
@@ -259,14 +336,27 @@ export function quoteBillingCycle(
   through: string,
   /** False for amounts alone: the searches behind `timeWindows` are skipped. */
   explained = true,
-) {
+): BillingQuote {
   return calculate(
     plan,
-    { ...evidence, coverageThrough: through },
+    { ...otherQuantities(evidence), coverageThrough: through },
     undefined,
     planCalculation(plan, BILLING_CYCLE_CALCULATION),
     explained,
   );
+}
+/** REPEAT-BILL-1: what `billedQuantities` say beside the bands as they are now;
+ * absent when every invoiced day was charged for the quantity of now, so the
+ * quote of a service whose quantity never changed keeps its bytes. */
+function otherQuantities(evidence: BillingQuoteEvidence) {
+  const { billedQuantities: earlier, ...now } = evidence;
+  return earlier?.some(({ quantity }) =>
+    evidence.bands.some(
+      (band) => decimal(band.quantity).compare(decimal(quantity)) !== 0,
+    ),
+  )
+    ? evidence
+    : now;
 }
 export function replayBillingQuote(
   quote: ReturnType<typeof quoteBillingService>,
@@ -312,6 +402,9 @@ export interface RatedWindow {
     readonly at: string;
     readonly kind: 'agreedStart' | 'handOver' | 'firstCharged';
   };
+  /** PRICE-KIND-1: only where a price agreed on the record counts from inside
+   * this window. The blocks above are all of its time at the last prices. */
+  readonly agreed?: AgreedInside;
   /** Only on a period billed before its end: the period, and the moment from
    * which its price could no longer change. */
   readonly reached?: {
@@ -319,6 +412,18 @@ export interface RatedWindow {
     readonly end: string;
     readonly since: string;
   };
+}
+/** How a window comes to its amount when its price changed inside it. */
+export interface AgreedInside {
+  readonly since: string;
+  /** The time before that at the prices since then, and what it was charged. */
+  readonly beforeCents: string;
+  readonly chargedCents: string;
+  /** What the window comes to: `chargedCents` and what its time has added at
+   * the new prices since. */
+  readonly comesToCents: string;
+  /** It would have come to more than without the change, and does not. */
+  readonly held?: true;
 }
 /** The time so far costs less than the whole period can still cost: it is not
  * owed before it ends. `from` is the moment it would be, if the time goes on
@@ -437,10 +542,14 @@ function calculate(
     e.tables.map((t) => t.version),
     'rate version',
   );
-  const tables = e.tables.map(({ publishedAt, ...t }) => ({
-    publishedAt,
-    ...publishRateTable(plan, t).table,
-  }));
+  const tables = e.tables
+    .map(({ publishedAt, ...t }) => ({
+      publishedAt,
+      ...publishRateTable(plan, t).table,
+    }))
+    .filter(
+      ({ selector: s }) => s.kind !== 'record' || s.recordId === e.serviceId,
+    );
   distinct(
     e.usage.map((u) => occurrenceId(u.streamId, u.id)),
     'usage event',
@@ -601,6 +710,18 @@ function calculate(
       : term
         ? continuousWindow(term, end, serviceEnd)
         : [];
+  const thing = pricedThing(plan, e);
+  if (e.priced && !thing)
+    throw new Error('Only a plan priced by something names what it prices');
+  // PRICE-KIND-1: from these moments another price agreed on the record counts.
+  // Days and weeks never start counting again there: see `inside` below.
+  const changes = thing
+    ? agreedChanges(
+        tables,
+        e.pricedAt ? instant(e.pricedAt) : (term?.start ?? anchor),
+        asOf,
+      )
+    : [];
   const windows = windowsThrough(through);
   // The prices of the window: those of its opening, or those that already
   // billed a part of it, also when a correction moved the opening since.
@@ -609,7 +730,11 @@ function calculate(
   const pricedAt = term && (e.pricedAt ? instant(e.pricedAt) : term.start);
   if (e.pricedAt && !termPins.has(instant(e.pricedAt)))
     throw new Error('Billed prices require their pinned billing terms');
-  const windowTerms = (at: number) => terms(pricedAt ?? at);
+  /** The latest of the changes by a moment. */
+  const changedBy = (at: number) => changes.findLast((change) => change <= at);
+  const pricesOf = (at: number) =>
+    pricedAt === null ? at : (changedBy(at) ?? pricedAt);
+  const windowTerms = (at: number) => terms(pricesOf(at));
   const countedFrom: RatedWindow['from'] = term
     ? {
         at: iso(term.start),
@@ -635,34 +760,61 @@ function calculate(
       const pin = termPins.get(at);
       const publishedThrough = algorithm === legacyCalculation ? at : asOf;
       if (pin) {
-        const table = tables.find((t) => t.version === pin.version);
+        const held = pinnedTables(tables, pin.version);
         // The plan's terms changed since the record was first billed.
-        if (!table)
+        if (!held)
           throw new Error('Pinned billing terms are no longer published');
-        const assignments = pin.assignment
-          ? e.assignments.filter(
-              (a) =>
-                a.listId === pin.assignment!.listId &&
-                a.revision === pin.assignment!.revision,
-            )
-          : [];
-        selection = selectTable(
-          [table],
-          e.customerId,
-          assignments,
-          withinValidity(at, [table, ...assignments]),
-          publishedThrough,
-        );
+        const pinned = (table: (typeof tables)[number]) => {
+          const assignments = pin.assignment
+            ? e.assignments.filter(
+                (a) =>
+                  a.listId === pin.assignment!.listId &&
+                  a.revision === pin.assignment!.revision,
+              )
+            : [];
+          return selectTable(
+            [table],
+            e.customerId,
+            assignments,
+            withinValidity(at, [table, ...assignments]),
+            publishedThrough,
+            pinnedFor(table, thing),
+          );
+        };
+        selection = pinned(held.table);
+        if (held.fill)
+          selection = {
+            ...selection,
+            fill: { table: pinned(held.fill).table },
+          };
         if (digest(termPin(at, selection)) !== digest(pin))
           throw new Error('Pinned billing terms disagree');
       } else {
-        selection = selectTable(
-          tables,
+        // A change inside a window: the price agreed since or, taken back,
+        // what the window opened at without one.
+        const opened = !changes.includes(at)
+          ? at
+          : (pricedAt ??
+            pricingWindows(
+              calendar,
+              plan.pricingWindow as Exclude<BillingPeriod, 'hour'>,
+              at + 1,
+              null,
+            ).at(-1)!.start);
+        const of = [
           e.customerId,
           e.assignments,
-          at,
+          opened,
           publishedThrough,
-        );
+          // Priced period by period, a later one takes the prices of its day.
+          thing && (term || opening === undefined || opened <= opening)
+            ? thing
+            : thing && { ...thing, frozenAt: undefined },
+        ] as const;
+        selection =
+          opened === at
+            ? selectTable(tables, ...of)
+            : selectSince(tables, at, ...of);
       }
       termPins.set(at, termPin(at, selection));
       prices.set(at, selection);
@@ -674,7 +826,55 @@ function calculate(
   );
   if (allocations.size !== e.allocations.length)
     throw new Error('Duplicate prior allocation');
+  // REPEAT-BILL-1: days invoiced for another quantity than the service has now.
+  const invoicedFor = new Map<
+    string,
+    { start: number; end: number; quantity: Fraction; said: string }[]
+  >();
+  for (const days of e.billedQuantities ?? []) {
+    const k = occurrenceId(days.componentId, days.occurrence);
+    invoicedFor.set(k, [
+      ...(invoicedFor.get(k) ?? []),
+      {
+        start: instant(days.start),
+        end: instant(days.end),
+        quantity: decimal(days.quantity),
+        said: days.quantity,
+      },
+    ]);
+  }
+  /** The quantity one occurrence of a fee was invoiced for, or the present. */
+  const quantityOf = (id: string, occurrence: string, now: Fraction) =>
+    invoicedFor.get(occurrenceId(id, occurrence))?.[0]?.quantity ?? now;
+  /** Time until `through` in stretches of one quantity each; null when all of
+   * it is charged for the quantity of now. */
+  const stretchesOf = (
+    id: string,
+    occurrence: string,
+    now: Fraction,
+    through: number,
+    said: { readonly now: string },
+  ) => {
+    const days = invoicedFor
+      .get(occurrenceId(id, occurrence))
+      ?.filter((d) => d.start < through && d.end > anchor);
+    if (!days?.length) return null;
+    const stretches: { end: number; quantity: Fraction; said: string }[] = [];
+    let at = anchor;
+    for (const day of [...days].sort((a, b) => a.start - b.start)) {
+      if (day.end <= at) continue;
+      if (day.start > at)
+        stretches.push({ end: day.start, quantity: now, said: said.now });
+      at = Math.min(day.end, through);
+      stretches.push({ end: at, quantity: day.quantity, said: day.said });
+    }
+    if (at < through)
+      stretches.push({ end: through, quantity: now, said: said.now });
+    return stretches;
+  };
   const lines: BillingQuoteLine[] = [];
+  // Beside the result, never in its digest: which prices each line used.
+  const sources: PriceSource[] = [];
   // Each rated line's exact gross and net, for percentage components, which
   // are rated after their base although components sort by id.
   const rated: {
@@ -685,6 +885,7 @@ function calculate(
     opening: number;
     gross: Fraction;
     net: Fraction;
+    parts?: readonly PricedPart[];
   }[] = [];
   const hundred = integer(100);
   /** The share a percent discount keeps, under one table's values. */
@@ -703,8 +904,12 @@ function calculate(
     // discounted it window by window (time); otherwise the table discounts.
     priced: {
       opening: number;
+      /** Of time: the opening of its last window's prices. */
+      pricedLast?: number;
       table?: { version: string; values: Readonly<Record<string, string>> };
       net?: Fraction;
+      /** Of time whose prices changed: what was earned at which prices. */
+      parts?: readonly PricedPart[];
     },
   ) {
     const key = occurrenceId(c.id, occurrence),
@@ -733,7 +938,9 @@ function calculate(
       opening: priced.opening,
       gross,
       net: earned,
+      ...(priced.parts && { parts: priced.parts }),
     });
+    if (thing) sources.push(sourceOf(c, occurrence, priced));
     const cents = earned.cents(),
       allocated = prior?.allocatedCents ?? '0',
       reserved = prior?.reservedCents ?? '0';
@@ -774,6 +981,31 @@ function calculate(
         },
       }),
     });
+  }
+  function sourceOf(
+    c: BillingPlan['components'][number],
+    occurrence: string,
+    { opening, pricedLast = opening }: { opening: number; pricedLast?: number },
+  ): PriceSource {
+    const { table, fill } = terms(pricedLast);
+    const values = selectedValues({ table, ...(fill && { fill }) });
+    const rates = c.kind === 'time' ? c.rates : {};
+    const those = (is: (slot: string) => boolean) =>
+      billingPeriods.filter((period) => {
+        const slot = rates[period];
+        return slot !== undefined && is(slot);
+      });
+    return {
+      componentId: c.id,
+      occurrence,
+      selector: table.selector,
+      ...(table.agreed && { percentOff: table.agreed.percentOff }),
+      leftOut: those((slot) => values[slot] === undefined),
+      filled: those(
+        (slot) =>
+          table.values[slot] === undefined && values[slot] !== undefined,
+      ),
+    };
   }
   const budget = { remaining: 100000 };
   const winning = new Map<
@@ -887,10 +1119,11 @@ function calculate(
    * moment, whatever is paused, returned or extended.
    */
   const reachOf = (
-    c: TimeComponent,
+    declared: TimeComponent,
     band: (typeof coverage.bands)[number],
     w: (typeof windows)[number],
     values: Readonly<Record<string, string>>,
+    agreed?: ReturnType<typeof pricedInside>,
   ) => {
     const clipped = (spans: readonly Span[], from: number, to: number) =>
       spans.flatMap((s) => {
@@ -904,6 +1137,7 @@ function calculate(
       ...clipped(band.active, anchor, asOf),
       ...clipped(band.eligible, asOf, through),
     ]);
+    const c = declared;
     const segments = timeline(rating, w.day, w.next, most);
     // Every place a way of the search gets to, and what it cost until there.
     const ways: { readonly pos: Fraction; readonly price: Fraction }[] = [];
@@ -917,16 +1151,18 @@ function calculate(
     );
     // The furthest time that costs less than the whole: any time after it
     // costs as much.
-    const last = ways.reduce(
-      (far, way) =>
-        way.price.compare(cover.price) < 0 ? far.max(way.pos) : far,
-      zero,
-    );
+    const last = agreed
+      ? agreed.lastBelow(most)
+      : ways.reduce(
+          (far, way) =>
+            way.price.compare(cover.price) < 0 ? far.max(way.pos) : far,
+          zero,
+        );
     const now = integer(covered(most, anchor, asOf));
     return {
       reached: now.compare(last) > 0,
       /** The search itself, when the time to come is what is charged. */
-      cover: sameSpans(most, band.active) ? cover : null,
+      cover: !agreed && sameSpans(most, band.active) ? cover : null,
       since: () => {
         // The moment that much time had been charged.
         let left = Number(last.n / last.d);
@@ -939,13 +1175,326 @@ function calculate(
       },
     };
   };
+  /**
+   * PRICE-KIND-1: a window in which another agreed price counts from some
+   * moment. It stays one stretch. What it comes to is what it came to until
+   * then, and for the time since: all of its time at the new prices less the
+   * time before at those same prices, never less than nothing. When no new
+   * price is higher it never comes to more than without the change.
+   */
+  function pricedInside(
+    declared: TimeComponent,
+    w: (typeof windows)[number],
+    own: readonly Span[],
+    since: readonly number[],
+  ) {
+    const prices = [pricesOf(w.start), ...since].map((opening) => {
+      const values = selectedValues(terms(opening));
+      const c = offered(declared, values);
+      const known = new Map<string, ReturnType<typeof whole>>();
+      const whole = (spans: readonly Span[]) => {
+        const segments = timeline(rating, w.day, w.next, spans);
+        const lengths = term
+          ? continuousMonths(rating, w.next, spans)
+          : w.monthDays;
+        const floor =
+          segments.length && c.minimumScope === 'perPricingWindow'
+            ? durationFloor(
+                rating,
+                w.day,
+                term ? null : w.next,
+                w.monthDays,
+                c,
+                values,
+                { remaining: 100000 },
+              )
+            : zero;
+        const cover = segments.length
+          ? priceCover(segments, lengths, c, values, { remaining: 100000 })
+          : null;
+        const cap = capValue(c, values);
+        const price = (cover?.price ?? zero).max(floor);
+        const gross = cap ? price.min(cap) : price;
+        return {
+          segments,
+          lengths,
+          cover,
+          gross,
+          net: gross.times(kept(c, values)),
+        };
+      };
+      return {
+        opening,
+        values,
+        c,
+        /** All of `spans` before a moment, at these prices alone. */
+        cost(spans: readonly Span[], until = Infinity) {
+          // All of the time: a pause can leave its end and change what is in it.
+          const key = `${String(until)}:${spans.map((s) => `${String(s.start)}-${String(s.end)}`).join()}`;
+          let found = known.get(key);
+          if (!found) {
+            found = whole(
+              spans.flatMap((s) =>
+                s.start < until ? [{ ...s, end: Math.min(s.end, until) }] : [],
+              ),
+            );
+            known.set(key, found);
+          }
+          return found;
+        },
+      };
+    });
+    /** Whether no price of the k-th set is higher than the one before it. */
+    const lower = prices.map((now, k) => {
+      const was = prices[k - 1];
+      if (!was) return false;
+      const at = (slot: string | undefined, of: typeof now) =>
+        slot === undefined || of.values[slot] === undefined
+          ? null
+          : decimal(of.values[slot]);
+      const upTo = (slot: string | undefined) => {
+        const [a, b] = [at(slot, was), at(slot, now)];
+        return a === null || (b !== null && b.compare(a) <= 0);
+      };
+      const [cap, before] = [
+        capValue(now.c, now.values),
+        capValue(was.c, was.values),
+      ];
+      return (
+        Object.values(declared.rates).every(upTo) &&
+        upTo(declared.minimumMoney) &&
+        (!before || (cap !== null && cap.compare(before) <= 0)) &&
+        kept(now.c, now.values).compare(kept(was.c, was.values)) <= 0
+      );
+    });
+    interface Comes {
+      readonly gross: Fraction;
+      readonly net: Fraction;
+      readonly held?: true;
+    }
+    const comesTo = (
+      spans: readonly Span[],
+      k = prices.length - 1,
+      until = Infinity,
+    ): Comes => {
+      const all = prices[k]!.cost(spans, until);
+      if (!k) return all;
+      const at = since[k - 1]!;
+      const before = comesTo(spans, k - 1, at),
+        then = prices[k]!.cost(spans, at);
+      const now: Comes = {
+        gross: before.gross.plus(all.gross.minus(then.gross).max(zero)),
+        net: before.net.plus(all.net.minus(then.net).max(zero)),
+      };
+      if (!lower[k]) return now;
+      const without = comesTo(spans, k - 1, until);
+      return without.net.compare(now.net) < 0
+        ? { gross: without.gross, net: without.net, held: true }
+        : now;
+    };
+    /** Up to which time charged the first k sets come to less than `level`. */
+    const lastBelow = (
+      spans: readonly Span[],
+      level: Fraction,
+      k = prices.length - 1,
+    ): Fraction => {
+      const alone = (most: Fraction) => {
+        const { segments, lengths } = prices[k]!.cost(spans);
+        let far = zero;
+        continuousCover(
+          segments,
+          lengths as MonthDays & object,
+          prices[k]!.c,
+          prices[k]!.values,
+          { remaining: 100000 },
+          (pos, price) => {
+            if (price.compare(most) < 0) far = far.max(pos);
+          },
+        );
+        return far;
+      };
+      if (!k) return alone(level);
+      const at = since[k - 1]!;
+      const before = comesTo(spans, k - 1, at).net;
+      const then = integer(covered(spans, anchor, at));
+      if (before.compare(level) >= 0)
+        return lastBelow(spans, level, k - 1).min(then);
+      const further = then.max(
+        alone(level.minus(before).plus(prices[k]!.cost(spans, at).net)),
+      );
+      return lower[k] ? further.max(lastBelow(spans, level, k - 1)) : further;
+    };
+    const last = prices.at(-1)!,
+      from = since.at(-1)!;
+    const comes = comesTo(own);
+    return {
+      opening: last.opening,
+      values: last.values,
+      c: last.c,
+      ...last.cost(own),
+      comes,
+      /** What was earned at which prices, for a percentage of it. */
+      parts: prices.map(({ opening }, k): PricedPart => {
+        const until = comesTo(own, k, since[k]);
+        const before = k
+          ? comesTo(own, k - 1, since[k - 1])
+          : { gross: zero, net: zero };
+        return {
+          opening,
+          gross: until.gross.minus(before.gross),
+          net: until.net.minus(before.net),
+        };
+      }),
+      lastBelow: (spans: readonly Span[]) =>
+        lastBelow(spans, comesTo(spans).net),
+      said: {
+        since: iso(from),
+        beforeCents: String(last.cost(own, from).net.cents()),
+        chargedCents: String(comesTo(own, prices.length - 2, from).net.cents()),
+        comesToCents: String(comes.net.cents()),
+        ...(comes.held && { held: true as const }),
+      },
+      trace: prices.map(({ opening, cost }, k) => ({
+        since: iso(opening),
+        rateVersion: terms(opening).table.version,
+        comesTo: comesTo(own, k, since[k]).net.toString(),
+        all: cost(own, since[k]).net.toString(),
+        ...(k && { before: cost(own, since[k - 1]).net.toString() }),
+      })),
+    };
+  }
+  /** What one unit of a band had come to when the time had run only through an
+   * earlier instant, rated as the bill of that instant rated it: with the
+   * prices a set offers (PRICE-KIND-1), and with those agreed inside a window
+   * before that instant and no later ones. */
+  const unitThrough = (
+    declared: TimeComponent,
+    active: readonly Span[],
+    end: number,
+  ): UnitComes => {
+    const until = active.flatMap((s) =>
+      s.start < end ? [{ start: s.start, end: Math.min(s.end, end) }] : [],
+    );
+    let total = zero,
+      net = zero,
+      first: { floor: Fraction; keep: Fraction; opening: number } | null = null;
+    const parts: PricedPart[] = [];
+    if (!until.length) return { total, net, parts };
+    const spent = { remaining: 100000 };
+    for (const w of windowsThrough(end)) {
+      const segments = timeline(rating, w.day, w.next, until);
+      if (!segments.length) continue;
+      const since = changes.filter((at) => w.start < at && at < w.end);
+      const agreed = since.length
+        ? pricedInside(declared, w, until, since)
+        : undefined;
+      const values = agreed?.values ?? selectedValues(windowTerms(w.start));
+      const c = offered(declared, values);
+      const cap = capValue(c, values);
+      const keep = kept(c, values);
+      const floor: Fraction =
+        c.minimumScope === 'perEnrollment' && first
+          ? zero
+          : durationFloor(
+              rating,
+              w.day,
+              term ? null : w.next,
+              w.monthDays,
+              c,
+              values,
+              spent,
+            );
+      first ??= {
+        floor: cap ? floor.min(cap) : floor,
+        keep,
+        opening: pricesOf(w.start),
+      };
+      let comes: { readonly gross: Fraction; readonly net: Fraction };
+      if (agreed) comes = agreed.comes;
+      else {
+        const { price } = priceCover(
+          segments,
+          term ? continuousMonths(rating, w.next, until) : w.monthDays,
+          c,
+          values,
+          spent,
+        );
+        const gross =
+          c.minimumScope === 'perPricingWindow' ? price.max(floor) : price;
+        const capped = cap ? gross.min(cap) : gross;
+        comes = { gross: capped, net: capped.times(keep) };
+      }
+      total = total.plus(comes.gross);
+      net = net.plus(comes.net);
+      if (changes.length)
+        parts.push(
+          ...(agreed?.parts ?? [
+            { opening: changedBy(w.start) ?? first.opening, ...comes },
+          ]),
+        );
+    }
+    if (declared.minimumScope === 'perEnrollment' && first) {
+      const least = net.max(first.floor.times(first.keep));
+      total = total.max(first.floor);
+      if (parts[0] && least.compare(net) > 0)
+        parts.push({
+          opening: parts[0].opening,
+          gross: total.minus(sumOf(parts, 'gross')),
+          net: least.minus(net),
+        });
+      net = least;
+    }
+    return { total, net, parts };
+  };
+  /**
+   * Units added inside a pricing window that has begun would be charged as if
+   * they had been there since it began. That is right only where a day costs the
+   * same whatever came before it: one rate, no most and no least amount, and
+   * the block the first units paid for has ended. Asked of every set of prices
+   * that counts in that window, also of one agreed after the units were added.
+   */
+  const mayAddUnits = (
+    declared: TimeComponent,
+    active: readonly Span[],
+    from: number,
+    through: number,
+  ): boolean => {
+    const running = windowsThrough(through).filter(
+      (w) =>
+        w.start < from &&
+        (term !== null || from < w.fullEnd) &&
+        active.some((s) => s.start < from && s.end > w.start),
+    );
+    if (!running.length) return true;
+    if (declared.cap || declared.minimumMoney || declared.minimumDuration)
+      return false;
+    const sets = running.flatMap((w) => [
+      pricesOf(w.start),
+      ...changes.filter((at) => w.start < at && at < w.end),
+    ]);
+    if (
+      sets.some(
+        (at) =>
+          Object.keys(offered(declared, selectedValues(terms(at))).rates)
+            .length > 1,
+      )
+    )
+      return false;
+    const next = union([...active, { start: from, end: from + 1 }]);
+    return (
+      unitThrough(declared, next, from + 1).total.compare(
+        unitThrough(declared, active, from).total,
+      ) > 0
+    );
+  };
   const waiting: string[] = [];
   // A rule billed by its reached price is asked at every moment of a period:
   // its reasons, two more searches, are worked out only for a real charge.
   const spare = hasBillingPriceReached(plan);
-  for (const c of advanceOnly
+  for (const declared of advanceOnly
     ? advanceTime
     : plan.components.filter((c) => c.kind === 'time')) {
+    const c = declared;
     if (e.basis === 'usageOnly')
       throw new Error('Time component requires service intervals');
     const inAdvance = isAdvanceTime(c) && advancedThrough > anchor;
@@ -976,22 +1525,34 @@ function calculate(
         opening: number | null = null;
       const trace = [];
       let reach: ReturnType<typeof reachOf> | null = null;
+      let lastPriced: number | null = null;
+      const parts: PricedPart[] = [];
       let explain: (() => RatedWindow) | null = null;
       for (const w of timeWindows) {
-        const segments = timeline(rating, w.day, w.next, active);
+        const own = active;
+        const segments = timeline(rating, w.day, w.next, own);
         if (!segments.length) continue;
-        const t = windowTerms(w.start).table,
-          values = t.values;
+        const since = changes.filter((at) => w.start < at && at < w.end);
+        const agreed = since.length
+          ? pricedInside(declared, w, own, since)
+          : undefined;
+        const chosen = windowTerms(w.start);
+        const t = chosen.table,
+          values = agreed?.values ?? selectedValues(chosen),
+          c = offered(declared, values);
+        lastPriced = agreed?.opening ?? pricesOf(w.start);
         const lengths = term
-          ? continuousMonths(term, w.next, active)
+          ? continuousMonths(rating, w.next, own)
           : w.monthDays;
         if (ahead) {
-          reach = reachOf(c, band, w, values);
+          reach = reachOf(c, band, w, values, agreed);
           if (!reach.reached) break;
         }
         const cover =
-          reach?.cover ?? priceCover(segments, lengths, c, values, budget);
-        if (explained && choosesRates(c)) {
+          reach?.cover ??
+          agreed?.cover ??
+          priceCover(segments, lengths, c, values, budget);
+        if (explained && choosesRates(declared)) {
           const why = () => ({
             ...ratedWindow(
               c,
@@ -1002,7 +1563,7 @@ function calculate(
                     rating,
                     w.day,
                     w.next,
-                    active
+                    own
                       .filter((span) => span.start < periodStart)
                       .map((span) => ({
                         ...span,
@@ -1016,6 +1577,10 @@ function calculate(
               cover,
             ),
             ...(countedFrom && { from: countedFrom }),
+            ...(agreed && {
+              cents: agreed.said.comesToCents,
+              agreed: agreed.said,
+            }),
           });
           if (spare) explain = why;
           else ratedWindows.push(why());
@@ -1037,15 +1602,26 @@ function calculate(
         if (enrollmentFloor === null) {
           enrollmentFloor = cap ? floor.min(cap) : floor;
           floorKept = keep;
-          opening = pricedAt ?? w.start;
+          opening = pricesOf(w.start);
         }
         const gross =
           c.minimumScope === 'perPricingWindow'
             ? cover.price.max(floor)
             : cover.price;
-        const net = cap ? gross.min(cap) : gross;
+        const net = agreed?.comes.gross ?? (cap ? gross.min(cap) : gross);
+        const discounted = agreed?.comes.net ?? net.times(keep);
         total = total.plus(net);
-        totalNet = totalNet.plus(net.times(keep));
+        totalNet = totalNet.plus(discounted);
+        if (changes.length)
+          parts.push(
+            ...(agreed?.parts ?? [
+              {
+                opening: changedBy(w.start) ?? opening!,
+                gross: net,
+                net: discounted,
+              },
+            ]),
+          );
         const blockKey = occurrenceId(c.id, iso(w.start));
         const grants = winning.get(blockKey) ?? [];
         grants.push({ quantity: band.quantity, blocks: cover.blocks });
@@ -1055,6 +1631,8 @@ function calculate(
           end: iso(w.end),
           windowEnd: iso(w.fullEnd),
           rateVersion: t.version,
+          ...(chosen.fill && { filledFrom: chosen.fill.table.version }),
+          ...(agreed && { agreed: agreed.trace }),
           raw: cover.price.toString(),
           floor: floor.toString(),
           cap: cap?.toString() ?? null,
@@ -1077,18 +1655,98 @@ function calculate(
       }
       if (c.minimumScope === 'perEnrollment' && enrollmentFloor) {
         total = total.max(enrollmentFloor);
-        totalNet = totalNet.max(enrollmentFloor.times(floorKept));
+        const least = totalNet.max(enrollmentFloor.times(floorKept));
+        // The least amount is a term of the opening, whatever was agreed since.
+        if (parts[0] && least.compare(totalNet) > 0)
+          parts.push({
+            opening: parts[0].opening,
+            gross: total.minus(sumOf(parts, 'gross')),
+            net: least.minus(totalNet),
+          });
+        totalNet = least;
+      }
+      const occurrence = occurrenceId('time', band.id);
+      const stretches = stretchesOf(
+        c.id,
+        occurrence,
+        band.quantity,
+        timeThrough,
+        { now: e.bands.find((b) => b.id === band.id)!.quantity },
+      );
+      let charged = total.times(band.quantity),
+        chargedNet = totalNet.times(band.quantity),
+        chargedParts: PricedPart[] = parts.map((part) => ({
+          opening: part.opening,
+          gross: part.gross.times(band.quantity),
+          net: part.net.times(band.quantity),
+        }));
+      if (stretches) {
+        // Each stretch costs what it added to the running total of one unit,
+        // times the quantity it was invoiced for, or the present one.
+        charged = chargedNet = zero;
+        chargedParts = [];
+        let before: UnitComes = { total: zero, net: zero, parts: [] },
+          from = anchor,
+          last: { quantity: Fraction; said: string; end: number } | null = null;
+        for (const { end, quantity, said } of stretches) {
+          const until =
+            end === timeThrough
+              ? { total, net: totalNet, parts }
+              : unitThrough(c, active, end);
+          // Finished days that cost nothing were never invoiced, so nothing
+          // says how many units they had, and nothing hangs on it.
+          if (end < timeThrough && until.total.compare(before.total) === 0) {
+            from = end;
+            continue;
+          }
+          if (
+            last &&
+            quantity.compare(last.quantity) > 0 &&
+            !mayAddUnits(c, active, from, timeThrough)
+          )
+            throw quantityAdded(e.zone, iso(last.end), last.said, said);
+          last = { quantity, said, end };
+          from = end;
+          charged = charged.plus(
+            until.total.minus(before.total).times(quantity),
+          );
+          chargedNet = chargedNet.plus(
+            until.net.minus(before.net).times(quantity),
+          );
+          // What the stretch added at each of the prices, for a percentage.
+          chargedParts = addParts(
+            chargedParts,
+            until.parts,
+            before.parts,
+            quantity,
+          );
+          before = until;
+        }
       }
       line(
         c,
-        occurrenceId('time', band.id),
+        occurrence,
         periodStart,
         timeThrough,
-        total.times(band.quantity),
-        trace,
+        charged,
+        stretches
+          ? [
+              ...trace,
+              {
+                quantities: stretches.map(({ end, quantity }) => ({
+                  until: iso(end),
+                  quantity: quantity.toString(),
+                })),
+              },
+            ]
+          : trace,
         {
           opening: opening ?? anchor,
-          ...(c.discount && { net: totalNet.times(band.quantity) }),
+          pricedLast: lastPriced ?? opening ?? anchor,
+          ...(c.discount && { net: chargedNet }),
+          ...(new Set(chargedParts.map((part) => part.opening)).size > 1 && {
+            parts: chargedParts,
+          }),
         },
       );
       // Only a bill that charges something says which prices and since when.
@@ -1183,27 +1841,31 @@ function calculate(
       if (c.perQuantity && coverage.bands.length !== 1)
         throw new Error('A per-quantity fee requires one commercial quantity');
       const quantity = c.perQuantity ? coverage.bands[0]!.quantity : one;
-      const perQuantity = c.perQuantity
-        ? { quantity: quantity.toString() }
-        : {};
+      // An occurrence invoiced already keeps the quantity it was invoiced for.
+      const perOccurrence = (occurrence: string) => {
+        if (!c.perQuantity) return { units: quantity, said: {} };
+        const units = quantityOf(c.id, occurrence, quantity);
+        return { units, said: { quantity: units.toString() } };
+      };
       if (fee.kind === 'oneOff') {
         const period = fee.at === 'serviceStart' ? cycles[0] : cycles.at(-1);
         if (!period || (fee.at === 'serviceEnd' && through !== serviceEnd))
           continue;
         const at = fee.at === 'serviceEnd' ? through : anchor;
         const t = terms(at).table;
+        const { units, said } = perOccurrence(occurrenceId(fee.at));
         line(
           c,
           occurrenceId(fee.at),
           period.start,
           period.end,
-          decimal(t.values[c.amount]!).times(quantity),
+          decimal(t.values[c.amount]!).times(units),
           [
             {
               rateVersion: t.version,
               at: fee.at,
               rate: t.values[c.amount],
-              ...perQuantity,
+              ...said,
             },
           ],
           { opening: at, table: t },
@@ -1238,12 +1900,15 @@ function calculate(
           );
           const fraction = prorate(ms, o, fee.feeProration),
             t = terms(o.start).table;
+          const { units, said } = perOccurrence(
+            occurrenceId('fee', iso(o.fullStart)),
+          );
           line(
             c,
             occurrenceId('fee', iso(o.fullStart)),
             o.start,
             o.term ? o.end : o.fullEnd,
-            decimal(t.values[c.amount]!).times(fraction).times(quantity),
+            decimal(t.values[c.amount]!).times(fraction).times(units),
             [
               {
                 timing: 'advance',
@@ -1252,7 +1917,7 @@ function calculate(
                 eligibleMs: ms,
                 basisMs: o.fullEnd - o.fullStart,
                 fraction: fraction.toString(),
-                ...perQuantity,
+                ...said,
                 ...(binding && { minimumTermEnd: iso(binding.end) }),
               },
             ],
@@ -1284,12 +1949,15 @@ function calculate(
         );
         const fraction = prorate(ms, o, fee.feeProration),
           t = terms(o.start).table;
+        const { units, said } = perOccurrence(
+          occurrenceId('fee', iso(o.fullStart)),
+        );
         line(
           c,
           occurrenceId('fee', iso(o.fullStart)),
           o.start,
           o.end,
-          decimal(t.values[c.amount]!).times(fraction).times(quantity),
+          decimal(t.values[c.amount]!).times(fraction).times(units),
           [
             {
               rateVersion: t.version,
@@ -1297,7 +1965,7 @@ function calculate(
               eligibleMs: ms,
               basisMs: o.fullEnd - o.fullStart,
               fraction: fraction.toString(),
-              ...perQuantity,
+              ...said,
               ...(binding && { minimumTermEnd: iso(binding.end) }),
             },
           ],
@@ -1430,12 +2098,28 @@ function calculate(
     )) {
       const t = terms(base.opening).table;
       const on = c.base.stage === 'gross' ? base.gross : base.net;
+      // PRICE-KIND-1: each part of time at the rate that counted for it.
+      const parts = base.parts?.map((part) => {
+        const { version, values } = terms(part.opening).table;
+        return {
+          since: iso(part.opening),
+          rateVersion: version,
+          rate: values[c.rate]!,
+          of: part[c.base.stage === 'gross' ? 'gross' : 'net'],
+        };
+      });
       line(
         c,
         occurrenceId('pct', base.occurrence),
         base.start,
         base.end,
-        on.times(decimal(t.values[c.rate]!).over(hundred)),
+        parts
+          ? parts.reduce(
+              (sum, { of, rate }) =>
+                sum.plus(of.times(decimal(rate).over(hundred))),
+              zero,
+            )
+          : on.times(decimal(t.values[c.rate]!).over(hundred)),
         [
           {
             rateVersion: t.version,
@@ -1443,9 +2127,20 @@ function calculate(
             base: c.base.componentId,
             stage: c.base.stage,
             baseExact: on.toString(),
+            ...(parts && {
+              parts: parts.map(({ of, ...part }) => ({
+                ...part,
+                baseExact: of.toString(),
+                baseCents: String(of.cents()),
+              })),
+            }),
           },
         ],
-        { opening: base.opening, table: t },
+        {
+          opening: base.opening,
+          ...(base.parts && { pricedLast: base.parts.at(-1)!.opening }),
+          table: t,
+        },
       );
     }
   }
@@ -1473,7 +2168,9 @@ function calculate(
       zone: e.zone,
       zoneData: pinned?.zoneData ?? process.versions.tz!,
       boundaries: calendar.boundaries,
-      ...(term && { pricing: term.boundaries }),
+      ...(term && {
+        pricing: term.boundaries,
+      }),
     },
     terms: [...termPins.entries()]
       .sort(([a], [b]) => a - b)
@@ -1485,6 +2182,7 @@ function calculate(
     inputDigest: digest({ plan, evidence: e }),
     resultDigest: digest(result),
     ...(ratedWindows.length && { timeWindows: ratedWindows }),
+    ...(thing && { priceSources: sources }),
     ...(pricedAt !== null && { pricedAt: iso(pricedAt) }),
   };
 }

@@ -16,6 +16,9 @@ import {
   everyKindOpened,
   mayLoosenApproval,
   openedKinds,
+  partWaits,
+  readyFormMember,
+  STAFF_FORM_KINDS,
   STAFF_KINDS_AFTER_OWN_REVIEW,
   STAFF_KINDS_NEVER_OPENED,
   STAFF_KINDS_OPENABLE,
@@ -24,6 +27,7 @@ import {
 } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import { patchFieldNames } from '../helpers/patch-field-names.js';
 
+const FORMS_MIGRATION = 'db/migrations/0277_staff_change_admissions.sql';
 const PARTS_MIGRATION = 'db/migrations/0289_staff_ready_form_parts.sql';
 const RULING = "the owner's yes of 2026-12-23, Q1";
 
@@ -70,6 +74,88 @@ test('every field of every kind that may ever open has an answer, open or closed
       `${kind} no longer has a field that was ruled on`,
     );
   }
+});
+
+test('a ready form writes the same kinds in the worker and in SQL, and never a part that waits for its review', () => {
+  const sql = readFileSync(FORMS_MIGRATION, 'utf8');
+  const body = sql.slice(
+    sql.indexOf('FUNCTION north_star_internal.staff_form_set_member('),
+  );
+  const list = /=ANY\(ARRAY\[([^\]]*)\]\)/u.exec(body)![1]!;
+  assert.deepEqual(
+    [...list.matchAll(/'(\w+)'/gu)].map((m) => m[1]).sort(),
+    [...STAFF_FORM_KINDS].sort(),
+  );
+  assert.deepEqual(
+    [...body.split('ELSE')[0]!.matchAll(/WHEN '(\w+)'/gu)].map((m) => m[1]),
+    ['guardMove', 'addDocumentField', 'addBookingSlotTasks'],
+    'SQL asks for the shape of another kind',
+  );
+  const member = (kind: string, more: object = {}) =>
+    readyFormMember({ kind, ...more } as never);
+  const tasks = (choices: object) => member('addBookingSlotTasks', { choices });
+  assert.equal(tasks({ exchange: {} }), true);
+  assert.equal(tasks({ stock: {} }), true);
+  // BATCH-268: each has a tick of its own in Customize, none for a signed-in owner.
+  assert.equal(tasks({ corrections: {} }), false, 'corrections are taken');
+  assert.equal(tasks({ dates: {} }), false, 'dates are taken');
+  assert.equal(tasks({ exchange: null }), false);
+  assert.equal(
+    member('declarePreparedBills', { prepare: 'whenDue' }),
+    false,
+    'drafts that prepare themselves are taken',
+  );
+  assert.equal(member('guardMove', { requires: { kind: 'signed' } }), true);
+  assert.equal(member('guardMove', { requires: { kind: 'linkedIn' } }), false);
+  assert.equal(member('addDocumentField', { type: 'signature' }), true);
+  assert.equal(member('addDocumentField', { type: 'text' }), false);
+  assert.equal(member('bindRatePlan'), true);
+});
+
+test('prices that differ wait for a name of their own in a price rule set, and what no form writes for none', () => {
+  const rule = (more: object, plan: object = {}) => ({
+    kind: 'changeSet',
+    patches: [
+      { kind: 'addRatePlanVersion', ratePlan: plan },
+      { kind: 'bindRatePlan', ...more },
+    ],
+  });
+  const waits = (change: object, ...names: string[]) =>
+    partWaits(change, openedKinds(names));
+  assert.equal(waits(rule({})), false, 'a price rule without them waits');
+  const differs = rule({ pricedBy: { item: {} } });
+  assert.equal(waits(differs), true, 'prices that differ are taken unopened');
+  assert.equal(waits(differs, 'pricedBy'), false);
+  const filled = rule({ pricedBy: { item: {}, gaps: 'fromList' } });
+  assert.equal(
+    waits(filled, 'pricedBy'),
+    true,
+    'a left-out price is filled unopened',
+  );
+  assert.equal(waits(filled, 'pricedBy', 'fillGaps'), false);
+  // REPEAT-BILL-1 and HIRE-CORRECT-1: no name opens these inside a set.
+  const all = ['pricedBy', 'fillGaps', 'approvalStock'];
+  assert.equal(
+    waits(rule({}, { drafts: { prepared: 'whenDue' } }), ...all),
+    true,
+  );
+  for (const choice of ['corrections', 'dates'])
+    assert.equal(
+      waits(
+        {
+          kind: 'changeSet',
+          patches: [
+            {
+              kind: 'addBookingSlotTasks',
+              choices: { stock: {}, [choice]: {} },
+            },
+          ],
+        },
+        ...all,
+      ),
+      true,
+      `${choice} are taken`,
+    );
 });
 
 test('the walk reads a second object that looks like the first and differs further down', () => {

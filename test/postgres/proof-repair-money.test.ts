@@ -1,4 +1,4 @@
-// postgres-suite: postgres-331 (estimate 760 s)
+// postgres-suite: postgres-329 (estimate 760 s)
 /**
  * PROOF-1, SCENARIOS-REPAIR.md: repair jobs, corrections. One workshop built by the changes of
  * Customize, its owner signed in and pressing the pages' own buttons.
@@ -46,14 +46,14 @@ test('repair jobs, corrections', { timeout: 1_500_000 }, (t) =>
         days.oneDraft(shop, day),
       );
       await t.test(
-        'S2 a one hose came back: credited once; TODAY WRONG a used credit is refused a void without a reason',
+        'S2 a one hose came back: credited once; a used credit is refused a void, and it says why',
         () => days.hoseBack(shop, day),
       );
       await t.test('S2 b one hose was forgotten', () =>
         days.hoseForgotten(shop, day),
       );
       await t.test(
-        'S2 f TODAY WRONG a paid invoice is refused a void without a reason',
+        'S2 f a paid invoice is refused a void, and it says why',
         () => days.paidInvoice(shop, day),
       );
       await t.test('S30 parts come back at the cost they left at', () =>

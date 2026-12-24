@@ -34,6 +34,7 @@ import type {
 } from './customization-service.js';
 import { isStaffRequest, withTrustedRequestRead } from './request-context.js';
 import { priceRuleExample } from './rate-set-notes.js';
+import { STAFF_PRICE_PART_CLOSED } from './staff-review-kinds.js';
 import {
   staffReviewNotSent,
   staffReviewOffer,
@@ -50,6 +51,12 @@ export type StaffDesignRequest =
   | ({ readonly kind: 'bookedRecord' } & BookedRecordChoice)
   | ({ readonly kind: 'priceRule' } & PriceRuleChoice);
 
+/** One record type's price rule form; `closed` says why a part of it is not
+ * offered here (BATCH-268). */
+export type StaffPriceRule = PriceRuleTarget & {
+  readonly closed?: Partial<Record<'pricedBy' | 'fillGaps', string>>;
+};
+
 export interface StaffDesignOffers {
   /** Record types a booked record can link as its customer. */
   readonly parties: readonly StaffLineReference[];
@@ -63,7 +70,7 @@ export interface StaffDesignOffers {
     readonly roleKey: string;
     readonly label: string;
   }[];
-  readonly rules: readonly PriceRuleTarget[];
+  readonly rules: readonly StaffPriceRule[];
 }
 
 export type StaffDesignResult =
@@ -128,6 +135,8 @@ export function staffDesignDraft(
     readonly withheld?: StaffReviewWithheld;
     /** BOOKED-STAGES-1: the server's next revision of a contract's consent. */
     readonly consentRevision?: PostgresCustomizationService['nextConsentRevision'];
+    /** What was opened for this customer; absent: nothing. */
+    readonly openedKinds?: PostgresCustomizationService['staffOpenedKinds'];
   },
 ) {
   return async (
@@ -186,6 +195,12 @@ export function staffDesignDraft(
     const readableIds = new Set(readable.map((choice) => choice.target));
     const own = ownBookableTypes(authored);
     const parties = distinctStaffReferences(readable);
+    const rules = priceRuleTargets(authored, readableIds);
+    // BATCH-268: prices that differ are a money part of their own, and so is
+    // filling a price that was left out; each waits for its own name.
+    const opened = rules.some((rule) => rule.pricedBy)
+      ? await drafts.openedKinds?.(context)
+      : undefined;
     const offers: StaffDesignOffers = {
       parties,
       bookable: parties.filter((choice) => own.has(choice.target)),
@@ -193,7 +208,18 @@ export function staffDesignDraft(
         readable.some((c) => c.target.endsWith(`:entity.${family}`)),
       ) && { stock: true as const }),
       roles: bookedApproverRoles(authored),
-      rules: priceRuleTargets(authored, readableIds),
+      rules: rules.map(({ pricedBy, ...rule }) => {
+        if (!pricedBy) return rule;
+        if (!opened?.has('pricedBy'))
+          return { ...rule, closed: { pricedBy: STAFF_PRICE_PART_CLOSED } };
+        return {
+          ...rule,
+          pricedBy,
+          ...(!opened.has('fillGaps') && {
+            closed: { fillGaps: STAFF_PRICE_PART_CLOSED },
+          }),
+        };
+      }),
     };
     const entityLabel = paired.label;
     if (request === undefined) return { status: 'ready', entityLabel, offers };
@@ -226,6 +252,10 @@ export function staffDesignDraft(
         if (!offer) throw new Error('Choose a listed record type to bill.');
         if (!offer.customers.some((c) => c.id === request.customer))
           throw new Error('Choose a listed customer link.');
+        const why =
+          (request.pricedBy && offer.closed?.pricedBy) ||
+          (request.fillGaps && offer.closed?.fillGaps);
+        if (why) throw new Error(why);
         if (
           'target' in invoice &&
           !offer.invoices.some(

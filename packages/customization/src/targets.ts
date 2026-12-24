@@ -13,7 +13,11 @@ import {
   type DocumentMatchTarget,
   documentMatchTargets,
 } from './document-match-targets.js';
+import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import type { BookingSetTarget } from './booking-set.js';
+import type { PreparedBillsOffer } from './change-kinds/declare-prepared-bills.js';
+import type { KeptWhileOffer } from './change-kinds/declare-kept-while.js';
+import type { KeptLinksOffer } from './change-kinds/declare-kept-links.js';
 import type { DocumentEmailOffer } from './document-email-offers.js';
 import type { WorkPlanOffer } from './work-plan-revision.js';
 import type { MeterReadingOffer } from './change-kinds/add-meter-reading.js';
@@ -83,6 +87,14 @@ import {
   slotStockTargets,
   type SlotStockTarget,
 } from './booking-slot-stock.js';
+import {
+  slotCorrectionsTargets,
+  type SlotCorrectionsTarget,
+} from './booking-slot-corrections.js';
+import {
+  slotDatesTargets,
+  type SlotDatesTarget,
+} from './booking-slot-dates.js';
 import {
   slotExchangeTargets,
   type SlotExchangeTarget,
@@ -267,6 +279,11 @@ export interface CustomizationTargets {
   readonly bookingSlotPeriods?: readonly SlotPeriodTarget[];
   /** UNIT-EXCHANGE-1: tracked booking roles, and whether each can exchange. */
   readonly bookingSlotExchange?: readonly SlotExchangeTarget[];
+  /** HIRE-CORRECT-1: booking roles, and whether the page changes their dates. */
+  readonly bookingSlotDates?: readonly SlotDatesTarget[];
+  /** HIRE-CORRECT-1: tracked roles, and whether what was recorded of a
+   * hand-over or return can be put right. */
+  readonly bookingSlotCorrections?: readonly SlotCorrectionsTarget[];
   /** PAUSE-RENT-1: tracked booking roles, and whether each records down time. */
   readonly bookingSlotDownTime?: readonly SlotPauseTarget[];
   /** PAUSE-RENT-1: and whether the charge can stop before the return. */
@@ -372,6 +389,9 @@ export interface CustomizationTargets {
   readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
+  readonly preparedBillsOffers?: readonly PreparedBillsOffer[];
+  readonly keptWhileOffers?: readonly KeptWhileOffer[];
+  readonly keptLinksOffers?: readonly KeptLinksOffer[];
   readonly documentEmailOffers?: readonly DocumentEmailOffer[];
   readonly workPlans?: readonly WorkPlanOffer[];
   readonly meterReadingOffers?: readonly MeterReadingOffer[];
@@ -434,6 +454,9 @@ export interface CustomizationTargets {
    * the drafter reads `postingRuleTargets`).
    */
   readonly postingRuleForms?: readonly PostingRuleFormTarget[];
+  /** JOB-RIGHT-1: actions into the stage that posts, which post nothing (screen
+   * only): what an app has from before such an action was refused. */
+  readonly unpostedActions?: readonly string[];
   /** P2P-1: document types declareDocumentMatch may match, with what it may name. */
   readonly documentMatchTargets?: readonly DocumentMatchTarget[];
   readonly validationTargets?: readonly LiteralValidationTarget[];
@@ -1828,9 +1851,13 @@ export function customizationTargets(definition: {
     .sort((left, right) => left.label.localeCompare(right.label));
   const matchTargets = documentMatchTargets(definition);
   const postingRuleTargets = postingRuleTargetsOf(definition, entityLabel);
+  const unpostedActions = unpostedEntrances(definition).map(
+    ({ stands }) => stands,
+  );
   const postingRuleForms = postingRuleFormsOf(definition, postingRuleTargets);
   return Object.freeze({
     ...(postingRuleTargets.length ? { postingRuleTargets } : {}),
+    ...(unpostedActions.length ? { unpostedActions } : {}),
     ...(postingRuleForms.length ? { postingRuleForms } : {}),
     ...(journalTargets.length
       ? { journalCostObjectTargets: journalTargets }
@@ -2079,6 +2106,8 @@ function formOffers(definition: unknown): {
   bookingSlotStock?: readonly SlotStockTarget[];
   bookingSlotPeriods?: readonly SlotPeriodTarget[];
   bookingSlotExchange?: readonly SlotExchangeTarget[];
+  bookingSlotDates?: readonly SlotDatesTarget[];
+  bookingSlotCorrections?: readonly SlotCorrectionsTarget[];
   bookingSlotDownTime?: readonly SlotPauseTarget[];
   bookingSlotChargeStop?: readonly SlotStopTarget[];
 } {
@@ -2186,6 +2215,16 @@ function formOffers(definition: unknown): {
     () => slotExchangeTargets(definition),
     [],
   );
+  const bookingSlotCorrections = safe(
+    'booking role corrections',
+    () => slotCorrectionsTargets(definition),
+    [],
+  );
+  const bookingSlotDates = safe(
+    'booking role change of dates',
+    () => slotDatesTargets(definition),
+    [],
+  );
   const bookingSlotDownTime = safe(
     'booking role down time',
     () => slotPauseTargets(definition),
@@ -2207,6 +2246,8 @@ function formOffers(definition: unknown): {
     ...(bookingSlotStock.length ? { bookingSlotStock } : {}),
     ...(bookingSlotPeriods.length ? { bookingSlotPeriods } : {}),
     ...(bookingSlotExchange.length ? { bookingSlotExchange } : {}),
+    ...(bookingSlotDates.length ? { bookingSlotDates } : {}),
+    ...(bookingSlotCorrections.length ? { bookingSlotCorrections } : {}),
     ...(bookingSlotDownTime.length ? { bookingSlotDownTime } : {}),
     ...(bookingSlotChargeStop.length ? { bookingSlotChargeStop } : {}),
     ...(linkedSteps.length ? { linkedSteps } : {}),

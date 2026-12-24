@@ -25,6 +25,7 @@ import {
   composeHires,
   slotOf,
   UNITS,
+  VISITS,
   ZONE,
   type DesignOptions,
   type HireRule,
@@ -32,7 +33,7 @@ import {
 } from './hire-design.js';
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
 
-export { UNITS, type HireRule };
+export { UNITS, VISITS, type HireRule };
 type Row = Record<string, unknown>;
 const NS = 'northstar.app:';
 export const HOUR = 3_600_000;
@@ -101,7 +102,15 @@ async function openHires(
   name: string,
   types: readonly HireRule[],
   eachPeriod: boolean,
-  { unitRates, onTestClock, credits, payments, more }: HiresOptions = {},
+  {
+    unitRates,
+    onTestClock,
+    credits,
+    payments,
+    visits,
+    more,
+    prepared,
+  }: HiresOptions = {},
 ) {
   const options = {
     databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
@@ -120,12 +129,14 @@ async function openHires(
         ...(unitRates && { unitRates }),
         ...(credits && { credits }),
         ...(payments && { payments }),
+        ...(visits && { visits }),
         ...(more && { more }),
+        ...(prepared && { prepared }),
       });
     const ship = async (patches: readonly CustomizationPatch[]) => {
       if (!patches.length) return;
       const change = await opened.service.draft(
-        { kind: 'changeSet', patches },
+        patches.length === 1 ? patches[0]! : { kind: 'changeSet', patches },
         'visualBuilder',
       );
       assert.ok(change.status === 'drafted', JSON.stringify(change));
@@ -148,33 +159,39 @@ async function openHires(
       ]);
     };
     await startClock(new Date());
-    /** The later rules rolled back and made again under their names. The clock
-     * is no table of a release, so it is put away meanwhile. */
-    const rollBack = async () => {
+    /** The clock is no table of a release, so it is put away meanwhile. */
+    const releasing = async (run: () => Promise<void>) => {
       const { rows } = await pool.query<{ instant: Date }>(
         'SELECT instant FROM public.booking_test_clock',
       );
       await pool.query('DROP TABLE public.booking_test_clock');
-      assert.equal((await opened.service.rollback()).status, 'rolledBack');
+      await run();
       await startClock(rows[0]!.instant);
     };
-    const makeAgain = async (types: readonly HireRule[]) => {
-      const { rows } = await pool.query<{ instant: Date }>(
-        'SELECT instant FROM public.booking_test_clock',
+    /** The last change taken back, and the later rules made again under their
+     * names. */
+    const rollBack = () =>
+      releasing(async () =>
+        assert.equal((await opened.service.rollback()).status, 'rolledBack'),
       );
-      await pool.query('DROP TABLE public.booking_test_clock');
-      await ship(drafts(types).second);
-      await startClock(rows[0]!.instant);
-    };
+    const makeAgain = (types: readonly HireRule[]) =>
+      releasing(() => ship(drafts(types).second));
     const remake = async (types: readonly HireRule[]) => {
       await rollBack();
       await makeAgain(types);
     };
+    /** REPEAT-BILL-1: one more change live. */
+    const change = (patches: readonly CustomizationPatch[]) =>
+      releasing(() => ship(patches));
     await pool.query(
       'CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT instant FROM public.booking_test_clock $$',
     );
     if (onTestClock)
-      for (const name of ['billing_quote_terms', 'billing_quote_terms_page']) {
+      for (const name of [
+        'billing_quote_terms',
+        'billing_quote_terms_page',
+        'billing_quote_terms_for',
+      ]) {
         const { rows } = await pool.query<{ sql: string }>(
           `SELECT pg_get_functiondef(p.oid) AS sql FROM pg_proc p
             WHERE p.pronamespace='platform'::regnamespace AND p.proname=$1`,
@@ -234,6 +251,7 @@ async function openHires(
       starts: string,
       agreedDays: number,
       party = standard,
+      links: Record<string, string> = {},
     ) => {
       const value = (civil: string) => ({
         schemaVersion: 'northstar.date-time-value/v1',
@@ -252,7 +270,10 @@ async function openHires(
             [`${NS}field.${type.local}_units`]: '2',
           }),
         },
-        relations: { [`${NS}relation.${type.local}_customer`]: party },
+        relations: {
+          [`${NS}relation.${type.local}_customer`]: party,
+          ...links,
+        },
       });
       if ('contracted' in type && type.contracted) {
         const done = await world.invoke(`${type.local}_action_contract`, {
@@ -298,19 +319,31 @@ async function openHires(
           revision: number;
         };
       };
-      const unit = async () =>
+      const unit = async (kind = next.kind, name = 'One') =>
         create(`custom_${slotOf(type)}_create`, {
           legalEntityId: COMPANY,
-          relations: {},
-          values: { [`${NS}field.custom_${slotOf(type)}_name`]: 'One' },
+          relations: kind
+            ? { [`${NS}relation.custom_${slotOf(type)}_kind`]: kind }
+            : {},
+          values: { [`${NS}field.custom_${slotOf(type)}_name`]: name },
         });
+      /** What is booked, or given in exchange, next: a unit made already, or
+       * the kind of a new one; and every one booked. */
+      const next: {
+        unit?: string;
+        kind?: string;
+        /** A booking confirmed already, which goes out as it is. */
+        booking?: { bookingId: string; revision: number };
+      } = {};
+      const booked_: string[] = [];
       const ref = (b: { bookingId: string; revision: number }) => ({
         bookingId: b.bookingId,
         bookingRevision: b.revision,
       });
       /** One tool held and confirmed, not handed over yet. */
       const book = async (booked = agreedDays, late = 0) => {
-        const resourceId = await unit();
+        const resourceId = next.unit ?? (await unit());
+        booked_.push(resourceId);
         // A unit goes out within its booking, so an early one is booked early.
         const from = after(starts, Math.min(late, 0));
         await clock(instant(from) - HOUR);
@@ -332,7 +365,7 @@ async function openHires(
         booked = agreedDays,
         late = 0,
       ) => {
-        const confirmed = await book(booked, late);
+        const confirmed = next.booking ?? (await book(booked, late));
         await clock(instant(starts) + late);
         let current = await step('start', {
           ...ref(confirmed),
@@ -344,7 +377,7 @@ async function openHires(
         };
         /** Another one for the one that is out, `length` after the hand-over. */
         const exchange = async (length: number) => {
-          const other = await unit();
+          const other = await unit(next.kind);
           await clock(instant(starts) + late + length);
           current = await step('exchange', {
             ...ref(current),
@@ -354,6 +387,18 @@ async function openHires(
         };
         if (length !== null) await back(length);
         return Object.assign(back, { exchange });
+      };
+      /** Hand over or Return of the booking as it is now, at the clock. */
+      const move = async (verb: 'start' | 'return') => {
+        const { rows } = await pool.query<{
+          bookingId: string;
+          revision: number;
+        }>(
+          `SELECT f.booking_id::text AS "bookingId",f.revision FROM platform.booking_commitments f
+             JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key) WHERE o.record_id=$1`,
+          [recordId],
+        );
+        return step(verb, { ...ref(rows[0]!), reason: null });
       };
       /** Another agreed end, as the record's own form changes it. */
       const extend = async (days: number) => {
@@ -575,6 +620,10 @@ async function openHires(
       };
       return {
         recordId,
+        next,
+        booked: booked_,
+        step,
+        ref,
         /** The record's own page. */
         url: url.href,
         get,
@@ -582,6 +631,7 @@ async function openHires(
         unit,
         book,
         out,
+        move,
         startAt,
         refused,
         extend,
@@ -656,6 +706,8 @@ async function openHires(
       rollBack,
       makeAgain,
       remake,
+      change,
+      rollback: rollBack,
       close,
     };
   } catch (error) {

@@ -33,6 +33,7 @@ import {
   type CreditUseDesign,
 } from './owner-clicks-deposit.js';
 import { ownerClicks, type OwnerClicks } from './owner-clicks.js';
+import type { Installed } from './installed-design.js';
 import type { ClickedDesign } from './owner-clicks-purchase-designs.js';
 import {
   BOOKED_RECORD_DESIGN,
@@ -286,6 +287,8 @@ export async function visitCompany(
   choice: {
     readonly designs: readonly VisitDesign[];
     readonly signing?: true;
+    /** What the company has before its owner signs in (`withInstalled`). */
+    readonly initial?: Installed;
     /** The pages refused on purpose, by who read them; none otherwise. */
     readonly refused?: Readonly<Record<string, number>>;
   },
@@ -371,6 +374,7 @@ export async function visitCompany(
         debts,
         // The owner's own rights send the document (DOC-GRANTS-1).
         ...(choice.signing && { signing: [] }),
+        ...(choice.initial && { initial: choice.initial }),
         onErpRequest: ({ method, path }) => {
           requests.push({ method, path });
         },

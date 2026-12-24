@@ -106,9 +106,17 @@ test('every writer of the work order state, and archive, is refused while the te
           .revision,
       }),
     );
-    assert.equal(
-      archive.ok ? 'archived' : (archive.error as { code?: string }).code,
-      'MODULE_PROVIDER_FAILURE',
+    // HIRE-RIGHT-1 (claim 6): in words, with the way out.
+    const refused = (archive.ok ? {} : archive.error) as {
+      code?: string;
+      message?: string;
+    };
+    assert.deepEqual(
+      [refused.code, refused.message],
+      [
+        'MODULE_ARCHIVE_BOOKED',
+        'This record still has a booking. Cancel the booking first, then archive the record. Nothing was changed.',
+      ],
       'a work order was archived while keeping its technician',
     );
     assert.equal(await live(admin, order.recordId), 1);

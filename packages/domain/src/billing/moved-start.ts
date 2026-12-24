@@ -5,6 +5,11 @@ import {
 import type { BillingQuoteEvidence } from '../../../canonical-model/src/billing-evidence.js';
 import type { BilledStart } from '../../../canonical-model/src/billing-charge-set.js';
 import { movedAcrossPrices } from '../../../canonical-model/src/billing-refusals.js';
+import {
+  pinnedTables,
+  pricedThing,
+  selectedValues,
+} from '../../../canonical-model/src/billing-selection.js';
 import { BillingCalendar, instant, iso } from './calendar.js';
 import { occurrences, pricingWindows } from './occurrences.js';
 import { digest, selectTable } from './terms.js';
@@ -49,27 +54,36 @@ export function movedPeriodStart(
 }
 
 const tableOf = (evidence: BillingQuoteEvidence, pin: TermPin) =>
-  evidence.tables.find((t) => t.version === pin.version);
+  pinnedTables(evidence.tables, pin.version);
 /** Whether two pinned price lists charge the same. */
 const pricesOf = (evidence: BillingQuoteEvidence, pin: TermPin) => {
-  const table = tableOf(evidence, pin);
-  return table ? digest(table.values) : pin.tableDigest;
+  const held = tableOf(evidence, pin);
+  return held
+    ? digest(
+        selectedValues({
+          table: held.table,
+          ...(held.fill && { fill: { table: held.fill } }),
+        }),
+      )
+    : pin.tableDigest;
 };
 /** Whether what applies at an instant today charges what a pin did. */
 const appliesAt = (
+  plan: BillingPlan,
   evidence: BillingQuoteEvidence,
   at: number,
   pin: TermPin,
 ) => {
   try {
-    const { table } = selectTable(
+    const selected = selectTable(
       evidence.tables,
       evidence.customerId,
       evidence.assignments,
       at,
       instant(evidence.asOf),
+      pricedThing(plan, evidence),
     );
-    return digest(table.values) === pricesOf(evidence, pin);
+    return digest(selectedValues(selected)) === pricesOf(evidence, pin);
   } catch {
     return false;
   }
@@ -186,7 +200,7 @@ export function movedTermPins(
       throw movedAcrossPrices(
         evidence.zone,
         fromHandOver,
-        held.map((pin) => tableOf(evidence, pin)?.effectiveFrom),
+        held.map((pin) => tableOf(evidence, pin)?.table.effectiveFrom),
       );
     const pin = held[0] ?? nearestPin(start, (from) => from.windows);
     if (pin) moved.set(start, pin);
@@ -209,7 +223,7 @@ export function movedTermPins(
         c.occurrence.kind === 'oneOff' &&
         c.occurrence.at === 'serviceStart',
     );
-    if (pin && timed && charged && !appliesAt(evidence, to, pin))
+    if (pin && timed && charged && !appliesAt(plan, evidence, to, pin))
       throw movedAcrossPrices(evidence.zone, fromHandOver, []);
     if (pin && (charged || !timed)) moved.set(to, pin);
   }

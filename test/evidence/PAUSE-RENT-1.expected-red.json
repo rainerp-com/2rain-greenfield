@@ -141,7 +141,7 @@
     {
       "name": "pr1-late-entry-without-right",
       "claim": "An entry later than a hand-over may be entered needs the right to correct; without the check whoever hands over changes last month’s charge.",
-      "file": "db/migrations/0282_booking_down_time.sql",
+      "file": "db/migrations/0293_booking_corrections.sql",
       "original": "RAISE EXCEPTION 'booking.lateEntryNeedsCorrectionRight'; END; END IF;",
       "replacement": "NULL; END; END IF;",
       "test": {
@@ -163,7 +163,7 @@
     {
       "name": "pr1-exchange-leaves-it-open",
       "claim": "“Works again” in the exchange ends the down time; without it the new one goes out for free.",
-      "file": "db/migrations/0282_booking_down_time.sql",
+      "file": "db/migrations/0293_booking_corrections.sql",
       "original": "        PERFORM north_star_internal.booking_close_pause(f,'serviceInterrupted',effective,decision); END IF;\n      PERFORM north_star_internal.booking_check_handover(dest",
       "replacement": "        NULL; END IF;\n      PERFORM north_star_internal.booking_check_handover(dest",
       "test": {
@@ -181,8 +181,8 @@
       "name": "pr1-credit-counted-nowhere",
       "claim": "A credit beside down time that was taken off again is named with its amount; silent harm: 60.00 is never billed.",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "      creditedBeside: twice > 0n ?",
-      "replacement": "      creditedBeside: twice < 0n ?",
+      "original": "        twice > 0n && !corrected ? creditedBesidePauseWords",
+      "replacement": "        twice < 0n && !corrected ? creditedBesidePauseWords",
       "test": {
         "files": ["test/postgres/pause-rent-credit.test.ts"]
       },
@@ -214,7 +214,7 @@
     {
       "name": "pr1-return-refused-by-plan",
       "claim": "A stop that was planned for later never stands in the way of the return.",
-      "file": "db/migrations/0282_booking_down_time.sql",
+      "file": "db/migrations/0293_booking_corrections.sql",
       "original": "AND p.effective_end IS NULL AND NOT p.voided AND p.effective_start>effective LOOP",
       "replacement": "AND p.effective_end IS NULL AND NOT p.voided AND p.effective_start IS NULL LOOP",
       "test": {
@@ -231,7 +231,7 @@
     {
       "name": "pr1-go-on-inside-a-bill",
       "claim": "The charge does not start again inside time that had passed when an invoice was issued: that invoice would be wrong and nobody told.",
-      "file": "db/migrations/0282_booking_down_time.sql",
+      "file": "db/migrations/0293_booking_corrections.sql",
       "original": "        IF north_star_internal.booking_time_invoiced(f,effective) THEN RAISE EXCEPTION 'booking.stopInvoiced'; END IF;\n",
       "replacement": "",
       "test": {
@@ -248,7 +248,7 @@
     {
       "name": "pr1-undo-reaches-a-stop",
       "claim": "The button that takes down time off does not take a stop off, which has a check of its own against issued invoices.",
-      "file": "db/migrations/0282_booking_down_time.sql",
+      "file": "db/migrations/0293_booking_corrections.sql",
       "original": "      OR ev.reason<>'serviceInterrupted'\n",
       "replacement": "",
       "test": {

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-323 (estimate 200 s)
+// postgres-suite: postgres-352 (estimate 200 s)
 /**
  * MAKE-STOCK-1 beside LEDGER-ENTRIES-2: a unit the company made goes out and is
  * billed in one press (lost and billed), and one later press takes both entries

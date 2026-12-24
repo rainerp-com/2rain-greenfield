@@ -393,6 +393,7 @@ export function edgesOver(world: World) {
       item: stock.recordId,
       stock: stock.recordId,
       kept: kept.recordId,
+      out: out.recordId,
       unit: (name: string, more: Readonly<Record<string, string>> = {}) =>
         world.create(
           TYPES.unit,
@@ -656,8 +657,14 @@ export function pageOf(
         ? `&dataset=${encodeURIComponent(datasetOf(view))}&${encodeURIComponent(`select:${datasetOf(view)}`)}=${line.recordId}`
         : ''
     }`;
-  const { queryGateway, operationGateway, operationMediation } = world.runtime;
-  const gateways = { queryGateway, operationGateway, operationMediation };
+  const { queryGateway, operationGateway, operationMediation, chargesSoFar } =
+    world.runtime;
+  const gateways = {
+    queryGateway,
+    operationGateway,
+    operationMediation,
+    chargesSoFar,
+  };
   let token = '';
   const surfaceOf = (view: RequestRuntimeView) =>
     readCompiledSurfaceManifest(view).surfaces.find(

@@ -53,6 +53,7 @@ export async function hireInvoices({
   for (const [code, role] of [
     ['1100', 'receivable'],
     ['4000', 'revenue'],
+    ['1050', 'undeposited_funds'],
   ])
     await pool.query(
       'INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label) VALUES ($1,$2,$3,gen_random_uuid(),$4,$5,true,$4)',

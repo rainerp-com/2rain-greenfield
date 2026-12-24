@@ -1,3 +1,4 @@
+import { optionalPriceSlots } from '../../canonical-model/src/billing-selection.js';
 import {
   BILLING_LINE_WORDS_LIMIT,
   BillingListAssignmentSchema,
@@ -74,6 +75,9 @@ export const priceWords = (
   table: Pick<BillingRateTable, 'values'>,
 ) =>
   slotsInOrder(plan).map((slot) => {
+    // PRICE-KIND-1: a price this set leaves out is said, never shown as 0.
+    if (table.values[slot.id] === undefined)
+      return `no price ${slotWords(plan, slot)}`;
     const value = amountText(table.values[slot.id] ?? '', slot);
     const amount =
       slot.kind === 'money'
@@ -110,6 +114,15 @@ export interface RatedTime {
   readonly from?: {
     readonly at: string;
     readonly kind: 'agreedStart' | 'handOver' | 'firstCharged';
+  };
+  /** PRICE-KIND-1: another agreed price counts from inside this window; the
+   * blocks are all of its time at that price. */
+  readonly agreed?: {
+    readonly since: string;
+    readonly beforeCents: string;
+    readonly chargedCents: string;
+    readonly comesToCents: string;
+    readonly held?: true;
   };
   /** The period of a bill made before its end, and since when its price
    * could no longer change. */
@@ -181,9 +194,9 @@ function windowWords(
         `${count > 1 ? `${String(count)} x ` : ''}${RATE_NAMES[period]} ${rate}`,
     )
     .join(' + ');
-  const { instead } = window;
+  const { instead, agreed } = window;
   const dearer =
-    why && instead && BigInt(instead.cents) > BigInt(window.cents)
+    why && !agreed && instead && BigInt(instead.cents) > BigInt(window.cents)
       ? `, cheaper than ${blockGroups(instead.blocks)
           .map(({ count, rate }) => `${String(count)} x ${rate}`)
           .join(' + ')}`
@@ -193,7 +206,14 @@ function windowWords(
     from && zone
       ? `, counted from ${COUNTED_FROM[from.kind]}${reading(zone, true)(from.at)}`
       : '';
-  return `${lengthWords(window, monthly)}${counted}: ${used}${dearer}`;
+  // PRICE-KIND-1: every amount this window comes to can be added up from it.
+  const cents = (amount: string) => centsWords(BigInt(amount));
+  const since = agreed
+    ? agreed.held
+      ? ` (at most ${cents(agreed.comesToCents)} in all, as at the prices before)`
+      : ` (${cents(agreed.beforeCents)} of it for the time before ${zone ? reading(zone)(agreed.since) : agreed.since.slice(0, 10)}, which was charged ${cents(agreed.chargedCents)}: ${cents(agreed.comesToCents)} in all)`
+    : '';
+  return `${lengthWords(window, monthly)}${counted}: ${used}${dearer}${since}`;
 }
 
 const wallDay = (instant: string, zone: string) =>
@@ -285,7 +305,16 @@ export function percentageChargeWords(
   billed: { readonly before: string; readonly planned?: string },
 ): string | null {
   const [taken] = line.derivation as readonly (
-    { readonly rate: string; readonly base: string } | undefined
+    | {
+        readonly rate: string;
+        readonly base: string;
+        /** PRICE-KIND-1: when its rate changed: what was earned at which. */
+        readonly parts?: readonly {
+          readonly rate: string;
+          readonly baseCents: string;
+        }[];
+      }
+    | undefined
   )[];
   const of = lines.find(
     (other) =>
@@ -303,7 +332,22 @@ export function percentageChargeWords(
       ? [`${centsWords(planned)} will be on the bills before this one`]
       : []),
   ];
-  return `${bindingWords(line.componentId)}: ${taken.rate} % of ${centsWords(BigInt(of.entitlementCents))} for the time charged${before > 0n ? ' since the start' : ''}${parts.length ? `; ${parts.join(' and ')}` : ''}.`;
+  const rates = (taken.parts ?? []).reduce<{ rate: string; of: bigint }[]>(
+    (all, { rate, baseCents }) => {
+      const last = all.at(-1);
+      if (last?.rate === rate) last.of += BigInt(baseCents);
+      else all.push({ rate, of: BigInt(baseCents) });
+      return all;
+    },
+    [],
+  );
+  const share =
+    rates.length > 1
+      ? rates
+          .map(({ rate, of }) => `${rate} % of ${centsWords(of)}`)
+          .join(' + ')
+      : `${taken.rate} % of ${centsWords(BigInt(of.entitlementCents))}`;
+  return `${bindingWords(line.componentId)}: ${share} for the time charged${before > 0n ? ' since the start' : ''}${parts.length ? `; ${parts.join(' and ')}` : ''}.`;
 }
 
 /** How much of a long charge is told: this many pricing periods one by one,
@@ -336,6 +380,8 @@ export function timeChargeWords(
   },
   /** EARLY-OUT-1: what is said first, whatever else has room. */
   lead = '',
+  /** The room these words have: less when something is said after them. */
+  limit = BILLING_LINE_WORDS_LIMIT,
 ): string | null {
   const alone = lead || null;
   if ((planPriceUnits(plan)?.length ?? 0) < 2) return alone;
@@ -357,6 +403,7 @@ export function timeChargeWords(
   // shorter ones. It took over only when the bills before are the engine's
   // own price of the time before, worked out without that rate.
   const without =
+    !last.agreed &&
     last.instead &&
     last.billed &&
     before === earlier + BigInt(last.billed.cents) * units &&
@@ -419,10 +466,53 @@ export function timeChargeWords(
       ].join('; then ') +
       '.' +
       then;
-    if (words.length <= BILLING_LINE_WORDS_LIMIT) return words;
+    if (words.length <= limit) return words;
   }
   return [lead, early.trim()].filter(Boolean).join(' ') || null;
 }
+
+/**
+ * REPEAT-BILL-1: what a person must know of a charge for days that were invoiced
+ * before, when the record has another quantity now: which one it is charged for.
+ * `days` are the invoiced days of the same charge, `covers` those of this one.
+ * Null when it holds none of them, or the quantity is the same.
+ */
+export function billedQuantityWords(
+  days: readonly {
+    readonly start: string;
+    readonly end: string;
+    readonly quantity: string | null;
+  }[],
+  covers: readonly (readonly [string, string])[],
+  now: string,
+  zone: string,
+): string | null {
+  const at = (instant: number) => new Date(instant).toISOString();
+  const again = days.flatMap((day) =>
+    day.quantity !== null && Number(day.quantity) === Number(now)
+      ? []
+      : covers.flatMap(([start, end]) => {
+          const from = Math.max(Date.parse(start), Date.parse(day.start));
+          const to = Math.min(Date.parse(end), Date.parse(day.end));
+          return from < to
+            ? [{ start: at(from), end: at(to), quantity: day.quantity }]
+            : [];
+        }),
+  );
+  const [first] = again;
+  if (!first) return null;
+  const spans = `${dayIn(first.start, zone)} to ${lastDayIn(first.end, zone)}${again.length > 1 ? ' and other invoiced days' : ''}`;
+  return first.quantity === null
+    ? `${spans}: which quantity it was invoiced for before is not recorded, so it is charged for ${now}, the quantity now.`
+    : `${spans}: charged for ${first.quantity}, the quantity it was invoiced for before, not for ${now}, the quantity now.`;
+}
+/** Beside several prices, why a bill is not the quantity of now times its rates. */
+export const quantityChangedWords = (
+  now: string,
+  before: string,
+  cents: string,
+) =>
+  `The quantity is ${now} now. What was invoiced keeps the quantity it was invoiced for: ${centsWords(BigInt(before))} is billed already, and this bill adds ${centsWords(BigInt(cents))}.`;
 
 /** The calendar day an instant falls on in the plan's zone. */
 export const dayIn = (instant: string, zone: string) => {
@@ -492,6 +582,9 @@ export function priceProposalFields(
   return fields;
 }
 
+/** A price agreed on a record holds for the whole record, so it has no first
+ * day of its own: this one is before every record. */
+export const AGREED_FOR_ALL_OF_IT = '2000-01-01T00:00:00.000Z';
 /**
  * The text stored in a proposal field, in words. It is what somebody last
  * entered on this record, published or not, and the words say so. `customer`
@@ -531,7 +624,11 @@ export function priceProposalWords(
   if (
     !table.success ||
     table.data.currency !== plan.currency ||
-    plan.slots.some((slot) => table.data.values[slot.id] === undefined)
+    plan.slots.some(
+      (slot) =>
+        table.data.values[slot.id] === undefined &&
+        !optionalPriceSlots(plan).has(slot.id),
+    )
   )
     return unreadable;
   const { selector } = table.data;
@@ -540,6 +637,22 @@ export function priceProposalWords(
       ? 'everyone'
       : selector.kind === 'customer'
         ? one(selector.customerId)
-        : `price list ${selector.listId}`;
-  return `Last entered here: ${priceWords(plan, table.data).join(', ')} for ${whom}, ${span(table.data)}. ${seen}`;
+        : selector.kind === 'priceList'
+          ? `price list ${selector.listId}`
+          : {
+              record: 'this record',
+              item: 'one of what it prices',
+              group: 'one kind',
+              customerItem: 'one customer and one of what it prices',
+              customerGroup: 'one customer and one kind',
+              listGroup: 'one kind on a price list',
+            }[selector.kind];
+  const prices = priceWords(plan, table.data).join(', ');
+  // A price agreed on a record names no first day when it is all of it.
+  const days =
+    selector.kind === 'record' &&
+    table.data.effectiveFrom === AGREED_FOR_ALL_OF_IT
+      ? 'all of it'
+      : span(table.data);
+  return `Last entered here: ${table.data.takenBack ? `take back ${prices}` : prices} for ${whom}, ${days}. ${seen}`;
 }

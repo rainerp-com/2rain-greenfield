@@ -1,3 +1,4 @@
+import { UNANSWERED_COUNTS_AS_NO } from './validation-draft.js';
 import {
   mergedSteps,
   stepsOfMove,
@@ -16,6 +17,8 @@ import {
   bookingWindowIds,
 } from './resource-rows-revision.js';
 import { openedRecordLines } from './opened-record.js';
+import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
+import { keptRecordLines } from '../../canonical-model/src/kept-records.js';
 import { editStageSentences } from './edit-stages.js';
 import {
   guardMoveRuleSentence,
@@ -55,6 +58,11 @@ import {
   storedActionSentence,
   storedStepPlace,
 } from './step-list-words.js';
+import {
+  slotCorrectionsSentence,
+  slotCorrectionsTargets,
+} from './booking-slot-corrections.js';
+import { slotDatesTargets, slotDatesWords } from './booking-slot-dates.js';
 import {
   slotExchangeSentence,
   slotExchangeTargets,
@@ -148,6 +156,7 @@ import {
   olderRecordsBillingSentence,
 } from './existing-record-cautions.js';
 import { stockActionStopSentences } from './stock-action-meaning.js';
+import { preparedBillsSentences } from './apply/declare-prepared-bills.js';
 import { stockCostChangeSentences } from './stock-cost-words.js';
 import { lineFillSentences } from './line-fill.js';
 import { documentEmailChangeSentences } from './document-email-offers.js';
@@ -180,6 +189,7 @@ import type {
   ValidationPredicate,
 } from '../../canonical-model/src/formula-validation.js';
 import type { ReleaseDiffEnvelope } from '@north-star/compiler';
+import { pricedBySentences } from './priced-by-words.js';
 import { EARLY_START_EFFECTS } from './early-start-words.js';
 import {
   calendarMonthWords,
@@ -378,6 +388,34 @@ const customerLinkAccess = (label: string, fields: readonly string[]) =>
       ? `the company name and exactly these fields: ${fields.join(', ')}`
       : 'the company name'
   }. No other role gets this right from this change. The owner keeps it after the link is retired.`;
+
+type BookingResourceBlocksTerms = {
+  readonly fieldId: string;
+  readonly values: readonly string[];
+  readonly later?: readonly string[] | undefined;
+};
+/** HIRE-RIGHT-1: whether a rule compares a yes/no field or a yes/no. */
+function readsYesNo(
+  predicate: unknown,
+  fields: DiffDefinition['fields'],
+): boolean {
+  const term = predicate as Json;
+  if (Array.isArray(term.terms))
+    return term.terms.some((one) => readsYesNo(one, fields));
+  if (term.kind === 'not') return readsYesNo(term.term, fields);
+  return (
+    term.kind === 'comparison' &&
+    [term.left, term.right].some((side) => {
+      const operand = side as Json;
+      return operand.kind === 'literal'
+        ? (operand.scalar as Json).kind === 'boolean'
+        : (
+            fields.find((f) => f.fieldId === operand.fieldId)?.fieldType as
+              Json | undefined
+          )?.kind === 'booleanFieldType';
+    })
+  );
+}
 
 export function renderReleaseDiff(input: {
   readonly diff: ReleaseDiffEnvelope;
@@ -720,6 +758,12 @@ export function renderReleaseDiff(input: {
     if (!plan.bindings || before?.bindings) continue;
     lines.push(billingBindingSentence(from, to, plan));
   }
+  // REPEAT-BILL-1: drafts the daily run prepares (declarePreparedBills).
+  for (const sentence of preparedBillsSentences(
+    from as unknown as Json,
+    to as unknown as Json,
+  ))
+    lines.push(sentence);
   // PARTS-FROM-STOCK slice 1: lines that take stock (declareLineStock).
   for (const sentence of lineStockSentences(from, to)) lines.push(sentence);
   // STOCK-BOOKS-CARRY-2: stock actions whose accounts must be confirmed again.
@@ -727,6 +771,9 @@ export function renderReleaseDiff(input: {
     lines.push(sentence);
   for (const sentence of unitStockSentences(from, to)) lines.push(sentence);
   for (const sentence of slotExchangeSentences(from, to)) lines.push(sentence);
+  for (const sentence of slotDatesSentences(from, to)) lines.push(sentence);
+  for (const sentence of slotCorrectionsSentences(from, to))
+    lines.push(sentence);
   for (const sentence of [
     ...slotPauseChangeSentences(from, to),
     ...slotStopChangeSentences(from, to),
@@ -1042,7 +1089,8 @@ export function renderReleaseDiff(input: {
           ? [[b.memberEntity, b.memberBlocks] as const]
           : []),
       ];
-      for (const [entity, blocks] of carried) {
+      for (const [entity, declared] of carried) {
+        const blocks: BookingResourceBlocksTerms = declared;
         const { fieldId, values } = blocks;
         const field = definition.fields.find((f) => f.fieldId === fieldId);
         const machine = (
@@ -1065,11 +1113,20 @@ export function renderReleaseDiff(input: {
           )
           .join(' or ');
         const name = entityLabel(definition, entity);
+        const later = blocks.later
+          ?.map(
+            (v) =>
+              '“' + (options?.find((o) => o.optionId === v)?.label ?? v) + '”',
+          )
+          .join(' or ');
+        const laterWords = later
+          ? ` While it is ${later}, it can still be booked for hours that begin later: whoever books is told that it is ${later} now, and it is not handed over or exchanged for until that ends.`
+          : '';
         rules.set('block/' + entity, {
           terms: canonicalize(blocks),
           added: machine
-            ? `Blocks new bookings of “${name}” while it is ${labels}. Each move is confirmed by a person; moving it on makes it bookable again.`
-            : `Blocks new bookings of “${name}” while “${fieldLabel(definition, fieldId)}” is ${labels}.`,
+            ? `Blocks new bookings of “${name}” while it is ${labels}. Each move is confirmed by a person; moving it on makes it bookable again.${laterWords}`
+            : `Blocks new bookings of “${name}” while “${fieldLabel(definition, fieldId)}” is ${labels}.${laterWords}`,
           removed: `Removes the status block on “${name}”. Existing bookings keep their commands.`,
         });
       }
@@ -1981,15 +2038,18 @@ export function renderReleaseDiff(input: {
       to as unknown as Parameters<typeof guardMoveRuleSentence>[0],
       rule as unknown as Parameters<typeof guardMoveRuleSentence>[1],
     );
+    const yesNo = readsYesNo((rule as unknown as Json).predicate, to.fields)
+      ? ` ${UNANSWERED_COUNTS_AS_NO}`
+      : '';
     lines.push(
-      guard ??
+      (guard ??
         `Checks ${entityLabel(to, rule.targetId)} on save. The form shows “${rule.message}” when the check fails. Existing records keep their values.${
           // BUILTIN-LINKS-2 (review low 4): a check through a link reads
           // nothing when the link is empty, and that record passes.
           JSON.stringify(rule).includes('"relationIds":[')
             ? ' A record with no linked record passes this check.'
             : ''
-        }`,
+        }`) + yesNo,
     );
   }
   for (const rule of from.formulaRules ?? []) {
@@ -2789,6 +2849,27 @@ function billingBindingSentence(
     if (possession.earlyHandOver)
       parts.push(EARLY_START_EFFECTS[possession.earlyHandOver]);
   }
+  const by = b.pricedBy;
+  if (by) {
+    const linkLabel = relationLabels(to);
+    const item = by.item && label(to.entities, 'entityId', by.item.entityId);
+    parts.push(
+      ...pricedBySentences(
+        [
+          ...(item ? [`each ${item}`] : []),
+          ...(by.group
+            ? [
+                `each ${linkLabel(by.group.relationId)}${item ? ` of ${item}` : ''}`,
+              ]
+            : []),
+        ].join(', and '),
+        {
+          booked: by.item?.source.kind === 'booked',
+          gaps: by.gaps !== undefined,
+        },
+      ),
+    );
+  }
   // The labels the actions carry, so the approver reads the real buttons.
   const action = (id: string, usual: string) =>
     String(
@@ -2901,6 +2982,11 @@ function billingBindingSentence(
   if (generate && !together.length)
     parts.push(
       `Once this is live and priced, “${generate}” on an existing “${billedLabel}” drafts these charges for its earlier dates too.${billedBefore}`,
+    );
+  // REPEAT-BILL-1: a rule that joins one whose drafts are prepared.
+  if (together.some((p) => p.bindings!.drafts?.prepared))
+    parts.push(
+      `The drafts of “${billedLabel}” are prepared on the day they are due already, and from then on with these charges too.`,
     );
   // BOOKED-STAGES-1: where Generate is limited to stages, its approver reads it.
   const stages =
@@ -3093,6 +3179,25 @@ function moveMeaningSentences(
     from as unknown as Parameters<typeof moveConditionLines>[0],
     to as unknown as Parameters<typeof moveConditionLines>[1],
   );
+  // JOB-RIGHT-1: what outlasts a change of another record.
+  lines.push(...keptRecordLines(from, to));
+  // JOB-RIGHT-1: an app may hold an action past a posting from before that was
+  // refused; whoever approves the next change of that record type reads it.
+  const about = (definition: DiffDefinition, entityId: string) =>
+    JSON.stringify([
+      (definition.stateMachines ?? []).filter(
+        (m) => ((m as Json).entity as Json).targetId === entityId,
+      ),
+      definition.entities.filter((e) => e.entityId === entityId),
+      ((definition as unknown as { fields?: Json[] }).fields ?? []).filter(
+        (f) => (f.entity as Json).targetId === entityId,
+      ),
+      (
+        (definition as unknown as { postingRules?: Json[] }).postingRules ?? []
+      ).filter((p) => p.sourceTypeId === entityId),
+    ]);
+  for (const { entityId, stands } of unpostedEntrances(to))
+    if (about(from, entityId) !== about(to, entityId)) lines.push(stands);
   for (const [id, { machine, transition }] of transitionsOf(to)) {
     const was = before.get(id)?.transition;
     const cancels = transition.meaning === 'cancels';
@@ -3871,6 +3976,30 @@ function unitStockSentences(from: DiffDefinition, to: DiffDefinition) {
   return out;
 }
 
+/** HIRE-CORRECT-1: what was recorded of a role's hand-overs and returns can now
+ * be put right, or no longer; the approver reads the form's own sentence. */
+function slotCorrectionsSentences(from: DiffDefinition, to: DiffDefinition) {
+  const allowed = (def: DiffDefinition) =>
+    new Map(
+      slotCorrectionsTargets(def)
+        .filter((t) => t.allowed)
+        .map((t) => [t.slotId, t]),
+    );
+  const [before, after] = [allowed(from), allowed(to)];
+  return [
+    ...[...after].flatMap(([slotId, t]) =>
+      before.has(slotId) ? [] : [slotCorrectionsSentence(t)],
+    ),
+    ...[...before].flatMap(([slotId, t]) =>
+      after.has(slotId)
+        ? []
+        : [
+            `What was recorded of the hand-overs and returns of “${t.role}” on a ${t.ownerLabel} can no longer be put right on its page. What was corrected stays.`,
+          ],
+    ),
+  ];
+}
+
 /** UNIT-EXCHANGE-1: a booking role whose booked record can now be exchanged, or
  * no longer; the approver reads the form's own sentence. */
 function slotExchangeSentences(from: DiffDefinition, to: DiffDefinition) {
@@ -3890,6 +4019,29 @@ function slotExchangeSentences(from: DiffDefinition, to: DiffDefinition) {
       .map(
         ([, t]) =>
           `The ${t.resourceLabel} booked for “${t.role}” on a ${t.ownerLabel} can no longer be exchanged. One that is out stays out, and its return works as before.`,
+      ),
+  ];
+}
+
+/** HIRE-CORRECT-1: the dates of a booking role can now be changed on its page,
+ * or no longer; the approver reads the form's own sentence. */
+function slotDatesSentences(from: DiffDefinition, to: DiffDefinition) {
+  const allowed = (def: DiffDefinition) =>
+    new Map(
+      slotDatesTargets(def).flatMap((t) =>
+        t.allowed ? [[t.slotId, slotDatesWords(t, t.allowed.record)]] : [],
+      ),
+    );
+  const [before, after] = [allowed(from), allowed(to)];
+  return [
+    ...[...after].flatMap(([slotId, words]) =>
+      before.get(slotId) === words ? [] : [words],
+    ),
+    ...slotDatesTargets(from)
+      .filter((t) => t.allowed && !after.has(t.slotId))
+      .map(
+        (t) =>
+          `The dates of “${t.role}” on a ${t.ownerLabel} can no longer be changed on its page. Bookings stay as they are.`,
       ),
   ];
 }

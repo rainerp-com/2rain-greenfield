@@ -87,7 +87,8 @@ export function unitStockSubject(
 }
 
 /** The way out this booking's unit took last, up to `revision`: its hand-over
- * (null) or an exchange; undefined when none moved stock. Module role. */
+ * (null), an exchange or a return taken back, and whether it came back;
+ * undefined when none moved stock. Module role. */
 export function unitStockLeg(
   client: PoolClient,
   context: TrustedRequestContext,
@@ -96,7 +97,9 @@ export function unitStockLeg(
   company: string,
   bookingId: string,
   revision: number,
-): Promise<number | null | undefined> {
+): ReturnType<typeof lastStockedLeg> {
+  const id = (phase: CustodyPhase, leg: number | null) =>
+    unitTransferCompanionId(binding, transactionEntity, bookingId, phase, leg);
   return lastStockedLeg(
     client,
     context,
@@ -104,13 +107,8 @@ export function unitStockLeg(
     company,
     [null, ...Array.from({ length: revision }, (_, i) => i + 1)].map((leg) => ({
       leg,
-      out: unitTransferCompanionId(
-        binding,
-        transactionEntity,
-        bookingId,
-        'out',
-        leg,
-      ),
+      out: id('out', leg),
+      back: id('back', leg),
     })),
   );
 }
@@ -143,6 +141,7 @@ export const approvedMovement = (
       phase: subject.phase,
       requestKey,
       ...(subject.leg !== null && { leg: subject.leg }),
+      ...(subject.corrects && { corrects: subject.corrects }),
     },
     effectiveAt: subject.effectiveAt,
     lineEntity: binding.header.entityId,

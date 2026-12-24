@@ -31,13 +31,31 @@ export const BookingResourceEligibility = z.discriminatedUnion('source', [
 ]);
 export type ResourceEligibility = z.infer<typeof BookingResourceEligibility>;
 
-export const BookingResourceBlocks = z.strictObject({
+const distinctIds = z
+  .array(id)
+  .nonempty()
+  .refine((values) => new Set(values).size === values.length);
+/** The status of a class member that blocks it: counted now, so no "later". */
+export const BookingMemberBlocks = z.strictObject({
   fieldId: id,
-  values: z
-    .array(id)
-    .nonempty()
-    .refine((values) => new Set(values).size === values.length),
+  values: distinctIds,
 });
+export const BookingResourceBlocks = z
+  .strictObject({
+    fieldId: id,
+    values: distinctIds,
+    /**
+     * HIRE-RIGHT-1: of `values`, those that stop only what happens now: a
+     * booking that begins later may be made, and the person is told. A
+     * hand-over is still refused. Units booked by name only; absent keeps
+     * every byte.
+     */
+    later: distinctIds.optional(),
+  })
+  .refine(
+    ({ values, later }) => !later || later.every((v) => values.includes(v)),
+    'A status that lets a later booking be made is one that blocks.',
+  );
 
 /**
  * RESOURCE-ALLOCATION-1 (review fix): a named resource's plan, on every Hold
@@ -288,7 +306,7 @@ const classCommand = commitment.extend({
   /** UNIT-DOWN-1 (G4): a member of this class is blocked while its own field
    * has one of these values. The class record's own status stays
    * `resourceBlocks`. */
-  memberBlocks: BookingResourceBlocks.optional(),
+  memberBlocks: BookingMemberBlocks.optional(),
 });
 export const BookingOperationBinding = z
   .discriminatedUnion('bindingVersion', [
@@ -333,6 +351,71 @@ const bookingExchange = z.object({
   uses: z.array(z.object({ ...use, resourceId: z.string().nullable() })),
 });
 export type BookingExchange = z.infer<typeof bookingExchange>;
+/** HIRE-CORRECT-1: the last hand-over or return of a role's last booking, as
+ * it is recorded now, and the evidence a correction of it names. */
+const bookingRecorded = z.object({
+  slotId: z.string(),
+  bookingId: z.string(),
+  revision: z.number().int().positive(),
+  state: z.enum(['inUse', 'returned']),
+  resourceId: z.string().nullable(),
+  evidenceId: z.string(),
+  evidenceRevision: z.number().int().positive(),
+  handedOver: z.string(),
+  returned: z.string().nullable(),
+  /** The booked one was exchanged meanwhile: its hand-over stays. */
+  exchanged: z.boolean(),
+  /** The request that recorded its return: what that opened is found by it. */
+  pressed: z.string().nullable(),
+  /** From when the charge was to stop, where its return came before that and
+   * took the stop off: it counts again for a later one. */
+  stop: z.string().nullable(),
+  /** How often it was down in that use; such time goes or moves with it. */
+  paused: z.number(),
+  /** Who else had the same one while a correction can still reach; `by` only
+   * for a person who may read that record. */
+  others: z.array(
+    z.object({
+      start: z.string(),
+      end: z.string().optional(),
+      by: z.object({ entityId: z.string(), recordId: z.string() }).optional(),
+    }),
+  ),
+  agreed: z.object({ start: z.string(), end: z.string() }),
+});
+export type BookingRecorded = z.infer<typeof bookingRecorded>;
+/** HIRE-CORRECT-1: what the charges of a role ask of its corrections. */
+const bookingCorrected = z.object({
+  slotId: z.string(),
+  /** The booking whose use stands; absent when none does. */
+  booking: z.string().optional(),
+  /** Those whose every hand-over was taken back. */
+  earlier: z.array(z.string()),
+  /** The change of the record from which on its use belongs to `booking`; what
+   * was billed before was for an earlier one. */
+  since: z.string().optional(),
+  /** The change that took back the last hand-over of `booking`: what was billed
+   * before it was for a hand-over that never was. */
+  again: z.string().optional(),
+  /** Something of what stands was put right. */
+  changed: z.boolean(),
+});
+/** HIRE-CORRECT-1: what stock says of a booking's unit, in the order it counts,
+ * and what the booking says of its use. */
+const bookingUnitStock = z.object({
+  bookingId: z.string(),
+  /** Something of it was corrected or taken back before. */
+  corrected: z.boolean(),
+  steps: z.array(z.object({ out: z.boolean(), at: z.string() })),
+  uses: z.array(
+    z.object({
+      evidenceId: z.string(),
+      start: z.string(),
+      end: z.string().nullable(),
+    }),
+  ),
+});
+export type BookingUnitStock = z.infer<typeof bookingUnitStock>;
 /** PAUSE-RENT-1: the pauses of the booking of one role, in order. */
 const bookingPauses = z.object({
   slotId: z.string(),
@@ -378,6 +461,18 @@ export const BookingOwnerLiveSchema = z.object({
   bookings: z.array(liveBooking),
   /** Only when a booking of this record was exchanged, live or over. */
   exchanged: z.array(bookingExchange).optional(),
+  /** HIRE-RIGHT-1: only where the last booking of a role ended without a
+   * hand-over that may still be typed in. */
+  lapsed: z
+    .array(liveBooking.extend({ state: z.literal('noShow') }))
+    .optional(),
+  /** Only when a role may correct what was recorded (HIRE-CORRECT-1). */
+  corrections: z.array(bookingRecorded).optional(),
+  stock: z.array(bookingUnitStock).optional(),
+  /** The roles whose every hand-over was taken back. */
+  undone: z.array(z.string()).optional(),
+  /** What its charges ask of the corrections of a role's use. */
+  corrected: z.array(bookingCorrected).optional(),
   /** PAUSE-RENT-1: by role that records them, the booking that is out or came
    * back last, with its pauses. Absent when no role of this record does. */
   pauses: z.array(bookingPauses).optional(),
@@ -406,6 +501,12 @@ export const BOOKING_LIVE_SURFACE_READER = 90;
  * nothing. Next above the base's top, renumbered at merge.
  */
 export const BOOKING_PERIOD_SURFACE_READER = 185;
+/**
+ * HIRE-CORRECT-1: a Task that changes the dates of a booking (`periodOf`). A
+ * runtime below it would move the booking and leave the record's own dates,
+ * by which it is billed.
+ */
+export const BOOKING_CHANGES_SURFACE_READER = 205;
 
 /** BOOKING-EDGES-1 (N7): the availability answer as the Hold's list reads it:
  * whether each record is free, and the bookings that take it. */
@@ -415,6 +516,8 @@ export const BookingFreeAnswer = z.object({
       recordId: z.string(),
       fits: z.boolean(),
       blocked: z.boolean().optional(),
+      /** HIRE-RIGHT-1: free for these later hours, and blocked at present. */
+      blockedNow: z.boolean().optional(),
     }),
   ),
   taken: z.array(

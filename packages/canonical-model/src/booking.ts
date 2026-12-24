@@ -86,6 +86,14 @@ export const BOOKING_PLAN_OPERATION_READER = 132;
  * posts both units' transfers with it (migration 0254); an older one would
  * send the booking alone, which the pairing check refuses at commit. */
 export const BOOKING_EXCHANGE_OPERATION_READER = 163;
+/** HIRE-RIGHT-1: a blocking status that lets a later booking be made
+ * (`resourceBlocks.later`) needs migration 0292; an older runtime would go on
+ * refusing it without a word of why. */
+export const BOOKING_LATER_OPERATION_READER = 215;
+/** HIRE-CORRECT-1: a correction of a hand-over or return that also corrects
+ * stock needs a runtime that posts its transfers with it; an older one would
+ * send the booking alone, which the pairing check refuses at commit. */
+export const BOOKING_CORRECTION_OPERATION_READER = 205;
 /** PAUSE-RENT-1: a role that records when its unit did not work. The key that
  * bounds its operations, the end of a pause and the pauses of the live read
  * need migration 0282; an older runtime would refuse the key unnamed. */
@@ -158,6 +166,18 @@ export function hasStockedExchange(value: unknown): boolean {
       record(op) &&
       record(op.booking) &&
       op.booking.operation === 'swap' &&
+      op.booking.stock !== undefined,
+  );
+}
+
+/** HIRE-CORRECT-1: any that corrects what was recorded of a stocked unit. */
+export function hasStockedCorrection(value: unknown): boolean {
+  if (!record(value) || !Array.isArray(value.operations)) return false;
+  return (value.operations as unknown[]).some(
+    (op) =>
+      record(op) &&
+      record(op.booking) &&
+      op.booking.operation === 'correctActuals' &&
       op.booking.stock !== undefined,
   );
 }
@@ -248,6 +268,16 @@ export function hasBookingResourceBlocks(value: unknown): boolean {
         (op.booking.resourceBlocks !== undefined ||
           op.booking.memberBlocks !== undefined),
     )
+  );
+}
+
+/** HIRE-RIGHT-1: a status block with statuses that stop only what is now. */
+export function hasLaterBookings(value: unknown): boolean {
+  return bookingCatalogTerms(value).some(
+    ([, binding]) =>
+      record(binding) &&
+      record(binding.resourceBlocks) &&
+      binding.resourceBlocks.later !== undefined,
   );
 }
 
@@ -646,8 +676,14 @@ export function bookingDeclarationProblem(
       if (b.bindingVersion === 'booking.class/v1' && b.memberBlocks)
         carriers.push([b.memberEntity, b.memberReadPermission, b.memberBlocks]);
     }
-    for (const [entity, memberRead, { fieldId, values }] of carriers) {
-      const signature = JSON.stringify([fieldId, [...values].sort()]);
+    for (const [entity, memberRead, { fieldId, values, later }] of carriers) {
+      // HIRE-RIGHT-1: a kind counts its members now, so it has no "later".
+      if (later && b.kind !== 'unit') return operation.operationId;
+      const signature = JSON.stringify([
+        fieldId,
+        [...values].sort(),
+        ...(later ? [[...later].sort()] : []),
+      ]);
       const prior = resourcePredicates.get(entity);
       // A lifecycle's state is a materialized required enum (v5+), so it
       // passes the same test as an authored choice field (G1).
@@ -852,11 +888,13 @@ export function bookingDeclarationProblem(
             : undefined;
         if (
           b.kind !== 'unit' ||
-          !['start', 'return', 'swap'].includes(b.operation) ||
+          !['start', 'return', 'swap', 'correctActuals'].includes(
+            b.operation,
+          ) ||
           !block ||
           !('custody' in block) ||
           block.custody.slotId !== b.slotId ||
-          (b.operation !== 'swap' &&
+          (['start', 'return'].includes(b.operation) &&
             block.custody[b.operation === 'start' ? 'out' : 'back'] !==
               operation.operationId)
         )

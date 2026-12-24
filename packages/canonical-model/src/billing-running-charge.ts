@@ -1,4 +1,5 @@
 import type { BillingCoverageLine } from './billing-charge-set.js';
+import type { ChargeBalance } from './charge-balance.js';
 
 /**
  * RUNNING-CHARGE-2: what one billed record has been charged so far, before
@@ -38,6 +39,24 @@ export type ChargeSoFar =
       /** BILL-AT-CAP-1: more is billed than the time until now costs, in
        * words with the amount, for each rule of which that is so. */
       readonly overBilled?: readonly string[];
+      /** PRICE-KIND-1, only where it was asked: what the time until now comes to
+       * under one rule, also of a period that still runs; what of it stands on
+       * invoices, what the next bill is, and whether a draft stands. */
+      readonly comesTo?: {
+        readonly total: string;
+        readonly billed: string;
+        readonly next: string;
+        readonly drafts: boolean;
+      };
+      /** HIRE-CORRECT-1: what was credited and is owed again, which no charge
+       * bills by itself, in words with the amount a person has to bill. */
+      readonly byHand?: readonly string[];
+      /** BATCH-268: the credits those words call drafted, not issued yet: a link
+       * for whoever may read each. */
+      readonly creditDrafts?: readonly {
+        readonly entityId: string;
+        readonly recordId: string;
+      }[];
       /** What "Ready to bill" says beside the amount, when it asked. */
       readonly due?: DueNow;
     }
@@ -63,6 +82,9 @@ export type ChargeSoFar =
  */
 export interface DueNow {
   readonly customerId: string;
+  /** What its charges are worked out from, as one digest: each rule with its
+   * version, how often it was charged and voided, and the use it bills by. */
+  readonly coverage: string;
   /** Since when the oldest part is due; null when nothing is. */
   readonly since: string | null;
   /** The zone the price rule counts its days in. */
@@ -79,6 +101,15 @@ export interface DueNow {
   readonly touched: string | null;
   /** A draft stands that was made before a correction, and nothing is due. */
   readonly outdated?: true;
+  /** HIRE-CORRECT-1: what a person has to do that no charge does: an amount to
+   * bill or a credit to give after a correction, in words. */
+  readonly toDo?: readonly string[];
+  /** By draft invoice: what of it was credited for a hand-over that was taken
+   * back and is charged again there, in words. */
+  readonly chargedAgain?: Readonly<Record<string, string>>;
+  /** The drafts that were made before a change of the record, whatever is due
+   * now: they cannot be issued as they stand. */
+  readonly stale?: readonly string[];
 }
 
 /** A page's charges: `withheld` when the viewer may not read the prices or
@@ -94,6 +125,54 @@ export type ChargesSoFar =
       readonly status: 'read';
       readonly cells: Readonly<Record<string, ChargeSoFar>>;
     };
+
+/** The last use of a booking as a correction would leave it. */
+export interface PlannedUse {
+  readonly start: string;
+  readonly end: string | null;
+  /** From when the charge was to stop, where the return that is corrected had
+   * taken that stop off: it counts again in this use. */
+  readonly stop?: string | null;
+}
+/** HIRE-CORRECT-1: a question before the dates of a booking are changed: the
+ * whole price of the record for each of these dates, before tax. */
+export interface DatesPriceRequest {
+  readonly entityId: string;
+  readonly recordId: string;
+  readonly company: string;
+  /** The booking role whose dates are asked about. */
+  readonly slotId: string;
+  readonly dates: readonly {
+    /** What the record's own dates would say, by field; others stay. */
+    readonly record: Readonly<Record<string, string>>;
+    /** The booked time, for a rule that bills from hand-over to return. */
+    readonly booked: { readonly start: string; readonly end: string };
+    /** Its last use as it would be recorded (no end while it is out), or null
+     * when none would be; left out, as it is recorded now. */
+    readonly use?: PlannedUse | null;
+  }[];
+  /** Also what is owed after the last of the dates, with the booking that is
+   * asked about: what was billed by hand for it is found by it. */
+  readonly billed?: true;
+  readonly bookingId?: string;
+}
+export type DatesPrice =
+  | {
+      readonly status: 'price';
+      readonly currency: string;
+      /** One exact decimal for each of the dates asked, in their order. */
+      readonly amounts: readonly string[];
+      /** A rule bills when it really goes out and comes back. */
+      readonly byUse: boolean;
+      /** What each rule is owed after it (`billed`), for each that has an issued
+       * invoice; `withheld` from a person who may not read the invoices. */
+      readonly balances?: readonly ChargeBalance[] | 'withheld';
+      /** An invoice stands by a rule that credits time not used itself, and bills
+       * a longer time itself (CREDIT-AHEAD-1), and some use is left. */
+      readonly givesBack?: true;
+    }
+  | { readonly status: 'none' | 'withheld' }
+  | { readonly status: 'refused'; readonly reason: string };
 
 /** Cents as an exact decimal of two places ("-5" -> "-0.05"). */
 export function centsAmount(cents: bigint): string {
@@ -123,6 +202,11 @@ export interface ReviewedCharge {
   readonly reasons?: readonly string[];
   readonly waits?: string;
   readonly overBilled?: string;
+  readonly byHand?: string;
+  readonly creditDrafts?: readonly {
+    readonly entityId: string;
+    readonly recordId: string;
+  }[];
 }
 
 /** Every price rule of one record together, as one Generate drafts them. */
@@ -178,8 +262,14 @@ export function chargeSoFarOf(rules: readonly ReviewedCharge[]): ChargeSoFar {
     ...(rules.some((rule) => rule.waits) && {
       waits: rules.flatMap((rule) => (rule.waits ? [rule.waits] : [])),
     }),
+    ...(rules.some((rule) => rule.byHand) && {
+      byHand: rules.flatMap((rule) => rule.byHand ?? []),
+    }),
     ...(rules.some((rule) => rule.overBilled) && {
       overBilled: rules.flatMap((rule) => rule.overBilled ?? []),
+    }),
+    ...(rules.some((rule) => rule.creditDrafts?.length) && {
+      creditDrafts: rules.flatMap((rule) => rule.creditDrafts ?? []),
     }),
   };
 }

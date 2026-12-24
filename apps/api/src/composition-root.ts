@@ -29,6 +29,7 @@ import {
 } from '@north-star/postgres-provider/composed-application-runtime';
 import { registerDiscussionInboxWork } from '@north-star/postgres-provider/personal-inbox';
 import { assertZoneDataCurrentAt } from '@north-star/postgres-provider/zone-data-guard';
+import { startPreparingBills } from '../../../packages/postgres-provider/src/prepared-bills.js';
 import { registerScheduledReversalWork } from '@north-star/postgres-provider/ledger-scheduled-reversals';
 import { registerSearchVocabularyWork } from '@north-star/postgres-provider/search-vocabulary';
 import { registerDocumentEmailWork } from '@north-star/postgres-provider/document-email';
@@ -95,6 +96,9 @@ export interface ComposedApplicationServerOptions {
   readonly port?: number;
   readonly rollbackReleaseRoot?: string;
   readonly workflowScheduler?: WorkflowSchedulerConfig;
+  /** REPEAT-BILL-1: prepare due draft invoices each day, in the local demo only,
+   * for an owner who signed for it. Absent, nothing is prepared by itself. */
+  readonly prepareBills?: Parameters<typeof startPreparingBills>[0];
   /**
    * Which authored seed to install. Defaults to `demo`, the small fixed
    * fixture the browser suite asserts against; the dev entry point asks for
@@ -209,6 +213,7 @@ export async function startComposedApplication(
     await pollingAddresses;
   }
   let workflows: ReturnType<typeof startWorkflowScheduler> | undefined;
+  let bills: Awaited<ReturnType<typeof startPreparingBills>> | undefined;
   // The Host values the assistant answers to, known once the server listens;
   // nothing is accepted before then (end review X10).
   let authorities: readonly string[] = [];
@@ -319,6 +324,10 @@ export async function startComposedApplication(
         INVENTORY_WRITE_INVARIANTS,
       );
     }
+    if (options.prepareBills && runtime.identityMode === 'LOCAL_DEMO')
+      bills = await startPreparingBills(options.prepareBills, runtime, () => {
+        process.stderr.write('PREPARE_BILLS_POLL_FAILED\n');
+      });
     if (
       runtime.identityMode === 'LOCAL_DEMO' &&
       process.env.NORTH_STAR_CONNECTOR_WORKER === '1'
@@ -375,6 +384,7 @@ export async function startComposedApplication(
         slipStockPosition: slipStockPositionRead(runtime.queryGateway),
         returnCredit: runtime.returnCredit,
         chargesSoFar: runtime.chargesSoFar,
+        preparedBills: runtime.preparedBills,
         documentSends: runtime.documentSends,
         documentEmails: {
           read: runtime.documentEmails,
@@ -441,6 +451,7 @@ export async function startComposedApplication(
     assistant?.close();
     await stopAddresses();
     await workflows?.close();
+    await bills?.close();
     await closeCustomization();
     await runtime.close();
     throw error;
@@ -454,6 +465,7 @@ export async function startComposedApplication(
     });
     await stopAddresses();
     await workflows?.close();
+    await bills?.close();
     await closeCustomization();
     await runtime.close();
     throw new Error('composed application server has no TCP address');
@@ -471,6 +483,7 @@ export async function startComposedApplication(
       });
       await stopAddresses();
       await workflows?.close();
+      await bills?.close();
       await closeCustomization();
       await runtime.close();
     },

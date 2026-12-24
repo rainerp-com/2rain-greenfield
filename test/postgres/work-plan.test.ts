@@ -1,4 +1,4 @@
-// postgres-suite: postgres-340 (estimate 160 s)
+// postgres-suite: postgres-355 (estimate 160 s)
 /**
  * SHOP-PLAN-1 on PostgreSQL: a workshop built only from Customize members,
  * its open jobs planned day by day through the real gateway, grants and

@@ -47,8 +47,9 @@ export interface BilledRental {
   /** What its time costs, without the fee. */
   readonly cents: number;
   readonly why: string;
-  /** What else is tried once the unit is booked, and once it is billed. */
-  readonly booked?: (shop: Shop, rental: PastRental) => Promise<void>;
+  /** Its hand-over, where it is not typed that evening (HIRE-RIGHT-1). */
+  readonly handOver?: (shop: Shop, rental: PastRental) => Promise<void>;
+  /** What else is tried once it is billed. */
   readonly billed?: (shop: Shop, rental: PastRental) => Promise<void>;
 }
 
@@ -98,8 +99,7 @@ export async function billRentals(
           out: rental.out,
         };
         await bookInThePast(shop, past);
-        await rental.booked?.(shop, past);
-        await handOverInThePast(shop, past);
+        await (rental.handOver ?? handOverInThePast)(shop, past);
         await returnedAt(o, rental.back[0], rental.back[1]);
         const record = o.record();
         await o.press('Generate charges');

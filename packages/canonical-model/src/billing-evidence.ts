@@ -15,17 +15,21 @@ export class BillingReviewRefusal extends Error {
       | 'billing.coverageUnknown'
       | 'billing.possessionBeforeStart'
       | 'billing.returnedBeforeStart'
+      | 'billing.neverHandedOver'
       | 'billing.movedAcrossPrices'
       | 'billing.movedBeforePrices'
       | 'billing.agreedEndDiffersFromBooking'
+      | 'billing.endNotAgreed'
       | 'billing.oneBookingPerRecord'
       | 'billing.issuedChargesUnmatched'
       | 'billing.quantityInvalid'
       | 'billing.quantitiesDisagree'
+      | 'billing.quantityAdded'
       | 'billing.readingsInvalid'
       | 'billing.pauseNeedsReadings'
       | 'billing.periodTooLong'
-      | 'billing.pricesReplaced',
+      | 'billing.pricesReplaced'
+      | 'billing.pricedItemMissing',
     message: string,
     readonly sentence?: string,
     /** The instants a sentence was built from, so a caller that knows more
@@ -161,9 +165,34 @@ export const BillingQuoteEvidenceSchema = z.strictObject({
   // whose pinned prices already billed this service's time. A corrected first
   // charged moment moves the window, never the prices of what was billed.
   pricedAt: time.optional(),
+  // REPEAT-BILL-1, only when a period was invoiced for another quantity than
+  // the bands have now: the quantity those days were invoiced for. The amount
+  // of invoiced days never moves with a quantity changed since.
+  billedQuantities: z
+    .array(
+      z.strictObject({
+        componentId: id,
+        occurrence: id.max(512),
+        start: time,
+        end: time,
+        quantity: value,
+      }),
+    )
+    .max(4096)
+    .optional(),
   // EARLY-OUT-1, only when the plan charges from an early hand-over and there
   // was one: the start that was agreed. `anchor` is then the hand-over.
   agreedStart: time.optional(),
+  // PRICE-KIND-1, only for a plan with `bindings.pricedBy`: what the billed
+  // record's prices may be for, beside the record (`serviceId`) itself.
+  priced: z
+    .strictObject({
+      itemId: id.optional(),
+      groupId: id.optional(),
+      // When it was handed over: prices published since are for others.
+      frozenAt: time.optional(),
+    })
+    .optional(),
 });
 export type BillingQuoteEvidence = z.infer<typeof BillingQuoteEvidenceSchema>;
 

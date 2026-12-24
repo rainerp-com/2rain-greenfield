@@ -8,6 +8,11 @@ import {
   type BillingQuoteEvidence,
 } from './billing-evidence.js';
 import {
+  agreedOnRecord,
+  pinnedSet,
+  pinnedTables,
+} from './billing-selection.js';
+import {
   coverOf,
   coverSpans,
   daysWithin,
@@ -78,10 +83,19 @@ export interface BillingSourceFence {
    * price is reached. Its periods are shorter than those of the same rule
    * without that. Kept with the line, never compared. */
   readonly reached?: true | undefined;
+  /** PRICE-KIND-1: the price last agreed on the record, or taken back, when it
+   * was worked out (`newestOnRecord`). A draft from before a later one is
+   * stale: it was made at another price. Absent without any. */
+  readonly agreed?: string | undefined;
   /** FEE-28-1: beside `reached`, the percentages the rule charged on this time
    * (`reachedPercentages`); absent without any. Kept with the line, never
    * compared. */
   readonly percentages?: readonly string[] | undefined;
+  /** BATCH-268: the cents credited on invoices of a hand-over that was taken
+   * back, which its charge counted as not billed and so asked again. It tells
+   * which of those credits a bill took up, with no clock and no order. Kept with
+   * the line, never compared; absent without any. */
+  readonly credited?: string | undefined;
 }
 
 /** A start live lines were counted from, and how far time was billed on it. */
@@ -108,7 +122,28 @@ export interface BillingCoverageLine {
    * cents are no longer what the draft carries (never set once issued). */
   readonly edited?: boolean | undefined;
   readonly fence: BillingSourceFence;
+  /** BATCH-268: it billed a hand-over that was taken back (`beforeTakeBack`), so
+   * it says of no day how many units it is charged for. */
+  readonly undone?: true | undefined;
 }
+
+/** HIRE-CORRECT-1: whether an issued line billed a booking that was taken back since, and not
+ * the one that stands: the record's use has counted on past it. */
+export const ofEarlierBooking = (
+  line: Pick<BillingCoverageLine, 'issued' | 'released' | 'fence'>,
+  since: string | undefined,
+): boolean => !line.released && beforeTakeBack(line, since);
+/** BATCH-268: the same of a line that was voided since: whether it billed a
+ * hand-over that was taken back, of an earlier booking or of the one that
+ * stands (`CorrectedUse.since` and `again`). */
+export const beforeTakeBack = (
+  line: Pick<BillingCoverageLine, 'issued' | 'fence'>,
+  ...takenBack: readonly (string | undefined)[]
+): boolean =>
+  line.issued &&
+  takenBack.some(
+    (since) => since !== undefined && BigInt(line.fence.cursor) < BigInt(since),
+  );
 
 export interface BillingCoverage {
   /** Bumped by every Generate that writes; compared under the row lock. */
@@ -134,11 +169,16 @@ export const EMPTY_BILLING_COVERAGE: BillingCoverage = Object.freeze({
   lines: [],
 });
 
+/** Whether two quantities, written as numbers, are the same. */
+export const sameQuantity = (a: string | undefined, b: string | undefined) =>
+  a === b || (a !== undefined && b !== undefined && Number(a) === Number(b));
+
 export function sameFence(a: BillingSourceFence, b: BillingSourceFence) {
   return (
     a.recordId === b.recordId &&
     a.revision === b.revision &&
     a.cursor === b.cursor &&
+    (a.agreed ?? null) === (b.agreed ?? null) &&
     (a.parent?.recordId ?? null) === (b.parent?.recordId ?? null) &&
     (a.parent?.revision ?? null) === (b.parent?.revision ?? null)
   );
@@ -247,6 +287,80 @@ export function liveCoverage(
   return { live, stale };
 }
 
+/** Days of one charge, and the quantity they were first invoiced for: null
+ * when the invoice did not keep it. */
+export interface BilledQuantity {
+  readonly componentId: string;
+  readonly occurrence: string;
+  readonly start: string;
+  readonly end: string;
+  readonly quantity: string | null;
+}
+
+/**
+ * REPEAT-BILL-1: which quantity every invoiced day was charged for. The FIRST
+ * invoice ever issued for a day decides, also after it was voided: a changed
+ * quantity counts from the first day no invoice was issued for, and a voided
+ * period is billed again for what it was billed for. A draft decides nothing,
+ * so it is always drafted again for the quantity of now. Nor does an invoice for
+ * a hand-over that never took place (HIRE-CORRECT-1): the one that stands is
+ * charged from its own first day.
+ */
+export function billedQuantities(
+  coverage: Pick<BillingCoverage, 'chargeSets' | 'lines'>,
+): readonly BilledQuantity[] {
+  const order = new Map(
+    coverage.chargeSets.map((set, k) => [set.chargeSetId, k]),
+  );
+  const issued = coverage.lines
+    .filter((line) => line.issued && !line.undone)
+    .sort(
+      (a, b) =>
+        (order.get(a.chargeSetId) ?? 0) - (order.get(b.chargeSetId) ?? 0),
+    );
+  const known = new Map<
+    string,
+    { start: number; end: number; quantity: string | null }[]
+  >();
+  for (const line of issued) {
+    const k = key(line.componentId, line.occurrence);
+    const days = known.get(k) ?? [];
+    // A line stored without its days says them by its printed period.
+    const spans = line.covers?.length
+      ? coverSpans(line)
+      : [[Date.parse(line.periodStart), Date.parse(line.periodEnd)] as const];
+    const quantity = line.fence.quantity ?? null;
+    const taken = days.map(({ start, end }): Span => [start, end]);
+    days.push(
+      ...spans.flatMap(([from, to]) =>
+        uncovered(from, to, taken).map(([start, end]) => ({
+          start,
+          end,
+          quantity,
+        })),
+      ),
+    );
+    known.set(k, days);
+  }
+  return [...known].flatMap(([k, days]) => {
+    const [componentId, occurrence] = JSON.parse(k) as [string, string];
+    const joined: typeof days = [];
+    for (const day of days.sort((a, b) => a.start - b.start)) {
+      const last = joined.at(-1);
+      if (last && last.end === day.start && last.quantity === day.quantity)
+        last.end = day.end;
+      else joined.push({ ...day });
+    }
+    return joined.map(({ start, end, quantity }) => ({
+      componentId,
+      occurrence,
+      start: new Date(start).toISOString(),
+      end: new Date(end).toISOString(),
+      quantity,
+    }));
+  });
+}
+
 /**
  * The review's prior state: the checkpoint (the latest live charge set's
  * closed cycle end; the anchor when none), the cents of live lines per
@@ -339,6 +453,7 @@ export function coverageEvidence(
     termPins,
     pricedAt,
     billedFrom,
+    billedQuantities: billedQuantities(coverage),
     stale: stale.map((line) => line.lineId).sort(),
     revision: coverage.revision,
     digest: stateDigest,
@@ -852,9 +967,6 @@ export function periodBilledBefore<Charge extends PlanPeriodCharge>(
   return by === undefined ? null : { charges, moved, by };
 }
 
-const sameQuantity = (a: string | undefined, b: string | undefined) =>
-  a === b || (a !== undefined && b !== undefined && Number(a) === Number(b));
-
 /** A stored charge line of the record, under the plan that drafted it. */
 export interface RecordCharge extends PlanPeriodCharge {
   readonly lineId: string;
@@ -969,12 +1081,33 @@ export function usablePins(
   current: BillingSourceFence,
   tables: BillingQuoteEvidence['tables'],
 ): BillingCoverage['termPins'] {
-  if (liveCoverage(coverage, current).live.length) return coverage.termPins;
-  const known = new Set(
-    tables.map(({ publishedAt, ...table }) => {
-      void publishedAt; // a pin digests the price list without it
-      return digest(table);
-    }),
+  const { live } = liveCoverage(coverage, current);
+  // PRICE-KIND-1: a pin holds a price for time an issued line bills. One only
+  // a draft left behind never outlives a price agreed on the record since, or
+  // one that was agreed and taken back: a person chose otherwise.
+  const agreed = tables.some((t) => t.selector.kind === 'record');
+  if (live.length && !agreed) return coverage.termPins;
+  const issuedThrough = Math.max(
+    ...live.flatMap((line) =>
+      line.issued ? [Date.parse(line.periodEnd)] : [],
+    ),
   );
-  return coverage.termPins.filter((pin) => known.has(pin.tableDigest));
+  return coverage.termPins.filter((pin) => {
+    if (Date.parse(pin.opening) < issuedThrough) return true;
+    const held = pinnedTables(tables, pin.version);
+    if (
+      !held ||
+      pin.tableDigest !==
+        pinnedSet({
+          table: held.table,
+          assignment: null,
+          ...(held.fill && { fill: { table: held.fill } }),
+        }).tableDigest
+    )
+      return false;
+    const agreed = agreedOnRecord(tables, Date.parse(pin.opening))?.version;
+    return agreed === undefined
+      ? held.table.selector.kind !== 'record'
+      : held.table.version === agreed;
+  });
 }

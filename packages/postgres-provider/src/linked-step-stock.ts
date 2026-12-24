@@ -23,6 +23,7 @@ import {
   type SemanticOperationExecutionRequest,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import {
+  CustodyBookingRefused,
   custodyBinding,
   readCustodyImage,
   type CustodyBinding,
@@ -65,6 +66,32 @@ export function stepStockOperation(
   );
 }
 
+/** Whether the hand-overs of this step's booking role, and their stock, can be
+ * put right in the pinned release. */
+export function stepCorrects(
+  view: View,
+  step: Pick<CompiledLinkedStep, 'operationId'>,
+): boolean {
+  const catalog = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  const slotId = (
+    catalog.find(({ operationId }) => operationId === step.operationId) as
+      { readonly booking?: { readonly slotId?: string } } | undefined
+  )?.booking?.slotId;
+  return (
+    slotId !== undefined &&
+    catalog.some(
+      (op) =>
+        op.lifecycle === 'active' &&
+        'booking' in op &&
+        op.booking?.slotId === slotId &&
+        op.booking.operation === 'correctActuals' &&
+        op.booking.records === undefined,
+    )
+  );
+}
+
 export interface StepStock {
   readonly binding: CustodyBinding;
   readonly subject: CustodySubject;
@@ -90,30 +117,36 @@ export async function readStepStock(
     readonly phase: 'out' | 'back';
     /** The time the person stated, else null: the moment of the yes. */
     readonly at: string | null;
+    /** Its role's hand-overs and returns can be put right (`stepCorrects`). */
+    readonly corrects: boolean;
   },
 ): Promise<StepStock | null> {
   const transaction = stockTransactionEntity(storage);
   if (!transaction) throw new Error('This release stores no stock.');
   const binding = custodyBinding(storage, stockOperationId);
   const { company, unitId, bookingId, revision, phase, at } = booked;
+  const last = await unitStockLeg(
+    client,
+    request.context,
+    binding,
+    transaction,
+    company,
+    bookingId,
+    revision,
+  );
+  // HIRE-CORRECT-1: it went out and came back on this booking, so that
+  // hand-over was taken back. This one is a way out of its own, as after an
+  // exchange (`#stockOf`); without the choice nothing tells the two apart.
+  const again = phase === 'out' && last?.back === true;
+  if (again && !booked.corrects)
+    throw new CustodyBookingRefused('booking.handedOverBefore');
   const subject = unitStockSubject(binding, transaction, {
     company,
     unitId,
     bookingId,
     phase,
     effectiveAt: at,
-    leg:
-      phase === 'out'
-        ? null
-        : ((await unitStockLeg(
-            client,
-            request.context,
-            binding,
-            transaction,
-            company,
-            bookingId,
-            revision,
-          )) ?? null),
+    leg: again ? revision + 1 : phase === 'out' ? null : (last?.leg ?? null),
   });
   const image = await readCustodyImage(
     client,

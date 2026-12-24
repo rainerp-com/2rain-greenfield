@@ -158,6 +158,8 @@ export const JOB_STEPS: readonly Step[] = [
     [
       ['Complete', 'clocksStopped'],
       ['Close completed', 'partsTaken'],
+      // JOB-RIGHT-1: no job is cancelled while its parts are out.
+      ['Cancel', 'partsBack'],
     ] as const
   ).map(([action, kind]): Step => ({
     name: `${action} waits: ${kind}`,

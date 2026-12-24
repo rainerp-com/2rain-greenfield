@@ -281,10 +281,6 @@ export const chargeOnce: Scenario = async (shop, day) => {
 const KEPT =
   /“Amount” cannot change: it is on issued .*Void that invoice first, or leave the record as it is and credit the invoice\./u;
 
-/** What a refused void says today, whatever the reason was. */
-const NO_REASON =
-  'SOMETHING WENT WRONG Save unavailable The semantic operation could not be completed safely. Check the record, then ask for this operation again. Reference: OPERATION_UNAVAILABLE';
-
 /** S2's job: 5 hoses at 4.00 sold at 11.00, and three hours: 247.00. */
 async function tractor(shop: Shop, day: Day, name: string) {
   const job = await day.job(name, [
@@ -323,11 +319,14 @@ export const hoseBack: Scenario = async (shop, day) => {
   assert.equal(await owed(), '236.00');
   assert.equal((await day.costs(job)).parts, '16.00');
   assert.equal(await day.creditAgain(job), 0);
-  // Undo: the credit away, 247.00 again. TODAY WRONG: a credit that is used
-  // on its invoice must be released first, and nothing says so.
+  // Undo: the credit away, 247.00 again. It is used on its invoice, so it is
+  // released first, and the refusal says so (HIRE-RIGHT-1).
   await o.visit(credit.address);
   await o.press('Void');
-  assert.equal(await o.pressRefused('Confirm Void'), NO_REASON);
+  assert.match(
+    await o.pressRefused('Confirm Void'),
+    /CAD 11\.00 of it is applied to other records, so it cannot be voided\. Release that first: open “Show applied amounts” here and press Release, then void it\. Nothing was changed\./u,
+  );
   await o.visit(credit.address);
   await o.press('Show applied amounts');
   await o.press('Release');
@@ -390,7 +389,10 @@ export const paidInvoice: Scenario = async (shop, day) => {
   assert.equal(await owed(), '0.00');
   await o.visit(invoice.address);
   await o.press('Void');
-  assert.equal(await o.pressRefused('Confirm Void'), NO_REASON);
+  assert.match(
+    await o.pressRefused('Confirm Void'),
+    /A payment or credit of CAD 247\.00 is applied to it, so it cannot be voided\. Release that first: open the payment or credit, “Show applied amounts”, and press Release\. Then void this one\. Nothing was changed\./u,
+  );
   await o.home();
   assert.equal(await owed(), '0.00');
   await day.putBack(
@@ -643,11 +645,27 @@ const PART_OWED = /has 1 not taken from stock/u;
 export const cancelling: Scenario = async (shop, day) => {
   const { o } = shop;
   const job = await day.job('Cancelled', [FILTER('3')]);
-  await day.take(job);
+  const slip = await day.take(job);
   await o.visit(job);
   await o.press('Cancel');
-  assert.match(await o.text(), /Not billed yet: CAD 54\.00 before tax\./u);
-  // TODAY WRONG: expected refused until the 3 filters are put back.
+  // The review says it before the press, and the press is refused.
+  assert.match(
+    await o.text(),
+    /still has parts from stock: line 1 \(P-1\) 3 EA, CAD 54\.00\. Put them back first\./u,
+  );
+  assert.match(await o.pressRefused('Confirm Cancel'), /Put them back first/u);
+  await day.putBack(
+    slip,
+    'Oil filter',
+    ['3', '3'],
+    'No, they are no longer owed',
+  );
+  await o.visit(job);
+  await o.press('Cancel');
+  assert.doesNotMatch(
+    await o.text(),
+    /still has parts from stock|not possible now/u,
+  );
   await o.press('Confirm Cancel');
   assert.match(await o.text(), /Cancel complete\./u);
   const said = await day.refusedBill(job, 'Bill what was taken');

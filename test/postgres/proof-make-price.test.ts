@@ -1,9 +1,9 @@
-// postgres-suite: postgres-335 (estimate 370 s)
+// postgres-suite: postgres-328 (estimate 370 s)
 /**
  * PROOF-1, SCENARIOS-MAKE.md 3 to 9, 14, 15 and 18: hours, sizes, prices of
  * parts, a section priced or typed, extras, and how long a section takes, on
- * PostgreSQL. Every expected figure is the scenario's own. "TODAY WRONG" states
- * what the program does now; it turns red when the cure is in.
+ * PostgreSQL. Every expected figure is the scenario's own. JOB-RIGHT-1 cured 9
+ * and 14: the owner says that a labour type can end, and what stays agreed.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -279,16 +279,31 @@ test('making to order, prices', { timeout: 900_000 }, async (t) => {
       const archived = await remove(LABOUR, bench);
       t.diagnostic(`9, archiving a labour type in use: ${archived}`);
       assert.equal(await shown(TASK, quoted, 'price'), '525.00');
-      if (archived === 'succeeded') {
-        assert.match(await refusal(use('Grind')), /MODULE_RELATION_VIOLATION/u);
-        assert.equal(
-          await w.tried(`${LABOUR}_restore`, {
-            recordId: bench,
-            expectedRevision: revision + 1,
-          }),
-          'succeeded',
-        );
-      }
+      assert.equal(archived, 'succeeded');
+      // Nobody can choose it for a new line; the old one is still worked with.
+      assert.match(await refusal(use('Grind')), /MODULE_RELATION_VIOLATION/u);
+      await w.edit(TASK, quoted, { quantity: '48' });
+      assert.equal(await shown(TASK, quoted, 'price'), '1050.00');
+      assert.match(await w.page(SECTION, s), /Bench/u);
+      await w.edit(TASK, quoted, { quantity: '24' });
+      // A line taken off by mistake comes back with it.
+      const stood = await w.revision(TASK, quoted);
+      assert.equal(await remove(TASK, quoted), 'succeeded');
+      assert.equal(
+        await w.tried(`${TASK}_restore`, {
+          recordId: quoted,
+          expectedRevision: stood + 1,
+        }),
+        'succeeded',
+      );
+      assert.equal(await shown(TASK, quoted, 'price'), '525.00');
+      assert.equal(
+        await w.tried(`${LABOUR}_restore`, {
+          recordId: bench,
+          expectedRevision: revision + 1,
+        }),
+        'succeeded',
+      );
       await use('Grind');
     });
 
@@ -337,14 +352,26 @@ test('making to order, prices', { timeout: 900_000 }, async (t) => {
       await w.move(SECTION, await section(id, { typed_price: '1' }), 'include');
       assert.equal(await jobPrice(id), '10001.00');
     });
-    await t.test(
-      'TODAY WRONG 14: an agreed section can be removed, and the agreed price falls to 0.00, expected refused',
-      async () => {
-        const { id, north } = await agreed();
-        assert.equal(await remove(SECTION, north), 'succeeded');
-        assert.equal(await jobPrice(id), '0.00');
-      },
-    );
+    await t.test('14 an agreed section cannot be removed', async () => {
+      const { id, north } = await agreed();
+      const task = await refusal(
+        line(TASK, north, {
+          task: 'Weld',
+          quantity: '1',
+          hours_each: '1',
+          rate: '1',
+        }),
+      );
+      const said = await remove(SECTION, north);
+      t.diagnostic(`14, archiving an agreed section: ${said}`);
+      for (const one of [said, task])
+        assert.match(one, /MODULE_RECORD_KEPT.*stays as it was agreed/su);
+      assert.equal(await jobPrice(id), '10000.00');
+      // Undo: a quote again, and it can be taken off.
+      await w.move(JOB, id, 'back_to_quote');
+      assert.equal(await remove(SECTION, north), 'succeeded');
+      assert.equal(await jobPrice(id), '0.00');
+    });
 
     await t.test('18 how long a section takes', async () => {
       const days = async (s: string) => Number(await shown(SECTION, s, 'days'));

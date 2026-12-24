@@ -31,6 +31,7 @@ import {
 } from '../../../packages/customization/src/booking-states.js';
 import {
   askedByBlock,
+  LATER_NOT_OFFERED,
   proposesToKeep,
   draftResourcePlanChange,
   draftResourceStatusChange,
@@ -138,6 +139,16 @@ import {
   slotStockSentence,
   type SlotStockTarget,
 } from '../../../packages/customization/src/booking-slot-stock.js';
+import {
+  draftSlotCorrections,
+  slotCorrectionsSentence,
+  type SlotCorrectionsTarget,
+} from '../../../packages/customization/src/booking-slot-corrections.js';
+import {
+  draftSlotDates,
+  slotDatesWords,
+  type SlotDatesTarget,
+} from '../../../packages/customization/src/booking-slot-dates.js';
 import {
   draftSlotExchange,
   slotExchangeSentence,
@@ -278,6 +289,7 @@ import { acceptedContentTypes } from '../../../packages/customization/src/field-
 import {
   fieldComparisonValidationDraft,
   literalValidationDraft,
+  UNANSWERED_COUNTS_AS_NO,
   VALIDATION_COMPARISONS,
   type LiteralValidationTarget,
 } from '../../../packages/customization/src/validation-draft.js';
@@ -329,6 +341,7 @@ interface CustomizationStatus {
 interface CustomizationTargets {
   readonly guardMoves?: ServiceTargets['guardMoves'];
   readonly postingRuleForms?: ServiceTargets['postingRuleForms'];
+  readonly unpostedActions?: ServiceTargets['unpostedActions'];
   readonly bookingStates?: ServiceTargets['bookingStates'];
   readonly bookingRules?: ServiceTargets['bookingRules'];
   readonly lineFills?: ServiceTargets['lineFills'];
@@ -351,6 +364,8 @@ interface CustomizationTargets {
   readonly bookingSlotStock?: ServiceTargets['bookingSlotStock'];
   readonly bookingSlotPeriods?: ServiceTargets['bookingSlotPeriods'];
   readonly bookingSlotExchange?: ServiceTargets['bookingSlotExchange'];
+  readonly bookingSlotDates?: ServiceTargets['bookingSlotDates'];
+  readonly bookingSlotCorrections?: ServiceTargets['bookingSlotCorrections'];
   readonly bookingSlotDownTime?: ServiceTargets['bookingSlotDownTime'];
   readonly bookingSlotChargeStop?: ServiceTargets['bookingSlotChargeStop'];
   readonly bookableResources?: ServiceTargets['bookableResources'];
@@ -571,9 +586,15 @@ import {
 import {
   endPostingRulePreview,
   postingRuleForms,
+  unpostedActionsList,
   postingRulePreview,
   postingRuleSubmission,
 } from './customize-posting-rule.js';
+import {
+  GAPS_WORDS,
+  PRICED_BY_ORDER,
+  pricedByOf,
+} from '../../../packages/customization/src/priced-by-words.js';
 import { draftCollect } from '../../../packages/customization/src/collect-draft.js';
 import {
   logicBlockFromForm,
@@ -1709,6 +1730,49 @@ export async function renderCustomizeScreen(
           );
         if (
           submission.kind === 'addBookingSlotTasks' &&
+          submission.correctionsAction
+        )
+          return drafted(
+            await service.draft(
+              draftSlotCorrections(
+                (await loadTargets()).bookingSlotCorrections ?? [],
+                {
+                  action:
+                    submission.correctionsAction === 'stopCorrections'
+                      ? 'stopCorrections'
+                      : 'allowCorrections',
+                  slotId: String(submission.slotId ?? ''),
+                },
+              ),
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
+        if (submission.kind === 'addBookingSlotTasks' && submission.datesAction)
+          return drafted(
+            await service.draft(
+              draftSlotDates((await loadTargets()).bookingSlotDates ?? [], {
+                slotId: String(submission.slotId ?? ''),
+                ...(submission.datesAction === 'stopDates'
+                  ? { action: 'stopDates' }
+                  : {
+                      action: 'allowDates',
+                      ...(submission.datesStart && {
+                        start: String(submission.datesStart),
+                      }),
+                      ...(submission.datesEnd && {
+                        end: String(submission.datesEnd),
+                      }),
+                    }),
+              }),
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
+        if (
+          submission.kind === 'addBookingSlotTasks' &&
           submission.downTimeAction
         )
           return drafted(
@@ -2793,6 +2857,8 @@ function overviewGroups(
         bookingSlotStockForms(targets.bookingSlotStock ?? []),
         bookingSlotPeriodForms(targets.bookingSlotPeriods ?? []),
         bookingSlotExchangeForms(targets.bookingSlotExchange ?? []),
+        bookingSlotDatesForms(targets.bookingSlotDates ?? []),
+        bookingSlotCorrectionsForms(targets.bookingSlotCorrections ?? []),
         bookingSlotPauseForms(targets.bookingSlotDownTime ?? []),
         bookingSlotStopForms(targets.bookingSlotChargeStop ?? []),
         bookingStatesForms(targets.bookingStates ?? []),
@@ -2817,6 +2883,7 @@ function overviewGroups(
         linkedStepRemovalForms(targets.linkedStepRemovals ?? []) +
         openedRecordForms(targets.openedRecords ?? []) +
         openedRecordRemovalForms(targets.openedRecordRemovals ?? []) +
+        unpostedActionsList(targets.unpostedActions ?? []) +
         postingRuleForms(targets.postingRuleForms ?? []) +
         permissionForm(targets),
     },
@@ -3818,7 +3885,7 @@ function validationForm(
     .join('');
   const comparison =
     target.fields.length > 1 || related
-      ? `<form method="post" data-customize-form="compareValidationFields">${subject}<input type="hidden" name="check" value="compareFields"><fieldset class="panel"><legend>Compare fields</legend><label>Field to check <select name="fieldId" required>${fields}</select></label><label>Comparison <select name="operator" required>${comparisons}</select></label><label>Other field <select name="otherField" required><option value="">Choose a field</option><optgroup label="This record">${fields}</optgroup>${related ? `<optgroup label="Related record">${related}</optgroup>` : ''}</select></label>${related ? '<p class="hint">A comparison with a related record is checked only when the link is set: a record with no related record passes.</p>' : ''}<label>Message when the comparison fails <input name="message" maxlength="240" required></label><p><button class="primary-action">Draft field comparison</button></p></fieldset></form>`
+      ? `<form method="post" data-customize-form="compareValidationFields">${subject}<input type="hidden" name="check" value="compareFields"><fieldset class="panel"><legend>Compare fields</legend><label>Field to check <select name="fieldId" required>${fields}</select></label><label>Comparison <select name="operator" required>${comparisons}</select></label><label>Other field <select name="otherField" required><option value="">Choose a field</option><optgroup label="This record">${fields}</optgroup>${related ? `<optgroup label="Related record">${related}</optgroup>` : ''}</select></label>${related ? '<p class="hint">A comparison with a related record is checked only when the link is set: a record with no related record passes.</p>' : ''}${target.fields.some((f) => f.valueType.kind === 'boolean') ? `<p class="hint">${escapeHtml(UNANSWERED_COUNTS_AS_NO)}</p>` : ''}<label>Message when the comparison fails <input name="message" maxlength="240" required></label><p><button class="primary-action">Draft field comparison</button></p></fieldset></form>`
       : '';
   return `${pageHeading('Add validation for ' + target.label)}${literal}${comparison}${backLink()}`;
 }
@@ -4733,6 +4800,14 @@ function describe(patch: PatchSummary): string {
         return choices.exchange
           ? 'The booked record can be exchanged for another'
           : 'The booked record can no longer be exchanged';
+      if (choices && 'dates' in choices)
+        return choices.dates
+          ? 'The dates of a booking can be changed on its page'
+          : 'The dates of a booking can no longer be changed on its page';
+      if (choices && 'corrections' in choices)
+        return choices.corrections
+          ? 'A recorded hand-over or return can be put right on its page'
+          : 'A recorded hand-over or return can no longer be put right on its page';
       if (choices && 'downTime' in choices)
         return choices.downTime
           ? 'Time the booked record did not work can be recorded, and is not charged'
@@ -6483,6 +6558,10 @@ export function ownWorkSubmission(
   if (fact) return fact;
   if (form.requires === 'partsTaken' && target.parts)
     return { kind: 'partsTaken' };
+  if (form.requires === 'partsBack' && target.parts)
+    return { kind: 'partsBack' };
+  if (form.requires === 'partsBilled' && target.partsBill)
+    return { kind: 'partsBilled' };
   if (form.requires === 'clocksStopped' && target.clocks)
     return { kind: 'clocksStopped' };
   const table =
@@ -6531,6 +6610,20 @@ export function ownWorkForms(target: GuardMoveTarget): string[] {
             `${target.label} waits for its parts`,
             `Before an action on ${target.label}, what its lines ask for is compared with what was taken from stock.`,
             'partsTaken',
+          ),
+          form(
+            `${target.label} waits until its parts are back`,
+            `Before an action on ${target.label}, it is looked at whether something taken from stock for it is still out. The parts are named with their value.`,
+            'partsBack',
+          ),
+        ]
+      : []),
+    ...(target.partsBill
+      ? [
+          form(
+            `${target.label} waits until its parts are billed`,
+            `Before an action on ${target.label}, it is looked at whether something taken from stock for it, and not put back, is on no issued invoice. The parts are named with their value.`,
+            'partsBilled',
           ),
         ]
       : []),
@@ -7133,11 +7226,22 @@ function resourceStatusForms(blocks: BookingRuleTargets['blocks']): string {
   return blocks
     .flatMap((t) =>
       t.fields.map((field) => {
-        const current =
+        const stands:
+          | { readonly values: string[]; readonly later?: string[] | undefined }
+          | undefined =
           t.current?.predicate?.fieldId === field.fieldId
-            ? t.current.predicate.values
-            : [];
-        return `<form method="post" data-resource-status="${escapeHtml(t.resourceEntity)}"><fieldset class="panel"><legend>When can ${escapeHtml(t.label)} not be booked?</legend><p>While its ${escapeHtml(field.label)} is one of these, it takes no new booking. Bookings it has stay.${t.current?.predicate && !current.length ? ' This replaces the status that stops bookings now.' : ''}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareResourceBlock"><input type="hidden" name="resourceEntity" value="${escapeHtml(t.resourceEntity)}"><input type="hidden" name="statusField" value="${escapeHtml(field.fieldId)}">${field.values.map((v) => `<label><input type="checkbox" name="status:${escapeHtml(v.valueId)}"${current.includes(v.valueId) ? ' checked' : ''}> ${escapeHtml(v.label)}</label>`).join(' ')}<button>Review when it cannot be booked</button></fieldset></form>`;
+            ? t.current.predicate
+            : undefined;
+        const current = stands?.values ?? [];
+        // HIRE-RIGHT-1: only where a booking names the one it takes.
+        const passing = field.values.filter((v) =>
+          t.laterValues.includes(v.valueId),
+        );
+        const lasting = field.values.filter((v) => !passing.includes(v));
+        const later = passing.length
+          ? `<p>Which of these pass by themselves? A booking that begins later can then be made meanwhile. Whoever books is told, and nothing is handed over until it has passed. Leave out one that ${escapeHtml(t.label)} may not come back from, such as a loss.</p>${passing.map((v) => `<label><input type="checkbox" name="later:${escapeHtml(v.valueId)}"${stands?.later?.includes(v.valueId) ? ' checked' : ''}> ${escapeHtml(v.label)}: can be booked for later</label>`).join(' ')}${lasting.map((v) => `<p class="hint">${escapeHtml(LATER_NOT_OFFERED(v.label))}</p>`).join('')}`
+          : '';
+        return `<form method="post" data-resource-status="${escapeHtml(t.resourceEntity)}"><fieldset class="panel"><legend>When can ${escapeHtml(t.label)} not be booked?</legend><p>While its ${escapeHtml(field.label)} is one of these, it takes no new booking. Bookings it has stay.${t.current?.predicate && !current.length ? ' This replaces the status that stops bookings now.' : ''}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareResourceBlock"><input type="hidden" name="resourceEntity" value="${escapeHtml(t.resourceEntity)}"><input type="hidden" name="statusField" value="${escapeHtml(field.fieldId)}">${field.values.map((v) => `<label><input type="checkbox" name="status:${escapeHtml(v.valueId)}"${current.includes(v.valueId) ? ' checked' : ''}> ${escapeHtml(v.label)}</label>`).join(' ')}${later}<button>Review when it cannot be booked</button></fieldset></form>`;
       }),
     )
     .join('');
@@ -7151,8 +7255,19 @@ function resourceStatusFrom(
   const values = Object.keys(form)
     .filter((key) => key.startsWith('status:') && form[key] === 'on')
     .map((key) => key.slice('status:'.length));
+  const later = Object.keys(form)
+    .filter((key) => key.startsWith('later:') && form[key] === 'on')
+    .map((key) => key.slice('later:'.length));
+  if (later.some((value) => !values.includes(value)))
+    throw new Error(
+      'A status that can be booked for later has to be ticked as one that stops bookings too.',
+    );
   const predicate = values.length
-    ? { fieldId: String(form.statusField), values }
+    ? {
+        fieldId: String(form.statusField),
+        values,
+        ...(later.length && { later }),
+      }
     : undefined;
   const asked = block ? askedByBlock(block, predicate) : [];
   const given = asked.flatMap(({ entity, action, link }, index) => {
@@ -7536,7 +7651,7 @@ function ratePlanForms(targets: RatePlanBindingTargets | undefined): string {
   return targets.billedTypes
     .map(
       (t) =>
-        `<form method="post"><fieldset class="panel"><legend>Bill ${escapeHtml(t.label)} by a rate plan</legend><p>Quotes the plan on each ${escapeHtml(t.label)}, adds the person-confirmed price actions and, with an invoice type, a person-confirmed Generate charges action. Prices are published separately.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="bindRatePlan"><input type="hidden" name="billedType" value="${escapeHtml(t.entityId)}">${t.boundAs ? `<label>Binding name (${escapeHtml(t.label)} is billed already: name this way of billing it, such as fees) <input name="binding" required maxlength="23" pattern="[a-z][a-z0-9]*(_[a-z0-9]+)*"></label>` : ''}<label>Rate plan <select name="plan">${plans}</select></label><label>Customer <select name="customer">${options(t.customers.map((c) => [c.id, c.label]))}</select></label><label>Currency <select name="currency">${options(t.currencies.map((c) => [c.id, c.label]))}</select></label><label>Starts ${dateSelect('start', t.dateTimes, START, END)}</label><label>Ends ${dateSelect('end', t.dateTimes, END, START)}</label>${t.quantities.length ? `<label>Quantity <select name="quantity"><option value="">None</option>${options(t.quantities.map((c) => [c.id, c.label]))}</select></label>` : ''}<label>Time zone <input name="zone" required maxlength="100" placeholder="America/Edmonton"></label><label>What is billed <select name="source"><option value="">The agreed start to end</option>${options(t.slots.map((c) => [c.id, `Each hand-over to its return of ${c.label}`]))}</select></label><label>When charges are billed <select name="timing"><option value="">As the plan says</option><option value="advance">In advance</option>${targets.invoices.some((i) => i.credit) ? '<option value="advanceUnusedBack">In advance; after an early end, time that was not used is given back</option>' : ''}<option value="arrears">In arrears</option></select></label><label>Generate charges onto <select name="documentType"><option value="">No invoice (quote only)</option>${options(invoices)}</select></label>${
+        `<form method="post"><fieldset class="panel"><legend>Bill ${escapeHtml(t.label)} by a rate plan</legend><p>Quotes the plan on each ${escapeHtml(t.label)}, adds the person-confirmed price actions and, with an invoice type, a person-confirmed Generate charges action. Prices are published separately.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="bindRatePlan"><input type="hidden" name="billedType" value="${escapeHtml(t.entityId)}">${t.boundAs ? `<label>Binding name (${escapeHtml(t.label)} is billed already: name this way of billing it, such as fees) <input name="binding" required maxlength="23" pattern="[a-z][a-z0-9]*(_[a-z0-9]+)*"></label>` : ''}<label>Rate plan <select name="plan">${plans}</select></label><label>Customer <select name="customer">${options(t.customers.map((c) => [c.id, c.label]))}</select></label><label>Currency <select name="currency">${options(t.currencies.map((c) => [c.id, c.label]))}</select></label><label>Starts ${dateSelect('start', t.dateTimes, START, END)}</label><label>Ends ${dateSelect('end', t.dateTimes, END, START)}</label>${t.quantities.length ? `<label>Quantity <select name="quantity"><option value="">None</option>${options(t.quantities.map((c) => [c.id, c.label]))}</select></label>` : ''}<label>Time zone <input name="zone" required maxlength="100" placeholder="America/Edmonton"></label><label>What is billed <select name="source"><option value="">The agreed start to end</option>${options(t.slots.map((c) => [c.id, `Each hand-over to its return of ${c.label}`]))}</select></label>${t.pricedBy ? `<label>Its prices are <select name="pricedBy"><option value="">The same for everything</option>${options(t.pricedBy.map((o) => [o.id, `Can differ for ${o.label}`]))}</select></label><label><input type="checkbox" name="fillGaps" value="1">When a price is left out, use the price for everyone</label><p>${escapeHtml(PRICED_BY_ORDER)} ${escapeHtml(GAPS_WORDS.leave)}</p>` : ''}<label>When charges are billed <select name="timing"><option value="">As the plan says</option><option value="advance">In advance</option>${targets.invoices.some((i) => i.credit) ? '<option value="advanceUnusedBack">In advance; after an early end, time that was not used is given back</option>' : ''}<option value="arrears">In arrears</option></select></label><label>Generate charges onto <select name="documentType"><option value="">No invoice (quote only)</option>${options(invoices)}</select></label>${
           targets.invoices.some((i) => i.taxed)
             ? `<label>Tax code for every charge (taxed invoices: ${escapeHtml(
                 targets.invoices
@@ -7597,6 +7712,10 @@ function ratePlanSubmission(
     throw new Error(
       'A posting role or tax code applies to drafted charges: choose an invoice to generate charges onto, or leave them empty.',
     );
+  const pricedBy = value('pricedBy') ? pricedByOf(value('pricedBy')) : null;
+  // Its lines then say which price was used, in their first text field.
+  const words = targets.invoices.find((i) => i.entityId === documentType)
+    ?.lineTexts?.[0]?.id;
   return {
     kind: 'bindRatePlan',
     ...(value('binding') && { binding: value('binding') }),
@@ -7619,6 +7738,12 @@ function ratePlanSubmission(
           ...(unusedBack && { earlyReturn: { bill: 'actualEnd' } }),
         }
       : { kind: 'agreedInterval' },
+    ...(pricedBy && {
+      pricedBy: {
+        ...pricedBy,
+        ...(value('fillGaps') && { gaps: 'fromList' }),
+      },
+    }),
     ...(timing && {
       timing: Object.fromEntries(
         timed.map((componentId) => [
@@ -7636,6 +7761,7 @@ function ratePlanSubmission(
     ...(documentType && {
       drafts: {
         documentType,
+        ...(pricedBy && words && { wordsField: words }),
         ...((roleId || taxCode) && {
           lines: components.map((componentId) => ({
             componentId,
@@ -7899,6 +8025,40 @@ function bookingSlotExchangeForms(
     .join('');
 }
 
+/** HIRE-CORRECT-1: whether what was recorded of a tracked role's hand-over or
+ * return can be put right on its page. */
+function bookingSlotCorrectionsForms(
+  targets: readonly SlotCorrectionsTarget[],
+): string {
+  return targets
+    .map((t) => {
+      const name = `${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}`;
+      const form = (
+        action: string,
+        legend: string,
+        words: string,
+        button: string,
+      ) =>
+        `<form method="post"><fieldset class="panel"><legend>${legend}</legend><p>${escapeHtml(words)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}"><input type="hidden" name="correctionsAction" value="${action}"><button>${button}</button></fieldset></form>`;
+      if (t.allowed)
+        return form(
+          'stopCorrections',
+          `Stop correcting hand-overs and returns of ${name}`,
+          'The three buttons go. What was corrected stays, and Hand over and Return work as before.',
+          'Review removal',
+        );
+      return t.problem
+        ? `<fieldset class="panel"><legend>Correct hand-overs and returns of ${name}</legend><p>${escapeHtml(t.problem)}</p></fieldset>`
+        : form(
+            'allowCorrections',
+            `Correct hand-overs and returns of ${name}`,
+            slotCorrectionsSentence(t),
+            'Review corrections',
+          );
+    })
+    .join('');
+}
+
 /** PAUSE-RENT-1: whether a role's charge can stop before the return. */
 function bookingSlotStopForms(targets: readonly SlotStopTarget[]): string {
   return targets
@@ -7920,6 +8080,24 @@ function bookingSlotStopForms(targets: readonly SlotStopTarget[]): string {
             'Review stop',
           ] as const);
       return `<form method="post"><fieldset class="panel"><legend>${legend}</legend><p>${escapeHtml(words)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}"><input type="hidden" name="chargeStopAction" value="${action}"><button>${button}</button></fieldset></form>`;
+    })
+    .join('');
+}
+
+/** HIRE-CORRECT-1: whether the page changes the dates of a role's booking, and
+ * which two dates of the record follow. */
+function bookingSlotDatesForms(targets: readonly SlotDatesTarget[]): string {
+  return targets
+    .map((t) => {
+      const name = `${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}`;
+      const head = `<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}">`;
+      if (t.allowed)
+        return `<form method="post"><fieldset class="panel"><legend>Stop changing the dates of ${name}</legend><p>The Change dates button goes. Bookings stay as they are.</p>${head}<input type="hidden" name="datesAction" value="stopDates"><button>Review removal</button></fieldset></form>`;
+      if (t.problem)
+        return `<fieldset class="panel"><legend>Change the dates of ${name}</legend><p>${escapeHtml(t.problem)}</p></fieldset>`;
+      const pick = (label: string, field: string, chosen: string | undefined) =>
+        `<label>${label} <select name="${field}"><option value="">None: only the booking changes</option>${t.dates.map((d) => `<option value="${escapeHtml(d.id)}"${d.id === chosen ? ' selected' : ''}>${escapeHtml(d.label)}</option>`).join('')}</select></label>`;
+      return `<form method="post"><fieldset class="panel"><legend>Change the dates of ${name}</legend><p>${escapeHtml(slotDatesWords(t, t.suggested))}</p>${head}<input type="hidden" name="datesAction" value="allowDates">${t.dates.length > 1 ? `${pick('Date that follows the start', 'datesStart', t.suggested?.start)}${pick('Date that follows the end', 'datesEnd', t.suggested?.end)}` : ''}<button>Review change of dates</button></fieldset></form>`;
     })
     .join('');
 }

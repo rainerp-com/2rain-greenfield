@@ -6,7 +6,7 @@
       "name": "unit-part-file-left-out",
       "claim": "No unit test file silently stops running when the unit suite is split: a file that is in no unit part is red before CI runs the parts.",
       "file": "package.json",
-      "original": "stdout test/unit/customize-forms.test.ts ",
+      "original": "stdout test/unit/part-pairs-1.test.ts ",
       "replacement": "stdout ",
       "test": {
         "files": ["test/architecture/repository-hygiene.test.ts"],
@@ -16,7 +16,7 @@
         {
           "file": "test/architecture/repository-hygiene.test.ts",
           "name": "suite commands exactly cover all independently discovered test files",
-          "expected": "UNIT_PART_MISSING: test/unit/customize-forms.test.ts runs in no unit part"
+          "expected": "UNIT_PART_MISSING: test/unit/part-pairs-1.test.ts runs in no unit part"
         }
       ]
     },
@@ -24,8 +24,8 @@
       "name": "unit-part-file-doubled",
       "claim": "No unit test file runs in two parts: a file named by two unit parts is red.",
       "file": "package.json",
-      "original": "stdout test/unit/publish-set.test.ts ",
-      "replacement": "stdout test/unit/customization.test.ts test/unit/publish-set.test.ts ",
+      "original": "stdout test/unit/part-pairs-4.test.ts ",
+      "replacement": "stdout test/unit/customization.test.ts test/unit/part-pairs-4.test.ts ",
       "test": {
         "files": ["test/architecture/repository-hygiene.test.ts"],
         "namePattern": "suite commands exactly cover"
@@ -34,7 +34,7 @@
         {
           "file": "test/architecture/repository-hygiene.test.ts",
           "name": "suite commands exactly cover all independently discovered test files",
-          "expected": "UNIT_PART_DUPLICATE: test/unit/customization.test.ts runs in unit parts 1, 3"
+          "expected": "UNIT_PART_DUPLICATE: test/unit/customization.test.ts runs in unit parts 1, 4"
         }
       ]
     },
@@ -60,8 +60,8 @@
       "name": "unit-part-missing-from-matrix",
       "claim": "A unit part cannot be dropped from CI unnoticed: a ci.yml unit matrix that lists fewer parts than the unit producers is red.",
       "file": ".github/workflows/ci.yml",
-      "original": "        part: [1, 2, 3]",
-      "replacement": "        part: [1, 2]",
+      "original": "        part: [1, 2, 3, 4, 5]",
+      "replacement": "        part: [1, 2, 3, 4]",
       "test": {
         "files": ["test/architecture/test-reachability.test.ts"],
         "namePattern": "the unit parts are numbered 1..N"

@@ -104,6 +104,9 @@ test('finished goods are refused in words until the installer opens them by name
           transitions: [],
           stock: { lines: 'lines', takeIn: ['Open'] },
         },
+        // BATCH-268: the two money parts of the price rule form.
+        pricedBy: { kind: 'bindRatePlan', pricedBy: { item: {} } },
+        fillGaps: { kind: 'bindRatePlan', gaps: 'fromList' },
       } as const;
       const waits = async () => {
         const { rows } = await pool.query<{ part: string }>(
@@ -114,7 +117,13 @@ test('finished goods are refused in words until the installer opens them by name
         );
         return rows.map(({ part }) => part);
       };
-      const all = ['approvalStock', 'finishedGoods', 'goodsBack'] as const;
+      const all = [
+        'approvalStock',
+        'fillGaps',
+        'finishedGoods',
+        'goodsBack',
+        'pricedBy',
+      ] as const;
       assert.deepEqual(await waits(), all);
       for (const part of all) {
         const change = { kind: 'changeSet', patches: [held[part]] };
@@ -138,6 +147,16 @@ test('finished goods are refused in words until the installer opens them by name
         { kind: 'declareDocumentGeneration', target: { kind: 'unusedTime' } },
         { kind: 'addBookingSlotTasks', choices: { stock: {}, downTime: {} } },
         { kind: 'addBookingSlotTasks', choices: { stock: {}, chargeStop: {} } },
+        // BATCH-268
+        {
+          kind: 'addBookingSlotTasks',
+          choices: { stock: {}, corrections: {} },
+        },
+        { kind: 'addBookingSlotTasks', choices: { stock: {}, dates: {} } },
+        {
+          kind: 'addRatePlanVersion',
+          ratePlan: { bindings: { drafts: { prepared: 'whenDue' } } },
+        },
       ]) {
         const change = { kind: 'changeSet', patches: [member] };
         const name = JSON.stringify(member);

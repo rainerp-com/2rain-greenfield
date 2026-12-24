@@ -5,9 +5,9 @@ import {
   pricePlan,
   priceRuleUnits,
   type PriceRuleChoice,
-  type PriceUnit,
   type TimePriceUnit,
 } from '../../customization/src/booked-record-draft.js';
+import { leftOutWords } from '../../customization/src/price-source-words.js';
 import { timeChargeWords } from '../../customization/src/rate-price-words.js';
 import { quoteInventedTime } from './billing-quote.js';
 
@@ -104,11 +104,22 @@ export function rateSetNotes(
   plan: AuthoredBillingPlan,
   values: Readonly<Record<string, string>>,
 ): readonly string[] {
-  const priced = planPriceUnits(plan);
-  if (!priced || priced.length < 2) return [];
-  const units = priced.map(
-    ({ unit }) => unit as Exclude<PriceUnit, 'atStart' | 'atEnd'>,
-  );
+  const all = planPriceUnits(plan);
+  // PRICE-KIND-1: only the prices this set has; one left out is said.
+  const priced = all?.filter(({ slot }) => values[slot] !== undefined);
+  const missing = (all ?? []).filter(({ slot }) => values[slot] === undefined);
+  const left = missing.length
+    ? [
+        plan.bindings?.pricedBy?.gaps
+          ? `It has no price ${missing.map(({ unit }) => PRICE_UNIT_WORDS[unit]).join(' or ')}: that comes from the price for everyone.`
+          : `${leftOutWords(
+              priced!.map(({ unit }) => unit as TimePriceUnit),
+              missing.map(({ unit }) => unit as TimePriceUnit),
+            ).replace(/^i/u, 'I')}.`,
+      ]
+    : [];
+  if (!priced || priced.length < 2) return left;
+  const units = priced.map(({ unit }) => unit as TimePriceUnit);
   const prices: Prices = Object.fromEntries(
     priced.map(({ slot, unit }) => [unit, values[slot]!]),
   );
@@ -134,5 +145,5 @@ export function rateSetNotes(
       );
   });
   const words = example(prices, eachPeriod);
-  return [...notes, ...(words ? [`With these prices: ${words}`] : [])];
+  return [...left, ...notes, ...(words ? [`With these prices: ${words}`] : [])];
 }

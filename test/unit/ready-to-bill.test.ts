@@ -33,6 +33,7 @@ const charge = (unbilled: string, due: Partial<DueNow> = {}): ChargeSoFar => ({
   atEnd: null,
   due: {
     customerId: 'c',
+    coverage: '1',
     since: '2026-05-20T01:30:00.000Z',
     zone: 'America/Edmonton',
     drafts: [],

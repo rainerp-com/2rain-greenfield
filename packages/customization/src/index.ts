@@ -14,6 +14,8 @@ export * from './supplier-return-draft.js';
 export * from './starter.js';
 export * from './rate-price-words.js';
 export * from './early-start-words.js';
+export * from './price-source-words.js';
+export * from './priced-by-words.js';
 export {
   customerCreditRefundPreview,
   refundReferenceTargets,
@@ -122,6 +124,25 @@ export {
   slotStockTargets,
   type SlotStockTarget,
 } from './booking-slot-stock.js';
+export {
+  SLOT_CORRECTIONS_SENTENCES,
+  draftSlotCorrections,
+  slotCorrectionsIds,
+  slotCorrectionsMember,
+  slotCorrectionsRevision,
+  slotCorrectionsSentence,
+  slotCorrectionsTargets,
+  type SlotCorrectionsTarget,
+} from './booking-slot-corrections.js';
+export {
+  SLOT_DATES_SENTENCES,
+  draftSlotDates,
+  slotDatesMember,
+  slotDatesTargets,
+  slotDatesTaskId,
+  slotDatesWords,
+  type SlotDatesTarget,
+} from './booking-slot-dates.js';
 export {
   SLOT_EXCHANGE_SENTENCES,
   draftSlotExchange,

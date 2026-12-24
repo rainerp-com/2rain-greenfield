@@ -36,6 +36,11 @@ import {
   slotExchangeRevision,
 } from '../../packages/customization/src/booking-slot-exchange.js';
 import {
+  slotCorrectionsIds,
+  slotCorrectionsRevision,
+} from '../../packages/customization/src/booking-slot-corrections.js';
+import { slotDatesRevision } from '../../packages/customization/src/booking-slot-dates.js';
+import {
   slotPauseIds,
   slotPauseRevision,
 } from '../../packages/customization/src/booking-slot-pause.js';
@@ -1009,6 +1014,8 @@ test('every refusal cause has a plain sentence with its ID', () => {
   );
   // UNIT-EXCHANGE-1: nor is there anything to exchange on it.
   const allowed = { exchange: slotExchangeIds(s.slotId) };
+  const DATES = { dates: null };
+  const CORRECTIONS = { corrections: slotCorrectionsIds(s.slotId) };
   check(
     'slotExchange',
     apply([
@@ -1024,6 +1031,31 @@ test('every refusal cause has a plain sentence with its ID', () => {
     ]),
     s.slotId,
   );
+  // HIRE-CORRECT-1: there is no button to change its dates to take away, and
+  // only a role that tracks has a hand-over to put right.
+  for (const [cause, choices, revision] of [
+    ['slotDates', DATES, slotDatesRevision(s.slotId, DATES)],
+    [
+      'slotCorrections',
+      CORRECTIONS,
+      slotCorrectionsRevision(s.slotId, CORRECTIONS),
+    ],
+  ] as const)
+    check(
+      cause,
+      apply([
+        ...rentalTypes,
+        r,
+        s,
+        {
+          kind: 'addBookingSlotTasks',
+          slotId: s.slotId,
+          revision,
+          choices,
+        } as CustomizationPatch,
+      ]),
+      s.slotId,
+    );
   // PAUSE-RENT-1: nor any time out to take something off.
   const recorded = { downTime: slotPauseIds(s.slotId) };
   check(

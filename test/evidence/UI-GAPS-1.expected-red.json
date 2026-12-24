@@ -41,8 +41,8 @@
       "name": "ui-gaps-task-sentence-shown",
       "claim": "A Task the provider refused in words (Bill lines with nothing new to bill, a stock posting from the fixed table) shows those words on the page, not 'Save unavailable'.",
       "file": "apps/web/src/surface-runtime.ts",
-      "original": "    const plainSentence = plainRefusalSentence(error);\n    if (plainSentence) {\n      const title =",
-      "replacement": "    const plainSentence = plainRefusalSentence(error);\n    if (false) {\n      const title =",
+      "original": "      dependentsSentence(error, named === 'unit' ? null : named);\n    if (plainSentence) {\n      const title =",
+      "replacement": "      dependentsSentence(error, named === 'unit' ? null : named);\n    if (false) {\n      const title =",
       "test": {
         "files": ["test/integration/surface-data-binding.test.ts"],
         "namePattern": "UI-GAPS-1"

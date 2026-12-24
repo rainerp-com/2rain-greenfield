@@ -391,6 +391,17 @@ transaction and cannot say "this civil date ran once".
 with a chat and is unchanged. It is not X16's standing approval of a message type. X16's
 schedules use this block's recurrence and occurrence table, not a third one.
 
+**One step that needs a person** (2026-12-23, REPEAT-BILL-1; released by the owner for
+this gap only). A run may carry out one operation that a person otherwise confirms: the
+Generate charges of a record type whose release says `prepared`
+(`bindings.drafts.prepared`), in its authority's one company, while the authority is live
+and lists that operation. It drafts and posts nothing. No approving person is recorded.
+Every other operation a person confirms stays refused for a run: issue, void, a price, a
+stock movement and a booking. `billing_has_grant` answers for a run with the holder's
+live rights, cut to the signed list and the company. A run renews only drafts that a run
+made and nobody touched. This opens nothing in the signed-in application: sign-in item 1
+is still open, so the host refuses there, and only the local demo may start it.
+
 ## WORKFLOW-2 amendments (2026-11-20, accepted with amendments (Fable 2026-11-20))
 
 **Status: accepted with amendments (Fable 2026-11-20).** Nothing here is code yet.

@@ -1,5 +1,5 @@
 /**
- * BATCH-267: a stock part of a ready form, opened or closed as the installer
+ * BATCH-267: a stock or money part of a ready form, opened or closed as the installer
  * does it: the command, on its own login, with a ruling by name.
  */
 import { runStaffKindsCommand } from '../../apps/api/src/staff-open-kinds.js';

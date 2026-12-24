@@ -100,6 +100,8 @@ import {
 import { addValidation } from './apply/validation.js';
 import { applyGuardMove } from './guard-move.js';
 import { openedStagesProblem } from '../../canonical-model/src/opened-stages.js';
+import { keptTotalProblem } from '../../canonical-model/src/kept-records.js';
+import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import { mutualWaits } from '../../canonical-model/src/record-hold.js';
 import {
   removeCompanyRule,
@@ -219,11 +221,15 @@ export function applyCustomizationPatches(
   if (applier && !resumed) applier.work.fullReplays += 1;
   /** BOOKING-EDGES-1: what waited for each other before the last change. */
   let waitedBefore: ReturnType<typeof mutualWaits> | undefined;
+  /** JOB-RIGHT-1: actions that already went past a posting before it. */
+  let unpostedBefore: ReturnType<typeof unpostedEntrances> | undefined;
   for (let index = resumed?.length ?? 0; index < patches.length; index += 1) {
     const change = patches[index]!;
     const members = change.kind === 'changeSet' ? change.patches : [change];
-    if (!recorded && index === patches.length - 1)
+    if (!recorded && index === patches.length - 1) {
       waitedBefore = mutualWaits(authored);
+      unpostedBefore = unpostedEntrances(authored);
+    }
     // BOOKING-EDGES-1: which steps asked who has the record before a change
     // that is being saved; a recorded change is applied as it was accepted.
     const askedBefore =
@@ -381,6 +387,37 @@ export function applyCustomizationPatches(
         status: 'refused' as const,
         code: 'CUSTOMIZE_GUARD_MOVE_INVALID' as const,
         message: waiting.rule,
+        patchIndex: patches.length - 1,
+      });
+    // JOB-RIGHT-1: an action beside the one that posts, or a posting beside an
+    // action, whichever came last. One that was so before is left as it is.
+    const unposted = recorded ? [] : unpostedEntrances(authored);
+    if (unposted.length && !unpostedBefore)
+      return applyCustomizationPatches(
+        base,
+        patches,
+        origins,
+        checkLinksOnLastChange,
+        recheckHeaderReads,
+      );
+    const skips = unposted.find(
+      (one) => !unpostedBefore?.some((before) => before.key === one.key),
+    );
+    if (skips)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_POSTING_CONFLICT' as const,
+        message: skips.rule,
+        patchIndex: patches.length - 1,
+      });
+    // JOB-RIGHT-1: a rule that keeps a record beside a total that adds records
+    // nothing keeps, whichever came last.
+    const loose = recorded ? null : keptTotalProblem(authored);
+    if (loose)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_KEPT_WHILE_INVALID' as const,
+        message: loose.rule,
         patchIndex: patches.length - 1,
       });
     // GREEN-TAG-1 (review B1): an approval, a posting, an open amount or a
