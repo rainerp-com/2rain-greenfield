@@ -18,7 +18,7 @@ import {
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_REQUEST_VERSION,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
-import { worldOver } from '../agent/agent-world.js';
+import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { installableRelease } from '../helpers/combined-business.js';
 import {
   AGREEMENTS,
@@ -200,8 +200,7 @@ test(
           await t.test(
             'a number that is there is never written over, whoever asks',
             async () => {
-              const of = await company('G-6');
-              const { recordId, number } = await job(of);
+              const { recordId, number } = await job(COMPANY);
               const answer = await app.runtime.entry.run(
                 { headers: { cookie: 'northstar-demo-actor=manager' } },
                 (view) => {
@@ -233,7 +232,7 @@ test(
                         app.runtime.operationMediation.issueInvocation(
                           view,
                           'UI',
-                          of,
+                          COMPANY,
                         ),
                       ),
                   ).then(
