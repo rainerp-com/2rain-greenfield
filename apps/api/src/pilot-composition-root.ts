@@ -26,6 +26,7 @@ import {
   staffFieldPreview,
   staffReviewWithdraw,
 } from '../../../packages/postgres-provider/src/staff-field-preview.js';
+import { stockDifferenceRead } from '../../../packages/postgres-provider/src/stock-difference.js';
 import { returnCreditRead } from '../../../packages/postgres-provider/src/docgen-credit.js';
 import { preparedBills } from '../../../packages/postgres-provider/src/prepared-bills.js';
 import { chargesSoFar } from '../../../packages/postgres-provider/src/charge-so-far.js';
@@ -320,6 +321,7 @@ export async function createPilotApplication(options: {
           accountLinkStates(pool, view, entityId, ids),
         lineStockPosition: lineStockPositionRead(queryGateway, pool),
         slipStockPosition: slipStockPositionRead(queryGateway),
+        stockDifferences: stockDifferenceRead(pool, queryGateway),
         // RETURN-CREDIT-1: billed goods that came back, to a person who may
         // press the button and read the invoices.
         returnCredit: returnCreditRead(

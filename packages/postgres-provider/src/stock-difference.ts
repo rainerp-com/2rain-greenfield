@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
+import type { Pool } from 'pg';
+
 import {
   parseStockDifferenceInput,
   STATED_COST,
@@ -7,7 +9,10 @@ import {
   type StatedStockCost,
   type StockDifferenceInput,
 } from '../../canonical-model/src/stock-difference.js';
-import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type ImmutableJsonValue,
+} from '../../runtime/src/request-runtime-view.js';
 import type {
   RegisteredCapabilityOperationExecutionRequest,
   TaskStepPreview,
@@ -22,6 +27,7 @@ import { approvalRequired } from './document-stock.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { stockInBooks } from './record-merge-carry.js';
+import { reservedFor, reservedForWords } from './reserved-unit-refusal.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import type { LegacyStockApproval } from './stock-accounting-approval.js';
 
@@ -37,8 +43,9 @@ export interface DifferenceDocument {
   readonly company: string;
   readonly effect: DifferenceEffect;
   readonly entityId: string;
-  /** The instant the movements are effective at. */
-  readonly effectiveAt: string;
+  /** The instant the movements are effective at; null: when it is posted. */
+  readonly effectiveAt: string | null;
+  readonly countedAt?: string;
   /** Takes back an earlier count whole: nothing is valued anew. */
   readonly reversal: boolean;
   readonly opening: boolean;
@@ -75,6 +82,8 @@ const SENTENCES: Readonly<Record<string, string>> = {
     'The cost of a missing product is not known exactly: an earlier movement of it still waits for the books, or it was bought in two currencies. Nothing was posted and stock did not change.',
   'stockDifference.currencies':
     'The products on this document are kept in different currencies, and one entry has one currency. Nothing was posted and stock did not change. Use one document for each currency.',
+  'stockDifference.costRight':
+    'Something was found that has no known cost, and only a person who may see what items cost can state one. Nothing was posted and stock did not change. Ask somebody with that right to post this.',
   'stockDifference.leftSince':
     'Stock that was found on this count has left since, so the count cannot be reversed. Nothing was changed. Count these products again instead.',
 };
@@ -163,6 +172,7 @@ export async function differenceRefusal(
   error: unknown,
   document: DifferenceDocument,
   nameOf: (itemId: string) => Promise<string>,
+  holders: (error: InventoryPostingError) => Promise<string>,
 ): Promise<unknown> {
   if (!(error instanceof InventoryPostingError) || error.details.sentence)
     return error;
@@ -170,24 +180,32 @@ export async function differenceRefusal(
   const again = counts
     ? 'Press Return to counting, count what moved again, then review and post.'
     : 'Set its date and time to now and post it again.';
-  const line = document.lines.find((l) => l.itemId === error.details.itemId);
+  const { itemId, trackingNumber } = error.details;
+  const line = document.lines.find(
+    (l) =>
+      l.itemId === itemId &&
+      (!trackingNumber ||
+        !l.trackingNumber ||
+        l.trackingNumber === trackingNumber),
+  );
   const named = async () =>
-    line ? `Line ${line.number}, ${await nameOf(line.itemId)}` : 'A product';
+    line
+      ? `Line ${line.number}, ${await nameOf(line.itemId)}${trackingNumber ? ` number ${trackingNumber}` : ''}`
+      : 'A product';
   const sentence =
     error.details.reason === 'costOrder' ||
     error.code === 'INVENTORY_COUNT_EXPECTED_STALE'
-      ? `Stock of a product on this document moved after ${counts ? 'the count was reviewed' : 'the time it states'}. Nothing was posted. ${again}`
+      ? `Stock of a product on this document moved ${counts ? 'at this place after it was counted' : 'after the time it states'}. Nothing was posted and stock did not change. ${again}`
       : error.code === 'FULFILLMENT_RESERVATION_SHORTAGE'
-        ? `${await named()}: units are held for other records, and fewer would be left than are held. Nothing was posted. Let go of the hold first, then post again.`
+        ? `${await named()}: fewer would be left than are held for ${await holders(error)}. Nothing was posted and stock did not change. Let go of that first, then post again.`
         : error.code === 'INVENTORY_STOCK_ACCOUNTING_REFUSED'
           ? error.message.slice(error.code.length + 2)
           : null;
   return sentence
-    ? new InventoryPostingError(
-        error.code,
-        error.message.slice(error.code.length + 2),
-        { ...error.details, sentence },
-      )
+    ? new InventoryPostingError(error.code, sentence, {
+        ...error.details,
+        sentence,
+      })
     : error;
 }
 
@@ -195,6 +213,7 @@ interface Previewed {
   readonly account: { readonly code: string; readonly name: string };
   readonly needed: readonly string[];
   readonly currency: string | null;
+  readonly mayState: boolean;
   readonly withheld?: true;
   readonly digest?: string;
   readonly lines?: Readonly<
@@ -228,6 +247,7 @@ export async function previewDifference(
   request: TaskStepPreviewRequest,
   document: DifferenceDocument,
   nameOf: (itemId: string) => Promise<string>,
+  holders: (error: InventoryPostingError) => Promise<string>,
   translate: (error: unknown) => unknown,
 ): Promise<TaskStepPreview | null> {
   if (!(await inBooks(context, request, document.company))) return null;
@@ -267,7 +287,7 @@ export async function previewDifference(
               request.definition.operationId,
               document.company,
               document.entityId,
-              document.effectiveAt,
+              document.effectiveAt ?? context.currentInstant(),
               JSON.stringify(
                 document.lines.map((l) => ({
                   line: l.id,
@@ -292,6 +312,11 @@ export async function previewDifference(
       const asked = document.lines.filter((l) =>
         preview!.needed.includes(l.id),
       );
+      if (!preview.mayState)
+        return {
+          kind: 'refused',
+          message: `${asked.map((l) => `Line ${l.number}, ${label(l)}, was found and has no known cost.`).join(' ')} Only a person who may see what items cost can state one: ask somebody with that right to post this. Until then it waits. Nothing was posted and stock did not change.`,
+        };
       const asks = asked.map((l) => ({
         id: l.id,
         label: `Line ${l.number} · ${label(l)} · ${quantity(l)} found, no known cost · what one costs${currency ? ` in ${currency}` : ', with its currency, such as CAD 3.25'}`,
@@ -317,7 +342,12 @@ export async function previewDifference(
       preview = (await ask(foundCosts))!;
     }
   } catch (error) {
-    const said = await differenceRefusal(translate(error), document, nameOf);
+    const said = await differenceRefusal(
+      translate(error),
+      document,
+      nameOf,
+      holders,
+    );
     if (said instanceof InventoryPostingError && said.details.sentence)
       return { kind: 'refused', message: said.details.sentence };
     throw error;
@@ -344,6 +374,8 @@ export async function previewDifference(
         more &&
           `${sums ? sums.in : 'The cost of what was found'} goes from ${account} to Inventory.`,
         preview.withheld && 'The amounts are not shown to you.',
+        document.countedAt &&
+          `Counted ${document.countedAt.slice(0, 16).replace('T', ' ')} UTC, booked on the day you post it.`,
       ]
         .filter(Boolean)
         .join(' ');
@@ -383,10 +415,22 @@ export async function previewDifference(
   };
 }
 
+/** Who holds the stock in the way, as this person's own reads name them. */
+export const stockHolders =
+  (
+    context: PostgresCapabilityOperationExecutorContext,
+    view: TaskStepPreviewRequest['view'],
+    company: string,
+  ) =>
+  async (error: InventoryPostingError) =>
+    reservedForWords(
+      await reservedFor(context.queryGateway, view, company, error),
+    );
+
 /** A product's name as this person's own reads show it. */
 export const productNames =
   (
-    context: PostgresCapabilityOperationExecutorContext,
+    context: Pick<PostgresCapabilityOperationExecutorContext, 'queryGateway'>,
     view: TaskStepPreviewRequest['view'],
     entityId: string,
   ) =>
@@ -406,3 +450,76 @@ export const productNames =
       throw error;
     }
   };
+
+/**
+ * What a posted count or stock document booked, for its own page: sentences,
+ * and none outside the books. The entry, the amounts and a cost somebody
+ * stated only for a person who may read what items cost.
+ */
+export function stockDifferenceRead(
+  pool: Pool,
+  queryGateway: PostgresCapabilityOperationExecutorContext['queryGateway'],
+) {
+  return async (
+    view: TaskStepPreviewRequest['view'],
+    company: string,
+    entityId: string,
+    recordId: string,
+  ): Promise<readonly string[]> => {
+    const booked = await withTrustedRequestTransaction(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      async (client) =>
+        (
+          await client.query<{
+            booked: {
+              readonly bookedOn: string;
+              readonly countedOn: string | null;
+              readonly withheld?: true;
+              readonly entry?: number | null;
+              readonly by?: string | null;
+              readonly lines?: readonly {
+                readonly line: string;
+                readonly item: string;
+                readonly quantity: string;
+                readonly currency: string;
+                readonly scale: number;
+                readonly minor: string;
+                readonly stated: StatedStockCost | null;
+              }[];
+            } | null;
+          }>(
+            'SELECT platform.stock_difference_read($1,$2,$3,$4,$5,$6) AS booked',
+            [
+              view.release.releaseId,
+              view.pointer.fence,
+              `${entityId.replace(':entity.', ':query.')}_get`,
+              company,
+              entityId,
+              recordId,
+            ],
+          )
+        ).rows[0]!.booked,
+    );
+    if (!booked) return [];
+    const counted = booked.countedOn ? `; counted on ${booked.countedOn}` : '';
+    if (booked.withheld)
+      return [
+        `Its difference was booked on ${booked.bookedOn}${counted}. The amounts are not shown to you.`,
+      ];
+    const nameOf = productNames({ queryGateway }, view, entityId);
+    const lines: string[] = [];
+    for (const line of booked.lines ?? []) {
+      const { stated } = line;
+      lines.push(
+        `Line ${line.line}, ${await nameOf(line.item)}: ${line.quantity.startsWith('-') ? '' : '+'}${line.quantity}, ${money(BigInt(line.minor), line.scale, line.currency)}.${stated ? ` The cost of ${stated.currency} ${stated.unitCost} each was stated by ${booked.by ?? 'the person who posted it'}.` : ''}`,
+      );
+    }
+    return [
+      booked.entry
+        ? `Its difference was booked on ${booked.bookedOn} as journal entry ${String(booked.entry)}${counted}.`
+        : `It was posted on ${booked.bookedOn}${counted}, and there was nothing to book.`,
+      ...lines,
+    ];
+  };
+}

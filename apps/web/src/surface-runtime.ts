@@ -55,6 +55,7 @@ import type {
   RecordAdditionOffers,
   StaffRecordAdditions,
 } from '../../../packages/customization/src/record-additions.js';
+import type { StockDifferencesGateway } from './stock-difference.js';
 import { showsBookedStock, type BookedStockGateway } from './booked-stock.js';
 import type {
   LineStockPositionGateway,
@@ -1000,6 +1001,8 @@ export interface SurfaceRuntimeGateways {
   /** RETURN-PART-2: what one confirmed slip took and is still out. */
   readonly slipStockPosition?: SlipStockPositionGateway;
   /** RETURN-CREDIT-1: whether billed goods that came back can be credited. */
+  /** COUNT-BOOKS-1: what a posted count or stock document booked. */
+  readonly stockDifferences?: StockDifferencesGateway;
   readonly returnCredit?: ReturnCreditGateway;
   /** REPAIR-EDGES-1: what was invoiced from a record, beside its costs. */
   readonly recordInvoiced?: RecordInvoicedGateway;

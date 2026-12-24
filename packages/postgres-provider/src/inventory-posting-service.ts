@@ -588,6 +588,9 @@ interface DerivedStockCountCommand extends Omit<
 > {
   readonly lines: readonly DerivedStockCountLine[];
   readonly transactionId: string;
+  /** COUNT-BOOKS-1: set where the difference is booked. The movements are then
+   * effective on the day of the press, and this stays the count's instant. */
+  readonly countedAt?: string;
 }
 
 export type InventoryPostingCommandV1 =
@@ -2380,6 +2383,16 @@ export class PostgresInventoryPostingService {
             effectiveAt: latest(recordedAt, posting.merge.carry?.effectiveAt),
           },
         };
+      // COUNT-BOOKS-1: booked the day somebody says yes, not the day of the count.
+      if (isStockCountPosting(posting) && legacyApproval?.difference)
+        posting = {
+          ...posting,
+          command: {
+            ...posting.command,
+            countedAt: posting.command.effectiveAt,
+            effectiveAt: latest(recordedAt, posting.command.effectiveAt),
+          },
+        };
       parsed = posting.command;
       const { effectiveAt } = parsed;
       const businessPeriod = await businessPeriodFor(
@@ -2482,6 +2495,7 @@ export class PostgresInventoryPostingService {
       // same booking and phase can only be a broken pairing.
       if (naturalReplay && (isUnitTransfer(posting) || isMerge(posting)))
         return stale();
+      if (naturalReplay && legacyApproval?.difference) throw alreadyPosted();
       if (naturalReplay) {
         await resetModuleRole(client);
         const replay = await persistAdditionalReceipt(
@@ -2862,6 +2876,7 @@ export class PostgresInventoryPostingService {
           ...(legacyApproval.difference?.foundCosts && {
             foundCosts: legacyApproval.difference.foundCosts,
           }),
+          ...('countedAt' in parsed && { countedAt: parsed.countedAt }),
           ...(legacyApproval.difference?.digest && {
             differenceDigest: legacyApproval.difference.digest,
           }),
@@ -10249,6 +10264,12 @@ async function lockAndAssertStockCountEvidence(
   );
   const row = session.rows[0];
   const state = row?.state;
+  // COUNT-BOOKS-1: its own request would have been answered from its receipt.
+  if (
+    command.countedAt !== undefined &&
+    state === binding.stockCountPostedState
+  )
+    throw alreadyPosted();
   // PUR-2a. The companion identity is a POST-TIME OUTPUT, so a reviewed count
   // must not already name one: the kernel writes it at post time, so a reviewed
   // source carrying one was written by something else. (STOCK-COUNTS retired
@@ -10264,7 +10285,7 @@ async function lockAndAssertStockCountEvidence(
       state !== binding.stockCountPostedState) ||
     stockCountKindFromStorage(binding, String(row!.kind)) !== command.kind ||
     String(row!.locationId).toLowerCase() !== command.locationId ||
-    String(row!.countedAt) !== command.effectiveAt ||
+    String(row!.countedAt) !== (command.countedAt ?? command.effectiveAt) ||
     String(row!.reasonCode ?? '') !== command.reason.code ||
     (row!.reasonNarrative === null ? null : String(row!.reasonNarrative)) !==
       command.reason.narrative ||
@@ -10561,10 +10582,12 @@ async function assertCountExpectedIsLedger(
     : 'NULL::text';
   const posted = await client.query<{
     itemId: string;
+    movedSince: boolean;
     postedQuantity: string;
     trackingNumber: string | null;
   }>(
     `SELECT ${itemColumn}::text AS "itemId", ${numberColumn} AS "trackingNumber",
+            bool_or(${column('inventory_movement_recorded_at')} > $7::timestamptz) AS "movedSince",
             COALESCE(sum(${column('inventory_movement_quantity_delta')}), 0)::text AS "postedQuantity"
        FROM ${table(binding, binding.movement)}
       WHERE tenant_id = $1 AND environment_id = $2
@@ -10581,7 +10604,24 @@ async function assertCountExpectedIsLedger(
       command.locationId,
       command.lines.map((line) => line.itemId),
       command.effectiveAt,
+      command.countedAt ?? null,
     ],
+  );
+  // COUNT-BOOKS-1: one went and one came is a movement too: which of them the
+  // counter saw is not known. Only this place counts; a sale elsewhere does not.
+  const moved = new Set(
+    posted.rows.flatMap((row) =>
+      command.countedAt !== undefined && row.movedSince
+        ? [
+            countedStockKey({
+              itemId: String(row.itemId),
+              ...(row.trackingNumber === null
+                ? {}
+                : { trackingNumber: row.trackingNumber }),
+            }),
+          ]
+        : [],
+    ),
   );
   const ledger = new Map(
     posted.rows.map((row) => [
@@ -10597,8 +10637,9 @@ async function assertCountExpectedIsLedger(
   for (const line of command.lines) {
     const postedQuantity = ledger.get(countedStockKey(line)) ?? 0n;
     if (
+      moved.has(countedStockKey(line)) ||
       postedQuantity !==
-      decimalToScaled(line.expectedQuantity, 'line.expectedQuantity')
+        decimalToScaled(line.expectedQuantity, 'line.expectedQuantity')
     ) {
       throw postingError(
         'INVENTORY_COUNT_EXPECTED_STALE',
@@ -13325,6 +13366,16 @@ function postingError(
     message,
     Object.freeze({ ...details }),
   );
+}
+
+/** COUNT-BOOKS-1: somebody else's yes came first; said, never answered as if
+ * this one had booked something. */
+function alreadyPosted(): InventoryPostingError {
+  const sentence =
+    'This was already posted, by you or by somebody else. Nothing was posted a second time.';
+  return postingError('INVENTORY_TRANSACTION_STATE_CONFLICT', sentence, {
+    sentence,
+  });
 }
 
 function inputError(message: string): InventoryPostingError {

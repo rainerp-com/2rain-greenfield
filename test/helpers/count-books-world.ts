@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import type { TaskStepPreview } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import {
@@ -27,7 +28,7 @@ export type Step = {
  * the preview first, then the yes with exactly what the preview carries. */
 export async function countBooks(
   w: Pick<World, 'world' | 'runtime' | 'manager' | 'ns' | 'location' | 'pool'>,
-  p: Pick<Parts, 'scoped' | 'account' | 'accounts' | 'reconcile'>,
+  p: Pick<Parts, 'scoped' | 'account' | 'agrees'>,
 ) {
   const { world, runtime, manager, ns, pool } = w;
   const differences = randomUUID();
@@ -95,14 +96,17 @@ export async function countBooks(
     };
   };
   /** Undo one posted count whole, up to its review. */
-  const reversal = async (count: string): Promise<Step> => {
+  const reversal = async (
+    count: string,
+    location: string = w.location,
+  ): Promise<Step> => {
     const id = randomUUID();
     await world.create(
       'stock_count',
       {
         kind: `${ns}option.stock_count_kind_reversal`,
         state: `${ns}option.stock_count_state_counting`,
-        location_id: w.location,
+        location_id: location,
         counted_at: new Date().toISOString(),
         reason_code: 'REVERSE',
         reason_narrative: 'Counted in the wrong bay',
@@ -118,7 +122,12 @@ export async function countBooks(
   };
   /** A stock document with a reason: scrap and damage are negative. */
   const adjustment = async (
-    lines: readonly { item: string; quantity: string; number?: string }[],
+    lines: readonly {
+      item: string;
+      quantity: string;
+      number?: string;
+      location?: string;
+    }[],
     reason = 'SCRAP',
     at = new Date().toISOString(),
   ): Promise<Step> => {
@@ -146,7 +155,7 @@ export async function countBooks(
           item_id: line.item,
           [line.quantity.startsWith('-')
             ? 'from_location_id'
-            : 'to_location_id']: w.location,
+            : 'to_location_id']: line.location ?? w.location,
           line_number: String(index + 1),
           quantity: line.quantity,
           unit_id: 'EA',
@@ -259,7 +268,80 @@ export async function countBooks(
       (name) => read.records[0]!.values[`${ns}metric.${name}`],
     );
   };
+  /** The ledger, the stock books and the figures a test worked out are one. */
+  const agree = async (when: string, stock: number, gone: number) => {
+    assert.deepEqual(await balances(), { stock, differences: gone }, when);
+    const row = await p.agrees(when);
+    assert.deepEqual(
+      [row.fact_minor, row.asset_minor, row.held_minor],
+      [String(stock), String(stock), '0'],
+      when,
+    );
+  };
+  /** Refused before the yes and again without it, in the same words. */
+  const refused = async (step: Step, words: RegExp) => {
+    const shown = await preview(step);
+    assert.ok(shown?.kind === 'refused', JSON.stringify(shown));
+    assert.match(shown.message, words);
+    await assert.rejects(confirm(step, null), words);
+  };
+  const place = async (code: string) => {
+    const recordId = randomUUID();
+    const made = await world.invoke('location_create', {
+      recordId,
+      relations: {},
+      values: {
+        [ns + 'field.location_code']: code,
+        [ns + 'field.location_name']: code + ' yard',
+        [ns + 'field.location_type']: ns + 'option.warehouse',
+      },
+    });
+    assert.equal(made.outcome, 'succeeded');
+    return recordId;
+  };
+  const countedDaysAgo = (step: Step, days: number) =>
+    pool.query(
+      `UPDATE north_star_module.${physicalNameFor('table', ns + 'entity.stock_count')}
+          SET ${physicalNameFor('column', ns + 'field.stock_count_counted_at')}=date_trunc('milliseconds',now()-$2*interval '1 day')
+        WHERE record_id=$1`,
+      [step.recordId, days],
+    );
+  /** What the page of a posted document says of the books. */
+  const booked = (step: Step) =>
+    runtime.entry.run(manager, (view) =>
+      runtime.stockDifferences(
+        view,
+        COMPANY,
+        step.operation === 'stock_count_post'
+          ? `${ns}entity.stock_count`
+          : `${ns}entity.inventory_transaction`,
+        step.recordId,
+      ),
+    );
+  /** One permission taken from everybody while `check` runs. */
+  const without = async (permission: string, check: () => Promise<void>) => {
+    const { rowCount } = await pool.query(
+      `UPDATE platform.current_policy_permission_grants SET revoked_at=clock_timestamp()
+        WHERE permission_id=$1 AND revoked_at IS NULL`,
+      [ns + 'permission.' + permission],
+    );
+    assert.ok(rowCount, 'nobody held ' + permission);
+    try {
+      await check();
+    } finally {
+      await pool.query(
+        'UPDATE platform.current_policy_permission_grants SET revoked_at=NULL WHERE permission_id=$1',
+        [ns + 'permission.' + permission],
+      );
+    }
+  };
   return {
+    agree,
+    refused,
+    place,
+    booked,
+    countedDaysAgo,
+    without,
     differences,
     account,
     revisionOf,

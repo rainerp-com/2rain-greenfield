@@ -11,6 +11,7 @@ import {
   differenceRefusal,
   previewDifference,
   productNames,
+  stockHolders,
   type DifferenceDocument,
 } from './stock-difference.js';
 import { DocumentStockExecutor } from './document-stock-executor.js';
@@ -526,7 +527,8 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
       company: count.legalEntityId,
       effect: count.kind === 'initial' ? 'count' : 'correction',
       entityId: this.#count!.count.entityId,
-      effectiveAt: count.countedAt,
+      effectiveAt: null,
+      countedAt: count.countedAt,
       reversal: count.kind === 'reversal',
       opening: false,
       lines: count.lines.map((line) => ({
@@ -583,6 +585,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
             error,
             document,
             productNames(this.context, request.view, document.entityId),
+            stockHolders(this.context, request.view, document.company),
           )
         : error;
     };
@@ -627,6 +630,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
       request,
       document,
       productNames(this.context, request.view, document.entityId),
+      stockHolders(this.context, request.view, document.company),
       translateInventoryPostingError,
     );
   }
