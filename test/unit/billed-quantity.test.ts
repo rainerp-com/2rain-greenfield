@@ -366,8 +366,6 @@ for (const [name, [of, turns]] of Object.entries(RULES))
     const one = billed(turns.map(() => '1'));
     assert.ok(one.some((cents) => cents > 0));
     for (const units of [
-      ['4', '4', '1', '1', '1', '1'],
-      ['6', '5', '4', '3', '2', '1'],
       // More units again and again: only where each one costs the same.
       ...(name === 'a fixed fee for each unit'
         ? [
@@ -375,6 +373,8 @@ for (const [name, [of, turns]] of Object.entries(RULES))
             ['1', '2', '3', '4', '5', '6'],
           ]
         : []),
+      ['4', '4', '1', '1', '1', '1'],
+      ['6', '5', '4', '3', '2', '1'],
     ])
       assert.deepEqual(
         billed(units),
@@ -405,6 +405,16 @@ test('units added where the price depends on how long each is there: never free,
   assert.throws(
     () => on.press(days(28)),
     /^Error: billing\.quantityAdded: This record was invoiced for 1 until 21 Jan and has 3 now\..* Put its quantity back to 1, and make a record of its own for the added ones/u,
+    'the added units ride on the price the first one reached',
+  );
+  // Also after one week, where the next day still costs something: it is the
+  // third week that would come too cheap.
+  const early = agreement(cheapest);
+  assert.equal(week(early, 1), 40000);
+  early.now('3');
+  assert.throws(
+    () => early.press(days(14)),
+    /billing\.quantityAdded/u,
     'the added units ride on the price the first one reached',
   );
   // The way out: the first goes on as it was, the two have their own first day.

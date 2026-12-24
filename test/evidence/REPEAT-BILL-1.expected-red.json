@@ -37,12 +37,37 @@
         {
           "file": "test/unit/billed-quantity.test.ts",
           "name": "a draft is worked out again for the quantity of now; only an invoice holds one",
-          "expected": "strictly equal"
+          "expected": "125000 !== 100000"
         },
         {
           "file": "test/unit/billed-quantity.test.ts",
           "name": "a voided month is billed again once, for what it was invoiced for, and never twice",
-          "expected": "deep-equal"
+          "expected": "125000 !== 75000"
+        },
+        {
+          "file": "test/unit/billed-quantity.test.ts",
+          "name": "the best of day, week and month, billed every week: each period costs what it adds for one unit, times the units it was billed for",
+          "expected": "strictly unequal"
+        },
+        {
+          "file": "test/unit/billed-quantity.test.ts",
+          "name": "one stretch from the first day, billed every week: each period costs what it adds for one unit, times the units it was billed for",
+          "expected": "strictly unequal"
+        },
+        {
+          "file": "test/unit/billed-quantity.test.ts",
+          "name": "units added where the price depends on how long each is there: never free, never too much, refused with the way out",
+          "expected": "the added units ride on the price the first one reached"
+        },
+        {
+          "file": "test/unit/billed-quantity.test.ts",
+          "name": "added units are billed where each day costs the same whatever came before, and where a new month begins the count",
+          "expected": "35000 !== 21000"
+        },
+        {
+          "file": "test/unit/billed-quantity.test.ts",
+          "name": "LIMIT: one price per 4 weeks and no other is counted month by month, so a raise at a 28-day border stops in words",
+          "expected": "Missing expected exception"
         }
       ]
     },
