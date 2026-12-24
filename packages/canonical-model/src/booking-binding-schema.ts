@@ -31,13 +31,31 @@ export const BookingResourceEligibility = z.discriminatedUnion('source', [
 ]);
 export type ResourceEligibility = z.infer<typeof BookingResourceEligibility>;
 
-export const BookingResourceBlocks = z.strictObject({
+const distinctIds = z
+  .array(id)
+  .nonempty()
+  .refine((values) => new Set(values).size === values.length);
+/** The status of a class member that blocks it: counted now, so no "later". */
+export const BookingMemberBlocks = z.strictObject({
   fieldId: id,
-  values: z
-    .array(id)
-    .nonempty()
-    .refine((values) => new Set(values).size === values.length),
+  values: distinctIds,
 });
+export const BookingResourceBlocks = z
+  .strictObject({
+    fieldId: id,
+    values: distinctIds,
+    /**
+     * HIRE-RIGHT-1: of `values`, those that stop only what happens now: a
+     * booking that begins later may be made, and the person is told. A
+     * hand-over is still refused. Units booked by name only; absent keeps
+     * every byte.
+     */
+    later: distinctIds.optional(),
+  })
+  .refine(
+    ({ values, later }) => !later || later.every((v) => values.includes(v)),
+    'A status that lets a later booking be made is one that blocks.',
+  );
 
 /**
  * RESOURCE-ALLOCATION-1 (review fix): a named resource's plan, on every Hold
@@ -288,7 +306,7 @@ const classCommand = commitment.extend({
   /** UNIT-DOWN-1 (G4): a member of this class is blocked while its own field
    * has one of these values. The class record's own status stays
    * `resourceBlocks`. */
-  memberBlocks: BookingResourceBlocks.optional(),
+  memberBlocks: BookingMemberBlocks.optional(),
 });
 export const BookingOperationBinding = z
   .discriminatedUnion('bindingVersion', [
@@ -378,6 +396,11 @@ export const BookingOwnerLiveSchema = z.object({
   bookings: z.array(liveBooking),
   /** Only when a booking of this record was exchanged, live or over. */
   exchanged: z.array(bookingExchange).optional(),
+  /** HIRE-RIGHT-1: only where the last booking of a role ended without a
+   * hand-over that may still be typed in. */
+  lapsed: z
+    .array(liveBooking.extend({ state: z.literal('noShow') }))
+    .optional(),
   /** PAUSE-RENT-1: by role that records them, the booking that is out or came
    * back last, with its pauses. Absent when no role of this record does. */
   pauses: z.array(bookingPauses).optional(),
@@ -415,6 +438,8 @@ export const BookingFreeAnswer = z.object({
       recordId: z.string(),
       fits: z.boolean(),
       blocked: z.boolean().optional(),
+      /** HIRE-RIGHT-1: free for these later hours, and blocked at present. */
+      blockedNow: z.boolean().optional(),
     }),
   ),
   taken: z.array(

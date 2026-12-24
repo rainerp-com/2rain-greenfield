@@ -190,7 +190,8 @@ export interface LinkedStepState {
     readonly handedOverByName?: string | null;
   } | null;
   /** Hand over only, no live booking: the last one, when its hours ended and
-   * the engine itself marked it (0281; `withLapsedBooking`). */
+   * the engine itself marked it (0281; `withLapsedBooking`), while it may still
+   * be handed over (0286, `booking_may_go_out_late`). */
   readonly lapsed?: Pick<
     NonNullable<LinkedStepState['live']>,
     'bookingId' | 'kind' | 'revision' | 'resourceId' | 'agreed'

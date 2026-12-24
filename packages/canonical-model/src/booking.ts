@@ -86,6 +86,10 @@ export const BOOKING_PLAN_OPERATION_READER = 132;
  * posts both units' transfers with it (migration 0254); an older one would
  * send the booking alone, which the pairing check refuses at commit. */
 export const BOOKING_EXCHANGE_OPERATION_READER = 163;
+/** HIRE-RIGHT-1: a blocking status that lets a later booking be made
+ * (`resourceBlocks.later`) needs migration 0286; an older runtime would go on
+ * refusing it without a word of why. */
+export const BOOKING_LATER_OPERATION_READER = 215;
 /** PAUSE-RENT-1: a role that records when its unit did not work. The key that
  * bounds its operations, the end of a pause and the pauses of the live read
  * need migration 0282; an older runtime would refuse the key unnamed. */
@@ -248,6 +252,16 @@ export function hasBookingResourceBlocks(value: unknown): boolean {
         (op.booking.resourceBlocks !== undefined ||
           op.booking.memberBlocks !== undefined),
     )
+  );
+}
+
+/** HIRE-RIGHT-1: a status block with statuses that stop only what is now. */
+export function hasLaterBookings(value: unknown): boolean {
+  return bookingCatalogTerms(value).some(
+    ([, binding]) =>
+      record(binding) &&
+      record(binding.resourceBlocks) &&
+      binding.resourceBlocks.later !== undefined,
   );
 }
 
@@ -646,8 +660,14 @@ export function bookingDeclarationProblem(
       if (b.bindingVersion === 'booking.class/v1' && b.memberBlocks)
         carriers.push([b.memberEntity, b.memberReadPermission, b.memberBlocks]);
     }
-    for (const [entity, memberRead, { fieldId, values }] of carriers) {
-      const signature = JSON.stringify([fieldId, [...values].sort()]);
+    for (const [entity, memberRead, { fieldId, values, later }] of carriers) {
+      // HIRE-RIGHT-1: a kind counts its members now, so it has no "later".
+      if (later && b.kind !== 'unit') return operation.operationId;
+      const signature = JSON.stringify([
+        fieldId,
+        [...values].sort(),
+        ...(later ? [[...later].sort()] : []),
+      ]);
       const prior = resourcePredicates.get(entity);
       // A lifecycle's state is a materialized required enum (v5+), so it
       // passes the same test as an authored choice field (G1).

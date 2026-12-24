@@ -141,7 +141,7 @@
     {
       "name": "pr1-late-entry-without-right",
       "claim": "An entry later than a hand-over may be entered needs the right to correct; without the check whoever hands over changes last month’s charge.",
-      "file": "db/migrations/0282_booking_down_time.sql",
+      "file": "db/migrations/0286_hire_right.sql",
       "original": "RAISE EXCEPTION 'booking.lateEntryNeedsCorrectionRight'; END; END IF;",
       "replacement": "NULL; END; END IF;",
       "test": {

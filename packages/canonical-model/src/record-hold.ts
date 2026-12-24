@@ -130,6 +130,44 @@ export function blockedStatesOf(
   return blocked;
 }
 
+/**
+ * HIRE-RIGHT-1: does this move bring a booked thing into a status that lets a
+ * later booking stand? Then the bookings that wait are said before the yes,
+ * whether or not the owner asked for that warning on the action.
+ */
+export function sendsWhereLaterIsBooked(
+  operations: readonly unknown[],
+  effect: unknown,
+): boolean {
+  const to = effect as {
+    kind?: string;
+    entity?: { targetId?: string };
+    stateFieldId?: string;
+    toStateId?: string;
+    conditions?: readonly { kind: string }[];
+  };
+  if (
+    to.kind !== 'transitionStateEffect' ||
+    to.conditions?.some((c) => c.kind === 'notBooked')
+  )
+    return false;
+  return operations.some((operation) => {
+    const { booking: b, lifecycle } = operation as {
+      lifecycle?: string;
+      booking?: {
+        resourceEntity?: string;
+        resourceBlocks?: { fieldId: string; later?: readonly string[] };
+      };
+    };
+    return (
+      lifecycle !== 'retired' &&
+      b?.resourceEntity === to.entity?.targetId &&
+      b?.resourceBlocks?.fieldId === to.stateFieldId &&
+      b?.resourceBlocks?.later?.includes(to.toStateId ?? '') === true
+    );
+  });
+}
+
 type Json = Record<string, unknown>;
 const rows = (source: unknown, key: string): Json[] => {
   const value = (source as Json | null)?.[key];

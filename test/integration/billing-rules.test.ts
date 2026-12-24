@@ -197,6 +197,33 @@ test('B1: a ladder fills whole blocks from the longest rate down', () => {
   ]);
 });
 
+test('HIRE-RIGHT-1: 8 days and 12 hours cost what the plan says of a part week: the time used, or started days', () => {
+  const end = new Date(Date.parse(roll(8)) + day / 2).toISOString();
+  const price = (planInput: unknown, values: Record<string, string>) =>
+    quoteBillingService(planInput, {
+      ...evidence(planInput, 8, values),
+      asOf: end,
+      serviceEnd: end,
+      bands: [
+        {
+          id: 'band',
+          quantity: '1',
+          intervals: [{ id: 'leg', revision: '1', start, end }],
+        },
+      ],
+    }).lines.map((l) => Number(l.differenceCents));
+  const combination = { rule: 'ladder', capAtNextTier: false };
+  // A part week by the time used: 350.00 x 8.5 / 7 = 425.00, not 9 / 7.
+  const used = timePlan(
+    { combination, partial: { week: 'prorate' } },
+    { week: 'w' },
+  );
+  assert.deepEqual(price(used, { w: '350' }), [42500]);
+  // Started days are charged by a plan that says so: a day of 50.00.
+  const started = timePlan({ combination }, { day: 'd', week: 'w' });
+  assert.deepEqual(price(started, { d: '50', w: '350' }), [45000]);
+});
+
 test('B1: a per-rate partial rule prorates a final partial block of that rate', () => {
   // Ten and a half days: whole-started days charge 11, a prorated day 10.5.
   const half = (plan: unknown) =>

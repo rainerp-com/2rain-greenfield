@@ -424,6 +424,8 @@ export interface CompiledSurfaceDefinition {
   readonly priceProposalFieldIds?: readonly string[];
   /** COST-HIDDEN-1: its fields left out because the person may not see them. */
   readonly withheldFieldIds?: readonly string[];
+  /** HIRE-RIGHT-1: dates left out of a form while they are a booking's. */
+  readonly bookedDateFieldIds?: readonly string[];
   /** A launcher Task's tiles and scan box (surface floor 18). */
   readonly launcher?: SurfaceLauncher;
   readonly recordImport?: ReleasedRecordImport;
@@ -681,7 +683,8 @@ export function shownInsteadOf(
   compiled: CompiledSurfaceDefinition,
   shown: CompiledSurfaceDefinition,
 ): CompiledSurfaceDefinition {
-  if (shown !== compiled) compiledFrom.set(shown, compiled);
+  if (shown !== compiled)
+    compiledFrom.set(shown, compiledFrom.get(compiled) ?? compiled);
   return shown;
 }
 

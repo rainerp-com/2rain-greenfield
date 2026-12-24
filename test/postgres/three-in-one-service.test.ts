@@ -139,20 +139,17 @@ test('a unit two jobs hold waits for both, and a rental sees what it waits for',
       assert.ok(held.includes(words(dates.starts)), held);
       assert.ok(held.includes(words(dates.ends)), held);
       await task(o, 'Confirm Fleet unit');
-      const later = wall(5 * 24 * 60);
+      // HIRE-RIGHT-1: booked, so the form leaves its two dates out and says why.
       await o.press('Edit');
-      // The label also says what is stored, so it is found by its start.
-      await page.getByLabel(/^Ends at/u).fill(later);
-      await o.press('Save');
-      await o.visit(rental.address);
-      const shown = await o.text();
+      const form = await o.text();
       assert.ok(
-        shown.includes(
-          `Fleet unit is booked for ${words(dates.starts)} to ${words(dates.ends)}, but this Rental orders says ${words(dates.starts)} to ${words(later)}. The booking was not moved.`,
+        form.includes(
+          'cannot be changed here while this record is booked: they are the hours of its booking.',
         ),
-        `the page did not say the dates differ: ${shown}`,
+        form,
       );
-      mark('booked for the order’s dates, then the dates changed');
+      assert.equal(await page.getByLabel(/^Ends at/u).count(), 0);
+      mark('booked for the order’s dates, which the form then leaves out');
 
       // N8: a customer waits, so sending it in says so, and still goes ahead.
       await o.sidebar('Fleet units');

@@ -147,6 +147,8 @@ import {
   type IntervalEntry,
   LATE_RECORD_NOTE,
   type LiveBookings,
+  bookingsFor,
+  periodWords,
   loadLiveBookings,
   repeatedOffsets,
   resolveInterval,
@@ -551,6 +553,24 @@ function withRow(
     selectedDatasetId: datasetId,
     selections: { ...data.selections, [datasetId]: record },
   };
+}
+
+/** One record as its page reads it, or null where it cannot be read. */
+export async function pageRecord(
+  view: RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  recordId: string,
+  scope: string | null,
+  gateways: CompositionGateways,
+): Promise<SemanticRecordDto | null> {
+  const read = await query(
+    view,
+    gateways,
+    surface.dataSourceQueryId,
+    scope,
+    recordArguments(view, surface, recordId),
+  ).catch(() => null);
+  return read?.records[0] ?? null;
 }
 
 async function query(
@@ -2052,7 +2072,13 @@ function taskRows(action: Action, data: CompositionData): Row[] {
     ),
   );
 }
-function applicable(action: Action, data: CompositionData): boolean {
+/** The page's values as one Task reads them (HIRE-RIGHT-1). */
+const forTask = (action: Action, data: CompositionData): CompositionData => {
+  const bookings = bookingsFor(data.bookings, action);
+  return bookings && bookings !== data.bookings ? { ...data, bookings } : data;
+};
+function applicable(action: Action, page: CompositionData): boolean {
+  const data = forTask(action, page);
   if (!action.navigate && !data.offeredActionIds.has(action.actionId))
     return false;
   // A task on rows with a withheld name is refused, so it is not offered.
@@ -4585,7 +4611,7 @@ async function resumeTask(
     session: {
       action,
       surfaceId: surface.surfaceId,
-      data,
+      data: forTask(action, data),
       identity: identity(view),
       inputs: { ...frame.inputs },
       ...(frame.boundInputs ? { boundInputs: { ...frame.boundInputs } } : {}),
@@ -4646,11 +4672,25 @@ async function submitTaskStage(
   // BOOKING-EDGES-1 (N7): why a record offered to be booked is not free.
   let displayTaken: ReadonlyMap<string, string> | null = null;
   // The hours a Hold is for: those typed or reviewed, else the record's own.
+  const statusWords =
+    (entityId: string) =>
+    (value: string, fieldId: string): string | null => {
+      const options = (
+        presentedField(view, fieldId) as {
+          options?: readonly { optionId: string; label: string }[];
+        } | null
+      )?.options;
+      return (
+        options?.find((option) => option.optionId === value)?.label ??
+        (value.includes(':state.') ? stateLabelFromId(value, entityId) : null)
+      );
+    };
   const freeFor = (
     current: TaskSession,
     data: CompositionData,
     choices: readonly SemanticRecordDto[],
     interval: string,
+    atPresent?: Map<string, string>,
   ) => {
     const hold = holdInputs(view, current.action);
     if (!hold || !choices.length) return Promise.resolve(null);
@@ -4662,19 +4702,7 @@ async function submitTaskStage(
       view,
       hold.slotId,
       choices.map((choice) => choice.recordId),
-      (value, fieldId) => {
-        const options = (
-          presentedField(view, fieldId) as {
-            options?: readonly { optionId: string; label: string }[];
-          } | null
-        )?.options;
-        return (
-          options?.find((option) => option.optionId === value)?.label ??
-          (value.includes(':state.')
-            ? stateLabelFromId(value, choices[0]!.entityId)
-            : null)
-        );
-      },
+      statusWords(choices[0]!.entityId),
       intervalInstants(interval, zone) ??
         (from
           ? recordPeriod(from, (id) => recordValue(data.record, id), zone)
@@ -4683,6 +4711,7 @@ async function submitTaskStage(
       gateways.queryGateway.invoke.bind(gateways.queryGateway),
       (fieldId) => presentedField(view, fieldId)?.kind === 'textFieldType',
       (entityId) => resourceLabel(view, entityId),
+      atPresent,
     );
   };
   let displaySuggestions: Readonly<Record<string, readonly string[]>> = {};
@@ -5201,7 +5230,7 @@ async function submitTaskStage(
     session = {
       action,
       surfaceId: surface.surfaceId,
-      data,
+      data: forTask(action, data),
       identity: identity(view),
       inputs: {},
       rowIds: Object.freeze(
@@ -6133,6 +6162,7 @@ async function submitTaskStage(
         // N7: not free for the hours chosen: the review says so. The engine
         // decides, under its locks, when it is confirmed.
         const hold = holdInputs(view, current.action);
+        const atPresent = new Map<string, string>();
         const taken =
           choice &&
           hold?.resourceInputId === input.inputId &&
@@ -6143,11 +6173,17 @@ async function submitTaskStage(
                   current.data,
                   [choice],
                   inputs[hold.intervalInputId]!,
+                  atPresent,
                 )
               )?.get(choice.recordId)
             : undefined;
         if (taken)
           notFree = `${text(recordValue(choice!, input.labelField!.targetId))} is not available: ${taken}. Choose another or other hours; confirming this one will be refused.`;
+        // HIRE-RIGHT-1: it may be booked for later, and is not ready today.
+        const present = choice && !taken && atPresent.get(choice.recordId);
+        const notYet =
+          present &&
+          `${text(recordValue(choice!, input.labelField!.targetId))} is ${present}. It can be booked for these later hours, but it is not handed over while that lasts.`;
         const marked =
           choice && hold?.resourceInputId === input.inputId
             ? attentionState(
@@ -6162,6 +6198,18 @@ async function submitTaskStage(
             text(recordValue(choice!, input.labelField!.targetId)),
             stateLabelFromId(marked, choice!.entityId),
           );
+        // HIRE-RIGHT-1: a new booking leaves an older one behind for good.
+        const behind =
+          choice &&
+          hold?.resourceInputId === input.inputId &&
+          current.data.bookings?.status === 'ready'
+            ? current.data.bookings.lapsed?.slots.get(hold.slotId)
+            : undefined;
+        const closes =
+          behind &&
+          `The last booking here, for ${periodWords(behind.agreed, bookingZone(current.data))}, is over and nothing was handed over. Holding now closes it for good: if it did go out, go back and record that with Hand over first.`;
+        if (notYet || closes)
+          caution = [notYet, closes, caution].filter(Boolean).join(' ');
         if (!choice) error = 'Choose an available reference.';
         else
           referenceLabels[input.inputId] = text(
@@ -7263,6 +7311,40 @@ async function submitTaskStage(
         current.next === 0 && firstOperation?.booking?.operation === 'swap'
           ? moveRefusalOf(failure)
           : undefined;
+      // HIRE-RIGHT-1: why a hand-over is refused: the status its unit is in, or
+      // who has had it since, as far as this person may read either.
+      const refusedUnit =
+        slot &&
+        firstOperation?.booking?.operation === 'start' &&
+        (code === 'booking.resourceBlocked' ||
+          code === 'booking.capacityTaken') &&
+        current.data.bookings?.status === 'ready'
+          ? current.data.bookings.slots.get(slot)?.resourceId
+          : null;
+      const since = Date.parse(
+        current.prepared?.when?.instant ?? new Date().toISOString(),
+      );
+      const because = refusedUnit
+        ? ((
+            await notAvailable(
+              view,
+              slot!,
+              [refusedUnit],
+              statusWords(slotBinding(view, slot!)!.resourceEntity),
+              {
+                start: new Date(
+                  Math.min(since, Date.now() - 60_000),
+                ).toISOString(),
+                end: new Date().toISOString(),
+              },
+              current.data.scope,
+              gateways.queryGateway.invoke.bind(gateways.queryGateway),
+              (fieldId) =>
+                presentedField(view, fieldId)?.kind === 'textFieldType',
+              (entityId) => resourceLabel(view, entityId),
+            )
+          )?.get(refusedUnit) ?? null)
+        : null;
       const refusal =
         (moveRefused && {
           sentence: moveRefused.message,
@@ -7292,6 +7374,7 @@ async function submitTaskStage(
                 handedOverAt: bookingHandedOverAt(failure),
                 states: limit?.words ?? null,
                 stated: Boolean(current.prepared?.when?.instant),
+                because: because === 'not free then' ? null : because,
               },
               Date.now(),
             )

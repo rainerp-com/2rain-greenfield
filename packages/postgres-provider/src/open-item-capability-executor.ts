@@ -362,6 +362,14 @@ function refused(reason: string = INVALID): never {
   });
 }
 
+/** HIRE-RIGHT-1: a refusal that keeps its key and says why beside it. */
+function refusedInWords(key: string, sentence: string): never {
+  throw Object.assign(new Error(key), {
+    code: 'SEMANTIC_OPERATION_INPUT_INVALID',
+    sentence,
+  });
+}
+
 function quote(value: string): string {
   if (!/^[a-z][a-z0-9_]{0,62}$/u.test(value))
     throw new Error('Invalid storage identifier');
@@ -1475,6 +1483,49 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       [...scope, prepared.company, counterparty],
     );
     return counterparty;
+  }
+
+  /** What stands in the way of a void: how much of the item is applied, on
+   * which side, and what to do. Null when nothing is. */
+  async #appliedWords(
+    client: PoolClient,
+    request: Execution,
+    binding: Bound<'openItem.void/v1'>,
+    item: ItemStorage,
+    row: Row,
+    recordId: string,
+  ): Promise<string | null> {
+    const { scale } = binding.item;
+    const sum = (ledger: OpenItemLedger) =>
+      this.#ledgerSum(client, request, ledger, recordId, scale);
+    const applied = await sum(binding.ledger);
+    if (applied === 0n) return null;
+    // A payment or a credit is the source of its application lines.
+    const sources = new Set(
+      parsePinnedOperationCatalog(
+        request.view.projections.operation.payload,
+      ).flatMap((op) => {
+        const other = 'openItem' in op ? op.openItem : undefined;
+        return other?.bindingVersion === 'openItem.apply/v1'
+          ? [
+              `${other.application.entityId} ${other.application.sourceRelationId}`,
+            ]
+          : [];
+      }),
+    );
+    const given = await sum(
+      binding.ledger.filter((l) =>
+        sources.has(`${l.entityId} ${l.relationId}`),
+      ),
+    );
+    const currency = String(
+      row[unquote(item.column(binding.item.currencyFieldId))] ?? '',
+    ).trim();
+    const amount =
+      `${currency} ${decimal(applied, scale).replace(/(\.\d\d)(\d*?)0+$/u, '$1$2')}`.trim();
+    return given !== 0n
+      ? `${amount} of it is applied to other records, so it cannot be voided. Release that first: open “Show applied amounts” here and press Release, then void it. Nothing was changed.`
+      : `A payment or credit of ${amount} is applied to it, so it cannot be voided. Release that first: open the payment or credit, “Show applied amounts”, and press Release. Then void this one. Nothing was changed.`;
   }
 
   /** An item's live applied amount across every application type naming it. */
@@ -3814,6 +3865,17 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       // ACCT-DOC-CORE: an item issued at zero is settled with nothing
       // applied; voiding it releases what it claimed (every declared type).
       const stateBefore = String(row[unquote(stateColumn)]);
+      // HIRE-RIGHT-1: the commonest reason first, with what is applied and the
+      // way out. The amounts are this record's own.
+      const inUse = await this.#appliedWords(
+        client,
+        request,
+        binding,
+        item,
+        row,
+        prepared.recordId,
+      );
+      if (inUse) return refusedInWords('openItem.notOpen', inUse);
       if (
         stateBefore !== states.open &&
         !(

@@ -1,3 +1,4 @@
+import { sendsWhereLaterIsBooked } from '../../canonical-model/src/record-hold.js';
 import { readBackWithoutGuardedFields } from './agreed-prices.js';
 import {
   CompiledMoveConditions,
@@ -2247,7 +2248,9 @@ export class SemanticOperationGateway {
     if (
       (!ends &&
         ![definition, ...linkedMoveTargets.map((t) => t.definition)].some(
-          (d) => (d.effect as { conditions?: unknown }).conditions,
+          (d) =>
+            (d.effect as { conditions?: unknown }).conditions ||
+            sendsWhereLaterIsBooked(catalog, d.effect),
         )) ||
       ((await this.previewTaskEligibility(view, [operationId], company)) !==
         'eligible' &&

@@ -197,8 +197,8 @@
       "name": "invoice-words-sentence-on-the-page",
       "claim": "The page says the refusal of a changed line in words, not by its key.",
       "file": "apps/web/src/plain-refusals.ts",
-      "original": "    error.message === 'openItem.lineSourceChanged' &&",
-      "replacement": "    error.message === 'openItem.lineSourceChanged/never' &&",
+      "original": "    ['openItem.lineSourceChanged', 'openItem.notOpen'].includes(",
+      "replacement": "    ['openItem.lineSourceChanged/never', 'openItem.notOpen'].includes(",
       "test": {
         "files": ["test/unit/invoice-words.test.ts"]
       },

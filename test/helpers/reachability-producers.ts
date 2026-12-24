@@ -179,6 +179,7 @@ export const reachabilityProducers = [
     'test/unit/ready-to-check.test.ts',
     'test/unit/ext-fields.test.ts',
     'test/unit/staff-provider-key.test.ts',
+    'test/unit/hire-right.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
@@ -317,6 +318,7 @@ export const reachabilityProducers = [
     'test/unit/batch-268-join.test.ts',
     'test/unit/staff-customize.test.ts',
     'test/unit/staff-review-kinds.test.ts',
+    'test/unit/proof-refusals.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',

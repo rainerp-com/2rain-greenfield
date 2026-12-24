@@ -1,3 +1,4 @@
+import { UNANSWERED_COUNTS_AS_NO } from './validation-draft.js';
 import { orderedOnSentence } from './ordered-on-words.js';
 import { PART_RETURNS_SENTENCE } from '../../canonical-model/src/line-stock.js';
 import { billStageChanges } from './bill-stage-words.js';
@@ -372,6 +373,34 @@ const customerLinkAccess = (label: string, fields: readonly string[]) =>
       ? `the company name and exactly these fields: ${fields.join(', ')}`
       : 'the company name'
   }. No other role gets this right from this change. The owner keeps it after the link is retired.`;
+
+type BookingResourceBlocksTerms = {
+  readonly fieldId: string;
+  readonly values: readonly string[];
+  readonly later?: readonly string[] | undefined;
+};
+/** HIRE-RIGHT-1: whether a rule compares a yes/no field or a yes/no. */
+function readsYesNo(
+  predicate: unknown,
+  fields: DiffDefinition['fields'],
+): boolean {
+  const term = predicate as Json;
+  if (Array.isArray(term.terms))
+    return term.terms.some((one) => readsYesNo(one, fields));
+  if (term.kind === 'not') return readsYesNo(term.term, fields);
+  return (
+    term.kind === 'comparison' &&
+    [term.left, term.right].some((side) => {
+      const operand = side as Json;
+      return operand.kind === 'literal'
+        ? (operand.scalar as Json).kind === 'boolean'
+        : (
+            fields.find((f) => f.fieldId === operand.fieldId)?.fieldType as
+              Json | undefined
+          )?.kind === 'booleanFieldType';
+    })
+  );
+}
 
 export function renderReleaseDiff(input: {
   readonly diff: ReleaseDiffEnvelope;
@@ -1033,7 +1062,8 @@ export function renderReleaseDiff(input: {
           ? [[b.memberEntity, b.memberBlocks] as const]
           : []),
       ];
-      for (const [entity, blocks] of carried) {
+      for (const [entity, declared] of carried) {
+        const blocks: BookingResourceBlocksTerms = declared;
         const { fieldId, values } = blocks;
         const field = definition.fields.find((f) => f.fieldId === fieldId);
         const machine = (
@@ -1056,11 +1086,20 @@ export function renderReleaseDiff(input: {
           )
           .join(' or ');
         const name = entityLabel(definition, entity);
+        const later = blocks.later
+          ?.map(
+            (v) =>
+              '“' + (options?.find((o) => o.optionId === v)?.label ?? v) + '”',
+          )
+          .join(' or ');
+        const laterWords = later
+          ? ` While it is ${later}, it can still be booked for hours that begin later: whoever books is told that it is ${later} now, and it is not handed over or exchanged for until that ends.`
+          : '';
         rules.set('block/' + entity, {
           terms: canonicalize(blocks),
           added: machine
-            ? `Blocks new bookings of “${name}” while it is ${labels}. Each move is confirmed by a person; moving it on makes it bookable again.`
-            : `Blocks new bookings of “${name}” while “${fieldLabel(definition, fieldId)}” is ${labels}.`,
+            ? `Blocks new bookings of “${name}” while it is ${labels}. Each move is confirmed by a person; moving it on makes it bookable again.${laterWords}`
+            : `Blocks new bookings of “${name}” while “${fieldLabel(definition, fieldId)}” is ${labels}.${laterWords}`,
           removed: `Removes the status block on “${name}”. Existing bookings keep their commands.`,
         });
       }
@@ -1955,15 +1994,18 @@ export function renderReleaseDiff(input: {
       to as unknown as Parameters<typeof guardMoveRuleSentence>[0],
       rule as unknown as Parameters<typeof guardMoveRuleSentence>[1],
     );
+    const yesNo = readsYesNo((rule as unknown as Json).predicate, to.fields)
+      ? ` ${UNANSWERED_COUNTS_AS_NO}`
+      : '';
     lines.push(
-      guard ??
+      (guard ??
         `Checks ${entityLabel(to, rule.targetId)} on save. The form shows “${rule.message}” when the check fails. Existing records keep their values.${
           // BUILTIN-LINKS-2 (review low 4): a check through a link reads
           // nothing when the link is empty, and that record passes.
           JSON.stringify(rule).includes('"relationIds":[')
             ? ' A record with no linked record passes this check.'
             : ''
-        }`,
+        }`) + yesNo,
     );
   }
   for (const rule of from.formulaRules ?? []) {

@@ -5,7 +5,7 @@
     {
       "name": "unit-down-member-operand",
       "claim": "G4: a class member whose own status is in a blocking value is never assigned or auto-picked; the operand for an entity includes a class binding's memberBlocks. Red: the operand reads unit rules only, so the down member is assigned.",
-      "file": "db/migrations/0131_booking_member_blocks.sql",
+      "file": "db/migrations/0286_hire_right.sql",
       "original": "        AND op#>>'{booking,memberEntity}'=entity AND op->'booking' ? 'memberBlocks') carriers",
       "replacement": "        AND false) carriers",
       "test": {

@@ -1,0 +1,291 @@
+{
+  "version": 1,
+  "packet": "HIRE-RIGHT-1",
+  "entries": [
+    {
+      "name": "hire-right-only-behind-the-clock",
+      "claim": "A late hand-over may be one step behind, and only the clock's own step. With any older revision taken, a page from before the confirmation hands the unit over.",
+      "file": "db/migrations/0286_hire_right.sql",
+      "original": "expected_rev=prior_fact.revision-1",
+      "replacement": "expected_rev<prior_fact.revision",
+      "test": {
+        "files": ["test/postgres/proof-hire-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/proof-hire-stock.test.ts",
+          "name": "S20 a hand-over typed after the agreed end is recorded, once",
+          "expected": "older than the confirmation"
+        }
+      ]
+    },
+    {
+      "name": "hire-right-late-hand-over",
+      "claim": "A hand-over typed after the agreed end is recorded. Without the clock's own step let through, every press is refused as stale.",
+      "file": "db/migrations/0286_hire_right.sql",
+      "original": "NOT (command='start' AND prior_fact.state='noShow'",
+      "replacement": "NOT (false AND prior_fact.state='noShow'",
+      "test": {
+        "files": ["test/postgres/proof-hire-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/proof-hire-stock.test.ts",
+          "name": "S20 a hand-over typed after the agreed end is recorded, once",
+          "expected": "staleRevision"
+        },
+        {
+          "file": "test/postgres/proof-hire-stock.test.ts",
+          "name": "S20 the same after another booking settled it: the page still offers it",
+          "expected": "staleRevision"
+        },
+        {
+          "file": "test/postgres/proof-hire-stock.test.ts",
+          "name": "S20 not for a time another customer had the pump, held or handed over",
+          "expected": "staleRevision"
+        }
+      ]
+    },
+    {
+      "name": "hire-right-in-repair-not-handed-over",
+      "claim": "A status that lets a later booking stand still refuses the hand-over. With the start no longer looked at, a unit in repair goes out.",
+      "file": "db/migrations/0286_hire_right.sql",
+      "original": "NEW.kind='unit' AND NEW.state IN ('hold','confirmed') AND lower(NEW.occupied_interval)>decision",
+      "replacement": "NEW.kind='unit'",
+      "test": {
+        "files": ["test/postgres/proof-hire-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/proof-hire-stock.test.ts",
+          "name": "S16 a pump in repair is booked for later, and handed over only when it is back",
+          "expected": "done"
+        }
+      ]
+    },
+    {
+      "name": "hire-right-lost-not-for-later",
+      "claim": "Only the statuses the owner chose let a later booking stand. With every blocking status taken for one, a lost unit is booked.",
+      "file": "db/migrations/0286_hire_right.sql",
+      "original": "operand||jsonb_build_object('values',operand->'later')",
+      "replacement": "operand",
+      "test": {
+        "files": ["test/postgres/proof-hire-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/proof-hire-stock.test.ts",
+          "name": "S15 which pumps cannot be booked",
+          "expected": "report_lost"
+        },
+        {
+          "file": "test/postgres/proof-hire-stock.test.ts",
+          "name": "S27 and S28 exchange, then the check, then the repair, then the bill",
+          "expected": "resourceBlocked"
+        },
+        {
+          "file": "test/postgres/proof-hire-stock.test.ts",
+          "name": "S28 a check that finds the pump in order",
+          "expected": "resourceBlocked"
+        },
+        {
+          "file": "test/postgres/proof-hire-stock.test.ts",
+          "name": "S30 lost at the customer, and found again",
+          "expected": "resourceBlocked"
+        }
+      ]
+    },
+    {
+      "name": "hire-right-dates-with-the-booking",
+      "claim": "A record's dates and its booking never part. Without the writer's own refusal the end is typed past the next customer.",
+      "file": "packages/postgres-provider/src/booked-dates.ts",
+      "original": "  if (!roles.length) return null;",
+      "replacement": "  if (roles.length >= 0) return null;",
+      "test": {
+        "files": ["test/postgres/proof-hire-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/proof-hire-stock.test.ts",
+          "name": "S18 the end of the hire is the end of its booking, and never another",
+          "expected": "MODULE_BOOKED_DATE_KEPT"
+        }
+      ]
+    },
+    {
+      "name": "hire-right-delete-says-why",
+      "claim": "A refused delete of a booked record says so. With the refusal passed on as it came, the person reads a bare failure.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          error.message !== 'booking.activeAllocation'",
+      "replacement": "          error.message !== 'booking.never'",
+      "test": {
+        "files": ["test/postgres/proof-hire-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/proof-hire-stock.test.ts",
+          "name": "S44 removing a hire",
+          "expected": "MODULE_ARCHIVE_BOOKED"
+        }
+      ]
+    },
+    {
+      "name": "hire-right-who-had-it",
+      "claim": "A late hand-over that meets another booking names who had the unit. Without the read it only says that somebody did.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "because: because === 'not free then' ? null : because,",
+      "replacement": "because: null,",
+      "test": {
+        "files": ["test/postgres/hire-right.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-right.test.ts",
+          "name": "who had the pump since is named, and nothing is changed",
+          "expected": "since that time"
+        }
+      ]
+    },
+    {
+      "name": "hire-right-void-says-why",
+      "claim": "A refused Void of an applied item says what is applied. Without the words it is only a key.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "      if (inUse) return refusedInWords('openItem.notOpen', inUse);",
+      "replacement": "      if (inUse) return refused('openItem.notOpen');",
+      "test": {
+        "files": ["test/postgres/builder-payable.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/builder-payable.test.ts",
+          "name": "a separately entered supplier bill and payment use the payable ledger and settle once",
+          "expected": "did not say what is applied"
+        }
+      ]
+    },
+    {
+      "name": "hire-right-empty-is-not-yes",
+      "claim": "A yes/no nobody answered never passes for yes. With an empty one read as yes, it does.",
+      "file": "packages/canonical-model/src/formula-validation.ts",
+      "original": "scalar: { kind: 'boolean', value: false } }",
+      "replacement": "scalar: { kind: 'boolean', value: true } }",
+      "test": {
+        "files": ["test/unit/hire-right.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/hire-right.test.ts",
+          "name": "a yes/no nobody answered is \"not yes\" in every rule, of this record and of a linked one",
+          "expected": "nobody answered passed for yes"
+        }
+      ]
+    },
+    {
+      "name": "hire-right-empty-is-no-hold",
+      "claim": "A yes/no nobody answered does not count as on hold. With an empty one unknown, a rule on an action refuses it.",
+      "file": "packages/runtime/src/formula-validation.ts",
+      "original": "type.kind === 'boolean' ? UNANSWERED : { status: 'absent' }",
+      "replacement": "{ status: 'absent' }",
+      "test": {
+        "files": ["test/unit/hire-right.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/hire-right.test.ts",
+          "name": "a yes/no nobody answered is \"not yes\" in every rule, of this record and of a linked one",
+          "expected": "nobody answered"
+        }
+      ]
+    },
+    {
+      "name": "hire-right-lasting-stage-not-offered",
+      "claim": "A stage without a way out is never offered for later bookings. Without the look at its ways out, written off is.",
+      "file": "packages/customization/src/booking-rules.ts",
+      "original": ".filter((state) => left.has(state));",
+      "replacement": ".filter((state) => left.size > 0 || state);",
+      "test": {
+        "files": ["test/unit/hire-right.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/hire-right.test.ts",
+          "name": "a stage without a way out is never offered for later; a repair is, also where it can end in one",
+          "expected": "written off was offered"
+        },
+        {
+          "file": "test/unit/hire-right.test.ts",
+          "name": "the approver reads what it allows, and the form offers it only where it may be",
+          "expected": "cannot be booked for later"
+        }
+      ]
+    },
+    {
+      "name": "hire-right-older-program",
+      "claim": "A program that would not read the choice must not run the release. Without its reader the release asks for none.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "if (hasLaterBookings(revision)) declared.push(BOOKING_LATER_OPERATION_READER);",
+      "replacement": "if (!hasLaterBookings(revision)) declared.push();",
+      "test": {
+        "files": ["test/unit/hire-right.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/hire-right.test.ts",
+          "name": "the choice adds its key and its reader; without it nothing of the application changes",
+          "expected": "an older program would read it"
+        }
+      ]
+    },
+    {
+      "name": "hire-right-over-keeps-the-dates",
+      "claim": "A booking that is over protects the dates while Hand over is offered on it. Uncounted, the end is typed past the next customer and the late hand-over still goes through.",
+      "file": "db/migrations/0286_hire_right.sql",
+      "original": "OR (slots IS NOT NULL AND over AND north_star_internal.booking_may_go_out_late(",
+      "replacement": "OR (false AND over AND north_star_internal.booking_may_go_out_late(",
+      "test": {
+        "files": ["test/postgres/hire-right.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-right.test.ts",
+          "name": "a booking that is over keeps the dates while it can still be handed over, and no longer than that",
+          "expected": "MODULE_BOOKED_DATE_KEPT|done"
+        }
+      ]
+    },
+    {
+      "name": "hire-right-left-behind-stays-closed",
+      "claim": "A booking the record booked something else after is not handed over late any more. Without that question an old one goes out beside dates that are no longer its own.",
+      "file": "db/migrations/0286_hire_right.sql",
+      "original": "IF command='start' AND prior_fact.state='noShow' AND NOT north_star_internal",
+      "replacement": "IF false AND prior_fact.state='noShow' AND NOT north_star_internal",
+      "test": {
+        "files": ["test/postgres/hire-right.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-right.test.ts",
+          "name": "a booking that is over keeps the dates while it can still be handed over, and no longer than that",
+          "expected": "left behind was handed over"
+        }
+      ]
+    },
+    {
+      "name": "hire-right-late-delivery",
+      "claim": "A delivery written down after the clock settled the booking still hands the unit over. Without it the job is refused, and the rent of a hire that happened is never charged.",
+      "file": "db/migrations/0286_hire_right.sql",
+      "original": "IF live_id IS NULL AND role_binding->>'operation'='start' THEN",
+      "replacement": "IF false AND live_id IS NULL AND role_binding->>'operation'='start' THEN",
+      "test": {
+        "files": ["test/postgres/hire-right-delivery.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-right-delivery.test.ts",
+          "name": "out 3 days and 1 down: 180.00, after the clock settled it",
+          "expected": "noBooking"
+        }
+      ]
+    }
+  ]
+}
