@@ -97,6 +97,15 @@ DECLARE holding text := binding#>>'{item,posting,counterRole,recognition,holding
       LEFT JOIN jsonb_array_elements(facts->'recognition') d ON d->>'lineId' = l->>'lineId')),
     components);
   IF plan->>'disposition' IS DISTINCT FROM 'posted' THEN RETURN plan; END IF;
+  IF holding IS NOT NULL THEN
+    -- Tax nobody claims back is part of the cost, and the months know the net only.
+    IF EXISTS (SELECT FROM jsonb_array_elements(coalesce(facts->'allocations', '[]')) x
+        JOIN jsonb_array_elements(schedule) s ON s->>'lineId' = x->>'lineId' WHERE (x->>'nonRecoverable')::numeric <> 0) THEN
+      RAISE EXCEPTION 'recognition.costLineTaxed'; END IF;
+    -- Each month needs one account to go to. Asked now, or the company's one run and
+    -- Close would stop for this bill at the end of the month.
+    PERFORM north_star_internal.ledger_recognition_account(company, x.role, facts->>'currency')
+      FROM (SELECT DISTINCT s->>'roleId' AS role FROM jsonb_array_elements(schedule) s) x; END IF;
   SELECT l INTO leg FROM jsonb_array_elements(plan->'legs') l WHERE l->>'roleId' = deferred;
   -- The deferred credit is exactly the scheduled lines, to the minor unit.
   IF coalesce((leg->>'amount')::bigint, 0) IS DISTINCT FROM
@@ -244,7 +253,8 @@ CREATE TRIGGER ledger_recognition_cost_void_guard AFTER INSERT ON platform.open_
 
 -- 0198's post: the rows name the account the holding role took, and a void takes the
 -- rows of its document before the books, in the order a run does (a run and a void
--- otherwise wait for each other until the database ends one).
+-- otherwise wait for each other until the database ends one). So does a credit note
+-- with the rows of the invoice it names.
 CREATE OR REPLACE FUNCTION platform.open_item_post(grant_key uuid, released uuid, operation text, item_id uuid)
 RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
@@ -279,6 +289,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       USING t, e, item_id, company;
     facts := north_star_internal.open_item_post_facts(binding, storage, item_id, company);
     schedule := north_star_internal.ledger_recognition_lines(binding, facts); END IF;
+  IF facts ? 'credits' THEN
+    PERFORM FROM platform.ledger_recognition_schedule s
+      WHERE (s.tenant_id, s.environment_id, s.entity_id, s.record_id)
+        = (t, e, facts#>>'{credits,entityId}', (facts#>>'{credits,recordId}')::uuid)
+      ORDER BY s.schedule_id FOR UPDATE; END IF;
   PERFORM north_star_internal.open_item_post_scheduled(grant_key, released, operation, item_id);
   SELECT * INTO d FROM platform.open_item_post_dispositions x
     WHERE (x.tenant_id,x.environment_id,x.entity_id,x.record_id,x.reason_code,x.grant_id)=(t,e,item->>'entityId',item_id,'openItem.issue',grant_key);

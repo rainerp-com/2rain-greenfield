@@ -3,7 +3,12 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { COMPOSED_APPLICATION_INVENTORY_SCOPE } from '../../apps/api/src/composition-root.js';
+import { issueAccountGuidance } from '../../apps/web/src/ledger-refusals.js';
 import { plainRefusalSentence } from '../../apps/web/src/plain-refusals.js';
+import {
+  renderSurfaceRuntimeWithData,
+  submitSurfaceRuntimeIntent,
+} from '../../apps/web/src/surface-runtime.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/index.js';
 import { spreadEqualPeriods } from '../../packages/domain/src/schedules/spread.js';
 import { createComposedApplicationRuntime } from '../../packages/postgres-provider/src/composed-application-runtime.js';
@@ -32,6 +37,9 @@ const NS = 'northstar.app:';
 const RUN = `${NS}operation.bookkeeping_recognition_run`;
 const REVERSE = `${NS}operation.bookkeeping_recognition_reverse`;
 const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
+const BUYER = { headers: { cookie: 'northstar-demo-actor=buyer' } };
+const NOTHING_DUE =
+  'No month is due to be booked now. A month can be booked from its last day. Nothing was changed.';
 const role = (name: string) => `northstar.ledger:role.${name}`;
 const EXPENSE = role('expense');
 const PREPAID = role('prepaid_expense');
@@ -116,7 +124,9 @@ test(
             work.then(
               () => 'admitted',
               (error: unknown) =>
-                plainRefusalSentence(error) ?? (error as Error).message,
+                plainRefusalSentence(error) ??
+                issueAccountGuidance(error) ??
+                (error as Error).message,
             );
           let codes = 0;
           const company = async () => {
@@ -368,6 +378,78 @@ test(
               ),
             );
 
+          /** The company's own page, and what pressing a button on it answers. */
+          const page = (
+            owner: string,
+            form?: Record<string, string>,
+            who = MANAGER,
+          ) =>
+            app.entry.run(who, (view) => {
+              const url =
+                '/?' +
+                String(
+                  new URLSearchParams({
+                    surface: `${NS}surface.legal_entity_detail`,
+                    record: owner,
+                  }),
+                );
+              const gateways = {
+                queryGateway: app.queryGateway,
+                operationGateway: app.operationGateway,
+                operationMediation: app.operationMediation,
+              };
+              return form
+                ? submitSurfaceRuntimeIntent(view, url, form, gateways)
+                : renderSurfaceRuntimeWithData(view, url, gateways);
+            });
+          const pressed = (owner: string, who = MANAGER) =>
+            page(
+              owner,
+              {
+                operationId: RUN,
+                recordId: owner,
+                idempotencyKey: randomUUID(),
+              },
+              who,
+            );
+          const account = async (
+            owner: string,
+            code: string,
+            kind: string,
+            label: string,
+          ) => {
+            const id = randomUUID();
+            await pool.query(
+              'INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label) VALUES ($1,$2,$3,$4,$5,$6,true,$7)',
+              [...scope, owner, id, code, role(kind), label],
+            );
+            return id;
+          };
+          /** The account the company assigns to a kind, now. */
+          const assign = async (owner: string, kind: string, id: string) => {
+            await pool.query(
+              'DELETE FROM platform.ledger_account_bindings WHERE (tenant_id,environment_id,company_id,role_id)=($1,$2,$3,$4)',
+              [...scope, owner, role(kind)],
+            );
+            await pool.query(
+              'INSERT INTO platform.ledger_account_bindings(tenant_id,environment_id,company_id,role_id,account_id) VALUES ($1,$2,$3,$4,$5)',
+              [...scope, owner, role(kind), id],
+            );
+          };
+          /** Net debit per account code, in cents. */
+          const byAccount = async (owner: string) =>
+            Object.fromEntries(
+              (
+                await pool.query<{ code: string; net: string }>(
+                  `SELECT a.account_code AS code, sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)::text AS net
+                   FROM platform.ledger_lines l JOIN platform.ledger_accounts a USING (tenant_id,environment_id,company_id,account_id)
+                   WHERE (l.tenant_id,l.environment_id,l.company_id)=($1,$2,$3)
+                   GROUP BY 1 HAVING sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END) <> 0`,
+                  [...scope, owner],
+                )
+              ).rows.map((r) => [r.code, Number(r.net)]),
+            );
+
           await t.test(
             '1,200.00 for 12 months waits in Prepaid and is booked at 100.00 a month',
             async () => {
@@ -420,10 +502,238 @@ test(
                 [EXPENSE]: 123_000,
                 [PAYABLE]: -123_000,
               });
+              assert.equal(await said(press(RUN, owner)), NOTHING_DUE);
+              const shown = await pressed(owner);
+              assert.equal(shown.statusCode, 422, shown.html);
+              assert.ok(
+                shown.html.includes(NOTHING_DUE),
+                'a person with the right did not read that nothing is due',
+              );
+              assert.doesNotMatch(shown.html, /Access denied/u);
+            },
+          );
+
+          await t.test(
+            '100.00 over 12 months: the words before the yes are the shares that are booked',
+            async () => {
+              const owner = await company();
+              const cost = await bill(owner, '2025-01-10', [
+                { amount: '100', from: '2025-01-01', months: 12 },
+              ]);
+              const { summary } = await cost.review();
+              assert.ok(
+                summary.includes(
+                  'CAD 100.00 waits in Prepaid expenses and is booked as a cost in 12 monthly shares, 2025-01 to 2025-12: 8.33 or 8.34 a month, 100.00 in all.',
+                ),
+                `the words before the yes are not the shares that are booked: ${summary}`,
+              );
+              await ok(cost.issue('100'));
+              await runAll(owner, 12);
+              const booked = Object.values(await costByMonth(owner));
+              assert.deepEqual(
+                booked,
+                [833, 833, 834, 833, 833, 834, 833, 833, 834, 833, 833, 834],
+                'the shares of 100.00 over 12 months are not the ones told',
+              );
+              assert.equal(
+                booked.reduce((sum, one) => sum + one, 0),
+                10_000,
+              );
+            },
+          );
+
+          await t.test(
+            'a company without anything over months reads that, not a refusal of access',
+            async () => {
+              const shown = await pressed(await company());
+              assert.equal(shown.statusCode, 422, shown.html);
+              assert.ok(
+                shown.html.includes(
+                  'This company has no cost and no revenue that is booked month by month.',
+                ),
+                'nothing scheduled was not said in words',
+              );
+              assert.doesNotMatch(shown.html, /Access denied/u);
+            },
+          );
+
+          await t.test(
+            'two accounts of one kind and none assigned: the bill is refused in words, not the month',
+            async () => {
+              const spread = [{ amount: '20', from: '2025-01-01', months: 2 }];
+              const owner = await company();
+              const second = await account(owner, '6001', 'expense', 'Cost B');
+              const cost = await bill(owner, '2025-01-10', spread);
+              assert.match(
+                await said(cost.review()),
+                /^More than one active account matches this posting\./u,
+                'a bill was accepted whose months nobody can book',
+              );
+              assert.match(
+                await said(cost.issue('20')),
+                /^More than one active account matches this posting\./u,
+              );
+              assert.equal(await entries(owner), 0);
+              await assign(owner, 'expense', second);
+              await ok(cost.issue('20'));
+              await press(RUN, owner);
+              assert.deepEqual(await byAccount(owner), {
+                1400: 1_000,
+                2000: -2_000,
+                6001: 1_000,
+              });
+              // The account the money waits in, the same way.
+              const other = await company();
+              const holding = await account(
+                other,
+                '1401',
+                'prepaid_expense',
+                'Prepaid B',
+              );
+              const waits = await bill(other, '2025-01-10', spread);
+              assert.match(
+                await said(waits.review()),
+                /^More than one active account matches this posting\./u,
+              );
+              await assign(other, 'prepaid_expense', holding);
+              await ok(waits.issue('20'));
+              assert.deepEqual(await byAccount(other), {
+                1401: 2_000,
+                2000: -2_000,
+              });
+            },
+          );
+
+          await t.test(
+            'accounts changed between the bill and a later month: the month leaves the account it waits in and takes the cost account of its day',
+            async () => {
+              const owner = await company();
+              const cost = await bill(owner, '2025-01-10', [
+                { amount: '30', from: '2025-01-01', months: 3 },
+              ]);
+              await ok(cost.issue('30'));
+              await press(RUN, owner);
+              await assign(
+                owner,
+                'expense',
+                await account(owner, '6001', 'expense', 'Cost B'),
+              );
+              await assign(
+                owner,
+                'prepaid_expense',
+                await account(owner, '1401', 'prepaid_expense', 'Prepaid B'),
+              );
+              const february = await press(RUN, owner);
+              assert.deepEqual(february.review.rows, [
+                ['6001 Cost B', '10.00', ''],
+                ['1400 Prepaid expenses', '', '10.00'],
+              ]);
+              assert.deepEqual(
+                await byAccount(owner),
+                { 1400: 1_000, 2000: -3_000, 6000: 1_000, 6001: 1_000 },
+                'a later month left another account than the one the bill filled',
+              );
+              // Taking it back uses the accounts of the entry, not of today.
+              await assign(
+                owner,
+                'expense',
+                await account(owner, '6002', 'expense', 'Cost C'),
+              );
+              await press(REVERSE, owner);
+              assert.deepEqual(
+                await byAccount(owner),
+                { 1400: 2_000, 2000: -3_000, 6000: 1_000 },
+                'a reversal used another account than its entry',
+              );
+              // An account that is closed stops the month in words, then goes on.
+              await pool.query(
+                "UPDATE platform.ledger_accounts SET active=false WHERE company_id=$1 AND account_code='6002'",
+                [owner],
+              );
               assert.match(
                 await said(press(RUN, owner)),
-                /recognition\.nothingDue/u,
+                /^This posting needs an active account\./u,
               );
+              await pool.query(
+                "UPDATE platform.ledger_accounts SET active=true WHERE company_id=$1 AND account_code='6002'",
+                [owner],
+              );
+              await runAll(owner, 2);
+              assert.deepEqual(await byAccount(owner), {
+                2000: -3_000,
+                6000: 1_000,
+                6002: 2_000,
+              });
+            },
+          );
+
+          await t.test(
+            'a person without the right finds no button, and pressing it anyway shows and books nothing',
+            async () => {
+              const owner = await company();
+              const cost = await bill(owner, '2025-01-10', [
+                { amount: '20', from: '2025-01-01', months: 2 },
+              ]);
+              await ok(cost.issue('20'));
+              const count = await entries(owner);
+              const button =
+                /data-review-door="[^"]*bookkeeping_recognition_run"/u;
+              /** The buyer's one role, without one right, for the time of `work`. */
+              const without = async (
+                permission: string,
+                work: () => Promise<void>,
+              ) => {
+                const revoked = await pool.query<{ role_id: string }>(
+                  `UPDATE platform.current_policy_permission_grants g SET revoked_at = clock_timestamp()
+                   FROM platform.current_policy_roles r
+                   WHERE (r.tenant_id,r.environment_id,r.role_id) = (g.tenant_id,g.environment_id,g.role_id)
+                     AND (g.tenant_id,g.environment_id,g.permission_id) = ($1,$2,$3)
+                     AND r.role_key = 'local-demo-full-release' AND g.revoked_at IS NULL RETURNING g.role_id`,
+                  [...scope, permission],
+                );
+                assert.ok(
+                  revoked.rowCount,
+                  `the buyer never held ${permission}`,
+                );
+                try {
+                  await work();
+                } finally {
+                  await pool.query(
+                    'UPDATE platform.current_policy_permission_grants SET revoked_at = NULL WHERE (tenant_id,environment_id,permission_id) = ($1,$2,$3) AND role_id = ANY($4::uuid[])',
+                    [...scope, permission, revoked.rows.map((r) => r.role_id)],
+                  );
+                }
+              };
+              const refusedAnyway = async () => {
+                const forced = await pressed(owner, BUYER);
+                assert.equal(
+                  forced.statusCode,
+                  403,
+                  'a person without the right read what a month would book',
+                );
+                assert.doesNotMatch(forced.html, /10\.00|Prepaid|2025-01/u);
+              };
+              assert.match((await page(owner, undefined, BUYER)).html, button);
+              await without(
+                `${NS}permission.bookkeeping_recognition_run`,
+                async () => {
+                  const shown = await page(owner, undefined, BUYER);
+                  assert.equal(shown.statusCode, 200);
+                  assert.doesNotMatch(
+                    shown.html,
+                    button,
+                    'a person without the right was offered the button',
+                  );
+                  assert.match((await page(owner)).html, button);
+                  await refusedAnyway();
+                },
+              );
+              // The ledger asks for its own right as well.
+              await without(
+                'northstar.ledger:permission.recognition_run',
+                refusedAnyway,
+              );
+              assert.equal(await entries(owner), count);
             },
           );
 
@@ -642,9 +952,9 @@ test(
                 'admitted',
                 'Close waits for a month of a voided bill',
               );
-              assert.match(
+              assert.equal(
                 await said(press(RUN, owner)),
-                /recognition\.nothingDue/u,
+                NOTHING_DUE,
                 'a month of a voided bill was due',
               );
             },
@@ -758,6 +1068,10 @@ test(
                   { amount: '20', from: '2025-01-01', months: 121 },
                   /whole number from 1 to 120/u,
                 ],
+                [
+                  { amount: '-20', from: '2025-01-01', months: 2 },
+                  /^A line with an amount below zero cannot be booked on this document\./u,
+                ],
               ] as const)
                 assert.match(
                   await said(
@@ -768,6 +1082,37 @@ test(
                   words,
                 );
               assert.equal(await entries(owner), 0);
+            },
+          );
+
+          await t.test(
+            'a line with tax that is not claimed back cannot be spread, and says so',
+            async () => {
+              const owner = await company();
+              const cost = await bill(owner, '2025-01-10', [
+                { amount: '1200', from: '2025-01-01', months: 12 },
+              ]);
+              // Tax on such a bill is not joined yet: its facts are given here.
+              const plan = (nonRecoverable: string) =>
+                said(
+                  trusted(
+                    `WITH b AS (SELECT p.release_id AS released, north_star_internal.open_item_post_binding(p.release_id,
+                           '${NS}operation.custom_fee_note_action_issue','northstar.openitem:capability.open_item_issue') AS binding
+                         FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=($1,$2)),
+                       f AS (SELECT b.binding, north_star_internal.open_item_post_facts(b.binding,
+                           north_star_internal.ledger_release_projection(b.released,'northstar.compiler:projection-family.storage-target'),$3,$4) AS facts FROM b)
+                     SELECT north_star_internal.open_item_post_scheduled_plan(f.binding,$4,$3,
+                       f.facts||jsonb_build_object('allocations',jsonb_build_array(jsonb_build_object(
+                         'lineId',f.facts#>>'{lines,0,lineId}','componentId','tax','nonRecoverable',$5::text))),
+                       jsonb_build_array(jsonb_build_object('componentId','tax','tax',$5::text,'recoverable','0'))) FROM f`,
+                    [...scope, cost.recordId, owner, nonRecoverable],
+                  ),
+                );
+              assert.equal(await plan('0'), 'admitted');
+              assert.match(
+                await plan('96'),
+                /^A line with tax that cannot be claimed back cannot be spread over months\./u,
+              );
             },
           );
 

@@ -212,10 +212,14 @@ export function reviewsRecognition(definition: {
   );
 }
 
+const LINE_BELOW_ZERO =
+  'A line with an amount below zero cannot be booked on this document. Correct the amount. Nothing was changed.';
+
 /**
  * PREPAID-SPREAD-1: the ledger's refusals about costs spread over months, in
- * words. Each names only the bill the person is on: its own months, days and
- * amounts. Any other message is null.
+ * words, and those that revenue over time shares with them. Each names only the
+ * document the person is on: its own months, days and amounts. Any other
+ * message is null.
  */
 export function costSpreadSentence(message: string): string | null {
   const booked = /^recognition\.costsBooked: (.+)$/u.exec(message)?.[1];
@@ -225,9 +229,21 @@ export function costSpreadSentence(message: string): string | null {
     const more = entries.length - shown.length;
     return `This bill cannot be voided while months of its cost are in the books: ${shown.join(', ')}${more > 0 ? ` and ${String(more)} more, the last ${entries.at(-1)!}` : ''}. Undo them first on the company page with "Reverse last recognition", the latest first, then void the bill. Nothing was changed.`;
   }
+  // Income names the line by its ID behind the refusal; no page shows it.
+  if (/^recognition\.lineNegative(?::|$)/u.test(message))
+    return LINE_BELOW_ZERO;
   return (
     (
       {
+        'recognition.nothingDue':
+          'No month is due to be booked now. A month can be booked from its last day. Nothing was changed.',
+        'recognition.nothingScheduled':
+          'This company has no cost and no revenue that is booked month by month. Nothing was changed.',
+        'recognition.costLineNegative': LINE_BELOW_ZERO,
+        'recognition.totalMismatch':
+          'The monthly shares do not add up to the amount that waits for them, so nothing was booked. Check the amounts of the lines that run over several months, then try again.',
+        'recognition.costLineTaxed':
+          'A line with tax that cannot be claimed back cannot be spread over months. Clear its first month and its number of months to book the whole cost at once. Nothing was changed.',
         'recognition.costLineIncomplete':
           'A line with a cost over several months needs both the first month and the number of months. Fill in both, or clear both to book the cost at once.',
         'recognition.costMonthsInvalid':

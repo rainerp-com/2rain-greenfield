@@ -115,6 +115,12 @@ test('a bill whose lines may be paid for several months: its fields, its rule an
     /Issuing the bill puts it on the company's Prepaid expense account/u,
   );
   assert.match(text, /Nobody books a share by itself/u);
+  // 100.00 over 12 months is 8.33, 8.33 and 8.34, four times over.
+  assert.match(
+    text,
+    /Where the amount does not divide evenly, some shares are one cent more than others; together they are the exact amount\./u,
+  );
+  assert.doesNotMatch(text, /last share|odd cent/u);
 });
 
 test('without the part a bill type, its rule and the company page keep their bytes', () => {
@@ -230,6 +236,22 @@ test('what a person reads: a refused void, and the bills that can end early', ()
     /2025-01-12 1\.00 and 18 more, the last 2025-01-30 1\.00/u,
   );
   assert.equal(plainRefusalSentence(new Error('recognition.other')), null);
+  // For costs and for income alike, never the refusal of a right.
+  for (const [name, words] of [
+    ['recognition.nothingDue', /^No month is due to be booked now\./u],
+    ['recognition.nothingScheduled', /no cost and no revenue that is booked/u],
+    ['recognition.costLineNegative', /^A line with an amount below zero/u],
+    [
+      'recognition.lineNegative: 4b0f9a52-5f0c-4c0f-9d59-3f7a5a3d6a11',
+      /^A line with an amount below zero/u,
+    ],
+    ['recognition.totalMismatch', /^The monthly shares do not add up/u],
+    ['recognition.costLineTaxed', /^A line with tax that cannot be claimed/u],
+  ] as const) {
+    const sentence = plainRefusalSentence(new Error(name));
+    assert.match(sentence ?? 'Access denied', words, name);
+    assert.doesNotMatch(sentence!, /recognition\.|4b0f9a52/u);
+  }
   const { html } = renderSpreadEndChoice(
     { label: 'Company' } as never,
     { label: 'Book the months that are due', operationId: 'op' },

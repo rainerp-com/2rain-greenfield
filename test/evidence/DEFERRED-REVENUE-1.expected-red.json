@@ -228,6 +228,11 @@
           "file": "test/postgres/ledger-recognition.test.ts",
           "name": "a credit note reduces the remaining periods pro rata, and its void restores them",
           "expected": "a deferred invoice was voided while a credit note naming it stands"
+        },
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "PREPAID-SPREAD-1: a credit note and a void of its invoice at the same moment wait for each other, never in a circle",
+          "expected": "an invoice was voided under the credit note it waited for"
         }
       ]
     },
@@ -352,6 +357,11 @@
           "file": "test/postgres/ledger-recognition.test.ts",
           "name": "an AI employee’s run is pinned to the issuance that consumed its approval",
           "expected": "a delegated recognition run accepted another issuance"
+        },
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "PREPAID-SPREAD-1: nothing due and a line below zero are said in words for income too",
+          "expected": "the company page did not say in words that nothing is due"
         }
       ]
     },
