@@ -1,0 +1,185 @@
+/**
+ * COUNT-BOOKS-1: the migration of stock differences states whole functions
+ * again. Each is compared, line by line, with the last body that was live
+ * before it: the lines that are gone are exactly the ones named here, and each
+ * stands again with the difference beside it. A clause lost in between, such as
+ * what goods sent back to a supplier added, is found here.
+ */
+import assert from 'node:assert/strict';
+import { globSync, readFileSync } from 'node:fs';
+import test from 'node:test';
+
+const FILES = globSync('db/migrations/*.sql').sort();
+const MINE = FILES.findIndex((f) => f.endsWith('_stock_differences.sql'));
+
+/** A function's name, whether the file replaces it, and its lines. */
+function bodies(text: string) {
+  return [
+    ...text.matchAll(
+      /CREATE (OR REPLACE )?FUNCTION\s+\w+\.(\w+)\s*\([\s\S]*?AS (\$\w*\$)([\s\S]*?)\3/gu,
+    ),
+  ].map((m) => ({
+    replaces: !!m[1],
+    name: m[2]!,
+    lines: m[4]!
+      .split('\n')
+      .map((line) => line.replace(/\s+/gu, ' ').trim())
+      .filter(Boolean),
+  }));
+}
+
+/** The last live body of every function before the migration, by the name it
+ * has then: a function that was given a new name keeps its body. */
+function liveBefore() {
+  const live = new Map<string, readonly string[]>();
+  for (const file of FILES.slice(0, MINE)) {
+    const text = readFileSync(file, 'utf8');
+    const steps = [
+      ...text.matchAll(/ALTER FUNCTION \w+\.(\w+)\([^)]*\) RENAME TO (\w+)/gu),
+    ].map((m) => ({ at: m.index, was: m[1]!, now: m[2]! }));
+    let from = 0;
+    for (const { at, was, now } of [
+      ...steps,
+      { at: text.length, was: '', now: '' },
+    ]) {
+      for (const { name, lines } of bodies(text.slice(from, at)))
+        live.set(name, lines);
+      if (now) live.set(now, live.get(was)!);
+      from = at;
+    }
+  }
+  return live;
+}
+
+const CHANGED: Readonly<
+  Record<string, readonly (readonly [string, string])[]>
+> = {
+  stock_movement_complete: [
+    [
+      "OR (m.effect IN ('receipt','shipment') AND m.disposition='complete' AND o.disposition IN ('posted','held','zeroValue')",
+      "OR (m.effect IN ('receipt','shipment','count','correction','adjustment') AND m.disposition='complete' AND o.disposition IN ('posted','held','zeroValue')",
+    ],
+  ],
+  inventory_book_history_movements: [
+    [
+      "AND m.effect IN ('receipt','shipment') AND EXISTS (",
+      "AND m.effect IN ('receipt','shipment','count','correction','adjustment') AND EXISTS (",
+    ],
+  ],
+  inventory_value_costs_movements: [
+    [
+      "CASE WHEN m.effect IN ('mergeOut','mergeIn') THEN every_action",
+      "CASE WHEN m.effect IN ('mergeOut','mergeIn','count','correction','adjustment') THEN every_action",
+    ],
+    [
+      "AND m.effect IN ('receipt','shipment') AND EXISTS (",
+      "AND m.effect IN ('receipt','shipment','count','correction','adjustment') AND EXISTS (",
+    ],
+  ],
+  stock_ship_relief: [
+    [
+      "count(DISTINCT base_unit_id)=1 AND bool_and(effect=CASE WHEN document THEN 'issue' ELSE 'shipment' END AND disposition='complete'",
+      "count(DISTINCT base_unit_id)=1 AND bool_and((effect=CASE WHEN document THEN 'issue' ELSE 'shipment' END OR (NOT document AND effect IN ('count','correction','adjustment'))) AND disposition='complete'",
+    ],
+    [
+      "ELSE m.effect IN ('receipt','shipment','issue','return','receive','mergeOut','mergeIn') AND m.disposition='complete'",
+      "ELSE m.effect IN ('receipt','shipment','issue','return','receive','mergeOut','mergeIn','count','correction','adjustment') AND m.disposition='complete'",
+    ],
+    [
+      "(CASE WHEN m.effect='receipt' THEN 'goodsReceipt' WHEN m.effect IN ('issue','return','receive','mergeOut','mergeIn') THEN 'documentStock' ELSE m.effect END) COLLATE \"C\" AS k3,",
+      "(CASE WHEN m.effect='receipt' THEN 'goodsReceipt' WHEN m.effect IN ('count','correction') THEN 'stockCount' WHEN m.effect='adjustment' THEN 'inventoryTransaction' WHEN m.effect IN ('issue','return','receive','mergeOut','mergeIn') THEN 'documentStock' ELSE m.effect END) COLLATE \"C\" AS k3,",
+    ],
+  ],
+  stock_require_append: [
+    [
+      "(CASE WHEN m.effect='receipt' THEN 'goodsReceipt' WHEN m.effect IN ('issue','return','receive','mergeOut','mergeIn') THEN 'documentStock' ELSE m.effect END) COLLATE \"C\",",
+      "(CASE WHEN m.effect='receipt' THEN 'goodsReceipt' WHEN m.effect IN ('count','correction') THEN 'stockCount' WHEN m.effect='adjustment' THEN 'inventoryTransaction' WHEN m.effect IN ('issue','return','receive','mergeOut','mergeIn') THEN 'documentStock' ELSE m.effect END) COLLATE \"C\",",
+    ],
+    [
+      "(CASE WHEN x.effect='receipt' THEN 'goodsReceipt' WHEN x.effect IN ('issue','return','receive','mergeOut','mergeIn') THEN 'documentStock' ELSE x.effect END) COLLATE \"C\",",
+      "(CASE WHEN x.effect='receipt' THEN 'goodsReceipt' WHEN x.effect IN ('count','correction') THEN 'stockCount' WHEN x.effect='adjustment' THEN 'inventoryTransaction' WHEN x.effect IN ('issue','return','receive','mergeOut','mergeIn') THEN 'documentStock' ELSE x.effect END) COLLATE \"C\",",
+    ],
+    [
+      "AND (x.effect IN ('shipment','issue','mergeOut') OR x.reversal_of_movement_id IS NOT NULL)",
+      "AND (x.effect IN ('shipment','issue','mergeOut','count','correction','adjustment') OR x.reversal_of_movement_id IS NOT NULL)",
+    ],
+  ],
+  stock_require_receipt_returnable: [
+    [
+      'WHERE (x.tenant_id,x.environment_id,x.company_id,x.transaction_id)=(t,e,c,src)',
+      'WHERE (x.tenant_id,x.environment_id,x.company_id,x.transaction_id)=(t,e,c,src) AND x.quantity_delta>0',
+    ],
+    [
+      "OR (m.effect IN ('shipment','issue','mergeOut') AND m.reversal_of_movement_id IS NULL",
+      "OR ((m.effect IN ('shipment','issue','mergeOut') OR (m.effect IN ('count','correction','adjustment') AND m.quantity_delta<0)) AND m.reversal_of_movement_id IS NULL",
+    ],
+    [
+      "(CASE WHEN m.effect='receipt' THEN 'goodsReceipt' WHEN m.effect IN ('issue','return','mergeOut','mergeIn') THEN 'documentStock' ELSE m.effect END) COLLATE \"C\",",
+      "(CASE WHEN m.effect='receipt' THEN 'goodsReceipt' WHEN m.effect IN ('count','correction') THEN 'stockCount' WHEN m.effect='adjustment' THEN 'inventoryTransaction' WHEN m.effect IN ('issue','return','mergeOut','mergeIn') THEN 'documentStock' ELSE m.effect END) COLLATE \"C\",",
+    ],
+    [
+      "(CASE WHEN x.effect='receipt' THEN 'goodsReceipt' WHEN x.effect IN ('issue','return','mergeOut','mergeIn') THEN 'documentStock' ELSE x.effect END) COLLATE \"C\",",
+      "(CASE WHEN x.effect='receipt' THEN 'goodsReceipt' WHEN x.effect IN ('count','correction') THEN 'stockCount' WHEN x.effect='adjustment' THEN 'inventoryTransaction' WHEN x.effect IN ('issue','return','mergeOut','mergeIn') THEN 'documentStock' ELSE x.effect END) COLLATE \"C\",",
+    ],
+  ],
+  stock_cost_movements: [
+    [
+      "(CASE WHEN m.effect='receipt' THEN 'goodsReceipt' WHEN m.effect IN ('issue','return','receive','mergeOut','mergeIn') THEN 'documentStock' ELSE m.effect END) COLLATE \"C\",",
+      "(CASE WHEN m.effect='receipt' THEN 'goodsReceipt' WHEN m.effect IN ('count','correction') THEN 'stockCount' WHEN m.effect='adjustment' THEN 'inventoryTransaction' WHEN m.effect IN ('issue','return','receive','mergeOut','mergeIn') THEN 'documentStock' ELSE m.effect END) COLLATE \"C\",",
+    ],
+  ],
+  stock_books_reconcile_movements: [
+    [
+      "FROM facts f WHERE f.effect IN ('shipment','mergeOut','mergeIn') OR EXISTS (SELECT FROM north_star_internal.stock_sent_back(c) s WHERE s.movement_id=f.movement_id)",
+      "FROM facts f WHERE f.effect IN ('shipment','mergeOut','mergeIn','count','correction','adjustment') OR EXISTS (SELECT FROM north_star_internal.stock_sent_back(c) s WHERE s.movement_id=f.movement_id)",
+    ],
+  ],
+  stock_check_fresh: [],
+  stock_legacy_receipt: [
+    [
+      "=(SELECT array_agg((v->>'movementId')::uuid ORDER BY (v->>'movementId')::uuid) FROM jsonb_array_elements(s.mutation_result->'movements') v))",
+      "IS NOT DISTINCT FROM (SELECT array_agg((v->>'movementId')::uuid ORDER BY (v->>'movementId')::uuid) FROM jsonb_array_elements(s.mutation_result->'movements') v",
+    ],
+  ],
+  booking_resource_blocked: [
+    [
+      'SELECT north_star_internal.booking_eval_block(t,e,id,company,north_star_internal.booking_block_operand(t,e,r,entity))',
+      'OR north_star_internal.booking_eval_block(t,e,id,company,north_star_internal.booking_block_operand(t,e,r,entity))',
+    ],
+  ],
+  booking_blocked_members: [
+    [
+      'operands AS MATERIALIZED (SELECT entity_id,north_star_internal.booking_block_operand(t,e,r,entity_id) AS operand',
+      'operands AS MATERIALIZED (SELECT entity_id,north_star_internal.booking_block_operand(t,e,r,entity_id) AS operand,',
+    ],
+    [
+      'FROM (SELECT DISTINCT entity_id FROM members) types)',
+      'FROM (SELECT entity_id,array_agg(record_id) AS ids FROM members GROUP BY 1) types)',
+    ],
+    [
+      'WHERE operand IS NOT NULL AND north_star_internal.booking_eval_block(t,e,m.record_id,m.company_id,operand) IS DISTINCT FROM false)',
+      'OR operand IS NOT NULL AND north_star_internal.booking_eval_block(t,e,m.record_id,m.company_id,operand) IS DISTINCT FROM false)',
+    ],
+  ],
+};
+
+test('what the stock differences state again keeps every clause of the last live body', () => {
+  const live = liveBefore();
+  const seen = Object.fromEntries(
+    bodies(readFileSync(FILES[MINE]!, 'utf8'))
+      .filter((one) => one.replaces)
+      .map(({ name, lines }) => [
+        name,
+        live
+          .get(name)!
+          .filter((line) => !lines.includes(line))
+          .map((line) => [
+            line,
+            CHANGED[name]?.find(
+              ([was, stands]) => was === line && lines.includes(stands),
+            )?.[1] ?? null,
+          ]),
+      ]),
+  );
+  assert.deepEqual(seen, CHANGED);
+});

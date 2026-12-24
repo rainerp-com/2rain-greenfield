@@ -766,12 +766,12 @@
       "original": "    FROM facts f WHERE f.effect IN ('shipment','mergeOut','mergeIn','count','correction','adjustment') OR EXISTS (SELECT FROM north_star_internal.stock_sent_back(c) s WHERE s.movement_id=f.movement_id)",
       "replacement": "    FROM facts f WHERE f.effect IN ('shipment','mergeOut','mergeIn','count','correction','adjustment')",
       "test": {
-        "files": ["test/unit/merge-live-bodies.test.ts"]
+        "files": ["test/unit/stock-difference-live-bodies.test.ts"]
       },
       "kills": [
         {
-          "file": "test/unit/merge-live-bodies.test.ts",
-          "name": "what the merge states again keeps every clause of the last live body",
+          "file": "test/unit/stock-difference-live-bodies.test.ts",
+          "name": "what the stock differences state again keeps every clause of the last live body",
           "expected": "Expected values to be strictly deep-equal"
         }
       ]

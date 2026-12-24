@@ -30,6 +30,18 @@ Left as they are: `stock_book_merge`, `inventory_document_matches`, `inventory_f
 - The help of "Put account" does not list the new kind, and the sentences about merged items still say that the books take no adjustment: both texts are in the built-in release.
 - A sold unit can still be booked and is refused only at hand-over, as before; this packet judges only what was counted out or scrapped.
 
+## Controls (`test/evidence/COUNT-BOOKS-1.expected-red.json`), 15, each run red and restored here with the repository's runner
+`count-books-found-average`, `count-books-unknown-cost-zero`, `count-books-cost-right`, `count-books-amounts-withheld`, `count-books-figures-changed`, `count-books-mirror`, `count-books-account-origin`, `count-books-closed-day`, `count-books-one-average`, `count-books-booked-unit`, `count-books-gone-booked-again`, `count-books-closed-in-sign-in`, `count-books-other-company`, `count-books-review-moved`, `count-books-second-press`.
+Older controls: 40 pointed at definitions this migration states again and now name 0294. 37 kept their text. Three follow a line that gained the new effects: `merge-cost-shown-too-widely`, `merge-live-clause-lost`, `ship-books-pool`. MERGED_LINE
+
+## Gates run in the lane
+- Typecheck, eslint and prettier on the touched files, `regen-shared --check`, `check-schema`, `compile-app-release --check` (built-in release unchanged) and the company rule pins (unchanged): green.
+- New PostgreSQL files: `count-books` 11, `count-books-together` 8, `count-books-scrap` 6, `count-books-units` 3, `owner-clicks-count-books` 1 (the clicked journey: missing, damaged, found with a cost, reversed). New unit file `stock-difference` 5. All pass.
+- Neighbours, all pass: stock books, receipts, late costs, finishes, merges, supplier returns and credits, valuation, reconciliation, stock account setup, stock counts (11), the posting kernel (19), booked stock and numbers, booking availability and classes, units out of service. NEIGHBOUR_LINE
+- Architecture suite: 420 pass. Six fail in this machine; five of them (matrix and lease tests) were seen failing the same way on `origin/main`, the sixth, "the wrapper refuses when it cannot record its own lease", did not get its turn there in the time given.
+- Under load some suites ran into their own time limits here; each passed when run again alone.
+- **Not verified:** full CI; the 37 re-pointed older controls were checked to name live text, not run red.
+
 ## Test it yourself
 1. Company page of a company with stock accounting: Put account, code 5200, kind `stock_differences`.
 2. Receive 7 at 2.67. Stock counts, New, Start counting, enter 6, Review, Post: the dialog says CAD 2.67 goes from Inventory to 5200 Stock differences.
