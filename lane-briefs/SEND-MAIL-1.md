@@ -19,3 +19,11 @@ Migration numbers: take the next free number after the ones on your base, withou
 - One yes = one document to one customer. Several reminders on one yes: not built, the owner is asked.
 - Always a person's yes, whatever the AI settings say; the assistant never supplies or changes an address.
 - The yes uses the confirmation that documents already need today; where ADR-0088 asks the passkey, build it so (stricter wins).
+
+## RULING after code review round 1 (REVISE at 980500e0c), 24 December
+Read the whole review: origin/claude/review-SEND-MAIL-1.
+B1. Only a reminder that was really handed over uses up its day. Not signed within the hour, refused by the service, stopped, or lost: the invoice stays on (or comes back to) the reminder list with the true reason, and a person may try again. A mail whose outcome is not known is NOT sent again by itself: the page says so and a person decides.
+B2. No second, bare "Send by email" button on any record page (drafts, voided documents, the customer's page for statements). One way in, shown only where it can be used. A test looks for it on every kind of page.
+B3. Any mail whose words name what is still to pay is compared again at the moment of handing over, not only a reminder: paid or credited meanwhile = stopped, and the person is told (yes at 10:00, 500.00 paid at 10:20, passkey at 10:40: nothing goes out). If that is not small, refuse `{owed}` outside reminder words, in words.
+Same round: the total on the reminders page counts only invoices this person may read; one message that raises an error does not hold up the others; a test that product code can not choose another sender; the comment at the top of the migration is made true (the passkey decision keeps address and words too); real results for gates and controls. One control for each of B1 to B3.
+Push fix(SEND-MAIL-1): round 1, code final. Which mail service, and several reminders on one yes, stay the owner's.
