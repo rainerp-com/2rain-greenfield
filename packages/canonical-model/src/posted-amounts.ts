@@ -436,6 +436,7 @@ export const POSTING_REFERENCE_CLASS: Readonly<
   void: 'structural',
   sequenceId: 'structural',
   defaultRoleId: 'structural',
+  holdingRoleId: 'structural',
   allowedRoleIds: 'structural',
   issueOperation: 'structural',
   receiveOperation: 'structural',

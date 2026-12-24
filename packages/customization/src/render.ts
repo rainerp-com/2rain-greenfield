@@ -301,6 +301,7 @@ export interface DiffDefinition extends LayoutDefinition {
                 endFieldId?: string | undefined;
                 periodsFieldId?: string | undefined;
                 creditsRelationId?: string | undefined;
+                holdingRoleId?: string | undefined;
               }
             | undefined;
           stockLines?:
@@ -1026,7 +1027,12 @@ export function renderReleaseDiff(input: {
       `${entityLabel(to, rule.openItemEntityId)} posts to ${postingRoleLabel(roles.defaultRoleId)}.${roles.lineRoleFieldId ? ' Each line chooses its role and may instead use ' + other.join(', ') + '.' : ' Every amount uses this role.'}`,
     );
     const recognition = roles.recognition;
-    if (recognition?.startFieldId)
+    if (recognition?.holdingRoleId)
+      lines.push(
+        `A line with "${fieldLabel(to, recognition.startFieldId!)}" and "${fieldLabel(to, recognition.periodsFieldId!)}" set is a cost paid ahead. Issuing the bill puts it on the company's ${postingRoleLabel(recognition.holdingRoleId)} account, not on the cost account. From the last day of each month one equal share moves to the cost account. Where the amount does not divide evenly, some shares are one cent more than others; together they are the exact amount.`,
+        'Nobody books a share by itself: a person who may "Recognize revenue" reads the prepared entry on the company page and says yes. The same person can end a cost early, which books all that is left at once. The books do not close while a share is due, and a bill with booked shares is not voided until they are taken back.',
+      );
+    else if (recognition?.startFieldId)
       lines.push(
         `A line with "${fieldLabel(to, recognition.startFieldId)}" set posts to Deferred revenue and moves to its role day by day, booked month by month ${recognition.endFieldId ? 'through "' + fieldLabel(to, recognition.endFieldId) + '"' : 'over "' + fieldLabel(to, recognition.periodsFieldId!) + '" months'}, when a person with "Recognize revenue" confirms each run on the company page. Close refuses while recognition is due.`,
       );

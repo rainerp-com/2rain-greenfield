@@ -157,6 +157,11 @@ test('finished goods are refused in words until the installer opens them by name
           kind: 'addRatePlanVersion',
           ratePlan: { bindings: { drafts: { prepared: 'whenDue' } } },
         },
+        // PREPAID-SPREAD-1
+        {
+          kind: 'declareOpenItemPosting',
+          spreadCosts: 'northstar.ledger:role.prepaid_expense',
+        },
       ]) {
         const change = { kind: 'changeSet', patches: [member] };
         const name = JSON.stringify(member);

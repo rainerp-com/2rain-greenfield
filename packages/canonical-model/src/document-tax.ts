@@ -38,7 +38,7 @@ export const DOCUMENT_TAX_OPERATION_READER = 14;
  * this rung would ask its lines for a code, so a release declaring one is
  * refused below it.
  */
-export const DOCUMENT_TAX_CREDIT_OPERATION_READER = 219;
+export const DOCUMENT_TAX_CREDIT_OPERATION_READER = 220;
 export const DOCUMENT_TAX_BINDING_VERSION = 'documentTax/v1' as const;
 /** The largest money scale the tax catalog computes at (0081: scale 0-6). */
 export const DOCUMENT_TAX_MAXIMUM_SCALE = 6;

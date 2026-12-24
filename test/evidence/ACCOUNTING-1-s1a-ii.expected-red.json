@@ -639,7 +639,7 @@
     {
       "name": "ledger-put-capability",
       "claim": "The account put consumes under its own capability constant, never the grant's: a grant attested for books start never applies in it (skeleton check note a).",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "invocation := north_star_internal.ledger_consume_grant(grant_key, 'northstar.ledger:capability.ledger_account_put',",
       "replacement": "invocation := north_star_internal.ledger_consume_grant(grant_key, (SELECT g.capability_id FROM platform.ledger_approval_grants g WHERE g.grant_id = grant_key),",
       "test": {
@@ -656,7 +656,7 @@
     {
       "name": "ledger-put-access",
       "claim": "The account put runs the access checks (fence, ledger permission, live company); without them a journal reader puts an account.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "    FROM north_star_internal.ledger_operation_access(company, released, expected_fence, true) put_access;",
       "replacement": "    FROM (SELECT platform.lock_current_policy_epoch(tenant, environment) AS policy_epoch, north_star_internal.ledger_company_live(company, true) AS revision) put_access;",
       "test": {
@@ -673,7 +673,7 @@
     {
       "name": "ledger-put-revision",
       "claim": "The account put compares the person's expectedRevision with the company record under its FOR SHARE.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "IF put_revision IS DISTINCT FROM (input->>'expectedRevision')::bigint THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -690,7 +690,7 @@
     {
       "name": "ledger-put-policy",
       "claim": "The account put refuses unless the gateway decided under the policy epoch it holds locked.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "IF policy_version IS DISTINCT FROM 'northstar.current-policy/' || put_epoch THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -707,7 +707,7 @@
     {
       "name": "ledger-put-prior",
       "claim": "The account put replaces only the account facts the person expected, compared under the account row lock.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "  IF (was.label, CASE WHEN was.active",
       "replacement": "  IF false AND (was.label, CASE WHEN was.active",
       "test": {
@@ -724,7 +724,7 @@
     {
       "name": "ledger-put-books-started",
       "claim": "An account put before books start refuses by name, never by a raw foreign key.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "  IF NOT FOUND THEN RAISE EXCEPTION 'ledger.booksNotStarted'; END IF;",
       "replacement": "  IF false THEN RAISE EXCEPTION 'ledger.booksNotStarted'; END IF;",
       "test": {
@@ -741,7 +741,7 @@
     {
       "name": "ledger-put-kind",
       "claim": "An account of a kind that is not a core role refuses by name, never by a raw foreign key.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "    RAISE EXCEPTION 'ledger.unknownAccountKind'; END IF;",
       "replacement": "    NULL; END IF;",
       "test": {

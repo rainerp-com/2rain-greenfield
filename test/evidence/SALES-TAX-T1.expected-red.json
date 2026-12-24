@@ -5,7 +5,7 @@
     {
       "name": "t1-newest-wins-on-a-bill",
       "claim": "A bill is worked out with the version entered last for its day.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "w.effective_from <= point\n      ORDER BY w.version DESC LIMIT 1",
       "replacement": "w.effective_from <= point\n      ORDER BY w.version LIMIT 1",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "t1-newest-wins-in-the-list",
       "claim": "The list of codes shows the version entered last for a day.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "ORDER BY w.version DESC LIMIT 1) v\n",
       "replacement": "ORDER BY w.version LIMIT 1) v\n",
       "test": {
@@ -44,7 +44,7 @@
     {
       "name": "t1-newest-wins-for-one-code",
       "claim": "One code reads as the version entered last for a day.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "ORDER BY v.version DESC LIMIT 1;",
       "replacement": "ORDER BY v.version LIMIT 1;",
       "test": {
@@ -66,7 +66,7 @@
     {
       "name": "t1-review-says-what-it-replaces",
       "claim": "The review names every version that goes out of use.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "(proposal#>>'{version,effectiveFrom}')::date ELSE false END",
       "replacement": "(proposal#>>'{version,effectiveFrom}')::date AND false ELSE false END",
       "test": {
@@ -83,7 +83,7 @@
     {
       "name": "t1-second-name",
       "claim": "A tax never gets a second name.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "IF held.label <> btrim(part->>'label') THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -100,7 +100,7 @@
     {
       "name": "t1-tax-twice",
       "claim": "One version holds a tax once, and says so.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "RAISE EXCEPTION 'tax.taxTwice'; END IF;",
       "replacement": "NULL; END IF;",
       "test": {
@@ -117,7 +117,7 @@
     {
       "name": "t1-place-unknown",
       "claim": "A tax belongs to a place that is in the list, and the refusal says so.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "THEN RAISE EXCEPTION 'tax.placeUnknown'; END IF;",
       "replacement": "THEN NULL; END IF;",
       "test": {
@@ -134,7 +134,7 @@
     {
       "name": "t1-place-one-name",
       "claim": "Two places never have one name.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "CREATE UNIQUE INDEX tax_places_one_name",
       "replacement": "CREATE INDEX tax_places_one_name",
       "test": {
@@ -151,7 +151,7 @@
     {
       "name": "t1-name-on-bill",
       "claim": "A name on a live bill is never changed.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "billed := north_star_internal.tax_live_bill(OLD.tenant_id, OLD.environment_id, OLD.component_id, NULL, NULL);",
       "replacement": "billed := NULL;",
       "test": {
@@ -173,7 +173,7 @@
     {
       "name": "t1-number-on-bill",
       "claim": "A number on a live bill is never changed.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "billed := north_star_internal.tax_live_bill(OLD.tenant_id, OLD.environment_id, NULL, OLD.registration_id, NULL);",
       "replacement": "billed := NULL;",
       "test": {
@@ -195,7 +195,7 @@
     {
       "name": "t1-place-on-bill",
       "claim": "A place on a live bill is never renamed.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "billed := north_star_internal.tax_live_bill(OLD.tenant_id, OLD.environment_id, NULL, NULL, OLD.jurisdiction_id);",
       "replacement": "billed := NULL;",
       "test": {
@@ -217,7 +217,7 @@
     {
       "name": "t1-void-frees",
       "claim": "A voided bill does not hold a name for ever.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "a.assessment_id))\n$",
       "replacement": "a.record_id))\n$",
       "test": {
@@ -234,7 +234,7 @@
     {
       "name": "t1-correction-waits",
       "claim": "A correction waits for a bill that is being issued.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "'tax.invalidComponent'; END IF;\n  PERFORM 1 FROM platform.tax_catalog_codes c WHERE (c.tenant_id, c.environment_id) = (t, e)\n    ORDER BY c.code_id FOR UPDATE;",
       "replacement": "'tax.invalidComponent'; END IF;",
       "test": {
@@ -251,7 +251,7 @@
     {
       "name": "t1-correction-keeps-prior",
       "claim": "The history keeps what a correction replaced.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "THEN jsonb_build_object('prior', state) ELSE",
       "replacement": "THEN '{}'::jsonb ELSE",
       "test": {
@@ -273,7 +273,7 @@
     {
       "name": "t1-changed-since-review",
       "claim": "Of two people who change one thing at once, the second is refused.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "IF state IS DISTINCT FROM r.seen THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -295,7 +295,7 @@
     {
       "name": "t1-rights-no-wider",
       "claim": "No right but Put account brings a tax right.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "'northstar.tax:permission.registration_write', 'northstar.tax:capability.tax_catalog');",
       "replacement": "'northstar.tax:permission.registration_write', 'northstar.tax:capability.tax_catalog'),\n  ('northstar.ledger:capability.ledger_report_read', 'northstar.ledger:read_model.journal_inquiry_v1', 'northstar.tax:permission.tax_catalog_write', 'northstar.tax:capability.tax_catalog');",
       "test": {
@@ -312,7 +312,7 @@
     {
       "name": "t1-settings-one-company",
       "claim": "A company-bound person reads only the own company.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "IF company IS NULL OR NOT north_star_internal.tax_granted(company, 'northstar.tax:permission.tax_catalog_read', 'company')\n     OR NOT north_star_internal.tax_granted(company, 'northstar.tax:permission.registration_read', 'company') THEN",
       "replacement": "IF company IS NULL THEN",
       "test": {
@@ -329,7 +329,7 @@
     {
       "name": "t1-numbers-one-company",
       "claim": "A number never shows for another company.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "FROM platform.tax_registrations g WHERE (g.tenant_id, g.environment_id, g.company_id) = (t, e, company)),",
       "replacement": "FROM platform.tax_registrations g WHERE (g.tenant_id, g.environment_id) = (t, e)),",
       "test": {
@@ -346,7 +346,7 @@
     {
       "name": "t1-history-one-company",
       "claim": "Another company's changes never show in the history.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "ELSE north_star_internal.tax_id(q.details->>'companyId') = company END",
       "replacement": "ELSE true END",
       "test": {
@@ -368,7 +368,7 @@
     {
       "name": "t1-settings-one-customer",
       "claim": "Another customer reads nothing of this one.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "FROM platform.tax_places p WHERE (p.tenant_id, p.environment_id) = (t, e)),",
       "replacement": "FROM platform.tax_places p),",
       "test": {
@@ -385,7 +385,7 @@
     {
       "name": "t1-accounts-need-the-books-right",
       "claim": "The tax accounts show only to who may set up accounts.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "SELECT CASE WHEN north_star_internal.ledger_may(company, 'northstar.ledger:permission.books_configure',\n      'northstar.ledger:capability.books') THEN",
       "replacement": "SELECT CASE WHEN true THEN",
       "test": {
@@ -407,7 +407,7 @@
     {
       "name": "t1-accounts-one-company",
       "claim": "The account of a tax never shows for another company.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "north_star_internal.trusted_environment_id(), company) AND b.qualifier",
       "replacement": "north_star_internal.trusted_environment_id(), b.company_id) AND b.qualifier",
       "test": {
@@ -424,7 +424,7 @@
     {
       "name": "t1-tax-account-changed",
       "claim": "A tax account somebody else chose is not replaced unseen.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "IF prior_tax.account_code IS DISTINCT FROM nullif(args->>'expectedTaxAccount', '') THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -441,7 +441,7 @@
     {
       "name": "t1-tax-account-kind",
       "claim": "Put account chooses for the two tax roles only.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "IF kind_id <> tax_role THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -458,7 +458,7 @@
     {
       "name": "t1-tax-account-active",
       "claim": "A switched-off account is never the one for a tax.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "IF args->>'active' <> 'yes' THEN RAISE EXCEPTION 'ledger.taxAccountInactive'; END IF;",
       "replacement": "",
       "test": {
@@ -475,7 +475,7 @@
     {
       "name": "t1-tax-account-known-tax",
       "claim": "An account is chosen for a tax that is in the list, and the refusal says so.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "RAISE EXCEPTION 'ledger.taxUnknown'; END IF;",
       "replacement": "NULL; END IF;",
       "test": {
@@ -492,7 +492,7 @@
     {
       "name": "t1-page-reads-closed",
       "claim": "The two page reads are open to the runtime role only.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "  platform.tax_settings_read(uuid), platform.ledger_tax_accounts(uuid) FROM PUBLIC;",
       "replacement": "  platform.tax_settings_read(uuid) FROM PUBLIC;",
       "test": {
@@ -509,7 +509,7 @@
     {
       "name": "t1-registration-overlap",
       "claim": "Two numbers of one company for one place never overlap, and the refusal says so.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "WHEN exclusion_violation THEN RAISE EXCEPTION 'tax.registrationOverlap';",
       "replacement": "WHEN division_by_zero THEN NULL;",
       "test": {
@@ -526,7 +526,7 @@
     {
       "name": "t1-id-kept-in-one-spelling",
       "claim": "A review keeps an ID in one spelling, however it was typed.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "k WHERE north_star_internal.tax_id(proposal->>k) IS NOT NULL;",
       "replacement": "k WHERE false;",
       "test": {
@@ -543,7 +543,7 @@
     {
       "name": "t1-id-compared-as-an-id",
       "claim": "What a change is made against is found by the ID, not by its spelling.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "AND g.registration_id = north_star_internal.tax_id(proposal->>'registrationId'))",
       "replacement": "AND g.registration_id::text = lower(proposal->>'registrationId'))",
       "test": {
@@ -560,7 +560,7 @@
     {
       "name": "t1-history-compares-ids",
       "claim": "A change is in the history of its company, however its ID was typed.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "AND g.registration_id = north_star_internal.tax_id(q.details->>'registrationId'))",
       "replacement": "AND g.registration_id::text = lower(q.details->>'registrationId'))",
       "test": {
@@ -577,7 +577,7 @@
     {
       "name": "t1-ai-within-the-asker",
       "claim": "An AI employee has a tax right only where the person who asks has it.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "AND (NOT platform.is_ai_employee(m.tenant_id, m.environment_id, m.principal_id)",
       "replacement": "AND (true",
       "test": {
@@ -594,7 +594,7 @@
     {
       "name": "t1-ai-group-right",
       "claim": "A right for the whole group needs a person who holds it for the whole group.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "(scope <> 'tenant' AND asker.legal_entity_id = i.company_id)",
       "replacement": "(asker.legal_entity_id = i.company_id)",
       "test": {
@@ -611,7 +611,7 @@
     {
       "name": "t1-ai-one-company",
       "claim": "An AI employee acts only in the company it was opened for.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "AND (scope IN ('any', 'tenant') OR i.company_id = company)",
       "replacement": "AND true",
       "test": {
@@ -628,7 +628,7 @@
     {
       "name": "t1-tax-one-name",
       "claim": "One place has a tax name once.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "CREATE UNIQUE INDEX tax_components_one_name",
       "replacement": "CREATE INDEX tax_components_one_name",
       "test": {
@@ -645,7 +645,7 @@
     {
       "name": "t1-table-refusals-in-words",
       "claim": "A value only the table refuses is refused with its reason.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "WHEN check_violation THEN GET",
       "replacement": "WHEN division_by_zero THEN GET",
       "test": {
@@ -662,7 +662,7 @@
     {
       "name": "t1-place-waits",
       "claim": "A corrected place name waits for a bill that is being issued.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "      PERFORM 1 FROM platform.tax_catalog_codes c WHERE (c.tenant_id, c.environment_id) = (t, e)\n        ORDER BY c.code_id FOR UPDATE;\n",
       "replacement": "",
       "test": {
@@ -679,7 +679,7 @@
     {
       "name": "t1-void-frees-the-rate",
       "claim": "A voided bill does not hold a rate for ever.",
-      "file": "db/migrations/0294_tax_settings.sql",
+      "file": "db/migrations/0295_tax_settings.sql",
       "original": "a.assessment_id));\n  IF billed",
       "replacement": "a.record_id));\n  IF billed",
       "test": {

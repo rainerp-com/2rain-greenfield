@@ -226,6 +226,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     BOOKING_LATER_OPERATION_READER,
     217,
     218,
+    219,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

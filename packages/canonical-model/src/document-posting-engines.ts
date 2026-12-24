@@ -112,6 +112,8 @@ import {
 } from './order-action.js';
 import { declaresStructure, STRUCTURE_OPERATION_READER } from './structure.js';
 import {
+  COST_SPREAD_OPERATION_READER,
+  declaresCostSpread,
   declaresRecognition,
   RECOGNITION_OPERATION_READER,
 } from './recognition.js';
@@ -530,6 +532,8 @@ export function postingOperationReaderFloors(
   // recognized over time straight to its income role.
   if (declaresRecognition(revision))
     declared.push(RECOGNITION_OPERATION_READER);
+  // PREPAID-SPREAD-1: a runtime below this rung cannot read the holding role.
+  if (declaresCostSpread(revision)) declared.push(COST_SPREAD_OPERATION_READER);
   // OO-2a: a runtime below rung 115 does not know the carry-in binding.
   if (declaresCarryIn(revision)) declared.push(CARRY_IN_OPERATION_READER);
   // P2P-2: a runtime below rung 112 cannot read a chained cap or reduce link.

@@ -395,6 +395,7 @@ export const reachabilityProducers = [
     'test/unit/web-surface-hex-literal-ratchet.test.ts',
     'test/unit/workflow-condition-replay.test.ts',
     'test/unit/sales-tax-form.test.ts',
+    'test/unit/prepaid-costs.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-6.test.ts',

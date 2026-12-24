@@ -361,6 +361,26 @@ function netMoves(moves: readonly ItemMove[]): ItemMove[] {
 const object = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/**
+ * PREPAID-SPREAD-1: what each month books. Equal shares differ by one minor unit
+ * at most, so the smallest and the largest tell them all; 100.00 over 12 months
+ * is "8.33 or 8.34 a month, 100.00 in all".
+ */
+function monthlyShares(
+  line: {
+    readonly amount: string;
+    readonly periods: readonly { readonly amount: string }[];
+  },
+  words: (amount: string) => string,
+): string {
+  const shares = [...new Set(line.periods.map(({ amount }) => amount))].sort(
+    (a, b) => (BigInt(a) < BigInt(b) ? -1 : 1),
+  );
+  return shares.length === 1
+    ? `${words(shares[0]!)} a month`
+    : `${shares.map(words).join(' or ')} a month, ${words(line.amount)} in all`;
+}
+
 function refused(reason: string = INVALID): never {
   throw Object.assign(new Error(reason), {
     code: 'SEMANTIC_OPERATION_INPUT_INVALID',
@@ -1726,7 +1746,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       for (const line of lines.rows) {
         const amount = units(line.amount, scale);
         if (amount === null) return refused('openItem.lineAmountMissing');
-        if (amount < 0n) return refused('openItem.lineNegative');
+        if (amount < 0n)
+          // PREPAID-SPREAD-1: said in words where lines run over months.
+          return refused(
+            binding.item.posting?.counterRole.recognition
+              ? 'recognition.lineNegative'
+              : 'openItem.lineNegative',
+          );
         total += amount;
       }
       // TAX-2: every line names its code from its STORED field; a blank
@@ -2289,8 +2315,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 creditedClaims?: readonly CreditedClaim[];
                 recognition?: {
                   lines: {
+                    roleId: string;
                     amount: string;
-                    periods: { month: string; date: string }[];
+                    periods: { month: string; date: string; amount: string }[];
                   }[];
                 };
                 legs: {
@@ -2370,10 +2397,15 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             return refused('openItem.postingRequired');
           detail = `Account map ${plan.mapVersion}. ${plan.disposition === 'booksNotStarted' ? 'Books have not started. No journal entry.' : plan.disposition === 'zeroTotal' ? 'Zero total. No journal entry.' : ''}`;
           // DEFERRED-REVENUE-1: the frozen schedule the digest covers.
+          const role = binding.item.posting?.counterRole.recognition as
+            { readonly holdingRoleId?: string } | undefined;
           for (const line of plan.recognition?.lines ?? []) {
             const first = line.periods[0];
             const last = line.periods.at(-1);
-            if (first && last)
+            if (first && last && role?.holdingRoleId !== undefined)
+              // PREPAID-SPREAD-1: equal shares; odd cents fall inside the row.
+              detail += ` ${currency} ${decimal(BigInt(line.amount), plan.minorUnit)} waits in ${plan.legs.find((leg) => leg.roleId === role.holdingRoleId)?.label ?? 'the chosen asset account'} and is booked as a cost in ${String(line.periods.length)} monthly ${line.periods.length === 1 ? 'share' : 'shares'}, ${first.month.slice(0, 7)} to ${last.month.slice(0, 7)}: ${monthlyShares(line, (amount) => decimal(BigInt(amount), plan.minorUnit))}. Each month waits for a yes on the company page.`;
+            else if (first && last)
               detail += ` Deferred ${currency} ${decimal(BigInt(line.amount), plan.minorUnit)}, recognized monthly over ${String(line.periods.length)} periods from ${first.month.slice(0, 7)} to ${last.month.slice(0, 7)}.`;
           }
           columns = [

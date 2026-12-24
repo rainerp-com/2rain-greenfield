@@ -246,7 +246,8 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
  * Parts of kinds the forms use that no form writes (BATCH-264, BATCH-266,
  * BATCH-268): one press for each linked record, a line billed in shares, a
  * credit for unused time, time that is not charged, booked hours that change, a
- * hand-over put right, a rule that prepares its own drafts. No name opens them
+ * hand-over put right, a rule that prepares its own drafts, a bill's cost spread
+ * over months. No name opens them
  * inside a set.
  */
 const onNoForm = (change: unknown): boolean => {
@@ -263,7 +264,9 @@ const onNoForm = (change: unknown): boolean => {
           ['downTime', 'chargeStop', 'corrections', 'dates'].some((part) =>
             carries(one, part),
           )) ||
-        (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')),
+        (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')) ||
+        // PREPAID-SPREAD-1: costs that are booked over months.
+        (one.kind === 'declareOpenItemPosting' && carries(one, 'spreadCosts')),
     )
   );
 };

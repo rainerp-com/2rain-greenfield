@@ -2,7 +2,7 @@
  * SALES-TAX-T3A: the tax of an issued document on its paper: each tax by name,
  * its rate, the amount it was taken on and the tax, what was not taxed and why,
  * and the company's own tax number. All of it is what was stored when the
- * document was issued, read through `platform.document_tax_printed` (0295),
+ * document was issued, read through `platform.document_tax_printed` (0296),
  * which rides on the person's right to read the document. It is printed only on
  * a paper that shows the document's total or its tax, never on one that keeps
  * the amounts to itself.

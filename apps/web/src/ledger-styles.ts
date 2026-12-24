@@ -721,6 +721,8 @@ details[open]>.action-overflow__menu{position:absolute;z-index:20;right:0;top:ca
 .composition-local-actions>div{flex:1 1 16rem}
 .composition-local-actions p{margin:6px 0;color:var(--muted)}
 .composition-actions{grid-column:1/-1;width:100%;min-width:0}
+/* PREPAID-SPREAD-1: a review door is a row of its own. In a page without that wrapper each was one narrow column, over its neighbour's button. */
+.command-bar-slot>:is([data-review-door],[data-linked-step-door],[data-linked-step-door-note]){grid-column:1/-1;min-width:0;margin:0}
 .composition-collection{grid-column:1/-1;padding:calc(var(--row-y) + 3px) var(--pad-x) calc(var(--row-y) + 8px);scroll-margin-top:12px}
 .composition-collection h2{margin:0;font-size:13px}
 .composition-collection>.data-table-wrap{margin-top:calc(var(--row-y) + 2px)}

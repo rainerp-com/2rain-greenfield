@@ -1,6 +1,7 @@
 import type { HasNowPanel } from '../../../packages/canonical-model/src/has-now-words.js';
 import type { OrderedForGateway } from './ordered-for.js';
 import type { RecordSupply } from '../../../packages/canonical-model/src/ordered-for.js';
+import { reviewsRecognition } from '../../../packages/canonical-model/src/recognition.js';
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
 import type { StockNumbersGateway } from './stock-numbers.js';
 import { dueAgainOf } from '../../../packages/canonical-model/src/due-again.js';
@@ -381,7 +382,9 @@ import {
   parsePinnedOperationCatalog,
   requiresIssueReview,
   CashAccountChoiceNeeded,
+  SpreadEndChoiceNeeded,
   type CashAccountChoice,
+  type SpreadCost,
   ReceiptCostRefusal,
   type OperationReview,
   SEMANTIC_OPERATION_REQUEST_VERSION,
@@ -8502,10 +8505,20 @@ async function submitSurfaceRuntimeIntentInContext(
     );
   };
   const showIssue = async (changed = false, rechoose?: string) => {
-    const company = legalEntitySelectionForSurface(
-      binding,
-      new URL(requestUrl, 'http://surface-runtime.local'),
-    )[0];
+    // PREPAID-SPREAD-1: a company's own page names no company beside it; the
+    // months of a company are reviewed on its record, so the record is it.
+    const ofCompany = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).some(
+      (one) =>
+        one.operationId === operation.operationId && reviewsRecognition(one),
+    );
+    const company = ofCompany
+      ? submission.recordId
+      : legalEntitySelectionForSurface(
+          binding,
+          new URL(requestUrl, 'http://surface-runtime.local'),
+        )[0];
     let application:
       | {
           readonly source: string;
@@ -8579,6 +8592,8 @@ async function submitSurfaceRuntimeIntentInContext(
           company ?? '',
           application,
           submission[CASH_ACCOUNT_FIELD] || undefined,
+          true,
+          submission[SPREAD_END_FIELD] || undefined,
         );
       const credit = await creditUse(
         view,
@@ -8608,6 +8623,9 @@ async function submitSurfaceRuntimeIntentInContext(
           // So does the picked cash account: a changed review keeps it.
           ...(submission[CASH_ACCOUNT_FIELD]
             ? { [CASH_ACCOUNT_FIELD]: submission[CASH_ACCOUNT_FIELD] }
+            : {}),
+          ...(submission[SPREAD_END_FIELD]
+            ? { [SPREAD_END_FIELD]: submission[SPREAD_END_FIELD] }
             : {}),
         },
         grant,
@@ -8640,6 +8658,15 @@ async function submitSurfaceRuntimeIntentInContext(
               ? { [TARGET_ISSUE_SOURCE_FIELD]: application.source }
               : {}),
           },
+          requestUrl,
+          error.choices,
+        );
+      // PREPAID-SPREAD-1: nothing is due; the person may end one bill early.
+      if (error instanceof SpreadEndChoiceNeeded)
+        return renderSpreadEndChoice(
+          selection.selected,
+          operation,
+          submission.recordId ?? '',
           requestUrl,
           error.choices,
         );
@@ -11632,6 +11659,9 @@ const TARGET_ISSUE_SOURCE_FIELD = 'targetIssueSource';
 
 /** MONEY-TO-BANK-1: the posted field naming the picked cash account. */
 const CASH_ACCOUNT_FIELD = 'cashAccount';
+
+/** PREPAID-SPREAD-1: the posted field naming the bill to end early. */
+const SPREAD_END_FIELD = 'endsRecord';
 
 /** Refusals that mean the chosen credit cannot pay the issued record now. */
 const TARGET_ISSUE_SOURCE_REFUSALS: ReadonlySet<string> = new Set([
@@ -14738,6 +14768,37 @@ export function renderCashAccountChoice(
     .join('');
   return Object.freeze({
     html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="choose-cash-account"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${escapeHtml(operation.label)}</h1><p>This company has more than one cash account. Choose the one the money goes through. You review the posting before anything is posted.</p><form method="post" action="${escapeHtml(action)}">${preserved}<fieldset><legend>Choose the account</legend><ul class="choice-list">${radios}</ul></fieldset><button class="primary-action" type="submit">Review</button><a class="secondary-action" href="${escapeHtml(action)}">Back to record</a></form></main></body></html>`,
+    statusCode: 200,
+  });
+}
+
+/**
+ * PREPAID-SPREAD-1: no month is due. The bills whose cost still has months to
+ * book, and one way to end each early: its review comes next, nothing is booked
+ * by choosing.
+ */
+export function renderSpreadEndChoice(
+  surface: CompiledSurfaceDefinition,
+  operation: Pick<
+    CompiledSurfaceDataBinding['operations'][number],
+    'label' | 'operationId'
+  >,
+  recordId: string,
+  requestUrl: string,
+  choices: readonly SpreadCost[],
+): SurfaceRuntimeResponse {
+  const requestLocation = new URL(requestUrl, 'http://surface-runtime.local');
+  const action = escapeHtml(
+    `${requestLocation.pathname}${requestLocation.search}`,
+  );
+  const radios = choices
+    .map(
+      (choice) =>
+        `<li><label><input type="radio" name="${SPREAD_END_FIELD}" value="${escapeHtml(choice.recordId)}" required> ${escapeHtml(choice.words)}</label></li>`,
+    )
+    .join('');
+  return Object.freeze({
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="choose-spread-end"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>No month is due now</h1><p>These costs still have months to book. Each month can be booked from its last day. If a cost ends early, choose it: you review one entry for everything that is left before anything is booked.</p><form method="post" action="${action}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="recordId" value="${escapeHtml(recordId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><fieldset><legend>End one early</legend><ul class="choice-list">${radios}</ul></fieldset><button class="primary-action" type="submit">Review the rest</button><a class="secondary-action" href="${action}">Back to record</a></form></main></body></html>`,
     statusCode: 200,
   });
 }

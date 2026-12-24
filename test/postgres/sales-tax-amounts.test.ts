@@ -1,4 +1,4 @@
-// postgres-suite: postgres-356 (estimate 340 s)
+// postgres-suite: postgres-362 (estimate 340 s)
 /**
  * SALES-TAX-T3A, the money: an invoice with two taxes, its entry, its void and
  * its paper; a rate that changes afterwards; and credits that take it back in

@@ -446,6 +446,8 @@ export interface CustomizationTargets {
     costObjectLinks?: readonly { relationId: string; label: string }[];
     /** DEFERRED-REVENUE-1: a lined invoice may recognize lines over time. */
     recognizable?: true;
+    /** PREPAID-SPREAD-1: a lined bill may spread its lines' costs over months. */
+    spreadable?: true;
     /** DEFERRED-REVENUE-1: links a lined credit may name as the deferred invoice it credits. */
     creditLinks?: readonly { relationId: string; label: string }[];
   }[];
@@ -1830,6 +1832,11 @@ export function customizationTargets(definition: {
         shape.side === 'debit' &&
         shape.lineEntityId !== null
           ? { recognizable: true as const }
+          : {}),
+        ...(shape.direction === 'payable' &&
+        shape.side === 'debit' &&
+        shape.lineEntityId !== null
+          ? { spreadable: true as const }
           : {}),
         ...(creditInvoiceLinks(definition, item.entityId).length
           ? { creditLinks: creditInvoiceLinks(definition, item.entityId) }
