@@ -23,7 +23,10 @@ import type {
   StaffReviewWithheld,
 } from './customization-service.js';
 import { isStaffRequest, withTrustedRequestRead } from './request-context.js';
-import { STAFF_PART_CLOSED } from './staff-review-kinds.js';
+import {
+  STAFF_PART_CLOSED,
+  STAFF_PRICE_PART_CLOSED,
+} from './staff-review-kinds.js';
 import {
   staffReviewNotSent,
   staffReviewOffer,
@@ -133,9 +136,13 @@ export function staffApprovalDraft(
       !(await readable([target.queryId]))
     )
       return null;
+    // APPROVE-BY-AMOUNT-1: closed until it is opened by its own name.
+    const amountOpen =
+      (await drafts.openedKinds?.(context))?.has('approvalAmount') === true;
     const types: Omit<MoveApprovalTarget, 'queryId'>[] = [];
-    for (const { queryId, ...type } of moveApprovalTargets(definition))
-      if (await readable([queryId])) types.push(type);
+    for (const { queryId, amounts, ...type } of moveApprovalTargets(definition))
+      if (await readable([queryId]))
+        types.push({ ...type, ...(amountOpen && amounts && { amounts }) });
     // READ-RIGHT-1: roles of the live design that may approve, not read. As the
     // moves above: a type the author may not read is not named to them.
     const blind: string[] = [];
@@ -170,7 +177,11 @@ export function staffApprovalDraft(
       const found = source.saved
         .map(savedMoveApproval)
         .find((choice) => choice !== undefined && offered(choice));
-      const saved = found?.stock && !(await stockOpen()) ? undefined : found;
+      const saved =
+        (found?.stock && !(await stockOpen())) ||
+        (found?.byAmount && !amountOpen)
+          ? undefined
+          : found;
       // PAIRS-FIX-1: the saved answers stand beside the saved approval.
       const stockQuestion = saved?.stock
         ? moveApprovalStockQuestion(releaseAuthored(definition), saved)
@@ -182,6 +193,15 @@ export function staffApprovalDraft(
         ...(stockQuestion && { stockQuestion }),
       };
     }
+    if (request.byAmount && !amountOpen)
+      return {
+        status: 'invalid' as const,
+        ...offer,
+        refusal: {
+          field: 'approver' as const,
+          message: `This approval goes by the amount. ${STAFF_PRICE_PART_CLOSED}`,
+        },
+      };
     // PAIRS-FIX-1: the one question left open is asked on this form.
     const stockQuestion = offered(request)
       ? moveApprovalStockQuestion(releaseAuthored(definition), request)

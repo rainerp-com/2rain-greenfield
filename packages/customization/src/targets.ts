@@ -533,6 +533,7 @@ export interface CustomizationTargets {
     readonly label: string;
     readonly action: string;
     readonly roleKey?: string;
+    readonly byAmount?: true;
     readonly requesterMayDecide: boolean;
   }[];
   readonly metricLists?: readonly MetricListTarget[];
@@ -1775,6 +1776,7 @@ export function customizationTargets(definition: {
           label: entityLabel.get(entityId) ?? entityId,
           action: String(transition.label),
           ...(roleKey !== undefined && { roleKey: String(roleKey) }),
+          ...(approval.steps !== undefined && { byAmount: true as const }),
           requesterMayDecide: approval.requesterMayDecide === true,
         },
       ];
