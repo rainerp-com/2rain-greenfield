@@ -523,8 +523,8 @@
       "name": "pk1-old-draft-issued",
       "claim": "A draft made before the last agreement is never issued (silent harm: it goes out at the price before).",
       "file": "db/migrations/0284_priced_by.sql",
-      "original": "  RETURN coalesce(newest,'')=version; END $$;",
-      "replacement": "  RETURN true; END $$;",
+      "original": "  RETURN coalesce(newest,'')=version;",
+      "replacement": "  RETURN true;",
       "test": {
         "files": ["test/postgres/price-kind-agreed.test.ts"]
       },
