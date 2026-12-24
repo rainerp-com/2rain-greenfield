@@ -479,14 +479,15 @@ export interface StepSource {
   }[];
 }
 
-/** The whole list of each active action, its own steps and its rules'. */
+/** The whole list of each active action, its own steps and its rules'. A
+ * stored release may hold no design at all: then there is none. */
 const activeLists = (
   design: MergedDesign,
 ): readonly {
   readonly approval: unknown;
   readonly steps: readonly MergedStep[];
 }[] => {
-  const machines = (design as MergedDesign & Partial<StepSource>).stateMachines;
+  const machines = (design as Partial<StepSource> | null)?.stateMachines;
   return Array.isArray(machines)
     ? (machines as StepSource['stateMachines'])
         .filter((machine) => machine.lifecycle !== 'retired')
@@ -567,7 +568,7 @@ export function declaresStockStep(design: MergedDesign): boolean {
 
 /** Presence is decided from the declaration, never from a floor. */
 export function declaresLinkedSteps(design: MergedDesign): boolean {
-  const machines = (design as MergedDesign & Partial<StepSource>).stateMachines;
+  const machines = (design as Partial<StepSource> | null)?.stateMachines;
   return (
     Array.isArray(machines) &&
     (machines as StepSource['stateMachines']).some((machine) =>
@@ -1225,7 +1226,7 @@ export const actionWritesEntry = (
 /** S2: does any active move step into a Return (rung 108)? */
 export function declaresLinkedReturn(design: MergedDesign): boolean {
   const returns = new Set(
-    ((design as MergedDesign & Partial<StepSource>).operations ?? [])
+    ((design as Partial<StepSource> | null)?.operations ?? [])
       .filter((op) => linkableBooking(op)?.operation === 'return')
       .map((op) => op.operationId),
   );

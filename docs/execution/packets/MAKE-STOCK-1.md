@@ -1,7 +1,7 @@
 # MAKE-STOCK-1 — what a record made goes into stock at what the record cost
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by BATCH-267; its record says what the full CI showed)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51539038018
 On `packet/BATCH-264` 4203ad9ce (merged at 67b935fff). Critical: stock, books, `db/migrations/**`. Migration `0288_stock_finish`, operation reader 201, page reader 202, tables `stock_finishes`, `stock_finish_sources`. Released from the hold by the owner on 2026-12-23 for this gap. No new ledger account, posting role, person's right or tax rule.
 
 ## What exists, what was missing, what is built

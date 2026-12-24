@@ -1,7 +1,7 @@
 # SEND-MAIL-1 — A document goes to the customer by email, after a person's yes
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by BATCH-267; its record says what the full CI showed)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51539038018
 Tier Critical (leaves the company, personal data, migration `0284_document_emails`, operation reader 203). Branch `packet/SEND-MAIL-1` from `origin/packet/BATCH-263` `088454c48`. No real email is sent: the only sender is a stand-in without network, key or dependency.
 
 ## What exists now

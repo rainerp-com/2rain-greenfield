@@ -1,7 +1,7 @@
 # PAIRS-FIX-1 — Two parts go together whichever an owner adds first; where they cannot, the sentence says which two and what to do
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by BATCH-267; its record says what the full CI showed)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51539038018
 Branch `packet/PAIRS-FIX-1` from `packet/BATCH-263` fe176fb12, with `packet/PAIRS-1` 0a8c70cf6 merged: its list was the red. Critical by path: migration 0287. No permission, grant, account, change kind or reader rung.
 
 ## Start

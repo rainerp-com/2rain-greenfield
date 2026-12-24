@@ -63,6 +63,11 @@
         },
         {
           "file": "test/postgres/staff-workflow-decision.test.ts",
+          "name": "the waiting steps of another company never hide one of mine",
+          "expected": "the steps of another company hid one of mine"
+        },
+        {
+          "file": "test/postgres/staff-workflow-decision.test.ts",
           "name": "one’s own entry: as soon as another person can say yes, they must",
           "expected": "the starter is not told that another person decides"
         }

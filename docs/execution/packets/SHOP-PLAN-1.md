@@ -1,7 +1,7 @@
 # SHOP-PLAN-1 — One plan for all the work: day by day, by what each machine or person has left
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by BATCH-267; its record says what the full CI showed)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51539038018
 Branch `packet/SHOP-PLAN-1` from `packet/BATCH-263` 088454c48. Released from the hold by the owner on 2026-12-23, for this gap only. **Slice 1 only: slice 2 (several machines or people per record, and "Use these dates") is not built.** Critical by path: migrations 0285 and 0286.
 
 ## Start

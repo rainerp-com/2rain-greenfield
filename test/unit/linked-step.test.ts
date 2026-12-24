@@ -1071,3 +1071,15 @@ test('only a person on the page confirms a linked step: any channel but UI is re
   assert.deepEqual([...LINKED_STEP_CHANNELS], ['UI']);
   assert.deepEqual([...LINKED_STEP_REVIEW_CHANNELS], ['UI']);
 });
+
+test('a release that holds no design declares no step and is still read', () => {
+  assert.doesNotThrow(
+    () => declaresLinkedSteps(mergedSteps(null)),
+    'a release without a design cannot be read',
+  );
+  for (const none of [null, undefined, {}])
+    assert.deepEqual(
+      postingOperationReaderFloors(none),
+      postingOperationReaderFloors({ stateMachines: [], operations: [] }),
+    );
+});
