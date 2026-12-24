@@ -1,7 +1,7 @@
 # BATCH-268 — hiring, the rest: prices that differ, invoices that repeat, dates and hand-overs put right, what was agreed stays
 
-Status: BUILT (joined; second full CI on 557eb0f8f: 390 jobs green, one older test corrected; the final head's own full run must be green before the queue)
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51595740387
+Status: BUILT (joined; third full CI on d30c05350 green; its two queue runs ran out of time in the unit parts with no test red, so it lands with UNIT-PARTS-1)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51603553722
 Branch `packet/BATCH-268` from `origin/packet/BATCH-266`, merged with `origin/packet/BATCH-267` `e8fd8d741` (it holds BATCH-266 and BATCH-265, their final heads). Integrator lane: no new feature. Critical by content: money that is billed, repeated and credited, bookings and stock, who may keep a record from changing, the sign-in's wall of parts, one workflow file.
 
 ## Merges, each its own commit
@@ -60,7 +60,7 @@ PostgreSQL 16, Node 22.22.2, the machine's Chromium. The long gates are the pull
 - Under a rule priced by period, with a hand-over more than a period late and a rise in between, "10 % off" is taken from the first period's price (81.00, not 90.00), shown before the yes. S29, closing the hire of a lost unit, is not cured.
 
 ## Not verified
-A green full CI of the final head. The other PostgreSQL files (824 in all), the rest of the unit suite, the compiler and agent suites, the browser suites. The controls ran on GitHub at f8f94a506: 222 of 235 right. The other 13 all noticed the break; 12 named too few tests or old words and were corrected (lane CONTROLS-268), one was taken out. The corrected ones and those over the files changed since ran again at 118aed777 and 557eb0f8f, 44 of 44 right. A second goodwill and two take-backs have no test. `fresh-tenant-full-replay-schema.snapshot.json` was not made again: it follows the shipped release, which this batch does not touch.
+The other PostgreSQL files (824 in all), the rest of the unit suite, the compiler and agent suites, the browser suites. The controls ran on GitHub at f8f94a506: 222 of 235 right. The other 13 all noticed the break; 12 named too few tests or old words and were corrected (lane CONTROLS-268), one was taken out. The corrected ones and those over the files changed since ran again at 118aed777 and 557eb0f8f, 44 of 44 right. A second goodwill and two take-backs have no test. `fresh-tenant-full-replay-schema.snapshot.json` was not made again: it follows the shipped release, which this batch does not touch.
 
 ## For the owner, two sentences each
 - **Prices that differ.** A price can be set for a kind of machine, for one machine, for one customer or for one hire, and the invoice says which one it used. A price you leave out is not charged, unless you say it comes from the general list.

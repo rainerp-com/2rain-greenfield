@@ -60,8 +60,8 @@
       "name": "unit-part-missing-from-matrix",
       "claim": "A unit part cannot be dropped from CI unnoticed: a ci.yml unit matrix that lists fewer parts than the unit producers is red.",
       "file": ".github/workflows/ci.yml",
-      "original": "        part: [1, 2, 3, 4]",
-      "replacement": "        part: [1, 2, 3]",
+      "original": "        part: [1, 2, 3, 4, 5]",
+      "replacement": "        part: [1, 2, 3, 4]",
       "test": {
         "files": ["test/architecture/test-reachability.test.ts"],
         "namePattern": "the unit parts are numbered 1..N"
