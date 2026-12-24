@@ -299,6 +299,11 @@
         },
         {
           "file": "test/postgres/sales-tax-returned.test.ts",
+          "name": "a line credit of 57.00 with tax and goodwill of 57.00: nothing is left, and nothing is drafted",
+          "expected": "the tax of a line credit is left out of what is left"
+        },
+        {
+          "file": "test/postgres/sales-tax-returned.test.ts",
           "name": "where a cent does not fit, the largest amount that does, and it says so",
           "expected": "is left to credit"
         }

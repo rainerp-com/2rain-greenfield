@@ -13,6 +13,7 @@ import { usedOn } from '../helpers/credit-ahead-world.js';
 import { hireInvoices } from '../helpers/hire-invoices.js';
 import { withHires } from '../helpers/rate-hires.js';
 import {
+  atOnce,
   CREDIT,
   INVOICE,
   paper,
@@ -428,6 +429,44 @@ test(
               [credit],
             );
             assert.equal(evidence.rowCount, 1);
+          },
+        );
+
+        await t.test(
+          'an invoice is voided and one of its lines credited at once: one waits for the other, in either order',
+          async () => {
+            const { tenant, environment, company } = tax.scope;
+            for (const creditFirst of [true, false]) {
+              const bill = await billed();
+              const credit = await tax.creditOf(bill, MARCH, [
+                [bill.lines[0]!, '33.33'],
+              ]);
+              const press = await tax.press(CREDIT, credit);
+              const writers = [
+                async () => {
+                  await press.confirm();
+                  if ((await tax.figure(CREDIT, credit))[2] === null)
+                    throw new Error('not issued');
+                },
+                () => tax.voided(INVOICE, bill.invoice),
+              ];
+              const [first, second] = creditFirst
+                ? writers
+                : writers.toReversed();
+              const [one, two, deadlocks] = await atOnce(
+                pool,
+                [tenant, environment, company],
+                first!,
+                second!,
+              );
+              assert.equal(
+                deadlocks,
+                0,
+                'a void and a line credit ended in a deadlock (40P01)',
+              );
+              assert.equal(one, 'done');
+              assert.notEqual(two, 'done', 'both were done');
+            }
           },
         );
 

@@ -429,3 +429,60 @@ export const issueTaxed = async (
   await (await tax.press(INVOICE, invoice)).confirm();
   return tax.figure(INVOICE, invoice);
 };
+
+/**
+ * Two writers of one company at once. The journal's counter is held until both
+ * wait, `first` before `second`, so each has the locks it takes before posting.
+ * How each ended, and how many deadlocks the database counted (40P01).
+ */
+export async function atOnce(
+  pool: Hires['pool'],
+  scope: readonly [string, string, string],
+  first: () => Promise<unknown>,
+  second: () => Promise<unknown>,
+): Promise<readonly [first: string, second: string, deadlocks: number]> {
+  const deadlocks = async () =>
+    Number(
+      (
+        await pool.query<{ count: string }>(
+          'SELECT deadlocks::text AS count FROM pg_stat_database WHERE datname=current_database()',
+        )
+      ).rows[0]!.count,
+    );
+  const waiting = async (count: number) => {
+    for (let turn = 0; turn < 600; turn += 1) {
+      const { rows } = await pool.query<{ n: number }>(
+        "SELECT count(*)::integer AS n FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'",
+      );
+      if (rows[0]!.n >= count) return;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    assert.fail(`${String(count)} writers never waited`);
+  };
+  const ended = (work: () => Promise<unknown>) =>
+    work().then(
+      () => 'done',
+      (error: unknown) => (error as Error).message,
+    );
+  const before = await deadlocks();
+  const holder = await pool.connect();
+  const both: Promise<string>[] = [];
+  try {
+    await holder.query('BEGIN');
+    await holder.query(
+      'SELECT FROM platform.ledger_entry_counters WHERE (tenant_id,environment_id,company_id)=($1,$2,$3) FOR UPDATE',
+      [...scope],
+    );
+    both.push(ended(first));
+    await waiting(1);
+    both.push(ended(second));
+    await waiting(2);
+  } finally {
+    await holder.query('ROLLBACK');
+    holder.release();
+  }
+  const [one, two] = await Promise.all(both);
+  // A session reports its deadlock when it is idle again.
+  await new Promise((resolve) => setTimeout(resolve, 1_500));
+  return [one!, two!, (await deadlocks()) - before];
+}
