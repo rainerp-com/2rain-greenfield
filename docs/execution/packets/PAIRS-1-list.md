@@ -34,6 +34,14 @@ the 290 unclear refusals (1.1, 1.3, 1.4, 1.5). Paths: `CU/` = `packages/customiz
   the same record (2); lines that take stock and are changed without repeating their choices (1, only typed: the form repeats them).
 - **Section 3 is as it was,** its silent posting gap included. Section 4: a compiler refusal is now shown as its sentence.
 
+## On batch 267 (24 December 2026)
+
+Two parts more: "An agreed order is sent to its customer by email" (`paper.email`) and "Jobs are planned day by day on their unit"
+(`view.plan`): 141 parts, 9,870 pairs. Every order of the two was tried. Four are refused, each both ways and with a clear sentence: the email
+beside a paper that was taken away, and the plan beside a customer's yes or no whose Cancel would cancel a booking (the booking's own rule).
+Not parts yet: options that came with batches 264, 265 and MAKE-STOCK-1 (one document for each linked record, percentages at the reached
+price, a customer's own rate, finished goods).
+
 What follows is the list as it was found, before PAIRS-FIX-1.
 
 ## 1. Missing connections, most useful first
