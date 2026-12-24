@@ -28,3 +28,6 @@ Join review of T1: ACCEPT at 170bca64a.
 1. DO NOT PUSH to packet/BATCH-269 any more. Push your last commits (PREPAID efab57ea4 and LINK-DAYS 249c73681 if they are not in, the record docs/execution/packets/BATCH-269.md, line 4 `CI tier: pending full`) to the branch `packet/BATCH-269-final`. Merge that branch first (it holds 66f1afd12: the robot test of tax_granted, red on GitHub). Only documents may change between 66f1afd12 and your last commit; if one must, say so in the commit title.
 2. The record names the runs on the joined tree of: the new 1,000.00 control, the four closed-part controls, as many of T1's 70 moved ones as your time allows (list which; the orchestrator runs the rest on GitHub).
 3. Finish with `docs(BATCH-269): record BUILT` on that branch, by 23:40Z.
+
+
+23:4xZ: `packet/BATCH-269-final` now also holds LINK-DAYS-1 72295d82d (two controls corrected, tests and evidence only), merged by the orchestrator as 32059d91d. Fetch and merge that branch before your last push; leave these two files as they are; besides them only documents may change. What is still missing is the record: docs/execution/packets/BATCH-269.md, last commit titled `docs(BATCH-269): record BUILT`. Push it as soon as it is written: the merge waits for it.
