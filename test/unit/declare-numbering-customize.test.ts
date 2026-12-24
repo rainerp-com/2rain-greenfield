@@ -13,6 +13,7 @@ import {
   normalizeApplicationPackage,
   postingOperationReaderFloors,
 } from '../../packages/canonical-model/src/index.js';
+import { calledByNumber } from '../../packages/canonical-model/src/called-by-number.js';
 import {
   declaresOwnNumbering,
   OWN_NUMBERING_OPERATION_READER,
@@ -114,6 +115,28 @@ test('it numbers a new field, counted per company, that no form asks for', () =>
     [FIELD],
   );
   assert.equal(columns[0]!.field, FIELD);
+});
+
+test('no built-in type is called by a number because it is found by one', () => {
+  for (const { entityId } of base.entities as { entityId: string }[])
+    assert.equal(calledByNumber(base, entityId), undefined, entityId);
+  assert.ok(
+    (base.queries as Json[]).some((query) =>
+      ((query.resolveMatchKeys ?? []) as Json[]).some((key) =>
+        String(key.matchKeyId).endsWith('_number'),
+      ),
+    ),
+    'the application has a type found by its number',
+  );
+  assert.equal(
+    calledByNumber(authoredOf([recordType]), EXAMPLE),
+    undefined,
+    'a type nobody asked this for is called by a number',
+  );
+  assert.deepEqual(calledByNumber(authoredOf([recordType, member]), EXAMPLE), {
+    numberFieldId: FIELD,
+    nameFieldId: 'northstar.app:field.custom_example_name',
+  });
 });
 
 test('a field people typed in keeps its shape, and a shared type has one series', () => {

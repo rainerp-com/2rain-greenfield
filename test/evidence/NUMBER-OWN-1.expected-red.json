@@ -37,6 +37,23 @@
       ]
     },
     {
+      "name": "no1-customers-called-by-name",
+      "claim": "Only a type whose owner asked for it is called by its number; every other one keeps its name on every page. The mutant takes the first name key of any type for one.",
+      "file": "packages/canonical-model/src/called-by-number.ts",
+      "original": "  if (!first || !String(first.matchKeyId).endsWith(suffix)) return undefined;",
+      "replacement": "  if (!first) return undefined;",
+      "test": {
+        "files": ["test/unit/declare-numbering-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-numbering-customize.test.ts",
+          "name": "no built-in type is called by a number because it is found by one",
+          "expected": "a type nobody asked this for is called by a number"
+        }
+      ]
+    },
+    {
       "name": "no1-start-below-highest",
       "claim": "The first number the approver reads is the next one: a start at or below a number that is there is refused. The mutant accepts any start.",
       "file": "packages/customization/src/own-numbering.ts",

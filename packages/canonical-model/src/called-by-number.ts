@@ -6,8 +6,12 @@
  */
 type Row = Record<string, unknown>;
 
-/** The end of the name key a number got (`resolve-key.<type>_number`). */
-export const NUMBER_NAME_KEY = 'number';
+/**
+ * The end of the name key a number got (`resolve-key.<type>_called_by_number`).
+ * No key of the application itself may end so: a built-in type that is found
+ * by a number of its own (a customer) goes on being called by its name.
+ */
+export const NUMBER_NAME_KEY = 'called_by_number';
 
 export interface CalledByNumber {
   readonly numberFieldId: string;
@@ -20,7 +24,8 @@ export function calledByNumber(
   entityId: string,
 ): CalledByNumber | undefined {
   const queries = (source as { queries?: unknown } | null | undefined)?.queries;
-  if (!Array.isArray(queries)) return undefined;
+  if (!Array.isArray(queries) || !/:entity\.custom_/u.test(entityId))
+    return undefined;
   const suffix = `:resolve-key.${entityId.split(':entity.').at(-1)!}_${NUMBER_NAME_KEY}`;
   const target = (value: unknown) =>
     String((value as { targetId?: unknown } | undefined)?.targetId);
