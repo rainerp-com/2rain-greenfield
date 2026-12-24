@@ -30,3 +30,6 @@ Full text: claude/review-BATCH-265. M1 is done by your f1de0e0fb.
 3. SIGNIN-KINDS-1.md: no longer BUILDING, no empty place, and it does not say that money and stock kinds can be opened. SIGNIN-YES-1.md: three empty places. SIGNIN-PAGE-1.md lines 68 and 69.
 4. Follow-ups to name in the record: S1 the Decisions list shows 16 steps in all (a limit per company before anybody opens the kind), S2 the cost of the starter's question.
 Push `docs(BATCH-265): record BUILT`. The orchestrator runs the 145 controls on GitHub and opens the PR.
+
+## SIGNIN-KINDS-1 796acce5e: do NOT merge it (02:20Z)
+It builds the same wall your 154ab3a3a already has (reviewed, and with `perLinked` besides). Only its extra case in test/postgres/staff-open-sets.test.ts may be taken by hand, if it runs green on your tip in a few minutes; otherwise leave it.
