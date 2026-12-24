@@ -385,6 +385,16 @@ export function lossReportBody(
   return { title, html: `<h1>${title}</h1>${body()}${home}` };
 }
 
+/** A lost unit's own stage is not its state: the badge beside its name says
+ * Lost while the report stands. */
+export const lossBadge = (page: string, told: LossNoticesPage): string =>
+  told.reports.some((one) => one.as === 'unit' && !one.undone)
+    ? page.replace(
+        /<span class="composition-business-status"[^>]*>[^<]*<\/span>/u,
+        '<span class="composition-business-status" data-status-role="blocked" data-lost>Lost</span>',
+      )
+    : page;
+
 /** What a record's page says at its top. */
 export function lossNoticesHtml(
   at: Ask,

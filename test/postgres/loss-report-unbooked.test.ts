@@ -36,18 +36,21 @@ test('a loss in a company without stock in its books', async (t) => {
         console.log(await ledger(w), await s.pieces());
       },
     );
-    await t.test('a cost that is not known', async () => {
-      const u = await stocked(w, {
-        code: '-U',
-        since: new Date(at(day(-5, '08:00'))).toISOString(),
-      });
-      await w.edit(PUMP, u.p1, { replacement_price: '10' });
-      const h = await handedOver(w, u, customer, u.p1, -3, 4);
-      console.log(
-        'UNKNOWN',
-        await p.refused(h.id, day(0)),
-        await p.preview(h.id, day(0)),
-      );
-    });
+    await t.test(
+      'a pump whose cost nobody recorded leaves stock there all the same',
+      async () => {
+        const u = await stocked(w, {
+          code: '-U',
+          since: new Date(at(day(-5, '08:00'))).toISOString(),
+        });
+        await w.edit(PUMP, u.p1, { replacement_price: '10' });
+        const h = await handedOver(w, u, customer, u.p1, -3, 4);
+        // Nothing of it reaches the books, so nothing is missing from them.
+        const done = await p.report(h.id, day(0));
+        assert.equal(await u.pieces(), '2/0');
+        await p.undo(h.id, done.lossId);
+        assert.equal(await u.pieces(), '2/1');
+      },
+    );
   });
 });

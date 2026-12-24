@@ -14,6 +14,11 @@ import {
   type PriceRuleChoice,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import {
+  draftSlotCorrections,
+  slotCorrectionsTargets,
+} from '../../packages/customization/src/booking-slot-corrections.js';
+import { draftCustomerCreditRefund } from '../../packages/customization/src/customer-credit-refund.js';
 import { N, ZONE, entity, field, relation } from './proof-names.js';
 import {
   HIRE,
@@ -22,7 +27,7 @@ import {
   SLOT,
   STOCK_STEPS,
 } from './proof-hire-stock-steps.js';
-import { link, set, type Step } from './three-in-one-setup.js';
+import { link, role, set, type Step } from './three-in-one-setup.js';
 
 export * from './proof-hire-stock-steps.js';
 export const LINES = `${HIRE}_lines`;
@@ -182,18 +187,65 @@ const otherRule = (
 });
 const ruled = (steps: readonly Step[], rule: Step) =>
   steps.map((step) => (step.name === rule.name ? rule : step));
+/** A hand-over or a return can be put right, and a payment can be held against a
+ * hire: neither may stand in the way of a loss report. */
+const besides: readonly Step[] = [
+  {
+    name: 'A hand-over or return can be put right',
+    draft: (authored) =>
+      draftSlotCorrections(slotCorrectionsTargets(authored), {
+        action: 'allowCorrections',
+        slotId: SLOT,
+      }),
+  },
+  {
+    name: 'Deposits held',
+    draft: (authored) => {
+      const drafted = draftCustomerCreditRefund(authored, 'Deposits held', {
+        credit: entity(PAYMENT),
+        applicationLabel: 'Deposit uses',
+        prefix: 'DEP',
+        heldFor: entity(HIRE),
+      });
+      if (drafted.status !== 'drafted')
+        throw new Error(JSON.stringify(drafted));
+      return drafted.change;
+    },
+  },
+];
 /** Pumps whose hand-over moves nothing in stock: an item, where one is kept and
  * no more. */
-const still = LOSS_STEPS.filter(
-  (step) =>
-    step.name !== 'Hand over, Return and Exchange move the pump in stock',
-).map((step) =>
+const still = [
+  ...FIT_STEPS.filter(
+    (step) =>
+      step.name !== 'Hand over, Return and Exchange move the pump in stock',
+  ),
+  ...besides,
+  lossReported,
+].map((step) =>
   step.name === 'Pumps, with their stages' ? withoutOutAt(step) : step,
 );
 /** Billed every seven days while the pump is out. */
 export const WEEKLY_STEPS = ruled(still, otherRule('days7', 'actualEnd'));
-/** Charged until the agreed end. */
-export const PLAIN_STEPS = ruled(still, otherRule('end', 'agreedEnd'));
+/** Charged until the agreed end; only the people in one role report a loss. */
+export const DESK = 'Loss desk';
+export const deskKey = (authored: unknown): string =>
+  (
+    authored as { staffRoles: { roleKey: string; label: string }[] }
+  ).staffRoles.find(({ label }) => label === DESK)!.roleKey;
+export const PLAIN_STEPS = [
+  ...ruled(still, otherRule('end', 'agreedEnd')).filter(
+    (step) => step !== lossReported,
+  ),
+  role({ name: DESK, permissions: ['legal_entity read', 'party read'] }),
+  {
+    ...lossReported,
+    draft: (authored) => ({
+      ...(lossReported.draft(authored) as object),
+      who: deskKey(authored),
+    }),
+  } satisfies Step,
+];
 function withoutOutAt(step: Step): Step {
   return {
     ...step,

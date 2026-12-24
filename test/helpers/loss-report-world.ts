@@ -6,7 +6,10 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
-import { lossRefusalWords } from '../../apps/web/src/loss-report.js';
+import {
+  lossRefusalWords,
+  lossReportHref,
+} from '../../apps/web/src/loss-report.js';
 import type {
   LossFigures,
   LossReportGateway,
@@ -29,12 +32,17 @@ import {
 import { setClosedThroughAsOwner } from './ledger-closed-through-fixture.js';
 import { stocked } from './proof-hire-stock.js';
 import {
+  seatStaffAccount,
+  switchStockTracking,
+} from './stock-tracking-owner.js';
+import {
   DAY,
   ZONE,
   at,
   entity,
   field,
   when,
+  words,
   type ProofWorld,
 } from './proof-world.js';
 
@@ -71,6 +79,49 @@ export const ledger = async (w: ProofWorld) =>
     ).rows.map((r) => [r.code, r.net]),
   );
 
+/** Three pieces of an item that arrive at a price, each under its own number
+ * where the item is followed by one. */
+export async function arrived(
+  w: ProofWorld,
+  item: string,
+  depot: string,
+  since: string,
+  cost: string,
+  numbers: readonly string[] = [],
+) {
+  const supply = await w.create(
+    SUPPLY,
+    { name: `Order ${item}` },
+    { location: depot },
+  );
+  const origin = await w.create(
+    `${SUPPLY}_lines`,
+    { line_number: '1', description: 'Pumps', requested: '3', unit: 'EA' },
+    { parent: supply, product: item },
+  );
+  await w.move(SUPPLY, supply, 'open');
+  const arrival = await w.create(
+    ARRIVAL,
+    { name: 'Arrival', currency: 'CAD', received_at: when(since) },
+    { source: supply, location: depot },
+  );
+  for (const [k, number] of (numbers.length ? numbers : [null]).entries())
+    await w.create(
+      `${ARRIVAL}_lines`,
+      {
+        line_number: String(k + 1),
+        description: 'Pumps',
+        arrived: number ? '1' : '3',
+        unit: 'EA',
+        unit_cost: String(Number(cost)),
+        ...(number && { lot_or_serial: number }),
+      },
+      { parent: arrival, product: item, origin, stock_location: depot },
+    );
+  await w.move(ARRIVAL, arrival, 'mark_ready');
+  await post(w, `${ARRIVAL}_action_receive_stock`, arrival);
+}
+
 /** Books with stock in them, the depot and three pumps that cost COST each. */
 export async function lossCompany(
   w: ProofWorld,
@@ -82,54 +133,22 @@ export async function lossCompany(
     code = '',
     price = '2000' as string | null,
     since = day(-6, '08:00'),
+    /** The pumps are followed one by one, under these numbers. */
+    numbers = [] as readonly string[],
   } = {},
 ) {
   if (code === '') {
     await w.books();
     if (books) await stockBooks(w);
   }
-  const arrive = async (item: string, depot: string) => {
-    const supply = await w.create(
-      SUPPLY,
-      { name: `Order ${item}` },
-      { location: depot },
-    );
-    const line = await w.create(
-      `${SUPPLY}_lines`,
-      {
-        line_number: '1',
-        description: 'Pumps',
-        requested: '3',
-        unit: 'EA',
-      },
-      { parent: supply, product: item },
-    );
-    await w.move(SUPPLY, supply, 'open');
-    const arrival = await w.create(
-      ARRIVAL,
-      { name: 'Arrival', currency: 'CAD', received_at: when(since) },
-      { source: supply, location: depot },
-    );
-    await w.create(
-      `${ARRIVAL}_lines`,
-      {
-        line_number: '1',
-        description: 'Pumps',
-        arrived: '3',
-        unit: 'EA',
-        unit_cost: String(Number(COST)),
-      },
-      {
-        parent: arrival,
-        product: item,
-        origin: line,
-        stock_location: depot,
-      },
-    );
-    await w.move(ARRIVAL, arrival, 'mark_ready');
-    await post(w, `${ARRIVAL}_action_receive_stock`, arrival);
-  };
-  const s = await stocked(w, { code, arrive, outAt: moves });
+  const arrive = (item: string, depot: string) =>
+    arrived(w, item, depot, since, COST, numbers);
+  const s = await stocked(w, {
+    code,
+    arrive,
+    outAt: moves,
+    ...(numbers.length && { tracking: 'unit' }),
+  });
   if (price !== null)
     for (const unit of [s.p1, s.p2, s.p3])
       await w.edit(PUMP, unit, { replacement_price: price });
@@ -214,6 +233,76 @@ export async function credited(
   await post(w, `${CREDIT}_action_issue`, note);
   return note;
 }
+/** Puts the last use of a hire right, as its own form sends it. */
+export async function corrected(
+  w: ProofWorld,
+  hire: string,
+  what: { readonly takeBack?: true; readonly end?: string },
+) {
+  const { rows } = await w.pool.query<{
+    booking: string;
+    revision: number;
+    evidence: string;
+    nth: number;
+  }>(
+    `SELECT f.booking_id::text AS booking, f.revision, u.evidence_id::text AS evidence, u.revision AS nth
+       FROM platform.booking_commitments f
+       JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
+       JOIN platform.booking_use_revisions u USING (tenant_id,environment_id,booking_id)
+      WHERE o.record_id=$1 AND u.evidence_kind='use' ORDER BY u.revision DESC LIMIT 1`,
+    [hire],
+  );
+  const now = rows[0]!;
+  return w.press(
+    `${HIRE}_pump_correct`,
+    await w.onRecord(HIRE, hire, {
+      bookingId: now.booking,
+      bookingRevision: now.revision,
+      evidenceId: now.evidence,
+      evidenceRevision: now.nth,
+      reason: 'It was recorded wrongly.',
+      ...what,
+    }),
+  );
+}
+/** Money of the customer held against a hire. */
+export async function heldFor(
+  w: ProofWorld,
+  customer: string,
+  hire: string,
+  amount: string,
+) {
+  const receipt = await w.create(
+    PAYMENT,
+    { ...DAY_OF(PAYMENT), amount },
+    { customer },
+  );
+  await post(w, `${PAYMENT}_action_issue`, receipt);
+  const hold = await w.create(
+    'custom_deposits_held',
+    { ...DAY_OF(PAYMENT), amount },
+    { customer, held_for: hire },
+  );
+  await post(w, 'custom_deposits_held_action_issue', hold, receipt);
+}
+/** The page a person reads before the yes, as words. */
+export async function lossPage(
+  w: ProofWorld,
+  recordId: string,
+  lostOn: string,
+) {
+  const url = new URL(
+    lossReportHref({
+      entityId: REPORT.entityId,
+      slotId: REPORT.slotId,
+      recordId,
+      lostOn,
+      company: COMPANY,
+    }),
+    w.app.baseUrl,
+  );
+  return words(await (await fetch(url, PERSON())).text());
+}
 /** Everything posted through this day is closed; null opens it again. */
 export const closeBooks = (w: ProofWorld, through: string | null) =>
   setClosedThroughAsOwner(
@@ -221,6 +310,22 @@ export const closeBooks = (w: ProofWorld, through: string | null) =>
     'UPDATE platform.ledger_companies SET closed_through=$2 WHERE company_id=$1',
     [COMPANY, through],
   );
+
+/** Items of the company can be followed by lot or serial number. */
+export async function followByNumber(w: ProofWorld) {
+  const scope = await w.app.runtime.entry.run(PERSON(), (view) =>
+    Promise.resolve({
+      tenantId: view.tenantId,
+      environmentId: view.environmentId,
+    }),
+  );
+  await switchStockTracking(
+    w.pool as never,
+    scope,
+    await seatStaffAccount(w.pool as never, scope, 'staff-owner'),
+    COMPANY,
+  );
+}
 
 /** Gives the second person of the world every right of the first but these. */
 export async function people(w: ProofWorld) {
@@ -315,7 +420,13 @@ export async function stockBooks(w: ProofWorld) {
 }
 
 /** A press that posts, as its page makes it: the review, then that very one. */
-export const post = (w: ProofWorld, operation: string, recordId: string) =>
+export const post = (
+  w: ProofWorld,
+  operation: string,
+  recordId: string,
+  /** The payment a hold takes its money from. */
+  source?: string,
+) =>
   w.app.runtime.entry.run(PERSON(), async (view) => {
     const { review, grant } =
       await w.app.runtime.operationGateway.prepareIssueConfirmation(
@@ -323,6 +434,7 @@ export const post = (w: ProofWorld, operation: string, recordId: string) =>
         op(operation),
         recordId,
         COMPANY,
+        ...(source ? ([{ source, applicationId: randomUUID() }] as const) : []),
       );
     const done = await w.app.runtime.operationGateway.invoke(
       view,

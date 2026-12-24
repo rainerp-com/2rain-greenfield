@@ -129,6 +129,11 @@ test('a person hands a pump over, reports it lost, opens the invoice and undoes 
         /Lost since .* cannot be booked or handed out/u,
       );
 
+      assert.equal(
+        await page.locator('main .composition-business-status').innerText(),
+        'Lost',
+      );
+
       await press(/^Undo loss report$/u);
       await shot('undo');
       const undo = await said();

@@ -10,36 +10,66 @@ import {
   PLAIN_STEPS,
   PUMP,
   day,
+  deskKey,
   handedOver,
   ledger,
   lossCompany,
   lossPresses,
+  people,
 } from '../helpers/loss-report-world.js';
 import { withProofWorld } from '../helpers/proof-world.js';
 
 test('a loss where hand-overs move no stock, priced until the agreed end', async (t) => {
   await withProofWorld('loss-plain', PLAIN_STEPS, async (w) => {
     const s = await lossCompany(w, { moves: false });
-    const p = lossPresses(w);
+    const give = await people(w);
+    const p = lossPresses(w, 'buyer');
+    await give([], deskKey(w.authored()));
     const customer = await w.party('Hillside Works');
+    await t.test(
+      'the owner lets one role press it, and nobody else does',
+      async () => {
+        const h = await handedOver(w, s, customer, s.p3, -2, 5);
+        const outside = await lossPresses(w).refused(h.id, day(-1));
+        assert.match(outside ?? '', /you are not in that role/u);
+        assert.equal((await p.preview(h.id, day(-1))).kind, 'preview');
+      },
+    );
     await t.test('the rent stops at the loss, weeks back', async () => {
       const h = await handedOver(w, s, customer, s.p1, -25, 10);
       const before = await ledger(w);
       const { figures } = await p.read(h.id, day(-24));
-      console.log(figures.lines, figures.total, figures.stock);
-      const done = await p.report(h.id, day(-24));
-      console.log(
-        await ledger(w),
-        await h.amounts(),
-        await h.generate(),
-        await h.amounts(),
+      assert.deepEqual(
+        figures.lines.map(({ kind, amount }) => [kind, amount]),
+        [
+          ['charge', '200.00'],
+          ['price', '2000.00'],
+        ],
       );
+      assert.match(figures.stock?.place ?? '', /^Depot/u);
+      assert.equal(await s.pieces(), '3/0');
+      const done = await p.report(h.id, day(-24));
+      assert.equal(await s.pieces(), '2/0');
+      assert.equal(await h.generate(), 'succeeded');
+      assert.deepEqual(await h.amounts(), ['200.00']);
+      assert.equal((await ledger(w))['5000'], '1250.00');
       await p.undo(h.id, done.lossId);
       assert.deepEqual(await ledger(w), before);
-      await h.refresh();
-      await h.back();
-      console.log('agreed end', await h.generate(), await h.amounts());
-      void PUMP;
+      assert.equal(await s.pieces(), '3/0');
+    });
+    await t.test('a pump that is no stock leaves none', async () => {
+      const own = await w.create(PUMP, { name: 'Old one' });
+      await w.edit(PUMP, own, { replacement_price: '750' });
+      const h = await handedOver(w, s, customer, own, -3, 2);
+      const before = await ledger(w);
+      const { figures } = await p.read(h.id, day(-1));
+      assert.equal(figures.stock, null);
+      const done = await p.report(h.id, day(-1));
+      const after = await ledger(w);
+      assert.equal(after['5000'], before['5000']);
+      assert.equal(after['1200'], before['1200']);
+      await p.undo(h.id, done.lossId);
+      assert.deepEqual(await ledger(w), before);
     });
   });
 });

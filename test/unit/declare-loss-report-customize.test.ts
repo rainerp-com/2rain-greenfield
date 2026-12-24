@@ -76,8 +76,8 @@ const invoiceItem = (design: Json) =>
 test('it writes the five names and nothing else, and taking it off leaves no trace', () => {
   assert.deepEqual(lossReportsOf(declared), [REPORT]);
   // Any change makes the package the owner's own; that word is no trace of it.
-  const rest = ({ lossReports: _own, package: _words, ...design }: Json) =>
-    canonicalize(design as never);
+  const rest = (design: Json) =>
+    canonicalize({ ...design, lossReports: [], package: {} } as never);
   assert.equal(rest(declared), rest(fit));
   const off = applied(declared, { ...member, who: '-' });
   assert.equal(rest(off), rest(fit));

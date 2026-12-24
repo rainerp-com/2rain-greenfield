@@ -100,46 +100,72 @@ test('a hired pump is reported lost and the report is undone, to the cent', asyn
     });
     await t.test('the same press again makes nothing twice', async () => {
       const now = await all();
-      const { confirmation } = { confirmation: { digest: '', token: '' } };
-      const again = await p.again(h.id, day(-1), confirmation, key);
+      const again = await p.again(
+        h.id,
+        day(-1),
+        { digest: '', token: '' },
+        key,
+      );
       assert.equal(again.kind === 'done' && again.lossId, done.lossId);
       assert.match(
         (await p.refused(h.id, day(-1))) ?? '',
         /No unit of this record is out/u,
       );
-      console.log('generate again', await h.generate());
+      assert.equal(await h.generate(), 'succeeded');
       assert.deepEqual(await h.amounts(), ['500.00']);
       assert.deepEqual(await all(), now);
     });
     await t.test('the hire is over and the pump is not to be had', async () => {
-      console.log('back', await refusal(h.back()));
-      console.log('exchange', await refusal(h.exchange(s.p3)));
-      console.log(
-        'book',
+      assert.match(await refusal(h.back()), /booking\.closed/u);
+      assert.match(await refusal(h.exchange(s.p3)), /booking\.closed/u);
+      assert.match(
         await refusal(
           s.booked(birch, s.p1, day(20, '09:00'), day(21, '09:00')),
         ),
+        /booking\.(?:resourceBlocked|unitLost)/u,
       );
-      console.log(
-        'page unit',
-        (await w.page(PUMP, s.p1)).match(/.{60}[Ll]ost.{160}/gu),
+      await w.clock(day(10, '09:30'));
+      assert.match(
+        await refusal(later.out()),
+        /booking\.(?:resourceBlocked|unitLost)/u,
+        'a lost pump was handed out',
       );
-      console.log(
-        'page hire',
-        (await w.page(HIRE, h.id)).match(/.{60}[Ll]ost.{160}/gu),
-      );
-      console.log(
-        'page later',
-        (await w.page(HIRE, later.id)).match(/.{60}[Ll]ost.{160}/gu),
-      );
+      await present(w);
+      const unit = await w.page(PUMP, s.p1);
+      assert.match(unit, /Lost since .* It cannot be booked or handed out/u);
+      assert.match(unit, /Booked later, needs another unit/u);
+      assert.match(await w.page(HIRE, h.id), /P-1 was reported lost/u);
+      assert.match(await w.page(HIRE, later.id), /Needs another unit\./u);
     });
-    await t.test('the undo puts everything back', async () => {
-      await p.undo(h.id, done.lossId);
-      assert.deepEqual(await all(), before);
-      assert.equal(await w.state(INVOICE, done.invoiceId), 'void');
-      assert.deepEqual(await h.amounts(), []);
-      console.log('undo twice', await p.undoRefused(h.id, done.lossId));
-      // The hire goes on: it can be reported again, and returned.
+    await t.test('what a later booking was given meanwhile stays', async () => {
+      const moved = await s.booked(
+        birch,
+        s.p3,
+        day(14, '09:00'),
+        day(15, '09:00'),
+      );
+      await later.refresh();
+      await later.cancel();
+      assert.doesNotMatch(await w.page(HIRE, later.id), /Needs another unit/u);
+      void moved;
+    });
+    await t.test(
+      'the undo puts everything back at exactly its cost',
+      async () => {
+        await p.undo(h.id, done.lossId);
+        assert.deepEqual(await all(), before);
+        assert.equal(await w.state(INVOICE, done.invoiceId), 'void');
+        assert.deepEqual(await h.amounts(), []);
+        assert.match(
+          (await p.undoRefused(h.id, done.lossId)) ?? '',
+          /undone already/u,
+        );
+        assert.doesNotMatch(await w.page(PUMP, s.p1), /Lost since/u);
+        // The booking somebody cancelled meanwhile stays cancelled.
+        assert.match(await refusal(later.confirm()), /booking\./u);
+      },
+    );
+    await t.test('the hire goes on: reported again, or returned', async () => {
       const { figures } = await p.read(h.id, day(-1));
       assert.equal(figures.total, '2500.00');
       assert.match(JSON.stringify(figures.stock?.rows), /CAD -1250\.00/u);
@@ -148,14 +174,14 @@ test('a hired pump is reported lost and the report is undone, to the cent', asyn
       await h.back();
       assert.equal(await s.pieces(), '2/1');
       assert.equal(await h.generate(), 'succeeded');
-      console.log('after return', await h.amounts());
-      assert.equal(
-        await later.out().then(
-          () => 'x',
-          (e: Error) => e.message,
-        ),
-        'x',
+      assert.deepEqual(await h.amounts(), ['500.00']);
+      const again = await s.booked(
+        birch,
+        s.p1,
+        day(20, '09:00'),
+        day(21, '09:00'),
       );
+      assert.ok(again.booking());
     });
   });
 });

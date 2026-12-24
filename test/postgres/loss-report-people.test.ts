@@ -25,12 +25,6 @@ test('a loss report asks for every right it uses', async (t) => {
     const s = await lossCompany(w);
     const customer = await w.party('Hillside Works');
     const h = await handedOver(w, s, customer, s.p1, -3, 4);
-    const later = await s.booked(
-      customer,
-      s.p1,
-      day(10, '09:00'),
-      day(12, '09:00'),
-    );
     const give = await people(w);
     const p = lossPresses(w, 'buyer');
     const before = await ledger(w);
@@ -49,7 +43,6 @@ test('a loss report asks for every right it uses', async (t) => {
         const answer = await p.preview(h.id, day(-1));
         assert.equal(answer.kind, 'refused');
         const said = await p.refused(h.id, day(-1));
-        console.log(right, said);
         assert.match(
           said ?? '',
           new RegExp(`you may not use .*${button}`, 'u'),
@@ -73,7 +66,6 @@ test('a loss report asks for every right it uses', async (t) => {
         [who!.t, who!.e, manager],
       );
       await give([`${HIRE}_lines_stock_slip_take`]);
-      console.log('NAMED', await p.refused(h.id, day(-1)));
       assert.match(
         (await p.refused(h.id, day(-1))) ?? '',
         /Robin Example can confirm it/u,
@@ -97,15 +89,14 @@ test('a loss report asks for every right it uses', async (t) => {
     await t.test('whoever cannot undo is told before the yes', async () => {
       await give([`${INVOICE}_action_void`]);
       const { figures } = await p.read(h.id, day(-1));
-      console.log('UNDO NEEDS', figures.undoNeeds);
-      assert.equal(figures.undoNeeds.length, 1);
+      assert.deepEqual(figures.undoNeeds, ['Void']);
       const done = await p.report(h.id, day(-1));
-      console.log('UNDO WITHOUT', await p.undoRefused(h.id, done.lossId));
+      assert.match(
+        (await p.undoRefused(h.id, done.lossId)) ?? '',
+        /you may not use “Void”\. Robin Example can confirm it/u,
+      );
       await lossPresses(w).undo(h.id, done.lossId);
       assert.deepEqual(await ledger(w), before);
-    });
-    await t.test('a later booking not shown is said to be there', async () => {
-      void later;
     });
   });
 });

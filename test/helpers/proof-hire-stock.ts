@@ -21,10 +21,12 @@ export async function stocked(
   {
     code = '',
     since,
-    arrive = (item, depot) =>
-      openingStock(w.world, item, depot, '3', since),
+    arrive = (item, depot) => openingStock(w.world, item, depot, '3', since),
     outAt = true,
+    tracking,
   }: {
+    /** How the item is followed in stock, where the company follows items. */
+    readonly tracking?: 'unit' | 'batch';
     /** Whether a pump names the place it stands at while it is out. */
     readonly outAt?: boolean;
     readonly code?: string;
@@ -37,6 +39,7 @@ export async function stocked(
     sku: `PUMP${code}`,
     name: `Pump${code}`,
     base_unit: 'EA',
+    ...(tracking && { tracking: `${N}option.item_tracking_${tracking}` }),
   });
   const place = (code: string, name: string) =>
     w.create('location', { code, name, type: `${N}option.warehouse` });
