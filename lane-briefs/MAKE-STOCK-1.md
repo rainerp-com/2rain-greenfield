@@ -19,3 +19,13 @@ Migration numbers: take the next free number after the ones on your base, withou
 - A closed list of cost sources: parts taken from stock for this order, supplier bills and freight lines that name it. NOT own staff's hours (the owner has not decided), never a finished unit sold on the same order.
 - Work in progress stays off the balance sheet (a new account = STOP and ask). What stands on the order and is not finished is SHOWN as a figure, not posted.
 - Parts put back or freight that arrives after the last finish: refused nowhere, never silent: the page names the amount that did not go into the finished stock, and it stays where today's booking puts it. The owner will be asked.
+
+## RULING after code review round 1 (REVISE at cbf01e1bd), 24 December
+Read the whole review: origin/claude/review-MAKE-STOCK-1.
+B1. An undo never leaves "0 units with a value", not even between two rows of one press: value goes out with (or before) the last unit, in the order the stock cost readers accept. After finish 1, undo, finish again: the unit can be taken, sold, undone a second time and merged, and Inventory value shows the right figure. The tests take stock AFTER an undo that emptied the item, also where another unit was there, with serials and with a lot. Look whether any OTHER undo on this base (a receipt voided after a cost was added, freight in cost, the put-back of LEDGER-ENTRIES-2) can write the same state; if one can, write it in the record with the steps, and tell it in your last commit; do not cure it here.
+B2. A cost added later to finished goods (10.00 on frame A) makes the undo refuse in words until that added cost is taken out first. B stays 100.00.
+S1. What this job made and then took or sold on the same job is never counted as a part again, also after "Makes" was corrected: the gate goes in at 80.00.
+S2. Entry numbers and amounts of a journal are shown, in the Finish confirmation and in what the assistant reads, only to a person who may read journals; others see that there is another cost, without number or amount.
+S3. Taxed supplier bill lines: refused in words, as "Add cost to stock" does today. How tax enters cost is the owner's.
+S4. The two missing controls (the digest the yes binds; "day before a cost"), and one each for B1 and B2. The two shared changes named in the record (how a link added later goes live; which reads a raised line may use), each with a test that an app without this part behaves as before.
+Push fix(MAKE-STOCK-1): round 1, code final.
