@@ -5,7 +5,7 @@ import {
 } from '@north-star/compiler';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 
-import type { Pool, PoolClient } from 'pg';
+import type { Pool } from 'pg';
 
 import {
   billingEvidenceQuery,
@@ -58,14 +58,14 @@ import {
   type StoredCharge,
   type StoredCoverage,
 } from './billing-generate.js';
+import type { ChargeBalance } from '../../canonical-model/src/charge-balance.js';
 import {
-  billedByHand,
+  chargeBalance,
   correctedUse,
-  creditsAskedFor,
   handMark,
-  type CorrectedUse,
+  standingOf,
 } from './billing-corrected.js';
-import { creditNotesOnLines, type CreditReads } from './billing-credited.js';
+import type { CreditReads } from './billing-credited.js';
 import { billingPageFacts } from './billing-page-facts.js';
 import {
   billingPlannedPrice,
@@ -373,22 +373,24 @@ export function chargesSoFar(
     return true;
   }
 
-  /** HIRE-CORRECT-1: what of the issued lines of some rules still stands, what
-   * credit notes took back of them and what of that a person billed by hand,
-   * for one who may read those invoices. */
-  async function billedOf(
+  /** HIRE-CORRECT-1: what each rule is owed for the booking that stands, once
+   * its use is what is asked about, for one who may read the invoices. */
+  async function balancesOf(
     view: RequestRuntimeView,
     company: string,
-    recordId: string,
+    bookingId: string | undefined,
     rules: readonly {
       readonly planId: string;
       readonly documentEntityId: string | undefined;
-      readonly lines: Awaited<ReturnType<typeof billingPlannedPrice>>['issued'];
-      readonly told: CorrectedUse | null;
-      readonly priceOf: Parameters<typeof creditsAskedFor>[3];
+      readonly currency: string;
+      readonly lines: PlannedLines;
+      readonly goesOn: boolean;
+      readonly exchanged: boolean;
+      readonly price: Parameters<typeof chargeBalance>[3];
     }[],
-  ): Promise<NonNullable<Extract<DatesPrice, { status: 'price' }>['billed']>> {
-    let [issued, credited, asked, byHand] = [0n, 0n, 0n, 0n];
+  ): Promise<
+    NonNullable<Extract<DatesPrice, { status: 'price' }>['balances']>
+  > {
     const storage = await storageOf(pool, view);
     const reads: CreditReads = {
       storage,
@@ -401,50 +403,29 @@ export function chargesSoFar(
         company,
       },
     };
-    const onClient = <T>(run: (client: PoolClient) => Promise<T>) =>
-      withTrustedRequestRead(
-        pool,
-        trustedContextForRequestRuntimeView(view),
-        run,
-      );
-    for (const rule of rules) {
-      const { lines, documentEntityId: entity } = rule;
-      issued += lines.reduce((sum, line) => sum + BigInt(line.cents), 0n);
+    const balances: ChargeBalance[] = [];
+    for (const { planId, documentEntityId: entity, lines, ...rule } of rules) {
       if (!entity || !lines.length) continue;
       const issue = receivableIssue(view, entity);
       if (
         !(await maySee(view, [], [entity, issue.item.lines!.entityId], company))
       )
         return 'withheld';
-      const notes = await onClient((client) =>
-        creditNotesOnLines(
-          client,
-          reads,
-          entity,
-          lines.map((line) => line.lineId),
-        ),
-      );
-      credited += notes.reduce((sum, note) => sum + note.cents, 0n);
-      const given = await creditsAskedFor(
-        rule.told,
-        lines,
-        () => Promise.resolve(notes),
-        rule.priceOf,
-      );
-      asked += given;
-      if (given > 0n)
-        byHand += await onClient((client) =>
-          billedByHand(client, reads, issue, handMark(recordId, rule.planId), [
+      const mark = bookingId ? handMark(bookingId, planId) : '';
+      const standing = await withTrustedRequestRead(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        (client) =>
+          standingOf(client, reads, issue, lines, mark ? [mark] : [], [
             ...new Set(lines.map((line) => line.counterpartyId)),
           ]),
+      );
+      if (standing.invoices.length)
+        balances.push(
+          await chargeBalance({ ...rule, mark }, standing, lines, rule.price),
         );
     }
-    return {
-      issued: centsAmount(issued),
-      credited: centsAmount(credited),
-      asked: centsAmount(asked),
-      byHand: centsAmount(byHand),
-    };
+    return balances;
   }
 
   async function readPage(
@@ -861,19 +842,32 @@ export function chargesSoFar(
         amounts,
         byUse: rules.some((rule) => rule.byUse),
         ...(input.billed && {
-          billed: await billedOf(
+          balances: await balancesOf(
             view,
             company,
-            recordId,
-            asked.map(({ planId, quote, told, priceOf }) => ({
-              planId,
-              documentEntityId: generateOf(view, quote.queryId)?.drafts
-                .documentEntityId,
-              lines: issued.get(planId) ?? [],
-              told,
-              priceOf: async (dates) =>
-                BigInt((await priceOf({ record: {}, ...dates })).cents),
-            })),
+            input.bookingId,
+            asked.map(({ planId, quote, byUse, told, priceOf }) => {
+              const { use, ...last } = input.dates.at(-1)!;
+              const goesOn =
+                byUse &&
+                (use === undefined ? (told?.out ?? false) : use?.end === null);
+              return {
+                planId,
+                documentEntityId: generateOf(view, quote.queryId)?.drafts
+                  .documentEntityId,
+                currency: currency!,
+                lines: issued.get(planId) ?? [],
+                goesOn,
+                exchanged: byUse && (told?.exchanged ?? false),
+                price: () =>
+                  priceOf({
+                    record: last.record,
+                    booked: byUse ? last.booked : null,
+                    ...(byUse && use !== undefined && { use }),
+                    byNow: goesOn,
+                  }),
+              };
+            }),
           ),
         }),
       };

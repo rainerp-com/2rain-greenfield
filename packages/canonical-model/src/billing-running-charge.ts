@@ -1,4 +1,5 @@
 import type { BillingCoverageLine } from './billing-charge-set.js';
+import type { ChargeBalance } from './charge-balance.js';
 
 /**
  * RUNNING-CHARGE-2: what one billed record has been charged so far, before
@@ -120,8 +121,10 @@ export interface DatesPriceRequest {
      * when none would be; left out, as it is recorded now. */
     readonly use?: PlannedUse | null;
   }[];
-  /** Also what of it stands on invoices that were issued. */
+  /** Also what is owed after the last of the dates, with the booking that is
+   * asked about: what was billed by hand for it is found by it. */
   readonly billed?: true;
+  readonly bookingId?: string;
 }
 export type DatesPrice =
   | {
@@ -131,19 +134,9 @@ export type DatesPrice =
       readonly amounts: readonly string[];
       /** A rule bills when it really goes out and comes back. */
       readonly byUse: boolean;
-      /** Issued so far, and what credit notes took back of that; `withheld`
-       * from a person who may not read the invoices. */
-      readonly billed?:
-        | {
-            readonly issued: string;
-            readonly credited: string;
-            /** What of the credits corrections asked for: owed again as far as
-             * the use costs it. The rest was given for another reason. */
-            readonly asked: string;
-            /** What of that a person billed by hand since. */
-            readonly byHand: string;
-          }
-        | 'withheld';
+      /** What each rule is owed after it (`billed`), for each that has an issued
+       * invoice; `withheld` from a person who may not read the invoices. */
+      readonly balances?: readonly ChargeBalance[] | 'withheld';
     }
   | { readonly status: 'none' | 'withheld' }
   | { readonly status: 'refused'; readonly reason: string };

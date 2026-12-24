@@ -69,31 +69,12 @@ test(
         await publishedEarlier({ pool });
         const books = await hireInvoices({ app, pool, world });
         const ready = readyPages({ app, pool }, HIRES.local);
-        /** Documents are written at the wall clock and bookings at the test's:
-         * what was just issued is dated by the same one. */
-        const dated = async (recordId: string) => {
-          const client = await pool.connect();
-          try {
-            await client.query('SET session_replication_role = replica');
-            await client.query(
-              `UPDATE platform.trust_business_change_documents SET recorded_at=
-                 (SELECT instant FROM public.booking_test_clock) WHERE record_id=$1`,
-              [recordId],
-            );
-            await client.query('RESET session_replication_role');
-          } finally {
-            client.release();
-          }
-        };
         const credit = async (
           party: string,
           line: Parameters<typeof books.credit>[1],
           amount: string,
-        ) => {
-          const note = await books.credit(party, line, amount, '2026-05-12');
-          await note.issue();
-          await dated(note.id);
-        };
+          day = '2026-05-12',
+        ) => (await books.credit(party, line, amount, day)).issue();
         /** Out for 7 days, back, and 210.00 issued on day 8. */
         const issued = async (name: string) => {
           const party = await customer(name);
@@ -126,8 +107,8 @@ test(
           return { bookingId, bookingRevision: revision };
         };
         /** The booking is called off, and the right unit is booked, goes out on
-         * day 9 and is back 5 days later. */
-        const bookedAgain = async (on: Hire) => {
+         * that day and is back 5 days later. */
+        const bookedAgain = async (on: Hire, day = 9) => {
           const { rows } = await pool.query<{ id: string; revision: number }>(
             `SELECT f.booking_id::text AS id,f.revision FROM platform.booking_commitments f
                JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key) WHERE o.record_id=$1`,
@@ -143,15 +124,47 @@ test(
             quantity: '1',
             interval: {
               kind: 'time',
-              start: '2026-05-13T10:00',
+              start: `2026-05-${String(4 + day).padStart(2, '0')}T10:00`,
               end: '2026-06-13T10:00',
             },
           });
           const agreed = await step(on, 'confirm', held);
-          await on.elapsed(9 * DAY);
+          await on.elapsed(day * DAY);
           const out = await step(on, 'start', { ...agreed, reason: null });
-          await on.elapsed(14 * DAY);
+          await on.elapsed((day + 5) * DAY);
           await step(on, 'return', { ...out, reason: null });
+        };
+        /** An invoice a person makes: one line, issued. */
+        const byHand = async (party: string, amount: string, text: string) => {
+          const [invoice, line] = [randomUUID(), randomUUID()];
+          const field = (name: string) => `${NS}field.${HIRE_INVOICE}_${name}`;
+          await books.invoke(`${HIRE_INVOICE}_create`, {
+            recordId: invoice,
+            legalEntityId: COMPANY,
+            values: { [field('currency')]: 'CAD' },
+            relations: {
+              [`${NS}relation.${HIRE_INVOICE}_customer`]: party,
+            },
+          });
+          await books.invoke(`${HIRE_INVOICE}_lines_create`, {
+            recordId: line,
+            legalEntityId: COMPANY,
+            values: {
+              [field('lines_item')]: text,
+              [field('lines_amount')]: amount,
+              [field('lines_line_number')]: '1',
+            },
+            relations: {
+              [`${NS}relation.${HIRE_INVOICE}_lines_parent`]: invoice,
+            },
+          });
+          await books.issue({ invoice, line }, '2026-05-18', amount);
+          return { invoice, line };
+        };
+        const markIn = (shown: string) => {
+          const mark = /write “([0-9A-F]{8})”/u.exec(shown)?.[1];
+          assert.ok(mark, shown);
+          return mark;
         };
         const cents = async (on: Hire) =>
           (await on.lines()).map((l) => l.cents).sort();
@@ -180,7 +193,7 @@ test(
             await bookedAgain(on);
             says(
               await on.generate(),
-              'CAD 150.00 is billed for an earlier booking of this record whose hand-over was taken back: credit it.',
+              'CAD 150.00 is billed for an earlier booking of this record whose hand-over was taken back: credit it (',
             );
             assert.deepEqual(await cents(on), ['15000', '21000']);
           },
@@ -204,43 +217,12 @@ test(
             const { shown } = await on.prepare();
             says(shown, 'bill CAD 150.00 by hand');
             assert.doesNotMatch(shown, /Nothing new to charge/u);
-            const mark = /write “([0-9A-F]{8})”/u.exec(shown)?.[1];
-            assert.ok(mark, shown);
-            const byHand = async (amount: string, text: string) => {
-              const [invoice, line] = [randomUUID(), randomUUID()];
-              const field = (name: string) =>
-                `${NS}field.${HIRE_INVOICE}_${name}`;
-              await books.invoke(`${HIRE_INVOICE}_create`, {
-                recordId: invoice,
-                legalEntityId: COMPANY,
-                values: { [field('currency')]: 'CAD' },
-                relations: {
-                  [`${NS}relation.${HIRE_INVOICE}_customer`]: party,
-                },
-              });
-              await books.invoke(`${HIRE_INVOICE}_lines_create`, {
-                recordId: line,
-                legalEntityId: COMPANY,
-                values: {
-                  [field('lines_item')]: text,
-                  [field('lines_amount')]: amount,
-                  [field('lines_line_number')]: '1',
-                },
-                relations: {
-                  [`${NS}relation.${HIRE_INVOICE}_lines_parent`]: invoice,
-                },
-              });
-              await books.issue({ invoice, line }, '2026-05-18', amount);
-            };
-            await byHand('80', 'A broken window');
+            const mark = markIn(shown);
+            await byHand(party, '80', 'A broken window');
             says(words(await on.get()), 'bill CAD 150.00 by hand');
-            await byHand('100', `Five days (${mark.toLowerCase()})`);
-            says(
-              words(await on.get()),
-              'CAD 100.00 was billed by hand since',
-              'bill CAD 50.00 by hand',
-            );
-            await byHand('50', `The rest ${mark}`);
+            await byHand(party, '100', `Five days (${mark.toLowerCase()})`);
+            says(words(await on.get()), 'bill CAD 50.00 by hand');
+            await byHand(party, '50', `The rest ${mark}`);
             const settled = (await on.prepare()).shown;
             says(settled, 'Nothing new to charge.');
             assert.doesNotMatch(settled, /by hand/u);
@@ -248,31 +230,92 @@ test(
         );
 
         await t.test(
-          'a credit for another reason is never asked back, before a correction or beyond what it made too much',
+          'credited first and taken back after it: the same booking goes out again for 5 days, and 150.00 is to be billed by hand',
           async () => {
-            const before = await issued('Bad service');
-            await credit(before.party, before.line, '50');
-            await before.on.elapsed(9 * DAY);
-            // 6 days are 180.00: 160.00 stands, so nothing is too much.
-            await done(
-              (await put(before.on, 'back', '2026-05-10T10:00')).press(),
-            );
-            const same = await put(before.on, 'back', '2026-05-11T10:00');
-            says(same.shown, 'Nothing more is owed.');
-            await done(same.press());
-            assert.doesNotMatch((await before.on.prepare()).shown, /by hand/u);
+            const { on, party, line } = await issued('Credited first');
+            await credit(party, line, '210');
+            await takeBack(on);
+            says(await on.refused(), 'What was billed was credited.');
+            await on.elapsed(9 * DAY);
+            await on.move('start');
+            await on.elapsed(14 * DAY);
+            await on.move('return');
+            const { shown } = await on.prepare();
+            says(shown, 'bill CAD 150.00 by hand');
+            assert.doesNotMatch(shown, /Nothing new to charge|is owed\./u);
+            says(words(await on.get()), 'bill CAD 150.00 by hand');
+          },
+        );
 
-            const beyond = await issued('Back early, and bad service');
-            await done(
-              (await put(beyond.on, 'back', '2026-05-09T10:00')).press(),
+        await t.test(
+          'credited, billed by hand, and credited again on the first invoice: 60.00 is owed the second time too',
+          async () => {
+            const { on, party, line } = await issued('To and fro');
+            const fiveDays = '2026-05-09T10:00';
+            const sevenDays = '2026-05-11T10:00';
+            const move = async (when: string, ...said: string[]) => {
+              const moved = await put(on, 'back', when);
+              says(moved.shown, ...said);
+              await done(moved.press());
+            };
+            await move(fiveDays, 'give a credit for CAD 60.00 on ');
+            await credit(party, line, '60');
+            await move(sevenDays, 'bill CAD 60.00 by hand');
+            const mark = markIn((await on.prepare()).shown);
+            await byHand(party, '60', `Two days ${mark}`);
+            says((await on.prepare()).shown, 'Nothing new to charge.');
+            await move(fiveDays, 'give a credit for CAD 60.00 on ');
+            await credit(party, line, '60');
+            await move(sevenDays, 'bill CAD 60.00 by hand');
+            const { shown } = await on.prepare();
+            says(shown, 'CAD 150.00 stands billed', 'bill CAD 60.00 by hand');
+            assert.doesNotMatch(shown, /Nothing new to charge/u);
+          },
+        );
+
+        await t.test(
+          'a credit for another reason is counted, named by its number, and said to be left out',
+          async () => {
+            const { on, party, line } = await issued('Bad service');
+            await credit(party, line, '50');
+            // Nothing was corrected, so nothing is asked of it.
+            assert.doesNotMatch((await on.prepare()).shown, /by hand/u);
+            await done((await put(on, 'back', '2026-05-10T10:00')).press());
+            // 6 days are 180.00, and 160.00 stands.
+            says(
+              (await on.prepare()).shown,
+              'CAD 50.00 of it was credited (HC-',
+              'bill CAD 20.00 by hand',
+              'If a credit was given for another reason, leave that much out.',
             );
-            await credit(beyond.party, beyond.line, '60');
-            await credit(beyond.party, beyond.line, '50');
-            await beyond.on.elapsed(9 * DAY);
-            const later = await put(beyond.on, 'back', '2026-05-11T10:00');
-            says(later.shown, 'bill CAD 60.00 by hand');
-            await done(later.press());
-            says((await beyond.on.prepare()).shown, 'bill CAD 60.00 by hand');
+          },
+        );
+
+        await t.test(
+          'billed by hand for a booking that was taken back and booked again: that it is to be credited is said until it is',
+          async () => {
+            const { on, party, line } = await issued('By hand, then again');
+            await takeBack(on);
+            await credit(party, line, '210');
+            await on.elapsed(9 * DAY);
+            await on.move('start');
+            await on.elapsed(14 * DAY);
+            await on.move('return');
+            const mark = markIn((await on.prepare()).shown);
+            const own = await byHand(party, '150', `Five days ${mark}`);
+            await takeBack(on);
+            says(await on.refused(), 'CAD 150.00 is billed: credit it (');
+            await bookedAgain(on, 15);
+            const { shown } = await on.prepare();
+            says(
+              shown,
+              'CAD 150.00 is billed for an earlier booking of this record whose hand-over was taken back: credit it (',
+            );
+            await credit(party, own, '150', '2026-05-18');
+            assert.doesNotMatch(
+              (await on.prepare()).shown,
+              /earlier booking of this record/u,
+            );
           },
         );
 
@@ -341,7 +384,7 @@ test(
             const earlier = await put(on, 'back', '2026-05-09T10:00');
             says(
               earlier.shown,
-              'CAD 210.00 is invoiced already, and that invoice does not change. That is CAD 60.00 too much: give a credit for CAD 60.00.',
+              'That is CAD 60.00 too much: give a credit for CAD 60.00 on ',
             );
             await done(earlier.press());
             const after = await invoice();

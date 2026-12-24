@@ -119,10 +119,15 @@ test(
             says(
               earlier.shown,
               'Price: CAD 150.00 before tax. For what is recorded now: CAD 210.00.',
-              'CAD 210.00 is invoiced already, and that invoice does not change. That is CAD 60.00 too much: give a credit for CAD 60.00.',
+              'An invoice that was issued does not change.',
+              'That is CAD 60.00 too much: give a credit for CAD 60.00 on ',
             );
             await done(earlier.press());
-            assert.match(await on.refused(), /that needs a credit/u);
+            says(
+              (await on.prepare()).shown,
+              'There is something to do by hand, and nothing to draft.',
+              'That is CAD 60.00 too much: give a credit for CAD 60.00 on ',
+            );
             await (
               await books.credit(party, line!, '60', '2026-05-12')
             ).issue();
@@ -146,12 +151,12 @@ test(
             const never = await put(on, 'never');
             says(
               never.shown,
-              'That is CAD 210.00 too much: give a credit for CAD 210.00.',
+              'That is CAD 210.00 too much: give a credit for CAD 210.00 on ',
             );
             await done(never.press());
             says(
               await on.refused(),
-              'It was never handed over. CAD 210.00 is billed: credit it.',
+              'It was never handed over. CAD 210.00 is billed: credit it (',
             );
             await (
               await books.credit(party, line!, '210', '2026-05-12')

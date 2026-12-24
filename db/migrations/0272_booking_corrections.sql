@@ -809,17 +809,17 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $$
     WHERE op->>'lifecycle'='active' AND op#>>'{booking,operation}'='correctActuals' AND op#>>'{booking,kind}'='unit' AND op#>>'{booking,ownerEntity}'=own.entity_id
 $$;
 
--- What the charges of a role ask of its corrections. `since`: the change of this record from which on
--- its use belongs to the booking that stands; what was billed before was for one whose every
--- hand-over was taken back. `states`: what each correction of the standing booking left.
+-- What the charges of a role ask of its corrections. `booking`: the one whose use stands, and
+-- `changed` whether something of it was put right; `earlier`: those whose every hand-over was taken
+-- back; `since`: the change of this record from which on its use belongs to the one that stands.
 CREATE FUNCTION north_star_internal.booking_owner_corrected(own platform.booking_owner_cursors,r uuid) RETURNS jsonb
-LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $$
-  SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('slotId',slot.id,'since',told.since)) ||
-      jsonb_build_object('states',coalesce(told.states,'[]')) ORDER BY slot.id)
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('slotId',slot.id,'since',told.since,'booking',told.booking)) ||
+      jsonb_build_object('earlier',coalesce(told.earlier,'[]'),'changed',coalesce(told.changed,false)) ORDER BY slot.id)
     FROM (SELECT DISTINCT op#>>'{booking,slotId}' AS id
       FROM jsonb_array_elements(north_star_internal.booking_projection(own.tenant_id,own.environment_id,r,'operationCatalogPayload')->'operations') op
       WHERE op->>'lifecycle'='active' AND op#>>'{booking,operation}'='correctActuals' AND op#>>'{booking,ownerEntity}'=own.entity_id) slot
-    CROSS JOIN LATERAL (WITH uses AS MATERIALIZED (SELECT v.effective_start,v.effective_end,v.voided,v.recorded_at,h.cursor_value,
+    CROSS JOIN LATERAL (WITH uses AS MATERIALIZED (SELECT f.booking_id,h.cursor_value,
           -- Taken back, or the same use of the same unit said anew.
           (h.before_fact->>'state',h.after_fact->>'state') IN (('returned','inUse'),('inUse','confirmed')) OR v.supersedes IS NOT NULL
             AND (h.before_fact->>'state',h.before_fact->>'resource_key')=(h.after_fact->>'state',h.after_fact->>'resource_key') AS corrects,
@@ -830,9 +830,10 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $$
         WHERE (f.tenant_id,f.environment_id,f.owner_key,f.slot_id)=(own.tenant_id,own.environment_id,own.owner_key,slot.id) AND v.evidence_kind='use'),
       begun AS (SELECT min(cursor_value) AS at FROM uses WHERE stands)
       SELECT (SELECT b.at::text FROM begun b WHERE EXISTS (SELECT FROM uses e WHERE e.cursor_value<b.at)) AS since,
-        (SELECT jsonb_agg(jsonb_build_object('cursor',s.cursor_value::text,'at',s.recorded_at,'start',s.effective_start,'end',s.effective_end,'never',s.voided) ORDER BY s.cursor_value)
-          FROM uses s WHERE s.stands AND s.corrects) AS states) told
-    WHERE told.since IS NOT NULL OR told.states IS NOT NULL
+        (SELECT u.booking_id FROM uses u WHERE u.stands ORDER BY u.cursor_value DESC LIMIT 1) AS booking,
+        (SELECT jsonb_agg(DISTINCT u.booking_id) FROM uses u WHERE NOT u.stands) AS earlier,
+        (SELECT bool_or(u.corrects) FROM uses u WHERE u.stands) AS changed) told
+    WHERE told.changed OR told.earlier IS NOT NULL
 $$;
 
 -- The roles whose every hand-over was taken back: nothing of them is billed by use.

@@ -363,7 +363,14 @@ export function reviewArrearsCharges(
     /** HIRE-CORRECT-1: only what the whole service costs, ending as it is
      * planned now: `until` where neither it nor a rule says otherwise. The
      * amount is left here, and nothing is due. */
-    readonly whole?: { readonly until: string; cents?: string } | undefined;
+    readonly whole?:
+      | {
+          readonly until: string;
+          cents?: string;
+          /** The same by part of the rule. */
+          parts?: Readonly<Record<string, string>>;
+        }
+      | undefined;
   },
 ) {
   // The protocol shape is enforced where it is consumed, so any provider's
@@ -406,7 +413,10 @@ export function reviewArrearsCharges(
   if (options?.billedFrom && evidence.termPins)
     evidence.termPins = [...movedTermPins(plan, evidence, options.billedFrom)];
   if (options?.whole) {
-    options.whole.cents = wholePrice(plan, evidence, use, options.whole.until);
+    Object.assign(
+      options.whole,
+      wholePrice(plan, evidence, use, options.whole.until),
+    );
     return { status: 'notDue' as const };
   }
   const said = wordsFor(evidence, use, options?.billedFrom !== undefined);
@@ -430,7 +440,7 @@ function wholePrice(
   evidence: BillingQuoteEvidence,
   use: ServiceUseInput | undefined,
   until: string,
-): string {
+): { readonly cents: string; readonly parts: Record<string, string> } {
   const end = evidence.serviceEnd ?? until;
   const { lines } = quoteBillingCycle(
     plan,
@@ -444,9 +454,17 @@ function wholePrice(
     end,
     false,
   );
-  return String(
-    lines.reduce((sum, line) => sum + BigInt(line.entitlementCents), 0n),
-  );
+  const parts: Record<string, string> = {};
+  for (const line of lines)
+    parts[line.componentId] = String(
+      BigInt(parts[line.componentId] ?? '0') + BigInt(line.entitlementCents),
+    );
+  return {
+    cents: String(
+      Object.values(parts).reduce((sum, cents) => sum + BigInt(cents), 0n),
+    ),
+    parts,
+  };
 }
 
 /** More is billed than the time until the review costs. */

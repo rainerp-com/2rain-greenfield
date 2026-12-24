@@ -1,21 +1,21 @@
 /**
  * HIRE-CORRECT-1: what a corrected hand-over or return means for charges that
  * are stored already. What was billed and credited for one booking belongs to
- * that booking; what of a credit is owed again is worked out here, to the cent,
- * and a person bills it.
+ * that booking; what stands of it is added up here, whenever each part was made
+ * (`charge-balance.ts` says what it comes to), and a person does what no charge
+ * does.
  */
 import { createHash } from 'node:crypto';
 
 import type { PoolClient } from 'pg';
 
-import {
-  BookingOwnerLiveSchema,
-  type BookingCorrected,
-} from '../../canonical-model/src/booking-binding-schema.js';
+import { BookingOwnerLiveSchema } from '../../canonical-model/src/booking-binding-schema.js';
 import {
   billingEvidenceQuery,
   type BillingPlan,
 } from '../../canonical-model/src/billing.js';
+import { BillingReviewRefusal } from '../../canonical-model/src/billing-evidence.js';
+import type { ChargeBalance } from '../../canonical-model/src/charge-balance.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -23,9 +23,9 @@ import {
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
 import {
-  creditedOnLines,
+  creditLinesOn,
+  looseCreditsOn,
   type CreditReads,
-  type DatedCredit,
 } from './billing-credited.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
@@ -35,21 +35,20 @@ import {
 
 type View = Parameters<SemanticQueryGateway['invoke']>[0];
 
-/** The last use as a correction left it, or as it is recorded now. */
-type Priced = {
-  readonly booked: { readonly start: string; readonly end: string };
-  readonly use?: { readonly start: string; readonly end: string };
-};
 export interface CorrectedUse {
   /** Every hand-over of the role was taken back. */
   readonly undone: boolean;
-  /** What was billed before this change of the record was for another booking,
-   * whose every hand-over was taken back. */
+  /** The bookings whose every hand-over was taken back. */
+  readonly earlier: readonly string[];
+  /** What was billed before this change of the record was for one of those. */
   readonly since: string | undefined;
-  readonly states: BookingCorrected['states'];
-  /** The booking that stands, and whether its unit is still out. */
+  /** The booking whose use stands, when something of it was put right. */
+  readonly corrected: string | undefined;
+  /** Its agreed time, whether its unit is still out, and whether that came by
+   * an exchange. */
   readonly booked: { readonly start: string; readonly end: string } | undefined;
   readonly out: boolean;
+  readonly exchanged: boolean;
 }
 
 /**
@@ -108,146 +107,191 @@ export async function correctedUse(
     rows: readonly T[] | undefined,
   ) => rows?.find((row) => row.slotId === source.subjectId);
   const [told, last] = [ofRole(answer.corrected), ofRole(answer.corrections)];
+  const iso = (instant: string) => new Date(instant).toISOString();
   return {
     undone: answer.undone?.includes(source.subjectId) ?? false,
+    earlier: told?.earlier ?? [],
     since: told?.since,
-    states: told?.states ?? [],
+    corrected: told?.changed ? told.booking : undefined,
     booked: last && {
       start: iso(last.agreed.start),
       end: iso(last.agreed.end),
     },
     out: last?.returned === null,
+    exchanged: last?.exchanged ?? false,
   };
 }
-const iso = (instant: string) => new Date(instant).toISOString();
 
-interface BilledLine {
-  readonly lineId: string;
-  readonly cents: string;
-  readonly fence: { readonly cursor: string };
-}
-
-/**
- * What of the credits given was asked for by the corrections, in cents. At
- * each correction too much stood billed by some amount: credits given from then
- * until the next one are for that, up to it. Whatever else was credited, before or beyond, was
- * for another reason and is never asked back.
- */
-export async function creditedForCorrections(
-  states: CorrectedUse['states'],
-  lines: readonly Pick<BilledLine, 'cents' | 'fence'>[],
-  credits: readonly DatedCredit[],
-  priceOf: (state: CorrectedUse['states'][number]) => Promise<bigint>,
-): Promise<bigint> {
-  const between = (from: number, until: number) =>
-    credits.reduce(
-      (sum, one) =>
-        Date.parse(one.at) >= from && Date.parse(one.at) < until
-          ? sum + one.cents
-          : sum,
-      0n,
-    );
-  let given = 0n;
-  for (const [k, state] of states.entries()) {
-    const at = Date.parse(state.at);
-    const next = states[k + 1];
-    const billed = lines.reduce(
-      (sum, line) =>
-        BigInt(line.fence.cursor) < BigInt(state.cursor)
-          ? sum + BigInt(line.cents)
-          : sum,
-      0n,
-    );
-    const over =
-      billed -
-      between(-Infinity, at) -
-      (state.never ? 0n : await priceOf(state));
-    const now = between(at, next ? Date.parse(next.at) : Infinity);
-    if (over > 0n) given += now < over ? now : over;
-  }
-  return given;
-}
-
-/** The same for the lines of one rule, with the notes read; `priceOf` is the
- * whole price of the service by the review and calculation that bill. */
-export async function creditsAskedFor(
-  told: CorrectedUse | null,
-  standing: readonly BilledLine[],
-  notesOn: (lineIds: readonly string[]) => Promise<readonly DatedCredit[]>,
-  priceOf: (dates: Priced) => Promise<bigint>,
-): Promise<bigint> {
-  const booked = told?.booked;
-  if (!booked || !told.states.length || !standing.length) return 0n;
-  const credits = await notesOn(standing.map((l) => l.lineId));
-  if (!credits.length) return 0n;
-  return creditedForCorrections(
-    told.states,
-    standing,
-    credits,
-    ({ start, end, at }) =>
-      // One still out then had cost what it ran until then.
-      priceOf({ booked, use: { start: iso(start), end: iso(end ?? at) } }),
-  );
-}
-
-/** The mark that ties an invoice line made by hand to a record and the rule
- * that bills it. */
-export const handMark = (recordId: string, planId: string) =>
+/** What an invoice line made by hand carries in its text to be counted for one
+ * booking and the rule that bills it. */
+export const handMark = (bookingId: string, planId: string) =>
   createHash('sha256')
-    .update(JSON.stringify([recordId, planId]))
+    .update(JSON.stringify([bookingId, planId]))
     .digest('hex')
     .slice(0, 8)
     .toUpperCase();
 
-/** What stands issued on lines made by hand that carry its mark, less
- * what credits took back of them. */
-export async function billedByHand(
+/** What of some bookings stands on issued invoices: the lines of the charges,
+ * the lines made by hand that carry their marks, and every credit on either. */
+export type Standing = Pick<
+  ChargeBalance,
+  'issued' | 'byHand' | 'credits' | 'invoices' | 'loose'
+>;
+/** Every line and every credit once, whenever each was made. */
+export function addedUp(
+  lines: readonly {
+    readonly line: string;
+    readonly number: string;
+    readonly cents: string;
+  }[],
+  credited: readonly {
+    readonly number: string;
+    readonly lineId: string;
+    readonly cents: bigint;
+  }[],
+  /** The lines of the charges; any other was made by hand. */
+  own: ReadonlySet<string>,
+): Omit<Standing, 'loose'> {
+  const invoiceOf = new Map(lines.map((row) => [row.line, row.number]));
+  const total = (rows: readonly { readonly cents: string }[]) =>
+    String(rows.reduce((sum, row) => sum + BigInt(row.cents), 0n));
+  const byNumber = (
+    rows: readonly (readonly [number: string, cents: bigint])[],
+  ) => {
+    const found = new Map<string, bigint>();
+    for (const [number, cents] of rows)
+      found.set(number, (found.get(number) ?? 0n) + cents);
+    return [...found].map(([number, cents]) => ({
+      number,
+      cents: String(cents),
+    }));
+  };
+  return {
+    issued: total(lines.filter((row) => own.has(row.line))),
+    byHand: total(lines.filter((row) => !own.has(row.line))),
+    credits: byNumber(credited.map((one) => [one.number, one.cents])),
+    invoices: byNumber([
+      ...lines.map((row) => [row.number, BigInt(row.cents)] as const),
+      ...credited.map(
+        (one) => [invoiceOf.get(one.lineId)!, -one.cents] as const,
+      ),
+    ]),
+  };
+}
+export async function standingOf(
   client: PoolClient,
   reads: CreditReads,
-  issue: OpenItemIssueBinding,
-  mark: string,
+  { item }: OpenItemIssueBinding,
+  lines: readonly { readonly lineId: string }[],
+  marks: readonly string[],
   counterparties: readonly string[],
-): Promise<bigint> {
-  const { item } = issue;
-  if (!item.lines || !counterparties.length) return 0n;
+): Promise<Standing> {
+  const nothing = {
+    issued: '0',
+    byHand: '0',
+    credits: [],
+    invoices: [],
+    loose: [],
+  };
+  if (!item.lines || !counterparties.length) return nothing;
   const target = new OpenItemStorage(reads.storage).item(item);
   const { open, partiallySettled, settled } = item.states;
+  const own = new Set(lines.map((line) => line.lineId));
   const { rows } = await withModuleRuntimeRole(client, () =>
-    client.query<{ line_id: string; cents: string }>(
-      `SELECT l.record_id::text AS line_id, round(l.${target.lines!.amount}*100)::text AS cents
+    client.query<{ line: string; id: string; number: string; cents: string }>(
+      `SELECT l.record_id::text AS line, h.record_id::text AS id, h.${target.column(item.numberFieldId)}::text AS number,
+              coalesce(round(l.${target.lines!.amount}*100),0)::text AS cents
          FROM ${target.table} h JOIN ${target.lines!.table} l
            ON (l.tenant_id,l.environment_id,l.${target.lines!.parent})=(h.tenant_id,h.environment_id,h.record_id)
         WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.${target.company}=$3
           AND h.${target.counterparty}=ANY($4::uuid[]) AND h.${target.column(item.stateFieldId)}=ANY($5)
           AND h.archived_at IS NULL AND l.archived_at IS NULL
-          AND strpos(upper(to_jsonb(l)::text),$6)>0`,
+          AND (l.record_id=ANY($6::uuid[]) OR EXISTS (SELECT FROM unnest($7::text[]) mark WHERE strpos(upper(to_jsonb(l)::text),mark)>0))
+        ORDER BY 3,1`,
       [
         reads.scope.tenantId,
         reads.scope.environmentId,
         reads.scope.company,
         [...counterparties],
         [open, partiallySettled, settled],
-        mark,
+        [...own],
+        [...marks],
       ],
     ),
   );
-  if (!rows.length) return 0n;
+  // A line of a charge says its rule in words; only a person's is by hand.
+  const marked = rows.filter((row) => !own.has(row.line));
   const supplied = new Set(
-    (
-      await client.query<{ line_id: string }>(
-        'SELECT line_id::text FROM platform.open_item_supplied_state($1)',
-        [rows.map((row) => row.line_id)],
-      )
-    ).rows.map((row) => row.line_id),
+    marked.length
+      ? (
+          await client.query<{ line_id: string }>(
+            'SELECT line_id::text FROM platform.open_item_supplied_state($1)',
+            [marked.map((row) => row.line)],
+          )
+        ).rows.map((row) => row.line_id)
+      : [],
   );
-  const own = rows.filter((row) => !supplied.has(row.line_id));
-  const back = await creditedOnLines(
+  const standing = rows.filter((row) => !supplied.has(row.line));
+  if (!standing.length) return nothing;
+  const credited = await creditLinesOn(
     client,
-    reads.storage,
-    reads.operations,
-    reads.scope,
+    reads,
     item.entityId,
-    own.map((row) => row.line_id),
+    standing.map((row) => row.line),
   );
-  return own.reduce((sum, row) => sum + BigInt(row.cents), 0n) - back;
+  return {
+    ...addedUp(standing, credited, own),
+    loose: await looseCreditsOn(client, reads, item.entityId, [
+      ...new Set(standing.map((row) => row.id)),
+    ]),
+  };
+}
+
+/** What one rule is owed for the booking that stands, from what stands of it
+ * and what its use costs. */
+export async function chargeBalance(
+  told: Pick<ChargeBalance, 'currency' | 'mark' | 'goesOn'> & {
+    readonly exchanged: boolean;
+  },
+  standing: Standing,
+  lines: readonly { readonly componentId: string; readonly cents: string }[],
+  price: () => Promise<{
+    readonly cents: string;
+    readonly parts: Readonly<Record<string, string>>;
+  }>,
+): Promise<ChargeBalance> {
+  const { exchanged, ...rest } = told;
+  const known = { ...rest, ...standing };
+  const unknown = (why: string) => ({
+    ...known,
+    cost: '0',
+    next: '0',
+    unknown: why,
+  });
+  if (exchanged)
+    return unknown(
+      'the booked one was exchanged for another, and an invoice line does not say for which it was.',
+    );
+  try {
+    const { cents, parts } = await price();
+    const issued = new Map<string, bigint>();
+    for (const line of lines)
+      issued.set(
+        line.componentId,
+        (issued.get(line.componentId) ?? 0n) + BigInt(line.cents),
+      );
+    // A charge bills what a part of its rule costs above its own lines.
+    let next = 0n;
+    for (const [part, cost] of Object.entries(parts)) {
+      const more = BigInt(cost) - (issued.get(part) ?? 0n);
+      if (more > 0n) next += more;
+    }
+    return { ...known, cost: cents, next: String(next) };
+  } catch (error) {
+    return unknown(
+      error instanceof BillingReviewRefusal
+        ? (error.sentence ?? 'its price could not be worked out.')
+        : 'its price could not be worked out.',
+    );
+  }
 }
