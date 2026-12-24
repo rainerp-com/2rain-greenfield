@@ -1,6 +1,6 @@
 # WHOLE-SHOPS-1 — Two whole businesses, set up by their owner alone from a blank company, and run to balanced books
 
-Status: IN PROGRESS (both journeys green; one control and one older journey still running)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/WHOLE-SHOPS-1` from `origin/main` 28e63b0b0. Tests and set-up only: no product file, migration, reader, permission, grant, role, ledger account or dependency. Every step with its amounts, its result and the words the person reads: `WHOLE-SHOPS-1-list.md`.
 
@@ -33,10 +33,10 @@ The hosting company's two steps (install, invitation); passkeys (a virtual devic
 - A missing part is written down, not built.
 
 ## Controls (`test/evidence/WHOLE-SHOPS-1.expected-red.json`)
-`ws1-hire-billed-too-soon` and `ws1-job-billed-wrong-amount` (money), `ws1-exchange-stock-one-way` (stock), `ws1-unagreed-quote-billed` (who may be billed). Each was run by hand in a worktree of its own: the entry applied, its journey run, the declared text read, the file put back and compared with git. Three are red for the declared reason; `ws1-exchange-stock-one-way` is still running. The restored half is the plain green run of the same two files; the runner itself (`expected-red run`) was not used, because it runs each journey twice.
+`ws1-hire-billed-too-soon` and `ws1-job-billed-wrong-amount` (money), `ws1-exchange-stock-one-way` (stock), `ws1-unagreed-quote-billed` (who may be billed). Each was run by hand in a worktree of its own: the entry applied, its journey run, the declared text read, the file put back and compared with git. All four are red for the declared reason. The restored half is the plain green run of the same two files; the runner itself (`expected-red run`) was not used, because it runs each journey twice.
 
 ## Gates
-- PostgreSQL 16 (en_US.UTF-8), Chromium, Node 22.22.2: `whole-shop-rental` 1 of 1 (1,141 s), `whole-shop-appliance` 1 of 1 (1,008 s), each with another journey beside it; `returned-unit-repair` 1 of 1; `owner-clicks-contract-stock`, which uses the changed `visitCompany`, is still running.
+- PostgreSQL 16 (en_US.UTF-8), Chromium, Node 22.22.2: `whole-shop-rental` 1 of 1 (1,141 s), `whole-shop-appliance` 1 of 1 (1,008 s), each with another journey beside it; `returned-unit-repair` 1 of 1; `owner-clicks-contract-stock` 1 of 1 (it uses the changed `visitCompany`).
 - `tsc` 0 errors; eslint and prettier on touched files; `regen-shared --check` current; `pack-postgres-shards --check`; `expected-red validate` OK; unit `pack-postgres-shards` 15 of 15; architecture `ci-tiers`, `expected-red-live-target`, `repository-hygiene`, `test-reachability` 66 of 67: "matrix lock and legacy-process waits" needs a real Docker, red in earlier lanes too.
 - **Time, for the integrator:** the hire journey cannot end sooner than about 15 minutes after its owner signs in, because it waits for the sign-in service. This machine needs twice the recorded seconds (`returned-unit-repair` 428 s, recorded 205 s), so its tag says 1,040 s, reckoned and not measured on GitHub; the limit for one file is 1,068 s.
 - Not verified: hosted CI, the full matrix, a narrow screen, ordinary staff in either shop (the owner does everything), any sending.
