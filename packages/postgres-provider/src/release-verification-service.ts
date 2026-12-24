@@ -1787,6 +1787,9 @@ class VerificationAllowPolicy implements CurrentPolicyGateway {
       decision: 'ALLOW' as const,
       decisionVersion: CURRENT_POLICY_DECISION_VERSION,
       policyVersion: 'northstar.release-verification-policy/v1',
+      // READ-SCOPE-1: the verifier is nobody's role; it tries the release on
+      // records of its own and shows them to no one.
+      heldRoleKeys: Object.freeze([]),
     };
   }
 

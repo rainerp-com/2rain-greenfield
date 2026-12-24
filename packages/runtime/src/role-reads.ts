@@ -1,5 +1,8 @@
 import { namesField } from '../../canonical-model/src/item-costs.js';
-import type { CompiledRoleRead } from '../../canonical-model/src/role-reads.js';
+import type {
+  CompiledRoleRead,
+  OwnRecordsPlan,
+} from '../../canonical-model/src/role-reads.js';
 import {
   ROLE_READS_POLICY_INPUT_KIND,
   companyRoleKey,
@@ -80,4 +83,73 @@ export async function fieldsHiddenFromRoles(
   return (await roleReadsFor(policy, view, asked)).flatMap(
     ({ hiddenFieldIds }) => hiddenFieldIds,
   );
+}
+
+/** The types of which this person reads only their own records, with how. */
+export type OwnRecords = ReadonlyMap<string, readonly OwnRecordsPlan[]>;
+
+export async function ownRecordsFor(
+  policy: CurrentPolicyGateway,
+  view: RequestRuntimeView,
+): Promise<OwnRecords> {
+  const plans = new Map<string, OwnRecordsPlan[]>();
+  const add = (plan: OwnRecordsPlan) => {
+    const known = plans.get(plan.entityId) ?? [];
+    if (!known.some((one) => one.relationId === plan.relationId))
+      plans.set(plan.entityId, [...known, Object.freeze(plan)]);
+  };
+  const asked = roleReadsOfView(view).filter(({ own }) => own !== null);
+  for (const { own } of await roleReadsFor(policy, view, asked)) {
+    const { entityId, relationId, lines } = own!;
+    add({ kind: 'ownRecordsPlan', entityId, relationId });
+    for (const line of lines)
+      add({
+        kind: 'ownRecordsPlan',
+        entityId: line.entityId,
+        relationId,
+        parentRelationId: line.parentRelationId,
+      });
+  }
+  return plans;
+}
+
+/**
+ * Whether a read of `dependent` beside `outer` would add up, or tell of,
+ * records that are not the person's own. The lines of a record the person may
+ * see are all theirs, so a record's own lines may be read beside it.
+ */
+export function readsOthersRecords(
+  own: OwnRecords,
+  outer: string,
+  dependent: string,
+): boolean {
+  const cut = own.get(dependent);
+  return (
+    cut !== undefined &&
+    !(
+      own.has(outer) &&
+      cut.every((plan) => plan.parentRelationId !== undefined) &&
+      own
+        .get(outer)!
+        .every((plan) => cut.some((one) => one.relationId === plan.relationId))
+    )
+  );
+}
+
+/** Whether any role of the release sees only its own records of some type. */
+export const hasOwnRecords = (view: RequestRuntimeView): boolean =>
+  roleReadsOfView(view).some(({ own }) => own !== null);
+
+/** The restricted type a link leads to, when it is such a record's own line
+ * link; a link of another kind tells nothing of the record it names. */
+export function ownedLinkTarget(
+  view: RequestRuntimeView,
+  relationId: string,
+): string | null {
+  for (const { own } of roleReadsOfView(view))
+    if (
+      own?.lines.some(({ parentRelationId }) => parentRelationId === relationId)
+    )
+      return own.entityId;
+  return null;
 }

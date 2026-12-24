@@ -939,6 +939,13 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
     return (await this.#gateway(args[0])).previewWithheldFields(...args);
   }
 
+  // READ-SCOPE-1: the same.
+  override async previewOwnRecordsOnly(
+    ...args: Parameters<SemanticQueryGateway['previewOwnRecordsOnly']>
+  ): ReturnType<SemanticQueryGateway['previewOwnRecordsOnly']> {
+    return (await this.#gateway(args[0])).previewOwnRecordsOnly(...args);
+  }
+
   override async previewEligibility(
     ...args: Parameters<SemanticQueryGateway['previewEligibility']>
   ): ReturnType<SemanticQueryGateway['previewEligibility']> {

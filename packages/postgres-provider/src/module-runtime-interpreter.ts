@@ -1,3 +1,7 @@
+import {
+  NOT_VISIBLE_TO_YOU,
+  type OwnRecordsPlan,
+} from '../../canonical-model/src/role-reads.js';
 import { sendsWhereLaterIsBooked } from '../../canonical-model/src/record-hold.js';
 import type { DiaryAnswer } from '../../runtime/src/semantic-query-gateway.js';
 import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
@@ -435,6 +439,7 @@ import type {
   RegisteredTransitionOperationDefinition,
   RegisteredOperationSystemInput,
   SemanticOperationExecutionRequest,
+  OwnedRecordsRequest,
   SemanticOperationExecutor,
   SemanticOperationNonAcceptedRequest,
   SemanticOperationParentGuard,
@@ -2625,6 +2630,38 @@ export class PostgresModuleRuntimeInterpreter
   }
 
   /** STEPS-2, S1: what this record's own presses posted and still stands. */
+  /** READ-SCOPE-1: decided by the very condition a read is put under. */
+  async ownsRecords(request: OwnedRecordsRequest): Promise<boolean> {
+    return withRecordRead(this.pool, request.context, async (client) => {
+      const storage = await this.#loadPinnedStorageTarget(client, request);
+      return withModuleRuntimeRole(client, async () => {
+        for (const { recordId, plans } of request.records) {
+          if (!UUID_TEXT.test(recordId)) return false;
+          const entity = requiredEntity(storage, plans[0]!.entityId);
+          const values: unknown[] = [recordId.toLowerCase()];
+          const predicates = [
+            'tenant_id = north_star_internal.trusted_tenant_id()',
+            'environment_id = north_star_internal.trusted_environment_id()',
+            `${quoted(entity.recordIdentity.column)} = $1::uuid`,
+          ];
+          appendQueryFilterPredicates(
+            entity,
+            plans.map((plan) => resolveOwnRecords(storage, plan)),
+            values,
+            predicates,
+          );
+          const { rows } = await client.query(
+            `SELECT 1 FROM north_star_module.${quoted(entity.physicalTableName)}
+              WHERE ${predicates.join(' AND ')} LIMIT 1`,
+            values,
+          );
+          if (rows.length === 0) return false;
+        }
+        return true;
+      });
+    });
+  }
+
   readStepPostings(
     request: Parameters<
       NonNullable<SemanticOperationExecutor['readStepPostings']>
@@ -12889,6 +12926,19 @@ async function executeQueryOnClient(
   snapshot: ReadSnapshotHandle | null = null,
   recordFactReader?: RecordFactReader,
 ): Promise<SemanticAggregateResultEnvelope | SemanticQueryResultEnvelope> {
+  // READ-SCOPE-1: an own-records condition is put to this release's columns
+  // once, before any statement is made of it.
+  if (request.filterPlans.some(({ kind }) => kind === 'ownRecordsPlan'))
+    request = Object.freeze({
+      ...request,
+      filterPlans: Object.freeze(
+        request.filterPlans.map((plan) =>
+          plan.kind === 'ownRecordsPlan'
+            ? resolveOwnRecords(storage, plan)
+            : plan,
+        ),
+      ),
+    }) as typeof request;
   const { arguments: argumentValue, definition, filterPlans, list } = request;
   const entity = requiredEntity(storage, definition.sourceEntityId);
   const relationPlans =
@@ -13307,7 +13357,7 @@ async function executeAggregateLedgerQuery(
   client: PoolClient,
   entity: StorageEntity,
   definition: RegisteredAggregateQueryDefinition,
-  filterPlans: readonly QueryFilterLoweringPlan[],
+  filterPlans: readonly ExecutedFilterPlan[],
   parameterValues: Readonly<Record<string, ImmutableJsonValue>>,
   readScope: VerifiedLegalEntityReadScope | null,
 ): Promise<SemanticAggregateResultEnvelope> {
@@ -13892,7 +13942,7 @@ async function listRecords(
   includeArchived: boolean,
   limit: number,
   afterRecordId: string | null,
-  filterPlans: readonly QueryFilterLoweringPlan[],
+  filterPlans: readonly ExecutedFilterPlan[],
   readScope: VerifiedLegalEntityReadScope | null,
 ): Promise<RawRecord[]> {
   const values: unknown[] = [];
@@ -15278,6 +15328,9 @@ interface ListRelationPlan {
   readonly sourceIsText: boolean;
   readonly tableAlias: string;
   readonly target: StorageEntity;
+  /** READ-SCOPE-1: a target that is not the person's own gives no name. */
+  readonly own?: readonly ResolvedOwnRecords[];
+  readonly storedAlias: string;
 }
 
 interface ListParentScopePlan {
@@ -17389,7 +17442,7 @@ async function listSharedRecords(
   entity: StorageEntity,
   definition: RegisteredQueryDefinition,
   list: AuthorizedSharedListRequest,
-  filterPlans: readonly QueryFilterLoweringPlan[],
+  filterPlans: readonly ExecutedFilterPlan[],
   relationPlans: readonly ListRelationPlan[],
   readScope: VerifiedLegalEntityReadScope | null,
   parentScope: ListParentScopePlan | null,
@@ -17831,8 +17884,10 @@ function listRelationPlan(
     recordAlias: `nsm_table_relation_${String(index)}_record`,
     sourceColumn: relation.relationColumn.physicalName,
     sourceIsText: false,
+    storedAlias: `nsm_table_relation_${String(index)}_stored`,
     tableAlias: `table_relation_${String(index)}`,
     target,
+    ...ownLabel(storage, authorization.own),
   });
 }
 
@@ -17883,10 +17938,17 @@ function listReferencePlan(
     // the target's record id as a uuid; any other text field reads that id as
     // text. Comparing a uuid column with text has no operator (42883).
     sourceIsText: sourceColumn.postgresqlType !== 'uuid',
+    storedAlias: `nsm_table_relation_${String(index)}_stored`,
     tableAlias: `table_relation_${String(index)}`,
     target,
+    ...ownLabel(storage, reference.own),
   });
 }
+
+const ownLabel = (
+  storage: StorageTargetPayloadV1,
+  own: readonly OwnRecordsPlan[] | undefined,
+) => (own ? { own: own.map((plan) => resolveOwnRecords(storage, plan)) } : {});
 
 function listFromSql(
   entity: StorageEntity,
@@ -17907,7 +17969,12 @@ function listFromSql(
             readScope,
             values,
             plan.tableAlias,
-          )}`,
+          )}${(plan.own ?? [])
+            .map(
+              (own) =>
+                `\n          AND ${ownRecordsPredicate(plan.target, own, values, plan.tableAlias)}`,
+            )
+            .join('')}`,
     ),
   ].join('\n');
 }
@@ -17956,6 +18023,11 @@ function listSelectList(
   const relationValues = relations.flatMap((plan) => [
     `${qualified(plan.tableAlias, plan.target.recordIdentity.column)} AS ${quoted(plan.recordAlias)}`,
     `${visibleFieldExpression(plan.labelColumn, plan.tableAlias)} AS ${quoted(plan.labelAlias)}`,
+    ...(plan.own
+      ? [
+          `(${qualified(sourceAlias, plan.sourceColumn)} IS NOT NULL) AS ${quoted(plan.storedAlias)}`,
+        ]
+      : []),
   ]);
   const progressValues = progress
     ? (['ordered', 'done', 'open'] as const).map(
@@ -18138,7 +18210,14 @@ function toListDto(
       relations.map((plan) => [
         plan.labelId,
         Object.freeze({
-          label: nullableDisplayValue(row[plan.labelAlias]),
+          // READ-SCOPE-1: there is a link, and it leads to a record that is
+          // not the person's own. Neither its name nor its ID is told.
+          label:
+            plan.own &&
+            row[plan.storedAlias] === true &&
+            row[plan.recordAlias] === null
+              ? NOT_VISIBLE_TO_YOU
+              : nullableDisplayValue(row[plan.labelAlias]),
           recordId: nullableUuid(row[plan.recordAlias]),
         }),
       ]),
@@ -18220,7 +18299,7 @@ async function matchRecords(
   matchMode: 'prefix' | 'substring',
   includeArchived: boolean,
   limit: number,
-  filterPlans: readonly QueryFilterLoweringPlan[],
+  filterPlans: readonly ExecutedFilterPlan[],
   readScope: VerifiedLegalEntityReadScope | null,
 ): Promise<RawRecord[]> {
   const selected = new Set(definition.selections.map((item) => item.fieldId));
@@ -18260,7 +18339,7 @@ async function matchResolveRecords(
   text: string,
   includeArchived: boolean,
   limit: number,
-  filterPlans: readonly QueryFilterLoweringPlan[],
+  filterPlans: readonly ExecutedFilterPlan[],
   readScope: VerifiedLegalEntityReadScope | null,
 ): Promise<{
   advisoryMatchCount: number;
@@ -18383,7 +18462,7 @@ async function exactFoldedMatches(
   text: string,
   includeArchived: boolean,
   limit: number,
-  filterPlans: readonly QueryFilterLoweringPlan[],
+  filterPlans: readonly ExecutedFilterPlan[],
   readScope: VerifiedLegalEntityReadScope | null,
 ): Promise<RawRecord[]> {
   if (columns.length === 0) return [];
@@ -18550,7 +18629,7 @@ export function buildQueryFilterPredicate(
 
 function appendQueryFilterPredicates(
   entity: StorageEntity,
-  plans: readonly QueryFilterLoweringPlan[],
+  plans: readonly ExecutedFilterPlan[],
   values: unknown[],
   predicates: string[],
   tableAlias?: string,
@@ -18560,9 +18639,115 @@ function appendQueryFilterPredicates(
 ): void {
   for (const plan of plans) {
     predicates.push(
-      renderQueryFilterPlan(entity, plan, values, tableAlias, parameterValues),
+      plan.kind === 'ownRecordsPlan'
+        ? ownRecordsPredicate(entity, plan, values, tableAlias)
+        : renderQueryFilterPlan(
+            entity,
+            plan,
+            values,
+            tableAlias,
+            parameterValues,
+          ),
     );
   }
+}
+
+const UUID_TEXT = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;
+
+/** READ-SCOPE-1: an `OwnRecordsPlan` with the columns of this release. */
+interface ResolvedOwnRecords extends OwnRecordsPlan {
+  /** The column that names the person, on the record itself or its parent. */
+  readonly personColumn: string;
+  readonly personEntityId: string;
+  readonly parent?: {
+    readonly table: string;
+    readonly column: string;
+    readonly identity: string;
+  };
+}
+/** What a statement renders; an own-records plan only once it is resolved. */
+type ExecutedFilterPlan = QueryFilterLoweringPlan | OwnRecordsPlan;
+
+const isResolvedOwn = (plan: OwnRecordsPlan): plan is ResolvedOwnRecords =>
+  'personColumn' in plan;
+
+/** The plan on the pinned storage; one it cannot be put to is refused. */
+function resolveOwnRecords(
+  storage: StorageTargetPayloadV1,
+  plan: OwnRecordsPlan,
+): ResolvedOwnRecords {
+  const parentLink =
+    plan.parentRelationId === undefined
+      ? undefined
+      : storage.relations.find(
+          (relation) =>
+            relation.relationId === plan.parentRelationId &&
+            relation.sourceEntityId === plan.entityId,
+        );
+  const owner =
+    plan.parentRelationId === undefined
+      ? plan.entityId
+      : parentLink?.targetEntityId;
+  const person = storage.relations.find(
+    (relation) =>
+      relation.relationId === plan.relationId &&
+      relation.sourceEntityId === owner,
+  );
+  if (
+    !person ||
+    person.targetEntityId !== storage.accountLinkTarget?.entityId ||
+    (plan.parentRelationId !== undefined && !parentLink)
+  )
+    throw failure(
+      'MODULE_QUERY_FILTER_PLAN_INVALID',
+      'own records name a link this release does not store',
+      plan.relationId,
+    );
+  const parent = parentLink && requiredEntity(storage, owner!);
+  return Object.freeze({
+    ...plan,
+    personColumn: person.relationColumn.physicalName,
+    personEntityId: person.targetEntityId,
+    ...(parent && {
+      parent: Object.freeze({
+        table: parent.physicalTableName,
+        column: parentLink.relationColumn.physicalName,
+        identity: parent.recordIdentity.column,
+      }),
+    }),
+  });
+}
+
+/**
+ * READ-SCOPE-1: the record, or the record a line belongs to, names the person
+ * the signed-in account is linked to. Resolved in the statement itself, from
+ * the verified principal; a person linked to nobody meets it nowhere (NULL).
+ */
+function ownRecordsPredicate(
+  entity: StorageEntity,
+  plan: OwnRecordsPlan,
+  values: unknown[],
+  tableAlias?: string,
+): string {
+  if (!isResolvedOwn(plan) || plan.entityId !== entity.entityId)
+    throw failure(
+      'MODULE_QUERY_FILTER_PLAN_INVALID',
+      'own records were not put to this record type',
+      entity.entityId,
+    );
+  // Nothing in it reads the outer row but this one column, so it holds in a
+  // statement that gives the table a name of its own and in one that does not.
+  const at = (column: string) =>
+    tableAlias ? qualified(tableAlias, column) : quoted(column);
+  const person = `(SELECT linked.record_id FROM north_star_internal.staff_linked_record_read() AS linked
+          WHERE linked.entity_id = ${parameter(values, plan.personEntityId)})`;
+  if (!plan.parent) return `(${at(plan.personColumn)} = ${person}) IS TRUE`;
+  const owner = 'own_record';
+  return `(${at(plan.parent.column)} IN (SELECT ${qualified(owner, plan.parent.identity)}
+         FROM north_star_module.${quoted(plan.parent.table)} AS ${quoted(owner)}
+        WHERE ${qualified(owner, 'tenant_id')} = north_star_internal.trusted_tenant_id()
+          AND ${qualified(owner, 'environment_id')} = north_star_internal.trusted_environment_id()
+          AND ${qualified(owner, plan.personColumn)} = ${person})) IS TRUE`;
 }
 
 function renderQueryFilterPlan(
@@ -18855,7 +19040,7 @@ async function loadRawRecord(
   entity: StorageEntity,
   recordId: string,
   includeArchived: boolean,
-  filterPlans: readonly QueryFilterLoweringPlan[],
+  filterPlans: readonly ExecutedFilterPlan[],
   lock = false,
   editCompany?: string | null,
 ): Promise<RawRecord | null> {
@@ -18879,7 +19064,7 @@ async function loadScopedRawRecord(
   entity: StorageEntity,
   recordId: string,
   includeArchived: boolean,
-  filterPlans: readonly QueryFilterLoweringPlan[],
+  filterPlans: readonly ExecutedFilterPlan[],
   readScope: VerifiedLegalEntityReadScope | null,
   relationTargets: readonly RelationTargetPlan[] = [],
   rollups: readonly RollupReadPlan[] = [],

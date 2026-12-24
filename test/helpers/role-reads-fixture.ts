@@ -1,0 +1,181 @@
+/**
+ * READ-SCOPE-1: machines with a purchase price and jobs with tasks, on the
+ * shipped application, and a role that is kept from some of it. Test words
+ * only: no runtime code knows them.
+ */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+import {
+  applyCustomizationPatches,
+  parseCustomizationPatch,
+  preparePatchForRecording,
+  type CustomizationPatch,
+} from '../../packages/customization/src/index.js';
+import { releaseOf } from './time-billing-fixture.js';
+
+type Row = Record<string, unknown>;
+const N = 'northstar.app:';
+export const entity = (local: string) => `${N}entity.${local}`;
+export const field = (local: string) => `${N}field.${local}`;
+export const relation = (local: string) => `${N}relation.${local}`;
+export const permission = (local: string) => `${N}permission.${local}`;
+
+export const MACHINE = 'custom_machines';
+export const JOB = 'custom_jobs';
+export const TASK = `${JOB}_lines`;
+export const VISIT = 'custom_visits';
+export const PRICE = field(`${MACHINE}_purchase_price`);
+export const MARGIN = field(`${MACHINE}_margin`);
+export const TECHNICIAN = 'technician';
+
+const set = (patches: readonly unknown[]) => ({ kind: 'changeSet', patches });
+const type = (label: string, more: readonly unknown[] = []) => ({
+  kind: 'addRecordType',
+  label,
+  companyOwnership: 'entityOwned',
+  fields: [{ label: 'Name', type: 'text', required: true }, ...more],
+});
+const link = (from: string, label: string, to: string) => ({
+  kind: 'addLink',
+  entity: entity(from),
+  label,
+  target: entity(to),
+  required: false,
+});
+const number = (label: string) => ({ label, type: 'decimal', scale: 2 });
+const total = (
+  on: string,
+  label: string,
+  relationId: string,
+  aggregandFieldId: string,
+) => ({
+  kind: 'addDerivedValue',
+  schemaVersion: 'v6',
+  entity: entity(on),
+  value: { kind: 'total', label, relationId, aggregandFieldId },
+});
+const read = (fieldId: string) => ({ kind: 'field', fieldId });
+
+export const SHOP: readonly unknown[] = [
+  set([
+    type('Machines', [
+      number('Purchase price'),
+      number('Sell price'),
+      number('Margin'),
+      { label: 'Remark', type: 'text' },
+    ]),
+    type('Jobs', [{ ...number('Value'), required: true }, number('Estimate')]),
+    link(JOB, 'Technician', 'party'),
+    link(JOB, 'Machine', MACHINE),
+    {
+      kind: 'addLineTable',
+      entity: entity(JOB),
+      label: 'Tasks',
+      fields: [
+        { label: 'What', type: 'text', required: true },
+        { ...number('Hours'), required: true },
+      ],
+    },
+    {
+      kind: 'declareLifecycle',
+      entity: entity(JOB),
+      initial: 'Open',
+      states: [{ label: 'Open' }, { label: 'Done' }],
+      transitions: [
+        { label: 'Finish', from: 'Open', to: 'Done' },
+        { label: 'Reopen', from: 'Done', to: 'Open' },
+      ],
+    },
+    type('Visits'),
+    link(VISIT, 'Job', JOB),
+  ]),
+  set([
+    {
+      kind: 'addDerivedValue',
+      schemaVersion: 'v6',
+      entity: entity(MACHINE),
+      value: {
+        kind: 'derived',
+        fieldId: MARGIN,
+        expression: {
+          kind: 'arithmetic',
+          operator: 'subtract',
+          left: read(field(`${MACHINE}_sell_price`)),
+          right: read(PRICE),
+        },
+      },
+    },
+    total(
+      JOB,
+      'Hours done',
+      relation(`${TASK}_parent`),
+      field(`${TASK}_hours`),
+    ),
+    total(
+      MACHINE,
+      'Worth of jobs',
+      relation(`${JOB}_machine`),
+      field(`${JOB}_value`),
+    ),
+  ]),
+];
+
+/** A role that may do everything with the three types. */
+export const technicianRole = (authored: Row) => ({
+  kind: 'saveStaffRole',
+  role: {
+    roleKey: TECHNICIAN,
+    label: 'Technician',
+    applicationPermissions: (authored.permissions as Row[])
+      .map((one) => String(one.permissionId))
+      .filter((id) => id.includes(':permission.custom_')),
+  },
+});
+export const hide = (type: string, ...fields: readonly string[]) => ({
+  kind: 'declareRoleReads',
+  role: TECHNICIAN,
+  entity: entity(type),
+  hiddenFields: fields,
+});
+export const ownJobs = {
+  ...hide(JOB),
+  ownBy: relation(`${JOB}_technician`),
+};
+
+let shipped: Row | undefined;
+const recorded = (change: unknown): CustomizationPatch => {
+  const parsed = parseCustomizationPatch(change);
+  assert.equal(parsed.status, 'parsed', JSON.stringify(parsed));
+  return preparePatchForRecording(
+    (parsed as { patch: CustomizationPatch }).patch,
+  );
+};
+type Change = unknown;
+/** The shop after `changes`, or what the last one is refused with. */
+export function shop(...changes: readonly Change[]): {
+  readonly authored: Row;
+  readonly said: string | null;
+} {
+  shipped ??= JSON.parse(
+    readFileSync('apps/web/release/app.authored.json', 'utf8'),
+  ) as Row;
+  const chain = SHOP.map(recorded);
+  let done = applyCustomizationPatches(shipped, chain);
+  assert.equal(done.status, 'applied', JSON.stringify(done).slice(0, 900));
+  let authored = (done as unknown as { authored: Row }).authored;
+  for (const change of [technicianRole(authored), ...changes]) {
+    chain.push(recorded(change));
+    done = applyCustomizationPatches(shipped, chain);
+    if (done.status !== 'applied')
+      return { authored, said: (done as { message: string }).message };
+    authored = done.authored as Row;
+  }
+  return { authored, said: null };
+}
+export const roleReadsRelease = (...changes: readonly Change[]) => {
+  const { authored, said } = shop(...changes);
+  assert.equal(said, null);
+  // Installed as a next version of the shipped application.
+  return releaseOf({ ...authored, package: shipped!.package });
+};

@@ -76,8 +76,7 @@ export function roleReadsOffers(
     .flatMap((role) =>
       types.map((type): RoleReadsOffer => {
         const entry = now.find(
-          (one) =>
-            one.roleKey === role.roleKey && one.entityId === type.entity,
+          (one) => one.roleKey === role.roleKey && one.entityId === type.entity,
         );
         return {
           role: role.roleKey,

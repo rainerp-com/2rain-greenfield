@@ -3,7 +3,15 @@ import { ownerDatesInput } from './booking-dates.js';
 import { sendsWhereLaterIsBooked } from '../../canonical-model/src/record-hold.js';
 import { CompiledKeptRecords } from '../../canonical-model/src/kept-records.js';
 import { readBackWithoutGuardedFields } from './agreed-prices.js';
-import { fieldsHiddenFromRoles } from './role-reads.js';
+import {
+  fieldsHiddenFromRoles,
+  hasOwnRecords,
+  ownRecordsFor,
+  ownedLinkTarget,
+  type OwnRecords,
+} from './role-reads.js';
+import { recordWithoutFields } from './item-costs.js';
+import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import {
   CompiledMoveConditions,
   type CompiledMoveCondition,
@@ -846,12 +854,26 @@ export interface SemanticOperationExecutor {
     attemptId: string,
     work: () => Promise<T>,
   ): Promise<T>;
+  /**
+   * READ-SCOPE-1: whether every one of these records meets its conditions for
+   * the signed-in person. One that does not exist does not.
+   */
+  ownsRecords?(request: OwnedRecordsRequest): Promise<boolean>;
   execute(
     request: SemanticOperationExecutionRequest,
   ): Promise<SemanticOperationResultEnvelope>;
   recordNonAccepted(
     request: SemanticOperationNonAcceptedRequest,
   ): Promise<void>;
+}
+
+export interface OwnedRecordsRequest {
+  readonly view: IssuedRequestRuntimeView;
+  readonly context: TrustedRequestContext;
+  readonly records: readonly {
+    readonly recordId: string;
+    readonly plans: readonly OwnRecordsPlan[];
+  }[];
 }
 
 /** A step that opens a record; `stepId`: it is a step of the pressed action. */
@@ -2142,6 +2164,7 @@ export class SemanticOperationGateway {
       readonly shown: string;
     })[];
   }> {
+    await this.#requireOwn(view, operationId, recordId);
     const reviewed = await this.#reviewMove(
       view,
       invocation,
@@ -2348,6 +2371,7 @@ export class SemanticOperationGateway {
     /** COMPANY-RULES-1: the steps this press does not do. */
     without: readonly string[] = [],
   ): Promise<readonly string[]> {
+    await this.#requireOwn(view, operationId, recordId);
     assertRequestRuntimeView(view);
     const catalog = readPinnedOperationCatalog(view);
     const listed = catalog.find((op) => op.operationId === operationId);
@@ -2404,6 +2428,7 @@ export class SemanticOperationGateway {
     recordId: string,
     company: string,
   ): Promise<string | null> {
+    await this.#requireOwn(view, operationId, recordId);
     assertRequestRuntimeView(view);
     const definition = readPinnedOperationCatalog(view).find(
       (op) => op.operationId === operationId,
@@ -2701,6 +2726,7 @@ export class SemanticOperationGateway {
   ): Promise<readonly StepPosting[]> {
     if (!recordsPostByStep(view, entityId) || !this.executor?.readStepPostings)
       return [];
+    if (!(await this.#mayTouch(view, [{ entityId, recordId }]))) return [];
     return this.executor.readStepPostings({
       view,
       context: trustedContextForRequestRuntimeView(view),
@@ -2721,6 +2747,7 @@ export class SemanticOperationGateway {
     recordId: string,
     through?: string,
   ): Promise<readonly LinkedStepRunLine[]> {
+    await this.#requireOwn(view, operationId, recordId);
     assertRequestRuntimeView(view);
     if (!this.executor?.readLinkedStepRuns) return [];
     return this.executor.readLinkedStepRuns({
@@ -2790,6 +2817,7 @@ export class SemanticOperationGateway {
     /** STEPS-2: false inside a confirmed list, whose own yes covers it. */
     rendered = true,
   ) {
+    await this.#requireOwn(view, operationId, recordId);
     assertRequestRuntimeView(view);
     const definition = readPinnedOperationCatalog(view).find(
       (op) => op.operationId === operationId,
@@ -2897,6 +2925,7 @@ export class SemanticOperationGateway {
       'recordId' | 'expectedRevision' | 'company' | 'retryOf'
     >,
   ): Promise<TaskStepPreview | null> {
+    await this.#requireOwn(view, operationId, at.recordId);
     assertRequestRuntimeView(view);
     const definition = readPinnedOperationCatalog(view).find(
       (op) => op.operationId === operationId,
@@ -3106,6 +3135,7 @@ export class SemanticOperationGateway {
     replacementResourceId?: string,
     correction?: UseCorrection,
   ): Promise<UnitStockPreview | null> {
+    await this.#requireOwn(view, operationId, recordId);
     assertRequestRuntimeView(view);
     const definition = readPinnedOperationCatalog(view).find(
       (op) => op.operationId === operationId,
@@ -3158,6 +3188,7 @@ export class SemanticOperationGateway {
     company: string,
     replacementResourceId: string,
   ): Promise<ExchangeStage | null> {
+    await this.#requireOwn(view, operationId, recordId);
     assertRequestRuntimeView(view);
     const definition = readPinnedOperationCatalog(view).find(
       (op) => op.operationId === operationId,
@@ -3370,6 +3401,7 @@ export class SemanticOperationGateway {
     operationId: string,
     recordId: string,
   ): Promise<LineFillPreview> {
+    await this.#requireOwn(view, operationId, recordId);
     assertRequestRuntimeView(view);
     const op = readPinnedOperationCatalog(view).find(
       (o) => o.operationId === operationId,
@@ -3903,7 +3935,96 @@ export class SemanticOperationGateway {
       this.#invoke(view, requestInput, invocation, decisionRead, part),
     );
     // COST-HIDDEN-1: a stored answer of a retry passes here as well.
-    return readBackWithoutGuardedFields(this.currentPolicy, view, result);
+    return this.#readBackOfOwn(
+      view,
+      await readBackWithoutGuardedFields(this.currentPolicy, view, result),
+    );
+  }
+
+  /**
+   * READ-SCOPE-1: a record the person gave to somebody else with this very
+   * save, or made for somebody else, is not shown to them any more. The write
+   * stands, so a question that fails shows nothing instead of refusing.
+   */
+  async #readBackOfOwn(
+    view: IssuedRequestRuntimeView,
+    result: SemanticOperationResultEnvelope,
+  ): Promise<SemanticOperationResultEnvelope> {
+    const { readBack } = result;
+    if (!readBack || !hasOwnRecords(view)) return result;
+    const shown = await this.#mayTouch(view, [
+      { entityId: readBack.entityId, recordId: readBack.recordId },
+    ]).catch(() => false);
+    return shown
+      ? result
+      : Object.freeze({
+          ...result,
+          readBack: recordWithoutFields(
+            readBack,
+            new Set(Object.keys(readBack.values)),
+          ),
+        });
+  }
+
+  /**
+   * READ-SCOPE-1: whether every record named is one the person may see where
+   * their role sees only its own. `lines` of such a record are asked by the
+   * record they belong to, as in every read.
+   */
+  async #mayTouch(
+    view: IssuedRequestRuntimeView,
+    records: readonly {
+      readonly entityId: string | null | undefined;
+      readonly recordId: unknown;
+    }[],
+  ): Promise<boolean> {
+    if (!hasOwnRecords(view)) return true;
+    const own: OwnRecords = await ownRecordsFor(this.currentPolicy, view);
+    const asked = records.flatMap(({ entityId, recordId }) => {
+      const plans = entityId ? own.get(entityId) : undefined;
+      return plans && typeof recordId === 'string' ? [{ recordId, plans }] : [];
+    });
+    if (asked.length === 0) return true;
+    // Without a way to ask, nothing of a restricted type is touched.
+    if (!this.executor?.ownsRecords) return false;
+    return this.executor.ownsRecords({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      records: asked,
+    });
+  }
+
+  /** The same for one action on one record: refused as if it were not there. */
+  async #requireOwn(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: unknown,
+    links: unknown = undefined,
+  ): Promise<void> {
+    if (!hasOwnRecords(view)) return;
+    const definition = readPinnedOperationCatalog(view).find(
+      (one) => one.operationId === operationId,
+    );
+    if (!definition) return;
+    const entityId =
+      definition.effect.kind === 'registeredCapabilityEffect'
+        ? registeredQueryFromPinnedView(view, definition.readBackQueryId)
+            ?.sourceEntityId
+        : definition.effect.entity.targetId;
+    const linked = isRecord(links)
+      ? Object.entries(links).map(([relationId, id]) => ({
+          entityId: ownedLinkTarget(view, relationId),
+          recordId: id,
+        }))
+      : [];
+    const creating = definition.effect.kind === 'createRecordEffect';
+    if (
+      !(await this.#mayTouch(view, [
+        ...(creating ? [] : [{ entityId, recordId }]),
+        ...linked,
+      ]))
+    )
+      throw new SemanticOperationPolicyDeniedError(operationId, view);
   }
 
   /** The pinned operation this request presses, read once for its opened
@@ -4665,6 +4786,17 @@ export class SemanticOperationGateway {
       if (namesField(request.input, new Set(unseen))) {
         policyDecision = 'DENY';
         throw new SemanticOperationPolicyDeniedError(request.operationId, view);
+      }
+      if (hasOwnRecords(view)) {
+        policyDecision = 'DENY';
+        const named = isRecord(request.input) ? request.input : {};
+        await this.#requireOwn(
+          view,
+          request.operationId,
+          named.recordId,
+          isRecord(named.relations) ? named.relations : undefined,
+        );
+        policyDecision = boundaryDecision.decision;
       }
       const targetAccess = isRegisteredCapabilityOperation(definition)
         ? this.#targetIssueAccess(view, definition)

@@ -55,6 +55,51 @@ const WORKED_OUT = [
   'rollups',
 ] as const;
 
+/**
+ * Where a record type of which a role sees only its own records may be named,
+ * by the parts that are about that very type (or its lines): each of them
+ * reads through the one gateway, or is asked there first.
+ */
+const OWN_PARTS: ReadonlySet<string> = new Set([
+  'calculatedDisplayFields',
+  'createOnlyFields',
+  'dateTimeFields',
+  'derivedDecimals',
+  'derivedTotals',
+  'entities',
+  'fields',
+  'formulaRules',
+  'logicalFields',
+  'operations',
+  'permissions',
+  'queries',
+  'relations',
+  'rollups',
+  'stateMachines',
+  'storageMappings',
+  'surfaces',
+]);
+/** What an action or a page of the type may not be: it reads beside the gate. */
+const OWN_EXCEPT: readonly RegExp[] = [
+  /^operations\[\]\.(?:booking|custody|documentPosting|lineFill|lineStock|openItem|openItemApplication|opens|progress|stockCost|structure|timeClock|workLog)\./u,
+  /^surfaces\[\]\.(?:calendarResourceRows|launcher|map|measure|timeline)\./u,
+  /^stateMachines\[\]\.transitions\[\]\.(?:approval|linkedSteps)/u,
+];
+/** Where another type may name it: a link, whose name is withheld, a list of
+ * linked records, a total or a report, which are withheld whole. */
+const OWN_NAMED_BY_OTHERS: readonly RegExp[] = [
+  // What the platform tries on a new release, on records of its own.
+  /^assertions\[\]\.invocation\./u,
+  /^relations\[\]\.(?:relationId|sourceEntity\.targetId|targetEntity\.targetId)$/u,
+  /^rollups\[\]\./u,
+  /^surfaces\[\]\.report\.body\./u,
+  /^surfaces\[\]\.list\.columns\[\]\./u,
+  /^surfaces\[\]\.form\.(?:fields|relations)\[\]\./u,
+  /^surfaces\[\]\.composition\.(?:fields|children)\[\]\./u,
+  /^surfaces\[\]\.composition\.actions\[\]\.navigate\./u,
+  /^surfaces\[\]\.documentEditor\.(?:header|line)(?:Fields|Relations)\[\]\./u,
+];
+
 /** What an owner calls each part of the application. */
 const PART_WORDS: Readonly<Record<string, string>> = {
   billingPlans: 'a price or billing rule',
@@ -83,7 +128,7 @@ const PART_WORDS: Readonly<Record<string, string>> = {
   progressLinks: 'a count of what is done',
   progressMeasures: 'a count of what is done',
   quantityEntries: 'a measured amount',
-  queries: 'a list or a search that finds records by it',
+  queries: 'the search for records',
   resolvedValues: 'a price looked up in a list',
   stateMachines: 'an action, its condition or its approval',
   workflows: 'an automatic step',
@@ -232,11 +277,15 @@ export interface RoleReadProblem {
 }
 
 /** What each part of the page is called, or the part it belongs to. */
-function partName(definition: unknown, { section, row, path }: Mention): string {
+function partName(
+  definition: unknown,
+  { section, row, path }: Mention,
+): string {
   const own = row.label ?? row.title ?? row.name;
   if (section === 'surfaces') {
     const named = `“${String(own ?? row.surfaceId)}”`;
-    if (path.includes('.labelField')) return `the name shown on links, on ${named},`;
+    if (path.includes('.labelField'))
+      return `the name shown on links, on ${named},`;
     return `the page ${named}`;
   }
   const entityId = [
@@ -304,10 +353,103 @@ export function roleReadsProblem(definition: unknown): RoleReadProblem | null {
           subject,
           rule: `Choose a link from ${type}, a record type you built, to a person who can sign in.`,
         };
+      const problem = ownRecordsProblem(definition, entry.entityId, type, role);
+      if (problem) return { subject, rule: problem };
     }
   }
   return null;
 }
+
+/** The type a part of the application is about; null when it says none. */
+function homeOf(
+  definition: unknown,
+  section: string,
+  row: Json,
+): string | null {
+  const queryHome = (id: unknown) => {
+    const query = rowsOf(definition, 'queries').find(
+      (one) => one.queryId === id,
+    );
+    return query ? target(query.sourceEntity) : null;
+  };
+  if (section === 'surfaces') return queryHome(target(row.dataSource));
+  if (section === 'permissions') return target(row.resource);
+  if (section === 'operations') {
+    const effect = isObject(row.effect) ? row.effect : {};
+    if (target(effect.entity)) return target(effect.entity);
+    const machine = rowsOf(definition, 'stateMachines').find(
+      ({ transitions }) =>
+        Array.isArray(transitions) &&
+        transitions.some(
+          (one: unknown) =>
+            isObject(one) && one.transitionId === target(effect.transition),
+        ),
+    );
+    return machine ? target(machine.entity) : queryHome(target(row.readBack));
+  }
+  return (
+    ([
+      row.entityId,
+      row.targetId,
+      target(row.entity),
+      target(row.sourceEntity),
+    ].find((id) => typeof id === 'string' && id !== '') as
+      string | undefined) ?? null
+  );
+}
+
+function ownRecordsProblem(
+  definition: unknown,
+  entityId: string,
+  type: string,
+  role: string,
+): string | null {
+  const types = new Set([
+    entityId,
+    ...lineTypesOf(definition, entityId).map((line) => line.entityId),
+  ]);
+  const idsOf = (section: string, key: string) =>
+    rowsOf(definition, section)
+      .filter((row) => types.has(homeOf(definition, section, row) ?? ''))
+      .map((row) => String(row[key]));
+  const ids = new Set([
+    ...types,
+    ...idsOf('fields', 'fieldId'),
+    ...idsOf('queries', 'queryId'),
+    ...idsOf('operations', 'operationId'),
+    ...rowsOf(definition, 'relations')
+      .filter(
+        (row) =>
+          types.has(target(row.sourceEntity)) ||
+          types.has(target(row.targetEntity)),
+      )
+      .map((row) => String(row.relationId)),
+  ]);
+  for (const mention of mentions(definition, ids)) {
+    const { section, row, path } = mention;
+    if (section === 'workflows' && !path.includes('.grants.operations'))
+      return ownRefusal(definition, mention, type, role);
+    const mine = types.has(homeOf(definition, section, row) ?? '');
+    if (mine) {
+      if (
+        OWN_PARTS.has(section) &&
+        !OWN_EXCEPT.some((except) => except.test(path))
+      )
+        continue;
+    } else if (OWN_NAMED_BY_OTHERS.some((allowed) => allowed.test(path)))
+      continue;
+    return ownRefusal(definition, mention, type, role);
+  }
+  return null;
+}
+
+const ownRefusal = (
+  definition: unknown,
+  mention: Mention,
+  type: string,
+  role: string,
+): string =>
+  `“${role}” cannot be kept to its own records of ${type}: ${partName(definition, mention)} would still show, or use, those of others. Take that part off first, or give the role all records.`;
 
 function hidingProblem(
   definition: unknown,
@@ -349,7 +491,7 @@ function hidingProblem(
       target(operation.effect.entity) === entityId &&
       permissions.includes(target(operation.permission)),
   );
-  if (field?.required === true && adds)
+  if (field?.presence === 'required' && adds)
     return refused(
       `it must be filled in when a record is added, and this role may add one. Make it optional, or take that right from the role, first.`,
     );
@@ -363,7 +505,44 @@ export interface CompiledRoleRead {
   readonly own: {
     readonly entityId: string;
     readonly relationId: string;
+    /** Its line tables: a line is the person's when its record is. */
+    readonly lines: readonly {
+      readonly entityId: string;
+      readonly parentRelationId: string;
+    }[];
   } | null;
+}
+
+/** One type of which this person reads only their own records. */
+export interface OwnRecordsPlan {
+  readonly kind: 'ownRecordsPlan';
+  readonly entityId: string;
+  /** The link to the person, on the record itself or on its parent. */
+  readonly relationId: string;
+  /** For a line: the link to the record it belongs to. */
+  readonly parentRelationId?: string;
+}
+
+/** What stands where a link leads to a record that is not the person's own. */
+export const NOT_VISIBLE_TO_YOU = 'not visible to you';
+
+/** The line tables of a type: children that live in it, one level. */
+export function lineTypesOf(
+  definition: unknown,
+  entityId: string,
+): readonly { readonly entityId: string; readonly parentRelationId: string }[] {
+  return rowsOf(definition, 'relations')
+    .filter(
+      (relation) =>
+        active(relation) &&
+        relation.ownership === 'parentScopedChild' &&
+        target(relation.targetEntity) === entityId,
+    )
+    .map((relation) => ({
+      entityId: target(relation.sourceEntity),
+      parentRelationId: String(relation.relationId),
+    }))
+    .sort((a, b) => (a.entityId < b.entityId ? -1 : 1));
 }
 
 export function compiledRoleReads(
@@ -379,7 +558,11 @@ export function compiledRoleReads(
     own:
       entry.ownRelationId === undefined
         ? null
-        : { entityId: entry.entityId, relationId: entry.ownRelationId },
+        : {
+            entityId: entry.entityId,
+            relationId: entry.ownRelationId,
+            lines: lineTypesOf(definition, entry.entityId),
+          },
   }));
 }
 

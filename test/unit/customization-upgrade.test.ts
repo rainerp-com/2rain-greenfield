@@ -1722,6 +1722,19 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: KEPT.links.entity,
   },
+  // READ-SCOPE-1: a retired record type identifies it.
+  declareRoleReads: {
+    source: keptTypes,
+    conflict: retiredKept,
+    change: {
+      kind: 'declareRoleReads',
+      role: 'mechanic-driver',
+      entity: KEPT.while.entity,
+      hiddenFields: [id('field.custom_sections_amount')],
+    },
+    code: 'RETIRED_TARGET',
+    subject: KEPT.while.entity,
+  },
   // SEND-MAIL-1: a retired record type identifies it.
   declareDocumentEmail: {
     source: quotes,

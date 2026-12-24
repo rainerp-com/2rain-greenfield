@@ -1,3 +1,4 @@
+import { NOT_VISIBLE_TO_YOU } from '../../../packages/canonical-model/src/role-reads.js';
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
 import { guardedFieldIds } from '../../../packages/runtime/src/agreed-prices.js';
 import { resolveTypedEntry } from '../../../packages/canonical-model/src/date-time-field.js';
@@ -794,6 +795,17 @@ async function present(
         continue;
       }
       throw error;
+    }
+    // READ-SCOPE-1: there is a record, and it is not this person's own.
+    if (
+      result.outcome === 'not-found' &&
+      (await gateways.queryGateway.previewOwnRecordsOnly?.(
+        view,
+        column.reference.query.targetId,
+      ))
+    ) {
+      cells[column.columnId] = NOT_VISIBLE_TO_YOU;
+      continue;
     }
     if (
       (related.has(column.field) &&

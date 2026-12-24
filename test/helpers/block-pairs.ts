@@ -184,6 +184,7 @@ export const BLOCKS = {
       'narrowPermission',
       'unNarrowPermission',
       'saveStaffRole',
+      'declareRoleReads',
     ],
     engines: [],
   },
