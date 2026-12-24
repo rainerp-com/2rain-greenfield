@@ -16,7 +16,6 @@ import {
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
 import { BillingPlanSchema } from '../../packages/canonical-model/src/billing.js';
-import { resolveTypedEntry } from '../../packages/canonical-model/src/date-time-field.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
 import type { CustomizationPatch } from '../../packages/customization/src/index.js';
 import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
@@ -24,41 +23,14 @@ import {
   moveDeclaresLinkedStep,
   SEMANTIC_OPERATION_REQUEST_VERSION,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
-import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { outcome, previewPosting } from './billing-drafts-world.js';
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
+import { N, at, field, relation, words, type Json } from './proof-names.js';
 import { composeSteps, type Step } from './three-in-one-setup.js';
 
-export type Json = Record<string, unknown>;
-export const N = 'northstar.app:';
-export const ZONE = 'America/Edmonton';
-export const entity = (local: string) => `${N}entity.${local}`;
-export const field = (local: string) => `${N}field.${local}`;
-export const relation = (local: string) => `${N}relation.${local}`;
-export const HOUR = 3_600_000;
-export const DAY = 24 * HOUR;
+export * from './proof-names.js';
 const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
-
-/** The instant of a wall-clock time in the company's zone. */
-export const at = (civil: string) => {
-  const read = resolveTypedEntry(civil, ZONE);
-  assert.ok(read.status === 'resolved', civil);
-  return Date.parse(read.instant);
-};
-export const when = (civil: string) => ({
-  schemaVersion: 'northstar.date-time-value/v1',
-  civil,
-  zone: ZONE,
-});
-export const words = (html: string) =>
-  html
-    .replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script[^>]*>/giu, ' ')
-    .replace(/<[^>]+>/gu, ' ')
-    .replace(/&quot;|&#34;/gu, '"')
-    .replace(/&#39;/gu, "'")
-    .replace(/&amp;/gu, '&')
-    .replace(/\s+/gu, ' ');
 
 /** The steps tried one after the other, and each draft as its form sends it:
  * the Customize service itself records what a posting is pinned to. */
@@ -493,9 +465,3 @@ export const withProofWorld = (
     },
     LINEAGE_INSTALL_VOLUME,
   );
-/** A booking step's answer. */
-export interface Booked {
-  readonly bookingId: string;
-  readonly revision: number;
-}
-export type Input = Record<string, ImmutableJsonValue>;
