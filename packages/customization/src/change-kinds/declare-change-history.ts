@@ -91,7 +91,9 @@ export const changeHistoryKind = defineChangeKind({
     ],
   },
   builder: {
-    reviewLabel: (label) => `Changes on the page: “${label}”`,
+    // The Customize page asks for the heading without a name.
+    reviewLabel: (label) =>
+      label ? `Changes on the page: “${label}”` : 'Changes on the page',
     fields: [],
     offerInput: (offer) => ({
       entity: (offer as ChangeHistoryOffer).entityId,
