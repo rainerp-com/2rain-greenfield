@@ -33,8 +33,8 @@ Branch `packet/SIGNIN-PAGE-1` from `origin/packet/BATCH-263` `088454c48`. Slices
 - "A draft without a person is refused rather than misattributed": not true of the service itself (demo and tools may still omit it); true of the signed-in page, which refuses any actor but the request's own.
 
 ## Controls (`test/evidence/SIGNIN-PAGE-1.expected-red.json`)
-All 11 run red for their own sentence and restored here:
-- Unit: `customize-draft-names-person`, `customize-off-when-absent`.
+All 11 of the accepted code, and one added after it (`customize-closed-shape-refused`), run red for their own sentence and restored here, also on the tip `0f7740a80`:
+- Unit: `customize-draft-names-person`, `customize-off-when-absent`, `customize-closed-shape-refused` (a button that starts a workflow).
 - Signed-in server: `customize-closed-kind-refused`, `customize-no-approve-answers`, `customize-author-right`, `customize-token-is-the-persons`, `customize-unreadable-type-refused`, `customize-assistant-unreadable-type-refused`, `customize-saved-unreadable-type-closed`, `describe-names-only`, `describe-unreadable-type`.
 
 ## Gates (sandbox PostgreSQL 16 en_US.utf8, Node 22.22.2, scripted model, no real call)
@@ -43,7 +43,7 @@ Accepted code (`b9cfb4fca`; its product code is `b52c4c58c` with one comment mov
 - The one red, `owner-clicks-merge-customer`, is not this packet's: it fails the same way on the untouched base `088454c48` and passes on `044fefa81`, where batch 263 corrected the test's expected words (`invoice.called`).
 - Unit core, all three parts: 1302/1302, 1288/1288 and part 3 1404 green plus `language-conformance-ledger` 24/24 on its own; that file was killed for memory while the three parts ran at once here.
 - `tsc` 0 errors, eslint on touched files, `regen-shared --check`, shard packing, expected-red validate.
-Tip with SIGNIN-KINDS-1 round 1: unit tests of both lanes, `tsc`, expected-red validate (6306) green; on PostgreSQL `staff-customize-page` 3/3 (also a kind opened by the installer's command: sent, prepared, refused once closed), `owner-clicks-customize`, `staff-open-kinds`, `staff-review-requests`, `owner-clicks-booked-stages` and `owner-clicks-merge-customer` 1/1 each. The controls and the older files were not run again on the tip.
+Tip with SIGNIN-KINDS-1 round 1: unit tests of both lanes, `tsc`, expected-red validate (6306) green; on PostgreSQL `staff-customize-page` 3/3 (also a kind opened by the installer's command: sent, prepared, refused once closed), `owner-clicks-customize`, `staff-open-kinds`, `staff-review-requests`, `owner-clicks-booked-stages` and `owner-clicks-merge-customer` 1/1 each. All 12 controls and `owner-clicks-customize` were run again on `0f7740a80`; the other older files were not. That journey now waits 180 s for the worker's preparation, as `owner-clicks-approval-form` does: with 90 s it failed twice on a machine running several files at once, still "Being prepared".
 
 ## Seen, not chased
 - An approval of Sales order "Confirm order" is refused by the compiler (`COMPILER_PERMISSION_EVALUATOR_UNBOUND`); "Release order" of a purchase order works. The refusal comes from the shared draft step, so the approval form should meet it too (not run there).
