@@ -5,13 +5,13 @@ CI tier: pending full
 Branch `packet/BATCH-264` from `origin/packet/BATCH-263` `fe176fb12` (`origin/main` holds 261 only, so it is not merged again). Integrator lane: no new feature. Critical by content: the posting kernel, money that is billed, one workflow file.
 
 ## Merges, each its own commit
-1. LEDGER-ENTRIES-1 `4e26e9f7d`. 2. LEDGER-ENTRIES-2 `e838c1f83`. 3. MANY-MAKERS-1 `70aa142bb` = `80afd3c7b` "migrations joined". 4. BILLED-CHARGE-1 `3ab6bf574`. 5. FEE-28-1 `e2ea586cf` = `f8524433b` "all five pieces joined"; its record `25cdc30fa` after it.
+1. LEDGER-ENTRIES-1 `4e26e9f7d`. 2. LEDGER-ENTRIES-2 `e838c1f83`. 3. MANY-MAKERS-1 `70aa142bb` = `80afd3c7b` "migrations joined". 4. BILLED-CHARGE-1 `3ab6bf574`. 5. FEE-28-1 `e2ea586cf` = `f8524433b` "all five pieces joined"; the finished records of 3 to 5 (`ff01e6a21`, `f7aad4128`, `25cdc30fa`) and BATCH-263's last test (`0e71c4137`) after it. Join review: ACCEPT at `5b6e929a5` (`claude/review-BATCH-264`); what it left for the lane is below.
 
 ## Numbers
-- **Migrations.** 0272 ledger_entry_plans, 0273 ledger_mirror_plans, 0274 docgen_raised_apart (0272 in its lane), 0275 billed_whole_once (0273 in its lane). 4 and 5 bring none. Looked at by hand: no function is replaced by two of the four; `ledger_write_entry` starts from 0210, `open_item_supply_lines` from 0262, the three of the once-store from 0160, each the last one on this branch. The snapshot made anew on 275 is byte for byte the merged one. Next free: 0276.
+- **Migrations.** 0272 ledger_entry_plans, 0273 ledger_mirror_plans, 0274 docgen_raised_apart (0272 in its lane), 0275 billed_whole_once (0273 in its lane). 4 and 5 bring none. Looked at by hand: `ledger_entry_planned` is made in 0272 and replaced in 0273, no other function stands in two of the four; `ledger_write_entry` starts from 0210, `open_item_supply_lines` from 0262, the three of the once-store from 0160, each the last one on this branch. Both schema snapshots made anew on 275: no difference. Next free: 0276.
 - **Readers.** BILLING_REACHED_PERCENTAGE 196, DOCGEN_PER_LINKED 199; 194, 195, 197 and 198 are other lanes'. `line-host.test.ts` lists 191, 192, 193, 196, 199.
-- **Shards.** @@SHARDS@@ The recorded seconds need 302 shards of 480 s at least, so no packing gets under the 301 that one download per last digit allows (33 suites end in 2). FEE-28-1's cure is taken: that download is two, by the digit before it; the limit of 32 and its test are untouched. This changes `.github/workflows/ci.yml`: a Critical read before the queue.
-- Tables 331, CLASSIFIED @@CLASSIFIED@@.
+- **Shards.** Packed again from scratch (`--repack`): 704 files in 304 shards, none of several files above 480 s, the longest single file 946 s. The recorded seconds fill 303 shards of 480 s, so no packing gets down to the 301 that one download per last digit allows (above it 33 suites end in 2). FEE-28-1's cure is taken: that download is two, by the digit before it; the limit of 32 and its test are untouched. This changes `.github/workflows/ci.yml`: a Critical read before the queue.
+- Tables 331, CLASSIFIED 1869.
 
 ## Joined by meaning
 - **`openDraftsOf`** was changed by both sides: LEDGER-ENTRIES-1 moved its query into `draftedRows`, which its plan of locks reads too; MANY-MAKERS-1 made the query a cheaper one of drafts only. `draftedRows` now holds the cheaper one, so a press and the plan look for the same drafts.
@@ -33,6 +33,7 @@ One hire, one customer, four ways onto one type of invoice. Day 100, week 400, 2
 - A line and the charge changed or archived after Issue: refused, the charge with the number of its invoice; a note is saved.
 - Both voided (books 0.00), the cost made 41.00 and the rate 110.00, pressed in the other order: **1,305.00** and **326.50**, once.
 - Back on day 30: 200.00 + 24.00 + 4.00 = **228.00**, nothing else; the books hold 1,859.50. `open_item_billed_twice` is empty throughout.
+- **The review's example**, another customer without the second percentage, the charge on an invoice of its own: 1,120.00 + 325.50 + 150.00 = **1,595.50** issued; a second press adds nothing; the charge and the hours line changed or archived: refused. Return corrected to 9 days: "Billed 448.00 (with its percentages) more". Voided and billed again: 672.00 + 415.50 + 180.00 = **1,267.50**.
 
 ## Gates
 @@GATES@@
