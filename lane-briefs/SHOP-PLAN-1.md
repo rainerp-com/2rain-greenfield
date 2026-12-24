@@ -17,3 +17,11 @@ GO WITH CHANGES (line 1 of claude/review-SHOP-PLAN-1 says REVISE only because th
 - Use `platform.booking_resource_window` (already granted) so that booked time is never shown as free; a machine that is down has 0 hours; "other work" is one sum per machine and day.
 - One set-based read for the whole plan, measured with 1,000 jobs, figure in the record.
 - "Use these dates" (slice 2): compares what the person SAW (the jobs, their dates and free hours of whole days), not what is left of today; refuses dates that a booking or a price rule reads.
+
+## RULING after code review round 1 (REVISE at 6927901e6), 24 December
+Read the whole review: origin/claude/review-SHOP-PLAN-1.
+B1. A record's own booking counts however far ahead it is: a job booked for 17 December is never planned on 2 November. The same plan opened from two different days never contradicts itself; work that waits for the job waits.
+B2. A double booking is said: the day shows that two things stand on one machine or person at once and names both as far as this person may read them; "12 h of 6 h" carries a plain mark.
+B3. An ordinary busy shop gets its plan: 20 technicians with 3 bookings a day over 31 days, and 40 machines. When an answer would be cut, ask for less at a time (fewer machines, fewer days) under one limit on the total work, never show a cut answer as whole. Choosing fewer days on the page asks for fewer days. Measure again WITH bookings (1,000 jobs, 1,400 bookings) and put the figure in the record; raise no page or database limit without saying which and why.
+Same round: how many records stand in stages outside the plan and how many machines are not listed; a booking made while the diary is read is tried again or said truly; a savepoint round the diary's question; the record's limits name working hours past midnight and the person who may not read another type's bookings (they get the plan with "other work", not no plan, if that shows nothing they may not read).
+One control for each of B1 to B3. Push fix(SHOP-PLAN-1): round 1, code final. Do not begin slice 2 (moving work).
