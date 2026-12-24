@@ -134,6 +134,8 @@ const KIND_EFFECTS: Readonly<
   // JOB-RIGHT-1: what may still be changed or archived, and when.
   declareKeptWhile: LIFECYCLE,
   declareKeptLinks: LIFECYCLE,
+  // READ-SCOPE-1: what a role of the company does not see.
+  declareRoleReads: PERMISSION,
   saveStaffRole: PERMISSION,
   saveWorkflow: LIFECYCLE,
   saveLogicBlock: NONE,
@@ -218,6 +220,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareStockCosts: 'Lets a bill’s costs be added to stock',
   declareKeptWhile: 'Keeps what was agreed as it is',
   declareKeptLinks: 'Lets a record end while old ones keep it',
+  declareRoleReads: 'Says what a role does not see',
 };
 
 const LABEL_PATHS: readonly (readonly string[])[] = [

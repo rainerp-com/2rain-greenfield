@@ -45,6 +45,7 @@ import { MeterReadingPatch } from './change-kinds/add-meter-reading.js';
 import { DuePatch } from './change-kinds/declare-due.js';
 import { StockCostsPatch } from './change-kinds/declare-stock-costs.js';
 import { LabourCostPatch } from './change-kinds/declare-labour-cost.js';
+import { RoleReadsPatch } from './change-kinds/declare-role-reads.js';
 import { PermissionByNamePatch } from './change-kinds/declare-permission-by-name.js';
 import { LayoutRevisionSchema } from './layout-revision.js';
 import { AddDerivedValueSchema } from './derived-value.js';
@@ -767,6 +768,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   CalendarResourceRowsRevisionSchema,
   TimelineViewRevisionSchema,
   PermissionByNamePatch,
+  RoleReadsPatch,
   LabourCostPatch,
   MeterReadingPatch,
   DuePatch,

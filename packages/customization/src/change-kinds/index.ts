@@ -20,6 +20,7 @@ import { dueKind } from './declare-due.js';
 import { stockCostsKind } from './declare-stock-costs.js';
 import { labourCostKind } from './declare-labour-cost.js';
 import { permissionByNameKind } from './declare-permission-by-name.js';
+import { roleReadsKind } from './declare-role-reads.js';
 
 export * from './descriptor.js';
 export * from './builder.js';
@@ -34,6 +35,7 @@ export { dueKind } from './declare-due.js';
 export { stockCostsKind } from './declare-stock-costs.js';
 export { labourCostKind } from './declare-labour-cost.js';
 export { permissionByNameKind } from './declare-permission-by-name.js';
+export { roleReadsKind } from './declare-role-reads.js';
 
 /**
  * CHANGE-KIND-SCAFFOLD-1: every change kind declared by a descriptor, in
@@ -56,6 +58,7 @@ export const CHANGE_KINDS = Object.freeze([
   workPlanKind,
   stockCostsKind,
   preparedBillsKind,
+  roleReadsKind,
 ] as const);
 
 export type DescribedChangeKind = (typeof CHANGE_KINDS)[number]['kind'];

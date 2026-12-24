@@ -1,3 +1,4 @@
+import { roleReadsProblem } from '../../canonical-model/src/role-reads.js';
 import { declareJournalCostObject } from './apply/ledger-cost-object.js';
 import { keepByNameFamilies } from './apply/declare-permission-by-name.js';
 import type { ReplayOrigin } from './upgrade-diagnostics.js';
@@ -418,6 +419,16 @@ export function applyCustomizationPatches(
         status: 'refused' as const,
         code: 'CUSTOMIZE_KEPT_WHILE_INVALID' as const,
         message: loose.rule,
+        patchIndex: patches.length - 1,
+      });
+    // READ-SCOPE-1: a paper, a rule or a value that would show what a role is
+    // kept from, whichever came last.
+    const shown = recorded ? null : roleReadsProblem(authored);
+    if (shown)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_ROLE_READS_INVALID' as const,
+        message: shown.rule,
         patchIndex: patches.length - 1,
       });
     // GREEN-TAG-1 (review B1): an approval, a posting, an open amount or a

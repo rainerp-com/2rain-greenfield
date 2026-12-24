@@ -384,6 +384,11 @@ export interface CurrentPolicyDecision {
    * companies in which the person holds this one read.
    */
   readonly heldLegalEntityIds?: readonly string[];
+  /**
+   * READ-SCOPE-1: the live roles of the person, by their stored keys. Only an
+   * answer to `ROLE_READS_POLICY_INPUT_KIND` carries it; it allows nothing.
+   */
+  readonly heldRoleKeys?: readonly string[];
 }
 
 /**

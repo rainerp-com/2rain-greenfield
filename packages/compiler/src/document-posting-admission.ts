@@ -1,3 +1,4 @@
+import { compiledRoleReads } from '../../canonical-model/src/role-reads.js';
 import { quantityEntries } from '../../canonical-model/src/quantity-entry.js';
 import { KERNEL_MOVED_MACHINES } from './workflows.js';
 import { physicalNameFor, postgresqlTypeFor } from './storage.js';
@@ -436,6 +437,16 @@ export function documentPostingReleaseProblem(
     return {
       operationId: revision.package.packageId,
       reason: 'postingRuleCatalog',
+    };
+  // READ-SCOPE-1: a catalog without what the definition keeps from a role
+  // would show it.
+  if (
+    canonicalize(compiledRoleReads(revision) ?? null) !==
+    canonicalize((record(queries) && queries.roleReads) || null)
+  )
+    return {
+      operationId: revision.package.packageId,
+      reason: 'roleReadCatalog',
     };
   if (!progressReferencesStored(revision, storage))
     return { operationId: revision.package.packageId, reason: 'dependencies' };

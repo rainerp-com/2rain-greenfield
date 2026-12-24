@@ -199,6 +199,7 @@ import {
   PRICING_WINDOW_WORDS,
 } from './pricing-window-words.js';
 import { sharedNamesOpens } from './shared-name-words.js';
+import { roleReadLines } from './role-read-words.js';
 import { workflowStartWords } from './workflow-start-words.js';
 
 /**
@@ -5030,7 +5031,7 @@ function staffRoleLines(from: DiffDefinition, to: DiffDefinition): string[] {
       lines.push(
         `Stops offering the staff role “${role.label}” for new assignments.`,
       );
-  lines.push(...byNameLines(from, to));
+  lines.push(...byNameLines(from, to), ...roleReadLines(from, to));
   return lines;
 }
 

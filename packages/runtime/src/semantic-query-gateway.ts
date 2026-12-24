@@ -3684,6 +3684,8 @@ export function registeredSemanticQueryFromPinnedView(
         : []),
       // POSTING-RULES-1: read by the posting kernel only (migration 0210).
       ...(Object.hasOwn(payload, 'postingRules') ? ['postingRules'] : []),
+      // READ-SCOPE-1: read by role-reads.ts of this package.
+      ...(Object.hasOwn(payload, 'roleReads') ? ['roleReads'] : []),
       ...(Object.hasOwn(payload, 'addressBindings') ? ['addressBindings'] : []),
       ...(Object.hasOwn(payload, 'dateTimeBindings')
         ? ['dateTimeBindings']

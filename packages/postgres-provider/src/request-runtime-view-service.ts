@@ -1,3 +1,5 @@
+import { declaresRoleReads } from '../../canonical-model/src/role-reads.js';
+import { ROLE_READS_QUERY_READER } from '../../canonical-model/src/role-reads-schema.js';
 import {
   hasOpenItemAccounts,
   openItemCatalogMatches,
@@ -1447,6 +1449,7 @@ function definitionFromSnapshotRows(
       ? LEDGER_DIMENSION_QUERY_READER
       : 0,
     hasPostingRules(declarations.definition) ? POSTING_RULE_QUERY_READER : 0,
+    declaresRoleReads(declarations.definition) ? ROLE_READS_QUERY_READER : 0,
     lineTotals.filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
     lineTotals.nestedAggregates ? NESTED_AGGREGATE_QUERY_READER : 0,
     lineTotals.timeAggregates ? TIME_TOTAL_QUERY_READER : 0,

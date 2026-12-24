@@ -1,7 +1,9 @@
+import { namesField } from '../../canonical-model/src/item-costs.js';
 import { ownerDatesInput } from './booking-dates.js';
 import { sendsWhereLaterIsBooked } from '../../canonical-model/src/record-hold.js';
 import { CompiledKeptRecords } from '../../canonical-model/src/kept-records.js';
 import { readBackWithoutGuardedFields } from './agreed-prices.js';
+import { fieldsHiddenFromRoles } from './role-reads.js';
 import {
   CompiledMoveConditions,
   type CompiledMoveCondition,
@@ -4651,6 +4653,18 @@ export class SemanticOperationGateway {
           ?.resolveStagedOperation?.(view, request.operationId);
       if (!definition) {
         throw new NoSuchRegisteredOperationError(request.operationId, view);
+      }
+      // READ-SCOPE-1: a person writes no field that is hidden from them. It is
+      // refused before anything is compared with what is stored, so a value
+      // tried by saving is answered the same whether it was right or wrong.
+      const unseen = await fieldsHiddenFromRoles(
+        this.currentPolicy,
+        view,
+        request.input,
+      );
+      if (namesField(request.input, new Set(unseen))) {
+        policyDecision = 'DENY';
+        throw new SemanticOperationPolicyDeniedError(request.operationId, view);
       }
       const targetAccess = isRegisteredCapabilityOperation(definition)
         ? this.#targetIssueAccess(view, definition)

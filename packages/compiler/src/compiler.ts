@@ -1,3 +1,9 @@
+import {
+  compiledRoleReads,
+  declaresRoleReads,
+  roleReadsProblem,
+} from '../../canonical-model/src/role-reads.js';
+import { ROLE_READS_QUERY_READER } from '../../canonical-model/src/role-reads-schema.js';
 import { keptRecordsProblem } from '../../canonical-model/src/kept-records.js';
 import { companyRuleProblem } from '../../canonical-model/src/company-rule.js';
 import {
@@ -1167,6 +1173,23 @@ function compileApplicationInternal(
       ],
       maximumDiagnostics,
     );
+  // READ-SCOPE-1: nothing in the application shows what a role is kept from.
+  const roleReadProblem = roleReadsProblem(packageRevision);
+  if (roleReadProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.roleReads',
+            roleReadProblem.subject,
+          ),
+          rule: roleReadProblem.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
   // GREEN-TAG-1: a step opens only a record that can be made whole.
   const openedProblem = openedRecordsProblem(packageRevision);
   if (openedProblem)
@@ -2313,6 +2336,8 @@ function decorateV3ProjectionPlans(
       const dimensions = ledgerDimensionCatalogOf(packageRevision);
       // POSTING-RULES-1: the rules the posting kernel reads (migration 0210).
       const postingRules = postingRuleCatalog(packageRevision);
+      // READ-SCOPE-1: which role is kept from what (read by the gateway).
+      const roleReads = compiledRoleReads(packageRevision);
       const hasListSums = packageRevision.queries.some(
         (query) => 'listSumFields' in query && query.listSumFields,
       );
@@ -2357,6 +2382,7 @@ function decorateV3ProjectionPlans(
         ...(costObjects ||
         dimensions ||
         postingRules ||
+        roleReads ||
         hasReadModels ||
         hasListSums ||
         rollups.size > 0
@@ -2375,6 +2401,7 @@ function decorateV3ProjectionPlans(
                   costObjects ? COST_OBJECT_QUERY_READER : 0,
                   dimensions ? LEDGER_DIMENSION_QUERY_READER : 0,
                   postingRules ? POSTING_RULE_QUERY_READER : 0,
+                  roleReads ? ROLE_READS_QUERY_READER : 0,
                   hasBookingUsage(packageRevision)
                     ? BOOKING_USAGE_QUERY_READER
                     : 0,
@@ -2402,6 +2429,7 @@ function decorateV3ProjectionPlans(
           ...(costObjects && { ledgerCostObjects: costObjects }),
           ...(dimensions && { ledgerDimensions: dimensions }),
           ...(postingRules && { postingRules }),
+          ...(roleReads && { roleReads }),
           queries: packageRevision.queries
             .map((query) =>
               query.queryType === 'aggregate'
@@ -3101,6 +3129,7 @@ function verifyCompleteness(
     ledgerCostObjectCatalog(packageRevision) ? COST_OBJECT_QUERY_READER : 0,
     hasLedgerDimensions(packageRevision) ? LEDGER_DIMENSION_QUERY_READER : 0,
     hasPostingRules(packageRevision) ? POSTING_RULE_QUERY_READER : 0,
+    declaresRoleReads(packageRevision) ? ROLE_READS_QUERY_READER : 0,
     lineTotalsOf(packageRevision).filteredAggregates
       ? FILTERED_AGGREGATE_QUERY_READER
       : 0,

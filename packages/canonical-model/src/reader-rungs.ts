@@ -99,6 +99,7 @@ import {
   TIME_TOTAL_QUERY_READER,
 } from './time-totals.js';
 import { POSTING_RULE_QUERY_READER } from './posting-rule.js';
+import { ROLE_READS_QUERY_READER } from './role-reads-schema.js';
 import {
   WORK_LOG_OPERATION_READER,
   WORK_LOG_SURFACE_READER,
@@ -608,6 +609,7 @@ export const QUERY_READER_RUNGS = rungTable({
   ROLLUP_QUERY_READER,
   LINE_TIME_TOTAL_QUERY_READER,
   TIME_TOTAL_QUERY_READER,
+  ROLE_READS_QUERY_READER,
 });
 
 /** agent-discovery reader rungs. */

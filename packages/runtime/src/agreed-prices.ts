@@ -8,6 +8,7 @@ import {
   mayReadItemCosts,
   recordWithoutFields,
 } from './item-costs.js';
+import { fieldsHiddenFromRoles, roleHiddenFieldIds } from './role-reads.js';
 import type {
   CurrentPolicyGateway,
   RequestRuntimeView,
@@ -189,7 +190,10 @@ async function mayReadAgreedPrices(
 export function guardedFieldIds(view: RequestRuntimeView): ReadonlySet<string> {
   const costs = itemCostFieldIds(view);
   const prices = agreedPriceFieldIds(view);
-  return prices.size ? new Set([...costs, ...prices]) : costs;
+  const roles = roleHiddenFieldIds(view);
+  return prices.size || roles.size
+    ? new Set([...costs, ...prices, ...roles])
+    : costs;
 }
 
 /**
@@ -212,6 +216,9 @@ export async function fieldsWithheldFrom(
   const prices = agreedPriceFieldIds(view);
   if (namesField(named, prices) && !(await mayReadAgreedPrices(policy, view)))
     prices.forEach((id) => hidden.add(id));
+  // READ-SCOPE-1: what the company hides from a role of this person.
+  for (const id of await fieldsHiddenFromRoles(policy, view, named))
+    hidden.add(id);
   return hidden;
 }
 
