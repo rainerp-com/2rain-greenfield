@@ -6011,8 +6011,24 @@ export function renderLinePosition(
 export function renderReturnCredit(context: SurfaceComponentContext): string {
   const data = context.data?.status === 'READY' ? context.data : undefined;
   const here = data?.composition?.record;
-  return (data?.composition?.returnCredits ?? [])
-    .filter((offer) => offer.entityId !== here?.entityId)
+  const offers = data?.composition?.returnCredits ?? [];
+  // CREDIT-AHEAD-1: on the record's own page the button stands with the others.
+  const unused = offers
+    .filter((offer) => offer.takeOperationId === undefined)
+    .map(
+      (offer) =>
+        `<section class="panel" data-unused-time><h2>Credit for time not used</h2>${returnCreditWords(
+          offer,
+        )
+          .map((note) => `<p>${escapeHtml(note)}</p>`)
+          .join('')}</section>`,
+    );
+  return offers
+    .filter(
+      (offer) =>
+        offer.takeOperationId !== undefined &&
+        offer.entityId !== here?.entityId,
+    )
     .map((offer) => {
       const page = recordPageOf(context, offer.entityId);
       if (!page) return '';
@@ -6025,6 +6041,7 @@ export function renderReturnCredit(context: SurfaceComponentContext): string {
           '',
         )}<p>This covers everything that came back of <a href="${escapeHtml(href)}">${escapeHtml(offer.recordName)}</a>.</p>${offer.offered ? `<form method="post" action="${escapeHtml(href)}"><input type="hidden" name="compositionAction" value="${escapeHtml(offer.operationId.replace(':operation.', ':action.'))}"><button type="submit">${escapeHtml(offer.label)}</button></form>` : ''}</section>`;
     })
+    .concat(unused)
     .join('');
 }
 

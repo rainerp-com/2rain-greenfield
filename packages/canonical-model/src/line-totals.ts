@@ -2335,13 +2335,15 @@ export function bindLineTotals(
         (generation) =>
           (generation.target.kind === 'bill' &&
             generation.target.documentEntityId === entityId) ||
-          (generation.target.kind === 'credit' &&
+          ((generation.target.kind === 'credit' ||
+            generation.target.kind === 'unusedTime') &&
             generation.target.documentEntityId === entityId) ||
           (generation.target.kind === 'collect' &&
             generation.sourceEntityId === entityId) ||
           (generation.target.kind !== 'bill' &&
             generation.target.kind !== 'collect' &&
             generation.target.kind !== 'credit' &&
+            generation.target.kind !== 'unusedTime' &&
             generation.target.lines?.toRelationId === total.relationId),
       ) ||
       v6.surfaces.some(

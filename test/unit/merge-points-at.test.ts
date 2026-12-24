@@ -397,6 +397,8 @@ const BLOCKS: Record<
   'button bill': 'what the button would still bill',
   'button create': 'makes a record that is asked like any other',
   'button credit': 'drafts a credit note, which is asked while it is open',
+  'button unusedTime':
+    'asked: the charge so far says what is billed ahead and not used, and its draft like any credit note',
   'bills relation': 'each line until an issued invoice holds it',
   'bills time': 'each entry until an issued invoice holds it',
   'bills taken': 'each slip line with goods out until an issued bill holds it',

@@ -96,6 +96,7 @@ import {
   type LineStockEditTarget,
 } from '../../../packages/customization/src/line-stock-edit-draft.js';
 import { HOLD_EDIT_SENTENCES } from '../../../packages/customization/src/apply/line-stock-edit.js';
+import { withUnusedTimeCredit } from '../../../packages/customization/src/unused-time-draft.js';
 import {
   draftRatePlanBinding,
   type RatePlanBindingTargets,
@@ -1661,9 +1662,14 @@ export async function renderCustomizeScreen(
           };
           return drafted(
             await service.draft(
-              draftRatePlanBinding(
-                targets,
-                ratePlanSubmission(targets, submission),
+              ratePlanChange(
+                withUnusedTimeCredit(
+                  targets,
+                  draftRatePlanBinding(
+                    targets,
+                    ratePlanSubmission(targets, submission),
+                  ),
+                ),
               ),
               'visualBuilder',
               undefined,
@@ -7098,7 +7104,7 @@ function ratePlanForms(targets: RatePlanBindingTargets | undefined): string {
   return targets.billedTypes
     .map(
       (t) =>
-        `<form method="post"><fieldset class="panel"><legend>Bill ${escapeHtml(t.label)} by a rate plan</legend><p>Quotes the plan on each ${escapeHtml(t.label)}, adds the person-confirmed price actions and, with an invoice type, a person-confirmed Generate charges action. Prices are published separately.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="bindRatePlan"><input type="hidden" name="billedType" value="${escapeHtml(t.entityId)}">${t.boundAs ? `<label>Binding name (${escapeHtml(t.label)} is billed already: name this way of billing it, such as fees) <input name="binding" required maxlength="23" pattern="[a-z][a-z0-9]*(_[a-z0-9]+)*"></label>` : ''}<label>Rate plan <select name="plan">${plans}</select></label><label>Customer <select name="customer">${options(t.customers.map((c) => [c.id, c.label]))}</select></label><label>Currency <select name="currency">${options(t.currencies.map((c) => [c.id, c.label]))}</select></label><label>Starts ${dateSelect('start', t.dateTimes, START, END)}</label><label>Ends ${dateSelect('end', t.dateTimes, END, START)}</label>${t.quantities.length ? `<label>Quantity <select name="quantity"><option value="">None</option>${options(t.quantities.map((c) => [c.id, c.label]))}</select></label>` : ''}<label>Time zone <input name="zone" required maxlength="100" placeholder="America/Edmonton"></label><label>What is billed <select name="source"><option value="">The agreed start to end</option>${options(t.slots.map((c) => [c.id, `Each hand-over to its return of ${c.label}`]))}</select></label><label>When charges are billed <select name="timing"><option value="">As the plan says</option><option value="advance">In advance</option><option value="arrears">In arrears</option></select></label><label>Generate charges onto <select name="documentType"><option value="">No invoice (quote only)</option>${options(invoices)}</select></label>${
+        `<form method="post"><fieldset class="panel"><legend>Bill ${escapeHtml(t.label)} by a rate plan</legend><p>Quotes the plan on each ${escapeHtml(t.label)}, adds the person-confirmed price actions and, with an invoice type, a person-confirmed Generate charges action. Prices are published separately.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="bindRatePlan"><input type="hidden" name="billedType" value="${escapeHtml(t.entityId)}">${t.boundAs ? `<label>Binding name (${escapeHtml(t.label)} is billed already: name this way of billing it, such as fees) <input name="binding" required maxlength="23" pattern="[a-z][a-z0-9]*(_[a-z0-9]+)*"></label>` : ''}<label>Rate plan <select name="plan">${plans}</select></label><label>Customer <select name="customer">${options(t.customers.map((c) => [c.id, c.label]))}</select></label><label>Currency <select name="currency">${options(t.currencies.map((c) => [c.id, c.label]))}</select></label><label>Starts ${dateSelect('start', t.dateTimes, START, END)}</label><label>Ends ${dateSelect('end', t.dateTimes, END, START)}</label>${t.quantities.length ? `<label>Quantity <select name="quantity"><option value="">None</option>${options(t.quantities.map((c) => [c.id, c.label]))}</select></label>` : ''}<label>Time zone <input name="zone" required maxlength="100" placeholder="America/Edmonton"></label><label>What is billed <select name="source"><option value="">The agreed start to end</option>${options(t.slots.map((c) => [c.id, `Each hand-over to its return of ${c.label}`]))}</select></label><label>When charges are billed <select name="timing"><option value="">As the plan says</option><option value="advance">In advance</option>${targets.invoices.some((i) => i.credit) ? '<option value="advanceUnusedBack">In advance; after an early end, time that was not used is given back</option>' : ''}<option value="arrears">In arrears</option></select></label><label>Generate charges onto <select name="documentType"><option value="">No invoice (quote only)</option>${options(invoices)}</select></label>${
           targets.invoices.some((i) => i.taxed)
             ? `<label>Tax code for every charge (taxed invoices: ${escapeHtml(
                 targets.invoices
@@ -7112,6 +7118,14 @@ function ratePlanForms(targets: RatePlanBindingTargets | undefined): string {
     .join('');
 }
 
+/** One member by itself, or both in one change. */
+const ratePlanChange = (
+  members: ReturnType<typeof withUnusedTimeCredit>,
+): CustomizationPatch =>
+  members.length === 1
+    ? members[0]!
+    : ({ kind: 'changeSet', patches: [...members] } as CustomizationPatch);
+
 function ratePlanSubmission(
   targets: RatePlanBindingTargets,
   form: CustomizeScreenSubmission,
@@ -7123,11 +7137,15 @@ function ratePlanSubmission(
     plan = null;
   }
   const [id = '', version = ''] = Array.isArray(plan) ? (plan as string[]) : [];
-  const components =
-    targets.plans.find((p) => p.id === id && p.version === version)
-      ?.components ?? [];
+  const chosen = targets.plans.find(
+    (p) => p.id === id && p.version === version,
+  );
+  const components = chosen?.components ?? [];
+  // A one-off fee and a percentage take no time of their own.
+  const timed = components.filter((c) => chosen?.kinds?.[c] !== 'other');
   const value = (key: string) => String(form[key] ?? '').trim();
-  const timing = value('timing');
+  const unusedBack = value('timing') === 'advanceUnusedBack';
+  const timing = unusedBack ? 'advance' : value('timing');
   // The invoice choice carries its posting role (`invoice role`); a role or
   // tax code with no invoice is refused, never dropped.
   const [documentType, chosenRole] = unpair(value('documentType'));
@@ -7161,11 +7179,26 @@ function ratePlanSubmission(
       zone: value('zone'),
     },
     source: value('source')
-      ? { kind: 'bookingPossession', slotId: value('source') }
+      ? {
+          kind: 'bookingPossession',
+          slotId: value('source'),
+          // Time ahead asks what an early return is billed to; giving back
+          // what was not used bills to the return.
+          ...(unusedBack && { earlyReturn: { bill: 'actualEnd' } }),
+        }
       : { kind: 'agreedInterval' },
     ...(timing && {
       timing: Object.fromEntries(
-        components.map((componentId) => [componentId, { when: timing }]),
+        timed.map((componentId) => [
+          componentId,
+          {
+            when: timing,
+            ...(unusedBack &&
+              (chosen?.kinds?.[componentId] ?? 'time') === 'time' && {
+                earlyEnd: 'prorateAndRefund',
+              }),
+          },
+        ]),
       ),
     }),
     ...(documentType && {

@@ -1412,14 +1412,14 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'price',
       'together',
-      'A button that bills lines or time works beside a price rule. Limit: nothing compares the two; the author and the approver are warned. Only a button that collects many records is refused there.',
+      'A button that bills lines or time works beside a price rule. Limit: nothing compares the two; the author and the approver are warned. Only a button that collects many records is refused there. The button that credits time billed ahead and not used goes live only with a price rule that gives it back, and works out no amount of its own.',
       CU + 'existing-record-cautions.ts',
       'Check that it and the invoice do not charge for the same work.',
     ],
     [
       'owed',
       'together',
-      'Lines, what slips took and time go onto a draft invoice; billed goods that came back go onto a draft credit.',
+      'Lines, what slips took and time go onto a draft invoice; billed goods that came back, and time billed ahead and not used, go onto a draft credit.',
       T + 'time-billing.test.ts',
       'the lines and the time of one record go onto one draft',
     ],
@@ -2210,6 +2210,8 @@ export const CHOICES = {
     bill: ['raise+owed', 'raise+price', 'raise+time', 'approval+raise'],
     collect: ['raise+owed', 'raise+price'],
     credit: ['stock+raise', 'raise+owed'],
+    // Time billed ahead and not used, by the price rule that promises it back.
+    unusedTime: ['raise+price', 'raise+owed'],
     // The words on a drafted line: its own text, or the name behind its link.
     words: ['line+raise', 'link+raise', 'raise+owed'],
   },

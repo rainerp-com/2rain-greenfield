@@ -194,3 +194,8 @@ export function earlyHandOver(
     ? { out, agreed: evidence.anchor, from: 'agreedStart' }
     : null;
 }
+
+/** The identity of a band's committed interval: the time from the last
+ * return to a service end held later by a declared early-return rule. */
+export const committedIntervalId = (bandId: string) =>
+  JSON.stringify(['committed', bandId]);

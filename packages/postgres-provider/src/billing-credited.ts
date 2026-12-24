@@ -1,6 +1,7 @@
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type { PoolClient } from 'pg';
 
+import { DOCGEN_CAPABILITY } from '../../canonical-model/src/document-generation.js';
 import type { OpenItemTypeBinding } from '../../canonical-model/src/open-item.js';
 import {
   fulfillmentTable,
@@ -30,7 +31,37 @@ export async function creditedOnLines(
   invoiceEntityId: string,
   lineIds: readonly string[],
 ): Promise<bigint> {
-  if (!lineIds.length) return 0n;
+  const each = await creditsOfLines(
+    client,
+    storage,
+    operations,
+    scope,
+    invoiceEntityId,
+    lineIds,
+  );
+  return each.reduce((sum, credit) => sum + credit.cents, 0n);
+}
+
+/** The same, credit line by credit line. */
+export async function creditsOfLines(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  operations: unknown,
+  scope: {
+    readonly tenantId: string;
+    readonly environmentId: string;
+    readonly company: string;
+  },
+  invoiceEntityId: string,
+  lineIds: readonly string[],
+): Promise<
+  readonly {
+    readonly creditLineId: string;
+    readonly invoiceLineId: string;
+    readonly cents: bigint;
+  }[]
+> {
+  if (!lineIds.length) return [];
   const creditors = new Map<string, Creditor>();
   for (const operation of operations as readonly {
     readonly openItem?: {
@@ -57,11 +88,16 @@ export async function creditedOnLines(
     if (!found) throw missing();
     return quoted(found.relationColumn.physicalName);
   };
-  let cents = 0n;
+  const found: {
+    creditLineId: string;
+    invoiceLineId: string;
+    cents: bigint;
+  }[] = [];
   for (const one of creditors.values()) {
     const { rows } = await withModuleRuntimeRole(client, () =>
-      client.query<{ cents: string }>(
-        `SELECT coalesce(round(sum(l.${column(one.lines.entityId, one.lines.amountFieldId)})*100),0)::text AS cents
+      client.query<{ id: string; line: string; cents: string }>(
+        `SELECT l.record_id::text AS id, l.${link(one.lineRelationId)}::text AS line,
+                coalesce(round(l.${column(one.lines.entityId, one.lines.amountFieldId)}*100),0)::text AS cents
            FROM ${fulfillmentTable(entity(one.entityId))} h JOIN ${fulfillmentTable(entity(one.lines.entityId))} l
              ON (l.tenant_id,l.environment_id,l.${link(one.lines.relationId)})=(h.tenant_id,h.environment_id,h.record_id)
           WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.${quoted(entity(one.entityId).legalEntity!.column)}=$3
@@ -76,9 +112,62 @@ export async function creditedOnLines(
         ],
       ),
     );
-    cents += BigInt(rows[0]!.cents);
+    for (const row of rows)
+      found.push({
+        creditLineId: row.id,
+        invoiceLineId: row.line,
+        cents: BigInt(row.cents),
+      });
   }
-  return cents;
+  return found;
+}
+
+/** CREDIT-AHEAD-1: the supplied key of one credit line for time not used:
+ * record first, so a record's own are one prefix; then the invoice line and
+ * how many such credits it had, so two presses never write the same twice. */
+export const unusedTimeKey = (
+  entityId: string,
+  recordId: string,
+  ...line: readonly [] | readonly [invoiceLineId: string, count: number]
+) => JSON.stringify(['$unused', entityId, recordId, ...line]);
+
+/** The credit lines the button for time not used made for one record, not
+ * voided: those issued, and those that stand on a draft or stood on one that
+ * was removed. */
+export async function unusedTimeCreditLines(
+  client: PoolClient,
+  company: string,
+  entityId: string,
+  recordId: string,
+): Promise<
+  readonly {
+    readonly creditLineId: string;
+    readonly invoiceLineId: string;
+    readonly count: number;
+    readonly issued: boolean;
+  }[]
+> {
+  const { rows } = await client.query<{
+    credit_line: string;
+    invoice_line: string;
+    count: number;
+    issued: boolean;
+  }>(
+    `SELECT s.line_id::text AS credit_line, s.supply_key::jsonb->>3 AS invoice_line,
+            (s.supply_key::jsonb->>4)::int AS count, s.issued
+       FROM platform.open_item_supplied_by_key_prefix($1,$2,$3) s WHERE NOT s.released`,
+    [
+      DOCGEN_CAPABILITY,
+      company,
+      `${unusedTimeKey(entityId, recordId).slice(0, -1)},`,
+    ],
+  );
+  return rows.map((row) => ({
+    creditLineId: row.credit_line,
+    invoiceLineId: row.invoice_line,
+    count: row.count,
+    issued: row.issued,
+  }));
 }
 
 /** PAUSE-RENT-1: the same while time goes on. Later bills take off the running

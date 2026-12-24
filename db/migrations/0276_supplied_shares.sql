@@ -68,6 +68,9 @@ REVOKE ALL ON FUNCTION north_star_internal.open_item_party_now(uuid)
   FROM PUBLIC, north_star_runtime, north_star_module_runtime;
 
 -- 0273's two reads of lines billed whole: shares of one line stand on several bills.
+-- BATCH-266: a credit line for time not used (CREDIT-AHEAD-1; its key starts with
+-- "$unused") names the record whose time it takes back. It bills nothing, and one credit
+-- has a line for the time and one for each percentage, so it is no bill of that record.
 CREATE OR REPLACE FUNCTION platform.open_item_billed_whole(company uuid, records text[])
 RETURNS TABLE (entity_id text, record_id uuid, line_id uuid, item_id uuid, line_revision bigint, issued boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -79,6 +82,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
           AND (l.tenant_id, l.environment_id, l.legal_entity_id) = (north_star_internal.trusted_tenant_id(),
             north_star_internal.trusted_environment_id(), company)
           AND l.consume_once AND l.quantity_line_id IS NULL AND l.share_line_id IS NULL
+          AND left(l.supply_key, 11) <> '["$unused",' -- BATCH-266
           AND jsonb_array_length(l.sources) = 1 AND NOT l.sources->0 ? 'entries') s
 $$;
 
@@ -93,6 +97,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
           s.issued_at IS NOT NULL
         FROM platform.open_item_supplied_lines s
         WHERE records IS NULL AND s.released_at IS NULL AND s.consume_once AND s.quantity_line_id IS NULL AND s.share_line_id IS NULL
+          AND left(s.supply_key, 11) <> '["$unused",' -- BATCH-266
           AND (s.tenant_id, s.environment_id, s.legal_entity_id) = (north_star_internal.trusted_tenant_id(),
             north_star_internal.trusted_environment_id(), company)
           AND jsonb_array_length(s.sources) = 1 AND NOT s.sources->0 ? 'entries') o) w

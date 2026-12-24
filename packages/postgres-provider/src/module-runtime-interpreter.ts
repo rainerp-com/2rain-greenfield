@@ -759,6 +759,9 @@ export interface RaisedCreateLines {
    * record of this transaction.
    */
   readonly afterCreates?: ((client: PoolClient) => Promise<void>) | undefined;
+  /** CREDIT-AHEAD-1: runs on the same transaction after the receipt, which the
+   * open-item core asks for before it takes supplied lines. */
+  readonly afterReceipt?: ((client: PoolClient) => Promise<void>) | undefined;
   /**
    * Fix round 1 (P1, P4): runs on the create's own transaction after the
    * write fence, on a receipt miss only (a retry replays its receipt first).
@@ -3617,6 +3620,7 @@ export class PostgresModuleRuntimeInterpreter
             ...(linkedCommands.length
               ? { linkedCommands, linkedRequests }
               : {}),
+            ...(raised?.afterReceipt && { afterReceipt: raised.afterReceipt }),
             ...accepted.after.counting(
               async (connection: PoolClient, guardAgain) => {
                 if (!progress) return;
