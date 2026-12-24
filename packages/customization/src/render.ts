@@ -52,6 +52,8 @@ import {
   slotExchangeSentence,
   slotExchangeTargets,
 } from './booking-slot-exchange.js';
+import { slotPauseChangeSentences } from './booking-slot-pause.js';
+import { slotStopChangeSentences } from './booking-slot-stop.js';
 import { relationLabels } from './relation-labels.js';
 import { RETURN_CREDIT_SENTENCE } from './return-credit-draft.js';
 import {
@@ -168,6 +170,7 @@ import type { ReleaseDiffEnvelope } from '@north-star/compiler';
 import { pricedBySentences } from './priced-by-words.js';
 import { EARLY_START_EFFECTS } from './early-start-words.js';
 import {
+  PERCENTAGES_REMADE_WORDS,
   PRICE_REACHED_WORDS,
   PRICING_WINDOW_WORDS,
 } from './pricing-window-words.js';
@@ -619,7 +622,9 @@ export function renderReleaseDiff(input: {
           .map(([period, slot]) => `${period} at “${slot}”`)
           .join(', ');
         terms =
-          (hasBillingPriceReached(plan) ? `${PRICE_REACHED_WORDS} ` : '') +
+          (hasBillingPriceReached(plan)
+            ? `${PRICE_REACHED_WORDS} ${PERCENTAGES_REMADE_WORDS} `
+            : '') +
           `Best price across ${offers} in ${plan.pricingWindow === 'serviceTerm' ? 'one continuous' : `each ${plan.pricingWindow === 'fourWeek' ? '4-week' : plan.pricingWindow}`} window. Tail policy ${c.partialTime}.` +
           (plan.pricingWindow === 'serviceTerm' ||
           (Object.keys(c.rates).length > 1 &&
@@ -644,7 +649,7 @@ export function renderReleaseDiff(input: {
                 ? ` Minimum term ${c.minimumTerm.count} ${c.minimumTerm.period} from the agreed start.`
                 : '');
       } else if (c.kind === 'percentage') {
-        terms = `Charge “${c.rate}” percent of component “${c.base.componentId}” at its ${c.base.stage} amount, before tax.`;
+        terms = `Charge “${c.rate}” percent of component “${c.base.componentId}” at its ${c.base.stage} amount, before tax.${hasBillingPriceReached(plan) ? ` It is billed on the same invoice as that charge: worked out on all of it since the start, rounded to the cent, less what is billed already.${sameIncome(plan, c) ? ' It counts as the same income as that charge.' : ''}` : ''}`;
       } else {
         const basis = c.allowanceBasis;
         const allowance =
@@ -701,6 +706,11 @@ export function renderReleaseDiff(input: {
     lines.push(sentence);
   for (const sentence of unitStockSentences(from, to)) lines.push(sentence);
   for (const sentence of slotExchangeSentences(from, to)) lines.push(sentence);
+  for (const sentence of [
+    ...slotPauseChangeSentences(from, to),
+    ...slotStopChangeSentences(from, to),
+  ])
+    lines.push(sentence);
   // BOM-3a: lines that can contain another list (declareStructure).
   for (const sentence of structureSentences(from, to)) lines.push(sentence);
   // BOM-5: lines that count toward stock planning (declareItemFlow).
@@ -2606,6 +2616,17 @@ function humanKind(kind: string): string {
   return kind
     .replace(/Definition$/u, '')
     .replace(/[A-Z]/gu, (c) => ` ${c.toLowerCase()}`);
+}
+
+/** FEE-28-1: whether a percentage is posted to the income its base is. */
+function sameIncome(
+  plan: BillingPlan,
+  { id, base }: { id: string; base: { componentId: string } },
+): boolean {
+  const drafts = plan.bindings?.drafts;
+  const role = (componentId: string) =>
+    drafts?.lines?.find((entry) => entry.componentId === componentId)?.roleId;
+  return drafts !== undefined && role(id) === role(base.componentId);
 }
 
 /**

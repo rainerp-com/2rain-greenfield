@@ -1028,7 +1028,7 @@
     },
     {
       "name": "be-merge-takes-a-held-unit",
-      "file": "db/migrations/0272_priced_by.sql",
+      "file": "db/migrations/0273_priced_by.sql",
       "claim": "A unit another record has, or a record that has a unit, is not merged away.",
       "original": "    THEN RAISE EXCEPTION 'merge.held'; END IF;",
       "replacement": "    AND false THEN RAISE EXCEPTION 'merge.held'; END IF;",
@@ -1046,7 +1046,7 @@
     },
     {
       "name": "be-merge-forgets-a-finished-holder",
-      "file": "db/migrations/0272_priced_by.sql",
+      "file": "db/migrations/0273_priced_by.sql",
       "claim": "Among the finished records that name the duplicate, one that still has a unit stops the merge, and is named with the reason.",
       "original": "(SELECT array_agg(n.r) FROM n)) h ON (h.entity_id,h.record_id)=(n.e,n.r)\n",
       "replacement": "(SELECT array_agg(n.r) FROM n)) h ON false\n",

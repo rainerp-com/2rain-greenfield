@@ -30,6 +30,8 @@ import {
   type PriceRuleChoice,
   type TimePriceUnit,
 } from '../../packages/customization/src/index.js';
+import { slotStopMember } from '../../packages/customization/src/booking-slot-stop.js';
+import { slotPauseMember } from '../../packages/customization/src/booking-slot-pause.js';
 import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
 import { openItemLineSetDigest } from '../../packages/canonical-model/src/open-item.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
@@ -73,6 +75,12 @@ export interface HireRule {
   readonly kinds?: string;
   /** With it: a price a set leaves out comes from the list. */
   readonly fillGaps?: true;
+  /** PAUSE-RENT-1: it is recorded when the booked one does not work. */
+  readonly downTime?: true;
+  /** PAUSE-RENT-1: and its charge can stop before the return. */
+  readonly chargeStop?: true;
+  /** FEE-28-1: names of percentages of the time in the same rule. */
+  readonly percentages?: readonly string[];
   /** Its price rule goes live in a release of its own, which `remake`
    * rolls back. Never for the first type, whose rule brings the invoice. */
   readonly later?: true;
@@ -184,14 +192,35 @@ async function openHires(
         );
       };
       for (const type of types) {
-        add(
-          draftBookedRecord(authored, {
-            label: type.label,
-            customer: { target: NS + 'entity.party', label: 'Customer' },
-            booked: { newLabel: type.tools },
-            ...(type.exchange && { exchange: true as const }),
-          }),
-        );
+        const booked = draftBookedRecord(authored, {
+          label: type.label,
+          customer: { target: NS + 'entity.party', label: 'Customer' },
+          booked: { newLabel: type.tools },
+          ...(type.exchange && { exchange: true as const }),
+        });
+        assert.ok(booked.kind === 'changeSet');
+        add({
+          ...booked,
+          patches: [
+            ...booked.patches,
+            ...(type.downTime
+              ? [
+                  slotPauseMember(
+                    `${NS}slot.${type.local}_${slotOf(type)}`,
+                    true,
+                  ),
+                ]
+              : []),
+            ...(type.chargeStop
+              ? [
+                  slotStopMember(
+                    `${NS}slot.${type.local}_${slotOf(type)}`,
+                    true,
+                  ),
+                ]
+              : []),
+          ],
+        });
         if (type.kinds)
           add({
             kind: 'changeSet',
@@ -245,6 +274,7 @@ async function openHires(
           zone: ZONE,
           slot: `${NS}slot.${type.local}_${slotOf(type)}`,
           early: type.early ?? 'actualEnd',
+          ...(type.percentages && { percentages: type.percentages }),
           ...(type.earlyStart && { earlyStart: type.earlyStart }),
           ...(type.kinds && {
             pricedBy: {
@@ -264,6 +294,7 @@ async function openHires(
           add(
             draftPriceRule(authored, {
               ...rule,
+              percentages: [],
               name: type.fee,
               unit: 'atStart',
               also: [],
@@ -476,6 +507,19 @@ async function openHires(
         assert.notEqual(sql, rows[0]!.sql);
         await pool.query(sql);
       }
+    if (onTestClock) {
+      // An invoice is issued at the test's moment too: the time that had passed
+      // by then is what it settled.
+      const { rows } = await pool.query<{ sql: string }>(
+        "SELECT pg_get_functiondef('platform.open_item_mark_supplied(uuid,uuid,uuid[])'::regprocedure) AS sql",
+      );
+      const sql = rows[0]!.sql.replace(
+        'issued_at = clock_timestamp()',
+        'issued_at = (SELECT instant FROM public.booking_test_clock)',
+      );
+      assert.notEqual(sql, rows[0]!.sql);
+      await pool.query(sql);
+    }
     const clock = (at: number) =>
       pool.query('UPDATE public.booking_test_clock SET instant=$1', [
         new Date(at).toISOString(),
@@ -790,16 +834,17 @@ async function openHires(
             [recordId],
           )
         ).rows[0]!.id;
-      const issue = async () => {
+      /** The invoice made ready to issue; what it returns presses Issue. */
+      const issuing = async () => {
         const id = await invoice();
         // A draft made anew has taken its earlier lines off.
-        const { rows: off } = await pool.query<{ line: string }>(
-          'SELECT line_id::text AS line FROM platform.open_item_supplied_lines WHERE released_at IS NOT NULL',
-        );
-        const gone = new Set(off.map((row) => row.line));
-        const standing = (await lines(id)).filter(
-          ({ line }) => !gone.has(line),
-        );
+        const live = (
+          await pool.query<{ line: string }>(
+            'SELECT line_id::text AS line FROM platform.open_item_supplied_lines WHERE item_id=$1 AND released_at IS NULL',
+            [id],
+          )
+        ).rows.map(({ line }) => line);
+        const standing = (await lines(id)).filter((l) => live.includes(l.line));
         const total = standing.reduce((all, l) => all + +l.cents, 0);
         // The company's business day, never the UTC date.
         const { tenantId, environmentId } = app.runtime.identity;
@@ -823,7 +868,7 @@ async function openHires(
             world.read('custom_hire_invoice_lines', line),
           ),
         );
-        const issued = await world.invoke('custom_hire_invoice_action_issue', {
+        const input = {
           recordId: id,
           expectedRevision: dated.readBack!.revision,
           arguments: {
@@ -840,9 +885,16 @@ async function openHires(
               drafted.map(({ recordId, revision }) => ({ recordId, revision })),
             ),
           },
-        });
-        assert.equal(issued.outcome, 'succeeded', JSON.stringify(issued));
+        };
+        return async () => {
+          const issued = await world.invoke(
+            'custom_hire_invoice_action_issue',
+            input,
+          );
+          assert.equal(issued.outcome, 'succeeded', JSON.stringify(issued));
+        };
       };
+      const issue = async () => (await issuing())();
       const voidInvoice = async () => {
         const id = await invoice();
         const done = await world.invoke('custom_hire_invoice_action_void', {
@@ -859,6 +911,8 @@ async function openHires(
         booked: booked_,
         step,
         ref,
+        /** The record's own page. */
+        url: url.href,
         get,
         post,
         unit,
@@ -874,6 +928,7 @@ async function openHires(
         reasons,
         correct,
         issue,
+        issuing,
         voidInvoice,
       };
     };

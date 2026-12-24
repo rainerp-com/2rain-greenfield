@@ -18,6 +18,11 @@ import {
   billingPlanRoles,
 } from '../../canonical-model/src/billing-role-sources.js';
 import { pricedByResolves } from '../../canonical-model/src/billing-priced-by.js';
+import {
+  pausesUnseenBy,
+  recordsPauses,
+  stopsUndoneBy,
+} from '../../canonical-model/src/billing-pauses.js';
 import { serviceUseProvider } from '../../canonical-model/src/service-evidence.js';
 import {
   PRICED_LINES_NOT_SUPPLIED,
@@ -61,6 +66,20 @@ export function billingBindingProblem(
       b.assignmentOperationId,
     ];
     const model = outer && 'readModel' in outer ? outer.readModel : null;
+    // PAUSE-RENT-1: time that is said not to be charged is not charged.
+    const billed = source?.sourceEntity.targetId;
+    if (
+      billed !== undefined &&
+      recordsPauses(def, billed) &&
+      pausesUnseenBy(def, billed).includes(p.id)
+    )
+      return 'a record type that records when its booked record did not work is billed by the time it was out';
+    if (
+      billed !== undefined &&
+      recordsPauses(def, billed, 'chargeStops') &&
+      stopsUndoneBy(def, billed).includes(p.id)
+    )
+      return 'a record type whose charge can stop before the return is not charged for time after it';
     const selectedField = (q: typeof source, fieldId: string) =>
       q?.queryType === 'get' &&
       q.legalEntityScope?.cardinality === 'exactlyOne' &&

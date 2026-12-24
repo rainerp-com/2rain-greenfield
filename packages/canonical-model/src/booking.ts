@@ -25,6 +25,7 @@ import {
   type EngineFactDeclaration,
 } from './engine-facts.js';
 import {
+  PauseReason,
   registerServiceUseProvider,
   SERVICE_USE_SNAPSHOT_VERSION,
   type ServiceUseProvider,
@@ -85,6 +86,10 @@ export const BOOKING_PLAN_OPERATION_READER = 132;
  * posts both units' transfers with it (migration 0254); an older one would
  * send the booking alone, which the pairing check refuses at commit. */
 export const BOOKING_EXCHANGE_OPERATION_READER = 163;
+/** PAUSE-RENT-1: a role that records when its unit did not work. The key that
+ * bounds its operations, the end of a pause and the pauses of the live read
+ * need migration 0272; an older runtime would refuse the key unnamed. */
+export const BOOKING_PAUSE_OPERATION_READER = 195;
 /** The commands a state limit applies to; Cancel is never limited (C1). */
 export const BOOKING_LIMITED_COMMANDS: readonly string[] = Object.freeze([
   'hold',
@@ -154,6 +159,15 @@ export function hasStockedExchange(value: unknown): boolean {
       record(op.booking) &&
       op.booking.operation === 'swap' &&
       op.booking.stock !== undefined,
+  );
+}
+
+/** Any operation of a definition or catalog that records pauses and only them. */
+export function hasBookingPauses(value: unknown): boolean {
+  if (!record(value) || !Array.isArray(value.operations)) return false;
+  return (value.operations as unknown[]).some(
+    (op) =>
+      record(op) && record(op.booking) && op.booking.records !== undefined,
   );
 }
 
@@ -851,6 +865,12 @@ export function bookingDeclarationProblem(
       // Slice 1 of G19: a class claim is swapped by assignment and is never
       // imported or corrected by evidence (it has no unit of its own).
       if (
+        (b.records !== undefined &&
+          ![
+            'pause',
+            'resume',
+            ...(b.records === 'pauses' ? ['correctActuals'] : []),
+          ].includes(b.operation)) ||
         (b.operation === 'swap' && b.kind !== 'unit') ||
         (b.operation === 'changeQuantity' && b.kind === 'unit') ||
         (b.kind === 'class' &&
@@ -1222,6 +1242,8 @@ const ownerUsage = z.object({
       effectiveEnd: z.string().nullable(),
       quantity: z.string().nullable(),
       unit: z.string().nullable(),
+      recordedAt: z.string().optional(),
+      reason: z.string().nullish(),
     }),
   ),
 });
@@ -1235,7 +1257,21 @@ export function bookingServiceUse(value: unknown): ServiceUseSnapshot {
     usage.evidence.filter(
       (r) => r.bookingId === bookingId && !r.voided && r.kind === kind,
     );
-  const span = (r: (typeof usage.evidence)[number]) => ({
+  type Fact = (typeof usage.evidence)[number];
+  const recorded = (r: Fact) =>
+    r.recordedAt === undefined
+      ? {}
+      : { recordedAt: effectiveInstant(r.recordedAt) };
+  const takenBack = (bookingId: string) =>
+    usage.evidence.flatMap((r) =>
+      r.bookingId === bookingId &&
+      r.kind === 'pause' &&
+      r.voided &&
+      r.recordedAt !== undefined
+        ? [{ ...span(r), recordedAt: effectiveInstant(r.recordedAt) }]
+        : [],
+    );
+  const span = (r: Fact) => ({
     id: r.id,
     revision: String(r.revision),
     start: effectiveInstant(r.effectiveStart),
@@ -1261,7 +1297,14 @@ export function bookingServiceUse(value: unknown): ServiceUseSnapshot {
         quantity: r.quantity,
         unit: r.unit,
       })),
-      pauses: facts(b.bookingId, 'pause').map(span),
+      pauses: facts(b.bookingId, 'pause').map((r) => ({
+        ...span(r),
+        ...recorded(r),
+        ...(r.reason && { reason: PauseReason.parse(r.reason) }),
+      })),
+      ...(takenBack(b.bookingId).length && {
+        pausesTakenBack: takenBack(b.bookingId),
+      }),
     })),
   };
 }

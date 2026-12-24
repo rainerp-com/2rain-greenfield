@@ -47,7 +47,11 @@ import {
 } from './occurrences.js';
 import { periodUsage, readingSegments } from './meter-readings.js';
 import { committedIntervalId } from './service-use.js';
-import { issuedChargesUnmatched } from '../../../canonical-model/src/billing-refusals.js';
+import {
+  issuedChargesUnmatched,
+  pauseNeedsReadings,
+  unreadPauseEdges,
+} from '../../../canonical-model/src/billing-refusals.js';
 import {
   agreedChanges,
   pinnedSet,
@@ -1093,7 +1097,8 @@ function calculate(
         c,
         /** All of `spans` before a moment, at these prices alone. */
         cost(spans: readonly Span[], until = Infinity) {
-          const key = `${String(spans.at(-1)?.end)}:${String(until)}`;
+          // All of the time: a pause can leave its end and change what is in it.
+          const key = `${String(until)}:${spans.map((s) => `${String(s.start)}-${String(s.end)}`).join()}`;
           let found = known.get(key);
           if (!found) {
             found = whole(
@@ -1394,7 +1399,7 @@ function calculate(
         total = total.max(enrollmentFloor);
         const least = totalNet.max(enrollmentFloor.times(floorKept));
         // The least amount is a term of the opening, whatever was agreed since.
-        if (parts[0])
+        if (parts[0] && least.compare(totalNet) > 0)
           parts.push({
             opening: parts[0].opening,
             gross: total.minus(sumOf(parts, 'gross')),
@@ -1794,6 +1799,7 @@ function calculate(
               parts: parts.map(({ of, ...part }) => ({
                 ...part,
                 baseExact: of.toString(),
+                baseCents: String(of.cents()),
               })),
             }),
           },
@@ -1809,6 +1815,12 @@ function calculate(
   // Fix round 2 R3: charges already issued were rated over occurrences these
   // terms no longer give (a fee keyed by its cycle start after the record's
   // start moved, or another quantity band). Refused by name, never unnamed.
+  // PAUSE-RENT-1: hours billed before a pause was entered find no line while
+  // the pause has no readings, so those are asked for first.
+  const unread = allocations.size
+    ? unreadPauseEdges(plan, e, pendingReadings)
+    : [];
+  if (unread.length) throw pauseNeedsReadings(e.zone, unread);
   if (allocations.size) throw issuedChargesUnmatched(e.zone);
   const result = {
     algorithm,

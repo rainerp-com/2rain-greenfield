@@ -270,6 +270,19 @@ function whyDue(period: DraftedPeriod): string[] {
   return [...ended, ...reasons.values()];
 }
 
+const overBilledOn = (
+  r: {
+    readonly overBilled: string | undefined;
+    readonly creditedBeside: string | undefined;
+  },
+  onRecord: boolean,
+) => {
+  const words = [r.overBilled, onRecord ? r.creditedBeside : undefined]
+    .filter((said) => said !== undefined)
+    .join(' ');
+  return words ? { overBilled: words } : {};
+};
+
 class TooManyPeriodsError extends Error {}
 /** The page's own bound was used up, not the record's. */
 class LaterError extends TooManyPeriodsError {}
@@ -584,7 +597,12 @@ export function chargesSoFar(
             drafting: r.drafting,
             reasons: r.reasons,
             ...(r.next && { waits: nextDueWords(r.plan, r.next) }),
-            ...(r.overBilled !== undefined && { overBilled: r.overBilled }),
+            ...overBilledOn(
+              r,
+              // A credit beside down time is said on the record; it is not
+              // money that is billed too much, which the lists look for.
+              input.due !== true && input.finished !== true,
+            ),
             currency: r.plan.currency,
             asOf: r.reviewed.evidence.asOf,
             reviewStatus: r.reviewStatus,

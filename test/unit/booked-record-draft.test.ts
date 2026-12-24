@@ -33,6 +33,8 @@ import {
   drafterKindsOf,
   draftPatchFromRequest,
   draftPriceRule,
+  draftRatePlanBinding,
+  ratePlanBindingTargets,
   matchesBookedRecord,
   matchesPriceRule,
   parseCustomizationPatch,
@@ -1137,4 +1139,158 @@ test('BILL-AT-CAP-1: a 4-week price beside others is billed as soon as it is rea
   assert.equal(usualPriceSchedule({ ...several, eachPeriod: true }), 'end');
   assert.equal(usualPriceSchedule(rule({ also: ['week', 'month'] })), 'end');
   assert.equal(usualPriceSchedule(rule()), 'end');
+});
+
+const WITH_PERCENTAGES = {
+  also: ['week', 'fourWeek'],
+  schedule: 'days28Reached',
+  percentages: ['Waiver', 'Eco fee'],
+} as const;
+
+test('FEE-28-1: the form takes percentages of the time, reads them back and says them', () => {
+  const { authored } = first;
+  const choice = rule(WITH_PERCENTAGES);
+  const drafted = draftPriceRule(authored, choice);
+  assert.ok(matchesPriceRule(authored, stored(authored, drafted).patch));
+  const words = priceRuleSentences(authored, choice).join('\n');
+  assert.match(
+    words,
+    /Beside the time it charges percentages of it: Waiver, Eco fee\. Each is charged on the time this rule charges, on the same invoice, and on nothing else on it\./u,
+  );
+  assert.match(words, /It counts as income in the same place as the time\./u);
+  // Also when it is made again without any.
+  for (const said of [
+    words,
+    priceRuleSentences(
+      authored,
+      rule({ ...WITH_PERCENTAGES, percentages: [] }),
+    ).join('\n'),
+  ])
+    assert.match(said, /void those invoices first, or bill the rest/u);
+  assert.match(words, /The same words are written into/u);
+  const form = {
+    previewBase: 'a'.repeat(64),
+    ...Object.fromEntries(
+      staffDesignControls({ kind: 'priceRule', ...choice }),
+    ),
+  };
+  assert.deepEqual(staffDesignChoice(form), { kind: 'priceRule', ...choice });
+  // An empty name is none, and a form drawn before them is read as before.
+  assert.deepEqual(
+    staffDesignChoice({
+      ...form,
+      designPercentage1: '',
+      designPercentage2: ' ',
+      designPercentage3: '',
+    }),
+    {
+      kind: 'priceRule',
+      ...rule({ also: ['week', 'fourWeek'], schedule: 'days28Reached' }),
+    },
+  );
+  assert.equal(staffDesignChoice({ ...form, designPercentage4: 'x' }), null);
+});
+
+test('FEE-28-1: percentages the form cannot hold are refused in words', () => {
+  const { authored } = first;
+  for (const [over, why] of [
+    [
+      { schedule: 'end' },
+      /only for prices that are billed at least every 28 days/u,
+    ],
+    [{ percentages: ['a', 'b', 'c', 'd'] }, /at most 3 percentages/u],
+    [{ percentages: ['Waiver', 'waiver'] }, /different names/u],
+    [{ percentages: [rule().name] }, /different names/u],
+    [{ percentages: ['12 percent'] }, /starting with a letter/u],
+    [{ percentages: ['Caf\u00e9'] }, /letters from A to Z/u],
+  ] as const)
+    assert.throws(
+      () => draftPriceRule(authored, rule({ ...WITH_PERCENTAGES, ...over })),
+      why,
+    );
+  // Another rule is what it was before they existed.
+  assert.deepEqual(
+    draftPriceRule(authored, rule({ percentages: [] })),
+    draftPriceRule(authored, rule()),
+  );
+});
+
+test('FEE-28-1: parity: the AI drafter drafts the same rule with percentages, and is refused in words', async () => {
+  const { authored } = first;
+  const form = draftPriceRule(authored, rule(WITH_PERCENTAGES));
+  const asked = (members(form) as unknown as Row[]).map(asDrafted);
+  assert.deepEqual(
+    asRecorded(await drafted(authored, asked)),
+    asRecorded(form),
+  );
+  const plan = asked.find((m) => m.kind === 'addRatePlanVersion')!;
+  const ratePlan = plan.ratePlan as Row & { components: Row[] };
+  for (const [over, why] of [
+    [
+      { minimumMoney: 'day' },
+      /holds no minimumMoney: a minimum could bill it/u,
+    ],
+    [
+      { base: { componentId: 'waiver', stage: 'gross' } },
+      /names one non-percentage component as its base/u,
+    ],
+  ] as const) {
+    await assert.rejects(
+      drafted(
+        authored,
+        asked.map((member) =>
+          member === plan
+            ? {
+                ...plan,
+                ratePlan: {
+                  ...ratePlan,
+                  components: ratePlan.components.map((c) =>
+                    c.id === 'eco_fee' ? { ...c, ...over } : c,
+                  ),
+                },
+              }
+            : member,
+        ),
+      ),
+      why,
+    );
+  }
+});
+
+test('FEE-28-1: on a taxed invoice a percentage needs a tax code of its own, never the one of the time', () => {
+  const { authored } = first;
+  const drafted = members(draftPriceRule(authored, rule(WITH_PERCENTAGES)));
+  const made = stored(authored, {
+    kind: 'changeSet',
+    patches: drafted.slice(0, -1),
+  } as never).authored;
+  const bind = drafted.at(-1) as unknown as Row & { drafts: Row };
+  const targets = ratePlanBindingTargets(made);
+  const { schemaVersion: _version, stages: _stages, ...choice } = bind;
+  void [_version, _stages];
+  const componentIds = ['time', 'waiver', 'eco_fee'].map((id) =>
+    id === 'time' ? targets.plans[0]!.components[0]! : id,
+  );
+  const withCodes = (count: number) =>
+    draftRatePlanBinding(
+      {
+        ...targets,
+        invoices: targets.invoices.map((i) => ({ ...i, taxed: true })),
+      },
+      {
+        ...choice,
+        drafts: {
+          ...bind.drafts,
+          lines: componentIds
+            .slice(0, count)
+            .map((componentId) => ({ componentId, taxCode: { code: 'GST' } })),
+        },
+      },
+    );
+  assert.throws(
+    () => withCodes(1),
+    /is taxed: choose a tax code for (?:waiver|eco_fee)\./u,
+    'a percentage takes the tax code of its time',
+  );
+  assert.equal(withCodes(3).drafts?.lines?.length, 3);
 });

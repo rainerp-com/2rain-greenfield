@@ -31,9 +31,10 @@ import {
 } from './quote.js';
 import { owedThrough } from './running-total.js';
 import { digest } from './terms.js';
-import type {
-  OwedThrough,
-  TimeSoFar,
+import {
+  periodKind,
+  type OwedThrough,
+  type TimeSoFar,
 } from '../../../canonical-model/src/billing-cover.js';
 import {
   advanceComponentIds,
@@ -366,6 +367,9 @@ export function reviewArrearsCharges(
     /** PRICE-KIND-1: asked for by `asked`: what the time until the review comes
      * to, also of a period that still runs, and what of it is not billed. */
     soFar?: 'asked' | TimeSoFar | null | undefined;
+    /** PAUSE-RENT-1: the same with its pauses counted as use, only when it has
+     * any: whether taking them off changes the price is asked, never guessed. */
+    owedUnpaused?: OwedThrough | undefined;
   },
 ) {
   // The protocol shape is enforced where it is consumed, so any provider's
@@ -410,7 +414,8 @@ export function reviewArrearsCharges(
   const said = wordsFor(evidence, use, options?.billedFrom !== undefined);
   if (options?.soFar === 'asked')
     options.soFar = timeSoFar(plan, structuredClone(evidence), use);
-  if (!hasBillingPriceReached(plan))
+  const paused = isPaused(use);
+  if (!hasBillingPriceReached(plan) && !paused)
     return reviewCharges(plan, evidence, use, options, said);
   // Before the review, which moves the evidence to the period it rates.
   const now = structuredClone(evidence);
@@ -420,7 +425,12 @@ export function reviewArrearsCharges(
   if (review.status === 'due' && !takesBack(review.quote)) return review;
   const overBilled = overBilledOf(plan, now, use, said);
   // Nothing is billed until the time costs more, whenever that may be.
-  return overBilled ? { ...review, next: undefined, overBilled } : review;
+  if (overBilled) return { ...review, next: undefined, overBilled };
+  // PAUSE-RENT-1: the time after the bills costs by now what they charge too
+  // much for the time before: nothing to give back, and nothing to refuse.
+  return paused && review.status === 'due'
+    ? { ...review, waits: true as const }
+    : review;
 }
 
 /** Null when it cannot be told: a figure is then left out, never guessed. */
@@ -477,6 +487,9 @@ export interface OverBilled {
   /** Time after the review is charged as far as known now, so later bills can
    * take it off; else only a credit can. */
   readonly goesOn: boolean;
+  /** PAUSE-RENT-1: the part of it that no later bill takes off although time
+   * goes on: use or a fee of a period of its own, never of the running time. */
+  readonly ended?: string;
 }
 
 /**
@@ -506,30 +519,51 @@ function overBilledOf(
   try {
     const until = untilNow(plan, evidence, use);
     const { lines } = quoteBillingCycle(plan, until, iso(through));
-    const over = lines.reduce((sum, line) => {
-      const difference = BigInt(line.differenceCents);
-      return difference < 0n ? sum - difference : sum;
-    }, 0n);
+    const overOf = (of: typeof lines) =>
+      of.reduce((sum, line) => {
+        const difference = BigInt(line.differenceCents);
+        return difference < 0n ? sum - difference : sum;
+      }, 0n);
+    const over = overOf(lines);
     if (over <= 0n) return null;
+    const ended = overOf(
+      lines.filter((line) => periodKind(line.occurrence) !== 'time'),
+    );
     const goesOn = until.bands.some((band) =>
       band.intervals.some(
         (span) =>
           span.end === null || instant(span.end) > instant(evidence.asOf),
       ),
     );
-    return { cents: String(over), goesOn };
+    return {
+      cents: String(over),
+      goesOn,
+      ...(goesOn && ended > 0n && { ended: String(ended) }),
+    };
   } catch (error) {
     throw said(error);
   }
+}
+
+interface LeftOwed {
+  owed?: OwedThrough | undefined;
+  owedUnpaused?: OwedThrough | undefined;
+}
+function leaveOwed(
+  left: LeftOwed,
+  plan: BillingPlan,
+  evidence: BillingQuoteEvidence,
+) {
+  left.owed = owedThrough(plan, evidence);
+  if (evidence.pauses.length)
+    left.owedUnpaused = owedThrough(plan, { ...evidence, pauses: [] });
 }
 
 function reviewCharges(
   plan: BillingPlan,
   evidence: BillingQuoteEvidence,
   use: ServiceUseInput | undefined,
-  options:
-    | { readonly checkpoint?: boolean; owed?: OwedThrough | undefined }
-    | undefined,
+  options: ({ readonly checkpoint?: boolean } & LeftOwed) | undefined,
   said: Said,
 ) {
   // The service end is current here (actual use moved it above).
@@ -540,7 +574,7 @@ function reviewCharges(
   if (reached?.quote) {
     const { quote, cycle } = reached;
     Object.assign(evidence, reached.evidence);
-    if (options) options.owed = owedThrough(plan, evidence);
+    if (options) leaveOwed(options, plan, evidence);
     return {
       status: 'due' as const,
       cycle,
@@ -606,7 +640,32 @@ function reviewCharges(
     evidence.periodStart = cycle.start;
     quote = rate(cycle.end);
   }
-  if (options) options.owed = owedThrough(plan, evidence);
+  // PAUSE-RENT-1: the same for down time entered after a bill: later periods
+  // take off what the earlier ones cost less. One whose time costs nothing more
+  // is passed too, or it would read as if nothing after it were due. A period
+  // that still has another charge to make is billed first.
+  const periodsOf = early?.periodsOf ?? scheduled(plan, evidence);
+  while (cycle && isPaused(use) && !addsToBills(quote)) {
+    const from = instant(cycle.end);
+    const end = evidence.serviceEnd && instant(evidence.serviceEnd);
+    const later = periodsOf(
+      Math.min(instant(evidence.asOf), end || Infinity),
+      end || null,
+    ).find((o) => o.closed && o.start >= from);
+    if (!later) {
+      // Nor may it hide the period now running, once its price is reached.
+      const ahead = early?.ahead();
+      if (ahead?.quote && addsToBills(ahead.quote)) {
+        Object.assign(evidence, ahead.evidence);
+        ({ cycle, quote } = ahead);
+      }
+      break;
+    }
+    cycle = { start: iso(later.start), end: iso(later.end) };
+    evidence.periodStart = cycle.start;
+    quote = rate(cycle.end);
+  }
+  if (options) leaveOwed(options, plan, evidence);
   const quoteDigest = digest({
     cycle,
     inputDigest: quote.inputDigest,
@@ -712,6 +771,13 @@ function startService(
 const isIdle = (use: ServiceUseInput | undefined) =>
   use !== undefined &&
   engagementsWithUse(use.snapshot, use.subjectId).length === 0;
+
+/** PAUSE-RENT-1: a pause stands on the use that is billed. */
+const isPaused = (use: ServiceUseInput | undefined) =>
+  use !== undefined &&
+  engagementsWithUse(use.snapshot, use.subjectId).some(
+    ({ pauses }) => pauses.length > 0,
+  );
 
 const addsToBills = (quote: ReturnType<typeof quoteBillingCycle>) =>
   quote.lines.some((line) => BigInt(line.differenceCents) > 0n);

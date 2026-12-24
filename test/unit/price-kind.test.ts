@@ -31,8 +31,12 @@ import {
 } from '../../packages/customization/src/index.js';
 import { equalPricesWords } from '../../packages/customization/src/price-source-words.js';
 import { agreedAmountWords } from '../../packages/customization/src/priced-by-words.js';
-import { priceProposalWords } from '../../packages/customization/src/rate-price-words.js';
 import {
+  percentageChargeWords,
+  priceProposalWords,
+} from '../../packages/customization/src/rate-price-words.js';
+import {
+  PriceNotReached,
   quoteBillingCycle,
   replayBillingQuote,
 } from '../../packages/domain/src/billing/quote.js';
@@ -933,5 +937,83 @@ test('the words of a record page: what is agreed, what it leaves out, and what i
   assert.match(
     agreedAmountWords('CAD', { ...now, total: '330.00', next: '0.00' }, null),
     /the next bill for that time is CAD 0\.00\. So nothing more is charged for it\.$/u,
+  );
+});
+
+test('time that is not charged, beside a price agreed in mid-hire', () => {
+  const rule = planned();
+  const kind = set(rule, { kind: 'group', groupId: 'large' }, SMALL);
+  const tenth = agreedFrom(rule, 7, TENTH, 7.5);
+  const down = (from: number, to: number) => ({
+    pauses: [{ id: 'p', revision: '1', start: on(from), end: on(to) }],
+  });
+  const comes = (days: number, pause?: object) =>
+    amount(rule, [kind, tenth], days, undefined, pause);
+  assert.equal(comes(28), '78900', 'without a pause');
+  // Five of the first seven days, entered later: 180 + (459 - 162), then
+  // 180 + 756 - 162.
+  assert.equal(comes(14, down(1, 6)), '47700');
+  assert.equal(comes(28, down(1, 6)), '77400');
+  // Across the day the price changes: 330 + (459 - 297), then 330 + 756 - 297.
+  assert.equal(comes(14, down(5, 10)), '49200');
+  assert.equal(comes(28, down(5, 10)), '78900');
+});
+
+test('billed early, a pause that ends after the review: the price of the period is not reached by it', () => {
+  const rule = planned(false, 'days28Reached');
+  const tables = [
+    set(rule, { kind: 'group', groupId: 'large' }, SMALL),
+    agreedFrom(rule, 28, TENTH, 28.5),
+  ];
+  const at = (now: number, pauses: object[] = []) => {
+    const read = evidence(tables, 56, undefined, {
+      asOf: on(now),
+      serviceEnd: null,
+      owed: 'priceReached',
+      periodStart: on(28),
+      pauses,
+      bands: [
+        {
+          id: 'b',
+          quantity: '1',
+          intervals: [{ id: 'i', revision: '1', start: START, end: null }],
+        },
+      ],
+    });
+    return quoteBillingCycle(rule.plan as never, read, on(56)).lines[0]!
+      .entitlementCents;
+  };
+  // 16 days of the second 28 cost their price: 840 + 1,512 - 756.
+  assert.equal(at(43.5), '159600');
+  // Six days are charged so far, and it may still work again before its day.
+  assert.throws(
+    () => at(44, [{ id: 'p', revision: '1', start: on(34), end: on(58) }]),
+    PriceNotReached,
+    'billed early for time that is not charged',
+  );
+});
+
+test('the words of a percentage whose rate changed add up', () => {
+  assert.equal(
+    percentageChargeWords(
+      {
+        componentId: 'waiver',
+        occurrence: JSON.stringify(['pct', 't']),
+        derivation: [
+          {
+            rate: '12',
+            base: 'rates',
+            parts: [
+              { rate: '12', baseCents: '33000' },
+              { rate: '5', baseCents: '29700' },
+              { rate: '5', baseCents: '16200' },
+            ],
+          },
+        ],
+      },
+      [{ componentId: 'rates', occurrence: 't', entitlementCents: '78900' }],
+      { before: '3960' },
+    ),
+    'Waiver: 12 % of 330.00 + 5 % of 459.00 for the time charged since the start; 39.60 of this percentage is billed already.',
   );
 });

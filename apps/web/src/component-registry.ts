@@ -310,6 +310,7 @@ import {
   invoiceKey,
   alsoControl,
   EACH_PERIOD_CONTROL,
+  PERCENTAGE_CONTROLS,
   EARLY_START_CONTROL,
   FILL_GAPS_CONTROL,
   PRICED_BY_CONTROL,
@@ -333,6 +334,7 @@ import {
 import {
   EACH_PERIOD_WORDS,
   PRICE_LENGTH_WORDS,
+  PERCENTAGES_WORDS,
   PRICE_REACHED_WORDS,
   PRICING_WINDOW_WORDS,
 } from '../../../packages/customization/src/pricing-window-words.js';
@@ -2770,6 +2772,10 @@ function priceRuleForm(
       ],
       values.designSchedule,
     )}</select></label><p>${escapeHtml(PRICE_REACHED_WORDS)}</p>` +
+    `<fieldset><legend>Percentages of the time charged (optional)</legend><p>This form takes them only for prices that are billed at least every 28 days and as soon as the 28-day price is reached. ${escapeHtml(PERCENTAGES_WORDS)}</p>${PERCENTAGE_CONTROLS.map(
+      (control, at) =>
+        `<label>Percentage ${String(at + 1)} name<input name="${control}" maxlength="40" value="${escapeHtml(values[control] ?? '')}"></label>`,
+    ).join('')}</fieldset>` +
     pick('Who pays', 'designCustomer', rule.customers) +
     pick('Record currency', 'designCurrencyField', rule.currencies) +
     pick(
