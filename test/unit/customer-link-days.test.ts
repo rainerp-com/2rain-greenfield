@@ -228,7 +228,10 @@ test('the approver reads the days and what ends them; a link of hours reads as b
 
 test('the approver of any change reads how many customer links end with it', () => {
   assert.equal(customerLinksEndSentence(0), '');
-  assert.equal(customerLinksEndSentence(null), '');
+  assert.match(
+    customerLinksEndSentence(null),
+    /^Open links to customers, if there are any, end when this goes live\./u,
+  );
   assert.match(
     customerLinksEndSentence(1),
     /^1 open link to customers ends when this goes live\. Nothing is sent by itself/u,

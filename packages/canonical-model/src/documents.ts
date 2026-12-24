@@ -13,11 +13,12 @@ export const CUSTOMER_LINK_DAYS = 14;
 /** Said by the form, the assistant's builder and the compiler alike. */
 export const LINK_DAYS_REFUSAL =
   'Only a link that asks the customer to approve or decline can stay open for days. A link to read, to send files or to sign lasts at most 24 hours.';
-/** What the approver of any change reads while customers hold open links. */
+/** What the approver of any change reads while customers hold open links;
+ * null when they could not be counted. */
 export const customerLinksEndSentence = (count: number | null): string =>
-  count
-    ? `${String(count)} open ${count === 1 ? 'link' : 'links'} to customers ${count === 1 ? 'ends' : 'end'} when this goes live. Nothing is sent by itself: a link that was open for days then stands under “Links to send again” on its list.`
-    : '';
+  count === 0
+    ? ''
+    : `${count === null ? 'Open links to customers, if there are any, end' : count === 1 ? '1 open link to customers ends' : `${String(count)} open links to customers end`} when this goes live. Nothing is sent by itself: a link that was open for days then stands under “Links to send again” on its list.`;
 /** Elapsed hours, never calendar days: a day with a clock change is not 24. */
 export const staysOpenForDays = (link: {
   readonly maximumLifetimeHours: number;

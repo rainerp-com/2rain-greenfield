@@ -3515,7 +3515,7 @@ async function invitationWarning(
   if (service.openCustomerLinkCount)
     said.push(
       customerLinksEndSentence(
-        await service.openCustomerLinkCount(actor).catch(() => 0),
+        await service.openCustomerLinkCount(actor).catch(() => null),
       ),
     );
   return said
