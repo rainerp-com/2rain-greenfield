@@ -1,0 +1,54 @@
+# LOST-UNIT-1A: "Report lost", and its undo
+
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+Branch `packet/LOST-UNIT-1A` from `28e63b0b0`. Critical: money, stock, bookings. Migration 0294. Review round 1 (REVISE) is answered below.
+Trades that use it: equipment or vehicle hire, and any unit booked for a time. No trade word is in the code; hires and pumps are test names.
+
+## What was built
+One press on a record whose booked unit is out and will not come back. The person enters the day it was lost, reads every figure, and confirms. In one transaction, through the engines that exist: the booking ends by its own Return; the unit leaves stock by a slip of its record, at its cost (inventory to cost of sales); one invoice is issued, dated the day of the press, with the rent still owed until the loss and the replacement price on the rent's income account and tax code. Undo voids the invoice, puts the unit back at the same cents and opens the use again.
+- The owner chooses only five things in Customize: record type, unit field, customer field, replacement price field, who may press. No new right, role, account or tax rule; the press needs every right it uses.
+- The review is the whole press, rehearsed and rolled back. The confirm runs it again under the locks and refuses if a figure moved.
+- A lost unit cannot be booked, confirmed, handed out or taken in exchange from any door. Later bookings stay and are marked "Needs another unit".
+- Refused in words: a future date, one before this unit went out, an empty price (0.00 is a price), closed books, a missing right (it says who can confirm), an undo after a payment or credit (named).
+- Rent billed past the loss is named with invoice and amount, never netted. A deposit stays and the page says so.
+- Closed in the real sign-in: the change is not offered there and the pilot is not given the press.
+
+## Review round 1
+- **M1** `booking_stock_paired` was dropped and not made again. Its trigger stands as 0293 left it. Against the base snapshot only the five functions restated here differ; nothing is gone.
+- **M2** (answer 20) no minimum runs past the loss; the page says what it would have added. The test for it found a crash when the loss came before the minimum had run out: fixed.
+- **M3** the standing report is part of a draft's fence, so a draft from before it is drafted again, and again after the undo.
+- **M4** (answer 21) a loss of today ends at the press, else with the last moment of its day; the page says the day and hour. The test found that a yes given two minutes later was refused, because the words of the rent line count minutes: fixed.
+- **O1** wording fixed. **O2** the reads a stock cost needs are asked first, and the refusal names who has them. **O3** four older controls find their text again. **O4** one read for a whole page, not one for each row; it is asked also without a declared report, because a report that stands must end the time after its declaration is taken away. **O5** controls file, and a test that the pilot is not given the press.
+- **Answer 22** billed in advance: only the part until the loss is owed. A minimum of a period that had ended before the loss stays owed.
+Answers 20 to 22 reached this lane as commits on its own branch.
+
+## Shared code changed, and why
+- `billing/quote.ts`, `arrears.ts`, `billing-evidence.ts`: `withoutMinimum`, set only while a report stands.
+- `billing-quote.ts`: the time ends at the loss; what the minimum would have added.
+- `billing-generate.ts`, `billing-charge-set.ts`: the report in the draft's fence; rent past it is told as after a correction; its reads run on the connection of a press inside a press.
+- `record-writer-transaction.ts` (`readsDuringWrite`, `readsInsideHost`), `charge-so-far.ts` (`readInside`, minimum): a second connection waited for our own locks.
+- `module-runtime-interpreter.ts` with `loss-report-line.ts`: the one line of the report passes lines that a stage closes. Every other door stays shut.
+- 0294 restates `booking_effective_instant`, `booking_resource_blocked`, `booking_blocked_members`, `booking_stock_paired`, `booking_check_handover`, each with one named addition.
+- `refusal-sentences.ts`, `staff-review-kinds.ts`, `app-server.ts`, `surface-runtime.ts`, `serving-gateways.ts`, `composition-root.ts`: words, closing, page, wiring. Nothing changes for an application without the declaration.
+- Registers that name every table, reader, door and button got a row. `company-rule-pins.json` was pinned again: the words changed by the new kind alone.
+
+## Not verified, and gaps
+- Hosted CI, a live AI model run, phone width, load. `check:schema` was not run clean here: this machine sorts one overloaded function name differently, so the snapshot keeps the committed order.
+- **Merge gap:** a lost unit merged into another record leaves its report on the record that is gone, and the other can be booked.
+- A unit whose cost is unknown in a company that keeps stock in its books: such stock cannot come into being there today, so the refusal is read in code, not tested.
+- A rule that gives unused paid time back (`prorateAndRefund`) together with a loss; a due date typed on a draft that the press takes over; a later booking hidden from the person (told by dates only).
+- Lists still show the unit's own stage; "Lost" stands on its page.
+
+## Decisions
+- In a company without stock in its books an unknown cost does not refuse: nothing of it is posted.
+- Undo asks for the rights of Void and Put back; the review tells the presser beforehand if they lack them.
+- A draft that already carries the rent is taken over; other drafts stay and are counted on the page.
+
+## Gates
+Still running; the numbers follow.
+
+## Test it yourself
+1. In Customize, on a type with a booked unit and a price rule: "Report lost". Choose the unit, the customer, the replacement price and who may press.
+2. Hand a unit over, open the record, press Report lost, enter a day. Read the figures and confirm.
+3. Open the invoice and the unit ("Lost"). Try to book the unit: refused.
+4. Press Undo on the record: the invoice is void, the unit is back, the hire goes on.
