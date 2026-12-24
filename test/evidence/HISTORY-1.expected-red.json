@@ -91,8 +91,8 @@
       "name": "history-amount-in-its-currency",
       "claim": "An old amount is read with the currency it had then.",
       "file": "packages/postgres-provider/src/record-changes-read.ts",
-      "original": "      current.get(subject.recordId)![fieldId] = from;",
-      "replacement": "      if (subject !== record) current.get(subject.recordId)![fieldId] = from;",
+      "original": "      [...current].map(([id, now]) => [id, { ...now }] as const),",
+      "replacement": "      [...subjects].map(([id, { now }]) => [id, { ...now }] as const),",
       "test": {
         "files": ["test/unit/record-changes.test.ts"]
       },

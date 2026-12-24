@@ -137,10 +137,6 @@ test('the changes of a record, its lines and an item, as each person may read th
         );
         const give = await w.rolesFor('buyer');
         await give({ company: null, without: ['custom_order_read'] });
-        assert.equal(
-          (await w.read(ORDER, order.recordId, 'buyer')).found,
-          'withheld',
-        );
         // The database asks again: names go only to who may read the type.
         const names = async (company: string) => {
           const client = await pool.connect();
@@ -173,15 +169,22 @@ test('the changes of a record, its lines and an item, as each person may read th
             client.release();
           }
         };
-        assert.deepEqual(await names(f.scope), []);
-        await give({ company: other });
-        for (const company of [f.scope, other])
+        try {
           assert.equal(
-            (await w.read(ORDER, order.recordId, 'buyer', company)).found,
+            (await w.read(ORDER, order.recordId, 'buyer')).found,
             'withheld',
           );
-        assert.deepEqual(await names(f.scope), []);
-        await give({ company: null });
+          assert.deepEqual(await names(f.scope), []);
+          await give({ company: other });
+          for (const company of [f.scope, other])
+            assert.equal(
+              (await w.read(ORDER, order.recordId, 'buyer', company)).found,
+              'withheld',
+            );
+          assert.deepEqual(await names(f.scope), []);
+        } finally {
+          await give({ company: null });
+        }
         assert.deepEqual(await names(f.scope), [ANNA, BEN]);
       },
     );
