@@ -34,3 +34,7 @@ Push fix(CREDIT-AHEAD-1): round 1, code final.
 4. One test each for 1 and 2, a control for the goodwill check at Issue, and the record: results, 18 or more controls, lock order, the date of the credit.
 5. When PAUSE-RENT-1 says round 1, code final and is accepted (its review file says ACCEPT), merge it and run its and your money tests on the merged text.
 Push fix(CREDIT-AHEAD-1): round 2, code final, then docs(CREDIT-AHEAD-1): record BUILT.
+
+## PAUSE-RENT-1 is ACCEPTED (cf70dc058): merge it now, you know your side best
+Merge origin/packet/PAUSE-RENT-1 into your branch by meaning (its migration keeps its place, yours moves up). Read the join part of claude/review-PAUSE-RENT-1. Your guard in the `arrears.ts` loop may stop only the GIVING BACK, not the passing of a period that costs nothing (the exact line is in that review). Prove: 1,700.00 with your rule on; the same once with the credit already given before the charge goes on; 350.00 of 400.00 with its 50.00 credit, then 150.00 + 300.00.
+Push `merge(CREDIT-AHEAD-1): PAUSE-RENT-1, code final`, then the record with real results as `docs(CREDIT-AHEAD-1): record BUILT`. Your round 2 and this merge are read together.
