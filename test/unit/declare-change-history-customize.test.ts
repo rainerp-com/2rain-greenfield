@@ -42,7 +42,8 @@ test('the list is put on a page and taken off again, and leaves no trace', () =>
   const before = authoredWith(orderTypes());
   const on = authoredWith([...orderTypes(), shows(ORDER)]);
   assert.deepEqual(on.changeHistories, [{ entityId: ORDER }]);
-  const { changeHistories: _, ...rest } = on;
+  const rest = { ...on };
+  delete rest.changeHistories;
   assert.deepEqual(rest, before, 'no permission, action or field is written');
   assert.deepEqual(
     authoredWith([...orderTypes(), shows(ORDER), shows(ORDER, false)]),
