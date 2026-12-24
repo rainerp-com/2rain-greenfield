@@ -306,6 +306,9 @@ export const reachabilityProducers = [
     'test/unit/steps-beside-others.test.ts',
     'test/unit/credit-ahead-customize.test.ts',
     'test/unit/pause-rent-customize.test.ts',
+    'test/unit/pricing-opening.test.ts',
+    'test/unit/price-kind-forms.test.ts',
+    'test/unit/price-kind.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',

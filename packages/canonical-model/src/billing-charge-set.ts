@@ -8,6 +8,11 @@ import {
   type BillingQuoteEvidence,
 } from './billing-evidence.js';
 import {
+  agreedOnRecord,
+  pinnedSet,
+  pinnedTables,
+} from './billing-selection.js';
+import {
   coverOf,
   coverSpans,
   daysWithin,
@@ -78,6 +83,10 @@ export interface BillingSourceFence {
    * price is reached. Its periods are shorter than those of the same rule
    * without that. Kept with the line, never compared. */
   readonly reached?: true | undefined;
+  /** PRICE-KIND-1: the price last agreed on the record, or taken back, when it
+   * was worked out (`newestOnRecord`). A draft from before a later one is
+   * stale: it was made at another price. Absent without any. */
+  readonly agreed?: string | undefined;
   /** FEE-28-1: beside `reached`, the percentages the rule charged on this time
    * (`reachedPercentages`); absent without any. Kept with the line, never
    * compared. */
@@ -139,6 +148,7 @@ export function sameFence(a: BillingSourceFence, b: BillingSourceFence) {
     a.recordId === b.recordId &&
     a.revision === b.revision &&
     a.cursor === b.cursor &&
+    (a.agreed ?? null) === (b.agreed ?? null) &&
     (a.parent?.recordId ?? null) === (b.parent?.recordId ?? null) &&
     (a.parent?.revision ?? null) === (b.parent?.revision ?? null)
   );
@@ -969,12 +979,33 @@ export function usablePins(
   current: BillingSourceFence,
   tables: BillingQuoteEvidence['tables'],
 ): BillingCoverage['termPins'] {
-  if (liveCoverage(coverage, current).live.length) return coverage.termPins;
-  const known = new Set(
-    tables.map(({ publishedAt, ...table }) => {
-      void publishedAt; // a pin digests the price list without it
-      return digest(table);
-    }),
+  const { live } = liveCoverage(coverage, current);
+  // PRICE-KIND-1: a pin holds a price for time an issued line bills. One only
+  // a draft left behind never outlives a price agreed on the record since, or
+  // one that was agreed and taken back: a person chose otherwise.
+  const agreed = tables.some((t) => t.selector.kind === 'record');
+  if (live.length && !agreed) return coverage.termPins;
+  const issuedThrough = Math.max(
+    ...live.flatMap((line) =>
+      line.issued ? [Date.parse(line.periodEnd)] : [],
+    ),
   );
-  return coverage.termPins.filter((pin) => known.has(pin.tableDigest));
+  return coverage.termPins.filter((pin) => {
+    if (Date.parse(pin.opening) < issuedThrough) return true;
+    const held = pinnedTables(tables, pin.version);
+    if (
+      !held ||
+      pin.tableDigest !==
+        pinnedSet({
+          table: held.table,
+          assignment: null,
+          ...(held.fill && { fill: { table: held.fill } }),
+        }).tableDigest
+    )
+      return false;
+    const agreed = agreedOnRecord(tables, Date.parse(pin.opening))?.version;
+    return agreed === undefined
+      ? held.table.selector.kind !== 'record'
+      : held.table.version === agreed;
+  });
 }

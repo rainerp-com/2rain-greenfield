@@ -13,6 +13,8 @@ import {
 } from '@north-star/compiler';
 import {
   BILLING_GENERATE_CAPABILITY,
+  BILLING_LINE_WORDS_LIMIT,
+  billingPeriods,
   billingEvidenceQuery,
   hasBillingPriceReached,
   hasBillingUnusedTimeCredit,
@@ -122,6 +124,11 @@ import {
 import { unreadPauseEdges } from '../../canonical-model/src/billing-pauses.js';
 import { planPriceUnits } from '../../customization/src/booked-record-draft.js';
 import {
+  noCloserWords,
+  priceSourceOnInvoice,
+  priceSourceWords,
+} from '../../customization/src/price-source-words.js';
+import {
   creditedBesidePauseWords,
   overBilledByPauseWords,
   pausedChargeWords,
@@ -135,6 +142,19 @@ import {
   unusedTimeWords,
   type RatedTime,
 } from '../../customization/src/rate-price-words.js';
+import { ratePlanDigest } from './billing-terms.js';
+import { equalPricesWords } from '../../customization/src/price-source-words.js';
+import {
+  AmbiguousPrices,
+  newestOnRecord,
+  type PriceSource,
+} from '../../canonical-model/src/billing-selection.js';
+import {
+  AGREED_PRICE_BINDING,
+  agreedPriceCursor,
+} from './agreed-price-fence.js';
+import { pricedNames } from './priced-names.js';
+import { billedCustomerName } from './rate-prices.js';
 import { serviceUseFence, serviceUseSameThings } from './service-use-fence.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';
@@ -306,7 +326,10 @@ export async function refuseChargedBefore(
       !now.documentArchived &&
       now.revision === charge.lineRevision &&
       (due
-        ? sameFence(charge.fence, due.current)
+        ? sameFence(
+            { ...charge.fence, agreed: undefined },
+            { ...due.current, agreed: undefined },
+          )
         : charge.fence.revision === o.expectedRevision)
     );
   };
@@ -415,7 +438,9 @@ export function bindingRefusal(error: unknown): string | null {
       ? null
       : (error.sentence ?? REASONS[error.code] ?? UNWORDED);
   const worded = Object.hasOwn(REASONS, error.message)
-    ? REASONS[error.message]!
+    ? error instanceof AmbiguousPrices
+      ? `${REASONS[error.message]!}: ${equalPricesWords(error.tables)}`
+      : REASONS[error.message]!
     : null;
   return REVIEW_CODES.has(code)
     ? (worded ?? UNWORDED)
@@ -884,10 +909,12 @@ export async function reviewChargeBinding(
     x: Awaited<ReturnType<typeof billingServiceReview>>,
   ): BillingSourceFence => {
     if (x.kind !== 'review') throw unbound();
+    const agreed = newestOnRecord(x.evidence.tables)?.version;
     return {
       recordId: x.source.recordId,
       revision: x.source.revision,
       cursor: x.use?.cursor ?? String(x.source.revision),
+      ...(agreed !== undefined && { agreed }),
       ...(x.source.parent && {
         parent: {
           recordId: x.source.parent.recordId,
@@ -1094,6 +1121,32 @@ export async function reviewChargeBinding(
       settled || waits || overBilled !== undefined,
     );
     if (set.status === 'refused') refused('billing.negativeDifference');
+    const sources = await sourceWords(
+      o,
+      plan,
+      due?.quote.priceSources ?? [],
+      reviewed.evidence.priced,
+      customerId,
+    );
+    const notCharged = notChargedOn(
+      { reviewed, set, coverage, current, stored: stored.lines },
+      plan,
+    );
+    const reasonsWith = (words: ReadonlyMap<string, string>) =>
+      due
+        ? chargeReasons(
+            plan,
+            due.quote,
+            words,
+            earlyHandOver(reviewed.evidence),
+            notCharged,
+            together
+              ? []
+              : liveCoverage(coverage, current).live.filter(
+                  (line) => !storedIds.has(line.lineId),
+                ),
+          )
+        : new Map<string, string>();
     return {
       plan,
       coverage,
@@ -1106,22 +1159,9 @@ export async function reviewChargeBinding(
       due,
       closed,
       set,
-      reasons: due
-        ? chargeReasons(
-            plan,
-            due.quote,
-            earlyHandOver(reviewed.evidence),
-            notChargedOn(
-              { reviewed, set, coverage, current, stored: stored.lines },
-              plan,
-            ),
-            together
-              ? []
-              : liveCoverage(coverage, current).live.filter(
-                  (line) => !storedIds.has(line.lineId),
-                ),
-          )
-        : new Map<string, string>(),
+      reasons: reasonsWith(sources.page),
+      // The line is stored and goes to the customer.
+      lineReasons: reasonsWith(sources.line),
       runs: runDays(reviewed.evidence),
       quantity: reviewed.evidence.bands[0]?.quantity,
       presses,
@@ -1332,6 +1372,8 @@ function chargeReasons(
       readonly occurrence: string;
     })[];
   },
+  /** PRICE-KIND-1: which prices each charge used, said after its rates. */
+  sources: ReadonlyMap<string, string>,
   early: ReturnType<typeof earlyHandOver>,
   /** PAUSE-RENT-1: by line, the time of it that is not charged, in words. */
   paused: ReadonlyMap<string, string>,
@@ -1340,7 +1382,12 @@ function chargeReasons(
   const reasons = new Map<string, string>();
   const said =
     early && earlyChargeWords(early, plan.bindings!.agreedInterval!.zone);
-  if ((planPriceUnits(plan)?.length ?? 0) < 2 && !said && !paused.size)
+  if (
+    (planPriceUnits(plan)?.length ?? 0) < 2 &&
+    !said &&
+    !sources.size &&
+    !paused.size
+  )
     return reasons;
   const windows = quote.timeWindows ?? [];
   const time = new Set(
@@ -1354,6 +1401,7 @@ function chargeReasons(
     ]
       .filter(Boolean)
       .join(' ');
+    const source = sources.get(reasonKey(line)) ?? '';
     const billed = {
       before: line.allocatedCents,
       now: line.differenceCents,
@@ -1381,10 +1429,75 @@ function chargeReasons(
           ),
           billed,
           lead,
+          BILLING_LINE_WORDS_LIMIT - (source ? source.length + 1 : 0),
         );
-    if (words) reasons.set(reasonKey(line), words);
+    const all = [words, source].filter(Boolean).join(' ');
+    if (all)
+      reasons.set(
+        reasonKey(line),
+        all.length > BILLING_LINE_WORDS_LIMIT && words ? words : all,
+      );
   }
   return reasons;
+}
+/** PRICE-KIND-1: which published prices each charge used, by component and
+ * occurrence, with the names the person may read. */
+async function sourceWords(
+  { queryGateway, view, company }: ChargeReviewReads,
+  plan: ChargePlan,
+  sources: readonly PriceSource[],
+  /** What the record has: named when the list's price is used instead. */
+  thing: BillingQuoteEvidence['priced'],
+  customerId: string,
+): Promise<{
+  readonly page: ReadonlyMap<string, string>;
+  readonly line: ReadonlyMap<string, string>;
+}> {
+  const page = new Map<string, string>();
+  const line = new Map<string, string>();
+  const customer = () =>
+    billedCustomerName(view, queryGateway, plan, customerId, company);
+  for (const source of sources) {
+    const component = plan.components.find((c) => c.id === source.componentId);
+    const said = {
+      ...source,
+      offered: billingPeriods.filter(
+        (period) =>
+          component?.kind === 'time' &&
+          component.rates[period] !== undefined &&
+          !source.leftOut.includes(period),
+      ),
+    };
+    const list = source.selector.kind === 'base';
+    const names = await pricedNames(
+      view,
+      queryGateway,
+      plan,
+      company,
+      list
+        ? {
+            ...(thing?.itemId && { itemId: thing.itemId }),
+            ...(thing?.groupId && { groupId: thing.groupId }),
+          }
+        : source.selector,
+      customer,
+    );
+    page.set(
+      reasonKey(source),
+      priceSourceWords(
+        said,
+        names,
+        list
+          ? noCloserWords(
+              { item: !!thing?.itemId, group: !!thing?.groupId },
+              names,
+            )
+          : '',
+      ),
+    );
+    line.set(reasonKey(source), priceSourceOnInvoice(said, names));
+  }
+  return { page, line };
 }
 /**
  * PAUSE-RENT-1: hours a meter counts are told apart by a pause only where a
@@ -2233,7 +2346,7 @@ function generateExecutor(
                 plan,
                 classify,
                 lines,
-                reasons,
+                lineReasons,
                 set,
                 storedLines,
                 quantity,
@@ -2265,7 +2378,7 @@ function generateExecutor(
                         fieldId,
                         value:
                           plan.bindings?.drafts?.wordsFieldId === fieldId
-                            ? (reasons.get(reasonKey(line)) ?? null)
+                            ? (lineReasons.get(reasonKey(line)) ?? null)
                             : null,
                       })),
                     }),
@@ -2391,33 +2504,50 @@ function generateExecutor(
                 operationId: r.definition.operationId,
                 requestKey: r.idempotencyKey,
                 said,
-                rows: supplies.flatMap(({ plan, lines, sources, reviewed }) =>
-                  lines.map((line) => ({
-                    legalEntityId: company,
-                    itemId: documentId!,
-                    lineId: line.lineId,
-                    lineRevision: 1,
-                    // BILL-AT-CAP-1: a period billed once its price is
-                    // reached is earned already: its whole amount is what the
-                    // time until the review costs by itself.
-                    earnedPeriodEnd:
-                      reviewed.evidence.owed === undefined
-                        ? line.periodEnd
-                        : earlier(line.periodEnd, reviewed.evidence.asOf),
-                    counterpartyId: customerId,
-                    currency,
-                    // The idempotence key: one live draft line per charge.
-                    supplyKey: JSON.stringify([
-                      entity.entityId,
-                      recordId,
-                      plan.id,
-                      line.componentId,
-                      line.occurrence,
-                      line.periodEnd,
-                    ]),
-                    sources,
-                    useFences: reviewed.use ? [reviewed.use] : [],
-                  })),
+                rows: supplies.flatMap(
+                  ({ plan, lines, sources, reviewed, current: fenced }) =>
+                    lines.map((line) => ({
+                      legalEntityId: company,
+                      itemId: documentId!,
+                      lineId: line.lineId,
+                      lineRevision: 1,
+                      // BILL-AT-CAP-1: a period billed once its price is
+                      // reached is earned already: its whole amount is what the
+                      // time until the review costs by itself.
+                      earnedPeriodEnd:
+                        reviewed.evidence.owed === undefined
+                          ? line.periodEnd
+                          : earlier(line.periodEnd, reviewed.evidence.asOf),
+                      counterpartyId: customerId,
+                      currency,
+                      // The idempotence key: one live draft line per charge.
+                      supplyKey: JSON.stringify([
+                        entity.entityId,
+                        recordId,
+                        plan.id,
+                        line.componentId,
+                        line.occurrence,
+                        line.periodEnd,
+                      ]),
+                      sources,
+                      useFences: [
+                        ...(reviewed.use ? [reviewed.use] : []),
+                        ...(plan.bindings?.pricedBy
+                          ? [
+                              {
+                                binding: AGREED_PRICE_BINDING,
+                                queryId: r.readBackDefinition.queryId,
+                                entityId: entity.entityId,
+                                recordId,
+                                cursor: agreedPriceCursor(
+                                  ratePlanDigest(plan),
+                                  fenced.agreed,
+                                ),
+                              },
+                            ]
+                          : []),
+                      ],
+                    })),
                 ),
                 withdrawn: withdraw,
               });

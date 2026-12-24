@@ -38,6 +38,15 @@ export type ChargeSoFar =
       /** BILL-AT-CAP-1: more is billed than the time until now costs, in
        * words with the amount, for each rule of which that is so. */
       readonly overBilled?: readonly string[];
+      /** PRICE-KIND-1, only where it was asked: what the time until now comes to
+       * under one rule, also of a period that still runs; what of it stands on
+       * invoices, what the next bill is, and whether a draft stands. */
+      readonly comesTo?: {
+        readonly total: string;
+        readonly billed: string;
+        readonly next: string;
+        readonly drafts: boolean;
+      };
       /** What "Ready to bill" says beside the amount, when it asked. */
       readonly due?: DueNow;
     }

@@ -1,4 +1,5 @@
 import { BillingReviewRefusal } from './billing-evidence.js';
+import { AGREED_FOR_ANOTHER } from './billing-selection.js';
 
 /**
  * BILLING-BINDINGS-1B2: the possession refusals' sentences, beside the
@@ -109,6 +110,13 @@ export function issuedChargesUnmatched(
   );
 }
 
+/** PRICE-KIND-1: a rule prices what is booked, and nothing is. */
+export const pricedItemMissing = () =>
+  new BillingReviewRefusal(
+    'billing.pricedItemMissing',
+    'The billed record has nothing booked to price',
+    'The price of this record goes by what is booked on it, and nothing is booked now. Book it first, then generate charges again.',
+  );
 /** PAUSE-RENT-1: hours billed by meter readings are told apart by time only
  * where a reading stands. A pause without one at its two ends would leave the
  * hours beside it off the bill, so it is asked for instead. `missing`: when. */
@@ -247,6 +255,10 @@ const ANSWERS: Readonly<
       ] as const,
     ]),
   ),
+  [AGREED_FOR_ANOTHER]: [
+    'billing.pricedItemMissing',
+    'The price agreed for this record was agreed for something else than what is on it now. Under “Show prices”, agree the price again or take it back, then generate charges again.',
+  ],
   ...Object.fromEntries(
     [
       'Pinned billing terms are no longer published',

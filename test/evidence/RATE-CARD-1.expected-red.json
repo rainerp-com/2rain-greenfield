@@ -217,8 +217,8 @@
       "name": "rc1-price-of-set-replaced",
       "claim": "Every price typed for a rule is published as typed (silent harm: one price of the set dropped and another charged in its place).",
       "file": "packages/postgres-provider/src/rate-prices.ts",
-      "original": "            plan.slots.map((slot) => [slot.id, amounts[slot.id]!]),",
-      "replacement": "            plan.slots.map((slot) => [slot.id, amounts[plan.slots[0]!.id]!]),",
+      "original": "            : amounts[slot.id] || undefined;",
+      "replacement": "            : amounts[plan.slots[0]!.id] || undefined;",
       "test": {
         "files": ["test/unit/rate-card.test.ts"]
       },

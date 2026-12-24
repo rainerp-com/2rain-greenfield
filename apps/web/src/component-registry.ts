@@ -312,6 +312,8 @@ import {
   EACH_PERIOD_CONTROL,
   PERCENTAGE_CONTROLS,
   EARLY_START_CONTROL,
+  FILL_GAPS_CONTROL,
+  PRICED_BY_CONTROL,
   staffDesignControls,
   type StaffDesignOffers,
   type StaffDesignScreen,
@@ -341,6 +343,10 @@ import {
   EARLY_STARTS,
   EARLY_START_WORDS,
 } from '../../../packages/customization/src/early-start-words.js';
+import {
+  GAPS_WORDS,
+  PRICED_BY_ORDER,
+} from '../../../packages/customization/src/priced-by-words.js';
 import { postingRoleLabel } from '../../../packages/customization/src/open-item-posting.js';
 
 export interface SurfaceRelationPickerOption {
@@ -2744,6 +2750,17 @@ function priceRuleForm(
           values[EARLY_START_CONTROL] ?? 'agreedStart',
         )}</select></label>`
       : '<input type="hidden" name="designEarly" value="actualEnd">') +
+    (rule.pricedBy?.length
+      ? `<label>Its prices are<select name="${PRICED_BY_CONTROL}">${designOptions(
+          [
+            ['', 'The same for everything'],
+            ...rule.pricedBy.map(
+              (by) => [by.id, `Can differ for ${by.label}`] as const,
+            ),
+          ],
+          values[PRICED_BY_CONTROL],
+        )}</select></label><label><input type="checkbox" name="${FILL_GAPS_CONTROL}" value="1"${values[FILL_GAPS_CONTROL] ? ' checked' : ''}>When a price is left out, use the price for everyone (only when prices can differ)</label><p>${escapeHtml(PRICED_BY_ORDER)} ${escapeHtml(GAPS_WORDS.leave)}</p>`
+      : '') +
     `<label>When it is billed<select name="designSchedule">${designOptions(
       [
         [

@@ -35,6 +35,7 @@ import { digest } from './terms.js';
 import {
   periodKind,
   type OwedThrough,
+  type TimeSoFar,
 } from '../../../canonical-model/src/billing-cover.js';
 import {
   advanceComponentIds,
@@ -364,6 +365,9 @@ export function reviewArrearsCharges(
      * service now starts at another moment. */
     readonly billedFrom?: readonly BilledStart[] | undefined;
     owed?: OwedThrough | undefined;
+    /** PRICE-KIND-1: asked for by `asked`: what the time until the review comes
+     * to, also of a period that still runs, and what of it is not billed. */
+    soFar?: 'asked' | TimeSoFar | null | undefined;
     /** PAUSE-RENT-1: the same with its pauses counted as use, only when it has
      * any: whether taking them off changes the price is asked, never guessed. */
     owedUnpaused?: OwedThrough | undefined;
@@ -409,6 +413,8 @@ export function reviewArrearsCharges(
   if (options?.billedFrom && evidence.termPins)
     evidence.termPins = [...movedTermPins(plan, evidence, options.billedFrom)];
   const said = wordsFor(evidence, use, options?.billedFrom !== undefined);
+  if (options?.soFar === 'asked')
+    options.soFar = timeSoFar(plan, structuredClone(evidence), use);
   const paused = isPaused(use) && !hasBillingUnusedTimeCredit(plan);
   if (!hasBillingPriceReached(plan) && !paused)
     return reviewCharges(plan, evidence, use, options, said);
@@ -427,6 +433,54 @@ export function reviewArrearsCharges(
     ? { ...review, waits: true as const }
     : review;
 }
+
+/** Null when it cannot be told: a figure is then left out, never guessed. */
+function timeSoFar(
+  plan: BillingPlan,
+  evidence: BillingQuoteEvidence,
+  use: ServiceUseInput | undefined,
+): TimeSoFar | null {
+  const through = Math.min(
+    instant(evidence.asOf),
+    evidence.serviceEnd === null ? Infinity : instant(evidence.serviceEnd),
+  );
+  if (through <= instant(evidence.anchor) || isIdle(use))
+    return evidence.allocations.length ? null : { total: '0', unbilled: '0' };
+  try {
+    const { lines } = quoteBillingCycle(
+      plan,
+      untilNow(plan, evidence, use),
+      iso(through),
+    );
+    const sum = (of: (line: (typeof lines)[number]) => bigint) =>
+      String(lines.reduce((total, line) => total + of(line), 0n));
+    return {
+      total: sum((line) => BigInt(line.entitlementCents)),
+      unbilled: sum((line) => {
+        const more = BigInt(line.differenceCents);
+        return more > 0n ? more : 0n;
+      }),
+    };
+  } catch {
+    return null;
+  }
+}
+/** The evidence of all the time until the review. */
+const untilNow = (
+  plan: BillingPlan,
+  evidence: BillingQuoteEvidence,
+  use: ServiceUseInput | undefined,
+) => ({
+  ...evidence,
+  periodStart: evidence.anchor,
+  ...(use &&
+    serviceUseCoverage(
+      use,
+      plan.serviceUnit,
+      evidence.asOf,
+      evidence.serviceEnd,
+    )),
+});
 
 /** More is billed than the time until the review costs. */
 export interface OverBilled {
@@ -464,17 +518,7 @@ function overBilledOf(
   if (through <= instant(evidence.anchor) || isIdle(use))
     return { cents: String(billed), goesOn: true };
   try {
-    const until = {
-      ...evidence,
-      periodStart: evidence.anchor,
-      ...(use &&
-        serviceUseCoverage(
-          use,
-          plan.serviceUnit,
-          evidence.asOf,
-          evidence.serviceEnd,
-        )),
-    };
+    const until = untilNow(plan, evidence, use);
     const { lines } = quoteBillingCycle(plan, until, iso(through));
     const overOf = (of: typeof lines) =>
       of.reduce((sum, line) => {

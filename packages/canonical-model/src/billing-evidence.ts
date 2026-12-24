@@ -25,7 +25,8 @@ export class BillingReviewRefusal extends Error {
       | 'billing.readingsInvalid'
       | 'billing.pauseNeedsReadings'
       | 'billing.periodTooLong'
-      | 'billing.pricesReplaced',
+      | 'billing.pricesReplaced'
+      | 'billing.pricedItemMissing',
     message: string,
     readonly sentence?: string,
     /** The instants a sentence was built from, so a caller that knows more
@@ -164,6 +165,16 @@ export const BillingQuoteEvidenceSchema = z.strictObject({
   // EARLY-OUT-1, only when the plan charges from an early hand-over and there
   // was one: the start that was agreed. `anchor` is then the hand-over.
   agreedStart: time.optional(),
+  // PRICE-KIND-1, only for a plan with `bindings.pricedBy`: what the billed
+  // record's prices may be for, beside the record (`serviceId`) itself.
+  priced: z
+    .strictObject({
+      itemId: id.optional(),
+      groupId: id.optional(),
+      // When it was handed over: prices published since are for others.
+      frozenAt: time.optional(),
+    })
+    .optional(),
 });
 export type BillingQuoteEvidence = z.infer<typeof BillingQuoteEvidenceSchema>;
 

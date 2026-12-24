@@ -170,7 +170,7 @@ export const CAPABILITY_INSERTS: Readonly<Record<string, CapabilityInsertRow>> =
     ),
     [BILLING_QUOTE_CAPABILITY]: one(
       'none',
-      'a quote is a read: billing_quote_terms, billing_quote_terms_page and billing_coverage_state write nothing',
+      'a quote is a read: billing_quote_terms, billing_quote_terms_page, billing_quote_terms_for and billing_coverage_state write nothing',
       'none',
     ),
     [BILLING_TERMS_CAPABILITY]: one(

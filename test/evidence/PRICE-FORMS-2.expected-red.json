@@ -6,8 +6,8 @@
       "name": "pf2-price-of-another-customer",
       "claim": "A price stored for one customer is never selected for another (silent harm: another customer is charged it). The database’s own read filters it too.",
       "file": "packages/canonical-model/src/billing-selection.ts",
-      "original": "    if (s.kind === 'customer' && s.customerId !== customer) continue;\n",
-      "replacement": "",
+      "original": "      return s.customerId === customer;\n",
+      "replacement": "      return true;\n",
       "test": {
         "files": ["test/unit/rate-prices.test.ts"]
       },
@@ -123,8 +123,8 @@
       "name": "pf2-after-last-day-hidden",
       "claim": "The confirmation of a price says what is charged after its last day, or once a later price takes over (silent harm: a February offer of CAD 30.00 ends the customer’s CAD 40.00 for good, and March is charged CAD 45.00 without anybody being told).",
       "file": "packages/postgres-provider/src/rate-prices.ts",
-      "original": "words: said(whyWords(then, at), changesAfter(then, at), holders)",
-      "replacement": "words: said(whyWords(then, at), holders)",
+      "original": "              whyWords(then, at),\n              changesAfter(then, at),\n              holders,\n",
+      "replacement": "              whyWords(then, at),\n              holders,\n",
       "test": {
         "files": ["test/postgres/customer-price-form.test.ts"]
       },
@@ -150,8 +150,8 @@
       "name": "pf2-list-holders-untold",
       "claim": "The confirmation of a list’s price says what the customers who hold the list are charged after its last day, also from the record of one who does not (silent harm: every customer on the list falls to another price unannounced).",
       "file": "packages/postgres-provider/src/rate-prices.ts",
-      "original": "words: said(whyWords(then, at), changesAfter(then, at), holders)",
-      "replacement": "words: said(whyWords(then, at), changesAfter(then, at))",
+      "original": "              whyWords(then, at),\n              changesAfter(then, at),\n              holders,\n",
+      "replacement": "              whyWords(then, at),\n              changesAfter(then, at),\n",
       "test": {
         "files": ["test/postgres/customer-price-form.test.ts"]
       },
@@ -262,8 +262,8 @@
       "name": "pf2-older-review-confirmed",
       "claim": "A price or list reviewed before another one was published is reviewed again (silent harm: “the list given last comes first” was read, and another list comes first).",
       "file": "apps/web/src/surface-runtime.ts",
-      "original": "          ) !== priceShown\n",
-      "replacement": "          ) === undefined\n",
+      "original": "        if (!now.published(text) && still !== priceShown)",
+      "replacement": "        if (!now.published(text) && still === undefined)",
       "test": {
         "files": ["test/postgres/customer-price-form.test.ts"]
       },

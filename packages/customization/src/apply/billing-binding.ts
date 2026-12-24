@@ -63,7 +63,8 @@ import {
   chargeStagesPrecondition,
 } from '../charge-stages.js';
 import type { SingleCustomizationPatch } from '../patch.js';
-import { recordComposition } from './editor.js';
+import { pricedByResolves } from '../../../canonical-model/src/billing-priced-by.js';
+import { linkTarget, recordComposition } from './editor.js';
 import { addField } from './field.js';
 import {
   type Json,
@@ -200,6 +201,58 @@ function rolesProblem(
   if (canonicalZone(patch.roles.zone) !== patch.roles.zone)
     return `Choose a time zone by its full name, such as America/Edmonton.`;
   return null;
+}
+
+const pricedByProblem = (billedLabel: string) =>
+  `Choose what the prices go by: something a tracked booking role of ${billedLabel} hands over, or a link of ${billedLabel}, to a record type with a list, a page and a name.`;
+/** PRICE-KIND-1: the choice with the types, gets and name fields it reads. */
+function pricedByOf(
+  work: Json,
+  { item, group, gaps }: NonNullable<BindRatePlan['pricedBy']>,
+): Json | null {
+  const linked = (relationId: string) =>
+    targetOf(
+      rows(work, 'relations').find((r) => r.relationId === relationId)
+        ?.targetEntity,
+    );
+  const named = (entityId: string | undefined) => {
+    const found = entityId === undefined ? null : linkTarget(work, entityId);
+    return (
+      found && {
+        entityId,
+        queryId: found.getQueryId,
+        nameFieldId: found.fieldId,
+      }
+    );
+  };
+  const booked =
+    item && 'slotId' in item
+      ? rows(work, 'operations')
+          .map((op) => op.booking as Json | undefined)
+          .find((b) => b?.slotId === item.slotId)
+      : undefined;
+  const itemName =
+    item &&
+    named(
+      'slotId' in item
+        ? (booked?.resourceEntity as string | undefined)
+        : linked(item.link),
+    );
+  const groupName = group === undefined ? undefined : named(linked(group));
+  if (itemName === null || groupName === null) return null;
+  return {
+    ...(item && {
+      item: {
+        source:
+          'slotId' in item
+            ? { kind: 'booked', slotId: item.slotId }
+            : { kind: 'link', relationId: item.link },
+        ...itemName,
+      },
+    }),
+    ...(group !== undefined && { group: { relationId: group, ...groupName } }),
+    ...(gaps && { gaps }),
+  };
 }
 
 export function bindRatePlan(
@@ -599,6 +652,11 @@ export function bindRatePlan(
         }
       : { kind: 'agreedInterval' },
   };
+  if (patch.pricedBy) {
+    const pricedBy = pricedByOf(work, patch.pricedBy);
+    if (!pricedBy) return invalid(pricedByProblem(billedLabel));
+    bound.bindings = { ...(bound.bindings as Json), pricedBy };
+  }
   const requirements = rows(work, 'capabilityRequirements');
   const require = (capabilityId: string, effects: string[]) => {
     if (!requirements.some((c) => c.capabilityId === capabilityId))
@@ -782,6 +840,8 @@ export function bindRatePlan(
     return invalid(
       `Choose a currency field and a start and end date-time on ${billedLabel}.`,
     );
+  if (patch.pricedBy && !pricedByResolves(after, afterPlan, patch.billedType))
+    return invalid(pricedByProblem(billedLabel));
   if (patch.drafts && document) {
     const bindingAfter = bindOpenItems(after);
     const item =
