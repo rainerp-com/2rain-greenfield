@@ -34,7 +34,7 @@ Status: BUILT (first run of the three scenario files; what was not run is named 
 | S29 closing | refused while out passes; **wrong today** | the hire of a lost pump cannot be closed: "Close cannot go ahead while this record has an open booking: Pump (in use). ..." |
 | S30 lost at the customer | passes, without the 4,500.00 charge | 270.00 to the return |
 | S35 deposit | paying from it passes | see SCENARIOS-MAKE 1; paying the rest back and the refusals were not run |
-| S37 billed ahead, back early | cannot be set up | "prorateAndRefund requires customer credit balances": a bill made ahead gives nothing back by itself |
+| S37 billed ahead, back early | can be set up since CREDIT-AHEAD-1 | a person drafts and issues the credit for the time not used; the amounts are in its own tests |
 | S43 customer on hold | passes; an unanswered box since HIRE-RIGHT-1 | a customer whose "On hold" box was never answered is not on hold |
 | S44 deleting | refused each time, with the reason since HIRE-RIGHT-1 | booked: "Cancel the booking first"; out: "Return it first"; later: the kind of record that still names it |
 

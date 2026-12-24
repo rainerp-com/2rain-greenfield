@@ -225,6 +225,7 @@ const NEVER_A_STEP = {
   MODULE_NAMED_RECORD_MERGED: 'a step names no record',
   MODULE_MERGE_STOCK_MOVED: 'a step restores nothing',
   ORDERED_FOR_EXTRA: 'a step writes no line',
+  MODULE_ARCHIVE_BOOKED: 'a step archives nothing',
 } as const;
 /** Known to the page by a sentence of its catalogue, not by the message. */
 const BY_CATALOGUE = [

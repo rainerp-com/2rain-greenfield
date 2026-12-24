@@ -12,7 +12,10 @@ import {
   BILLING_REACHED_PERCENTAGE_SURFACE_READER,
   BILLING_UNUSED_TIME_SURFACE_READER,
 } from '../../packages/canonical-model/src/billing.js';
-import { BOOKING_PAUSE_OPERATION_READER } from '../../packages/canonical-model/src/booking.js';
+import {
+  BOOKING_LATER_OPERATION_READER,
+  BOOKING_PAUSE_OPERATION_READER,
+} from '../../packages/canonical-model/src/booking.js';
 import { GIVEN_TEXT_OPERATION_READER } from '../../packages/canonical-model/src/move-condition.js';
 import {
   blockHost,
