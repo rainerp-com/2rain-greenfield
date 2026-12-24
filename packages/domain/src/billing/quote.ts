@@ -258,11 +258,24 @@ export function quoteBillingCycle(
 ) {
   return calculate(
     plan,
-    { ...evidence, coverageThrough: through },
+    { ...otherQuantities(evidence), coverageThrough: through },
     undefined,
     planCalculation(plan, BILLING_CYCLE_CALCULATION),
     explained,
   );
+}
+/** REPEAT-BILL-1: what `billedQuantities` say beside the bands as they are now;
+ * absent when every invoiced day was charged for the quantity of now, so the
+ * quote of a service whose quantity never changed keeps its bytes. */
+function otherQuantities(evidence: BillingQuoteEvidence) {
+  const { billedQuantities: earlier, ...now } = evidence;
+  return earlier?.some(({ quantity }) =>
+    evidence.bands.some(
+      (band) => decimal(band.quantity).compare(decimal(quantity)) !== 0,
+    ),
+  )
+    ? evidence
+    : now;
 }
 export function replayBillingQuote(
   quote: ReturnType<typeof quoteBillingService>,
@@ -670,6 +683,48 @@ function calculate(
   );
   if (allocations.size !== e.allocations.length)
     throw new Error('Duplicate prior allocation');
+  // REPEAT-BILL-1: days invoiced for another quantity than the service has now.
+  const invoicedFor = new Map<
+    string,
+    { start: number; end: number; quantity: Fraction }[]
+  >();
+  for (const days of e.billedQuantities ?? []) {
+    const k = occurrenceId(days.componentId, days.occurrence);
+    invoicedFor.set(k, [
+      ...(invoicedFor.get(k) ?? []),
+      {
+        start: instant(days.start),
+        end: instant(days.end),
+        quantity: decimal(days.quantity),
+      },
+    ]);
+  }
+  /** The quantity one occurrence of a fee was invoiced for, or the present. */
+  const quantityOf = (id: string, occurrence: string, now: Fraction) =>
+    invoicedFor.get(occurrenceId(id, occurrence))?.[0]?.quantity ?? now;
+  /** Time until `through` in stretches of one quantity each; null when all of
+   * it is charged for the quantity of now. */
+  const stretchesOf = (
+    id: string,
+    occurrence: string,
+    now: Fraction,
+    through: number,
+  ) => {
+    const days = invoicedFor
+      .get(occurrenceId(id, occurrence))
+      ?.filter((d) => d.start < through && d.end > anchor);
+    if (!days?.length) return null;
+    const stretches: { end: number; quantity: Fraction }[] = [];
+    let at = anchor;
+    for (const day of [...days].sort((a, b) => a.start - b.start)) {
+      if (day.end <= at) continue;
+      if (day.start > at) stretches.push({ end: day.start, quantity: now });
+      at = Math.min(day.end, through);
+      stretches.push({ end: at, quantity: day.quantity });
+    }
+    if (at < through) stretches.push({ end: through, quantity: now });
+    return stretches;
+  };
   const lines: BillingQuoteLine[] = [];
   // Each rated line's exact gross and net, for percentage components, which
   // are rated after their base although components sort by id.
@@ -900,6 +955,60 @@ function calculate(
       },
     };
   };
+  /** What one unit of a band had come to when the time had run only through an
+   * earlier instant, rated as the bill of that instant rated it. */
+  const unitThrough = (
+    c: TimeComponent,
+    active: readonly Span[],
+    end: number,
+  ): { total: Fraction; net: Fraction } => {
+    const until = active.flatMap((s) =>
+      s.start < end ? [{ start: s.start, end: Math.min(s.end, end) }] : [],
+    );
+    let total = zero,
+      net = zero,
+      first: { floor: Fraction; keep: Fraction } | null = null;
+    if (!until.length) return { total, net };
+    const spent = { remaining: 100000 };
+    for (const w of windowsThrough(end)) {
+      const segments = timeline(rating, w.day, w.next, until);
+      if (!segments.length) continue;
+      const values = windowTerms(w.start).table.values;
+      const { price } = priceCover(
+        segments,
+        term ? continuousMonths(term, w.next, until) : w.monthDays,
+        c,
+        values,
+        spent,
+      );
+      const cap = capValue(c, values);
+      const keep = kept(c, values);
+      const floor: Fraction =
+        c.minimumScope === 'perEnrollment' && first
+          ? zero
+          : durationFloor(
+              rating,
+              w.day,
+              term ? null : w.next,
+              w.monthDays,
+              c,
+              values,
+              spent,
+            );
+      first ??= { floor: cap ? floor.min(cap) : floor, keep };
+      const gross =
+        c.minimumScope === 'perPricingWindow' ? price.max(floor) : price;
+      const capped = cap ? gross.min(cap) : gross;
+      total = total.plus(capped);
+      net = net.plus(capped.times(keep));
+    }
+    return c.minimumScope === 'perEnrollment' && first
+      ? {
+          total: total.max(first.floor),
+          net: net.max(first.floor.times(first.keep)),
+        }
+      : { total, net };
+  };
   const waiting: string[] = [];
   // A rule billed by its reached price is asked at every moment of a period:
   // its reasons, two more searches, are worked out only for a real charge.
@@ -1038,16 +1147,54 @@ function calculate(
         total = total.max(enrollmentFloor);
         totalNet = totalNet.max(enrollmentFloor.times(floorKept));
       }
+      const occurrence = occurrenceId('time', band.id);
+      const stretches = stretchesOf(
+        c.id,
+        occurrence,
+        band.quantity,
+        timeThrough,
+      );
+      let charged = total.times(band.quantity),
+        chargedNet = totalNet.times(band.quantity);
+      if (stretches) {
+        // Each stretch costs what it added to the running total of one unit,
+        // times the quantity it was invoiced for, or the present one.
+        charged = chargedNet = zero;
+        let before = { total: zero, net: zero };
+        for (const { end, quantity } of stretches) {
+          const until =
+            end === timeThrough
+              ? { total, net: totalNet }
+              : unitThrough(c, active, end);
+          charged = charged.plus(
+            until.total.minus(before.total).times(quantity),
+          );
+          chargedNet = chargedNet.plus(
+            until.net.minus(before.net).times(quantity),
+          );
+          before = until;
+        }
+      }
       line(
         c,
-        occurrenceId('time', band.id),
+        occurrence,
         periodStart,
         timeThrough,
-        total.times(band.quantity),
-        trace,
+        charged,
+        stretches
+          ? [
+              ...trace,
+              {
+                quantities: stretches.map(({ end, quantity }) => ({
+                  until: iso(end),
+                  quantity: quantity.toString(),
+                })),
+              },
+            ]
+          : trace,
         {
           opening: opening ?? anchor,
-          ...(c.discount && { net: totalNet.times(band.quantity) }),
+          ...(c.discount && { net: chargedNet }),
         },
       );
       // Only a bill that charges something says which prices and since when.
@@ -1141,16 +1288,23 @@ function calculate(
       // bands would need a quantity per instant, so they refuse.
       if (c.perQuantity && coverage.bands.length !== 1)
         throw new Error('A per-quantity fee requires one commercial quantity');
-      const quantity = c.perQuantity ? coverage.bands[0]!.quantity : one;
-      const perQuantity = c.perQuantity
-        ? { quantity: quantity.toString() }
-        : {};
+      // An occurrence invoiced already keeps the quantity it was invoiced for.
+      const perOccurrence = (occurrence: string) => {
+        if (!c.perQuantity) return { quantity: one, said: {} };
+        const quantity = quantityOf(
+          c.id,
+          occurrence,
+          coverage.bands[0]!.quantity,
+        );
+        return { quantity, said: { quantity: quantity.toString() } };
+      };
       if (fee.kind === 'oneOff') {
         const period = fee.at === 'serviceStart' ? cycles[0] : cycles.at(-1);
         if (!period || (fee.at === 'serviceEnd' && through !== serviceEnd))
           continue;
         const at = fee.at === 'serviceEnd' ? through : anchor;
         const t = terms(at).table;
+        const { quantity, said } = perOccurrence(occurrenceId(fee.at));
         line(
           c,
           occurrenceId(fee.at),
@@ -1162,7 +1316,7 @@ function calculate(
               rateVersion: t.version,
               at: fee.at,
               rate: t.values[c.amount],
-              ...perQuantity,
+              ...said,
             },
           ],
           { opening: at, table: t },
@@ -1197,6 +1351,9 @@ function calculate(
           );
           const fraction = prorate(ms, o, fee.feeProration),
             t = terms(o.start).table;
+          const { quantity, said } = perOccurrence(
+            occurrenceId('fee', iso(o.fullStart)),
+          );
           line(
             c,
             occurrenceId('fee', iso(o.fullStart)),
@@ -1211,7 +1368,7 @@ function calculate(
                 eligibleMs: ms,
                 basisMs: o.fullEnd - o.fullStart,
                 fraction: fraction.toString(),
-                ...perQuantity,
+                ...said,
                 ...(binding && { minimumTermEnd: iso(binding.end) }),
               },
             ],
@@ -1243,6 +1400,9 @@ function calculate(
         );
         const fraction = prorate(ms, o, fee.feeProration),
           t = terms(o.start).table;
+        const { quantity, said } = perOccurrence(
+          occurrenceId('fee', iso(o.fullStart)),
+        );
         line(
           c,
           occurrenceId('fee', iso(o.fullStart)),
@@ -1256,7 +1416,7 @@ function calculate(
               eligibleMs: ms,
               basisMs: o.fullEnd - o.fullStart,
               fraction: fraction.toString(),
-              ...perQuantity,
+              ...said,
               ...(binding && { minimumTermEnd: iso(binding.end) }),
             },
           ],

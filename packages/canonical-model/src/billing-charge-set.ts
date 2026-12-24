@@ -126,6 +126,10 @@ export const EMPTY_BILLING_COVERAGE: BillingCoverage = Object.freeze({
   lines: [],
 });
 
+/** Whether two quantities, written as numbers, are the same. */
+export const sameQuantity = (a: string | undefined, b: string | undefined) =>
+  a === b || (a !== undefined && b !== undefined && Number(a) === Number(b));
+
 export function sameFence(a: BillingSourceFence, b: BillingSourceFence) {
   return (
     a.recordId === b.recordId &&
@@ -239,6 +243,78 @@ export function liveCoverage(
   return { live, stale };
 }
 
+/** Days of one charge, and the quantity they were first invoiced for: null
+ * when the invoice did not keep it. */
+export interface BilledQuantity {
+  readonly componentId: string;
+  readonly occurrence: string;
+  readonly start: string;
+  readonly end: string;
+  readonly quantity: string | null;
+}
+
+/**
+ * REPEAT-BILL-1: which quantity every invoiced day was charged for. The FIRST
+ * invoice ever issued for a day decides, also after it was voided: a changed
+ * quantity counts from the first day no invoice was issued for, and a voided
+ * period is billed again for what it was billed for. A draft decides nothing,
+ * so it is always drafted again for the quantity of now.
+ */
+export function billedQuantities(
+  coverage: Pick<BillingCoverage, 'chargeSets' | 'lines'>,
+): readonly BilledQuantity[] {
+  const order = new Map(
+    coverage.chargeSets.map((set, k) => [set.chargeSetId, k]),
+  );
+  const issued = coverage.lines
+    .filter((line) => line.issued)
+    .sort(
+      (a, b) =>
+        (order.get(a.chargeSetId) ?? 0) - (order.get(b.chargeSetId) ?? 0),
+    );
+  const known = new Map<
+    string,
+    { start: number; end: number; quantity: string | null }[]
+  >();
+  for (const line of issued) {
+    const k = key(line.componentId, line.occurrence);
+    const days = known.get(k) ?? [];
+    // A line stored without its days says them by its printed period.
+    const spans = line.covers?.length
+      ? coverSpans(line)
+      : [[Date.parse(line.periodStart), Date.parse(line.periodEnd)] as const];
+    const quantity = line.fence.quantity ?? null;
+    const taken = days.map(({ start, end }): Span => [start, end]);
+    days.push(
+      ...spans.flatMap(([from, to]) =>
+        uncovered(from, to, taken).map(([start, end]) => ({
+          start,
+          end,
+          quantity,
+        })),
+      ),
+    );
+    known.set(k, days);
+  }
+  return [...known].flatMap(([k, days]) => {
+    const [componentId, occurrence] = JSON.parse(k) as [string, string];
+    const joined: typeof days = [];
+    for (const day of days.sort((a, b) => a.start - b.start)) {
+      const last = joined.at(-1);
+      if (last && last.end === day.start && last.quantity === day.quantity)
+        last.end = day.end;
+      else joined.push({ ...day });
+    }
+    return joined.map(({ start, end, quantity }) => ({
+      componentId,
+      occurrence,
+      start: new Date(start).toISOString(),
+      end: new Date(end).toISOString(),
+      quantity,
+    }));
+  });
+}
+
 /**
  * The review's prior state: the checkpoint (the latest live charge set's
  * closed cycle end; the anchor when none), the cents of live lines per
@@ -331,6 +407,7 @@ export function coverageEvidence(
     termPins,
     pricedAt,
     billedFrom,
+    billedQuantities: billedQuantities(coverage),
     stale: stale.map((line) => line.lineId).sort(),
     revision: coverage.revision,
     digest: stateDigest,
@@ -843,9 +920,6 @@ export function periodBilledBefore<Charge extends PlanPeriodCharge>(
   }
   return by === undefined ? null : { charges, moved, by };
 }
-
-const sameQuantity = (a: string | undefined, b: string | undefined) =>
-  a === b || (a !== undefined && b !== undefined && Number(a) === Number(b));
 
 /** A stored charge line of the record, under the plan that drafted it. */
 export interface RecordCharge extends PlanPeriodCharge {

@@ -41,6 +41,8 @@ import {
 } from '../../canonical-model/src/billing-evidence.js';
 import {
   pricesOfBilled,
+  sameQuantity,
+  type BilledQuantity,
   type BilledStart,
   type BillingCoverage,
 } from '../../canonical-model/src/billing-charge-set.js';
@@ -215,6 +217,8 @@ export interface BillingPriorCoverage {
   readonly pricedAt?: string | undefined;
   /** EARLY-OUT-1: the starts live lines were counted from, when it moved. */
   readonly billedFrom?: readonly BilledStart[] | undefined;
+  /** REPEAT-BILL-1: the quantity each invoiced day was charged for. */
+  readonly billedQuantities?: readonly BilledQuantity[] | undefined;
 }
 
 type ReadModelRequest = Parameters<SemanticQueryReadModelExecutor>[0];
@@ -490,6 +494,11 @@ async function reviewService(
     const revision = read.parent
       ? `${String(row.revision)}.${String(read.parent.record.revision)}`
       : String(row.revision);
+    // Only what was invoiced for another quantity than the record has now.
+    const earlierQuantities = (prior?.billedQuantities ?? []).filter(
+      (days) =>
+        days.quantity !== null && !sameQuantity(days.quantity, quantity),
+    );
     const evidenceAt = (
       prices: Pick<BillingPriorCoverage, 'termPins' | 'pricedAt'> | undefined,
     ) =>
@@ -529,6 +538,9 @@ async function reviewService(
         tables: snapshot.tables,
         assignments,
         allocations: prior?.allocations ?? [],
+        ...(earlierQuantities.length && {
+          billedQuantities: earlierQuantities,
+        }),
         ...(prices?.termPins.length && { termPins: prices.termPins }),
         ...(prices?.pricedAt &&
           hasBillingServiceTerm(plan) && { pricedAt: prices.pricedAt }),

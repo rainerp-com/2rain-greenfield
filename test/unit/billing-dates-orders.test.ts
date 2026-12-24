@@ -17,6 +17,7 @@ import test from 'node:test';
 
 import {
   bound,
+  dayOf,
   everyOrder,
   FRESH,
   linesOf,
@@ -77,8 +78,8 @@ const some = (all: Steps, ...names: string[]): Steps =>
     }),
   );
 
-/** The finished days the record runs on now, by its own dates. */
-function finishedDays(w: World) {
+/** The weeks the record runs on now that have finished, by its own dates. */
+function finishedWeeks(w: World) {
   const { start, end, use } = w.dates;
   // A unit still out keeps the record open; the last return can extend it.
   const until = use
@@ -86,11 +87,25 @@ function finishedDays(w: World) {
       ? null
       : Math.max(use.back, end ?? use.back)
     : end;
-  let days = 0;
+  const weeks: number[] = [];
   for (let week = start; week + 7 <= Math.min(TODAY, until ?? TODAY); week += 7)
     if (!use || (use.out <= week && (use.back === null || week < use.back)))
-      days += 7;
-  return days;
+      weeks.push(week);
+  return weeks;
+}
+const finishedDays = (w: World) => finishedWeeks(w).length * 7;
+/** REPEAT-BILL-1: the units a week was first invoiced for, by the days its
+ * invoice names; the units of now when no invoice was ever sent for it. */
+function unitsOf(w: World, week: number) {
+  const first = storedOf(w)
+    .filter((line) => line.planId === 'daily' && line.issued)
+    .sort((a, b) => a.suppliedAt.localeCompare(b.suppliedAt))
+    .find((line) =>
+      line.covers!.some(
+        ([from, to]) => dayOf(from) <= week && week < dayOf(to),
+      ),
+    );
+  return Number(first?.quantity ?? w.units);
 }
 /** The weeks that have begun, for a fee billed when a week begins. */
 function begunWeeks(w: World) {
@@ -103,12 +118,25 @@ function begunWeeks(w: World) {
     weeks += 1;
   return weeks;
 }
-/** The days a rule's standing charges are worth at the price of a day. */
+/** The days a rule's standing charges are worth at the price of a day. A day of
+ * time costs what it was first invoiced for, and time is one running total: what
+ * stands pays for the finished weeks in order, those no weekly price bills. */
 const worth = (w: World, id: RuleId) => {
-  const cents = linesOf(w)
+  const price = Number(PER_DAY[id]);
+  let cents = linesOf(w)
     .filter((line) => line.planId === id)
     .reduce((sum, line) => sum + Number(line.cents), 0);
-  return cents / (Number(PER_DAY[id]) * (id === 'daily' ? Number(w.units) : 1));
+  if (id !== 'daily') return cents / price;
+  const weekly = linesOf(w).filter((line) => line.planId === 'weekly');
+  let days = 0;
+  for (const week of finishedWeeks(w)) {
+    if (weekly.some((line) => dayOf(line.periodStart) === week)) continue;
+    const cost = price * unitsOf(w, week);
+    const paid = Math.min(cents, cost * 7);
+    days += paid / cost;
+    cents -= paid;
+  }
+  return days + cents / (price * Number(w.units));
 };
 
 /** What a press that drafts may leave behind, whatever happened before it. */

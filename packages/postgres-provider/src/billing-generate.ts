@@ -14,6 +14,7 @@ import {
 } from '@north-star/compiler';
 import {
   BILLING_GENERATE_CAPABILITY,
+  BILLING_LINE_WORDS_LIMIT,
   billingEvidenceQuery,
   hasBillingPriceReached,
   MOST_PERIODS,
@@ -31,11 +32,14 @@ import {
   chargeDigest,
   chargedBefore,
   coverageEvidence,
+  type BilledQuantity,
+  billedQuantities,
   type BillingCoverageLine,
   liveCoverage,
   otherFormLines,
   reusableDraft,
   sameFence,
+  sameQuantity,
   unaccountedLines,
   unknownCoveragePlans,
   type BillingChargeLine,
@@ -107,8 +111,10 @@ import {
 import { planPriceUnits } from '../../customization/src/booked-record-draft.js';
 import { earlyChargeWords } from '../../customization/src/early-start-words.js';
 import {
+  billedQuantityWords,
   nextDueWords,
   overBilledWords,
+  quantityChangedWords,
   timeChargeWords,
   type RatedTime,
 } from '../../customization/src/rate-price-words.js';
@@ -1026,6 +1032,8 @@ export async function reviewChargeBinding(
       settled || overBilled !== undefined,
     );
     if (set.status === 'refused') refused('billing.negativeDifference');
+    const quantity = reviewed.evidence.bands[0]?.quantity;
+    const again = invoicedForOther(plan, coverage, set, quantity);
     return {
       plan,
       coverage,
@@ -1048,10 +1056,12 @@ export async function reviewChargeBinding(
               : liveCoverage(coverage, current).live.filter(
                   (line) => !storedIds.has(line.lineId),
                 ),
+            { now: quantity, days: billedQuantities(coverage), again },
           )
         : new Map<string, string>(),
+      again,
       runs: runDays(reviewed.evidence),
-      quantity: reviewed.evidence.bands[0]?.quantity,
+      quantity,
       presses,
       reviewStatus: outcome.status,
       next: 'next' in outcome ? outcome.next : undefined,
@@ -1108,17 +1118,50 @@ function chargeReasons(
   },
   early: ReturnType<typeof earlyHandOver>,
   planned: readonly BillingCoverageLine[],
+  invoiced: {
+    readonly now: string | undefined;
+    readonly days: readonly BilledQuantity[];
+    readonly again: ReadonlyMap<string, string>;
+  },
 ): ReadonlyMap<string, string> {
   const reasons = new Map<string, string>();
   const said =
     early && earlyChargeWords(early, plan.bindings!.agreedInterval!.zone);
-  if ((planPriceUnits(plan)?.length ?? 0) < 2 && !said) return reasons;
+  const several = (planPriceUnits(plan)?.length ?? 0) >= 2;
+  const other = new Set(
+    invoiced.days.flatMap((day) =>
+      day.quantity !== null && !sameQuantity(day.quantity, invoiced.now)
+        ? [reasonKey(day)]
+        : [],
+    ),
+  );
+  if (!several && !said && !invoiced.again.size) return reasons;
   const windows = quote.timeWindows ?? [];
   const time = new Set(
     plan.components.filter((c) => c.kind === 'time').map((c) => c.id),
   );
   for (const line of quote.lines) {
-    const lead = said && time.has(line.componentId) ? said : '';
+    // Which quantity invoiced days are charged for is said before all else.
+    const lead =
+      invoiced.again.get(reasonKey(line)) ??
+      (said && time.has(line.componentId) ? said : '');
+    // Its rates times the quantity of now are not what the days invoiced for
+    // another one cost, so the sum is said and never that multiplication.
+    if (time.has(line.componentId) && other.has(reasonKey(line))) {
+      const changed =
+        several && line.allocatedCents !== '0'
+          ? quantityChangedWords(
+              invoiced.now!,
+              line.allocatedCents,
+              line.differenceCents,
+            )
+          : '';
+      const both = [lead, changed].filter(Boolean).join(' ');
+      const words =
+        both.length <= BILLING_LINE_WORDS_LIMIT ? both : lead || changed;
+      if (words) reasons.set(reasonKey(line), words);
+      continue;
+    }
     const words = timeChargeWords(
       plan,
       windows.filter(
@@ -1145,6 +1188,39 @@ function chargeReasons(
   }
   return reasons;
 }
+/** The charges the plan multiplies by the record's quantity. */
+const byQuantity = (plan: ChargePlan): ReadonlySet<string> =>
+  new Set(
+    plan.components.flatMap((c) =>
+      c.kind === 'time' || (c.kind === 'fixed' && c.perQuantity) ? [c.id] : [],
+    ),
+  );
+/** REPEAT-BILL-1: per charge that bills invoiced days once more (a voided
+ * invoice), which quantity that is for when the record has another one now. */
+function invoicedForOther(
+  plan: ChargePlan,
+  coverage: BillingCoverage,
+  set: ReturnType<typeof chargeSetOf>,
+  now: string | undefined,
+): ReadonlyMap<string, string> {
+  const said = new Map<string, string>();
+  if (set.status !== 'draft' || now === undefined) return said;
+  const days = billedQuantities(coverage);
+  const counted = byQuantity(plan);
+  for (const line of set.lines) {
+    const words =
+      counted.has(line.componentId) &&
+      billedQuantityWords(
+        days.filter((day) => reasonKey(day) === reasonKey(line)),
+        line.covers,
+        now,
+        plan.bindings!.agreedInterval!.zone,
+      );
+    if (words) said.set(reasonKey(line), words);
+  }
+  return said;
+}
+
 /** INVOICE-WORDS-1: the withdrawn line of the same charge and period. */
 const replacedCharge = (
   line: {
@@ -1789,7 +1865,7 @@ function generateExecutor(
             for (const [k, { charge, periods }] of planned.entries())
               planned[k] = {
                 charge,
-                periods: preparedPeriods(charge, periods),
+                periods: preparedPeriods(periods),
               };
           const drafting = planned.flatMap(({ periods }) => periods);
           // Review B1: no day an earlier rule billed is billed again, at
@@ -1833,6 +1909,9 @@ function generateExecutor(
               drafting.flatMap(({ set }) => set.withdraw),
             );
           const status = drafting.length ? 'draft' : 'nothingDue';
+          const other = new Set(
+            drafting.flatMap(({ again }) => [...again.values()]),
+          );
           let documentId: string | null = null;
           let dropped = NOTHING_DROPPED;
           let afterReceipt;
@@ -2194,13 +2273,18 @@ function generateExecutor(
               recordId,
               status,
               documentId,
-              ...((dropped.anew.length || dropped.gone.length) &&
-                storedPressNotes(
-                  sayFor(
+              ...((dropped.anew.length || dropped.gone.length || other.size) &&
+                storedPressNotes([
+                  ...sayFor(
                     droppedWordsNotes(dropped, issued.item.lines!.entityId),
                     linesReadable,
                   ),
-                )),
+                  ...[...other].map((text) => ({
+                    text: `${text} If that is not right, change the amount on the draft.`,
+                    plain: `${text} If that is not right, change the amount on the draft.`,
+                    about: [],
+                  })),
+                ])),
             },
             ...(afterReceipt && { afterReceipt }),
             command: {
@@ -2302,33 +2386,16 @@ function generateExecutor(
 
 /**
  * REPEAT-BILL-1: the periods that may be prepared with nobody looking, up to the
- * first that is a person's to decide. What was invoiced is never changed: a new
- * quantity or a correction of invoiced days stops here, in words. A price list
+ * first that is a person's to decide. What was invoiced is never changed: a
+ * correction of invoiced days stops here, in words. A new quantity counts from
+ * the first period not invoiced yet (`billedQuantities`). A price list
  * published since the last period was billed reaches a running record only when a
  * person generates its charges on the record, or gives its customer a price.
  */
 export function preparedPeriods(
-  { coverage, current, plan, quantity }: ReviewedBinding,
   periods: readonly DraftedPeriod[],
 ): readonly DraftedPeriod[] {
-  const invoiced = liveCoverage(coverage, current).live.filter(
-    (line) => line.issued,
-  );
-  const byQuantity = new Set(
-    plan.components.flatMap((c) =>
-      c.kind === 'time' || (c.kind === 'fixed' && c.perQuantity) ? [c.id] : [],
-    ),
-  );
   const stop = (period: DraftedPeriod): string | null => {
-    if (
-      invoiced.some(
-        (line) =>
-          byQuantity.has(line.componentId) &&
-          line.fence.quantity !== undefined &&
-          line.fence.quantity !== quantity,
-      )
-    )
-      return `The quantity changed after a period was invoiced, and what was invoiced is not changed by itself. ${ON_THE_RECORD}`;
     if (period.set.supplements.length)
       return `Something changed about days that are invoiced already, and what was invoiced is not changed by itself. ${ON_THE_RECORD}`;
     return newPriceList(period)

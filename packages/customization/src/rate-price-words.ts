@@ -347,6 +347,46 @@ export function timeChargeWords(
   return [lead, early.trim()].filter(Boolean).join(' ') || null;
 }
 
+/**
+ * REPEAT-BILL-1: what a person must know of a charge for days that were invoiced
+ * before, when the record has another quantity now: which one it is charged for.
+ * `days` are the invoiced days of the same charge, `covers` those of this one.
+ * Null when it holds none of them, or the quantity is the same.
+ */
+export function billedQuantityWords(
+  days: readonly {
+    readonly start: string;
+    readonly end: string;
+    readonly quantity: string | null;
+  }[],
+  covers: readonly (readonly [string, string])[],
+  now: string,
+  zone: string,
+): string | null {
+  const again = days.filter(
+    (day) =>
+      (day.quantity === null || Number(day.quantity) !== Number(now)) &&
+      covers.some(
+        ([start, end]) =>
+          Date.parse(start) < Date.parse(day.end) &&
+          Date.parse(day.start) < Date.parse(end),
+      ),
+  );
+  const [first] = again;
+  if (!first) return null;
+  const spans = `${dayIn(first.start, zone)} to ${lastDayIn(first.end, zone)}${again.length > 1 ? ' and other invoiced days' : ''}`;
+  return first.quantity === null
+    ? `${spans}: which quantity it was invoiced for before is not recorded, so it is charged for ${now}, the quantity now.`
+    : `${spans}: charged for ${first.quantity}, the quantity it was invoiced for before, not for ${now}, the quantity now.`;
+}
+/** Beside several prices, why a bill is not the quantity of now times its rates. */
+export const quantityChangedWords = (
+  now: string,
+  before: string,
+  cents: string,
+) =>
+  `The quantity is ${now} now. What was invoiced keeps the quantity it was invoiced for: ${centsWords(BigInt(before))} is billed already, and this bill adds ${centsWords(BigInt(cents))}.`;
+
 /** The calendar day an instant falls on in the plan's zone. */
 export const dayIn = (instant: string, zone: string) => {
   const at = Date.parse(instant);

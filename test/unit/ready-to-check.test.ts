@@ -149,27 +149,7 @@ test('a renewed period goes onto its own draft again, never onto another periodâ
   );
 });
 
-type Review = Parameters<typeof preparedPeriods>[0];
-type Period = Parameters<typeof preparedPeriods>[1][number];
-const fence = { recordId: 'r', revision: 1, cursor: '1' };
-const review = (quantity: string, issuedAt?: string): Review =>
-  ({
-    plan: { components: [{ kind: 'time', id: 'a' }] },
-    current: fence,
-    quantity,
-    coverage: {
-      lines: issuedAt
-        ? [
-            {
-              ...line(1, 'jan'),
-              issued: true,
-              released: false,
-              fence: { ...fence, quantity: issuedAt },
-            },
-          ]
-        : [],
-    },
-  }) as unknown as Review;
+type Period = Parameters<typeof preparedPeriods>[0][number];
 const period = (
   terms: readonly (readonly [string, string])[],
   pins: readonly (readonly [string, string])[],
@@ -206,24 +186,19 @@ test('preparing stops at the first period that is a personâ€™s to decide', () =>
     ],
   );
   assert.deepEqual(
-    preparedPeriods(review('1'), [january, february, march]),
+    preparedPeriods([january, february, march]),
     [january, february],
     'a new price list reaches a running record by itself',
   );
   assert.throws(
-    () => preparedPeriods(review('1'), [march]),
+    () => preparedPeriods([march]),
     /Another price list applies now/u,
   );
   const own = period([['03', 'v2']], [['02', 'v1']], { kind: 'customer' });
-  assert.deepEqual(preparedPeriods(review('1'), [own]), [own]);
-  assert.throws(
-    () => preparedPeriods(review('2', '1'), [february]),
-    /The quantity changed after a period was invoiced/u,
-    'invoiced months are billed again at a new quantity',
-  );
+  assert.deepEqual(preparedPeriods([own]), [own]);
   assert.throws(
     () =>
-      preparedPeriods(review('1', '1'), [
+      preparedPeriods([
         period([['02', 'v1']], [['01', 'v1']], { supplements: ['jan'] }),
       ]),
     /days that are invoiced already/u,

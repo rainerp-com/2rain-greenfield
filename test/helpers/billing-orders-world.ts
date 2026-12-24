@@ -36,7 +36,7 @@ const day = (n: number) =>
   new Date(
     Date.parse('2027-06-10T06:00:00.000Z') + n * 86_400_000,
   ).toISOString();
-const dayOf = (instant: string) =>
+export const dayOf = (instant: string) =>
   (Date.parse(instant) - Date.parse(day(0))) / 86_400_000;
 
 /** Two prices for the same days, and a weekly fee billed when a week begins. */
@@ -139,9 +139,9 @@ export interface World {
   readonly rules: readonly (readonly RuleId[])[];
   readonly revision: number;
   readonly units: bigint;
-  /** The quantity was changed: a running total then sets an amount billed too
-   * much for one day against a day still owed, so only the sum is one. */
-  readonly recounted: boolean;
+  /** REPEAT-BILL-1: how many units a day was first invoiced for, by rule and
+   * day. A quantity changed since counts only for days without an entry. */
+  readonly invoicedFor: ReadonlyMap<string, bigint>;
   readonly dates: Dates;
   /** A date can move, so this test counts money and days, never which day. */
   readonly moves: boolean;
@@ -165,7 +165,7 @@ export const FRESH: Omit<World, 'rules'> = {
   pressed: new Map(),
   revision: 1,
   units: 1n,
-  recounted: false,
+  invoicedFor: new Map(),
   made: 0,
   truth: new Map(),
   clock: 0,
@@ -211,8 +211,13 @@ const settleClock = (w: World): World => {
   return { ...w, clock, stood };
 };
 type Line = ReturnType<typeof linesOf>[number];
-export const price = (w: World, planId: RuleId) =>
-  PER_DAY[planId] * (planId === 'daily' ? w.units : 1n);
+/** What a day costs: for the units it was first invoiced for, else for the
+ * units the record has now. */
+export const price = (w: World, planId: RuleId, d: number) =>
+  PER_DAY[planId] *
+  (planId === 'daily'
+    ? (w.invoicedFor.get(`${planId} ${String(d)}`) ?? w.units)
+    : 1n);
 /** The cents a rule's standing lines charge for each day. */
 export const charged = (w: World, planId: RuleId) =>
   Array.from({ length: DAYS }, (_, d) =>
@@ -244,7 +249,7 @@ function daysOf(
   const from = id === 'daily' ? 0 : dayOf(line.periodStart);
   const to = id === 'daily' ? dayOf(cycleEnd!) : dayOf(line.periodEnd);
   const own = standing.map((held, d) =>
-    d >= from && d < to ? price(w, id) - held : 0n,
+    d >= from && d < to ? price(w, id, d) - held : 0n,
   );
   assert.equal(
     own.reduce((sum, cents) => sum + cents, 0n),
@@ -359,6 +364,7 @@ export function press(w: World): Pressed {
       tables: [table],
       allocations: prior.allocations,
       ...(prior.termPins.length && { termPins: prior.termPins }),
+      billedQuantities: prior.billedQuantities,
     } as unknown as BillingQuoteEvidence;
     let review;
     const options: Parameters<typeof reviewArrearsCharges>[3] = {
@@ -474,8 +480,18 @@ export const mark = (
         : line,
     ),
   });
+  const invoicedFor = new Map(w.invoicedFor);
+  if (change.issued)
+    for (const line of linesOf(w))
+      if (documents.has(line.documentId) && !line.issued)
+        for (const [d, cents] of (w.truth.get(line.lineId) ?? []).entries()) {
+          const at = `${line.planId} ${String(d)}`;
+          if (cents !== 0n && !invoicedFor.has(at))
+            invoicedFor.set(at, BigInt(line.fence.quantity!));
+        }
   return settleClock({
     ...w,
+    invoicedFor,
     coverage: {
       daily: of(w.coverage.daily),
       weekly: of(w.coverage.weekly),
@@ -540,7 +556,6 @@ export const steps = (other: (now: readonly RuleId[]) => readonly RuleId[]) =>
       ...w,
       revision: w.revision + 1,
       units: w.units === 1n ? 2n : 1n,
-      recounted: true,
     }),
   }) satisfies Record<string, (w: World) => World | null>;
 
@@ -567,7 +582,7 @@ function keyOf(w: World) {
     w.dates.start,
     w.dates.end,
     w.dates.use && [w.dates.use.out, w.dates.use.back],
-    w.recounted,
+    [...w.invoicedFor].map(([at, units]) => `${at} ${String(units)}`).sort(),
     RULE_IDS.map((id) => [
       w.coverage[id].termPins.length,
       w.coverage[id].chargeSets.map((set) => [
@@ -650,7 +665,7 @@ export function noDayTwiceAndNoneLost(w: World) {
   for (const id of RULE_IDS)
     for (const [d, cents] of charged(w, id).entries())
       assert.ok(
-        cents <= (w.recounted ? PER_DAY[id] * 2n : price(w, id)),
+        cents <= PER_DAY[id] * (id === 'daily' ? 2n : 1n),
         `day ${String(d)} is charged twice by one rule`,
       );
   if (!bound(w).length) return;
@@ -662,15 +677,9 @@ export function noDayTwiceAndNoneLost(w: World) {
   for (const id of bound(w)) {
     const days = charged(settled.world, id);
     const why = `every finished day must be billed once by the ${id} rule, or refused by name`;
-    if (!w.recounted)
-      assert.deepEqual(
-        days.map(String),
-        days.map(() => String(price(w, id))),
-        why,
-      );
-    assert.equal(
-      days.reduce((sum, cents) => sum + cents, 0n),
-      price(w, id) * BigInt(DAYS),
+    assert.deepEqual(
+      days.map(String),
+      days.map((_, d) => String(price(settled.world, id, d))),
       why,
     );
   }
