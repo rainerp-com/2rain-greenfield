@@ -1,4 +1,4 @@
-// postgres-suite: postgres-78 (estimate 420 s)
+// postgres-suite: postgres-180 (estimate 388 s)
 /**
  * PUBLISH-RETRY-1 on PostgreSQL: an interrupted or failed verification can
  * always be tried again.

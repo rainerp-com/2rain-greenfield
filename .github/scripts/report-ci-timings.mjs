@@ -1,7 +1,13 @@
+import console from 'node:console';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { relative } from 'node:path';
 import process from 'node:process';
 
+import {
+  jobTestsNearLimit,
+  nearLimitLine,
+  testsNearLimit,
+} from '../../scripts/ci-times.mjs';
 import { reachabilityProducers } from '../../test/helpers/reachability-producers.ts';
 
 import { quickSelection } from '../../test/helpers/quick-ci.ts';
@@ -43,3 +49,36 @@ appendFileSync(
     '',
   ].join('\n'),
 );
+
+// RUN-FASTER-1: name every job whose tests alone pass 60 % of its time limit
+// and every test over 75 % of its own. Warnings only: whatever happens here,
+// the job accepts exactly what it accepted before.
+try {
+  const suites = producers.map((producer) =>
+    JSON.parse(readFileSync(producer.evidencePath, 'utf8')),
+  );
+  const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
+  const lines = [
+    ...jobTestsNearLimit(suites, producers, workflow, process.env.CI_TIER),
+    ...testsNearLimit(suites, (file) => readFileSync(file, 'utf8')).near,
+  ].map(nearLimitLine);
+  appendFileSync(
+    process.env.GITHUB_STEP_SUMMARY,
+    [
+      '### Near a time limit',
+      '',
+      ...(lines.length > 0 ? lines.map((line) => `- ${line}`) : ['None.']),
+      '',
+    ].join('\n'),
+  );
+  // One annotation: GitHub shows at most ten a step. The names are in the log.
+  for (const line of lines) console.log(line);
+  if (lines.length > 0)
+    console.log(
+      `::warning title=Near a time limit::${String(lines.length)} job(s) or test(s) are near their time limit; the run summary names them. Split by files; never raise the limit.`,
+    );
+} catch (error) {
+  console.log(
+    `::warning title=Near a time limit::not checked: ${String(error instanceof Error ? error.message : error).split('\n')[0]}`,
+  );
+}

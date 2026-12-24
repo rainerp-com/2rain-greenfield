@@ -1,4 +1,4 @@
-// postgres-suite: postgres-187 (estimate 274 s)
+// postgres-suite: postgres-367 (estimate 272 s)
 /**
  * DOCUMENT-FROM-SOURCE-1 on PostgreSQL, through the Customize service a
  * person uses. Both buttons are drafted from the shared catalog (the choice

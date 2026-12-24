@@ -1,4 +1,4 @@
-// postgres-suite: postgres-3 (estimate 919 s)
+// postgres-suite: postgres-7 (estimate 834 s)
 import test from 'node:test';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { staffFreshInflow } from '../helpers/staff-fresh-inflow.js';

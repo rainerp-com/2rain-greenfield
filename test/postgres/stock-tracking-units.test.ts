@@ -1,4 +1,4 @@
-// postgres-suite: postgres-327 (estimate 230 s)
+// postgres-suite: postgres-229 (estimate 353 s)
 /**
  * LOT-SERIAL-2: a booked record leaves and comes back under its own number,
  * and part of an owner-built slip comes back under the number it left with.

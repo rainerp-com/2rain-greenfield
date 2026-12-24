@@ -1,4 +1,4 @@
-// postgres-suite: postgres-300 (estimate 110 s)
+// postgres-suite: postgres-243 (estimate 139 s)
 /**
  * FREIGHT-COST-1: a cost that arrives after the goods, on the ledger's own
  * functions, in a company with stock in the books. The expected cents are this

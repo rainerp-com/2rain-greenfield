@@ -1,4 +1,4 @@
-// postgres-suite: postgres-309 (estimate 60 s)
+// postgres-suite: postgres-343 (estimate 195 s)
 /**
  * MANY-MAKERS-1 (a) on PostgreSQL: a work order bills its Hours by one button
  * and its Costs by another, onto one type of invoice, and raises a supply

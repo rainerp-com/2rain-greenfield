@@ -1,4 +1,4 @@
-// postgres-suite: postgres-353 (estimate 240 s)
+// postgres-suite: postgres-310 (estimate 305 s)
 /**
  * MAKE-STOCK-1: finished in turns, and a cost that comes in afterwards. Parts
  * for five at 80.00 each, by hand:

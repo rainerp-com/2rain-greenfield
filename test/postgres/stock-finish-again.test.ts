@@ -1,4 +1,4 @@
-// postgres-suite: postgres-323 (estimate 260 s)
+// postgres-suite: postgres-393 (estimate 260 s)
 /**
  * MAKE-STOCK-1, code review round 1: after an undo the item is as if it had
  * never been finished. It can be finished, taken, sold, undone and merged

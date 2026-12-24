@@ -1,4 +1,4 @@
-// postgres-suite: postgres-163 (estimate 300 s)
+// postgres-suite: postgres-242 (estimate 340 s)
 /**
  * COST-OBJECT-SOURCES-1: a part taken from stock counts on the record it was
  * taken for. An owner-built record type, marked as a cost object, takes its

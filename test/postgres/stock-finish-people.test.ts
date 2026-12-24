@@ -1,4 +1,4 @@
-// postgres-suite: postgres-324 (estimate 240 s)
+// postgres-suite: postgres-345 (estimate 284 s)
 /**
  * MAKE-STOCK-1: who may finish, what waits, and goods that went elsewhere:
  * both rights, in this company; parts whose journal waits; a closed month; a

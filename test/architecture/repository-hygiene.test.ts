@@ -109,6 +109,7 @@ const suiteDefinitions = [
       'test/unit/change-kind-descriptors.test.ts',
       'test/unit/change-title.test.ts',
       'test/unit/charge-so-far.test.ts',
+      'test/unit/ci-times.test.ts',
       'test/unit/clearing-relief.test.ts',
       'test/unit/close-fixture-app.test.ts',
       'test/unit/close-in-order.test.ts',
@@ -575,6 +576,7 @@ const suiteDefinitions = [
     discoveryPattern: 'test/architecture/**/*.test.ts',
     expectedFiles: [
       'test/architecture/block-pairs.test.ts',
+      'test/architecture/broken-build-stop.test.ts',
       'test/architecture/build-mode.test.ts',
       'test/architecture/built-in-orders-exit.test.ts',
       'test/architecture/business-calendar.test.ts',
@@ -1340,6 +1342,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
     'corepack pnpm test:browser:operations',
     'corepack pnpm test:browser:purchasing',
     'corepack pnpm test:browser:inventory',
+    'corepack pnpm test:browser:stock',
     'corepack pnpm test:browser:surfaces',
     'corepack pnpm test:browser:composed',
     'corepack pnpm test:browser:customization',
@@ -1375,6 +1378,7 @@ test('CI runs every scaffold gate from a frozen install', () => {
   assert.match(workflow, /^ {2}browser-operations:$/mu);
   assert.match(workflow, /^ {2}browser-purchasing:$/mu);
   assert.match(workflow, /^ {2}browser-inventory:$/mu);
+  assert.match(workflow, /^ {2}browser-stock:$/mu);
   assert.match(workflow, /^ {2}browser-surfaces:$/mu);
   assert.match(workflow, /^ {2}browser-composed:$/mu);
   assert.match(workflow, /^ {2}browser-customization:$/mu);

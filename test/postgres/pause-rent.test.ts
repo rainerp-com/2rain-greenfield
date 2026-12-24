@@ -1,4 +1,4 @@
-// postgres-suite: postgres-328 (estimate 75 s)
+// postgres-suite: postgres-209 (estimate 113 s)
 /**
  * PAUSE-RENT-1: time in which the booked one did not work is not charged, on
  * PostgreSQL. 30.00 a day, billed every seven days, worked out by hand.

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-177 (estimate 196 s)
+// postgres-suite: postgres-277 (estimate 318 s)
 /**
  * STOCK-ACCOUNT-SETUP-1. The holder of the ledger's own `stock_setup`
  * permission picks a released stock action by name and the stock accounts by

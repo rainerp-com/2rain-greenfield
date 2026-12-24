@@ -1,4 +1,4 @@
-// postgres-suite: postgres-265 (estimate 190 s)
+// postgres-suite: postgres-155 (estimate 413 s)
 /**
  * UNIT-STOCK-1 fix round 1: a unit handed over in a company that is NOT in
  * stock accounting leaves every costed stock document of that company as it

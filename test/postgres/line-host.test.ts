@@ -1,4 +1,4 @@
-// postgres-suite: postgres-248 (estimate 200 s)
+// postgres-suite: postgres-421 (estimate 234 s)
 /**
  * LINE-HOST-1 on PostgreSQL: people clock in and keep a log on one line of a
  * record, and the record shows the hours of its lines. One company, one world

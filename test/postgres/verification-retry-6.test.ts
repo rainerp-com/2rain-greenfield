@@ -1,4 +1,4 @@
-// postgres-suite: postgres-166 (estimate 300 s)
+// postgres-suite: postgres-407 (estimate 225 s)
 /**
  * PUBLISH-RETRY-1, second review round (found by the H3 test): a change that
  * adds a stored computation is admitted only while its record type holds no

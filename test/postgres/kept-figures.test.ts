@@ -1,4 +1,4 @@
-// postgres-suite: postgres-334 (estimate 200 s)
+// postgres-suite: postgres-382 (estimate 266 s)
 /**
  * JOB-RIGHT-1, round 1, on PostgreSQL: what was agreed at 10,000.00 is not
  * changed by an action of a task, by a step of another record or by the

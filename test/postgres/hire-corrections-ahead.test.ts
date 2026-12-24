@@ -1,4 +1,4 @@
-// postgres-suite: postgres-314 (estimate 130 s)
+// postgres-suite: postgres-10 (estimate 806 s)
 /**
  * HIRE-CORRECT-1 beside CREDIT-AHEAD-1: under a rule that bills ahead and gives
  * back what was not used, the charges bill its own credits again by themselves,

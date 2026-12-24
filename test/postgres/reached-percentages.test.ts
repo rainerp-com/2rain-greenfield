@@ -1,4 +1,4 @@
-// postgres-suite: postgres-179 (estimate 280 s)
+// postgres-suite: postgres-225 (estimate 355 s)
 /**
  * FEE-28-1 on PostgreSQL: a price rule as the owner's form drafts it, with
  * day, week and 4-week prices and two percentages of the time charged, billed

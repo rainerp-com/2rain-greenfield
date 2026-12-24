@@ -1,4 +1,4 @@
-// postgres-suite: postgres-353 (estimate 240 s)
+// postgres-suite: postgres-344 (estimate 285 s)
 /**
  * MAKE-STOCK-1: which costs count. Parts taken for the job and supplier bills
  * that name it; never a finished unit sold on the same job, never a journal.

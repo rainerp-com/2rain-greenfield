@@ -1,4 +1,4 @@
-// postgres-suite: postgres-155 (estimate 80 s)
+// postgres-suite: postgres-250 (estimate 143 s)
 /**
  * PAUSE-RENT-1: what an entry of down time can never do: reach another booking,
  * be written twice, be entered later than the person's rights allow, stand

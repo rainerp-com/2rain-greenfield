@@ -1,4 +1,4 @@
-// postgres-suite: postgres-287 (estimate 150 s)
+// postgres-suite: postgres-312 (estimate 177 s)
 /**
  * FREIGHT-COST-1, review round 1: a later cost beside goods that go back to
  * the supplier and beside parts that are merged, and who may read any of it.

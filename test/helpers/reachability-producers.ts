@@ -394,6 +394,7 @@ export const reachabilityProducers = [
     'test/unit/upgrade-staging-retry.test.ts',
     'test/unit/web-surface-hex-literal-ratchet.test.ts',
     'test/unit/workflow-condition-replay.test.ts',
+    'test/unit/ci-times.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-6.test.ts',
@@ -635,6 +636,11 @@ export const reachabilityProducers = [
     'browser-inventory',
     'test:browser:inventory',
     'apps/web/playwright.inventory.config.ts',
+  ),
+  playwrightProducer(
+    'browser-stock',
+    'test:browser:stock',
+    'apps/web/playwright.stock.config.ts',
   ),
   playwrightProducer(
     'browser-surfaces',

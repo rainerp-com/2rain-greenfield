@@ -1,4 +1,4 @@
-// postgres-suite: postgres-283 (estimate 11 s)
+// postgres-suite: postgres-123 (estimate 21 s)
 import assert from 'node:assert/strict';
 import { AsyncResource } from 'node:async_hooks';
 import { randomBytes, randomUUID } from 'node:crypto';

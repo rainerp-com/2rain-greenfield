@@ -1,4 +1,4 @@
-// postgres-suite: postgres-249 (estimate 75 s)
+// postgres-suite: postgres-449 (estimate 100 s)
 /**
  * BOOKED-STOCK-1, part (b): what an exchange of the booked unit bills, both
  * ways it can be recorded today, at 30.00 a day over seven days.

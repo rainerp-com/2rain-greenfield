@@ -9,17 +9,17 @@
       "original": "/^(?:0|-?(?:[1-9][0-9]*(?:\\.[0-9]*[1-9])?|0\\.[0-9]*[1-9]))$/u",
       "replacement": "/^(?:0|-[1-9][0-9]*|[1-9][0-9]*)(?:\\.[0-9]*[1-9])?$/u",
       "test": {
-        "files": ["test/postgres/inventory-stock-counts.test.ts"],
+        "files": ["test/postgres/inventory-stock-counts-posted.test.ts"],
         "namePattern": "STOCK-COUNTS: posts a fractional downward count|STOCK-COUNTS: reverses a fractional upward count"
       },
       "kills": [
         {
-          "file": "test/postgres/inventory-stock-counts.test.ts",
+          "file": "test/postgres/inventory-stock-counts-posted.test.ts",
           "name": "STOCK-COUNTS: posts a fractional downward count",
           "expected": "line\\.varianceQuantity must be a canonical signed decimal"
         },
         {
-          "file": "test/postgres/inventory-stock-counts.test.ts",
+          "file": "test/postgres/inventory-stock-counts-posted.test.ts",
           "name": "STOCK-COUNTS: reverses a fractional upward count",
           "expected": "line\\.varianceQuantity must be a canonical signed decimal"
         }
@@ -32,12 +32,12 @@
       "original": "} else if (command === 'reopen') {\n          for (const line of count.lines)",
       "replacement": "} else if (command === 'reopen' && false) {\n          for (const line of count.lines)",
       "test": {
-        "files": ["test/postgres/inventory-stock-counts.test.ts"],
+        "files": ["test/postgres/inventory-stock-counts-posted.test.ts"],
         "namePattern": "STOCK-COUNTS: a recount retains physical entries and clears the stored review figures"
       },
       "kills": [
         {
-          "file": "test/postgres/inventory-stock-counts.test.ts",
+          "file": "test/postgres/inventory-stock-counts-posted.test.ts",
           "name": "STOCK-COUNTS: a recount retains physical entries and clears the stored review figures",
           "expected": "reopen clears every stored review figure"
         }
@@ -50,12 +50,12 @@
       "original": "                fieldId: mode,\n                refusal: 'counting mode is fixed after Start counting',",
       "replacement": "                fieldId: `${namespace}:field.unrelated`,\n                refusal: 'counting mode is fixed after Start counting',",
       "test": {
-        "files": ["test/postgres/inventory-stock-counts.test.ts"],
+        "files": ["test/postgres/inventory-stock-counts-posted.test.ts"],
         "namePattern": "STOCK-COUNTS: counting mode is fixed after Start even through a state reset"
       },
       "kills": [
         {
-          "file": "test/postgres/inventory-stock-counts.test.ts",
+          "file": "test/postgres/inventory-stock-counts-posted.test.ts",
           "name": "STOCK-COUNTS: counting mode is fixed after Start even through a state reset",
           "expected": "Missing expected rejection: the mode cannot change during counting"
         }
@@ -68,12 +68,12 @@
       "original": "                fieldId: state,\n                refusal: 'use a stock count command to leave counting',",
       "replacement": "                fieldId: `${namespace}:field.unrelated`,\n                refusal: 'use a stock count command to leave counting',",
       "test": {
-        "files": ["test/postgres/inventory-stock-counts.test.ts"],
+        "files": ["test/postgres/inventory-stock-counts-posted.test.ts"],
         "namePattern": "STOCK-COUNTS: counting mode is fixed after Start even through a state reset"
       },
       "kills": [
         {
-          "file": "test/postgres/inventory-stock-counts.test.ts",
+          "file": "test/postgres/inventory-stock-counts-posted.test.ts",
           "name": "STOCK-COUNTS: counting mode is fixed after Start even through a state reset",
           "expected": "Missing expected rejection: the header cannot be reset to draft to change the mode"
         }

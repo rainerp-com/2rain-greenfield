@@ -1,4 +1,4 @@
-// postgres-suite: postgres-161 (estimate 300 s)
+// postgres-suite: postgres-106 (estimate 478 s)
 // STORAGE-ON-1 (BATCH-250C review N1), on the staff path: two companies of one
 // deployment, each with its own owner, drafting service and staff worker, on
 // the same shared tables.

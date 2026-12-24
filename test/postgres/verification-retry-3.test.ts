@@ -1,4 +1,4 @@
-// postgres-suite: postgres-26 (estimate 600 s)
+// postgres-suite: postgres-31 (estimate 669 s)
 /**
  * PUBLISH-RETRY-1 review round (H1, H2, M1), in the Customize service a
  * person uses, on the distributor business: a recovery of another draft's

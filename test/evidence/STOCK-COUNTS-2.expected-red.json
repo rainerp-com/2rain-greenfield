@@ -153,12 +153,12 @@
       "original": "    if (input.expectedRevision > hydrated.currentRevision) {\n",
       "replacement": "    if (\n      hydrated.currentRevision !== input.expectedRevision &&\n      hydrated.currentRevision !== input.expectedRevision + 1\n    ) {\n",
       "test": {
-        "files": ["test/postgres/inventory-stock-counts.test.ts"],
+        "files": ["test/postgres/inventory-stock-counts-posted.test.ts"],
         "namePattern": "replays under its key after the count moved on"
       },
       "kills": [
         {
-          "file": "test/postgres/inventory-stock-counts.test.ts",
+          "file": "test/postgres/inventory-stock-counts-posted.test.ts",
           "name": "STOCK-COUNTS: a committed count command replays under its key after the count moved on",
           "expected": "INVENTORY_POSTING_INPUT_INVALID: the rendered command revision is no longer current"
         }
@@ -171,12 +171,12 @@
       "original": "        if (command === 'reopen' && count.kind === 'reversal') {\n",
       "replacement": "        if (command === 'reopen' && count.kind === 'reversal' && false) {\n",
       "test": {
-        "files": ["test/postgres/inventory-stock-counts.test.ts"],
+        "files": ["test/postgres/inventory-stock-counts-posted.test.ts"],
         "namePattern": "starts from posted stock, takes what was found"
       },
       "kills": [
         {
-          "file": "test/postgres/inventory-stock-counts.test.ts",
+          "file": "test/postgres/inventory-stock-counts-posted.test.ts",
           "name": "STOCK-COUNTS: a count of one location starts from posted stock, takes what was found, reviews against the ledger and posts the difference",
           "expected": "Input:\\s+'INVENTORY_POSTING_INPUT_INVALID: the count precondition does not hold'"
         }

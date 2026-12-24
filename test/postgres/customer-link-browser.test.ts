@@ -1,4 +1,4 @@
-// postgres-suite: postgres-107 (estimate 359 s)
+// postgres-suite: postgres-346 (estimate 283 s)
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomBytes, createHash, X509Certificate } from 'node:crypto';

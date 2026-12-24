@@ -1,4 +1,4 @@
-// postgres-suite: postgres-246 (estimate 230 s)
+// postgres-suite: postgres-176 (estimate 392 s)
 /**
  * UNIT-EXCHANGE-1: a booked unit that is stock is exchanged for another one
  * inside its booking. Both units move in stock with the booking event, or

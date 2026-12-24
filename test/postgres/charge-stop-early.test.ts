@@ -1,4 +1,4 @@
-// postgres-suite: postgres-321 (estimate 150 s)
+// postgres-suite: postgres-169 (estimate 399 s)
 /**
  * PAUSE-RENT-1 beside BILL-AT-CAP-1: the 28-day price is billed as soon as it
  * is reached, so the invoice runs to a day still to come. What it settled is

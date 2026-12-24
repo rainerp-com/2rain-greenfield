@@ -1,4 +1,4 @@
-// postgres-suite: postgres-86 (estimate 79 s)
+// postgres-suite: postgres-451 (estimate 76 s)
 /**
  * SANDBOXED-LOGIC-2 on PostgreSQL, header-driven line re-derivation: an
  * approved logic block used on a LINE type reads the line's derived value
