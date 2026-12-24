@@ -37,7 +37,7 @@ export const ROLE_CHOICES_CLOSED =
 
 /** Beside the boxes: what they need, and what happens to the other roles. */
 export const ROLE_CHOICES_BESIDE =
-  'Each box is off until you tick it, and counts for this role only, in the company where a person holds it. Files and figures are opened only on the records whose view permission you also tick. Taking stock also needs the permission of the button itself: without it the box gives nothing. A role that already exists changes only when you change it here. A role with all permissions, such as Admin, does not get these boxes: it keeps exactly what it has, and a person who needs one gets a role with chosen permissions.';
+  'Each box is off until you tick it, and counts for this role only, in the company where a person holds it. Files and figures are opened only on the records whose view permission you also tick. Taking stock also needs the permission of the button itself: without it the box gives nothing. Putting stock back needs its own button too, and the permission to view the returns. A role that already exists changes only when you change it here. A role with all permissions, such as Admin, does not get these boxes: it keeps exactly what it has, and a person who needs one gets a role with chosen permissions.';
 
 const TYPES: Readonly<Record<string, readonly string[]>> = {
   customers: ['party', 'party_address', 'party_role'],
