@@ -10,6 +10,7 @@ import test from 'node:test';
 
 import { COMPANY } from '../agent/agent-world.js';
 import { previewPosting } from '../helpers/billing-drafts-world.js';
+import { usedOn } from '../helpers/credit-ahead-world.js';
 import { done, put, says } from '../helpers/hire-corrections.js';
 import {
   HIRE_INVOICE,
@@ -68,6 +69,7 @@ test(
         );
         await publishedEarlier({ pool });
         const books = await hireInvoices({ app, pool, world });
+        const { use } = usedOn(books);
         const ready = readyPages({ app, pool }, HIRES.local);
         const credit = async (
           party: string,
@@ -193,7 +195,7 @@ test(
             await bookedAgain(on);
             says(
               await on.generate(),
-              'CAD 150.00 is billed for an earlier booking of this record whose hand-over was taken back: credit it (',
+              'CAD 150.00 is billed for an earlier booking of this record whose hand-over was taken back: give a credit for CAD 150.00 on ',
             );
             assert.deepEqual(await cents(on), ['15000', '21000']);
           },
@@ -304,12 +306,15 @@ test(
             const mark = markIn((await on.prepare()).shown);
             const own = await byHand(party, '150', `Five days ${mark}`);
             await takeBack(on);
-            says(await on.refused(), 'CAD 150.00 is billed: credit it (');
+            says(
+              await on.refused(),
+              'CAD 150.00 is billed: give a credit for CAD 150.00 on ',
+            );
             await bookedAgain(on, 15);
             const { shown } = await on.prepare();
             says(
               shown,
-              'CAD 150.00 is billed for an earlier booking of this record whose hand-over was taken back: credit it (',
+              'CAD 150.00 is billed for an earlier booking of this record whose hand-over was taken back: give a credit for CAD 150.00 on ',
             );
             await credit(party, own, '150', '2026-05-18');
             assert.doesNotMatch(
@@ -319,6 +324,59 @@ test(
           },
         );
 
+        await t.test(
+          'a credit that names no line is named with its amount after a take-back and in the reminder, and the whole is not asked again beside it',
+          async () => {
+            const { on, party, line } = await issued('Goodwill');
+            await use('custom_goodwill', party, line.invoice, '210');
+            await takeBack(on);
+            const named =
+              /GW-\d+ CAD 210\.00 was used on HI-\S+ already and names no line\. If that was for this, nothing is left to credit;/u;
+            const refused = await on.refused();
+            says(refused, 'It was never handed over. CAD 210.00 is billed:');
+            assert.match(refused, named);
+            assert.doesNotMatch(refused, /give a credit for CAD 210/u);
+            // Out again, from day 9 to day 14: 150.00 on the same booking.
+            await on.elapsed(9 * DAY);
+            await on.move('start');
+            await on.elapsed(14 * DAY);
+            await on.move('return');
+            const again = (await on.prepare()).shown;
+            says(again, 'CAD 60.00 too much');
+            assert.match(again, /GW-\d+ CAD 210\.00/u);
+            assert.doesNotMatch(again, /give a credit for CAD 60/u);
+            // Booked again: the reminder of the earlier booking names it too.
+            const again2 = await issued('Goodwill, then again');
+            await use(
+              'custom_goodwill',
+              again2.party,
+              again2.line.invoice,
+              '50',
+            );
+            await takeBack(again2.on);
+            await bookedAgain(again2.on);
+            const reminder = await again2.on.generate();
+            says(
+              reminder,
+              'CAD 210.00 is billed for an earlier booking of this record whose hand-over was taken back: GW-',
+              'give a credit for the rest, CAD 160.00, on HI-',
+            );
+            assert.deepEqual(await cents(again2.on), ['15000', '21000']);
+            // A payment is no credit, and is not named as one.
+            const paid = await issued('Paid');
+            await use(
+              'custom_hire_payment',
+              paid.party,
+              paid.line.invoice,
+              '210',
+            );
+            await takeBack(paid.on);
+            says(
+              await paid.on.refused(),
+              'CAD 210.00 is billed: give a credit for CAD 210.00 on HI-',
+            );
+          },
+        );
         await t.test(
           'issued, and the hand-over was before the record begins: one way out is said, and followed it bills 240.00',
           async () => {

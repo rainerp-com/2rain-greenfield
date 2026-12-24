@@ -78,6 +78,67 @@ async function storedLinks(
   );
   return new Map(rows.map(({ id, link }) => [id, link]));
 }
+/** What is used on an invoice as a whole, and names none of its lines. */
+export function usedOn(books: Pick<Books, 'invoke' | 'revision' | 'issueAll'>) {
+  const useOn = async (
+    type: string,
+    source: string,
+    invoice: string,
+    amount: number,
+  ) =>
+    books.invoke(type.replace('custom_', 'custom_use_') + '_create', {
+      recordId: source,
+      expectedRevision: await books.revision(type, source),
+      arguments: {
+        lines: [
+          {
+            applicationId: randomUUID(),
+            target: invoice,
+            amount: String(amount),
+          },
+        ],
+      },
+    });
+  /** Something of the customer's, issued and used on the invoice. */
+  const use = async (
+    type: 'custom_hire_payment' | 'custom_goodwill',
+    party: string,
+    invoice: string,
+    amount: string,
+  ) => {
+    const id = randomUUID();
+    const field = (name: string) => `${NS}field.${type}_${name}`;
+    const goodwill = type === 'custom_goodwill';
+    await books.invoke(type + '_create', {
+      recordId: id,
+      legalEntityId: COMPANY,
+      values: {
+        [field('name')]: 'By hand',
+        [field('currency')]: 'CAD',
+        [field('document_date')]: '2026-06-02',
+        ...(!goodwill && { [field('amount')]: amount }),
+      },
+      relations: { [`${NS}relation.${type}_customer`]: party },
+    });
+    const lines: string[] = [];
+    if (goodwill) {
+      lines.push(randomUUID());
+      await books.invoke(type + '_lines_create', {
+        recordId: lines[0],
+        legalEntityId: COMPANY,
+        values: {
+          [field('lines_amount')]: amount,
+          [field('lines_line_number')]: '1',
+        },
+        relations: { [`${NS}relation.${type}_lines_parent`]: id },
+      });
+    }
+    await books.issueAll(id, lines, null, amount, type);
+    await useOn(type, id, invoice, Number(amount));
+    return id;
+  };
+  return { useOn, use };
+}
 
 /** What a person does with a hire billed ahead, and what stands afterwards. */
 function aheadSteps({ pool, world, hire, customer }: Hires, books: Books) {
@@ -146,25 +207,7 @@ function aheadSteps({ pool, world, hire, customer }: Hires, books: Books) {
     (await drafted(on)).map((line) => line.cents).sort((a, b) => b - a);
   const balance = async (type: string, id: string) =>
     Number((await world.read(type, id)).values[`${NS}field.${type}_balance`]);
-  const useOn = async (
-    type: string,
-    source: string,
-    invoice: string,
-    amount: number,
-  ) =>
-    books.invoke(type.replace('custom_', 'custom_use_') + '_create', {
-      recordId: source,
-      expectedRevision: await books.revision(type, source),
-      arguments: {
-        lines: [
-          {
-            applicationId: randomUUID(),
-            target: invoice,
-            amount: String(amount),
-          },
-        ],
-      },
-    });
+  const { useOn, use } = usedOn(books);
   /** Issue of one draft of the button: the newest, or the one of `invoice`. */
   const issueOnly = async (on: Hire, invoiceLines?: readonly string[]) => {
     const lines = await drafted(on);
@@ -355,44 +398,7 @@ function aheadSteps({ pool, world, hire, customer }: Hires, books: Books) {
         client.release();
       }
     },
-    /** Something of the customer's, issued and used on the invoice. */
-    use: async (
-      type: 'custom_hire_payment' | 'custom_goodwill',
-      party: string,
-      invoice: string,
-      amount: string,
-    ) => {
-      const id = randomUUID();
-      const field = (name: string) => `${NS}field.${type}_${name}`;
-      const goodwill = type === 'custom_goodwill';
-      await books.invoke(type + '_create', {
-        recordId: id,
-        legalEntityId: COMPANY,
-        values: {
-          [field('name')]: 'By hand',
-          [field('currency')]: 'CAD',
-          [field('document_date')]: '2026-06-02',
-          ...(!goodwill && { [field('amount')]: amount }),
-        },
-        relations: { [`${NS}relation.${type}_customer`]: party },
-      });
-      const lines: string[] = [];
-      if (goodwill) {
-        lines.push(randomUUID());
-        await books.invoke(type + '_lines_create', {
-          recordId: lines[0],
-          legalEntityId: COMPANY,
-          values: {
-            [field('lines_amount')]: amount,
-            [field('lines_line_number')]: '1',
-          },
-          relations: { [`${NS}relation.${type}_lines_parent`]: id },
-        });
-      }
-      await books.issueAll(id, lines, null, amount, type);
-      await useOn(type, id, invoice, Number(amount));
-      return id;
-    },
+    use,
   };
 }
 export interface AheadWorld extends ReturnType<typeof aheadSteps> {

@@ -156,7 +156,7 @@ test(
             await done(never.press());
             says(
               await on.refused(),
-              'It was never handed over. CAD 210.00 is billed: credit it (',
+              'It was never handed over. CAD 210.00 is billed: give a credit for CAD 210.00 on ',
             );
             await (
               await books.credit(party, line!, '210', '2026-05-12')

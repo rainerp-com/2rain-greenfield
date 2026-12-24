@@ -1,0 +1,145 @@
+// postgres-suite: postgres-312 (estimate 90 s)
+/**
+ * HIRE-CORRECT-1, review round 3: "Change dates" under a rule that bills the
+ * agreed time ahead. Worked out by hand at 100.00 a day and a waiver of 12 %:
+ * a day is 100.00 + 12.00, so 3 days are 336.00 and 2 days 224.00.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  AGREED,
+  AHEAD,
+  withAheadHires,
+  type AheadWorld,
+} from '../helpers/credit-ahead-world.js';
+import { says } from '../helpers/hire-corrections.js';
+import { DAY, type HireRule, words } from '../helpers/rate-hires.js';
+
+const NS = 'northstar.app:';
+const HIRES = {
+  ...AHEAD,
+  ahead: { keeps: true },
+  dates: true,
+  agreed: true,
+} as const satisfies HireRule;
+type Hire = Awaited<ReturnType<AheadWorld['hires']['hire']>>;
+
+/** "Change dates" to another end: the review, and its yes. */
+async function changeDates(on: Hire, end: string) {
+  const role = 'custom_hires_tools_change_dates';
+  const action = { compositionAction: `${NS}action.${role}` };
+  const form = await on.post(action);
+  const taskToken = /name="taskToken" value="([^"]+)"/u.exec(form.html)?.[1];
+  assert.ok(taskToken, words(form.html).slice(-900));
+  const review = await on.post({
+    ...action,
+    taskToken,
+    taskStage: 'prepare',
+    [`${NS}input.${role}_when:start`]: AGREED,
+    [`${NS}input.${role}_when:end`]: end,
+  });
+  const preparedId = /name="preparedId" value="([^"]+)"/u.exec(
+    review.html,
+  )?.[1];
+  assert.ok(preparedId, words(review.html).slice(-1500));
+  return {
+    shown: words(review.html),
+    press: async () => {
+      const { html } = await on.post({
+        ...action,
+        taskToken,
+        preparedId,
+        taskStage: 'confirm',
+      });
+      assert.match(
+        words(html),
+        /Change dates[^—]*: done/u,
+        words(html).slice(-1500),
+      );
+    },
+  };
+}
+
+test(
+  'agreed for 3 days and issued, 2 days and credited, 3 days again: the review, Generate and the record all say to bill 112.00 by hand',
+  { timeout: 900_000 },
+  () =>
+    withAheadHires(
+      'hire-corrections-dates',
+      HIRES,
+      async ({ hires, books }) => {
+        const party = await hires.customer('Longer again');
+        const on = await hires.hire(HIRES, AGREED, 3, party);
+        await on.out(null);
+        await on.elapsed(DAY);
+        await on.generate();
+        const lines = await on.lines();
+        assert.deepEqual(lines.map((l) => l.cents).sort(), ['30000', '3600']);
+        const { invoice } = lines[0]!;
+        await books.issueAll(
+          invoice,
+          lines.map((l) => l.line),
+          '2026-05-08',
+          '336',
+        );
+        const nothing = async () => {
+          for (const page of [
+            (await on.prepare()).shown,
+            words(await on.get()),
+          ])
+            assert.doesNotMatch(page, /by hand|give a credit/u);
+        };
+        await nothing();
+
+        const shorter = await changeDates(on, '2026-05-06T10:00');
+        const tooMuch =
+          'That is CAD 112.00 too much: give a credit for CAD 112.00 on HI-';
+        says(shorter.shown, tooMuch);
+        await shorter.press();
+        says((await on.prepare()).shown, tooMuch);
+        says(words(await on.get()), tooMuch);
+        for (const [of, amount] of [
+          ['30000', '100'],
+          ['3600', '12'],
+        ] as const) {
+          const { line } = lines.find((l) => l.cents === of)!;
+          const note = await books.credit(
+            party,
+            { invoice, line },
+            amount,
+            '2026-05-08',
+          );
+          await note.issue();
+        }
+        // It costs what stands: every page says so, and asks nothing.
+        await nothing();
+
+        const longer = await changeDates(on, '2026-05-07T10:00');
+        const owed = ['CAD 224.00 stands billed', 'bill CAD 112.00 by hand'];
+        says(longer.shown, ...owed);
+        assert.doesNotMatch(longer.shown, /the next charge/u);
+        await longer.press();
+        const generate = (await on.prepare()).shown;
+        says(generate, ...owed);
+        assert.doesNotMatch(generate, /Nothing new to charge/u);
+        says(words(await on.get()), ...owed);
+
+        // A day more than was ever billed: Generate bills that one, and says so.
+        const more = await changeDates(on, '2026-05-08T10:00');
+        assert.match(
+          more.shown,
+          /next charge bills (?:the other )?CAD 112\.00/u,
+        );
+        says(more.shown, 'bill CAD 112.00 by hand');
+        await more.press();
+        says(await on.generate(), 'bill CAD 112.00 by hand');
+        assert.deepEqual((await on.lines()).map((l) => l.cents).sort(), [
+          '10000',
+          '1200',
+          '30000',
+          '3600',
+        ]);
+      },
+    ),
+);

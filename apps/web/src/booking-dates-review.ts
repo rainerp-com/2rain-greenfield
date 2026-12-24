@@ -128,14 +128,9 @@ function issuedWords({
   if (balances === 'withheld')
     return 'An invoice that was issued does not change; ask somebody who may see it whether a credit is needed.';
   if (givesBack) return GIVES_BACK;
-  const said = (balances ?? [])
-    .map((balance) => balanceWords(balance, true))
-    // A credit is owed again only where a hand-over or return was corrected.
-    .filter(({ kind }) => kind === 'tooMuch' || kind === 'unknown')
-    .map(({ words }) => ` ${words}`)
-    .join('');
-  return said
-    ? `An invoice that was issued does not change.${said}`
+  // The sum's own answer, whatever it is: Generate and the record say the same.
+  return balances?.length
+    ? `An invoice that was issued does not change. ${balances.map((balance) => balanceWords(balance, true).words).join(' ')}`
     : 'An invoice that was issued does not change; the next charge settles the difference.';
 }
 

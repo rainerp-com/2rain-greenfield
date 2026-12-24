@@ -53,6 +53,10 @@ export interface HireRule {
   readonly exchange?: true;
   /** HIRE-CORRECT-1: a hand-over or return can be put right on its page. */
   readonly corrections?: true;
+  /** HIRE-CORRECT-1: the dates of a booking can be changed on its page. */
+  readonly dates?: true;
+  /** It bills the agreed time, whenever it goes out and comes back. */
+  readonly agreed?: true;
   /** CREDIT-AHEAD-1: billed 28 days ahead by a rate plan bound as the Customize
    * form binds it, instead of the price rule of the other form. */
   readonly ahead?: { readonly keeps?: true; readonly minimumDays?: number };
@@ -108,6 +112,7 @@ export function composeHires(
       booked: { newLabel: type.tools },
       ...(type.exchange && { exchange: true as const }),
       ...(type.corrections && { corrections: true as const }),
+      ...(type.dates && { dates: true as const }),
     });
     assert.ok(booked.kind === 'changeSet');
     const slot = `${NS}slot.${type.local}_${slotOf(type)}`;
@@ -150,8 +155,10 @@ export function composeHires(
       start: `${NS}field.${type.local}_starts_at`,
       end: `${NS}field.${type.local}_ends_at`,
       zone: ZONE,
-      slot: `${NS}slot.${type.local}_${slotOf(type)}`,
-      early: type.early ?? 'actualEnd',
+      ...(!type.agreed && {
+        slot: `${NS}slot.${type.local}_${slotOf(type)}`,
+        early: type.early ?? 'actualEnd',
+      }),
       ...(type.percentages && { percentages: type.percentages }),
       ...(type.earlyStart && { earlyStart: type.earlyStart }),
       invoice:
@@ -298,11 +305,13 @@ export function composeHires(
             end: own('ends_at'),
             zone: ZONE,
           },
-          source: {
-            kind: 'bookingPossession',
-            slotId: `${NS}slot.${type.local}_${slotOf(type)}`,
-            earlyReturn: { bill: 'actualEnd' },
-          },
+          source: type.agreed
+            ? { kind: 'agreedInterval' }
+            : {
+                kind: 'bookingPossession',
+                slotId: `${NS}slot.${type.local}_${slotOf(type)}`,
+                earlyReturn: { bill: 'actualEnd' },
+              },
           timing: {
             time: {
               when: 'advance',

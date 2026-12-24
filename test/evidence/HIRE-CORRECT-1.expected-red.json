@@ -379,7 +379,7 @@
       "name": "hc1-whole-credit-owed",
       "claim": "Of a credit only what the use costs by now is to be billed by hand.",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "          byNow: told.out,\n",
+      "original": "          byNow: corrected.out,\n",
       "replacement": "          byNow: false,\n",
       "test": {
         "files": ["test/postgres/hire-corrections-owed.test.ts"],
@@ -436,7 +436,7 @@
       "replacement": "const owed = stands === 0n ? 0n : BigInt(b.cost) - stands;",
       "test": {
         "files": ["test/unit/hire-correct-one-sum.test.ts"],
-        "namePattern": "^(?:credited first and taken back after it: the next hand-over’s 150\\.00 is owed, as in the other order|any order of corrections, credits, bills by hand and charges says the plain sum, and done as said it ends even)$"
+        "namePattern": "^(?:credited first and taken back after it: the next hand-over’s 150\\.00 is owed, as in the other order|any order of corrections, dates, credits, bills by hand, charges and a second booking says the plain sum, and done as said it ends even)$"
       },
       "kills": [
         {
@@ -446,7 +446,7 @@
         },
         {
           "file": "test/unit/hire-correct-one-sum.test.ts",
-          "name": "any order of corrections, credits, bills by hand and charges says the plain sum, and done as said it ends even",
+          "name": "any order of corrections, dates, credits, bills by hand, charges and a second booking says the plain sum, and done as said it ends even",
           "expected": "strictly equal|plain sum"
         }
       ]
@@ -459,7 +459,7 @@
       "replacement": "const stands = BigInt(b.issued) - sum(b.credits);",
       "test": {
         "files": ["test/unit/hire-correct-one-sum.test.ts"],
-        "namePattern": "^(?:credited, billed by hand, and credited again on the first invoice: 60\\.00 is owed the second time too|any order of corrections, credits, bills by hand and charges says the plain sum, and done as said it ends even)$"
+        "namePattern": "^(?:credited, billed by hand, and credited again on the first invoice: 60\\.00 is owed the second time too|any order of corrections, dates, credits, bills by hand, charges and a second booking says the plain sum, and done as said it ends even)$"
       },
       "kills": [
         {
@@ -469,7 +469,7 @@
         },
         {
           "file": "test/unit/hire-correct-one-sum.test.ts",
-          "name": "any order of corrections, credits, bills by hand and charges says the plain sum, and done as said it ends even",
+          "name": "any order of corrections, dates, credits, bills by hand, charges and a second booking says the plain sum, and done as said it ends even",
           "expected": "strictly equal|plain sum"
         }
       ]
@@ -507,6 +507,60 @@
           "file": "test/postgres/hire-corrections-owed.test.ts",
           "name": "billed by hand for a booking that was taken back and booked again: that it is to be credited is said until it is",
           "expected": "earlier booking"
+        }
+      ]
+    },
+    {
+      "name": "hc1-dates-sum-filtered",
+      "claim": "What is owed after the dates were changed back is said before the yes, never filtered out.",
+      "file": "apps/web/src/booking-dates-review.ts",
+      "original": "balances.map((balance) => balanceWords(balance, true).words).join(' ')",
+      "replacement": "balances.map((balance) => balanceWords(balance, true)).filter(({ kind }) => kind !== 'owed').map(({ words }) => words).join(' ')",
+      "test": {
+        "files": ["test/postgres/hire-corrections-dates.test.ts"],
+        "namePattern": "^(?:agreed for 3 days and issued, 2 days and credited, 3 days again: the review, Generate and the record all say to bill 112\\.00 by hand)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-corrections-dates.test.ts",
+          "name": "agreed for 3 days and issued, 2 days and credited, 3 days again: the review, Generate and the record all say to bill 112.00 by hand",
+          "expected": "bill CAD 112.00 by hand|stands billed"
+        }
+      ]
+    },
+    {
+      "name": "hc1-dates-sum-unasked",
+      "claim": "Generate and the record ask the one sum after the agreed dates were changed.",
+      "file": "packages/postgres-provider/src/billing-corrected.ts",
+      "original": "  if (!offered) return false;",
+      "replacement": "  if (offered) return false;",
+      "test": {
+        "files": ["test/postgres/hire-corrections-dates.test.ts"],
+        "namePattern": "^(?:agreed for 3 days and issued, 2 days and credited, 3 days again: the review, Generate and the record all say to bill 112\\.00 by hand)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-corrections-dates.test.ts",
+          "name": "agreed for 3 days and issued, 2 days and credited, 3 days again: the review, Generate and the record all say to bill 112.00 by hand",
+          "expected": "too much"
+        }
+      ]
+    },
+    {
+      "name": "hc1-loose-credit-asked-twice",
+      "claim": "A credit that names no line is taken off what is asked to be credited beside it.",
+      "file": "packages/canonical-model/src/charge-balance.ts",
+      "original": "  const rest = cents - sum(loose);",
+      "replacement": "  const rest = cents;",
+      "test": {
+        "files": ["test/unit/hire-correct-one-sum.test.ts"],
+        "namePattern": "^(?:a credit that names no line is named beside what is too much, and the whole is never asked again beside it)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/hire-correct-one-sum.test.ts",
+          "name": "a credit that names no line is named beside what is too much, and the whole is never asked again beside it",
+          "expected": "nothing is left to credit"
         }
       ]
     }

@@ -181,8 +181,8 @@
       "name": "pr1-credit-counted-nowhere",
       "claim": "A credit beside down time that was taken off again is named with its amount; silent harm: 60.00 is never billed.",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "      creditedBeside: twice > 0n ?",
-      "replacement": "      creditedBeside: twice < 0n ?",
+      "original": "        twice > 0n && !corrected ? creditedBesidePauseWords",
+      "replacement": "        twice < 0n && !corrected ? creditedBesidePauseWords",
       "test": {
         "files": ["test/postgres/pause-rent-credit.test.ts"]
       },

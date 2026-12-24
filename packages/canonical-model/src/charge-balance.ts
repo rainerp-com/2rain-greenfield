@@ -61,6 +61,42 @@ const amount = (cents: bigint) => {
   const digits = (cents < 0n ? -cents : cents).toString().padStart(3, '0');
   return `${digits.slice(0, -2)}.${digits.slice(-2)}`;
 };
+type Numbered = readonly { readonly number: string; readonly cents: string }[];
+const wordsIn = (currency: string) => {
+  const money = (cents: bigint) => `${currency} ${amount(cents)}`;
+  return {
+    money,
+    listed: (rows: Numbered) =>
+      rows
+        .slice(0, LISTED)
+        .map((row) => `${row.number} ${money(BigInt(row.cents))}`)
+        .join(', ') +
+      (rows.length > LISTED ? ` and ${String(rows.length - LISTED)} more` : ''),
+  };
+};
+/** The invoices something still stands on. */
+const standingOn = (invoices: Numbered) =>
+  invoices
+    .filter((one) => BigInt(one.cents) > 0n)
+    .slice(0, LISTED)
+    .map((one) => one.number)
+    .join(' or ');
+
+/** What a person credits of `cents`, and where. A credit already used on those
+ * invoices that names no line may have been for this, so it is named and never
+ * asked for a second time beside it. */
+export function creditWords(
+  cents: bigint,
+  { invoices, loose }: Pick<ChargeBalance, 'invoices' | 'loose'>,
+  currency: string,
+): string {
+  const { money, listed } = wordsIn(currency);
+  const on = standingOn(invoices);
+  if (!loose.length) return `give a credit for ${money(cents)} on ${on}.`;
+  const rest = cents - sum(loose);
+  const [was, names] = loose.length === 1 ? ['was', 'names'] : ['were', 'name'];
+  return `${listed(loose)} ${was} used on ${on} already and ${names} no line. If that was for this, ${rest > 0n ? `give a credit for the rest, ${money(rest)}, on ${on}` : 'nothing is left to credit'}; if it was for something else, that much is to be credited too.`;
+}
 
 export interface BalanceWords {
   readonly kind: 'owed' | 'tooMuch' | 'even' | 'unknown';
@@ -69,13 +105,7 @@ export interface BalanceWords {
 /** The same in words, with every amount and the number of every document that
  * is counted. `then`: as it will be once a correction is confirmed. */
 export function balanceWords(b: ChargeBalance, then = false): BalanceWords {
-  const money = (cents: bigint) => `${b.currency} ${amount(cents)}`;
-  const listed = (rows: ChargeBalance['credits']) =>
-    rows
-      .slice(0, LISTED)
-      .map((row) => `${row.number} ${money(BigInt(row.cents))}`)
-      .join(', ') +
-    (rows.length > LISTED ? ` and ${String(rows.length - LISTED)} more` : '');
+  const { money, listed } = wordsIn(b.currency);
   const loose = b.loose.length
     ? ` Not counted, because ${b.loose.length === 1 ? 'it names' : 'they name'} no line: ${listed(b.loose)}. Look whether ${b.loose.length === 1 ? 'it was' : 'they were'} for this.`
     : '';
@@ -99,11 +129,7 @@ export function balanceWords(b: ChargeBalance, then = false): BalanceWords {
   if (byHand < 0n)
     return {
       kind: 'tooMuch',
-      words: `${invoiced} ${costs}${later} That is ${money(-byHand)} too much: ${b.goesOn ? 'time still to come may use it up; once it is back, give a credit for what is left' : `give a credit for ${money(-byHand)}`} on ${b.invoices
-        .filter((one) => BigInt(one.cents) > 0n)
-        .slice(0, LISTED)
-        .map((one) => one.number)
-        .join(' or ')}.${loose}`,
+      words: `${invoiced} ${costs}${later} That is ${money(-byHand)} too much: ${b.goesOn ? 'time still to come may use it up; once it is back, for what is left ' : ''}${creditWords(-byHand, b, b.currency)}`,
     };
   return {
     kind: 'even',

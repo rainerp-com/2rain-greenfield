@@ -59,7 +59,10 @@ import {
   type StoredCharge,
   type StoredCoverage,
 } from './billing-generate.js';
-import type { ChargeBalance } from '../../canonical-model/src/charge-balance.js';
+import {
+  owedOf,
+  type ChargeBalance,
+} from '../../canonical-model/src/charge-balance.js';
 import {
   chargeBalance,
   correctedUse,
@@ -392,9 +395,12 @@ export function chargesSoFar(
   async function balancesOf(
     view: RequestRuntimeView,
     company: string,
-    bookingId: string | undefined,
     rules: readonly {
       readonly planId: string;
+      /** What a line made by hand names (`handMark`). */
+      readonly id: string;
+      /** What it asks about changes nothing of what this rule bills. */
+      readonly unchanged: boolean;
       readonly documentEntityId: string | undefined;
       readonly currency: string;
       readonly lines: PlannedLines;
@@ -418,26 +424,42 @@ export function chargesSoFar(
       },
     };
     const balances: ChargeBalance[] = [];
-    for (const { planId, documentEntityId: entity, lines, ...rule } of rules) {
+    for (const { id, unchanged, ...rule } of rules) {
+      const { planId, documentEntityId: entity, lines } = rule;
       if (!entity || !lines.length) continue;
       const issue = receivableIssue(view, entity);
       if (
         !(await maySee(view, [], [entity, issue.item.lines!.entityId], company))
       )
         return 'withheld';
-      const mark = bookingId ? handMark(bookingId, planId) : '';
+      const mark = handMark(id, planId);
       const standing = await withTrustedRequestRead(
         pool,
         trustedContextForRequestRuntimeView(view),
         (client) =>
-          standingOf(client, reads, issue, lines, mark ? [mark] : [], [
-            ...new Set(lines.map((line) => line.counterpartyId)),
-          ]),
+          standingOf(
+            client,
+            reads,
+            issue,
+            lines,
+            [mark],
+            [...new Set(lines.map((line) => line.counterpartyId))],
+          ),
       );
-      if (standing.invoices.length)
-        balances.push(
-          await chargeBalance({ ...rule, mark }, standing, lines, rule.price),
-        );
+      if (!standing.invoices.length) continue;
+      const balance = await chargeBalance(
+        {
+          currency: rule.currency,
+          goesOn: rule.goesOn,
+          exchanged: rule.exchanged,
+          mark,
+        },
+        standing,
+        lines,
+        rule.price,
+      );
+      if (!unchanged || balance.unknown || owedOf(balance).byHand < 0n)
+        balances.push(balance);
     }
     return balances;
   }
@@ -870,7 +892,6 @@ export function chargesSoFar(
           balances: await balancesOf(
             view,
             company,
-            input.bookingId,
             asked
               .filter(({ givesBack }) => !givesBack)
               .map(({ planId, quote, byUse, told, priceOf }) => {
@@ -882,6 +903,10 @@ export function chargesSoFar(
                     : use?.end === null);
                 return {
                   planId,
+                  id: (byUse ? input.bookingId : undefined) ?? recordId,
+                  // Generate asks the same (`corrected`): a rule that bills
+                  // by the use is not changed by other agreed dates.
+                  unchanged: byUse && use === undefined && !told?.corrected,
                   documentEntityId: generateOf(view, quote.queryId)?.drafts
                     .documentEntityId,
                   currency: currency!,

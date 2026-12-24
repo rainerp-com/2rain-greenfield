@@ -16,6 +16,7 @@ import {
 } from '../../canonical-model/src/billing.js';
 import { BillingReviewRefusal } from '../../canonical-model/src/billing-evidence.js';
 import type { ChargeBalance } from '../../canonical-model/src/charge-balance.js';
+import type { SurfaceComposition } from '../../canonical-model/src/schemas.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -27,7 +28,10 @@ import {
   looseCreditsOn,
   type CreditReads,
 } from './billing-credited.js';
-import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import {
+  auditFieldId,
+  withModuleRuntimeRole,
+} from './module-runtime-interpreter.js';
 import {
   OpenItemStorage,
   type OpenItemIssueBinding,
@@ -123,8 +127,56 @@ export async function correctedUse(
   };
 }
 
+/**
+ * Whether the agreed dates a rule bills by were changed since they were first
+ * entered. Asked only where the owner lets a person change them with the
+ * booking; a rule that bills by the use is not changed by them.
+ */
+export async function datesCorrected(
+  client: PoolClient,
+  view: View,
+  scope: CreditReads['scope'],
+  record: { readonly entityId: string; readonly recordId: string },
+  plan: { readonly bindings?: BillingPlan['bindings'] | undefined },
+): Promise<boolean> {
+  const agreed = plan.bindings?.agreedInterval;
+  if (!agreed || billingEvidenceQuery(plan.bindings?.arrearsSource))
+    return false;
+  const fields = [agreed.startFieldId, agreed.endFieldId];
+  const { surfaces } = view.projections.surface.payload as {
+    readonly surfaces?: readonly {
+      readonly composition?: Pick<SurfaceComposition, 'actions'> | null;
+    }[];
+  };
+  const offered = surfaces?.some((surface) =>
+    surface.composition?.actions.some((action) =>
+      action.inputs.some(
+        ({ periodOf }) =>
+          periodOf?.record?.start === fields[0] &&
+          periodOf?.record?.end === fields[1],
+      ),
+    ),
+  );
+  if (!offered) return false;
+  const { rows } = await client.query(
+    `SELECT 1 FROM platform.trust_business_change_documents d
+      WHERE (d.tenant_id,d.environment_id,d.record_type,d.record_id)=($1,$2,$3,$4) AND d.invocation_outcome='SUCCEEDED'
+        AND EXISTS (SELECT FROM jsonb_array_elements(d.changes) c WHERE c->>'fieldId'=ANY($5::text[])
+          AND c#>>'{oldState,state}'='VALUE' AND c->'oldState' IS DISTINCT FROM c->'newState') LIMIT 1`,
+    [
+      scope.tenantId,
+      scope.environmentId,
+      record.entityId,
+      record.recordId,
+      fields.map(auditFieldId),
+    ],
+  );
+  return rows.length > 0;
+}
+
 /** What an invoice line made by hand carries in its text to be counted for one
- * booking and the rule that bills it. */
+ * booking (or, under a rule that bills by the agreed dates, for one record) and
+ * the rule that bills it. */
 export const handMark = (bookingId: string, planId: string) =>
   createHash('sha256')
     .update(JSON.stringify([bookingId, planId]))
