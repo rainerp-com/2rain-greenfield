@@ -33,6 +33,11 @@
           "file": "test/unit/sales-tax-page.test.ts",
           "name": "each thing that stops a taxed bill is named",
           "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/unit/sales-tax-page.test.ts",
+          "name": "a code of a place where the company does not work is not asked for",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
