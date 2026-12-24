@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "packet": "HISTORY-1",
+  "entries": [
+    {
+      "name": "declare-change-history-first-party-refused",
+      "claim": "declareChangeHistory never writes onto a record type the owner did not build.",
+      "file": "packages/customization/src/apply/declare-change-history.ts",
+      "original": "    !isTenantId(String(entity.entityId))\n  )",
+      "replacement": "    (!isTenantId(String(entity.entityId)) && false)\n  )",
+      "test": {
+        "files": ["test/unit/declare-change-history-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-change-history-customize.test.ts",
+          "name": "declareChangeHistory refuses a record type the owner did not build",
+          "expected": "\\+ 'applied'"
+        }
+      ]
+    }
+  ]
+}

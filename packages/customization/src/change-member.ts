@@ -125,6 +125,8 @@ const KIND_EFFECTS: Readonly<
   // SERVICE-DUE-1: a check on readings, and what is shown as due.
   addMeterReading: NONE,
   declareDue: NONE,
+  // HISTORY-1: what a record's page shows of its own changes.
+  declareChangeHistory: NONE,
   // SEND-MAIL-1: a document may leave the company, as with a customer link.
   declareDocumentEmail: PRICE,
   // FREIGHT-COST-1: two permissions given by name only, and a new posting.
@@ -218,6 +220,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareStockCosts: 'Lets a bill’s costs be added to stock',
   declareKeptWhile: 'Keeps what was agreed as it is',
   declareKeptLinks: 'Lets a record end while old ones keep it',
+  declareChangeHistory: 'Lists the changes on a record’s page',
 };
 
 const LABEL_PATHS: readonly (readonly string[])[] = [

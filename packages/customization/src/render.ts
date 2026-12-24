@@ -160,6 +160,7 @@ import { preparedBillsSentences } from './apply/declare-prepared-bills.js';
 import { stockCostChangeSentences } from './stock-cost-words.js';
 import { lineFillSentences } from './line-fill.js';
 import { documentEmailChangeSentences } from './document-email-offers.js';
+import { changeHistorySentences } from './change-kinds/declare-change-history.js';
 import { dueAgainChangeSentences } from './due-again-offers.js';
 import { lineStockChangeSentences } from './line-stock-edit-draft.js';
 import { timeClockChangeSentences } from './time-clock.js';
@@ -803,6 +804,12 @@ export function renderReleaseDiff(input: {
     lines.push(sentence);
   // SERVICE-DUE-1: meter readings and what is due again.
   for (const sentence of dueAgainChangeSentences(
+    from as unknown as Json,
+    to as unknown as Json,
+  ))
+    lines.push(sentence);
+  // HISTORY-1: which pages list the changes of their record.
+  for (const sentence of changeHistorySentences(
     from as unknown as Json,
     to as unknown as Json,
   ))

@@ -45,6 +45,7 @@ import {
   type OpenAccountsRelease,
 } from './open-accounts.js';
 import { createDueAgainGateway } from './due-again-read.js';
+import { recordChangesRead } from './record-changes-read.js';
 import { chargesSoFar } from './charge-so-far.js';
 import { createRecordMergeGateway } from './record-merge.js';
 import { workLogReadModel } from './work-log.js';
@@ -643,6 +644,12 @@ export function composeServingGateways(
     queryGateway,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
   });
+  // HISTORY-1: who changed what on a record, where its type asks for it.
+  const recordChanges = recordChangesRead({
+    pool: runtimePool,
+    queryGateway,
+    storage: async (releaseId) => (await servingFor(releaseId)).storage,
+  });
   // MERGE-RECORDS-1: the duplicate's own archive, with where it leads.
   const recordMerges = createRecordMergeGateway({
     pool: runtimePool,
@@ -663,6 +670,7 @@ export function composeServingGateways(
     viewer,
     openAccounts,
     dueAgain,
+    recordChanges,
     recordMerges,
     operationGateway,
     queryGateway,

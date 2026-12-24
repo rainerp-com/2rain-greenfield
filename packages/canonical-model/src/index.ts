@@ -322,6 +322,7 @@ export * from './posted-delivery.js';
 export * from './posted-charge.js';
 export * from './posted-charge-values.js';
 export * from './time-clock.js';
+export * from './change-history.js';
 export * from './due-again.js';
 export * from './document-email.js';
 export * from './work-log.js';

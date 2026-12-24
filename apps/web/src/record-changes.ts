@@ -1,0 +1,168 @@
+import type {
+  ChangeAuthor,
+  ChangedValue,
+  RecordChange,
+  RecordChanges,
+} from '../../../packages/canonical-model/src/change-history.js';
+import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
+import type { SemanticRecordDto } from '../../../packages/runtime/src/semantic-query-gateway.js';
+import { displayInstant } from './date-time-field.js';
+import { displayFieldValue } from './field-value-format.js';
+
+/** HISTORY-1: `?changes=all` on a record's page lists more than the newest. */
+export const CHANGES_PARAMETER = 'changes';
+
+/** The changes of a record; `withheld`: not shown; null: not on this page. */
+export type RecordChangesGateway = (
+  view: RequestRuntimeView,
+  company: string | null,
+  record: { readonly entityId: string; readonly recordId: string },
+  all?: boolean,
+) => Promise<RecordChanges | 'withheld' | null>;
+
+function whoWords(who: ChangeAuthor): string {
+  switch (who.kind) {
+    case 'person':
+      return (
+        (who.name ?? 'Name not known') +
+        (who.assistant ? ' (with the assistant)' : '')
+      );
+    case 'automatic':
+      return 'Automatic';
+    case 'assistant':
+      return 'The assistant';
+    case 'unrecorded':
+      return 'Not recorded';
+  }
+}
+
+const NOTHING = 'empty';
+/** A value by the display its own page uses, with what it was read with then. */
+function valueWords(
+  view: RequestRuntimeView,
+  change: RecordChange,
+  fieldId: string,
+  value: ChangedValue,
+  values: Readonly<Record<string, unknown>>,
+  header: Readonly<Record<string, unknown>> | undefined,
+): string {
+  if (value === null) return NOTHING;
+  if ('text' in value) return value.text;
+  const as = (then: Readonly<Record<string, unknown>>) =>
+    ({
+      entityId: change.entityId,
+      recordId: '',
+      revision: 0,
+      archived: false,
+      values: then,
+    }) as unknown as SemanticRecordDto;
+  const shown = displayFieldValue(
+    view,
+    as(values),
+    fieldId,
+    value.value as never,
+    header && as(header),
+  );
+  // A stored shape no page has words for is never printed as code.
+  return typeof value.value === 'object' && /^\[object |^$/u.test(shown)
+    ? 'changed'
+    : shown;
+}
+
+export interface ChangeWords {
+  readonly rows: readonly {
+    readonly at: string;
+    readonly cells: readonly [
+      when: string,
+      who: string,
+      what: string,
+      from: string,
+      to: string,
+    ];
+  }[];
+  readonly notes: readonly string[];
+}
+
+export function changeWords(
+  view: RequestRuntimeView,
+  found: RecordChanges,
+): ChangeWords {
+  const when = (at: string) =>
+    displayInstant(at, found.zone) + (found.zone === 'UTC' ? ' UTC' : '');
+  const rows = found.changes.map((change) => {
+    const { what, line } = change;
+    const on = line ? `${line.type} ${line.name}` : '';
+    const at =
+      change.unrecorded === 'since'
+        ? `After ${when(change.at)}`
+        : change.unrecorded === 'before'
+          ? `Before ${when(change.at)}`
+          : when(change.at);
+    const who = whoWords(change.who);
+    if (what.kind === 'value') {
+      const say = (
+        value: ChangedValue,
+        values: Readonly<Record<string, unknown>>,
+      ) =>
+        valueWords(
+          view,
+          change,
+          what.fieldId,
+          value,
+          values,
+          what.headerValues,
+        );
+      return {
+        at: change.at,
+        cells: [
+          at,
+          who,
+          on ? `${on}: ${what.label}` : what.label,
+          say(what.from, what.fromValues),
+          say(what.to, what.toValues),
+        ] as const,
+      };
+    }
+    const said =
+      what.kind === 'action'
+        ? what.label
+        : what.kind === 'created'
+          ? line
+            ? 'added'
+            : 'Created'
+          : what.kind === 'archived'
+            ? line
+              ? 'removed'
+              : 'Archived'
+            : line
+              ? 'put back'
+              : 'Restored';
+    return {
+      at: change.at,
+      cells: [at, who, on ? `${on}: ${said}` : said, '', ''] as const,
+    };
+  });
+  return {
+    rows,
+    notes: [
+      ...(rows.length ? [] : ['No change is recorded.']),
+      ...(found.leftOut
+        ? [
+            'Something is left out: a change of a field or a line that you may not see, or that this app no longer has.',
+          ]
+        : []),
+      ...(found.workedOut
+        ? [
+            'Values worked out from others changed with them and are not listed.',
+          ]
+        : []),
+      ...(found.complete.kind === 'from'
+        ? [
+            `What happened before ${when(found.complete.at)} is not recorded here.`,
+          ]
+        : found.complete.kind === 'nothing' && rows.length
+          ? ['What happened to the record itself is not recorded here.']
+          : []),
+    ],
+  };
+}

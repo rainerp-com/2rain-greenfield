@@ -143,6 +143,7 @@ import {
 import { compilerDiagnostic, finalizeDiagnostics } from './diagnostics.js';
 import { billingBindingProblem } from './billing.js';
 import { documentEmailProblem } from '../../canonical-model/src/document-email.js';
+import { changeHistoryProblem } from '../../canonical-model/src/change-history.js';
 import { dueAgainProblem } from '../../canonical-model/src/due-again.js';
 import { documentGenerationProblems } from '../../canonical-model/src/document-generation.js';
 import {
@@ -777,6 +778,23 @@ function compileApplicationInternal(
             generationProblem.operationId,
           ),
           rule: generationProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // HISTORY-1: the same check Customize apply calls.
+  const historyProblem = changeHistoryProblem(packageRevision);
+  if (historyProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.changeHistories',
+            historyProblem.entityId,
+          ),
+          rule: historyProblem.message,
         },
       ],
       maximumDiagnostics,
