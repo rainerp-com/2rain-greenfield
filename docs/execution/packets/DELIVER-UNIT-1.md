@@ -16,9 +16,9 @@ Two trades use the same part: rental (delivery and pick-up of a hire) and repair
 
 ## Claims, and where each is proven
 1. Exactly one unit moves, with its job and its hire, or nothing: `delivered-unit` (0/1 at both places, four movements after the round trip, a planted fault after the posting).
-2. The same press twice, at once and later: one movement. Two people on two jobs, or a job and the booking's own button: one wins, the other is told, nothing deadlocks. Two rounds over the same two units in opposite order: one wins whole.
+2. The same press twice, at once and later: one movement. Two people on two jobs, or a job and the booking's own button: one wins, the other is told, nothing deadlocks. Two lists over the same two units in opposite order, handing over or taking back, also where the check is what the unit is due for: one wins whole.
 3. Refused by name and nothing done: a unit that is down (at the review and at the press), out elsewhere, kept elsewhere by now, not in stock where it should be, other stock than was read, no right to move that stock, a job of another company.
-4. Pressed late with the real time: hire and stock carry that time. Later than now, or a return before the hand-over, is refused.
+4. Pressed late with the real time: hire and stock carry that time, also once the booked hours are over (review round 1). A time that is typed and not read back confirms nothing and is shown again. Too far back, still to come, before the hand-over, or without a note: refused before the yes.
 5. One return, one check, counted in the database: the button alone, the action alone, both at once, the same press twice, after an exchange, two returns in one press, a check open already.
 6. No approval is left by a review, and a trial's approval works nowhere else (called directly as the serving login).
 7. Beside an invoice and parts taken at cost: two journal entries, none for the unit, and a refusal of the unit keeps both back.
@@ -29,7 +29,9 @@ Two trades use the same part: rental (delivery and pick-up of a hire) and repair
 - Undo is the booking's own Return. The job stays done; pressing it again hands nothing over.
 - A unit marked down is refused by the booking engine, as on the booking's own button. The job says so before the yes, with the stage and the record that has it, as far as the person may read that.
 - The real time is asked only where the unit is stock; other linked steps keep recording the moment of the yes.
-- 0273 replaces the body of one function (0099) and gives nobody anything new. Next free number, without a gap.
+- The time field stays for a role with 0 late days: the engine takes an earlier time of the same day there, which is the one-day hire of the review's blocker 2. The page says how far back the role goes, and refuses more before the yes.
+- Once the hours are over the engine marks the booking a no-show by itself; its own Hand over still takes the real time from there, so this one does too. 0273 adds that booking to what the step reads. One a person marked stays closed.
+- 0273 replaces the bodies of two functions (0099, 0139) and gives nobody anything new. Next free number, without a gap.
 - The refusal "Remove that linked step first" is gone from the stock setting: a role may become stock while a step uses it. The approver reads that those steps move stock from then on.
 - Kept refused: a Return that opens a record beside a step that drafts or posts, on an action that needs an approval, or on one a customer decides.
 - Controls of older packets whose text moved name the new place; their claims are the same (GREEN-TAG-1, LINKED-STEP S1 and S2, UNIT-EXCHANGE-1, UNIT-STOCK-1, X9-S1B).
@@ -40,7 +42,7 @@ Two trades use the same part: rental (delivery and pick-up of a hire) and repair
 - Pools, classes, sets and exchanges as a step are not built.
 
 ## Gates
-@@GATES@@
+Running; results follow.
 
 ## Test it yourself
 1. Customize, "A move on Delivery also does a step on a linked record": choose "Hand over", read that its stock moves with it, approve and activate. Do the same for the pick-up with "Return".
