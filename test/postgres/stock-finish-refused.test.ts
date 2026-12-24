@@ -168,6 +168,36 @@ test(
           );
 
           await t.test(
+            'the database itself compares what the person read',
+            async () => {
+              const job = await w.making('Job 7', other, '1', [[set, '1']]);
+              await w.take(job.recordId);
+              const id = await w.finished(job.recordId, other, '1');
+              const yes = await confirmed(IDS.finish, id);
+              const before = await w.ledger();
+              // Another figure than the one read reaches the last step.
+              await pool.query(`
+                CREATE FUNCTION public.other_figure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+                  NEW.reviewed:=jsonb_set(NEW.reviewed,'{gathered}',to_jsonb(repeat('0',64))); RETURN NEW; END $$;
+                CREATE TRIGGER other_figure BEFORE INSERT ON platform.inventory_document_grants
+                  FOR EACH ROW WHEN (NEW.reviewed ? 'gathered') EXECUTE FUNCTION public.other_figure();`);
+              try {
+                await assert.rejects(
+                  press(
+                    IDS.finish,
+                    yes,
+                    '44444444-4444-4444-8444-444444444444',
+                  ),
+                  /changed since you looked/u,
+                );
+              } finally {
+                await pool.query('DROP FUNCTION public.other_figure() CASCADE');
+              }
+              assert.deepEqual(await w.ledger(), before);
+            },
+          );
+
+          await t.test(
             'an undo is whole, and not after the goods left',
             async () => {
               const job = await w.making('Job 5', other, '2', [[set, '2']]);

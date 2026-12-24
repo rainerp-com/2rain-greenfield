@@ -13,12 +13,7 @@ import {
 } from '../helpers/postgres.js';
 import { stockCostBase } from '../helpers/finish-world.js';
 import { partForRecordService } from '../helpers/part-for-record-world.js';
-import {
-  ARRIVAL,
-  entity,
-  JOB,
-  relation,
-} from '../helpers/part-for-record-designs.js';
+import { ARRIVAL, entity, JOB } from '../helpers/part-for-record-designs.js';
 
 test(
   'MAKE-STOCK-1: an item link added later to a company type goes live',
@@ -57,7 +52,9 @@ test(
         } finally {
           await w.close();
         }
-        // The probe was asked for the item link and for no other.
+        // The probe was asked for the item link, which the check before going
+        // live stored once, and for no other of this app: neither at its
+        // installation nor for the first link.
         const asked = async () =>
           (
             await pool.query<{ n: number }>(

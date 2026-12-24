@@ -320,6 +320,125 @@
           "expected": "did not go into the finished goods"
         }
       ]
+    },
+    {
+      "name": "finish-review-binds",
+      "claim": "The database books only the figure the person read.",
+      "file": "db/migrations/0272_stock_finish.sql",
+      "original": "  IF plan->>'digest' IS DISTINCT FROM a.reviewed->>'gathered' THEN RAISE EXCEPTION 'stockFinish.reviewChanged'; END IF;\n  at:=date_trunc",
+      "replacement": "  at:=date_trunc",
+      "test": {
+        "files": ["test/postgres/stock-finish-refused.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-finish-refused.test.ts",
+          "name": "the database itself compares what the person read",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "finish-day-before-cost",
+      "claim": "A finish is not dated before a cost it takes.",
+      "file": "db/migrations/0272_stock_finish.sql",
+      "original": "IF day<latest THEN RAISE EXCEPTION 'stockFinish.beforeCost: %',latest; END IF;",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/stock-finish-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-finish-again.test.ts",
+          "name": "a day before a cost it takes",
+          "expected": "Missing expected rejection|did not match"
+        }
+      ]
+    },
+    {
+      "name": "finish-undo-place",
+      "claim": "The cost of a finish leaves the item before its goods do, so the item is never without goods and with a value.",
+      "file": "db/migrations/0272_stock_finish.sql",
+      "original": "m.recorded_at-interval '1 millisecond' AS recorded_at",
+      "replacement": "m.recorded_at+interval '1 millisecond' AS recorded_at",
+      "test": {
+        "files": ["test/postgres/stock-finish-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-finish-again.test.ts",
+          "name": "the only one, undone and finished again",
+          "expected": "TODO"
+        }
+      ]
+    },
+    {
+      "name": "finish-undo-added-cost",
+      "claim": "A cost added to finished goods later does not stay behind on other goods when they are taken out.",
+      "file": "db/migrations/0272_stock_finish.sql",
+      "original": "THEN RAISE EXCEPTION 'stockFinish.costAdded'; END IF;",
+      "replacement": "THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/stock-finish-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-finish-again.test.ts",
+          "name": "a cost added later is taken out first",
+          "expected": "TODO"
+        }
+      ]
+    },
+    {
+      "name": "finish-made-before",
+      "claim": "What a record made and then sold on itself is no part of it, also after it names another item.",
+      "file": "db/migrations/0272_stock_finish.sql",
+      "original": "AND NOT EXISTS (SELECT FROM platform.inventory_movement_facts b WHERE (b.tenant_id,b.environment_id,b.company_id,b.reversal_of_movement_id)=\n          (f.tenant_id,f.environment_id,f.company_id,f.movement_id))) x",
+      "replacement": "AND false) x",
+      "test": {
+        "files": ["test/postgres/stock-finish-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-finish-again.test.ts",
+          "name": "what it made before is no part of it",
+          "expected": "TODO"
+        }
+      ]
+    },
+    {
+      "name": "finish-journal-right",
+      "claim": "Number and amount of a journal are shown only to a person who may read journals.",
+      "file": "db/migrations/0272_stock_finish.sql",
+      "original": "WHEN NOT north_star_internal.ledger_may_read(c) THEN",
+      "replacement": "WHEN false THEN",
+      "test": {
+        "files": ["test/postgres/stock-finish-people.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-finish-people.test.ts",
+          "name": "both rights are asked, in this company",
+          "expected": "TODO"
+        }
+      ]
+    },
+    {
+      "name": "finish-taxed",
+      "claim": "A taxed bill does not enter the value of stock.",
+      "file": "db/migrations/0272_stock_finish.sql",
+      "original": "THEN RAISE EXCEPTION 'stockFinish.taxed'; END IF;",
+      "replacement": "THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/stock-finish-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-finish-again.test.ts",
+          "name": "a taxed bill is refused in words",
+          "expected": "Missing expected rejection"
+        }
+      ]
     }
   ]
 }
