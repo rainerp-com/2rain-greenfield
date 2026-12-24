@@ -22,3 +22,10 @@ GO WITH CHANGES (line 1 of claude/review-PAUSE-RENT-1 says REVISE only because t
 
 ## 21:55Z: FEE-28-1 is accepted
 Merge packet/FEE-28-1 now. In `chargeReasons` keep both sides: percentage lines use its words without the pause text, time lines take the pause text (order of arguments: claude/review-FEE-28-1).
+
+## RULING after code review round 1 (REVISE at 64ac96ee4), 24 December
+Read the whole review: origin/claude/review-PAUSE-RENT-1.
+B1. After an early 28-day bill a stopped charge can start again. "Already invoiced" means time that had really passed when the invoice was issued, not the future end of the period it covers. The example must pass at 100/400/1,000: billed on day 17, stopped on day 18, kept from day 20, back on day 40: 1,700.00 in all, nothing by hand. Also: charge again on day 18 itself, after day 28, after a void of the early bill, twice stopped and started; the issued invoice never changes; Issue and "charge again" pressed at the same moment. Tests with a stop beside the early rule and a control; `pr1-go-on-inside-a-bill` follows the new text.
+B2. Down time entered late on hours billed by meter readings asks for the missing readings FIRST ("a reading is needed at ..."), never "change its start back". Tested through Generate, with a control.
+Small points in the same round: "Do not credit, the next bills are smaller" is not said of metered hours of a past period; a planned stop that begins while the page is open is taken back whole or the page says which minutes stay uncharged; real results where the record says GATES_HERE.
+Push fix(PAUSE-RENT-1): round 1, code final. CREDIT-AHEAD-1 stands on you and takes the repaired text.
