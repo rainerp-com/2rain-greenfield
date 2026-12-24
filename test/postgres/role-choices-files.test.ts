@@ -13,7 +13,11 @@ import {
   type RoleChoice,
 } from '../../packages/canonical-model/src/index.js';
 import { releasePolicyBindings } from '../../packages/postgres-provider/src/serving-gateways.js';
-import { documentDeadline } from '../../packages/runtime/src/document-gateway.js';
+import { COMPANY_NAME_NOT_READ } from '../../packages/postgres-provider/src/document-company-brand.js';
+import {
+  documentDeadline,
+  DocumentRequestError,
+} from '../../packages/runtime/src/document-gateway.js';
 import { seededId } from '../agent/agent-world.js';
 import { company, withCustomerLink } from '../helpers/customer-link-fixture.js';
 
@@ -138,7 +142,18 @@ test(
         );
       };
       const refused = (work: Promise<unknown>, message: string) =>
-        assert.rejects(work, (error: unknown) => !!error, message);
+        assert.rejects(
+          work,
+          (error: unknown) => {
+            assert.ok(error instanceof DocumentRequestError, String(error));
+            assert.deepEqual(
+              [error.status, error.message],
+              [404, 'This attachment or record is unavailable.'],
+            );
+            return true;
+          },
+          message,
+        );
 
       await t.test('without a tick nothing is opened', async () => {
         await hold([f.local], []);
@@ -156,6 +171,72 @@ test(
         await refused(add(), 'who may open files adds one');
         assert.equal((await list()).length, 1);
       });
+      await t.test('a paper made here is neither made nor opened', async () => {
+        // Both ticks, and every record the paper is made from: what is missing
+        // is the name of the company on it, and the person is told so.
+        await hold([f.local], ['addFiles', 'openFiles']);
+        const template = (
+          live.documentTemplatePointers as { templateId: string }[]
+        )[0]!.templateId;
+        await assert.rejects(
+          as((view) =>
+            documents.generate!(
+              view,
+              target,
+              template,
+              randomUUID(),
+              new AbortController().signal,
+            ),
+          ),
+          (error: unknown) => {
+            assert.ok(error instanceof DocumentRequestError, String(error));
+            assert.deepEqual(
+              [error.status, error.message],
+              [403, COMPANY_NAME_NOT_READ],
+            );
+            return true;
+          },
+        );
+        const paper = f.publication.versionId;
+        assert.ok(!(await list()).some((one) => one.versionId === paper));
+        await refused(
+          as((view) =>
+            documents.read(view, target, f.publication.linkId, paper, () => {
+              assert.fail('the paper was opened');
+            }),
+          ),
+          'a paper made here is opened by its address',
+        );
+        // What a signed paper asks (the whole way: contract-signatures).
+        const held = async (who: string, more: object[] = []) => {
+          const client = await pool.connect();
+          try {
+            await client.query('BEGIN');
+            await client.query(
+              "SELECT set_config('north_star.tenant_id',$1,true), set_config('north_star.environment_id',$2,true), set_config('north_star.principal_id',$3,true)",
+              [tenantId, environmentId, who],
+            );
+            return (
+              await client.query<{ held: boolean }>(
+                `SELECT north_star_internal.document_sources_held(v.tenant_id,v.environment_id,
+                   jsonb_set(v.generated_source,'{queries}',(v.generated_source->'queries')||$2::jsonb),v.release_id,$3::uuid) AS held
+                   FROM platform.document_versions v WHERE v.version_id=$1`,
+                [paper, JSON.stringify(more), company],
+              )
+            ).rows[0]!.held;
+          } finally {
+            await client.query('ROLLBACK');
+            client.release();
+          }
+        };
+        assert.equal(await held(f.principalId), true, 'the owner lost a paper');
+        assert.equal(await held(person), false, 'a paper is opened by a role');
+        assert.equal(
+          await held(f.principalId, [{ queryId: `${NS}query.gone_list` }]),
+          false,
+          'a source nobody can name is held',
+        );
+      });
       await t.test('a type the role does not read stays closed', async () => {
         await hold(['sales_order'], ['addFiles', 'openFiles']);
         await refused(list(), 'files of a type the role may not read');
@@ -166,16 +247,26 @@ test(
         await refused(list(), 'a tick in another company opens files');
       });
       await t.test('the files of a shared record stay closed', async () => {
-        await hold(['party'], ['addFiles', 'customers', 'openFiles']);
-        const shared = {
-          surfaceId: `${NS}surface.party_detail`,
-          recordId: seededId('Alpine Office Supply'),
-          companyId: null,
-        };
-        await refused(
-          as((view) => documents.list(view, shared as never)),
-          'the files of a customer',
+        await hold(
+          ['party', 'location'],
+          ['addFiles', 'customers', 'locations', 'openFiles'],
         );
+        // A location's page reads the location alone, so nothing but the right
+        // to its files can refuse; the page of a customer reads what they owe.
+        for (const [page, record] of [
+          ['location', 'Calgary warehouse'],
+          ['party', 'Alpine Office Supply'],
+        ] as const)
+          await refused(
+            as((view) =>
+              documents.list(view, {
+                surfaceId: `${NS}surface.${page}_detail`,
+                recordId: seededId(record),
+                companyId: null,
+              } as never),
+            ),
+            `the files of a ${page}`,
+          );
       });
       await t.test('the owner seat reads every report’s figures', async () => {
         const { rows } = await pool.query<{ pair: string }>(

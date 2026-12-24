@@ -18,6 +18,7 @@ import {
   roleChoiceGrants,
   sharedRecordFieldIds,
   sharedRecordPermissionId,
+  sharedRecordRelationIds,
   standardCostFieldIds,
   type RoleChoice,
 } from '../../packages/canonical-model/src/index.js';
@@ -79,6 +80,23 @@ test('a shared record shows the release’s own fields and never a cost', () => 
       .sort(),
     [...standardCostFieldIds(`${ns}entity.item`)].sort(),
   );
+  // The same of its links: only those the release itself put on the type.
+  for (const type of [
+    'item',
+    'item_alias',
+    'location',
+    'party',
+    'party_address',
+    'party_role',
+  ])
+    assert.deepEqual(
+      [...sharedRecordRelationIds(`${ns}entity.${type}`)].sort(),
+      definition.relations
+        .filter((r) => r.sourceEntity.targetId === `${ns}entity.${type}`)
+        .map((r) => String(r.relationId))
+        .sort(),
+      type,
+    );
   for (const type of ['legal_entity', 'tax_code', 'price_list', 'custom_bay'])
     assert.equal(sharedRecordPermissionId(`${ns}entity.${type}`), null, type);
 });
@@ -196,6 +214,19 @@ test('the approver reads who will see and do what, and which own fields stay hid
       entity: `${ns}entity.party`,
       field: { label: 'IBAN', type: 'text' },
     }),
+    CustomizationPatchSchema.parse({
+      kind: 'addRecordType',
+      label: 'Risk class',
+      companyOwnership: 'tenantShared',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    }),
+    CustomizationPatchSchema.parse({
+      kind: 'addLink',
+      entity: `${ns}entity.party`,
+      target: `${ns}entity.custom_risk_class`,
+      label: 'Supply rule',
+      required: false,
+    }),
   ]);
   assert.ok(own.status === 'applied', JSON.stringify(own));
   const before = normalizeApplicationPackage(own.authored);
@@ -209,7 +240,7 @@ test('the approver reads who will see and do what, and which own fields stay hid
   assert.match(text, /those of your other companies too/u);
   assert.match(
     text,
-    /stay hidden, because they could hold bank details: “IBAN”/u,
+    /Fields and links your company added stay hidden, because they could hold bank details: “IBAN”, “Supply rule”\./u,
   );
   assert.match(text, /Never the standard cost/u);
   // The box is not the button: a role that names none is told so.
@@ -233,10 +264,15 @@ test('the approver reads who will see and do what, and which own fields stay hid
   );
   assert.equal(
     ownFieldsNotShown(before),
-    'Own fields of customers are not shown: “IBAN”.',
+    'Own fields and links of customers are not shown: “IBAN”, “Supply rule”.',
   );
   assert.equal(ownFieldsNotShown(definition), null);
   assert.match(text, /Not the export to a file/u);
+  // Said as it is: no paper made here, and what a stock button does.
+  assert.match(text, /A PDF made here cannot be made or opened by a role yet/u);
+  assert.doesNotMatch(text, /makes the PDF/u);
+  assert.match(text, /a stock button this role may press/u);
+  assert.match(text, /given again after each new field or report/u);
   for (const tick of ROLE_CHOICES)
     assert.ok(
       text.includes(roleChoiceOpens(after, tick, [read('sales_order')])),

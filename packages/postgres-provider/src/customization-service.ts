@@ -4203,6 +4203,9 @@ export class PostgresCustomizationService {
     const waiting = new Map<string, Set<string>>();
     for (const { role, person } of rows ?? [])
       waiting.set(role, (waiting.get(role) ?? new Set()).add(person));
+    // The database names 200 at most, sorted by role; say that there are more.
+    const last = [...waiting.values()].at(-1);
+    if (last && rows!.length >= 200) last.add('and more people');
     return [...waiting].map(([roleLabel, people]) => ({
       roleLabel,
       people: [...people],

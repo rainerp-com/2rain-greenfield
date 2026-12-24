@@ -115,12 +115,14 @@ test('a box on a role waits for its own yes, and gives and takes exactly what it
           ).rows[0]!.app;
         const before = await catalog();
 
-        // Closed: said in words, and a tick sent all the same is not previewed.
+        // Closed: a company that never had a box reads nothing about them, and
+        // a tick sent all the same is not previewed and is told why.
         const closed = (await visit(builder)).html;
-        assert.ok(closed.includes(ROLE_CHOICES_CLOSED));
+        assert.ok(!closed.includes(ROLE_CHOICES_CLOSED));
         assert.ok(!closed.includes('name="previewRoleChoice"'));
         const sentAnyway = await visit(builder, await form(['customers']));
         assert.ok(!sentAnyway.html.includes('name="previewSave"'));
+        assert.ok(sentAnyway.html.includes(ROLE_CHOICES_CLOSED));
         await setStaffPart(f, 'open-kinds', 'roleChoices');
         const opened = (await visit(builder)).html;
         for (const label of Object.values(ROLE_CHOICE_LABELS))

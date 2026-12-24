@@ -329,6 +329,101 @@
           "expected": "Its cost is recorded with it"
         }
       ]
+    },
+    {
+      "name": "role-choices-paper-asks-every-source",
+      "file": "db/migrations/0294_role_choices.sql",
+      "claim": "A signed paper, its name and its signer are given only to who may read every record type it was made from: were it not asked, \"Opens files\" would show the prices in a contract.",
+      "original": "  SELECT source IS NULL OR coalesce((\n",
+      "replacement": "  SELECT true OR coalesce((\n",
+      "test": {
+        "files": ["test/postgres/role-choices-files.test.ts"],
+        "namePattern": "the ticks for files open"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-choices-files.test.ts",
+          "name": "a paper made here is neither made nor opened",
+          "expected": "a paper is opened by a role"
+        }
+      ]
+    },
+    {
+      "name": "role-choices-own-link-refused",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "claim": "A link the company added is no more shown by a tick than its own fields: were the list not refused, \"Do not supply\" would stand beside the customer.",
+      "original": "  return linksIn(own).every((id) =>",
+      "replacement": "  return linksIn({}).every((id) =>",
+      "test": {
+        "files": ["test/postgres/role-choices-links.test.ts"],
+        "namePattern": "a link the company added"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-choices-links.test.ts",
+          "name": "party: not in the list, by a sort or a filter",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/role-choices-links.test.ts",
+          "name": "item: not in the list, by a sort or a filter",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "role-choices-reading-is-not-pressing",
+      "file": "db/migrations/0294_role_choices.sql",
+      "claim": "Who may press is not who may read a cost: were the slip's read asked the rule of the press, it would show the technician its amounts.",
+      "original": "    WHERE north_star_internal.inventory_valued_route(op,c,r) IS NOT NULL\n",
+      "replacement": "    WHERE north_star_internal.inventory_press_route(op,c,r) IS NOT NULL\n",
+      "test": {
+        "files": ["test/postgres/role-choices-stock.test.ts"],
+        "namePattern": "who takes stock without seeing its cost"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-choices-stock.test.ts",
+          "name": "the posted slip tells the owner and not them",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "role-choices-figures-of-the-seat-alone",
+      "file": "db/migrations/0294_role_choices.sql",
+      "claim": "The owner's right to the figures of every report is written to the owner seat and to no other role.",
+      "original": "     WHERE (r.tenant_id,r.environment_id)=(t,e) AND r.role_key='staff-owner' AND r.revoked_at IS NULL\n",
+      "replacement": "     WHERE (r.tenant_id,r.environment_id)=(t,e) AND r.revoked_at IS NULL\n",
+      "test": {
+        "files": ["test/postgres/role-choices-files.test.ts"],
+        "namePattern": "the ticks for files open"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-choices-files.test.ts",
+          "name": "the owner seat reads every report’s figures",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "role-choices-taken-off-at-go-live",
+      "file": "db/migrations/0217_by_name_narrows_full_roles.sql",
+      "claim": "A tick taken off is lost at the go-live by everybody who holds the role: were its grants kept, the person would read on what the owner closed.",
+      "original": "     WHERE EXISTS (SELECT FROM jsonb_array_elements(h.grants) allowed WHERE allowed=pair);\n",
+      "replacement": "     WHERE EXISTS (SELECT FROM jsonb_array_elements(h.grants) allowed WHERE allowed=pair)\n        OR pair->>0 LIKE '%:permission.custom_report_field_%';\n",
+      "test": {
+        "files": ["test/postgres/role-choices-role.test.ts"],
+        "namePattern": "a box on a role waits"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-choices-role.test.ts",
+          "name": "a box on a role waits for its own yes, and gives and takes exactly what it says",
+          "expected": "the holder kept the figures"
+        }
+      ]
     }
   ]
 }

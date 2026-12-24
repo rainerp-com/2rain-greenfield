@@ -153,6 +153,28 @@ export function sharedRecordFieldIds(entityId: string): ReadonlySet<string> {
   return new Set(listed(entityId)?.fieldIds ?? []);
 }
 
+/** The links the release itself put on these types, which a tick shows. */
+const SHARED_LINKS: Readonly<Record<string, readonly string[]>> = {
+  item_alias: ['item_alias_item'],
+  location: ['location_parent'],
+  party_address: ['party_address_party'],
+  party_role: ['party_role_party'],
+};
+
+/** The only links such a record shows. A link the company added is not one:
+ * like its own fields, it could say anything. */
+export function sharedRecordRelationIds(entityId: string): ReadonlySet<string> {
+  const entity = listed(entityId) && split(entityId);
+  return new Set(
+    entity
+      ? (Object.hasOwn(SHARED_LINKS, entity.local)
+          ? SHARED_LINKS[entity.local]!
+          : []
+        ).map((link) => `${entity.namespace}:relation.${link}`)
+      : [],
+  );
+}
+
 const rows = (value: Json, key: string): readonly Record<string, Json>[] => {
   const list =
     typeof value === 'object' && value !== null

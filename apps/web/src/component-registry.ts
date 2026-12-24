@@ -3635,9 +3635,13 @@ export function unreadRoles(role: StaffRoleScreen): string {
     .join('');
 }
 
-/** ROLE-CHOICES-1: the boxes, or the reason why they are not here yet. */
+/**
+ * ROLE-CHOICES-1: the boxes, or the reason why they are not here yet. While
+ * they are closed, a company that never had one reads nothing about them.
+ */
 function roleTicks(role: StaffRoleScreen): string {
   const ticked = (role.request ?? role.saved)?.ticks ?? [];
+  if (!role.ticksOpen && !role.anyTicked && !ticked.length) return '';
   return (
     '<fieldset><legend>What this role may see and do beside its permissions</legend>' +
     (role.ticksOpen

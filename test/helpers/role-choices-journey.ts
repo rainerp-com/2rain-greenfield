@@ -24,7 +24,8 @@ export async function boxesOpenedByName({
 }) {
   await openBuilder(o);
   await o.reveal('Staff role');
-  assert.ok((await o.text()).includes(ROLE_CHOICES_CLOSED));
+  // Nothing about the boxes in a company that never had one.
+  assert.ok(!(await o.text()).includes(ROLE_CHOICES_CLOSED));
   assert.ok(!(await o.text()).includes(ROLE_CHOICE_LABELS.customers));
   await setStaffPart(f, 'open-kinds', 'roleChoices');
   await o.home();

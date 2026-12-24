@@ -71,6 +71,7 @@ export type StaffRoleDraftResult =
       readonly saved?: StaffRoleDraftRequest;
       readonly unread?: ReturnType<typeof rolesMissingRead>;
       readonly ticksOpen?: boolean;
+      readonly anyTicked?: boolean;
       readonly ownFields?: string | null;
       readonly waiting?: readonly StaffRoleWaiting[];
     }
@@ -84,6 +85,7 @@ export type StaffRoleDraftResult =
       };
       readonly unread?: ReturnType<typeof rolesMissingRead>;
       readonly ticksOpen?: boolean;
+      readonly anyTicked?: boolean;
       readonly ownFields?: string | null;
       readonly waiting?: readonly StaffRoleWaiting[];
       readonly draft: {
@@ -343,11 +345,23 @@ export function staffRoleDraft(
     // drafted here with a tick while they are closed.
     const ticksOpen =
       (await drafts.openedKinds?.(context))?.has('roleChoices') === true;
+    const ticked = new Set(
+      (definition.staffRoles ?? []).flatMap((role) =>
+        role.choices ? [String(role.label)] : [],
+      ),
+    );
     const beside = {
       ticksOpen,
+      anyTicked: ticked.size > 0,
       ownFields: ownFieldsNotShown(definition),
-      // Who was not given a role's newer version yet.
-      waiting: (await drafts.waiting?.(context)) ?? [],
+      // Who was not given a role's newer version yet, for a role with a tick: a
+      // company that never ticked one is told nothing new. A side note, so its
+      // failure leaves the form as it is.
+      waiting: ticked.size
+        ? ((await drafts.waiting?.(context).catch(() => [])) ?? []).filter(
+            ({ roleLabel }) => ticked.has(roleLabel),
+          )
+        : [],
     };
     if (request?.ticks?.length && !ticksOpen)
       return {

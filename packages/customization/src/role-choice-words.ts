@@ -2,8 +2,10 @@ import {
   isListChoice,
   standardCostFieldIds,
   sharedRecordFieldIds,
+  sharedRecordRelationIds,
   type RoleChoice,
 } from '@north-star/canonical-model';
+import { relationLabels } from './relation-labels.js';
 
 /**
  * ROLE-CHOICES-1: one wording of every tick on a role: on the form, in its
@@ -50,19 +52,36 @@ const rows = (definition: unknown, key: string): readonly Row[] => {
   return Array.isArray(list) ? (list as Row[]) : [];
 };
 
-/** The fields of a list's own record types that its tick does not show. */
+/** The fields and links of a list's own record types that its tick does not
+ * show: those the company added. */
 function keptHidden(definition: unknown, choice: string): readonly string[] {
-  return rows(definition, 'fields').flatMap((field) => {
+  const of = (row: Row, key: string) => {
     const entityId = String(
-      (field.entity as { targetId?: unknown } | undefined)?.targetId,
+      (row[key] as { targetId?: unknown } | undefined)?.targetId,
     );
-    return field.lifecycle !== 'retired' &&
-      TYPES[choice]!.includes(entityId.split(':entity.')[1] ?? '') &&
-      !sharedRecordFieldIds(entityId).has(String(field.fieldId)) &&
-      !standardCostFieldIds(entityId).includes(String(field.fieldId))
-      ? [String(field.label)]
-      : [];
-  });
+    return row.lifecycle !== 'retired' &&
+      TYPES[choice]!.includes(entityId.split(':entity.')[1] ?? '')
+      ? entityId
+      : null;
+  };
+  const linkLabel = relationLabels(definition);
+  return [
+    ...rows(definition, 'fields').flatMap((field) => {
+      const entityId = of(field, 'entity');
+      return entityId !== null &&
+        !sharedRecordFieldIds(entityId).has(String(field.fieldId)) &&
+        !standardCostFieldIds(entityId).includes(String(field.fieldId))
+        ? [String(field.label)]
+        : [];
+    }),
+    ...rows(definition, 'relations').flatMap((link) => {
+      const entityId = of(link, 'sourceEntity');
+      return entityId !== null &&
+        !sharedRecordRelationIds(entityId).has(String(link.relationId))
+        ? [linkLabel(String(link.relationId))]
+        : [];
+    }),
+  ];
 }
 
 const TAKE_NEEDS_ITS_BUTTON =
@@ -88,14 +107,14 @@ function namesTake(
   );
 }
 
-/** Beside the boxes: the company's own fields that no box shows. */
+/** Beside the boxes: the company's own fields and links that no box shows. */
 export function ownFieldsNotShown(definition: unknown): string | null {
   const said = (['customers', 'items', 'locations'] as const).flatMap(
     (choice) => {
       const hidden = keptHidden(definition, choice);
       return hidden.length
         ? [
-            `Own fields of ${choice} are not shown: ${hidden.map((label) => `“${label}”`).join(', ')}.`,
+            `Own fields and links of ${choice} are not shown: ${hidden.map((label) => `“${label}”`).join(', ')}.`,
           ]
         : [];
     },
@@ -114,8 +133,8 @@ export function roleChoiceOpens(
   if (isListChoice(choice)) {
     const hidden = keptHidden(definition, choice);
     const own = hidden.length
-      ? ` Fields your company added stay hidden, because they could hold bank details: ${hidden.map((label) => `“${label}”`).join(', ')}.`
-      : ' A field your company adds later stays hidden, because it could hold bank details.';
+      ? ` Fields and links your company added stay hidden, because they could hold bank details: ${hidden.map((label) => `“${label}”`).join(', ')}.`
+      : ' A field or link your company adds later stays hidden, because it could hold bank details.';
     return (
       {
         customers:
@@ -126,18 +145,18 @@ export function roleChoiceOpens(
           'Sees every location, which all companies share: code, name, type and status.',
       }[choice] +
       own +
-      ' Reads only; changes nothing.'
+      ' Reads only; but a stock button this role may press (take, put back, receive, send back) then works with this list too.'
     );
   }
   return {
     takeStock:
       'Takes stock for a record and puts it back, with the buttons this role may press. The system works out what the stock cost and books it; the person confirms the quantities and is told that a cost is recorded, never how much. A role that may also read the books or the bills sees it there.',
     openFiles:
-      'Opens and downloads the files and photos on every record of its company that this role may see. Files can show what the page hides. Not the files of customers, items and locations, and not a paper made here from records this role may not read.',
+      'Opens and downloads the files and photos that people added to the records of its company this role may see, and shows when a link was sent to a customer from such a record and used. Files can show what the page hides. Not the files of customers, items and locations. A PDF made here cannot be made or opened by a role yet, nor a signed one, and who signed it is not shown.',
     addFiles:
-      'Adds files and photos to every record of its company that this role may see, and makes the PDF of such a record.',
+      'Adds files and photos to every record of its company that this role may see. It does not make the PDF of such a record.',
     reportFigures:
-      'Reads the figures of reports and totals, only over records and fields this role may see. Not the export to a file, and never an item’s standard cost.',
+      'Reads the figures of reports and totals, only over records and fields this role has the view permission for; a report over a list that only a box above shows stays closed. Not the export to a file, and never an item’s standard cost. The role has to be given again after each new field or report, because each makes a wider version of it.',
   }[choice];
 }
 

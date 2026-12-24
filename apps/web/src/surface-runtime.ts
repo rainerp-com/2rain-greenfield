@@ -3913,6 +3913,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                   choices: shown.choices,
                   ...(shown.unread?.length && { unread: shown.unread }),
                   ticksOpen: shown.ticksOpen === true,
+                  anyTicked: shown.anyTicked === true,
                   ownFields: shown.ownFields ?? null,
                   ...(shown.waiting?.length && { waiting: shown.waiting }),
                   request: roleRequest,
@@ -3934,6 +3935,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                 role: {
                   choices: shown.choices,
                   ticksOpen: shown.ticksOpen === true,
+                  anyTicked: shown.anyTicked === true,
                   ownFields: shown.ownFields ?? null,
                   ...(shown.waiting?.length && { waiting: shown.waiting }),
                   ...(shown.unread?.length && { unread: shown.unread }),

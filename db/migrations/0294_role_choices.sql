@@ -802,3 +802,81 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
             AND g.permission_id=o.permission_id))
     AND ((kind='customize')=(x.terms IS NOT NULL OR u.upgrade_id IS NOT NULL))
 $$;
+
+-- Whether the person may read, in this company, every record type a paper was
+-- made from, as the design it was made with names them (that design is kept with
+-- the paper, so a later change of the design closes no old paper). The company's
+-- own name is one of them. A file that people added was made from nothing.
+CREATE FUNCTION north_star_internal.document_sources_held(t uuid,e uuid,source jsonb,issued uuid,co uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT source IS NULL OR coalesce((
+    SELECT count(*)>0 AND bool_and(EXISTS (
+        SELECT FROM jsonb_array_elements(app->'queries') q JOIN jsonb_array_elements(app->'permissions') p
+          ON p->>'permissionId'=q #>> '{permission,targetId}'
+         WHERE q->>'queryId'=one->>'queryId'
+           AND platform.document_granted(CASE WHEN one->>'companyId' IS NULL THEN 'shared' ELSE co::text END,
+             p->>'permissionId',p #>> '{resource,targetId}')))
+      FROM (SELECT platform.document_app(t,e,issued) AS app OFFSET 0) made
+      CROSS JOIN jsonb_array_elements(coalesce(source->'queries','[]'::jsonb)
+        || CASE WHEN jsonb_typeof(source->'companyBrandSource')='object' THEN jsonb_build_array(source->'companyBrandSource') ELSE '[]'::jsonb END) one),false)
+$$;
+REVOKE ALL ON FUNCTION north_star_internal.document_sources_held(uuid,uuid,jsonb,uuid,uuid) FROM PUBLIC;
+
+-- From 0130: the bundle holds the paper itself, so it is given only to who may
+-- read all it was made from, as an ordinary download is.
+CREATE OR REPLACE FUNCTION platform.signature_staff_bundle(co uuid,outcome uuid)
+RETURNS TABLE(receipt bytea,receipt_sha256 text,seals jsonb,document bytea,file_name text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT x.receipt,x.receipt_sha256,platform.signature_outcome_seals(x.outcome_id),b.bytes,v.file_name
+    FROM platform.document_identity() i
+    JOIN platform.signature_outcomes x USING(tenant_id,environment_id)
+    JOIN platform.document_blobs b ON (b.tenant_id,b.environment_id,b.owner_scope,b.digest)=(x.tenant_id,x.environment_id,x.owner_scope,x.digest)
+    JOIN platform.document_versions v ON (v.tenant_id,v.environment_id,v.version_id)=(x.tenant_id,x.environment_id,x.version_id)
+    JOIN platform.signature_obligations o ON o.obligation_id=x.obligation_id
+    WHERE x.company_id=co AND x.outcome_id=outcome
+      AND platform.document_granted(co::text,'northstar.documents:permission.view','northstar.documents:resource.attachments')
+      AND platform.document_granted(co::text,'northstar.documents:permission.download','northstar.documents:resource.attachments')
+      AND platform.document_fields(co::text,o.entity_id,'view') IS NOT NULL
+      AND north_star_internal.document_sources_held(i.tenant_id,i.environment_id,v.generated_source,v.release_id,co)
+$$;
+
+-- From 0232: nor is anybody else told the paper's name, who signed it or when.
+CREATE OR REPLACE FUNCTION platform.signature_record_lines(co uuid,entity text,record_key uuid)
+RETURNS TABLE(field_id text,definition_id text,status text,pointer_revision bigint,version_id uuid,file_name text,changed_since boolean,
+  outcomes jsonb,can_download boolean,can_void boolean,consent_digest text,consent_revision integer,release_id uuid,fence bigint,
+  invitation_live boolean)
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT o.field_id,o.definition_id,o.status,o.pointer_revision,o.version_id,v.file_name,
+    NOT coalesce(platform.document_generated_allowed(
+      platform.signature_source_past_moves(o.tenant_id,o.environment_id,v.generated_source,co::text,entity,record_key),v.release_id,co::text,entity,record_key,true),false),
+    (SELECT coalesce(jsonb_agg(jsonb_build_object('outcomeId',x.outcome_id,'kind',x.kind,'displayName',x.display_name,
+      'occurredAt',platform.signature_time_text(x.occurred_at),'pointerRevision',x.pointer_revision,'versionId',x.version_id,
+      'receiptSha256',x.receipt_sha256,'receipt',platform.signature_b64u(x.receipt),'voids',x.voids,'reason',x.reason,
+      'seals',platform.signature_outcome_seals(x.outcome_id)) ORDER BY x.occurred_at,x.outcome_id),'[]')
+      FROM platform.signature_outcomes x WHERE x.obligation_id=o.obligation_id
+        -- An earlier signature stands on the paper it was given for.
+        AND (x.version_id=o.version_id OR EXISTS(SELECT FROM platform.document_versions w
+          WHERE (w.tenant_id,w.environment_id,w.version_id)=(x.tenant_id,x.environment_id,x.version_id)
+            AND north_star_internal.document_sources_held(w.tenant_id,w.environment_id,w.generated_source,w.release_id,co)))),
+    platform.document_granted(co::text,'northstar.documents:permission.download','northstar.documents:resource.attachments'),
+    platform.document_granted(co::text,'northstar.documents:permission.void-signature','northstar.documents:resource.attachments'),
+    o.consent_digest,c.revision,o.release_id,o.fence,
+    coalesce(EXISTS(SELECT FROM platform.active_release_pointers p
+      JOIN platform.contact_grants g ON g.grant_id=platform.signature_live_grant(o,clock.at)
+      JOIN platform.contact_accounts a ON (a.tenant_id,a.environment_id,a.company_id,a.account_id)=
+        (g.tenant_id,g.environment_id,g.company_id,g.account_id)
+      JOIN platform.signature_recipient_peek(o.tenant_id,o.environment_id,o.company_id,o.definition_id,o.record_id) r
+        ON (r.contact_type,r.contact_id)=(a.contact_type,a.contact_id)
+      WHERE (p.tenant_id,p.environment_id,p.release_id,p.fence)=(o.tenant_id,o.environment_id,o.release_id,o.fence)),false)
+    FROM platform.document_identity() i
+    CROSS JOIN (SELECT platform.staff_observed_time() AS at) clock
+    JOIN platform.signature_obligations o USING(tenant_id,environment_id)
+    JOIN platform.document_versions v ON (v.tenant_id,v.environment_id,v.version_id)=(o.tenant_id,o.environment_id,o.version_id)
+    JOIN platform.consent_text_revisions c ON (c.tenant_id,c.environment_id,c.consent_digest)=(o.tenant_id,o.environment_id,o.consent_digest)
+    WHERE (o.company_id,o.entity_id,o.record_id)=(co,entity,record_key)
+      AND platform.document_granted(co::text,'northstar.documents:permission.view','northstar.documents:resource.attachments')
+      AND platform.document_fields(co::text,entity,'view') IS NOT NULL
+      AND north_star_internal.document_sources_held(i.tenant_id,i.environment_id,v.generated_source,v.release_id,co)
+      AND platform.document_record_revision(i.tenant_id,i.environment_id,platform.document_storage(i.tenant_id,i.environment_id),entity,co::text,record_key) IS NOT NULL
+    ORDER BY o.field_id
+$$;

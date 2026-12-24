@@ -67,6 +67,7 @@ import {
   type QueryReadModel,
   sharedNameFieldIds,
   sharedRecordFieldIds,
+  sharedRecordRelationIds,
   namesField,
 } from '../../canonical-model/src/index.js';
 import {
@@ -1093,14 +1094,23 @@ export class SemanticQueryGateway {
       );
       return (
         through.length > 0 &&
-        through.every(({ target, via }) =>
-          showsSharedRecord(
-            decision,
-            target,
-            reportBodyFields(report)
-              .filter((field) => (field.via ?? []).join('>') === via)
-              .map((field) => field.fieldId),
-          ),
+        through.every(
+          ({ target, via }) =>
+            showsSharedRecord(
+              decision,
+              target,
+              reportBodyFields(report)
+                .filter((field) => (field.via ?? []).join('>') === via)
+                .map((field) => field.fieldId),
+            ) &&
+            // Nor on from it through a link the company added to it.
+            linkLists.every(
+              (further) =>
+                !further.via.startsWith(`${via}>`) ||
+                sharedRecordRelationIds(target.sourceEntityId).has(
+                  further.via.slice(via.length + 1).split('>')[0]!,
+                ),
+            ),
         )
       );
     };
@@ -2445,7 +2455,10 @@ export class SemanticQueryGateway {
       new Set([
         ...(await this.#withheldFields(view, definition, null)),
         ...((await this.#seesSharedRecord(view, definition))
-          ? notShownFields(view, definition)
+          ? [
+              ...notShownFields(view, definition),
+              ...linksNotShown(view, definition),
+            ]
           : []),
       ]),
     );
@@ -2889,6 +2902,8 @@ function showsSharedRecord(
   decision: CurrentPolicyDecision,
   definition: RegisteredSemanticQueryDefinition,
   fieldIds: readonly string[],
+  /** The link of this type the other list goes through, when it is one. */
+  throughLink?: string,
 ): boolean {
   if (
     decision.decision !== 'DENY' ||
@@ -2905,7 +2920,12 @@ function showsSharedRecord(
   )
     return false;
   const shown = sharedRecordFieldIds(definition.sourceEntityId);
-  return shown.size > 0 && fieldIds.every((fieldId) => shown.has(fieldId));
+  return (
+    shown.size > 0 &&
+    fieldIds.every((fieldId) => shown.has(fieldId)) &&
+    (throughLink === undefined ||
+      sharedRecordRelationIds(definition.sourceEntityId).has(throughLink))
+  );
 }
 
 /** A field that the name or the tick of the person's role shows. */
@@ -2925,7 +2945,60 @@ function asksForSharedRecord(
       : definition.queryType === 'list'
         ? ['list', 'includeArchived', 'limit', 'afterRecordId']
         : ['text', 'matchMode', 'limit', 'includeArchived'];
-  return Object.keys(argumentsValue).every((key) => allowed.includes(key));
+  if (!Object.keys(argumentsValue).every((key) => allowed.includes(key)))
+    return false;
+  // A link the company added is shown, sorted and narrowed by no more than a
+  // field it added. What reads other records (figures, a searched child) asks
+  // for those reads itself; a get's stated links are cut from its answer.
+  if (!isRecord(argumentsValue.list)) return true;
+  const { figures, progress, relatedFilter, searchChildren, ...own } =
+    argumentsValue.list;
+  void [figures, progress, relatedFilter, searchChildren];
+  return linksIn(own).every((id) =>
+    sharedRecordRelationIds(definition.sourceEntityId).has(id),
+  );
+}
+
+/** Every link a value names. */
+const linksIn = (value: unknown): readonly string[] =>
+  typeof value === 'string'
+    ? value.includes(':relation.')
+      ? [value]
+      : []
+    : typeof value === 'object' && value !== null
+      ? Object.values(value).flatMap(linksIn)
+      : [];
+
+/** The links the pages of this type show that no tick does. */
+function linksNotShown(
+  view: IssuedRequestRuntimeView,
+  { sourceEntityId }: RegisteredSemanticQueryDefinition,
+): readonly string[] {
+  const { payload } = view.projections.surface;
+  const surfaces =
+    isRecord(payload) && Array.isArray(payload.surfaces)
+      ? payload.surfaces
+      : [];
+  const shown = sharedRecordRelationIds(sourceEntityId);
+  return surfaces.flatMap((surface: unknown) => {
+    if (!isRecord(surface) || typeof surface.dataSourceQueryId !== 'string')
+      return [];
+    const columns = [surface.list, surface.composition].flatMap((part) =>
+      isRecord(part)
+        ? [part.columns, part.fields].flatMap((list) =>
+            Array.isArray(list) ? (list as unknown[]) : [],
+          )
+        : [],
+    );
+    const links = columns.flatMap((column) =>
+      isRecord(column) ? linksIn(column.field) : [],
+    );
+    return links.length > 0 &&
+      registeredSemanticQueryFromPinnedView(view, surface.dataSourceQueryId)
+        ?.sourceEntityId === sourceEntityId
+      ? links.filter((id) => !shown.has(id))
+      : [];
+  });
 }
 
 /** Everything this query could answer that the tick does not show. */
@@ -2951,6 +3024,7 @@ function sharedRecordResult(
   entityId: string,
 ): SemanticQueryResultEnvelope {
   const shown = sharedRecordFieldIds(entityId);
+  const links = sharedRecordRelationIds(entityId);
   const extra = new Set(
     result.records.flatMap((record) =>
       [
@@ -2959,7 +3033,28 @@ function sharedRecordResult(
       ].filter((fieldId) => !shown.has(fieldId)),
     ),
   );
-  return extra.size ? resultWithoutFields(result, extra) : result;
+  const cut = extra.size ? resultWithoutFields(result, extra) : result;
+  return cut.records.some(({ relationLabels }) =>
+    Object.keys(relationLabels ?? {}).some((id) => !links.has(id)),
+  )
+    ? Object.freeze({
+        ...cut,
+        records: Object.freeze(
+          cut.records.map((record) =>
+            Object.freeze({
+              ...record,
+              relationLabels: Object.freeze(
+                Object.fromEntries(
+                  Object.entries(record.relationLabels ?? {}).filter(([id]) =>
+                    links.has(id),
+                  ),
+                ),
+              ),
+            }),
+          ),
+        ),
+      })
+    : cut;
 }
 
 /**
@@ -3627,6 +3722,7 @@ async function authorizeSharedListProjection(
         decision,
         relatedDefinition,
         related.fieldFilters.map((filter) => filter.fieldId),
+        related.relationId,
       )
     ) {
       await recordDenied(relatedDefinition.queryId, decision.policyVersion);
@@ -3686,7 +3782,13 @@ async function authorizeSharedListProjection(
     );
     if (
       decision.decision === 'DENY' &&
-      !showsFields(decision, childDefinition, [child.fieldId])
+      !showsNamesOnly(decision, childDefinition, [child.fieldId]) &&
+      !showsSharedRecord(
+        decision,
+        childDefinition,
+        [child.fieldId],
+        child.relationId,
+      )
     ) {
       await recordDenied(childDefinition.queryId, decision.policyVersion);
       throw new SemanticQueryPolicyDeniedError(childDefinition.queryId, view);
