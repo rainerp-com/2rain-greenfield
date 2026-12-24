@@ -22,51 +22,53 @@ test(
     await withEphemeralPostgres(
       'link-later-item',
       async ({ connection, pool }) => {
-        await pool.query(
-          `ALTER DATABASE "${String(connection.database)}" SET track_functions = 'pl'`,
-        );
-        const link = (label: string, target: string) => ({
-          kind: 'addLink',
-          entity: entity(JOB),
-          label,
-          target: entity(target),
-        });
-        // With a link to another type kept per company, which goes live as
-        // before.
-        const w = await partForRecordService(
-          stockCostBase(),
-          {
-            kind: 'changeSet',
-            patches: [link('Came with', ARRIVAL), link('Makes', 'item')],
-          },
-          'link-later-item',
-          connection,
-          pool,
-        );
-        try {
-          const { rows } = await pool.query<{ valid: boolean; on: string }>(
-            `SELECT convalidated AS valid, confrelid::regclass::text AS on FROM pg_constraint
-              WHERE contype='f' AND conrelid=$1::regclass AND confrelid=$2::regclass`,
-            [w.table(entity(JOB)).name, w.table(entity('item')).name],
+        await t.test('it goes live, and no other link is probed', async () => {
+          await pool.query(
+            `ALTER DATABASE "${String(connection.database)}" SET track_functions = 'pl'`,
           );
-          assert.deepEqual(rows, [
-            { valid: true, on: w.table(entity('item')).name },
-          ]);
-        } finally {
-          await w.close();
-        }
-        // The probe was asked for the item link, which the check before going
-        // live stored once, and for no other of this app: neither at its
-        // installation nor for the other link.
-        const asked = async () =>
-          (
-            await pool.query<{ n: number }>(
-              "SELECT coalesce(sum(calls),0)::int AS n FROM pg_stat_user_functions WHERE funcname='module_links_unmatched'",
-            )
-          ).rows[0]!.n;
-        for (let n = 0; n < 50 && (await asked()) === 0; n += 1)
-          await new Promise((resolve) => setTimeout(resolve, 200));
-        assert.equal(await asked(), 1, 'another link is probed too');
+          const link = (label: string, target: string) => ({
+            kind: 'addLink',
+            entity: entity(JOB),
+            label,
+            target: entity(target),
+          });
+          // With a link to another type kept per company, which goes live as
+          // before.
+          const w = await partForRecordService(
+            stockCostBase(),
+            {
+              kind: 'changeSet',
+              patches: [link('Came with', ARRIVAL), link('Makes', 'item')],
+            },
+            'link-later-item',
+            connection,
+            pool,
+          );
+          try {
+            const { rows } = await pool.query<{ valid: boolean; on: string }>(
+              `SELECT convalidated AS valid, confrelid::regclass::text AS on FROM pg_constraint
+              WHERE contype='f' AND conrelid=$1::regclass AND confrelid=$2::regclass`,
+              [w.table(entity(JOB)).name, w.table(entity('item')).name],
+            );
+            assert.deepEqual(rows, [
+              { valid: true, on: w.table(entity('item')).name },
+            ]);
+          } finally {
+            await w.close();
+          }
+          // The probe was asked for the item link, which the check before going
+          // live stored once, and for no other of this app: neither at its
+          // installation nor for the other link.
+          const asked = async () =>
+            (
+              await pool.query<{ n: number }>(
+                "SELECT coalesce(sum(calls),0)::int AS n FROM pg_stat_user_functions WHERE funcname='module_links_unmatched'",
+              )
+            ).rows[0]!.n;
+          for (let n = 0; n < 50 && (await asked()) === 0; n += 1)
+            await new Promise((resolve) => setTimeout(resolve, 200));
+          assert.equal(await asked(), 1, 'another link is probed too');
+        });
         await t.test('a stored link to nothing is still found', async () => {
           const db = await pool.connect();
           try {

@@ -3,8 +3,9 @@
  * MAKE-STOCK-1 beside LEDGER-ENTRIES-2: a unit the company made goes out and is
  * billed in one press (lost and billed), and one later press takes both entries
  * back. The unit was made from one part of 9,400.00. A late cost of 10.00 is
- * put on it before it went, or while it is gone. The item is never without units and with a value, the books and the value page
- * agree, and what was finished can be undone afterwards, to the cent.
+ * put on it before it went, or while it is gone. The item is never without units
+ * and with a value, the books and the value page agree, and what was finished
+ * can be undone afterwards, to the cent.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';

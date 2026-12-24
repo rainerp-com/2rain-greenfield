@@ -5,7 +5,7 @@ CI tier: pending full
 Branch `packet/BATCH-267` from `origin/packet/BATCH-265` `4422a191a`, merged again at `0697430fc`. Integrator lane: no new feature. Critical by content: six migrations, the sign-in's wall of kinds, one workflow file. No workflow dispatched, no PR, no model call, no email.
 
 ## Merges, each its own commit
-1. SEND-MAIL-1 `ae92ef6a1`. 2. SHOP-PLAN-1 `8dc19b0c1` (slice 1). 3. PAIRS-1 `0a8c70cf6`. 4. PROOF-1 `da8335625`. 5. PAIRS-FIX-1 `df73609e1`. 6. MAKE-STOCK-1 @@MS@@. 7. COMPANY-RULES-1 `1eaa41d8e`, slices 1 and 2.
+1. SEND-MAIL-1 `ae92ef6a1`. 2. SHOP-PLAN-1 `8dc19b0c1` (slice 1). 3. PAIRS-1 `0a8c70cf6`. 4. PROOF-1 `da8335625`. 5. PAIRS-FIX-1 `df73609e1`. 6. MAKE-STOCK-1 `7f3bbc8b4`. 7. COMPANY-RULES-1 `1eaa41d8e`, slices 1 and 2.
 **Not in:** JOB-RIGHT-1 (next batch); HIRE-RIGHT-1 goes with or after 266.
 
 ## Numbers
