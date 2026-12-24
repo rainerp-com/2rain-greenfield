@@ -1,39 +1,37 @@
 # LINK-DAYS-1 — a link that asks for a yes or no may stay open up to 14 days
 
-Status: BUILDING (design, ready to read)
+Status: BUILDING (code complete; gates running)
 CI tier: pending full
-Branch `packet/LINK-DAYS-1` from `origin/main` `28e63b0b0`. Critical by content: access from outside.
+Branch `packet/LINK-DAYS-1` from `origin/main` `28e63b0b0`. Critical by content: access from outside. The design was read and accepted with five rulings (`claude/review-LINK-DAYS-1`, D1 to D5); all five are built.
 
-## What stands today (read, X14 and PORTAL-S1)
-- One table check, `contact_grants` (0116): a link ends at most 24 hours after it was sent. The design (`maximumLifetimeHours`, 1 to 24), the two Customize forms and the assistant say the same.
-- A link opens once. Its session in the database lives as long as the link; the cookie in the browser always lives 24 hours. **With only a longer link, a customer who opens it on day 1 would be locked out on day 2.**
-- An answer is taken only when the record still has the revisions the PDF was made from (`contact_decide`). A changed estimate already cannot be approved; the customer reads only "unavailable".
-- Sending a second link leaves the first one open. A withdrawn or used link still shows the passkey prompt and refuses after it.
-- Nobody else builds this: no unmerged branch changes the link's life.
-
-## The choice
-- `maximumLifetimeHours` may be more than 24 (whole days, at most 336) **only when the link's purpose is `decide`**: the customer looks, then approves or declines. Links to read only, to send files and to sign keep 24 hours. No new field, right or grant. A stored design keeps its bytes.
+## What a company gets
+- On the Customize form of a link with the two answers: "Keep it open for days instead (1 to 14)". Empty until the company fills it in; without it a link lasts its hours, 24 at most. A link only to look at, to send files or to sign keeps 24 hours.
 - "Estimate" is not a word in the code: it is any record whose customer can approve or decline it.
-- Customize, on the form that has the two moves: "Keep it open for days instead", empty until the company fills it in, 1 to 14. The approver reads the days, what ends the link early, and that it stays open on the person's device.
-- A reader number of its own (219, provisional), so an older reader refuses such a release by name.
-- Closed in the real sign-in: a set that holds a link over 24 hours waits, in the worker and in SQL, and no name opens it.
+- The approver reads the days, what the customer can do with them, and what ends the link early.
 
-## The database (0294 on this branch, 0307 at the join)
-1. The check becomes 336 **hours**, not "14 days": a calendar day is 23 or 25 hours when clocks change. A signature link keeps 24 hours in the check itself.
-2. A trigger on a new link refuses more than 24 hours unless the released design is a decide link.
-3. **Overtaken:** when a link over 24 hours is sent, earlier open links of the same company, design, record and person are withdrawn in the same transaction, with the usual event. One that was already answered keeps its receipt.
-4. **Like an address that never existed:** for a link over 24 hours, a passkey prompt starts only while the link is open, unused and of the live release. Otherwise the answer is the one an invented link gets. Links of up to 24 hours behave as before.
-5. **Changed:** the reader of the stored answer also says "changed", only to the signed-in person of that link, only while the record still waits for the answer. The page then says that this version can no longer be approved or declined and that a new link follows.
+## How it works
+1. **The life** is `maximumLifetimeHours`, now up to 336 in whole days, for the purpose `decide` only: the builder, the apply step, the compiler and the database each refuse it elsewhere. Elapsed hours, so a clock change moves nothing. No new field; a stored design keeps its bytes. Reader 219 (provisional).
+2. **D1, the same passkey.** A browser's page lives 24 hours at most. The same invitation opens again with the same passkey of the same person, as often as needed, until the link ends or is answered. Opening it again ends the page that was open before. All other links still open once.
+3. **D2.** An answer has no time limit on the passkey today, so on a later day (the company's time zone) it needs that day's passkey: the page says to open the link in the message again.
+4. **D3.** Every change published in Customize ends all open customer links, as before. New: the approver reads how many (Customize, Roll back, and Decisions, beside what is signed and not in it), and the list of the record type shows "Links to send again" with one button for each record. It opens the staff page for that link, filled in; the sender reviews and confirms there. A record that changed since asks for a new document first. Nothing is sent by itself.
+5. **D4.** "This has changed ..., a new link follows" is told only on that person's open page, only while the record still waits; never what changed. An answer to the old amount is refused by the check that was there before (0264).
+6. **D5.** The page says until which day and hour it is open, with the company's time zone.
+7. **Overtaken.** Sending a link of days withdraws the earlier open one of the same record and person, with the usual event. An answered one keeps its receipt page.
+8. **Like an address that never existed.** For a link of days that is withdrawn, answered, overtaken or past its time, no passkey prompt starts and the answer is byte for byte that of an invented address. Answer time was not measured. A link of up to 24 hours prompts and refuses afterwards, as before.
+9. **Closed in the real sign-in:** a set with such a link waits, in the worker and in SQL; no name opens it.
 
-## The browser
-The cookie of a link over 24 hours lives until the link ends. Pressing the invitation again on the same device returns to the open page.
+## What a stolen or forwarded invitation can do
+It shows a passkey prompt while the link is open, and nothing else: no name, record or amount. It opens only with the enrolled passkey of that one person. Whoever holds the person's unlocked device while a page is open can read that document, and can answer until midnight; after 24 hours the page is gone. Withdrawing the link ends all of it at once.
 
-## What ends a link early, unchanged
-Withdrawal, a new link, the sender losing the right or the account, another recipient, a restored backup, and **every change published in Customize** (a link belongs to one release). Over 14 days that last one will happen more often. It is said on the form and to the approver; changing it is the owner's decision.
+## Rights
+No right of a person changes. Two new read functions are given to service logins that already serve these pages: the count (`open_customer_link_count`, a number only) and the list (`contact_links_ended`, which asks for each record whether this person may send that link).
 
-## Proof
-Days 13, 14 and 15 with a moved clock, also over the clock change of spring 2027 with the database in that time zone; the changed estimate; withdrawn, used and overtaken compared byte for byte with an invented address; one clicked journey from the form to the answer. A control for each.
+## Numbers and shared files
+- Migration 0294 on this branch (the stream must have no gap); 0307 at the join. It replaces `contact_task` (0116) and `staff_part_waits` (0293), and the index of the single redemption (0116). Three older controls point at it now: `x14-one-redemption`, `x14-task-address`, `batch-268-price-kind-open-in-sql`.
+- `company-rule-pins.json`: customer B's release, form offers, prompt and approver's text are the same bytes. Of all kinds only `declareCustomerLink` differs in the assistant's description: `maximumLifetimeDays` (1 to 14) and one sentence about it.
+- Pair list: `paper.decideDays`, all orders answered; its 72 refusals are word for word those of the 24-hour answer link.
 
-## Questions
-1. For the reader: "look at" is read as part of approve or decline. A link only to read an estimate keeps 24 hours.
-2. Clean-up of expired links follows, as the brief says; nothing is deleted here.
+## Follow-ups
+- Clean-up of expired links, their sessions and prompts (named by the brief; nothing is deleted here).
+- A person with two open links on one device sees one page at a time (one session cookie). They can open the first one again now.
+- "Links to send again" does not list links of up to 24 hours, nor links ended by a changed record.
