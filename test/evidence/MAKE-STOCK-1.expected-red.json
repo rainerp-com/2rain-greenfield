@@ -301,6 +301,11 @@
           "file": "test/unit/finished-goods.test.ts",
           "name": "MAKE-STOCK-1: the box adds two documents and nothing the record type had changes",
           "expected": "undoLabel"
+        },
+        {
+          "file": "test/unit/finished-goods.test.ts",
+          "name": "MAKE-STOCK-1: the drafter proposes the form’s own change",
+          "expected": "'parsed' !== 'invalid'"
         }
       ]
     },
