@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import type { SingleCustomizationPatch } from '../patch.js';
+import type { CustomField, SingleCustomizationPatch } from '../patch.js';
 import type {
   CustomizationRefusalCode,
   Json,
@@ -31,6 +31,13 @@ export interface ChangeKindApplyContext {
     check: BoardCheck;
     problem?: BoardApplyProblem | undefined;
   };
+  /** LOOKUP-KEEP-1: adds a field as "Add fields" does. Handed in, because a
+   * kind that loads the field module closes a circle of imports. */
+  readonly addField: (
+    authored: Json,
+    entity: string,
+    field: CustomField,
+  ) => Outcome | null;
   /** Replay a superseded or retired declaration by identity only. */
   readonly identityOnly: boolean;
   /** The members of the same change set applied before this one. */

@@ -1,3 +1,4 @@
+import { pricedValues } from '../../../packages/canonical-model/src/starting-value-schema.js';
 import { namesField } from '../../../packages/canonical-model/src/item-costs.js';
 import { itemCostFieldIds } from '../../../packages/runtime/src/item-costs.js';
 import {
@@ -97,7 +98,7 @@ import {
   DATE_TIME_VALUE_VERSION,
   SavedDateTimeSchema,
 } from '@north-star/canonical-model';
-import type { CompiledResolvedValue } from '../../../packages/canonical-model/src/line-totals.js';
+import type { CompiledPricedValue } from '../../../packages/canonical-model/src/line-totals.js';
 import { figuresArgument } from './list-declaration.js';
 import { validationRefusalForOperation } from './validation-refusal.js';
 import { operationMessageRef } from './gateway-error-codes.js';
@@ -465,7 +466,7 @@ async function editorResponse(
   ).find((operation) => operation.operationId === lineCreateId);
   const resolved =
     lineCreate && 'inputContract' in lineCreate
-      ? (lineCreate.inputContract?.resolvedValues ?? [])
+      ? pricedValues(lineCreate.inputContract?.resolvedValues)
       : [];
   const dated = resolved.filter((rule) => rule.selectionPolicy);
   const pricingDates = new Set(
@@ -4099,7 +4100,7 @@ function plan(
   view: RequestRuntimeView,
   surfaces: readonly CompiledSurfaceDefinition[],
   buffer: Buffer,
-  dated: readonly CompiledResolvedValue[],
+  dated: readonly CompiledPricedValue[],
 ): SaveStep[] {
   const definition = buffer.definition;
   const steps: SaveStep[] = [];

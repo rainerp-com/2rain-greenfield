@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import type { DisplayArithmetic } from './calculated-display.js';
 import type { ValidationPredicate } from './formula-validation.js';
+import { startingValueSchemas } from './starting-value-schema.js';
 
 /**
  * FAB-GAPS-2: a derived value may divide. A quotient is exact decimal
@@ -484,12 +485,23 @@ function resolvedValueParts(id: z.ZodType<string>) {
 }
 
 export const compiledResolvedValuesSchema = z
-  .array(resolvedValueParts(z.string().min(1)).compiled)
+  .array(
+    z.union([
+      resolvedValueParts(z.string().min(1)).compiled,
+      // LOOKUP-KEEP-1: a value that starts from a linked record.
+      startingValueSchemas(z.string().min(1)).compiled,
+    ]),
+  )
   .min(1)
   .max(128);
 export type CompiledResolvedValue = z.infer<
   typeof compiledResolvedValuesSchema
 >[number];
+/** LOOKUP-KEEP-1: the kind that is looked up in price lists. */
+export type CompiledPricedValue = Exclude<
+  CompiledResolvedValue,
+  { kind: 'start' }
+>;
 
 // FAB-GAPS-2: a quotient (and only a quotient) declares its scale and
 // rounding.
@@ -744,7 +756,12 @@ export function lineTotalsSchemas(
   });
   return {
     resolvedValues: z
-      .array(resolvedValueParts(canonicalId).declared)
+      .array(
+        z.union([
+          resolvedValueParts(canonicalId).declared,
+          startingValueSchemas(canonicalId).declared,
+        ]),
+      )
       .min(1)
       .max(128)
       .optional(),

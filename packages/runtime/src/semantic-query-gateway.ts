@@ -2872,6 +2872,14 @@ function answeredFields(
       ...calculatedDisplaysForQuery(view, definition.queryId).map(
         ({ declaration }) => declaration.fieldId,
       ),
+      // LOOKUP-KEEP-1: a total of withheld values is named as withheld too.
+      ...('rollups' in definition ? (definition.rollups ?? []) : []).map(
+        ({ fieldId }) => fieldId,
+      ),
+      ...('derivedTotals' in definition
+        ? (definition.derivedTotals ?? [])
+        : []
+      ).map(({ fieldId }) => fieldId),
     ].filter((fieldId) => fieldIds.has(fieldId)),
   );
 }

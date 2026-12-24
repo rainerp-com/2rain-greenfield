@@ -1,5 +1,10 @@
 import { opensOf } from '../../canonical-model/src/opened-record.js';
 import { isCustomizableRecordType } from '../../canonical-model/src/layout.js';
+import {
+  startingValueFields,
+  startingValueReads,
+  startingValues,
+} from '../../canonical-model/src/starting-value-schema.js';
 import { namesField } from '../../canonical-model/src/item-costs.js';
 import { parseCalculatedDisplayProjection } from '../../canonical-model/src/calculated-display-projection.js';
 import {
@@ -78,24 +83,93 @@ export function agreedPriceFieldIds(
       )
       .map((b) => String(b.fieldId)),
   );
-  if (found.size > 0) {
-    const formulas = workedOut(view);
-    for (let size = -1; size !== found.size;) {
-      size = found.size;
-      for (const { fieldId, from } of formulas)
-        if (namesField(from, found)) found.add(fieldId);
-    }
-  }
+  if (found.size > 0) followed(found, workedOut(view));
   known.set(payload, found);
   return found;
 }
 
+type WorkedOut = readonly {
+  readonly fieldId: string;
+  readonly from: unknown;
+}[];
+
+/** `found`, and everything worked out from it, however many steps away. */
+function followed(found: Set<string>, formulas: WorkedOut): void {
+  for (let size = -1; size !== found.size;) {
+    size = found.size;
+    for (const { fieldId, from } of formulas)
+      if (namesField(from, found)) found.add(fieldId);
+  }
+}
+
+const knownCosts = new WeakMap<object, ReadonlySet<string>>();
+
+/**
+ * LOOKUP-KEEP-1: the fields that tell what an item costs: its standard cost,
+ * and a field that starts from it (a selling price made of the cost and the
+ * owner's mark-up), with all that is worked out from that one. A release
+ * without such a field has COST-HIDDEN-1's list and no other.
+ */
+function costFieldIds(view: RequestRuntimeView): ReadonlySet<string> {
+  const payload = view.projections.query.payload;
+  if (typeof payload !== 'object' || payload === null) return new Set();
+  const before = knownCosts.get(payload);
+  if (before) return before;
+  const costs = itemCostFieldIds(view);
+  const started = new Set(
+    startedValues(view)
+      .filter(({ from }) => namesField(from, costs))
+      .map(({ fieldId }) => fieldId),
+  );
+  let found = costs;
+  if (started.size > 0) {
+    followed(started, workedOut(view));
+    found = new Set([...costs, ...started]);
+  }
+  knownCosts.set(payload, found);
+  return found;
+}
+
+/** Every field that starts from a linked record, its evidence with it. */
+function startedValues(view: RequestRuntimeView): WorkedOut {
+  return rowsAt(view.projections.operation.payload, 'operations').flatMap(
+    (operation) =>
+      startingValues(
+        rowsAt(operation.inputContract, 'resolvedValues') as never,
+      ).flatMap((rule: Parameters<typeof startingValueFields>[0]) =>
+        startingValueFields(rule).map((fieldId) => ({
+          fieldId,
+          from: startingValueReads(rule as never),
+        })),
+      ),
+  );
+}
+
+/**
+ * The totals of a record that are added up when it is read, of lines whose
+ * values started from another record. Before LOOKUP-KEEP-1 the binder refused
+ * every such total beside a guarded amount, so this follows nothing else.
+ */
+function totalsOnRead(view: RequestRuntimeView): WorkedOut {
+  return rowsAt(view.projections.query.payload, 'queries').flatMap((query) => [
+    ...rowsAt(query, 'rollups').map((total) => ({
+      fieldId: String(total.fieldId),
+      from: [total.aggregandFieldId ?? null, total.aggregandTotal ?? null],
+    })),
+    ...rowsAt(query, 'derivedTotals').map((total) => ({
+      fieldId: String(total.fieldId),
+      from: total.expression,
+    })),
+  ]);
+}
+
 /** Every stored formula, shown calculation and copy of the release. */
-function workedOut(
-  view: RequestRuntimeView,
-): readonly { readonly fieldId: string; readonly from: unknown }[] {
+function workedOut(view: RequestRuntimeView): WorkedOut {
   const shown = view.projections.formulaRule?.payload;
+  const started = startedValues(view);
   return [
+    ...started,
+    ...(started.length ? totalsOnRead(view) : []),
     ...rowsAt(view.projections.operation.payload, 'operations').flatMap(
       (operation) =>
         rowsAt(operation.inputContract, 'derivedFields').map((field) => ({
@@ -187,7 +261,7 @@ async function mayReadAgreedPrices(
 
 /** Every field of the release that is shown only with a right of its own. */
 export function guardedFieldIds(view: RequestRuntimeView): ReadonlySet<string> {
-  const costs = itemCostFieldIds(view);
+  const costs = costFieldIds(view);
   const prices = agreedPriceFieldIds(view);
   return prices.size ? new Set([...costs, ...prices]) : costs;
 }
@@ -203,7 +277,7 @@ export async function fieldsWithheldFrom(
   startsPriceOf?: string,
 ): Promise<ReadonlySet<string>> {
   const hidden = new Set<string>();
-  const costs = itemCostFieldIds(view);
+  const costs = costFieldIds(view);
   if (
     namesField(named, costs) &&
     !(await mayReadItemCosts(policy, view, startsPriceOf))

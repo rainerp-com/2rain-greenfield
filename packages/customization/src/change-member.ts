@@ -134,6 +134,8 @@ const KIND_EFFECTS: Readonly<
   // JOB-RIGHT-1: what may still be changed or archived, and when.
   declareKeptWhile: LIFECYCLE,
   declareKeptLinks: LIFECYCLE,
+  // LOOKUP-KEEP-1: what an amount is when nobody typed one.
+  declareStartingValue: PRICE,
   saveStaffRole: PERMISSION,
   saveWorkflow: LIFECYCLE,
   saveLogicBlock: NONE,
@@ -216,6 +218,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declarePreparedBills: 'Says when invoices are prepared',
   declareDocumentEmail: 'Sends a document by email',
   declareStockCosts: 'Lets a bill’s costs be added to stock',
+  declareStartingValue: 'Says what a field starts as',
   declareKeptWhile: 'Keeps what was agreed as it is',
   declareKeptLinks: 'Lets a record end while old ones keep it',
 };

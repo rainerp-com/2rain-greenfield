@@ -376,6 +376,16 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'emit',
     reason: 'resolved at read or copied at create; not recomputed',
   },
+  // LOOKUP-KEEP-1: the change of the link looks the value up again, in the
+  // same transaction (refillAfterLinkSet).
+  'resolvedValues[].relationId': {
+    class: 'emit',
+    reason: 'a value nobody typed over follows the new link when it is set',
+  },
+  'resolvedValues[].otherwise.relationId': {
+    class: 'emit',
+    reason: 'a value nobody typed over follows the new link when it is set',
+  },
   'rollups[].relationId': {
     class: 'emit',
     reason: 'totals are computed on read (ADR-0094)',

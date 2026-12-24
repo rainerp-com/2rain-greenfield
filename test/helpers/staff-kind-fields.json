@@ -56,6 +56,7 @@
   "declarePreparedBills": "entity prepare=no prepare=whenDue",
   "declareResourceBlock": "action anchors availability calendar capacityFieldId choices days declarationRevision entity entityId fieldId from fromFieldId keeps later link operationId overbook ownerEntity ownerQueryId ownerReadPermission permissionId plan predicate queryId relationId resourceEntity resourceReadPermission slotId slotRevision steps targetId timeOff to to=24:00 toFieldId values writePermission",
   "declareResourceEligibility": "anchors availability candidateEntity candidateReadPermission choices declarationRevision fieldId operationId ownerEntity ownerQueryId ownerReadPermission permissionId predicate queryId relatedReadPermission relationId required resourceEntity resourceReadPermission slotId slotRevision source source=candidate source=related targetId workFields writePermission",
+  "declareStartingValue": "atLeast entity field from markUp otherwise otherwiseAmount remove=yes remove",
   "declareStockCosts": "entity",
   "declareStructure": "batch child currency explode isDefault item itemField label leaf lineField lines makes quantity recordType rollUp",
   "extendLifecycle": "action beforeApproval does does=holds does=leaves does=releases editableIn entity from hold label lines meanings moves role role=attention role=blocked role=inProgress role=success states take takeIn to transitions",

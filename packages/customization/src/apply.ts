@@ -500,6 +500,8 @@ export function applyOne(
     return applyDescribed(authored, patch, {
       previous,
       board,
+      addField: (into, entity, field) =>
+        addField(into, { kind: 'addField', entity, field }, previous),
       identityOnly,
       changeSetBefore,
     });

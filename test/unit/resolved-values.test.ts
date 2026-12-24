@@ -1,3 +1,4 @@
+import { pricedValues } from '../../packages/canonical-model/src/starting-value-schema.js';
 import { pricingCivilDay } from '../../packages/runtime/src/civil-date.js';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -92,7 +93,7 @@ test('a fresh release binds every price source and exposes no bootstrap line wri
   assert.ok('resolvedValues' in full && full.resolvedValues?.length);
   const bindings = bindLineTotals(full);
   assert.ok(bindings.status === 'bound');
-  for (const rule of full.resolvedValues) {
+  for (const rule of pricedValues(full.resolvedValues)) {
     assert.ok(
       bindings.binding.resolved
         .get(rule.entityId)

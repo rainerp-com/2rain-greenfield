@@ -1,3 +1,4 @@
+import { startingValues } from '../../canonical-model/src/starting-value-schema.js';
 import { mergedSteps } from '../../canonical-model/src/merged-steps.js';
 import {
   bindDocumentEmails,
@@ -3924,6 +3925,13 @@ function operationInputContract(
   const derivedIds = new Set(
     (lineTotals.derived ?? []).map(({ fieldId }) => fieldId),
   );
+  // LOOKUP-KEEP-1: where a starting value came from is nobody's input.
+  const startEvidence = new Set(
+    startingValues(lineTotals.resolved).flatMap((rule) => [
+      rule.basisFieldId,
+      rule.referenceValueFieldId,
+    ]),
+  );
   const createOnlyIds = new Set(
     effectKind === 'updateRecordEffect' || moveArgumentFields
       ? (lineTotals.createOnly ?? [])
@@ -3940,6 +3948,7 @@ function operationInputContract(
       !numberingOf(field) &&
       !derivedIds.has(field.fieldId) &&
       !createOnlyIds.has(field.fieldId) &&
+      !startEvidence.has(field.fieldId) &&
       !lineTotals.protectedIds?.has(field.fieldId),
   );
   // A number assigned at issue (OPEN-ITEM-1) is the core's, never a create's.

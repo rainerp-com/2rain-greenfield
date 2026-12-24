@@ -1,3 +1,4 @@
+import type { StartingValueOffer } from './starting-value-offers.js';
 import type { RecordAdditionOffers } from './record-additions.js';
 import { collectTargets, type CollectTarget } from './collect-draft.js';
 import {
@@ -389,6 +390,7 @@ export interface CustomizationTargets {
   readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
+  readonly startingValueOffers?: readonly StartingValueOffer[];
   readonly preparedBillsOffers?: readonly PreparedBillsOffer[];
   readonly keptWhileOffers?: readonly KeptWhileOffer[];
   readonly keptLinksOffers?: readonly KeptLinksOffer[];

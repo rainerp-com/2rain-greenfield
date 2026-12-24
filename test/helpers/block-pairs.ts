@@ -30,6 +30,7 @@ export const BLOCKS = {
       'addField',
       'addChoice',
       'addDateTimeField',
+      'declareStartingValue',
       'addAddressField',
     ],
     engines: [],

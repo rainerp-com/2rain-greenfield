@@ -146,6 +146,8 @@ export interface LogicBlockCatalogOperation {
     }[];
     readonly resolvedValues?: readonly {
       readonly fieldId: string;
+      readonly basisFieldId?: string;
+      readonly referenceValueFieldId?: string;
       readonly referenceFieldId?: string;
       readonly rows?: { readonly quantityFieldId?: string };
     }[];
@@ -197,7 +199,13 @@ export function logicBlockTargetProblem(
     return 'is calculated by the platform from other fields';
   if (
     any(
-      (op) => !!op.inputContract?.resolvedValues?.some((f) => f.fieldId === id),
+      (op) =>
+        !!op.inputContract?.resolvedValues?.some(
+          (f) =>
+            f.fieldId === id ||
+            f.basisFieldId === id ||
+            f.referenceValueFieldId === id,
+        ),
     )
   )
     return 'is filled in by the platform (a resolved price or value)';

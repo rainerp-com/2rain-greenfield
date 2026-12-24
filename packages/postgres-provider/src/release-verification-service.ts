@@ -1,3 +1,4 @@
+import { pricedValues, startingValues, startingValueFields } from '../../canonical-model/src/starting-value-schema.js';
 import { pricedCustomer } from '../../runtime/src/priced-customer.js';
 import { MOVE_APPROVAL_REQUIRED } from '../../canonical-model/src/move-approval.js';
 import { reviewsStockTransfer } from '../../canonical-model/src/stock-accounting.js';
@@ -2018,7 +2019,7 @@ class SemanticVerificationExecutor {
     // Construct headers that their declared ranked tables can match, including
     // headers arranged separately by archive-restriction and relation probes.
     for (const operation of this.#operations) {
-      for (const rule of operation.inputContract?.resolvedValues ?? []) {
+      for (const rule of pricedValues(operation.inputContract?.resolvedValues)) {
         const customer = pricedCustomer(rule, view.projections.surface.payload);
         if (customer) this.#pricedCustomers.set(customer.fieldId, customer);
         this.#resolverHeaderValues.set(
@@ -3708,7 +3709,11 @@ class SemanticVerificationExecutor {
     // read it use the value the create derived and stored.
     const computed = [
       ...(operation.inputContract.derivedFields ?? []).map((f) => f.fieldId),
-      ...(operation.inputContract.resolvedValues ?? []).flatMap((r) => [
+      // LOOKUP-KEEP-1: where a starting value came from is the server's too.
+      ...startingValues(operation.inputContract.resolvedValues).flatMap(
+        startingValueFields,
+      ),
+      ...pricedValues(operation.inputContract.resolvedValues).flatMap((r) => [
         r.fieldId,
         r.basisFieldId,
         r.actorFieldId,
@@ -3724,7 +3729,9 @@ class SemanticVerificationExecutor {
     if (computed.length) {
       const readBack = isRecord(created.readBack) ? created.readBack : null;
       const stored = isRecord(readBack?.values) ? readBack.values : {};
-      for (const rule of operation.inputContract.resolvedValues ?? []) {
+      for (const rule of pricedValues(
+        operation.inputContract.resolvedValues,
+      )) {
         const revisionId = rule.selectionPolicy?.sourceRevisionFieldId;
         // The exclusion probe arranges a ranked hit. It needs the actual
         // numeric revision to search for, even on a narrowed create read-back.
@@ -4125,7 +4132,9 @@ class SemanticVerificationExecutor {
       relations[relationInput.relationId] = target.recordId;
     }
     const resolvedReferences = new Map<string, string>();
-    for (const rule of operation.inputContract.resolvedValues ?? []) {
+    for (const rule of pricedValues(
+        operation.inputContract.resolvedValues,
+      )) {
       // Search exclusions need actual non-null table, source and actor values.
       // Arrange a ranked hit through governed creates. The generated target
       // price exercises override capture while the ranked row supplies evidence.

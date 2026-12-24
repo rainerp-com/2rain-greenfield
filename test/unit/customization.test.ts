@@ -1,3 +1,4 @@
+import { pricedValues } from '../../packages/canonical-model/src/starting-value-schema.js';
 import type { DocumentGenerationDeclaration } from '../../packages/canonical-model/src/document-generation.js';
 import {
   withoutLineNumbers,
@@ -117,6 +118,11 @@ const acknowledgement = readUnboundPermissionAcknowledgementFor(
   'northstar.app:package.application',
 );
 
+type PricedRule = Exclude<
+  NonNullable<V6NormalizedApplicationPackage['resolvedValues']>[number],
+  { kind: 'start' }
+>;
+
 test('two catalog priced documents built in Customize share lookups and keep separate prices', async () => {
   const one = pricedVisitPatch();
   const two = pricedVisitPatch('Callout');
@@ -139,10 +145,10 @@ test('two catalog priced documents built in Customize share lookups and keep sep
   assert.ok(custom.languageVersion === 'v6');
   assert.equal(custom.resolvedValues?.length, 3);
   for (const local of ['custom_site_visit', 'custom_callout']) {
-    const r:
-      | NonNullable<V6NormalizedApplicationPackage['resolvedValues']>[number]
-      | undefined = custom.resolvedValues?.find(
-      (rule) => rule.entityId === 'northstar.app:entity.' + local + '_lines',
+    const rules: V6NormalizedApplicationPackage['resolvedValues'] =
+      custom.resolvedValues;
+    const r: PricedRule | undefined = pricedValues(rules).find(
+      ({ entityId }) => entityId === `northstar.app:entity.${local}_lines`,
     );
     assert.ok(r?.selectionPolicy);
     const editor: SurfaceDocumentEditor | undefined = custom.surfaces.find(

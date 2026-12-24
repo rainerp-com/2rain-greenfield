@@ -6,6 +6,7 @@ import {
   plainReading,
   serviceDue,
 } from '../helpers/due-changes.js';
+import { hourlyRule, startingPatches } from '../helpers/starting-values-fixture.js';
 import { KEPT, keptPatches } from '../helpers/kept-records-fixture.js';
 import { deliveryId, linkedStepChain } from '../helpers/linked-step-fixture.js';
 import {
@@ -666,6 +667,13 @@ const [retiredDueJob, retiredDuePlan] = (
   declaration(copy, 'entities', 'entityId', entityId).lifecycle = 'retired';
   return copy;
 }) as [Base, Base];
+// LOOKUP-KEEP-1: jobs that start at their customer's hourly price.
+const startTypes = applied(base, [
+  { kind: 'changeSet', patches: startingPatches() },
+]) as Base;
+const retiredStart = structuredClone(startTypes);
+declaration(retiredStart, 'entities', 'entityId', hourlyRule.entity).lifecycle =
+  'retired';
 // JOB-RIGHT-1: jobs, their sections and the kinds of work a section names.
 const keptTypes = applied(base, [
   { kind: 'changeSet', patches: keptPatches() },
@@ -1706,6 +1714,14 @@ const cases = {
     },
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_agreements'),
+  },
+  // LOOKUP-KEEP-1: a retired record type identifies it.
+  declareStartingValue: {
+    source: startTypes,
+    conflict: retiredStart,
+    change: hourlyRule,
+    code: 'RETIRED_TARGET',
+    subject: hourlyRule.entity,
   },
   // JOB-RIGHT-1: a retired record type identifies each.
   declareKeptWhile: {
