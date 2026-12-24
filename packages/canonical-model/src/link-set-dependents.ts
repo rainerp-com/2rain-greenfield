@@ -376,6 +376,12 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'emit',
     reason: 'resolved at read or copied at create; not recomputed',
   },
+  // READ-SCOPE-1: whose record it is, is asked in the SQL of every read.
+  'roleReads[].ownRelationId': {
+    class: 'emit',
+    reason:
+      'the condition reads the link at each read: a record given to somebody else leaves the one’s sight and enters the other’s',
+  },
   'rollups[].relationId': {
     class: 'emit',
     reason: 'totals are computed on read (ADR-0094)',
