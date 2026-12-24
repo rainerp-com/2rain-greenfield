@@ -128,7 +128,7 @@
     },
     {
       "name": "bfl-shown-without-right",
-      "claim": "Who may not read the orders is shown no proposal: what stands on drafts would be missing, or told (harm: a wider right).",
+      "claim": "Who may not read the orders is told nothing of them beside the list either (harm: suppliers, drafts and prices read without the right).",
       "file": "packages/postgres-provider/src/buying-orders.ts",
       "original": "      if (!shape || !(await mayRead(view, company, shape))) return 'withheld';\n",
       "replacement": "      if (!shape) return 'withheld';\n",
@@ -139,7 +139,7 @@
         {
           "file": "test/postgres/buying-orders-safety.test.ts",
           "name": "who may not read the orders is shown no proposal",
-          "expected": "Order from this list"
+          "expected": "drafts and suppliers are told without the right to read them"
         }
       ]
     },

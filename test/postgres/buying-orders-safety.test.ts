@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { COMPANY } from '../agent/agent-world.js';
 import { BUYING } from '../helpers/buying-orders.js';
 import { buyingPages, type Page } from '../helpers/buying-orders-pages.js';
 import {
@@ -196,6 +197,17 @@ test(
                   page.text.slice(0, 300),
                 );
                 assert.doesNotMatch(page.text, /To order/u);
+                // The list refuses by itself; what is read beside it does too.
+                const beside = await w.runtime.entry.run(w.manager, (view) =>
+                  w.runtime.buyingOrders.read(view, COMPANY, [
+                    { itemId: cap, unit: 'EA' },
+                  ]),
+                );
+                assert.equal(
+                  beside === 'withheld' ? beside : 'told',
+                  'withheld',
+                  'drafts and suppliers are told without the right to read them',
+                );
                 assert.notEqual((await p.confirm(review, typed)).status, 200);
                 assert.equal(await p.count(), before);
               } finally {
