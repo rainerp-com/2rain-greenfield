@@ -36,6 +36,11 @@
       "kills": [
         {
           "file": "test/unit/batch-268-join.test.ts",
+          "name": "a price agreed in mid-hire: two units throughout come to 1,578.00, invoiced or not",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/unit/batch-268-join.test.ts",
           "name": "a unit taken away after it: what was invoiced is rated at the prices it was invoiced at",
           "expected": "Expected values to be strictly deep-equal"
         },
@@ -60,6 +65,57 @@
           "file": "test/unit/batch-268-join.test.ts",
           "name": "units added: billed where the prices that are offered make every day cost the same, else refused",
           "expected": "added units ride on a price agreed after they came"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-prepared-at-old-price",
+      "claim": "A draft prepared before a price was agreed on its record is never issued (silent harm: the customer pays the earlier price).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "                      ...(supply.plan.bindings?.pricedBy\n",
+      "replacement": "                      ...(supply.plan.bindings?.pricedBy && !supply\n",
+      "test": {
+        "files": ["test/postgres/batch-268-prepared-price.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-268-prepared-price.test.ts",
+          "name": "a draft the run prepared is not issued once another price is agreed on its record",
+          "expected": "a prepared draft at an earlier price is issued"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-run-keeps-old-draft",
+      "claim": "The daily run asks again once a price is agreed on the record, also where the amount stays (silent harm: a draft nobody can issue is left standing without a word).",
+      "file": "packages/postgres-provider/src/charge-so-far.ts",
+      "original": "                ...(r.current.agreed === undefined ? [] : [r.current.agreed]),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/batch-268-prepared-price.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-268-prepared-price.test.ts",
+          "name": "the next run makes that draft again, though its amount is the same",
+          "expected": "the run left the draft of the earlier price"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-agreed-price-stops-run",
+      "claim": "A price agreed on the record is no new price list: the run goes on by it.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "  'customerGroup',\n  'record',\n",
+      "replacement": "  'customerGroup',\n",
+      "test": {
+        "files": ["test/postgres/batch-268-prepared-price.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-268-prepared-price.test.ts",
+          "name": "ten per cent off agreed after the first invoice: the run goes on by itself, 330.00, 297.00, 162.00 and nothing",
+          "expected": "a price agreed on the record stops the run"
         }
       ]
     }
