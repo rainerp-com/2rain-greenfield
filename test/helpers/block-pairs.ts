@@ -140,7 +140,13 @@ export const BLOCKS = {
   },
   calc: {
     label: 'Calculations and totals',
-    kinds: ['addCalculatedDisplayField', 'addDerivedValue', 'saveLogicBlock'],
+    // COMPANY-RULES-1: a rule is a saved program too, put on by `saveLogicBlock`.
+    kinds: [
+      'addCalculatedDisplayField',
+      'addDerivedValue',
+      'removeCompanyRule',
+      'saveLogicBlock',
+    ],
     engines: [],
   },
   view: {

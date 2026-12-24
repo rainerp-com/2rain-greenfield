@@ -9,7 +9,9 @@
       "original": "  if (declaresCompanyRule(design)) declared.push(COMPANY_RULE_OPERATION_READER);",
       "replacement": "  if (design) declared.push(COMPANY_RULE_OPERATION_READER);",
       "test": {
-        "files": ["test/unit/company-rule.test.ts"]
+        "files": [
+          "test/unit/company-rule.test.ts"
+        ]
       },
       "kills": [
         {
@@ -36,7 +38,9 @@
       "original": "  if (left.length) authored.logicBlocks = left as unknown as Json[];",
       "replacement": "  if (left.length >= 0) authored.logicBlocks = left as unknown as Json[];",
       "test": {
-        "files": ["test/unit/company-rule.test.ts"]
+        "files": [
+          "test/unit/company-rule.test.ts"
+        ]
       },
       "kills": [
         {
@@ -53,7 +57,9 @@
       "original": "    if (!act?.kind || !STEP_CATALOG[act.kind].proposable) return notListed;",
       "replacement": "    if (!act?.kind) return notListed;",
       "test": {
-        "files": ["test/unit/company-rule.test.ts"]
+        "files": [
+          "test/unit/company-rule.test.ts"
+        ]
       },
       "kills": [
         {
@@ -70,7 +76,9 @@
       "original": "    return (button?.target as Json | undefined)?.repeat === 'once'\n",
       "replacement": "    return button\n",
       "test": {
-        "files": ["test/unit/company-rule.test.ts"]
+        "files": [
+          "test/unit/company-rule.test.ts"
+        ]
       },
       "kills": [
         {
@@ -87,7 +95,9 @@
       "original": "            a.position - b.position ||\n",
       "replacement": "",
       "test": {
-        "files": ["test/unit/company-rule.test.ts"]
+        "files": [
+          "test/unit/company-rule.test.ts"
+        ]
       },
       "kills": [
         {
@@ -104,7 +114,9 @@
       "original": "      const already = stepsOfMove(source, t) as unknown as Row[];",
       "replacement": "      const already = rows(t, 'linkedSteps');",
       "test": {
-        "files": ["test/architecture/merged-steps.test.ts"]
+        "files": [
+          "test/architecture/merged-steps.test.ts"
+        ]
       },
       "kills": [
         {
@@ -121,7 +133,9 @@
       "original": "  const design = mergedSteps(definition);",
       "replacement": "  const design = definition as ReturnType<\n    typeof mergedSteps<typeof definition>\n  >;",
       "test": {
-        "files": ["test/unit/company-rule.test.ts"]
+        "files": [
+          "test/unit/company-rule.test.ts"
+        ]
       },
       "kills": [
         {
@@ -138,7 +152,9 @@
       "original": "      step.rule !== undefined ||\n",
       "replacement": "",
       "test": {
-        "files": ["test/unit/company-rule.test.ts"]
+        "files": [
+          "test/unit/company-rule.test.ts"
+        ]
       },
       "kills": [
         {
@@ -155,7 +171,9 @@
       "original": "        presses.some((op) => POSTS.some((key) => key in op)) ||\n",
       "replacement": "",
       "test": {
-        "files": ["test/unit/company-rule.test.ts"]
+        "files": [
+          "test/unit/company-rule.test.ts"
+        ]
       },
       "kills": [
         {
@@ -172,7 +190,9 @@
       "original": "          ).some((move) => presses.some((one) => one.operationId === move)),",
       "replacement": "          ).some((move) => move === ''),",
       "test": {
-        "files": ["test/unit/company-rule.test.ts"]
+        "files": [
+          "test/unit/company-rule.test.ts"
+        ]
       },
       "kills": [
         {
@@ -189,7 +209,9 @@
       "original": "        ...rows(transition, 'argumentFields').map(target),\n",
       "replacement": "",
       "test": {
-        "files": ["test/unit/company-rule.test.ts"]
+        "files": [
+          "test/unit/company-rule.test.ts"
+        ]
       },
       "kills": [
         {
@@ -206,7 +228,9 @@
       "original": "      if (type !== 'boolean')\n        return `${key} is not",
       "replacement": "      if (type === 'rows')\n        return `${key} is not",
       "test": {
-        "files": ["test/unit/company-rule.test.ts"]
+        "files": [
+          "test/unit/company-rule.test.ts"
+        ]
       },
       "kills": [
         {
@@ -223,7 +247,9 @@
       "original": "      if (use.entityId === entityId && !use.proposes)",
       "replacement": "      if (use.entityId === entityId)",
       "test": {
-        "files": ["test/unit/company-rule.test.ts"]
+        "files": [
+          "test/unit/company-rule.test.ts"
+        ]
       },
       "kills": [
         {
@@ -240,7 +266,9 @@
       "original": "  if (logicIssues.length) throw new LogicBlockReleaseRefusal(logicIssues);",
       "replacement": "  if (logicIssues.length < 0) throw new LogicBlockReleaseRefusal(logicIssues);",
       "test": {
-        "files": ["test/postgres/company-rule-engine.test.ts"]
+        "files": [
+          "test/postgres/company-rule-engine.test.ts"
+        ]
       },
       "kills": [
         {
@@ -257,7 +285,9 @@
       "original": "      (channel === 'conversationalAi' || (actor && isStaffRequest(actor)))",
       "replacement": "      channel === 'conversationalAi'",
       "test": {
-        "files": ["test/postgres/company-rule-setup.test.ts"]
+        "files": [
+          "test/postgres/company-rule-setup.test.ts"
+        ]
       },
       "kills": [
         {
@@ -274,8 +304,10 @@
       "original": "      const yes = rules.answers[step.stepId] === true;",
       "replacement": "      const yes = rules.answers[step.stepId] !== undefined;",
       "test": {
-        "files": ["test/postgres/company-rule-press.test.ts"],
-        "namePattern": "249 and 250 hours add nothing; 251 hours move the loader and raise one charge of 150.00, all read before the yes"
+        "files": [
+          "test/postgres/company-rule-press.test.ts"
+        ],
+        "namePattern": "^a person presses an action with a company rule"
       },
       "kills": [
         {
@@ -292,7 +324,9 @@
       "original": "  const outputProblem = logicBlockValuesProblem(block.outputs, output);",
       "replacement": "  const outputProblem = null as string | null;",
       "test": {
-        "files": ["test/unit/company-rule-press.test.ts"]
+        "files": [
+          "test/unit/company-rule-press.test.ts"
+        ]
       },
       "kills": [
         {
@@ -309,7 +343,9 @@
       "original": "        (runsStep(entry) || steps[at]!.rule !== undefined),",
       "replacement": "        true,",
       "test": {
-        "files": ["test/unit/company-rule-press.test.ts"]
+        "files": [
+          "test/unit/company-rule-press.test.ts"
+        ]
       },
       "kills": [
         {
@@ -326,7 +362,9 @@
       "original": "      source.effect.cancels === true || ruled,",
       "replacement": "      source.effect.cancels === true || (ruled && !ruled),",
       "test": {
-        "files": ["test/unit/company-rule-press.test.ts"]
+        "files": [
+          "test/unit/company-rule-press.test.ts"
+        ]
       },
       "kills": [
         {
@@ -343,8 +381,10 @@
       "original": "    if (linkedDefinition && linkedPlan?.left?.length) {",
       "replacement": "    if (linkedDefinition && (linkedPlan?.left?.length ?? 0) > 9) {",
       "test": {
-        "files": ["test/postgres/company-rule-press.test.ts"],
-        "namePattern": "a hire that is called off lets its loader go, also when the rule there asks for no move"
+        "files": [
+          "test/postgres/company-rule-press.test.ts"
+        ],
+        "namePattern": "^a person presses an action with a company rule"
       },
       "kills": [
         {
@@ -361,8 +401,10 @@
       "original": "    if (now.revision !== rules.revision)",
       "replacement": "    if (now.revision < rules.revision)",
       "test": {
-        "files": ["test/postgres/company-rule-press.test.ts"],
-        "namePattern": "while a rule waits no connection is held and other saves go on; a hire changed meanwhile gets no yes; past the places the press says to try again"
+        "files": [
+          "test/postgres/company-rule-press.test.ts"
+        ],
+        "namePattern": "^a person presses an action with a company rule"
       },
       "kills": [
         {
@@ -379,7 +421,9 @@
       "original": "            if (linkedPlan.read && pressed) {",
       "replacement": "            if (linkedPlan.read && !pressed) {",
       "test": {
-        "files": ["test/postgres/company-rule-press.test.ts"],
+        "files": [
+          "test/postgres/company-rule-press.test.ts"
+        ],
         "namePattern": "a calculation that changes the hours inside the press undoes everything and names the field"
       },
       "kills": [
@@ -397,8 +441,10 @@
       "original": "        stepFamily(step) === 'action'\n          ? await raisedStanding(",
       "replacement": "        stepFamily(step) === 'booking'\n          ? await raisedStanding(",
       "test": {
-        "files": ["test/postgres/company-rule-press.test.ts"],
-        "namePattern": "returned again after a reopening: the charge that stands is told, with both amounts, and none is added"
+        "files": [
+          "test/postgres/company-rule-press.test.ts"
+        ],
+        "namePattern": "^a person presses an action with a company rule"
       },
       "kills": [
         {
@@ -415,8 +461,10 @@
       "original": "    if (told.expect !== 'raisedBefore') continue;",
       "replacement": "    if (told.expect !== 'notProposed' || !told.failed) continue;",
       "test": {
-        "files": ["test/postgres/company-rule-press.test.ts"],
-        "namePattern": "returned again after a reopening: the charge that stands is told, with both amounts, and none is added"
+        "files": [
+          "test/postgres/company-rule-press.test.ts"
+        ],
+        "namePattern": "^a person presses an action with a company rule"
       },
       "kills": [
         {
@@ -433,8 +481,10 @@
       "original": "        return readRules(rules, record);\n      },\n    );\n    return askRules(read, { tenant: request.context.tenantId });",
       "replacement": "        return askRules(readRules(rules, record), {\n          tenant: request.context.tenantId,\n        });\n      },\n    );\n    return read;",
       "test": {
-        "files": ["test/postgres/company-rule-press.test.ts"],
-        "namePattern": "while a rule waits no connection is held and other saves go on; a hire changed meanwhile gets no yes; past the places the press says to try again"
+        "files": [
+          "test/postgres/company-rule-press.test.ts"
+        ],
+        "namePattern": "^a person presses an action with a company rule"
       },
       "kills": [
         {
@@ -451,7 +501,9 @@
       "original": "    if (typeof value === 'string')\n      throw new CompanyRuleStop(",
       "replacement": "    if (typeof value === 'number')\n      throw new CompanyRuleStop(",
       "test": {
-        "files": ["test/unit/company-rule-press.test.ts"]
+        "files": [
+          "test/unit/company-rule-press.test.ts"
+        ]
       },
       "kills": [
         {
@@ -468,7 +520,9 @@
       "original": "    if (!release) throw busy();",
       "replacement": "    if (!release) return { failed: true, answers: {} };",
       "test": {
-        "files": ["test/unit/company-rule-press.test.ts"]
+        "files": [
+          "test/unit/company-rule-press.test.ts"
+        ]
       },
       "kills": [
         {
@@ -485,7 +539,9 @@
       "original": "    if (ruleProblem)\n      throw integrity('COMPANY_RULE_NOT_ADMITTED', ruleProblem.rule);\n",
       "replacement": "",
       "test": {
-        "files": ["test/unit/company-rule-press.test.ts"]
+        "files": [
+          "test/unit/company-rule-press.test.ts"
+        ]
       },
       "kills": [
         {
@@ -502,7 +558,9 @@
       "original": "    if (this.#documentNumbers === 'verificationSentinel') return null;\n    const { effect } = request.definition;",
       "replacement": "    const { effect } = request.definition;",
       "test": {
-        "files": ["test/postgres/company-rule-release.test.ts"]
+        "files": [
+          "test/postgres/company-rule-release.test.ts"
+        ]
       },
       "kills": [
         {
