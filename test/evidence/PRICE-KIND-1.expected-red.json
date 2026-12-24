@@ -219,7 +219,7 @@
         {
           "file": "test/unit/price-kind.test.ts",
           "name": "a percentage agreed later follows its new rate from its day",
-          "expected": "Missing\\ expected\\ exception\\."
+          "expected": "Missing expected exception"
         }
       ]
     },
@@ -390,7 +390,7 @@
         {
           "file": "test/unit/price-kind.test.ts",
           "name": "billed early, a pause that ends after the review: the price of the period is not reached by it",
-          "expected": "Billing\\ price\\ of\\ the\\ period\\ is\\ not\\ reached"
+          "expected": "Billing price of the period is not reached"
         }
       ]
     },
