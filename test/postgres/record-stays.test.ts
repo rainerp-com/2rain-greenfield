@@ -72,11 +72,23 @@ test(
           const task = async (name: string, of?: string) =>
             (await world.create(TASK, { name }, of ? { job: of } : {}))
               .recordId;
-          const move = async (type: string, id: string, action: string) =>
+          const once = async (type: string, id: string, action: string) =>
             world.invoke(`${type}_action_${action}`, {
               recordId: id,
               expectedRevision: await revision(type, id),
             });
+          /** As a person does who reads "Try again": something of the system
+           * may hold a row for a moment. The races press once. */
+          const move = async (type: string, id: string, action: string) => {
+            for (let left = 5; ; left -= 1)
+              try {
+                return await once(type, id, action);
+              } catch (error) {
+                if (!left || !/Try again\.$/u.test((error as Error).message))
+                  throw error;
+                await new Promise((again) => setTimeout(again, 200));
+              }
+          };
           const done = async (name: string, of?: string) => {
             const id = await task(name, of);
             await move(TASK, id, 'start');
@@ -362,12 +374,12 @@ test(
                   new Promise((done) => setTimeout(done, ms));
                 const [closed, other] = await Promise.all([
                   after(n % 4 < 2 ? 0 : 25 * (n % 3)).then(() =>
-                    said(move(JOB, one, 'close')),
+                    said(once(JOB, one, 'close')),
                   ),
                   after(n % 4 < 2 ? 25 * (n % 3) : 0).then(() =>
                     n % 2
                       ? said(task(`New ${String(n)}`, one))
-                      : said(move(TASK, finished, 'redo')),
+                      : said(once(TASK, finished, 'redo')),
                   ),
                 ]);
                 for (const answer of [closed, other])
@@ -434,7 +446,7 @@ test(
                   `UPDATE ${table} SET "${column}" = '${NS}:state.${TASK}_planned', revision = revision + 1 WHERE record_id=$1`,
                   [finished],
                 );
-                const closing = said(move(JOB, one, 'close'));
+                const closing = said(once(JOB, one, 'close'));
                 await Promise.race([
                   closing,
                   new Promise((done) => setTimeout(done, 1500)),
