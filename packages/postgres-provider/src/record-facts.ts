@@ -70,7 +70,23 @@ export async function bookingsOfRecord(
       '{}',
     ],
   );
-  return rows[0]!.blocked.booked;
+  const { booked } = rows[0]!.blocked;
+  if (booked.every((one) => one.start && one.end)) return booked;
+  // Handed over at once ("now"): no hour was typed, so its own instant is
+  // stated in the same business calendar.
+  const { rows: calendars } = await client.query<{ zone: string }>(
+    'SELECT time_zone AS zone FROM platform.business_calendar_read($1)',
+    [company],
+  );
+  const wall = (instant: string) =>
+    new Date(instant)
+      .toLocaleString('sv-SE', { timeZone: calendars[0]?.zone ?? 'UTC' })
+      .replace(' ', 'T');
+  return booked.map((one) => ({
+    ...one,
+    start: one.start ?? wall(one.from),
+    end: one.end ?? wall(one.until),
+  }));
 }
 
 export type Storage = {

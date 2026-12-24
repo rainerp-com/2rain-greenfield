@@ -20,6 +20,9 @@ interface BookedDates {
   readonly role: string;
   readonly start: string;
   readonly end: string;
+  /** HIRE-CORRECT-1: the button that changes the booking and these two dates
+   * together, where the owner chose it. */
+  readonly change?: string | undefined;
 }
 /** One live booking of a record, as `booking_record_hours` (0286) reads it. */
 export interface RecordHours {
@@ -53,19 +56,37 @@ function bookedDates(
       op,
     ]),
   );
+  /** The booking operation an action presses first. */
+  const pressed = (action: Json) => {
+    const [step] = rows(action, 'steps');
+    const op = operations.get(
+      String((step?.operation as Json | undefined)?.targetId),
+    );
+    return op?.lifecycle === 'active' ? op : undefined;
+  };
+  const changes = new Map(
+    rows(surfaces, 'surfaces')
+      .flatMap((surface) => rows(surface.composition, 'actions'))
+      .flatMap((action) => {
+        const booking = pressed(action)?.booking as Json | undefined;
+        return booking?.operation === 'changeInterval' &&
+          rows(action, 'inputs').some(
+            (i) => (i.periodOf as Json | undefined)?.record,
+          )
+          ? [[String(booking.slotId), String(action.label)] as const]
+          : [];
+      }),
+  );
   const found = new Map<string, BookedDates[]>();
   for (const surface of rows(surfaces, 'surfaces'))
     for (const action of rows(surface.composition, 'actions')) {
       const period = rows(action, 'inputs').find((i) => i.periodFrom)
         ?.periodFrom as { start: string; end: string } | undefined;
-      const [step] = rows(action, 'steps');
-      const op = operations.get(
-        String((step?.operation as Json | undefined)?.targetId),
-      );
+      const op = pressed(action);
       const booking = op?.booking as Json | undefined;
       if (
         !period ||
-        op?.lifecycle !== 'active' ||
+        !op ||
         booking?.operation !== 'hold' ||
         typeof booking.ownerEntity !== 'string'
       )
@@ -77,6 +98,7 @@ function bookedDates(
           role: String(op.label ?? '').replace(/^Hold\s+/u, ''),
           start: period.start,
           end: period.end,
+          change: changes.get(String(booking.slotId)),
         });
       found.set(booking.ownerEntity, of);
     }
@@ -152,10 +174,12 @@ export async function bookedDateRefusal(
           fieldId,
           sentence: `“${labelOf(fieldId)}” is also the ${side} of this record's booking (${name}), so it does not change by itself. Nothing was saved. ${
             hours.state === 'inUse'
-              ? `${name} is handed over already, so what counts now is when it really comes back: record that with Return.`
+              ? `${name} is handed over already, so what counts now is when it really comes back: record that with Return.${role.change && side === 'end' ? ` To agree another end, press “${role.change}”: it changes the booking and this date together.` : ''}`
               : hours.state === 'noShow'
                 ? `That booking is over and nothing was handed over: if ${name} did go out, record that with Hand over first; if not, hold ${name} for the new hours first and then put the dates here to them.`
-                : `To book other hours, cancel the booking, change the dates here and hold ${name} again.`
+                : role.change
+                  ? `To book other hours, press “${role.change}”: it changes the booking and this date together.`
+                  : `To book other hours, cancel the booking, change the dates here and hold ${name} again.`
           }`,
         };
       }

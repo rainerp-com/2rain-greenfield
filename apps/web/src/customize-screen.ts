@@ -140,6 +140,16 @@ import {
   type SlotStockTarget,
 } from '../../../packages/customization/src/booking-slot-stock.js';
 import {
+  draftSlotCorrections,
+  slotCorrectionsSentence,
+  type SlotCorrectionsTarget,
+} from '../../../packages/customization/src/booking-slot-corrections.js';
+import {
+  draftSlotDates,
+  slotDatesWords,
+  type SlotDatesTarget,
+} from '../../../packages/customization/src/booking-slot-dates.js';
+import {
   draftSlotExchange,
   slotExchangeSentence,
   type SlotExchangeTarget,
@@ -353,6 +363,8 @@ interface CustomizationTargets {
   readonly bookingSlotStock?: ServiceTargets['bookingSlotStock'];
   readonly bookingSlotPeriods?: ServiceTargets['bookingSlotPeriods'];
   readonly bookingSlotExchange?: ServiceTargets['bookingSlotExchange'];
+  readonly bookingSlotDates?: ServiceTargets['bookingSlotDates'];
+  readonly bookingSlotCorrections?: ServiceTargets['bookingSlotCorrections'];
   readonly bookingSlotDownTime?: ServiceTargets['bookingSlotDownTime'];
   readonly bookingSlotChargeStop?: ServiceTargets['bookingSlotChargeStop'];
   readonly bookableResources?: ServiceTargets['bookableResources'];
@@ -1677,6 +1689,49 @@ export async function renderCustomizeScreen(
           );
         if (
           submission.kind === 'addBookingSlotTasks' &&
+          submission.correctionsAction
+        )
+          return drafted(
+            await service.draft(
+              draftSlotCorrections(
+                (await loadTargets()).bookingSlotCorrections ?? [],
+                {
+                  action:
+                    submission.correctionsAction === 'stopCorrections'
+                      ? 'stopCorrections'
+                      : 'allowCorrections',
+                  slotId: String(submission.slotId ?? ''),
+                },
+              ),
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
+        if (submission.kind === 'addBookingSlotTasks' && submission.datesAction)
+          return drafted(
+            await service.draft(
+              draftSlotDates((await loadTargets()).bookingSlotDates ?? [], {
+                slotId: String(submission.slotId ?? ''),
+                ...(submission.datesAction === 'stopDates'
+                  ? { action: 'stopDates' }
+                  : {
+                      action: 'allowDates',
+                      ...(submission.datesStart && {
+                        start: String(submission.datesStart),
+                      }),
+                      ...(submission.datesEnd && {
+                        end: String(submission.datesEnd),
+                      }),
+                    }),
+              }),
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
+        if (
+          submission.kind === 'addBookingSlotTasks' &&
           submission.downTimeAction
         )
           return drafted(
@@ -2748,6 +2803,8 @@ function overviewGroups(
         bookingSlotStockForms(targets.bookingSlotStock ?? []),
         bookingSlotPeriodForms(targets.bookingSlotPeriods ?? []),
         bookingSlotExchangeForms(targets.bookingSlotExchange ?? []),
+        bookingSlotDatesForms(targets.bookingSlotDates ?? []),
+        bookingSlotCorrectionsForms(targets.bookingSlotCorrections ?? []),
         bookingSlotPauseForms(targets.bookingSlotDownTime ?? []),
         bookingSlotStopForms(targets.bookingSlotChargeStop ?? []),
         bookingStatesForms(targets.bookingStates ?? []),
@@ -4680,6 +4737,14 @@ function describe(patch: PatchSummary): string {
         return choices.exchange
           ? 'The booked record can be exchanged for another'
           : 'The booked record can no longer be exchanged';
+      if (choices && 'dates' in choices)
+        return choices.dates
+          ? 'The dates of a booking can be changed on its page'
+          : 'The dates of a booking can no longer be changed on its page';
+      if (choices && 'corrections' in choices)
+        return choices.corrections
+          ? 'A recorded hand-over or return can be put right on its page'
+          : 'A recorded hand-over or return can no longer be put right on its page';
       if (choices && 'downTime' in choices)
         return choices.downTime
           ? 'Time the booked record did not work can be recorded, and is not charged'
@@ -7874,6 +7939,40 @@ function bookingSlotExchangeForms(
     .join('');
 }
 
+/** HIRE-CORRECT-1: whether what was recorded of a tracked role's hand-over or
+ * return can be put right on its page. */
+function bookingSlotCorrectionsForms(
+  targets: readonly SlotCorrectionsTarget[],
+): string {
+  return targets
+    .map((t) => {
+      const name = `${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}`;
+      const form = (
+        action: string,
+        legend: string,
+        words: string,
+        button: string,
+      ) =>
+        `<form method="post"><fieldset class="panel"><legend>${legend}</legend><p>${escapeHtml(words)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}"><input type="hidden" name="correctionsAction" value="${action}"><button>${button}</button></fieldset></form>`;
+      if (t.allowed)
+        return form(
+          'stopCorrections',
+          `Stop correcting hand-overs and returns of ${name}`,
+          'The three buttons go. What was corrected stays, and Hand over and Return work as before.',
+          'Review removal',
+        );
+      return t.problem
+        ? `<fieldset class="panel"><legend>Correct hand-overs and returns of ${name}</legend><p>${escapeHtml(t.problem)}</p></fieldset>`
+        : form(
+            'allowCorrections',
+            `Correct hand-overs and returns of ${name}`,
+            slotCorrectionsSentence(t),
+            'Review corrections',
+          );
+    })
+    .join('');
+}
+
 /** PAUSE-RENT-1: whether a role's charge can stop before the return. */
 function bookingSlotStopForms(targets: readonly SlotStopTarget[]): string {
   return targets
@@ -7895,6 +7994,24 @@ function bookingSlotStopForms(targets: readonly SlotStopTarget[]): string {
             'Review stop',
           ] as const);
       return `<form method="post"><fieldset class="panel"><legend>${legend}</legend><p>${escapeHtml(words)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}"><input type="hidden" name="chargeStopAction" value="${action}"><button>${button}</button></fieldset></form>`;
+    })
+    .join('');
+}
+
+/** HIRE-CORRECT-1: whether the page changes the dates of a role's booking, and
+ * which two dates of the record follow. */
+function bookingSlotDatesForms(targets: readonly SlotDatesTarget[]): string {
+  return targets
+    .map((t) => {
+      const name = `${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}`;
+      const head = `<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}">`;
+      if (t.allowed)
+        return `<form method="post"><fieldset class="panel"><legend>Stop changing the dates of ${name}</legend><p>The Change dates button goes. Bookings stay as they are.</p>${head}<input type="hidden" name="datesAction" value="stopDates"><button>Review removal</button></fieldset></form>`;
+      if (t.problem)
+        return `<fieldset class="panel"><legend>Change the dates of ${name}</legend><p>${escapeHtml(t.problem)}</p></fieldset>`;
+      const pick = (label: string, field: string, chosen: string | undefined) =>
+        `<label>${label} <select name="${field}"><option value="">None: only the booking changes</option>${t.dates.map((d) => `<option value="${escapeHtml(d.id)}"${d.id === chosen ? ' selected' : ''}>${escapeHtml(d.label)}</option>`).join('')}</select></label>`;
+      return `<form method="post"><fieldset class="panel"><legend>Change the dates of ${name}</legend><p>${escapeHtml(slotDatesWords(t, t.suggested))}</p>${head}<input type="hidden" name="datesAction" value="allowDates">${t.dates.length > 1 ? `${pick('Date that follows the start', 'datesStart', t.suggested?.start)}${pick('Date that follows the end', 'datesEnd', t.suggested?.end)}` : ''}<button>Review change of dates</button></fieldset></form>`;
     })
     .join('');
 }

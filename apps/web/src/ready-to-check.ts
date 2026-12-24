@@ -46,7 +46,10 @@ export interface PreparedBillsGateway {
     company: string,
     due: DueRecord,
   ): Promise<
-    { readonly input: ImmutableJsonValue } | { readonly nothing: string }
+    | { readonly input: ImmutableJsonValue }
+    | { readonly nothing: string }
+    // A person has something to do there that no charge does.
+    | { readonly refused: string }
   >;
   pressed<T>(
     generate: () => Promise<T>,

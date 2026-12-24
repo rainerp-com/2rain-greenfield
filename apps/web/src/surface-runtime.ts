@@ -370,6 +370,8 @@ import {
   centsAmount,
   dueNote,
   type ChargesSoFar,
+  type DatesPrice,
+  type DatesPriceRequest,
 } from '../../../packages/canonical-model/src/billing-running-charge.js';
 import type { SemanticQueryGateway } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import {
@@ -894,6 +896,11 @@ interface CustomerRatePrices {
 }
 /** RUNNING-CHARGE-2: what records have been charged so far, read only. */
 export interface ChargeSoFarGateway {
+  /** HIRE-CORRECT-1: the price of a record for the dates it could have. */
+  readonly forDates?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    input: DatesPriceRequest,
+  ) => Promise<DatesPrice>;
   quoteFor(
     view: RuntimeViewContract.RequestRuntimeView,
     entityId: string,
@@ -5244,6 +5251,8 @@ export function renderReadyPage(
       over.push(
         `<tr>${readyCell('Record', `<a href="${escapeHtml(links.record(row.recordId))}">${escapeHtml(row.name)}</a>`)}${readyCell('Customer', escapeHtml(row.customer))}${readyCell('Billed so far, before tax', escapeHtml(`${charge.currency} ${moneyText(charge.billed)}`))}${readyCell('What is too much', escapeHtml(charge.overBilled.join(' ')))}</tr>`,
       );
+    if (charge.byHand)
+      left.push(`<tr>${cells(row, charge, charge.byHand.join(' '))}</tr>`);
     if (charge.due?.outdated)
       left.push(
         `<tr>${cells(row, charge, 'Its draft invoice was made before a correction and is not owed as it stands. Open the record and generate its charges there before anybody issues it.')}</tr>`,
@@ -6287,6 +6296,13 @@ async function prepareWhatIsDue(
           'A record without a name';
         const ready = await gateway.input(view, generate, company, due);
         if ('nothing' in ready) continue;
+        if ('refused' in ready) {
+          outcomes.push({
+            customer: name,
+            said: `not prepared. ${ready.refused}`,
+          });
+          continue;
+        }
         const pressed = await gateway.pressed(() =>
           gateways.operationGateway.invoke(
             view,
@@ -6361,7 +6377,7 @@ async function chargeSoFarPanel(
     charge.status === 'refused'
       ? `<p>No figure can be shown. ${escapeHtml(charge.reason)}</p>`
       : `<table><tbody><tr><th scope="row">Already on an invoice, drafts included</th><td>${escapeHtml(`${charge.currency} ${charge.billed}`)}</td></tr><tr><th scope="row">Not yet billed</th><td>${escapeHtml(`${charge.currency} ${charge.unbilled}`)}</td></tr><tr><th scope="row">Charge so far</th><td><strong>${escapeHtml(`${charge.currency} ${charge.total}`)}</strong></td></tr></tbody></table>` +
-        (charge.overBilled ?? [])
+        [...(charge.overBilled ?? []), ...(charge.byHand ?? [])]
           .map(
             (words) =>
               `<p role="note"><strong>${escapeHtml(words)}</strong></p>`,
@@ -9356,6 +9372,13 @@ async function withoutBookedDates(
         withheldFieldIds: selected.withheldFieldIds,
       }),
       bookedDateFieldIds: withheldFieldIds ?? [],
+      bookedDateTasks: pages.flatMap(({ composition }) =>
+        composition!.actions.flatMap((action) =>
+          action.inputs.some((input) => input.periodOf?.record)
+            ? [action.label]
+            : [],
+        ),
+      ),
     }),
   };
 }
@@ -9363,11 +9386,11 @@ async function withoutBookedDates(
 /** Says why the two dates are not on the form, and what to do instead. */
 function bookedDatesNote(
   view: RuntimeViewContract.RequestRuntimeView,
-  { bookedDateFieldIds }: CompiledSurfaceDefinition,
+  { bookedDateFieldIds, bookedDateTasks }: CompiledSurfaceDefinition,
 ): string {
   return bookedDateFieldIds?.length
     ? `<p role="note" data-booked-dates>${escapeHtml(
-        `${bookedDateFieldIds.map(pageFieldLabels(view)).join(' and ')} cannot be changed here while this record is booked: they are the hours of its booking. To book other hours, cancel the booking, change them and hold again. If its hours are over and nothing was handed over, record the hand-over or hold it for the new hours first.`,
+        `${bookedDateFieldIds.map(pageFieldLabels(view)).join(' and ')} cannot be changed here while this record is booked: they are the hours of its booking. To book other hours, ${bookedDateTasks?.length ? `press ${bookedDateTasks.map((task) => `“${task}”`).join(' or ')}: it changes both together` : 'cancel the booking, change them and hold again'}. If its hours are over and nothing was handed over, record the hand-over or hold it for the new hours first.`,
       )}</p>`
     : '';
 }
@@ -16185,6 +16208,13 @@ export async function linkedStepRunsSection(
   const catalog = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   );
+  const undone = await takenBackSection(
+    view,
+    catalog,
+    entityId,
+    recordId,
+    gateways,
+  );
   const steps = new Map<string, string>();
   for (const op of catalog)
     if (
@@ -16203,7 +16233,7 @@ export async function linkedStepRunsSection(
           step.operationKind === undefined
         )
           steps.set(step.operationId, step.targetEntityId);
-  if (steps.size === 0) return '';
+  if (steps.size === 0) return undone;
   const typeLabel = (id: string) => {
     const surface = surfaces.find((candidate) => {
       try {
@@ -16261,7 +16291,51 @@ export async function linkedStepRunsSection(
       );
     }
   }
-  return renderLinkedStepRuns(lines);
+  return renderLinkedStepRuns(lines) + undone;
+}
+
+/**
+ * HIRE-CORRECT-1: the record whose own move handed something over or returned
+ * it says so when that was taken back afterwards: its stage does not go back
+ * by itself. Read under the linked record's own read; a refused read says
+ * nothing.
+ */
+async function takenBackSection(
+  view: RuntimeViewContract.RequestRuntimeView,
+  catalog: ReturnType<typeof parsePinnedOperationCatalog>,
+  entityId: string,
+  recordId: string,
+  gateways: Pick<SurfaceRuntimeGateways, 'operationGateway'>,
+): Promise<string> {
+  const steps = catalog.flatMap((op) =>
+    op.effect.kind === 'transitionStateEffect' &&
+    op.effect.entity.targetId === entityId
+      ? (op.effect.linkedSteps ?? []).filter(
+          (step) => step.operationKind === undefined && step.relationId,
+        )
+      : [],
+  );
+  try {
+    const undone: string[] = [];
+    for (const { operationId, relationId } of new Map(
+      steps.map((step) => [`${step.operationId} ${step.relationId!}`, step]),
+    ).values())
+      for (const run of await gateways.operationGateway.readLinkedStepRuns(
+        view as never,
+        operationId,
+        recordId,
+        relationId!,
+      ))
+        if (run.takenBackAt)
+          undone.push(
+            `The ${run.outcome === 'returned' ? 'return' : 'hand-over'} this recorded was taken back at ${run.takenBackAt.slice(0, 16).replace('T', ' ')} UTC: it never happened. The stage of this record did not go back with it; move it yourself where that no longer fits.`,
+          );
+    return undone.length
+      ? `<section class="panel" data-linked-step-taken-back>${undone.map((line) => `<p role="note">${escapeHtml(line)}</p>`).join('')}</section>`
+      : '';
+  } catch {
+    return '';
+  }
 }
 
 async function bookingSetActions(

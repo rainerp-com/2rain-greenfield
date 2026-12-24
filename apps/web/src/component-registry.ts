@@ -320,7 +320,6 @@ import {
   EARLY_START_CONTROL,
   FILL_GAPS_CONTROL,
   PRICED_BY_CONTROL,
-  PREPARED_CONTROL,
   staffDesignControls,
   type StaffDesignOffers,
   type StaffDesignScreen,
@@ -2801,7 +2800,6 @@ function priceRuleForm(
       (control, at) =>
         `<label>Percentage ${String(at + 1)} name<input name="${control}" maxlength="40" value="${escapeHtml(values[control] ?? '')}"></label>`,
     ).join('')}</fieldset>` +
-    `<label><input type="checkbox" name="${PREPARED_CONTROL}" value="1"${values[PREPARED_CONTROL] ? ' checked' : ''}>Prepare its draft invoices when they are due</label><p>Then the invoice list has “Ready to check”: a person checks the drafts there and issues them. Nothing is issued or sent by itself.</p>` +
     pick('Who pays', 'designCustomer', rule.customers) +
     pick('Record currency', 'designCurrencyField', rule.currencies) +
     pick(
@@ -8038,7 +8036,7 @@ function declaredStatusRole(
 export const chargeSplit = (
   charge: Extract<ChargeSoFar, { readonly status: 'charge' }>,
 ) =>
-  `${moneyText(charge.billed)} billed, ${moneyText(charge.unbilled)} not yet billed${charge.atEnd === null ? '' : `. ${atEndNote(charge)}`}${charge.overBilled ? `. ${charge.overBilled.join(' ')}` : ''}`;
+  `${moneyText(charge.billed)} billed, ${moneyText(charge.unbilled)} not yet billed${charge.atEnd === null ? '' : `. ${atEndNote(charge)}`}${charge.overBilled ? `. ${charge.overBilled.join(' ')}` : ''}${charge.byHand ? `. ${charge.byHand.join(' ')}` : ''}`;
 
 /**
  * RUNNING-CHARGE: the List as this page shows it -- a charge column the viewer

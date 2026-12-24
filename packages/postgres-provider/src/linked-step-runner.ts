@@ -49,6 +49,7 @@ import {
   postStepStock,
   readStepStock,
   reviewedStock,
+  stepCorrects,
   stepStockOperation,
   StepStockRefused,
   stockAsReviewed,
@@ -725,6 +726,8 @@ export function refusalForMoveCode(
     case 'INVENTORY_STOCK_BOOKED': // BOOKED-STOCK-1: stock its move would hold is a booked unit's.
     case 'MODULE_MOVE_BOOKINGS_OPEN': // CANCEL-EFFECTS-1: an open booking blocks B's move; says why.
     case 'MODULE_RECORD_KEPT': // JOB-RIGHT-1: B stays as it was agreed; says so.
+    case 'MODULE_BOOKED_DATE_KEPT': // HIRE-RIGHT-1: it would part a date of B from its booking; says so.
+    case 'MODULE_ARCHIVE_BOOKED': // HIRE-RIGHT-1: B is booked, and stays.
     case 'DOCGEN_LINE_INVOICED': // BILLED-CHARGE-1: B is on an issued invoice; says which.
     case RECORD_STILL_HAS: // HAS-NOW-1: B would finish with something still out; says what.
       return 'rule';
@@ -1094,6 +1097,7 @@ async function reviewBookingStep(
           revision: booking.revision,
           phase: outcome === 'return' ? 'back' : 'out',
           at: stated?.at ?? null,
+          corrects: stepCorrects(request.view, step),
         }),
       );
     } catch (error) {
@@ -2142,6 +2146,7 @@ async function runStepStock(
         revision: reviewed.bookingRevision,
         phase: reviewed.expect === 'return' ? 'back' : 'out',
         at: reviewed.stated?.at ?? null,
+        corrects: stepCorrects(request.view, step),
       }),
     );
   } catch (error) {

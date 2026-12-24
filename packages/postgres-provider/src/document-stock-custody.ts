@@ -74,13 +74,19 @@ export interface CustodySubject {
   readonly leg: number | null;
   /** The two derived stock transactions of this leg of the booking. */
   readonly transactions: Readonly<Record<CustodyPhase, string>>;
+  /** HIRE-CORRECT-1: it corrects what stands: one of the two transfers of
+   * another time, or the way out again of a return that is taken back. It
+   * repeats the unit, item and places of `repeats`, the standing way out. */
+  readonly corrects?: 'time' | 'return';
+  readonly repeats?: string;
 }
 
 /** The booking command the kernel applies on its own connection. */
 export interface CustodyBookingCommand {
   readonly operationId: string;
-  /** UNIT-EXCHANGE-1: the role whose unit this command exchanges. */
-  readonly exchanges?: string;
+  /** UNIT-EXCHANGE-1, HIRE-CORRECT-1: the role whose unit this command moves
+   * otherwise than by its own Hand over and Return. */
+  readonly moves?: string;
   readonly command: Readonly<Record<string, ImmutableJsonValue>>;
   readonly actor: Readonly<Record<string, unknown>>;
 }
@@ -185,7 +191,7 @@ async function storedTransfer(
   ctx: TrustedRequestContext,
   b: CustodyBinding,
   subject: CustodySubject,
-  phase: CustodyPhase,
+  transactionId: string,
 ): Promise<StoredTransfer | null> {
   const c = b.movement.factStorage!.fieldColumns;
   const col = (name: string | undefined) => q(name ?? unavailable());
@@ -206,12 +212,7 @@ async function storedTransfer(
       WHERE (m.tenant_id,m.environment_id,m.legal_entity_id)=($1,$2,$3) AND m.archived_at IS NULL
         AND m.${col(c.sourceType)}='documentStock' AND m.${col(c.sourceId)}::text=$4
       ORDER BY incoming`,
-    [
-      ctx.tenantId,
-      ctx.environmentId,
-      subject.company,
-      subject.transactions[phase],
-    ],
+    [ctx.tenantId, ctx.environmentId, subject.company, transactionId],
   );
   if (!rows.length) return null;
   const [out, into] = rows;
@@ -240,7 +241,7 @@ async function storedTransfer(
 
 /**
  * UNIT-EXCHANGE-1: the last of these legs that took a unit out of stock, from
- * the movements themselves; undefined when none did. The caller lists the legs
+ * the movements themselves, and whether it came back; undefined when none did. The caller lists the legs
  * up to the revision a request names, so a retry finds the same one.
  */
 export async function lastStockedLeg(
@@ -248,18 +249,30 @@ export async function lastStockedLeg(
   ctx: TrustedRequestContext,
   b: CustodyBinding,
   company: string,
-  legs: readonly { readonly leg: number | null; readonly out: string }[],
-): Promise<number | null | undefined> {
+  legs: readonly {
+    readonly leg: number | null;
+    readonly out: string;
+    readonly back: string;
+  }[],
+): Promise<
+  { readonly leg: number | null; readonly back: boolean } | undefined
+> {
   const c = b.movement.factStorage!.fieldColumns;
   const col = (name: string | undefined) => q(name ?? unavailable());
   const { rows } = await client.query<{ out: string }>(
     `SELECT DISTINCT m.${col(c.sourceId)}::text AS out FROM ${table(b.movement)} m
       WHERE (m.tenant_id,m.environment_id,m.legal_entity_id)=($1,$2,$3) AND m.archived_at IS NULL
         AND m.${col(c.sourceType)}='documentStock' AND m.${col(c.sourceId)}::text=ANY($4::text[])`,
-    [ctx.tenantId, ctx.environmentId, company, legs.map((l) => l.out)],
+    [
+      ctx.tenantId,
+      ctx.environmentId,
+      company,
+      legs.flatMap((l) => [l.out, l.back]),
+    ],
   );
   const stocked = new Set(rows.map((r) => r.out));
-  return legs.findLast((l) => stocked.has(l.out))?.leg;
+  const last = legs.findLast((l) => stocked.has(l.out));
+  return last && { leg: last.leg, back: stocked.has(last.back) };
 }
 
 /** The unit's own current declaration (its row is not locked here). */
@@ -350,11 +363,26 @@ export async function readCustodyImage(
   b: CustodyBinding,
   subject: CustodySubject,
 ): Promise<CustodyImage | null> {
-  let image = await storedTransfer(client, ctx, b, subject, subject.phase);
+  let image = await storedTransfer(
+    client,
+    ctx,
+    b,
+    subject,
+    subject.transactions[subject.phase],
+  );
   if (!image && subject.phase === 'out')
-    image = await currentUnit(client, ctx, b, subject);
+    image =
+      subject.repeats === undefined
+        ? await currentUnit(client, ctx, b, subject)
+        : await storedTransfer(client, ctx, b, subject, subject.repeats);
   if (!image) {
-    const sent = await storedTransfer(client, ctx, b, subject, 'out');
+    const sent = await storedTransfer(
+      client,
+      ctx,
+      b,
+      subject,
+      subject.repeats ?? subject.transactions.out,
+    );
     if (!sent) return null;
     image = {
       revision: sent.revision,
@@ -375,6 +403,7 @@ export async function readCustodyImage(
           effect: 'transfer',
           effectiveAt: subject.effectiveAt,
           line: { ...image.line },
+          ...(subject.corrects && { corrects: subject.corrects }),
           ...(subject.leg !== null && { leg: subject.leg }),
           phase: subject.phase,
           revision: image.revision,

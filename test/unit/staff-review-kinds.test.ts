@@ -16,6 +16,8 @@ import {
   everyKindOpened,
   mayLoosenApproval,
   openedKinds,
+  readyFormMember,
+  STAFF_FORM_KINDS,
   STAFF_KINDS_AFTER_OWN_REVIEW,
   STAFF_KINDS_NEVER_OPENED,
   STAFF_KINDS_OPENABLE,
@@ -70,6 +72,42 @@ test('every field of every kind that may ever open has an answer, open or closed
       `${kind} no longer has a field that was ruled on`,
     );
   }
+});
+
+test('a ready form writes the same kinds in the worker and in SQL, and never a part that waits for its review', () => {
+  const sql = readFileSync(MIGRATION, 'utf8');
+  const body = sql.slice(
+    sql.indexOf('FUNCTION north_star_internal.staff_form_set_member('),
+  );
+  const list = /=ANY\(ARRAY\[([^\]]*)\]\)/u.exec(body)![1]!;
+  assert.deepEqual(
+    [...list.matchAll(/'(\w+)'/gu)].map((m) => m[1]).sort(),
+    [...STAFF_FORM_KINDS].sort(),
+  );
+  assert.deepEqual(
+    [...body.split('ELSE')[0]!.matchAll(/WHEN '(\w+)'/gu)].map((m) => m[1]),
+    ['guardMove', 'addDocumentField', 'addBookingSlotTasks'],
+    'SQL asks for the shape of another kind',
+  );
+  const member = (kind: string, more: object = {}) =>
+    readyFormMember({ kind, ...more } as never);
+  const tasks = (choices: object) => member('addBookingSlotTasks', { choices });
+  assert.equal(tasks({ exchange: {} }), true);
+  assert.equal(tasks({ stock: {} }), true);
+  // BATCH-268: each has a tick of its own in Customize, none for a signed-in owner.
+  assert.equal(tasks({ corrections: {} }), false, 'corrections are taken');
+  assert.equal(tasks({ dates: {} }), false, 'dates are taken');
+  assert.equal(tasks({ exchange: null }), false);
+  assert.equal(
+    member('declarePreparedBills', { prepare: 'whenDue' }),
+    false,
+    'drafts that prepare themselves are taken',
+  );
+  assert.equal(member('guardMove', { requires: { kind: 'signed' } }), true);
+  assert.equal(member('guardMove', { requires: { kind: 'linkedIn' } }), false);
+  assert.equal(member('addDocumentField', { type: 'signature' }), true);
+  assert.equal(member('addDocumentField', { type: 'text' }), false);
+  assert.equal(member('bindRatePlan'), true);
 });
 
 test('the walk reads a second object that looks like the first and differs further down', () => {

@@ -117,7 +117,28 @@ export interface BillingCoverageLine {
    * cents are no longer what the draft carries (never set once issued). */
   readonly edited?: boolean | undefined;
   readonly fence: BillingSourceFence;
+  /** BATCH-268: it billed a hand-over that was taken back (`beforeTakeBack`), so
+   * it says of no day how many units it is charged for. */
+  readonly undone?: true | undefined;
 }
+
+/** HIRE-CORRECT-1: whether an issued line billed a booking that was taken back since, and not
+ * the one that stands: the record's use has counted on past it. */
+export const ofEarlierBooking = (
+  line: Pick<BillingCoverageLine, 'issued' | 'released' | 'fence'>,
+  since: string | undefined,
+): boolean => !line.released && beforeTakeBack(line, since);
+/** BATCH-268: the same of a line that was voided since: whether it billed a
+ * hand-over that was taken back, of an earlier booking or of the one that
+ * stands (`CorrectedUse.since` and `again`). */
+export const beforeTakeBack = (
+  line: Pick<BillingCoverageLine, 'issued' | 'fence'>,
+  ...takenBack: readonly (string | undefined)[]
+): boolean =>
+  line.issued &&
+  takenBack.some(
+    (since) => since !== undefined && BigInt(line.fence.cursor) < BigInt(since),
+  );
 
 export interface BillingCoverage {
   /** Bumped by every Generate that writes; compared under the row lock. */
@@ -276,7 +297,9 @@ export interface BilledQuantity {
  * invoice ever issued for a day decides, also after it was voided: a changed
  * quantity counts from the first day no invoice was issued for, and a voided
  * period is billed again for what it was billed for. A draft decides nothing,
- * so it is always drafted again for the quantity of now.
+ * so it is always drafted again for the quantity of now. Nor does an invoice for
+ * a hand-over that never took place (HIRE-CORRECT-1): the one that stands is
+ * charged from its own first day.
  */
 export function billedQuantities(
   coverage: Pick<BillingCoverage, 'chargeSets' | 'lines'>,
@@ -285,7 +308,7 @@ export function billedQuantities(
     coverage.chargeSets.map((set, k) => [set.chargeSetId, k]),
   );
   const issued = coverage.lines
-    .filter((line) => line.issued)
+    .filter((line) => line.issued && !line.undone)
     .sort(
       (a, b) =>
         (order.get(a.chargeSetId) ?? 0) - (order.get(b.chargeSetId) ?? 0),

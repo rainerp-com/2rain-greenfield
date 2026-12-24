@@ -1416,17 +1416,76 @@ export class PostgresInventoryPostingService {
       halves.some(
         (half, i) =>
           half.subject.phase !== (i === 0 ? 'out' : 'back') ||
-          half.booking.exchanges === undefined ||
+          half.booking.moves === undefined ||
           half.subject.company !== out.subject.company ||
           half.subject.bookingId !== out.subject.bookingId,
       )
     )
       return unavailable();
+    return this.#postUnitHalves(context, actor, halves, settle);
+  }
+
+  /**
+   * HIRE-CORRECT-1: one confirmed correction of a hand-over or a return of a
+   * unit that is stock, or its next hand-over or return after one. One transfer
+   * that stays, where the unit is somewhere else afterwards, and two for each
+   * stretch of time that was wrong (`stretchesToCorrect`), with one booking
+   * event in ONE transaction: all of it, or nothing. A stretch may leave a place
+   * short until it is closed, so stock is asked for all of them together.
+   */
+  async postUnitCorrection(
+    context: TrustedRequestContext,
+    actor: TrustedActorEnvelope,
+    halves: readonly UnitTransferRequest[],
+    /** What else has to be so in this one transaction. */
+    settle?: (client: PoolClient) => Promise<void>,
+  ): Promise<CustodyBookingResult> {
+    const first = halves[0];
+    const stretches = halves.filter((h) => h.subject.corrects === 'time');
+    if (
+      !first ||
+      halves.length - stretches.length > 1 ||
+      stretches.some((half, i) => {
+        const pair = stretches[i % 2 === 0 ? i + 1 : i - 1];
+        return (
+          half.subject.effectiveAt === null ||
+          pair?.subject.leg !== half.subject.leg ||
+          pair.subject.phase === half.subject.phase
+        );
+      }) ||
+      halves.some(
+        (half) =>
+          half.booking.moves === undefined ||
+          half.subject.company !== first.subject.company ||
+          half.subject.unitId !== first.subject.unitId ||
+          half.subject.bookingId !== first.subject.bookingId,
+      )
+    )
+      return unavailable();
+    return this.#postUnitHalves(context, actor, halves, settle, true);
+  }
+
+  async #postUnitHalves(
+    context: TrustedRequestContext,
+    actor: TrustedActorEnvelope,
+    halves: readonly UnitTransferRequest[],
+    settle?: (client: PoolClient) => Promise<void>,
+    together = false,
+  ): Promise<CustodyBookingResult> {
+    const [first, ...others] = halves;
+    if (!first) return unavailable();
     const postings = halves.map((half) => this.#unitPosting(half));
-    // The stock locks of both, before either does anything else.
+    // What the postings after this one move, asked for with it.
+    const beside = (posting: number) =>
+      together
+        ? postings
+            .slice(posting + 1)
+            .flatMap((after) => plannedMovements(after, this.mintUuid))
+        : [];
+    // The stock locks of all, before any does anything else.
     const identities = postings.flatMap((posting) =>
       plannedMovements(posting, this.mintUuid).map((movement) =>
-        stockIdentity(context, out.subject.company, movement),
+        stockIdentity(context, first.subject.company, movement),
       ),
     );
     // GREEN-TAG-1: or the host's, when the exchange also opens a record.
@@ -1439,19 +1498,20 @@ export class PostgresInventoryPostingService {
       const posted = await this.#post(
         context,
         actor,
-        out,
+        first,
         postings[0]!,
         undefined,
-        { client, identities },
+        { client, identities, beside: beside(0) },
       );
       const booking = posted.booking ?? unavailable();
-      if (back)
-        await this.#post(context, actor, back, postings[1]!, undefined, {
+      for (const [i, other] of others.entries())
+        await this.#post(context, actor, other, postings[i + 1]!, undefined, {
           client,
           identities,
+          beside: beside(i + 1),
           booking,
           as: {
-            requestId: back.idempotencyKey,
+            requestId: other.idempotencyKey,
             correlationId: posted.trust.correlationId,
           },
         });
@@ -1499,14 +1559,14 @@ export class PostgresInventoryPostingService {
 
   #unitPosting(request: UnitTransferRequest): UnitTransferPosting {
     const custody = this.registration.custody;
-    const { exchanges, operationId } = request.booking;
+    const { moves, operationId } = request.booking;
     if (
       !custody ||
       this.registration.capabilityId !== INVENTORY_POSTING_CAPABILITY_ID ||
       this.registration.releaseId !== request.releaseId ||
-      (exchanges === undefined
+      (moves === undefined
         ? custody.block.custody[request.subject.phase] !== operationId
-        : custody.block.custody.slotId !== exchanges)
+        : custody.block.custody.slotId !== moves)
     )
       return unavailable();
     const { line } = request.image;
@@ -1951,6 +2011,9 @@ export class PostgresInventoryPostingService {
         readonly requestId: string;
         readonly correlationId: string;
       };
+      /** HIRE-CORRECT-1: what the posting after this one moves, which stock is
+       * asked for with it. */
+      readonly beside?: readonly PlannedMovement[];
     },
   ): Promise<InventoryPostingResultV1 & { booking?: CustodyBookingResult }> {
     assertTrustedRequestContext(context);
@@ -2661,13 +2724,20 @@ export class PostgresInventoryPostingService {
               posting.request.recordId,
             )
           : null;
+      const judged = [
+        ...ordered,
+        ...(joined?.beside ?? []).map((movement) => ({
+          ...movement,
+          recordedAt,
+        })),
+      ];
       const negativeStockFlag = await enforceNegativeStock(
         client,
         this.#binding,
         context,
         parsed.legalEntityId,
         configuration,
-        ordered,
+        judged,
         posting.postingRole === 'shipment'
           ? {
               binding: this.#binding.fulfillment!,
@@ -2683,7 +2753,7 @@ export class PostgresInventoryPostingService {
         this.#binding,
         context,
         parsed.legalEntityId,
-        ordered,
+        judged,
         trackingModes,
       );
       enforceReasonAndApproval(configuration, actorEnvelope.actor, posting);

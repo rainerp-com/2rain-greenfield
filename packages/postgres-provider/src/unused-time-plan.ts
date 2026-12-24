@@ -366,7 +366,12 @@ export async function planUnusedTime(
     );
   const credits = unused.flatMap((one) => one.credits);
   const own = await unusedTimeCreditLines(client, company, source, recordId);
-  const stored = allCharges.filter((line) => line.issued && !line.released);
+  // HIRE-CORRECT-1: what was billed for an earlier booking of this record,
+  // whose hand-over was taken back, is that booking's.
+  const earlier = new Set(reviews.flatMap((one) => [...one.earlier]));
+  const stored = allCharges.filter(
+    (line) => line.issued && !line.released && !earlier.has(line.lineId),
+  );
   return withModuleRuntimeRole(client, async () => {
     const standing = await lineCredits(
       r,

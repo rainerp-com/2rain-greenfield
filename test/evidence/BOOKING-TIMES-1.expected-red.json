@@ -6,8 +6,8 @@
       "name": "booking-times-one-instant",
       "claim": "A stated time is the booking's and its stock's. With the stock taking the moment of the press instead, the two differ, and the database refuses the pair at commit.",
       "file": "packages/postgres-provider/src/booking-capability-executor.ts",
-      "original": "    if (effectiveAt === undefined) return undefined;\n    const found = await this.#stockOf(\n      request,\n      (request.input as { readonly recordId: string }).recordId,\n      command.bookingId,\n      company,\n      effectiveAt,",
-      "replacement": "    if (effectiveAt === undefined) return undefined;\n    const found = await this.#stockOf(\n      request,\n      (request.input as { readonly recordId: string }).recordId,\n      command.bookingId,\n      company,\n      null,",
+      "original": "      company,\n      effectiveAt,\n      {\n        revision: command.bookingRevision,",
+      "replacement": "      company,\n      null,\n      {\n        revision: command.bookingRevision,",
       "test": {
         "files": ["test/postgres/booking-times.test.ts"],
         "namePattern": "^(?:a\\ hand\\-over\\ and\\ a\\ return\\ stated\\ for\\ yesterday\\:\\ the\\ confirmation\\,\\ the\\ booking\\,\\ the\\ stock\\ and\\ the\\ time\\ in\\ use\\ say\\ one\\ thing)$"

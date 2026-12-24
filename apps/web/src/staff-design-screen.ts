@@ -158,8 +158,6 @@ export const EACH_PERIOD_CONTROL = 'designEachPeriod';
 /** EARLY-OUT-1: a form drawn before the choice existed posts without it, and
  * then keeps what it said: the start is asked for. */
 export const EARLY_START_CONTROL = 'designEarlyStart';
-/** REPEAT-BILL-1: ticked, the rule's drafts are prepared when they are due. */
-export const PREPARED_CONTROL = 'designPrepared';
 /** PRICE-KIND-1: what the prices go by; a form without it, or an empty one,
  * says one set for everything. And a tick: gaps come from the list. */
 export const PRICED_BY_CONTROL = 'designPricedBy';
@@ -168,7 +166,6 @@ const TICKS = [
   ...TIME_PRICE_UNITS.map(alsoControl),
   EACH_PERIOD_CONTROL,
   FILL_GAPS_CONTROL,
-  PREPARED_CONTROL,
 ];
 /** FEE-28-1: names of percentages of the time; a form drawn before them posts
  * none, which means none is chosen. */
@@ -315,7 +312,6 @@ export function staffDesignChoice(
     ...(also.length && { also }),
     ...(eachPeriod && { eachPeriod }),
     ...(percentages.length && { percentages }),
-    ...(form[PREPARED_CONTROL] !== undefined && { prepared: true as const }),
     schedule,
     currency,
     customer: value('designCustomer'),
@@ -388,7 +384,6 @@ export function staffDesignControls(
     ...(choice.percentages ?? []).map(
       (name, at) => [PERCENTAGE_CONTROLS[at]!, name] as const,
     ),
-    ...(choice.prepared ? [[PREPARED_CONTROL, '1'] as const] : []),
     ['designSchedule', choice.schedule],
     ['designCurrency', choice.currency],
     ['designCustomer', choice.customer],

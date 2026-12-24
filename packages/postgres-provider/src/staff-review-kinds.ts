@@ -187,6 +187,9 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // REPEAT-BILL-1: drafts made with nobody pressing.
     declarePreparedBills: ['prepare'],
     addRatePlanVersion: ['prepared'],
+    // HIRE-CORRECT-1: booked hours that move, and use, stock and money that are
+    // put right after the fact.
+    addBookingSlotTasks: ['corrections', 'dates'],
   },
 });
 
@@ -205,6 +208,58 @@ export function staffReviewAdmits(
 ): boolean {
   const base = STAFF_REVIEWABLE[record.channel];
   return !!base && (base.includes(record.kind) || opened.has(record.kind));
+}
+
+/**
+ * BATCH-268: the kinds a ready form writes into one set, admitted with nothing
+ * opened: a booked record, a price rule, a document. `staff_form_set_member`
+ * holds the same list. A form that writes anything else is refused here, by the
+ * same rule and before the design is prepared, not at its very end.
+ */
+export const STAFF_FORM_KINDS: readonly string[] = Object.freeze([
+  'addDateTimeField',
+  'addDocumentTemplateRevision',
+  'addField',
+  'addLineTable',
+  'addLink',
+  'addRatePlanVersion',
+  'addRecordType',
+  'addTimeEntries',
+  'bindRatePlan',
+  'declareBookableResource',
+  'declareBookingSlot',
+  'declareCustomerLink',
+  'declareDocumentGeneration',
+  'declareItemFlow',
+  'declareJournalCostObject',
+  'declareLifecycle',
+  'declareLineStock',
+  'declareOpenItem',
+  'declareOpenItemApplication',
+  'declareOpenItemPosting',
+  'declareStockCosts',
+  'limitBookingStates',
+  'requireApproval',
+  'setTimeClockRules',
+]);
+/** Whether a ready form may write this member: some kinds only in one shape. */
+export function readyFormMember(member: SingleCustomizationPatch): boolean {
+  const at = member as unknown as Readonly<Record<string, unknown>>;
+  const object = (value: unknown) =>
+    typeof value === 'object' && value !== null && !Array.isArray(value);
+  switch (member.kind) {
+    case 'guardMove':
+      return (at.requires as { kind?: unknown } | undefined)?.kind === 'signed';
+    case 'addDocumentField':
+      return at.type === 'signature';
+    // What is exchanged and what is stock, never dates or corrections.
+    case 'addBookingSlotTasks': {
+      const choices = at.choices as Readonly<Record<string, unknown>>;
+      return object(choices.exchange) || object(choices.stock);
+    }
+    default:
+      return STAFF_FORM_KINDS.includes(member.kind);
+  }
 }
 
 /** Whether `part` stands anywhere in a value. */

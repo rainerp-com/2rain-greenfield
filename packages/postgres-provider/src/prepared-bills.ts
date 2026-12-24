@@ -144,6 +144,11 @@ const causeOf = (revision: number, charge: Charge) =>
 const NOTHING = /^0+\.0+$/u;
 const isDue = (charge: ChargeSoFar): charge is Charge =>
   charge.status === 'charge' && !NOTHING.test(charge.unbilled);
+/** BATCH-268: nothing is due, and a person still has something to do there: a
+ * hire put right after its bills is never passed over as settled. */
+class ToDoByHand extends PreparedBillsRefusal {}
+const byHandOf = (charge: ChargeSoFar | undefined) =>
+  charge?.status === 'charge' ? charge.due?.toDo : undefined;
 
 export function preparedBillsWork(
   pool: Pool,
@@ -272,8 +277,11 @@ export function preparedBillsWork(
         const charge = (
           await chargesOf(view, companyId, quoteQueryId, records)
         )[recordId];
-        if (charge?.status === 'charge' && !isDue(charge))
+        const byHand = byHandOf(charge);
+        if (charge?.status === 'charge' && !isDue(charge)) {
+          if (byHand) throw new ToDoByHand(byHand.join(' '));
           return { nothing: 'It was billed already, or nothing is due.' };
+        }
         return {
           input: { recordId, expectedRevision: record.revision },
         };
@@ -290,6 +298,7 @@ export function preparedBillsWork(
  * person reads them on "Ready to check". So is one that was billed before and
  * moved to a stage that is not billed while something was still open: `open` is
  * its charge whatever the stage. One never billed waits for its stage unnamed.
+ * So is one on which nothing is due and a person has something to do by hand.
  */
 export function whyListed(
   revision: number,
@@ -298,9 +307,11 @@ export function whyListed(
 ): string | null {
   if (!charge) return null;
   if (charge.status === 'charge')
-    return isDue(charge) ? causeOf(revision, charge) : null;
+    return byHandOf(charge) || isDue(charge) ? causeOf(revision, charge) : null;
   if (charge.kind === 'stopped')
-    return open && isDue(open) && !NOTHING.test(open.billed)
+    return open?.status === 'charge' &&
+      (byHandOf(open) || isDue(open)) &&
+      !NOTHING.test(open.billed)
       ? causeOf(revision, open)
       : null;
   return charge.reason.toLowerCase().includes(NOT_BEGUN)
@@ -529,12 +540,22 @@ export function preparedBills(pool: Pool, queryGateway: SemanticQueryGateway) {
         limit: RUNNING_CHARGE_PAGE_LIMIT,
       }),
     /** One record's input for Generate charges, or why there is none. */
-    input: (
+    input: async (
       view: RequestRuntimeView,
       generate: string,
       company: string,
       due: DueRecord,
-    ) => work.step.prepare({ ...question(view, generate, company), ...due }),
+    ) => {
+      try {
+        return await work.step.prepare({
+          ...question(view, generate, company),
+          ...due,
+        });
+      } catch (error) {
+        if (error instanceof ToDoByHand) return { refused: error.message };
+        throw error;
+      }
+    },
     pressed: <T>(generate: () => Promise<T>) =>
       pressedOnList({ again: false, prepare: true }, generate),
     /** The record type an invoice type is addressed to, by its ID. */

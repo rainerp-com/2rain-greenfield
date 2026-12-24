@@ -121,6 +121,25 @@ export {
   type SlotStockTarget,
 } from './booking-slot-stock.js';
 export {
+  SLOT_CORRECTIONS_SENTENCES,
+  draftSlotCorrections,
+  slotCorrectionsIds,
+  slotCorrectionsMember,
+  slotCorrectionsRevision,
+  slotCorrectionsSentence,
+  slotCorrectionsTargets,
+  type SlotCorrectionsTarget,
+} from './booking-slot-corrections.js';
+export {
+  SLOT_DATES_SENTENCES,
+  draftSlotDates,
+  slotDatesMember,
+  slotDatesTargets,
+  slotDatesTaskId,
+  slotDatesWords,
+  type SlotDatesTarget,
+} from './booking-slot-dates.js';
+export {
   SLOT_EXCHANGE_SENTENCES,
   draftSlotExchange,
   slotExchangeIds,

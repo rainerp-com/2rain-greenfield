@@ -54,6 +54,11 @@ import {
   storedStepPlace,
 } from './step-list-words.js';
 import {
+  slotCorrectionsSentence,
+  slotCorrectionsTargets,
+} from './booking-slot-corrections.js';
+import { slotDatesTargets, slotDatesWords } from './booking-slot-dates.js';
+import {
   slotExchangeSentence,
   slotExchangeTargets,
 } from './booking-slot-exchange.js';
@@ -755,6 +760,9 @@ export function renderReleaseDiff(input: {
     lines.push(sentence);
   for (const sentence of unitStockSentences(from, to)) lines.push(sentence);
   for (const sentence of slotExchangeSentences(from, to)) lines.push(sentence);
+  for (const sentence of slotDatesSentences(from, to)) lines.push(sentence);
+  for (const sentence of slotCorrectionsSentences(from, to))
+    lines.push(sentence);
   for (const sentence of [
     ...slotPauseChangeSentences(from, to),
     ...slotStopChangeSentences(from, to),
@@ -3896,6 +3904,30 @@ function unitStockSentences(from: DiffDefinition, to: DiffDefinition) {
   return out;
 }
 
+/** HIRE-CORRECT-1: what was recorded of a role's hand-overs and returns can now
+ * be put right, or no longer; the approver reads the form's own sentence. */
+function slotCorrectionsSentences(from: DiffDefinition, to: DiffDefinition) {
+  const allowed = (def: DiffDefinition) =>
+    new Map(
+      slotCorrectionsTargets(def)
+        .filter((t) => t.allowed)
+        .map((t) => [t.slotId, t]),
+    );
+  const [before, after] = [allowed(from), allowed(to)];
+  return [
+    ...[...after].flatMap(([slotId, t]) =>
+      before.has(slotId) ? [] : [slotCorrectionsSentence(t)],
+    ),
+    ...[...before].flatMap(([slotId, t]) =>
+      after.has(slotId)
+        ? []
+        : [
+            `What was recorded of the hand-overs and returns of “${t.role}” on a ${t.ownerLabel} can no longer be put right on its page. What was corrected stays.`,
+          ],
+    ),
+  ];
+}
+
 /** UNIT-EXCHANGE-1: a booking role whose booked record can now be exchanged, or
  * no longer; the approver reads the form's own sentence. */
 function slotExchangeSentences(from: DiffDefinition, to: DiffDefinition) {
@@ -3915,6 +3947,29 @@ function slotExchangeSentences(from: DiffDefinition, to: DiffDefinition) {
       .map(
         ([, t]) =>
           `The ${t.resourceLabel} booked for “${t.role}” on a ${t.ownerLabel} can no longer be exchanged. One that is out stays out, and its return works as before.`,
+      ),
+  ];
+}
+
+/** HIRE-CORRECT-1: the dates of a booking role can now be changed on its page,
+ * or no longer; the approver reads the form's own sentence. */
+function slotDatesSentences(from: DiffDefinition, to: DiffDefinition) {
+  const allowed = (def: DiffDefinition) =>
+    new Map(
+      slotDatesTargets(def).flatMap((t) =>
+        t.allowed ? [[t.slotId, slotDatesWords(t, t.allowed.record)]] : [],
+      ),
+    );
+  const [before, after] = [allowed(from), allowed(to)];
+  return [
+    ...[...after].flatMap(([slotId, words]) =>
+      before.get(slotId) === words ? [] : [words],
+    ),
+    ...slotDatesTargets(from)
+      .filter((t) => t.allowed && !after.has(t.slotId))
+      .map(
+        (t) =>
+          `The dates of “${t.role}” on a ${t.ownerLabel} can no longer be changed on its page. Bookings stay as they are.`,
       ),
   ];
 }

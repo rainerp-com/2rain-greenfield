@@ -90,6 +90,10 @@ export const BOOKING_EXCHANGE_OPERATION_READER = 163;
  * (`resourceBlocks.later`) needs migration 0286; an older runtime would go on
  * refusing it without a word of why. */
 export const BOOKING_LATER_OPERATION_READER = 215;
+/** HIRE-CORRECT-1: a correction of a hand-over or return that also corrects
+ * stock needs a runtime that posts its transfers with it; an older one would
+ * send the booking alone, which the pairing check refuses at commit. */
+export const BOOKING_CORRECTION_OPERATION_READER = 205;
 /** PAUSE-RENT-1: a role that records when its unit did not work. The key that
  * bounds its operations, the end of a pause and the pauses of the live read
  * need migration 0282; an older runtime would refuse the key unnamed. */
@@ -162,6 +166,18 @@ export function hasStockedExchange(value: unknown): boolean {
       record(op) &&
       record(op.booking) &&
       op.booking.operation === 'swap' &&
+      op.booking.stock !== undefined,
+  );
+}
+
+/** HIRE-CORRECT-1: any that corrects what was recorded of a stocked unit. */
+export function hasStockedCorrection(value: unknown): boolean {
+  if (!record(value) || !Array.isArray(value.operations)) return false;
+  return (value.operations as unknown[]).some(
+    (op) =>
+      record(op) &&
+      record(op.booking) &&
+      op.booking.operation === 'correctActuals' &&
       op.booking.stock !== undefined,
   );
 }
@@ -872,11 +888,13 @@ export function bookingDeclarationProblem(
             : undefined;
         if (
           b.kind !== 'unit' ||
-          !['start', 'return', 'swap'].includes(b.operation) ||
+          !['start', 'return', 'swap', 'correctActuals'].includes(
+            b.operation,
+          ) ||
           !block ||
           !('custody' in block) ||
           block.custody.slotId !== b.slotId ||
-          (b.operation !== 'swap' &&
+          (['start', 'return'].includes(b.operation) &&
             block.custody[b.operation === 'start' ? 'out' : 'back'] !==
               operation.operationId)
         )

@@ -5,7 +5,7 @@
     {
       "name": "hire-right-only-behind-the-clock",
       "claim": "A late hand-over may be one step behind, and only the clock's own step. With any older revision taken, a page from before the confirmation hands the unit over.",
-      "file": "db/migrations/0286_hire_right.sql",
+      "file": "db/migrations/0287_booking_corrections.sql",
       "original": "expected_rev=prior_fact.revision-1",
       "replacement": "expected_rev<prior_fact.revision",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "hire-right-late-hand-over",
       "claim": "A hand-over typed after the agreed end is recorded. Without the clock's own step let through, every press is refused as stale.",
-      "file": "db/migrations/0286_hire_right.sql",
+      "file": "db/migrations/0287_booking_corrections.sql",
       "original": "NOT (command='start' AND prior_fact.state='noShow'",
       "replacement": "NOT (false AND prior_fact.state='noShow'",
       "test": {
@@ -49,7 +49,7 @@
     {
       "name": "hire-right-in-repair-not-handed-over",
       "claim": "A status that lets a later booking stand still refuses the hand-over. With the start no longer looked at, a unit in repair goes out.",
-      "file": "db/migrations/0286_hire_right.sql",
+      "file": "db/migrations/0287_booking_corrections.sql",
       "original": "NEW.kind='unit' AND NEW.state IN ('hold','confirmed') AND lower(NEW.occupied_interval)>decision",
       "replacement": "NEW.kind='unit'",
       "test": {
@@ -256,7 +256,7 @@
     {
       "name": "hire-right-left-behind-stays-closed",
       "claim": "A booking the record booked something else after is not handed over late any more. Without that question an old one goes out beside dates that are no longer its own.",
-      "file": "db/migrations/0286_hire_right.sql",
+      "file": "db/migrations/0287_booking_corrections.sql",
       "original": "IF command='start' AND prior_fact.state='noShow' AND NOT north_star_internal",
       "replacement": "IF false AND prior_fact.state='noShow' AND NOT north_star_internal",
       "test": {

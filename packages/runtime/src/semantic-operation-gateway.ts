@@ -619,6 +619,19 @@ export interface RegisteredCapabilityOperationExecutionRequest {
     operationIds: readonly string[],
     company: string,
   ) => Promise<string | null>;
+  /**
+   * HIRE-CORRECT-1: the dates of the record that books follow its booking, by
+   * that record's own ordinary edit, as the person's own press: every
+   * permission, rule and receipt of it, in the one commit the caller holds
+   * open. Nothing but these values can be written this way.
+   */
+  readonly editOwnerDates?: (
+    values: Readonly<Record<string, ImmutableJsonValue>>,
+    recordId: string,
+    expectedRevision: number,
+    company: string,
+    idempotencyKey: string,
+  ) => Promise<void>;
   readonly confirmationGrant?: string;
   readonly authorization: RegisteredCapabilityOperationAuthorization;
   readonly channel: TrustedInvocationChannel;
@@ -730,6 +743,9 @@ export interface SemanticOperationExecutor {
     readonly context: TrustedRequestContext;
     readonly operationId: string;
     readonly recordId: string;
+    /** HIRE-CORRECT-1: `recordId` is the record that pressed them, and this
+     * its link to the one they were done on: only its own are answered. */
+    readonly through?: string;
   }): Promise<readonly LinkedStepRunLine[]>;
   executeLineFill?(
     request: LineFillRequest,
@@ -1134,6 +1150,8 @@ export interface LinkedStepRunLine {
   readonly humanId: string;
   readonly humanName: string | null;
   readonly createdAt: string;
+  /** HIRE-CORRECT-1: when that hand-over or return was taken back. */
+  readonly takenBackAt?: string;
 }
 
 /** The channels a person reviews a linked step through (note Q10). */
@@ -1183,6 +1201,16 @@ export interface UnitStockPreviewRequest {
   readonly company: string;
   /** UNIT-EXCHANGE-1: the other unit, chosen for an exchange. */
   readonly replacementResourceId?: string;
+  /** HIRE-CORRECT-1: what a correction would put right. */
+  readonly correction?: UseCorrection;
+}
+/** HIRE-CORRECT-1: what is put right of a unit's last use: that its last
+ * hand-over or return did not take place, or another time for one of them. */
+export interface UseCorrection {
+  readonly takeBack?: true;
+  /** Another moment of the hand-over, or of the return. */
+  readonly start?: string;
+  readonly end?: string;
 }
 /** A record the review names, and the released read a person's own grant opens. */
 export interface UnitStockRecord {
@@ -1200,6 +1228,14 @@ export interface UnitStockMove {
 export interface UnitStockPreview extends UnitStockMove {
   /** UNIT-EXCHANGE-1: the other unit's movement, beside the one coming back. */
   readonly goesOut?: UnitStockMove;
+  /** HIRE-CORRECT-1: the stretches of time in which stock counts it somewhere
+   * else after a correction; an open one lasts. The places above are those of
+   * the first. */
+  readonly stretches?: readonly {
+    readonly counted: 'out' | 'back';
+    readonly from: string;
+    readonly until: string | null;
+  }[];
   /** What the confirmed input carries: another item or place is refused. */
   readonly arguments: Readonly<Record<string, string>>;
 }
@@ -2592,6 +2628,7 @@ export class SemanticOperationGateway {
     view: IssuedRequestRuntimeView,
     operationId: string,
     recordId: string,
+    through?: string,
   ): Promise<readonly LinkedStepRunLine[]> {
     assertRequestRuntimeView(view);
     if (!this.executor?.readLinkedStepRuns) return [];
@@ -2600,6 +2637,7 @@ export class SemanticOperationGateway {
       context: trustedContextForRequestRuntimeView(view),
       operationId,
       recordId,
+      ...(through !== undefined && { through }),
     });
   }
 
@@ -2975,6 +3013,7 @@ export class SemanticOperationGateway {
     bookingId: string,
     company: string,
     replacementResourceId?: string,
+    correction?: UseCorrection,
   ): Promise<UnitStockPreview | null> {
     assertRequestRuntimeView(view);
     const definition = readPinnedOperationCatalog(view).find(
@@ -3011,6 +3050,7 @@ export class SemanticOperationGateway {
       bookingId,
       company,
       ...(replacementResourceId !== undefined && { replacementResourceId }),
+      ...(correction && { correction }),
     });
   }
 
@@ -3138,6 +3178,43 @@ export class SemanticOperationGateway {
     );
     // Not thrown, but not done either: the exchange goes back with it.
     if (pressed.outcome !== 'succeeded')
+      throw new SemanticOperationExecutionFailedError();
+  }
+
+  /** HIRE-CORRECT-1: the owner's own update that takes these dates. Another
+   * record, type or field cannot be reached from here. */
+  async #editOwnerDates(
+    view: IssuedRequestRuntimeView,
+    change: RegisteredCapabilityOperationDefinition,
+    channel: TrustedInvocationChannel,
+    values: Readonly<Record<string, ImmutableJsonValue>>,
+    recordId: string,
+    expectedRevision: number,
+    company: string,
+    idempotencyKey: string,
+  ): Promise<void> {
+    const update = ownerDatesUpdate(
+      readPinnedOperationCatalog(view),
+      String(change.booking?.ownerEntity),
+      Object.keys(values),
+    );
+    if (!update) throw new NoSuchRegisteredOperationError('update', view);
+    const input = { recordId, expectedRevision, patch: { ...values } };
+    const edited = await this.invoke(
+      view,
+      {
+        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+        operationId: update.operationId,
+        input,
+        idempotencyKey,
+        confirmationGrant:
+          update.confirmation === 'humanRequired'
+            ? this.mediation.issueOrdinaryGrant(view, update.operationId, input)
+            : null,
+      },
+      this.mediation.issueInvocation(view, channel, company),
+    );
+    if (edited.outcome !== 'succeeded')
       throw new SemanticOperationExecutionFailedError();
   }
 
@@ -5029,6 +5106,23 @@ export class SemanticOperationGateway {
                   ) => this.#mayPressUnitMove(view, operationIds, company),
                 }
               : {}),
+            ...(definition.booking?.operation === 'changeInterval'
+              ? {
+                  editOwnerDates: (
+                    ...edit: Parameters<
+                      NonNullable<
+                        RegisteredCapabilityOperationExecutionRequest['editOwnerDates']
+                      >
+                    >
+                  ) =>
+                    this.#editOwnerDates(
+                      view,
+                      definition,
+                      commonExecution.channel,
+                      ...edit,
+                    ),
+                }
+              : {}),
             ...(request.confirmationGrant
               ? { confirmationGrant: request.confirmationGrant }
               : {}),
@@ -5473,6 +5567,26 @@ export function ordinaryMove(
     ].some((key) => key in operation) &&
     admitPredicateForExecution(operation.precondition, 'operationPrecondition')
       .outcome === 'admitted'
+  );
+}
+
+/** HIRE-CORRECT-1: the ordinary edit of a record type that takes all of these
+ * fields. The booking executor and the page's review ask the same. */
+export function ownerDatesUpdate(
+  catalog: readonly RegisteredOperationDefinition[],
+  entityId: string,
+  fieldIds: readonly string[],
+): RegisteredOperationDefinition | undefined {
+  return catalog.find(
+    (operation) =>
+      operation.lifecycle === 'active' &&
+      operation.effect.kind === 'updateRecordEffect' &&
+      operation.effect.entity.targetId === entityId &&
+      fieldIds.every((fieldId) =>
+        operation.inputContract?.fields.some(
+          (field) => field.fieldId === fieldId,
+        ),
+      ),
   );
 }
 

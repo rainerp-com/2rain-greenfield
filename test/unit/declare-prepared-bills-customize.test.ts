@@ -4,6 +4,8 @@
  * what it leaves alone, and the three fixed amounts that repeat.
  */
 import assert from 'node:assert/strict';
+import { readyFormMember } from '../../packages/postgres-provider/src/staff-review-kinds.js';
+import { staffDesignControls } from '../../apps/web/src/staff-design-screen.js';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
@@ -248,6 +250,18 @@ test('ticked on the price rule form, it is the same member, and the saved change
   assert.match(
     customization.priceRuleSentences(booked, choice).join(' '),
     /Nothing is issued or sent by itself/u,
+  );
+  // BATCH-268: closed for a signed-in owner until a review of its own: its form
+  // does not ask for it, and the worker takes no such part from a ready form.
+  assert.ok(saved?.kind === 'changeSet');
+  assert.deepEqual(
+    saved.patches.filter((m) => !readyFormMember(m)).map((m) => m.kind),
+    ['declarePreparedBills'],
+  );
+  assert.ok(
+    !staffDesignControls({ kind: 'priceRule', ...choice }).some(
+      ([name]) => name === 'designPrepared',
+    ),
   );
   // A second rule of the record type shares it.
   const fee = customization.draftPriceRule(

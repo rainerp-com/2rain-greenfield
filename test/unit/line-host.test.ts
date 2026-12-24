@@ -189,8 +189,10 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
   );
   // Above every family's number of its day, so no older runtime knows it; what
   // joined later (STEPS-2, PAUSE-RENT-1, FEE-28-1, DELIVER-UNIT-1,
-  // EVERY-LINKED-1, MANY-MAKERS-1, CREDIT-AHEAD-1, FORM-GAPS-1,
-  // REPEAT-BILL-1, PRICE-KIND-1, HIRE-RIGHT-1, JOB-RIGHT-1) stands above it, and no two of a family share one.
+  // EVERY-LINKED-1, MANY-MAKERS-1, CREDIT-AHEAD-1, FORM-GAPS-1, REPEAT-BILL-1,
+  // PRICE-KIND-1, HIRE-RIGHT-1, JOB-RIGHT-1, HIRE-CORRECT-1 with one number for
+  // the page and the operation it presses) stands above it, and no two of a
+  // family share one.
   assert.equal(QUERY_READER_MAXIMUM, LINE_TIME_TOTAL_QUERY_READER);
   const joined = [
     191,
@@ -206,6 +208,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     BILLING_UNUSED_TIME_SURFACE_READER,
     GIVEN_TEXT_OPERATION_READER,
     204,
+    205,
+    205,
     206,
     215,
     217,

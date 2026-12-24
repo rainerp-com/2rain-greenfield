@@ -40,7 +40,7 @@ const ELSEWHERE = { wayOut: 'elsewhere' } as const;
 /** Fix round 2 R3: possession before the record's start, named with the
  * way out. With charges issued, that is the start they were worked out from
  * (a hand-over start would re-key an issued fee); with the hand-over before
- * even that start (actuals corrected after an issue), voiding them. */
+ * even that start (actuals corrected after an issue), voiding them first. */
 export function possessionBeforeStart(
   zone: string,
   handedOver: string,
@@ -59,8 +59,8 @@ export function possessionBeforeStart(
       ? `The booked unit was handed over on ${out!}, before this record starts (${start!}). Change its start to ${out!}, then generate charges again.`
       : !voids
         ? `The booked unit was handed over on ${out!}, before this record starts (${start!}), and charges already issued for it were worked out from its start on ${issued}. Change its start back to ${issued}, then generate charges again.`
-        : `The booked unit was handed over on ${out!}, before the start its issued charges were worked out from (${issued}). Void those charges, then generate charges again.`,
-    { zone, handedOver, anchor, ...(voids && ELSEWHERE) },
+        : `The booked unit was handed over on ${out!}, before the start its issued charges were worked out from (${issued}). Void those charges, change its start to ${out!}, then generate charges again.`,
+    { zone, handedOver, anchor },
   );
 }
 
@@ -207,6 +207,7 @@ const EDITS_RECORD: ReadonlySet<BillingReviewRefusal['code']> = new Set([
   'billing.movedAcrossPrices',
   'billing.movedBeforePrices',
   'billing.agreedEndDiffersFromBooking',
+  'billing.endNotAgreed',
   'billing.quantityInvalid',
   'billing.quantitiesDisagree',
   'billing.quantityAdded',

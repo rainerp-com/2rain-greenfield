@@ -19,6 +19,7 @@ import {
 } from '../../canonical-model/src/stock-numbers.js';
 import {
   BOOKING_LIVE_SURFACE_READER,
+  BOOKING_CHANGES_SURFACE_READER,
   BOOKING_PERIOD_SURFACE_READER,
   BOOKING_TASK_SURFACE_READER,
 } from '../../canonical-model/src/booking-binding-schema.js';
@@ -2311,6 +2312,18 @@ function surfaceManifestPayload(
       ),
     )
       ? BOOKING_PERIOD_SURFACE_READER
+      : 0,
+    [...compositions.values()].some((value) =>
+      value?.actions.some(
+        (action) =>
+          action.inputs.some((input) => input.periodOf) ||
+          action.conditions.some(
+            ({ value }) =>
+              value.source === 'booking' && value.field === 'recorded',
+          ),
+      ),
+    )
+      ? BOOKING_CHANGES_SURFACE_READER
       : 0,
     // BOOKING-SLOT-UI (§2.1): a booking value needs the live bookings read;
     // an interval input alone needs the Task reader that renders it.

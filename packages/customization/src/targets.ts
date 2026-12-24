@@ -86,6 +86,14 @@ import {
   type SlotStockTarget,
 } from './booking-slot-stock.js';
 import {
+  slotCorrectionsTargets,
+  type SlotCorrectionsTarget,
+} from './booking-slot-corrections.js';
+import {
+  slotDatesTargets,
+  type SlotDatesTarget,
+} from './booking-slot-dates.js';
+import {
   slotExchangeTargets,
   type SlotExchangeTarget,
 } from './booking-slot-exchange.js';
@@ -269,6 +277,11 @@ export interface CustomizationTargets {
   readonly bookingSlotPeriods?: readonly SlotPeriodTarget[];
   /** UNIT-EXCHANGE-1: tracked booking roles, and whether each can exchange. */
   readonly bookingSlotExchange?: readonly SlotExchangeTarget[];
+  /** HIRE-CORRECT-1: booking roles, and whether the page changes their dates. */
+  readonly bookingSlotDates?: readonly SlotDatesTarget[];
+  /** HIRE-CORRECT-1: tracked roles, and whether what was recorded of a
+   * hand-over or return can be put right. */
+  readonly bookingSlotCorrections?: readonly SlotCorrectionsTarget[];
   /** PAUSE-RENT-1: tracked booking roles, and whether each records down time. */
   readonly bookingSlotDownTime?: readonly SlotPauseTarget[];
   /** PAUSE-RENT-1: and whether the charge can stop before the return. */
@@ -2089,6 +2102,8 @@ function formOffers(definition: unknown): {
   bookingSlotStock?: readonly SlotStockTarget[];
   bookingSlotPeriods?: readonly SlotPeriodTarget[];
   bookingSlotExchange?: readonly SlotExchangeTarget[];
+  bookingSlotDates?: readonly SlotDatesTarget[];
+  bookingSlotCorrections?: readonly SlotCorrectionsTarget[];
   bookingSlotDownTime?: readonly SlotPauseTarget[];
   bookingSlotChargeStop?: readonly SlotStopTarget[];
 } {
@@ -2196,6 +2211,16 @@ function formOffers(definition: unknown): {
     () => slotExchangeTargets(definition),
     [],
   );
+  const bookingSlotCorrections = safe(
+    'booking role corrections',
+    () => slotCorrectionsTargets(definition),
+    [],
+  );
+  const bookingSlotDates = safe(
+    'booking role change of dates',
+    () => slotDatesTargets(definition),
+    [],
+  );
   const bookingSlotDownTime = safe(
     'booking role down time',
     () => slotPauseTargets(definition),
@@ -2217,6 +2242,8 @@ function formOffers(definition: unknown): {
     ...(bookingSlotStock.length ? { bookingSlotStock } : {}),
     ...(bookingSlotPeriods.length ? { bookingSlotPeriods } : {}),
     ...(bookingSlotExchange.length ? { bookingSlotExchange } : {}),
+    ...(bookingSlotDates.length ? { bookingSlotDates } : {}),
+    ...(bookingSlotCorrections.length ? { bookingSlotCorrections } : {}),
     ...(bookingSlotDownTime.length ? { bookingSlotDownTime } : {}),
     ...(bookingSlotChargeStop.length ? { bookingSlotChargeStop } : {}),
     ...(linkedSteps.length ? { linkedSteps } : {}),

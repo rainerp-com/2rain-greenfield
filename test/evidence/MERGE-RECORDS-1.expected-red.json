@@ -74,7 +74,7 @@
     {
       "name": "merge-stock-without-archive",
       "claim": "Stock leaves a duplicate only in the transaction that archives it into the same record; otherwise it could be moved and the part kept, and moved again. The mutant drops the database's check of the pair.",
-      "file": "db/migrations/0258_merged_stock.sql",
+      "file": "db/migrations/0287_booking_corrections.sql",
       "original": "      WHEN NEW.reviewed ? 'merge' THEN EXISTS (",
       "replacement": "      WHEN NEW.reviewed ? 'merge' THEN true OR EXISTS (",
       "test": {

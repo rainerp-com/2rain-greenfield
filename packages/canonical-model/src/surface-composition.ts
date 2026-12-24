@@ -990,6 +990,41 @@ export function validateSurfaceCompositions(
               'only an interval input starts from two date-and-time fields the record page reads',
             );
         }
+        // HIRE-CORRECT-1: the one step changes that booking's dates, and what
+        // follows it are two dates the page's own record read shows.
+        if (input.periodOf) {
+          const { slotId, record } = input.periodOf;
+          const [step, ...others] = action.steps;
+          const booking = (
+            model.operations.find(
+              (o) => o.operationId === step?.operation.targetId,
+            ) as
+              { booking?: { slotId?: string; operation?: string } } | undefined
+          )?.booking;
+          const dated = new Set(
+            (
+              (model as { dateTimeFields?: readonly { fieldId: string }[] })
+                .dateTimeFields ?? []
+            ).map((field) => field.fieldId),
+          );
+          if (
+            input.type !== 'interval' ||
+            others.length ||
+            booking?.operation !== 'changeInterval' ||
+            booking.slotId !== slotId ||
+            (record &&
+              (record.start === record.end ||
+                ![record.start, record.end].every(
+                  (field) =>
+                    dated.has(field) &&
+                    fieldsFor(surface.dataSource.targetId).has(field),
+                )))
+          )
+            fail(
+              surface.surfaceId,
+              'only the interval input of one Change hours step starts from its booking, with two dates the record page reads',
+            );
+        }
         if (input.defaultFrom?.source === 'selected') {
           const from = input.defaultFrom;
           const dataset = children.get(

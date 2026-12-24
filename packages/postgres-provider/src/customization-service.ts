@@ -34,6 +34,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { consumeStaffConfirmation } from './staff-refund-draft.js';
 import {
   everyKindOpened,
+  readyFormMember,
   mayLoosenApproval,
   openedKinds,
   reviewableWithoutStorage,
@@ -4797,6 +4798,8 @@ export class PostgresCustomizationService {
       // members carry server-assigned IDs, so the replay is their check.
       const readyForm =
         stored.kind === 'changeSet' &&
+        // BATCH-268: what the database refuses in such a set is refused here.
+        stored.patches.every(readyFormMember) &&
         (matchesCustomerCreditRefund(authored, stored) ||
           // RENTAL-FORMS-1: the booked record and price rule forms.
           matchesBookedRecord(authored, stored) ||

@@ -297,6 +297,29 @@ function slotExchangePhrase(member: { readonly kind: string }): string | null {
     : 'Lets a booked record be exchanged for another';
 }
 
+/** HIRE-CORRECT-1: whether a role's hand-overs and returns can be put right;
+ * or null. */
+function slotCorrectionsPhrase(member: {
+  readonly kind: string;
+}): string | null {
+  if (member.kind !== 'addBookingSlotTasks') return null;
+  const choices = (member as { readonly choices?: object }).choices;
+  if (!choices || !('corrections' in choices)) return null;
+  return choices.corrections === null
+    ? 'Stops the correction of a hand-over or return'
+    : 'Lets a recorded hand-over or return be corrected';
+}
+
+/** HIRE-CORRECT-1: a booking role's change of dates; or null. */
+function slotDatesPhrase(member: { readonly kind: string }): string | null {
+  if (member.kind !== 'addBookingSlotTasks') return null;
+  const choices = (member as { readonly choices?: object }).choices;
+  if (!choices || !('dates' in choices)) return null;
+  return choices.dates === null
+    ? 'Takes the change of dates off a booking role'
+    : 'Lets the dates of a booking be changed on its page';
+}
+
 /** PAUSE-RENT-1: a booking role's down time, or null for its other choices. */
 function slotPausePhrase(member: { readonly kind: string }): string | null {
   if (member.kind !== 'addBookingSlotTasks') return null;
@@ -352,6 +375,8 @@ export function changeMemberTitle(member: { readonly kind: string }): string {
     slotStockPhrase(member) ??
     slotPeriodPhrase(member) ??
     slotExchangePhrase(member) ??
+    slotDatesPhrase(member) ??
+    slotCorrectionsPhrase(member) ??
     slotPausePhrase(member) ??
     slotStopPhrase(member) ??
     linkedStepPhrase(member) ??
@@ -382,13 +407,18 @@ export function changeKindEffects(
  * entry), plus `stock` for an `extendLifecycle` that carries the owner's
  * stock answer (BATCH-249A, HOLD-EDIT-1 review I9), and `stock` and
  * `permission` for a booking role's stock setting (UNIT-STOCK-2) or exchange
- * (UNIT-EXCHANGE-1).
+ * (UNIT-EXCHANGE-1), or its corrections, which put an existing right to use
+ * (HIRE-CORRECT-1).
  */
 export function changeMemberKindEffects(member: {
   readonly kind: string;
 }): readonly ChangeSetEffect[] {
   const byKind = changeKindEffects(member.kind) ?? [];
-  if (slotStockPhrase(member) !== null || slotExchangePhrase(member) !== null)
+  if (
+    slotStockPhrase(member) !== null ||
+    slotExchangePhrase(member) !== null ||
+    slotCorrectionsPhrase(member) !== null
+  )
     return ['permission', 'stock'];
   const carriesStock =
     member.kind === 'extendLifecycle' &&

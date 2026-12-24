@@ -368,6 +368,17 @@ export function reviewArrearsCharges(
     /** PRICE-KIND-1: asked for by `asked`: what the time until the review comes
      * to, also of a period that still runs, and what of it is not billed. */
     soFar?: 'asked' | TimeSoFar | null | undefined;
+    /** HIRE-CORRECT-1: only what the whole service costs, ending as it is
+     * planned now: `until` where neither it nor a rule says otherwise. The
+     * amount is left here, and nothing is due. */
+    readonly whole?:
+      | {
+          readonly until: string;
+          cents?: string;
+          /** The same by part of the rule. */
+          parts?: Readonly<Record<string, string>>;
+        }
+      | undefined;
     /** PAUSE-RENT-1: the same with its pauses counted as use, only when it has
      * any: whether taking them off changes the price is asked, never guessed. */
     owedUnpaused?: OwedThrough | undefined;
@@ -412,9 +423,16 @@ export function reviewArrearsCharges(
   }
   if (options?.billedFrom && evidence.termPins)
     evidence.termPins = [...movedTermPins(plan, evidence, options.billedFrom)];
-  const said = wordsFor(evidence, use, options?.billedFrom !== undefined);
   if (options?.soFar === 'asked')
     options.soFar = timeSoFar(plan, structuredClone(evidence), use);
+  if (options?.whole) {
+    Object.assign(
+      options.whole,
+      wholePrice(plan, evidence, use, options.whole.until),
+    );
+    return { status: 'notDue' as const };
+  }
+  const said = wordsFor(evidence, use, options?.billedFrom !== undefined);
   const paused = isPaused(use) && !hasBillingUnusedTimeCredit(plan);
   if (!hasBillingPriceReached(plan) && !paused)
     return reviewCharges(plan, evidence, use, options, said);
@@ -481,6 +499,39 @@ const untilNow = (
       evidence.serviceEnd,
     )),
 });
+/** HIRE-CORRECT-1: the whole service in one quote, by the calculation that
+ * bills it. */
+function wholePrice(
+  plan: BillingPlan,
+  evidence: BillingQuoteEvidence,
+  use: ServiceUseInput | undefined,
+  until: string,
+): { readonly cents: string; readonly parts: Record<string, string> } {
+  const end = evidence.serviceEnd ?? until;
+  const { lines } = quoteBillingCycle(
+    plan,
+    {
+      ...evidence,
+      periodStart: evidence.anchor,
+      ...(use && serviceUseCoverage(use, plan.serviceUnit, end, end)),
+      // A minimum term can end after it is back.
+      asOf: Date.parse(end) > Date.parse(evidence.asOf) ? end : evidence.asOf,
+    },
+    end,
+    false,
+  );
+  const parts: Record<string, string> = {};
+  for (const line of lines)
+    parts[line.componentId] = String(
+      BigInt(parts[line.componentId] ?? '0') + BigInt(line.entitlementCents),
+    );
+  return {
+    cents: String(
+      Object.values(parts).reduce((sum, cents) => sum + BigInt(cents), 0n),
+    ),
+    parts,
+  };
+}
 
 /** More is billed than the time until the review costs. */
 export interface OverBilled {

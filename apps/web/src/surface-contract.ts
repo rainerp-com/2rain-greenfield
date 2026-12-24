@@ -426,6 +426,8 @@ export interface CompiledSurfaceDefinition {
   readonly withheldFieldIds?: readonly string[];
   /** HIRE-RIGHT-1: dates left out of a form while they are a booking's. */
   readonly bookedDateFieldIds?: readonly string[];
+  /** HIRE-CORRECT-1: the buttons that change those hours and dates together. */
+  readonly bookedDateTasks?: readonly string[];
   /** A launcher Task's tiles and scan box (surface floor 18). */
   readonly launcher?: SurfaceLauncher;
   readonly recordImport?: ReleasedRecordImport;

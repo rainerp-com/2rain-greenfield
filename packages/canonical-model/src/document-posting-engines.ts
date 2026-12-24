@@ -124,12 +124,14 @@ import {
 } from './derived-calculation.js';
 import {
   BOOKING_STATE_LIMIT_OPERATION_READER,
+  BOOKING_CORRECTION_OPERATION_READER,
   BOOKING_EXCHANGE_OPERATION_READER,
   BOOKING_LATER_OPERATION_READER,
   BOOKING_PAUSE_OPERATION_READER,
   BOOKING_PLAN_OPERATION_READER,
   BOOKING_RELEASE_OPERATION_READER,
   hasBookingPlan,
+  hasStockedCorrection,
   hasBookingPauses,
   hasLaterBookings,
   hasStockedExchange,
@@ -440,6 +442,8 @@ export function postingOperationReaderFloors(
   if (hasStockedExchange(revision))
     declared.push(BOOKING_EXCHANGE_OPERATION_READER);
   if (hasLaterBookings(revision)) declared.push(BOOKING_LATER_OPERATION_READER);
+  if (hasStockedCorrection(revision))
+    declared.push(BOOKING_CORRECTION_OPERATION_READER);
   if (hasBookingPauses(revision)) declared.push(BOOKING_PAUSE_OPERATION_READER);
   // ACCT-DOC-CORE: a runtime below rung 113 would issue without the
   // application or post a declared stock line to expense.
