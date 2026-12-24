@@ -11,7 +11,9 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { NOT_VISIBLE_TO_YOU } from '../../packages/canonical-model/src/role-reads.js';
-import { COMPANY } from '../agent/agent-world.js';
+import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
+import { OperationsAgentSession } from '../../packages/operations-agent/src/index.js';
+import { COMPANY, NS } from '../agent/agent-world.js';
 import {
   field,
   hide,
@@ -339,6 +341,54 @@ test('nothing can be done with another person’s record, by a direct call eithe
     (await w.act(w.ben, JOB, 'action_finish', w.mine)).outcome,
     'succeeded',
   );
+});
+
+test('the assistant reads and does no more than the person it works for', async () => {
+  const w = await world();
+  const assistantOf = (actor: 'manager' | 'buyer') =>
+    new OperationsAgentSession({
+      immediateEdits: firstPartyImmediateEdits(),
+      runtime: w.world.runtime,
+      personHeaders: { cookie: `northstar-demo-actor=${actor}` },
+      companyId: COMPANY,
+      businessCalendar: {
+        timeZone: 'America/New_York',
+        businessDayBoundary: '00:00',
+      },
+      autoApproveReversible: true,
+      approve: async () => true,
+    });
+  const says = async (actor: 'manager' | 'buyer') => {
+    const assistant = assistantOf(actor);
+    const answers = [];
+    for (const asked of [
+      { queryId: `${NS}:query.${MACHINE}_list` },
+      {
+        queryId: `${NS}:query.${MACHINE}_get`,
+        arguments: { recordId: w.loader },
+      },
+      { queryId: `${NS}:query.${JOB}_list` },
+      { queryId: `${NS}:query.${JOB}_get`, arguments: { recordId: w.hers } },
+      { queryId: `${NS}:query.${TASK}_list` },
+    ])
+      answers.push(JSON.stringify(await assistant.call('erp_query', asked)));
+    return answers;
+  };
+  const owner = await says('manager');
+  assert.match(owner[0]!, /731\.25/u);
+  assert.match(owner[1]!, /731\.25/u);
+  for (const at of [2, 3, 4]) assert.match(owner[at]!, /Bravo/u);
+  const technician = await says('buyer');
+  assert.match(technician[0]!, /Loader/u);
+  assert.match(technician[2]!, /Alpha/u);
+  assert.doesNotMatch(technician.join(), /731\.25|Bravo|Charlie/u);
+  const planned = await assistantOf('buyer').call('erp_plan', {
+    intents: [
+      { operationId: `${NS}:operation.${JOB}_action_finish`, target: w.hers },
+    ],
+  });
+  assert.equal(planned.isError, true, JSON.stringify(planned.content));
+  assert.doesNotMatch(JSON.stringify(planned.content), /Bravo/u);
 });
 
 test('a record made for somebody else is not read back, and a person linked to nobody sees none', async () => {
