@@ -1,4 +1,4 @@
-// postgres-suite: postgres-455 (estimate 750 s)
+// postgres-suite: postgres-455 (estimate 1000 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { netByRole } from '../helpers/from-blank-journey.js';
@@ -32,12 +32,10 @@ import {
 /**
  * WHOLE-SHOPS-1, a business nothing was built for: appliance repair. The
  * owner alone, from a blank company, on the deployed sign-in, sets it up on
- * Customize and runs one job: diagnosis, quote, parts ordered for the
+ * Customize and runs one job: visit, diagnosis, quote, parts ordered for the
  * job and used, clocked time, a line under warranty at 0.00, invoice, payment.
  * The amounts were written down first (WHOLE-SHOPS-1-list.md). No clock is
- * moved. The trade is a test case only (rule 17). Its technicians and visits
- * stand in whole-shop-appliance-visit.test.ts: a job cannot name its visit, and
- * one file with both took over 900 s.
+ * moved. The trade is a test case only (rule 17).
  */
 const JOB = 'Washer of Customer A';
 /** What the customer is quoted: 85.00 + 95.00 + 120.00 + 0.00 = 300.00. */
@@ -79,7 +77,38 @@ test(
       ] as const)
         await newParty(o, number, name);
       await linkOwnContact(company);
+      await o.sidebar('Technicians');
+      await o.press('New');
+      await o.fill('Name', 'Pat');
+      await o.press('Save');
       mark('books, items and contacts');
+
+      // ---- The visit: Pat is booked, goes and comes back.
+      const ends = wall(90);
+      await o.sidebar('Visits');
+      await o.press('New');
+      await o.fill('Name', 'Visit 1');
+      await o.fill('Currency', 'CAD');
+      await o.fill('Customer', 'Customer A');
+      await o.fill('Starts at', wall(0));
+      await o.fill('Ends at', ends);
+      await o.press('Save');
+      await o.sidebar('Visits');
+      await o.open('Visit 1');
+      const visit = o.address();
+      const from = wall(new Date().getSeconds() < 30 ? 1 : 2);
+      await task(o, 'Hold Technicians', {
+        Start: from,
+        End: ends,
+        'Which Technicians': 'Pat',
+      });
+      await task(o, 'Confirm Technicians');
+      while (wall(0) < from)
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      await o.visit(visit);
+      await task(o, 'Hand over Technicians');
+      await task(o, 'Return Technicians');
+      mark('visit');
 
       // ---- The quote, line by line. Diagnosing is clocked on it, and the
       // diagnosis is the note of that time: a job has no field for it.
