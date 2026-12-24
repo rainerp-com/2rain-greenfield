@@ -684,40 +684,42 @@ async function world(t: TestContext) {
       });
 
       // ----------------------------------------------------- version storage
+      // SALES-TAX-T1 (orchestrator's ruling, 2026-12-24): the newest version
+      // wins; before it a second version of a day, or an earlier one, refused.
       await t.test(
-        'a version on or before the latest version day is refused',
+        'a version entered again for the same day, or for an earlier one, counts from its day on',
         async () => {
+          const rate = async (day: string) =>
+            (await readCodes(day)).find((row) => row.code === 'ORDERED')
+              ?.components[0]?.ratePercent;
           await change(
             writer,
             'putCode',
-            codeProposal('ORDERED', '2026-03-01'),
+            codeProposal('ORDERED', '2026-03-01', [gst('40')]),
           );
-          await assert.rejects(
-            change(writer, 'putCode', codeProposal('ORDERED', '2026-02-01')),
-            /tax\.versionNotAfterLatest/u,
-            'an earlier version was appended',
+          await change(
+            writer,
+            'putCode',
+            codeProposal('ORDERED', '2026-03-01', [gst('4')]),
           );
-          await assert.rejects(
-            change(writer, 'putCode', codeProposal('ORDERED', '2026-03-01')),
-            /tax\.versionNotAfterLatest/u,
-            'a same-day version was appended',
+          assert.equal(
+            await rate('2026-03-01'),
+            '4.000000',
+            'the version entered first counted',
           );
-        },
-      );
-      await t.test(
-        'storage refuses two versions of one code on one day',
-        async () => {
-          await change(writer, 'putCode', codeProposal('ONEDAY'));
-          const id = await codeId('ONEDAY');
-          const receipt = await anyReceipt();
-          await assert.rejects(
-            owner(
-              `INSERT INTO platform.tax_catalog_versions(tenant_id,environment_id,code_id,version,effective_from,receipt_id)
-               VALUES ($1,$2,$3,2,'2027-01-01',$4),($1,$2,$3,3,'2027-01-01',$4)`,
-              [a.tenant, a.environment, id, receipt],
-            ),
-            /tax_catalog_versions_one_per_day/u,
-            'two versions of one code were stored on one day',
+          await change(
+            writer,
+            'putCode',
+            codeProposal('ORDERED', '2026-02-01', [gst('6')]),
+          );
+          assert.deepEqual(
+            [
+              await rate('2026-01-31'),
+              await rate('2026-02-01'),
+              await rate('2026-03-15'),
+            ],
+            [undefined, '6.000000', '6.000000'],
+            'the newest version did not count from its day on',
           );
         },
       );
