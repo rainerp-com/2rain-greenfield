@@ -127,6 +127,9 @@ const GAPS: Answers = {
   'work of an evening that waits for the record: switched off, nobody can list one. Before a first step is registered, an item of a merged record has to end in words':
     words(`
     daily_items`),
+  'a unit reported lost is not asked: merged into another record, the report stays on the one that is gone and the other can be booked':
+    words(`
+    loss_reports`),
   'pay rates of a person: dormant, because the sign-in that would use them is asked':
     words(`
     labour_rate_lines`),
@@ -344,6 +347,8 @@ const DESIGN: Readonly<Record<string, string>> = {
     'asked: readings newer than those of the one that stays, `dueLeftBehind`',
   dueRules:
     'asked: finished follow-ups and first figures newer than those of the one that stays, `dueLeftBehind`',
+  lossReports:
+    'gap: a unit reported lost is not asked; its report stays on the one that is gone',
   workflows: 'gap: a workflow that waits for the record is not asked',
   ...Object.fromEntries(
     [

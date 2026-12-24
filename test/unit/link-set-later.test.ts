@@ -177,6 +177,9 @@ test('the assistant always asks before a link change, whatever the catalog says 
  * MERGE-RECORDS-1: the merge preview mints for the duplicate's own archive and,
  * when stock moves, for the existing "post stock" operation, bound to the exact
  * lines; both are spent by the person's one press of Merge.
+ * LOST-UNIT-1A: "Report lost" and its undo mint for the yes of their own review,
+ * and for each existing operation inside that one press; the rehearsal of the
+ * review spends its own and commits nothing.
  */
 test('only the listed doors mint a confirmation grant (B2 ii)', () => {
   const callers = (name: string) =>
@@ -213,6 +216,7 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
   ]);
   assert.deepEqual(callers('issueConfirmationGrant'), [
     'apps/web/src/surface-runtime.ts',
+    'packages/postgres-provider/src/loss-report.ts',
     'packages/postgres-provider/src/release-verification-service.ts',
   ]);
 });

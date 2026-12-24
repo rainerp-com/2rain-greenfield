@@ -58,6 +58,10 @@ test('a loss report and the money around it', async (t) => {
         const h = await handedOver(w, one, customer, one.p2, -3, 4);
         const done = await p.report(h.id, day(-1));
         await paid(w, customer, done.invoiceId, '50');
+        assert.match(
+          (await p.undoRefused(h.id, done.lossId)) ?? '',
+          /cannot be undone: \S+ \(CAD 50\.00\) is used on HI-\d+\. Take it off/u,
+        );
         const k = await handedOver(w, one, customer, one.p3, -3, 4);
         const lost = await p.report(k.id, day(-1));
         const [first] = await lines(lost.invoiceId);

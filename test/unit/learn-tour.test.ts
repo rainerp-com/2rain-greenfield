@@ -276,7 +276,10 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button class="secondary-action" name="lineFill" value="\' + escapeHtml(f': 1,
     // Review the selected balance and amount before the separate confirmation.
     // CREDIT-PART-1: + Review held money, one per held amount.
-    '<button type="submit" class="primary-action">': 2,
+    // LOST-UNIT-1A: + Report lost and Undo, one form; no step of a declared
+    // Task, so no tour names them, nor the choice of the day.
+    '<button type="submit" class="primary-action">': 3,
+    '<button type="submit" class="${ask.lostOn ? \'secondary-action\' : \'primar': 1,
     // Choose a credit for review, then confirm on a separate page.
     // TASKS-SURVIVE-1: Review again on an expired review.
     // OWNER-REPAIR-1: + Ask for approval, on a move that needs one.
