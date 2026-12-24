@@ -94,6 +94,11 @@
           "file": "test/postgres/pairs-fix.test.ts",
           "name": "all of it on one order adds up, and is taken back",
           "expected": "the lines are billed to the cent, on the account that was chosen"
+        },
+        {
+          "file": "test/postgres/pairs-fix.test.ts",
+          "name": "the same bill pressed twice, by two at once, is one bill",
+          "expected": "two presses are one bill, on the account that was chosen"
         }
       ]
     },

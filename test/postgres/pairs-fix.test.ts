@@ -209,7 +209,11 @@ test('one order counted, booked, billed, charged, clocked and logged', async (t)
       assert.ok(answers.includes('done'), answers.join(' | '));
       await assert.rejects(action('bill').press(on), /Nothing new to bill/u);
       await w.issueDraft(on.customer);
-      assert.deepEqual(await w.figures(on), plus(before, onOther(21.53)));
+      assert.deepEqual(
+        await w.figures(on),
+        plus(before, onOther(21.53)),
+        'two presses are one bill, on the account that was chosen',
+      );
     },
   );
 
