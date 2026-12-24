@@ -329,6 +329,12 @@ test('MAKE-STOCK-1: a cost after the last finish is named on the record', () => 
     standing('5', '1000'),
     /CAD 10\.00 did not go into the finished goods/u,
   );
+  const back = standing('5', '-1400');
+  assert.match(
+    back,
+    /^5 of 5 finished and in stock\. CAD 14\.00 of parts came back into stock after goods they were counted in were finished\./u,
+  );
+  assert.ok(!/-14|No cost stands|did not go into/u.test(back), back);
   assert.match(standing('5'), /No cost stands on this record/u);
   assert.deepEqual(finishStandingWords({ status: 'withheld' }), [
     'What its finished goods cost is not shown to you.',

@@ -138,16 +138,27 @@ export function finishStandingWords(
     return ['What its finished goods cost is not shown to you.'];
   const { planned, finished, held, other } = standing;
   const all = planned === finished;
-  const amounts = held.map((h) => finishMoney(h.amount, h)).join(' and ');
+  const said = (rows: typeof held) =>
+    rows.map((h) => finishMoney(h.amount.replace('-', ''), h)).join(' and ');
+  const amounts = said(held.filter((h) => !h.amount.startsWith('-')));
+  // Parts put back after goods they went into: that cost stays in the goods.
+  const over = said(held.filter((h) => h.amount.startsWith('-')));
   return [
     `${finished} of ${planned} finished and in stock.`,
     ...(amounts
       ? [
           all
-            ? `${amounts} did not go into the finished goods: it came in or was put back after the last of them. It stays in cost of sales and expense on this record. A cost from a supplier bill can be put on what is still in stock with “Add cost to stock” on that bill.`
+            ? `${amounts} did not go into the finished goods: it came in after the last of them. It stays in cost of sales and expense on this record. A cost from a supplier bill can be put on what is still in stock with “Add cost to stock” on that bill.`
             : `${amounts} of cost stands on this record and is in no finished goods yet.`,
         ]
-      : ['No cost stands on this record beside the finished goods.']),
+      : over
+        ? []
+        : ['No cost stands on this record beside the finished goods.']),
+    ...(over
+      ? [
+          `${over} of parts came back into stock after goods they were counted in were finished. The finished goods keep that cost, and cost of sales on this record is lower by it. To take it out of the goods, take them out of stock again and finish once more.`,
+        ]
+      : []),
     ...(other.length ? [finishOther(other)] : []),
     FINISH_HOURS,
   ];
