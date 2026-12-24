@@ -310,12 +310,22 @@
         {
           "file": "test/postgres/booking-commitments.test.ts",
           "name": "an owner snapshot stays at its committed cursor and a steward correction pages past a billing checkpoint",
-          "expected": "returned"
+          "expected": "a correction inside the days the role may correct was refused: booking\\.effectiveTimeOutsideBound"
+        },
+        {
+          "file": "test/postgres/booking-commitments.test.ts",
+          "name": "HIRE-CORRECT-1: a return taken back goes on with the down time it ended, and the bill follows the real return",
+          "expected": "what never happened could not be taken back: booking\\.effectiveTimeOutsideBound"
+        },
+        {
+          "file": "test/postgres/booking-commitments.test.ts",
+          "name": "HIRE-CORRECT-1: down time follows the real return also when the hand-over was corrected in between, and stays where somebody ended it",
+          "expected": "actual times were not put right: booking\\.effectiveTimeOutsideBound"
         },
         {
           "file": "test/postgres/booking-commitments.test.ts",
           "name": "HIRE-CORRECT-1: a return is as old as the return and a hand-over as old as the hand-over, whatever came before or after",
-          "expected": "strictly equal"
+          "expected": "a return of three days ago was measured by the hand-over: booking\\.effectiveTimeOutsideBound"
         }
       ]
     },

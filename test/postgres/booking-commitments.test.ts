@@ -1869,7 +1869,11 @@ test('booking commitment writer', async (t) => {
             );
           }
           const corrected = await call(left, 'correctActuals', fix);
-          assert.equal(corrected.state, 'returned');
+          assert.equal(
+            corrected.state,
+            'returned',
+            `a correction inside the days the role may correct was refused: ${corrected.refused}`,
+          );
           const delta = await read(48, checkpoint.cursor);
           assert.equal(delta.changes.length, 1);
           const [supersession] = delta.changes[0].evidence;
@@ -2047,7 +2051,11 @@ test('booking commitment writer', async (t) => {
               takeBack: true,
               reason: 'It never left',
             });
-            assert.equal(now.state, state);
+            assert.equal(
+              now.state,
+              state,
+              `what never happened could not be taken back: ${now.refused}`,
+            );
           }
           assert.deepEqual(
             await recorded(),
@@ -2115,7 +2123,10 @@ test('booking commitment writer', async (t) => {
                 reason: 'Recorded wrongly',
                 ...what,
               });
-              assert.ok(now.state, JSON.stringify(now));
+              assert.ok(
+                now.state,
+                `actual times were not put right: ${now.refused}`,
+              );
             };
             const cents = async () => {
               const [use, down] = [await kept('use'), await kept('pause')];
@@ -2140,7 +2151,11 @@ test('booking commitment writer', async (t) => {
             await put({ end: day(9) });
             await put({ start: day(0) });
             await put({ takeBack: true });
-            assert.equal((await kept('pause')).until, null);
+            assert.equal(
+              (await kept('pause')).until,
+              null,
+              'down time stays ended by a return that was taken back after the hand-over was corrected',
+            );
             await time(day(12));
             now = await call(left, 'return', at(now));
             assert.equal(await cents(), 210);
@@ -2192,7 +2207,12 @@ test('booking commitment writer', async (t) => {
             await put({ start: '2030-02-11T18:00Z' }),
             'booking.effectiveTimeOutsideBound',
           );
-          assert.equal(await put({ end: '2030-05-18T17:00Z' }), 'returned');
+          const moved = await put({ end: '2030-05-18T17:00Z' });
+          assert.equal(
+            moved,
+            'returned',
+            `a return of three days ago was measured by the hand-over: ${moved}`,
+          );
           assert.equal(await put({ takeBack: true }), 'inUse');
           assert.equal(
             await put({ takeBack: true }),

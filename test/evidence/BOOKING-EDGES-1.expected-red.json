@@ -113,17 +113,17 @@
     {
       "name": "be-booking-differs-without-a-word",
       "file": "apps/web/src/booking-task.ts",
-      "claim": "When the order's dates change after it was booked, the page says so and compares: without this the booking and the order would disagree in silence.",
+      "claim": "When other hours than the order's were chosen at Hold, the order's page says so and shows both: without this the booking and the order would disagree in silence. (The order's dates themselves cannot be changed beside a booking: HIRE-RIGHT-1 refuses that.)",
       "original": "    if (period && samePeriod(period, b.agreed)) return stage;",
       "replacement": "    if (period) return [];",
       "test": {
         "files": ["test/postgres/booking-edges-hold.test.ts"],
-        "namePattern": "Hold starts from the order’s dates; other hours are compared; a later change is said and moves nothing"
+        "namePattern": "Hold starts from the order’s dates; other hours are compared; a booked date is not changed beside its booking"
       },
       "kills": [
         {
           "file": "test/postgres/booking-edges-hold.test.ts",
-          "name": "Hold starts from the order’s dates; other hours are compared; a later change is said and moves nothing",
+          "name": "Hold starts from the order’s dates; other hours are compared; a booked date is not changed beside its booking",
           "expected": "the page did not say the dates differ"
         }
       ]
@@ -136,12 +136,12 @@
       "replacement": "  if (!start || !end || says)",
       "test": {
         "files": ["test/postgres/booking-edges-hold.test.ts"],
-        "namePattern": "Hold starts from the order’s dates; other hours are compared; a later change is said and moves nothing"
+        "namePattern": "Hold starts from the order’s dates; other hours are compared; a booked date is not changed beside its booking"
       },
       "kills": [
         {
           "file": "test/postgres/booking-edges-hold.test.ts",
-          "name": "Hold starts from the order’s dates; other hours are compared; a later change is said and moves nothing",
+          "name": "Hold starts from the order’s dates; other hours are compared; a booked date is not changed beside its booking",
           "expected": "the review did not compare the hours"
         }
       ]
