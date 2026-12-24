@@ -1,4 +1,4 @@
-// postgres-suite: postgres-302 (estimate 200 s)
+// postgres-suite: postgres-307 (estimate 200 s)
 /**
  * CANCEL-EFFECTS-1 review fixes on PostgreSQL, on a Visit whose line table
  * "Items" owns a booking role of its own ("Item unit"; Customize offers a
