@@ -23,13 +23,13 @@ Owner's rules in the shipped application: none (0 formula rules, a test holds th
 ## Decided
 - S15 says refused for tomorrow, S16 accepted for Monday. Nothing recorded tells them apart: accepted, with the warning.
 - A real no-show that is to be hired again: hold it for the new hours first, then put the dates to them. From then on the old booking is not handed over any more.
-- Limit: units booked together (a group) are not handed over late on the page, as they are not in time.
+- Limit: units booked together (a group) or by kind are not handed over late. Their dates stay kept all the same, until they are held again. An extra Hold closes the older booking for good; the page says so before it.
 - 4 holds only where the owner chose "Hold takes its hours from the dates". Without that link nothing says the dates are the booking's.
 - Two older tests changed a booked order's date and read "The booking was not moved". By this brief the date is refused: they now test that, and the note where other hours were chosen at Hold.
 - Controls of 0131, 0139 and 0254 whose text moved now name 0272; three web controls follow their reworded line.
 
 ## Review round 1 (REVISE at ff70f5d7a), both cured
-B1: an edit read the bookings before it had the row; a Hold in between left dates and booking apart. The lock now comes first; tested with two connections, both ways round. B2: the end of an over booking could be typed past the next customer and the late hand-over still went through; refused now. Small points 1, 2 and 4 built, 3 is the limit above.
+B1: a date that was CLEARED was judged without the row lock where no rule reads it; a Hold in between left dates and booking apart. (A typed date was locked already.) The lock now comes first, for an edit and for a move; tested with two connections, both ways round. B2: the end of an over booking could be typed past the next customer and the late hand-over still went through; refused now. Small points 1, 2 and 4 built, 3 is the limit above.
 
 ## For the join
 - S29 (closing the hire of a lost unit) is not cured here; its test still says TODAY WRONG.

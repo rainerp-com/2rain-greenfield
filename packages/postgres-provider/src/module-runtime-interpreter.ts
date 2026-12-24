@@ -8384,10 +8384,10 @@ async function prepareMutationBody(
       true,
       [],
       // HIRE-RIGHT-1: a date that is also a booking's is judged under the
-      // record's own row lock, which a Hold and a hand-over take too.
+      // record's own row lock, which a Hold and a hand-over take too: also
+      // when it is cleared, and by a move that writes it.
       bindings.length > 0 ||
-        (kind === 'updateRecordEffect' &&
-          givesABookingItsHours(request.view, entity.entityId, input.patch)),
+        givesABookingItsHours(request.view, entity.entityId, input.patch),
       input.editCompany,
     ));
   if (!prior) {

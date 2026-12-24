@@ -14,6 +14,15 @@ import {
   bookingRuleTargets,
   draftResourceStatusChange,
 } from '../../packages/customization/src/booking-rules.js';
+import {
+  draftSlotPeriod,
+  slotPeriodTargets,
+} from '../../packages/customization/src/booking-slot-period.js';
+import {
+  bookableResourceTargets,
+  bookingOwnerTargets,
+  draftBookingSlot,
+} from '../../packages/customization/src/index.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { pageOf } from '../helpers/booking-edges-world.js';
 import type { World } from '../helpers/booking-slot-ui-world.js';
@@ -33,7 +42,7 @@ import {
   withProofWorld,
   words,
 } from '../helpers/proof-world.js';
-import type { Step } from '../helpers/three-in-one-setup.js';
+import { recordType, set, type Step } from '../helpers/three-in-one-setup.js';
 
 type Row = Record<string, unknown>;
 const stage = (local: string) => `${N}state.${PUMP}_${local}`;
@@ -57,13 +66,64 @@ const stages = (passes: boolean): Step => ({
   },
 });
 
+/** Loans book a pump too, for dates that may be left empty; no rule reads them. */
+const LOAN = 'custom_loans';
+const loans: readonly Step[] = [
+  {
+    name: 'Loans',
+    draft: () =>
+      set([
+        recordType('Loans', [{ label: 'Name', type: 'text', required: true }]),
+        ...['Starts at', 'Ends at'].map((label) => ({
+          kind: 'addDateTimeField',
+          schemaVersion: 'northstar.date-time-field/v1',
+          target: { kind: 'tenantRecordType', recordTypeId: entity(LOAN) },
+          fieldId: `${N}field.${LOAN}_${label.toLowerCase().replace(' ', '_')}`,
+          label,
+          required: false,
+          zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
+        })),
+      ]),
+  },
+  {
+    name: 'A loan books one pump',
+    draft: (authored) =>
+      draftBookingSlot(
+        bookableResourceTargets(authored as never),
+        bookingOwnerTargets(authored as never),
+        {
+          kind: 'declareBookingSlot',
+          bookingSlot: {
+            action: 'declare',
+            ownerEntityId: entity(LOAN),
+            resourceEntityId: entity(PUMP),
+            role: 'pump',
+            roleLabel: 'Pump',
+          },
+        },
+      ) as never,
+  },
+  {
+    name: 'Hold takes its hours from the dates of the loan',
+    draft: (authored) => {
+      const targets = slotPeriodTargets(authored);
+      return draftSlotPeriod(targets, {
+        action: 'takePeriod',
+        slotId: targets.find((t) => t.ownerLabel === 'Loans')!.slotId,
+        start: `${N}field.${LOAN}_starts_at`,
+        end: `${N}field.${LOAN}_ends_at`,
+      }) as never;
+    },
+  },
+];
+
 test(
   'late hand-overs and bookings for later',
   { timeout: 900_000 },
   async (t) => {
     await withProofWorld(
       'hire-right',
-      [...STOCK_STEPS, stages(false)],
+      [...STOCK_STEPS, stages(false), ...loans],
       async (w) => {
         await w.books();
         const alder = await w.party('Alder');
@@ -339,7 +399,7 @@ test(
         );
 
         await t.test(
-          'two people at once: a date is changed or the unit is held, never both',
+          'two people at once: a date is cleared or the unit is held, never both',
           async () => {
             await w.clock(Date.now());
             const z = await stocked(w, { code: '-T' });
@@ -349,7 +409,7 @@ test(
               CROSS JOIN LATERAL jsonb_array_elements(north_star_internal.booking_projection(
                 p.tenant_id,p.environment_id,p.release_id,'storageTargetPayload')->'entities') e
               WHERE e->>'entityId'=$1`,
-              [entity(HIRE)],
+              [entity(LOAN)],
             );
             // A statement waits at the gate before it has a lock of its own: the
             // edit after its checks, or the Hold with the hire's row in hand.
@@ -375,8 +435,12 @@ test(
               ['edit', `north_star_module."${tables[0]!.name}"`, 'UPDATE'],
               ['hold', 'platform.booking_commitments', 'INSERT'],
             ] as const) {
-              const one = await z.hire(alder, day(2), day(4));
-              await one.move('agree');
+              // Its end is cleared: a typed date takes the row lock by itself.
+              const loan = await w.create(LOAN, {
+                name: `Loan, ${first} first`,
+                starts_at: when(day(2)),
+                ends_at: when(day(4)),
+              });
               await w.pool.query(
                 `CREATE TRIGGER aaa_hire_right_gate BEFORE ${event} ON ${table} FOR EACH STATEMENT EXECUTE FUNCTION public.hire_right_gate()`,
               );
@@ -385,9 +449,22 @@ test(
               try {
                 await keeper.query('SELECT pg_advisory_lock($1)', [gate]);
                 const press = {
-                  edit: () =>
-                    refusal(w.edit(HIRE, one.id, { ends_at: when(day(9)) })),
-                  hold: () => refusal(one.hold(z.p1)),
+                  edit: () => refusal(w.edit(LOAN, loan, { ends_at: null })),
+                  hold: async () =>
+                    refusal(
+                      w.press(
+                        `${LOAN}_pump_hold`,
+                        await w.onRecord(LOAN, loan, {
+                          resourceId: first === 'edit' ? z.p1 : z.p2,
+                          quantity: '1',
+                          interval: {
+                            kind: 'time',
+                            start: day(2),
+                            end: day(4),
+                          },
+                        }),
+                      ),
+                    ),
                 };
                 const started = press[first]();
                 assert.ok(await waiting(atGate, 1), `the ${first} never came`);
@@ -414,7 +491,6 @@ test(
                   ? /booking\.staleOwnerRevision/u
                   : /MODULE_BOOKED_DATE_KEPT/u,
               );
-              if (first === 'hold') await one.cancel();
             }
           },
         );
@@ -458,6 +534,20 @@ test(
             const two = await booked(alder, z.p2, -4, -3, z);
             const old = two.booking()!;
             await w.pool.query('SELECT platform.booking_sweep_due(128)');
+            const task = page(two.id);
+            await task.post('pump_hold');
+            const input = `${N}input.${HIRE}_pump_hold`;
+            assert.match(
+              words(
+                await task.post('pump_hold', {
+                  taskStage: 'prepare',
+                  [`${input}_when:start`]: day(6),
+                  [`${input}_when:end`]: day(7),
+                  [`${input}_resource`]: z.p2,
+                }),
+              ),
+              /The last booking here, for .*, is over and nothing was handed over\. Holding now closes it for good/u,
+            );
             await two.hold(z.p2, day(6), day(7));
             assert.equal(await dates(two.id, day(7), day(6)), 'done');
             // The old booking is behind it now, also once the new one is off.

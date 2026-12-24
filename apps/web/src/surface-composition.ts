@@ -143,6 +143,7 @@ import {
   LATE_RECORD_NOTE,
   type LiveBookings,
   bookingsFor,
+  periodWords,
   loadLiveBookings,
   repeatedOffsets,
   resolveInterval,
@@ -6085,7 +6086,18 @@ async function submitTaskStage(
             text(recordValue(choice!, input.labelField!.targetId)),
             stateLabelFromId(marked, choice!.entityId),
           );
-        if (notYet) caution = [notYet, caution].filter(Boolean).join(' ');
+        // HIRE-RIGHT-1: a new booking leaves an older one behind for good.
+        const behind =
+          choice &&
+          hold?.resourceInputId === input.inputId &&
+          current.data.bookings?.status === 'ready'
+            ? current.data.bookings.lapsed?.slots.get(hold.slotId)
+            : undefined;
+        const closes =
+          behind &&
+          `The last booking here, for ${periodWords(behind.agreed, bookingZone(current.data))}, is over and nothing was handed over. Holding now closes it for good: if it did go out, go back and record that with Hand over first.`;
+        if (notYet || closes)
+          caution = [notYet, closes, caution].filter(Boolean).join(' ');
         if (!choice) error = 'Choose an available reference.';
         else
           referenceLabels[input.inputId] = text(

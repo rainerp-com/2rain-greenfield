@@ -238,7 +238,7 @@
     },
     {
       "name": "hire-right-dates-under-the-row-lock",
-      "claim": "A changed date of a record is judged under its row lock. Without that lock an edit and a Hold at the same moment both go through, and the two part.",
+      "claim": "A cleared date of a record is judged under its row lock (a typed one takes that lock by itself). Without it an edit and a Hold at the same moment both go through, and the two part.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "original": "givesABookingItsHours(request.view, entity.entityId, input.patch)",
       "replacement": "false",
@@ -248,7 +248,7 @@
       "kills": [
         {
           "file": "test/postgres/hire-right.test.ts",
-          "name": "two people at once: a date is changed or the unit is held, never both",
+          "name": "two people at once: a date is cleared or the unit is held, never both",
           "expected": "both went through"
         }
       ]
