@@ -35,10 +35,14 @@ One table, ten new functions, nine restated whole from their last text (0072: `t
 - `company-rule-pins.json` and the shipped release did not move.
 
 ## Controls (`test/evidence/SALES-TAX-T1.expected-red.json`)
-@@CONTROLS@@
+28, each run red and restored here: `t1-newest-wins-on-a-bill`, `t1-newest-wins-in-the-list`, `t1-newest-wins-for-one-code`, `t1-review-says-what-it-replaces`, `t1-second-name`, `t1-tax-twice`, `t1-place-unknown`, `t1-place-one-name`, `t1-name-on-bill`, `t1-number-on-bill`, `t1-place-on-bill`, `t1-void-frees`, `t1-correction-waits`, `t1-correction-keeps-prior`, `t1-changed-since-review`, `t1-rights-no-wider`, `t1-settings-one-company`, `t1-numbers-one-company`, `t1-history-one-company`, `t1-settings-one-customer`, `t1-accounts-need-the-books-right`, `t1-accounts-one-company`, `t1-tax-account-changed`, `t1-tax-account-kind`, `t1-tax-account-active`, `t1-tax-account-known-tax`, `t1-page-reads-closed`, `t1-registration-overlap`.
+The 30 re-pointed ones were run red and restored too, with `tax-function-execute` and `tax-company-scope`. Most ran on the commits before the last ones, which changed a column's name in the new table and test code only. Reviewer: the runner turns `$$` in a replacement into `$`; none holds it.
 
 ## Gates (sandbox PostgreSQL 16, bytes order, Node 22.22.2)
-@@GATES@@
+- PostgreSQL, final tree: `tax-settings` 19, `tax-catalog` 43, `document-tax` 14, `ledger-books-by-hand` 50, `staff-owner-seat-boundaries` 2, `engine-grants-explicit` 6, `docgen-bill` 21. Before the last wording and column name: `document-tax-issue` 14, `billing-supply-tax` 6, `open-item-payable-posting` 8, `open-item-issue-confirmation` 4, `staff-owner-seat-journey` 1, `staff-books-start` 2, `ledger-intercompany-gateway` 10. None red.
+- Typecheck, eslint and prettier on touched files, `check:schema` (294), `regen-shared --check`, `check:boundaries`, `check:app-release`, `expected-red validate` 6836.
+- Unit and architecture: 14 files named by the change, 131 green; the other 40 architecture files, 386 green. Red: the six tests BATCH-265 names as impossible in this sandbox (four need Docker, two a user that is not root).
+- With `en_US.utf8` one older test of `tax-catalog` is red here on sort order, as BATCH-265 says; green in bytes order, which gave the committed schema picture.
 
 ## Not verified
 - No page and no click: T2. No signed-in person has used it. The daily and full suites on GitHub.
