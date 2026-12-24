@@ -1,6 +1,6 @@
 # BATCH-267 — the shop and its tools: a document by email, one plan for all the work, and parts that go together in either order
 
-Status: IN PROGRESS (all pieces joined; the long gates are running)
+Status: IN PROGRESS (all seven pieces joined, code final; the long gates are running)
 CI tier: pending full
 Branch `packet/BATCH-267` from `origin/packet/BATCH-265` `4422a191a`, merged again at `0697430fc`. Integrator lane: no new feature. Critical by content: six migrations, the sign-in's wall of kinds, one workflow file. No workflow dispatched, no PR, no model call, no email.
 
