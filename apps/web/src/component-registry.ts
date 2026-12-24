@@ -753,6 +753,8 @@ export type SurfaceDataRenderState =
       readonly readyToBill?: string;
       /** REPEAT-BILL-1: "Ready to check" of an invoice type. */
       readonly readyToCheck?: string;
+      /** BUY-FROM-LIST-1: "Order from this list" of the Buying worklist. */
+      readonly orderFromList?: string;
       readonly bookingSetActions?: string;
       /** LINKED-STEP S1 (note §7): the linked hand-overs this record shows. */
       readonly linkedStepRuns?: string;

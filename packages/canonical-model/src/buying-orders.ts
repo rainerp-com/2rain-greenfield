@@ -113,3 +113,81 @@ export function orderLineAmount(quantity: string, price: string): string {
   );
   return `${String(cents / 100n)}.${String(cents % 100n).padStart(2, '0')}`;
 }
+
+/** A draft order that has the item already. */
+export interface DraftedOrder {
+  readonly orderId: string;
+  readonly order: string;
+  readonly quantity: string;
+}
+/** What was last paid, or asked, for one of the item in its own unit. */
+export interface LastPrice {
+  readonly price: string;
+  readonly currency: string | null;
+  /** When that order was made, and which one it is. */
+  readonly madeAt: string | null;
+  readonly orderId: string;
+  readonly order: string;
+}
+export interface PastSupplier {
+  readonly supplierId: string;
+  /** Null when it was not asked for, or there is none this person may read in
+   * the item's unit. */
+  readonly last: LastPrice | null;
+  readonly currency: string | null;
+  readonly placeId: string | null;
+}
+export interface BuyingFacts {
+  /** On orders that do not count as on order yet. */
+  readonly drafted: string;
+  readonly drafts: readonly DraftedOrder[];
+  /** Stands for every open line of the item: a press names what was read. */
+  readonly mark: string;
+  /** The newest first. */
+  readonly suppliers: readonly PastSupplier[];
+  readonly preferredSupplierId: string | null;
+  readonly leadTimeDays: number | null;
+}
+export interface BuyingRead {
+  readonly items: readonly {
+    readonly itemId: string;
+    /** The item's own unit: only a price for that is the price of one. */
+    readonly unit: string;
+    /** The supplier whose last price is wanted. */
+    readonly priceOf?: string;
+  }[];
+  readonly answer:
+    | {
+        /** The company's own day. */
+        readonly today: string;
+        readonly facts: ReadonlyMap<string, BuyingFacts>;
+      }
+    | 'withheld';
+}
+export interface OrderToMake {
+  readonly supplierId: string;
+  readonly name: string;
+  readonly currency: string | null;
+  readonly placeId: string | null;
+  readonly expected: string | null;
+  readonly lines: readonly {
+    readonly itemId: string;
+    readonly item: string;
+    readonly unit: string;
+    readonly quantity: string;
+    readonly price: string | null;
+  }[];
+}
+export type BuyingPress =
+  | {
+      readonly status: 'made';
+      readonly orders: readonly {
+        readonly orderId: string;
+        readonly supplierId: string;
+        readonly name: string;
+        readonly lines: number;
+      }[];
+    }
+  /** Something was ordered, or taken off, since these items were read. */
+  | { readonly status: 'changed'; readonly itemIds: readonly string[] }
+  | { readonly status: 'withheld' };

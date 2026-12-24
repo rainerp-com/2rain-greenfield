@@ -3,19 +3,70 @@
   "packet": "BUY-FROM-LIST-1",
   "entries": [
     {
-      "name": "declare-buying-orders-first-party-refused",
-      "claim": "declareBuyingOrders never writes onto a record type the owner did not build.",
-      "file": "packages/customization/src/apply/declare-buying-orders.ts",
-      "original": "    !isTenantId(String(entity.entityId))\n  )",
-      "replacement": "    (!isTenantId(String(entity.entityId)) && false)\n  )",
+      "name": "bfl-drafts-ordered-again",
+      "claim": "What stands on a draft order is not proposed again (silent harm: the same need ordered twice).",
+      "file": "packages/canonical-model/src/buying-orders.ts",
+      "original": "    exactUnits(item.projected) -\n    exactUnits(item.drafted);\n",
+      "replacement": "    exactUnits(item.projected);\n",
       "test": {
         "files": ["test/unit/declare-buying-orders-customize.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/declare-buying-orders-customize.test.ts",
-          "name": "declareBuyingOrders refuses a record type the owner did not build",
-          "expected": "\\+ 'applied'"
+          "name": "what is proposed: up to the minimum, less what will be there and what is ordered",
+          "expected": "a draft for the 3 stands already"
+        }
+      ]
+    },
+    {
+      "name": "bfl-on-order-ordered-again",
+      "claim": "What is on order counts: minimum 10, on hand 3, on order 4 proposes 3 (silent harm: 10 ordered beside the 4).",
+      "file": "packages/canonical-model/src/buying-orders.ts",
+      "original": "    exactUnits(item.projected) -\n",
+      "replacement": "    0n -\n",
+      "test": {
+        "files": ["test/unit/declare-buying-orders-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-buying-orders-customize.test.ts",
+          "name": "what is proposed: up to the minimum, less what will be there and what is ordered",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "bfl-amount-cut-off",
+      "claim": "The amount of a line is quantity times price rounded to cents, never cut off (silent harm: a cent too little on an order).",
+      "file": "packages/canonical-model/src/buying-orders.ts",
+      "original": "  const cents = roundHalfEvenRatio(\n    exactUnits(quantity) * exactUnits(price) * 100n,\n    one * one,\n  );\n",
+      "replacement": "  const cents = [roundHalfEvenRatio].length\n    ? (exactUnits(quantity) * exactUnits(price) * 100n) / (one * one)\n    : 0n;\n",
+      "test": {
+        "files": ["test/unit/declare-buying-orders-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-buying-orders-customize.test.ts",
+          "name": "the amount is quantity times price, rounded once to cents, half to even",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "bfl-second-kind-of-order",
+      "claim": "Only one kind of order is made from the list: a second one's drafts would not be seen by the first (silent harm: ordered twice).",
+      "file": "packages/customization/src/apply/declare-buying-orders.ts",
+      "original": "  if (other && other.entityId !== host.entityId)\n",
+      "replacement": "  if (other && other.entityId === '')\n",
+      "test": {
+        "files": ["test/unit/declare-buying-orders-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-buying-orders-customize.test.ts",
+          "name": "what it refuses, each in words",
+          "expected": "refused"
         }
       ]
     }
