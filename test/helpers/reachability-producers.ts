@@ -172,6 +172,7 @@ export const reachabilityProducers = [
     'test/unit/step-posting.test.ts',
     'test/unit/stored-set-replay.test.ts',
     'test/unit/agreed-prices.test.ts',
+    'test/unit/work-plan-read.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
@@ -302,6 +303,8 @@ export const reachabilityProducers = [
     'test/unit/step-posting-words.test.ts',
     'test/unit/steps-beside-others.test.ts',
     'test/unit/declare-document-email-customize.test.ts',
+    'test/unit/customization-work-plan.test.ts',
+    'test/unit/work-plan.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',

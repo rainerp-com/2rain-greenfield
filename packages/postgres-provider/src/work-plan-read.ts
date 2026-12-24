@@ -1,0 +1,670 @@
+import {
+  planWork,
+  workDayAfter,
+  WORK_PLAN_HORIZON_DAYS,
+  type WorkItem,
+  type WorkNotPlanned,
+  type WorkPhase,
+  type WorkPlanLine,
+  type WorkPlanPage,
+} from '@north-star/canonical-model';
+import type { BookingResourcePlanValue } from '../../canonical-model/src/booking-binding-schema.js';
+import { WHOLE_PLAN_WINDOW_DAYS } from '../../canonical-model/src/resource-window.js';
+import { CivilCalendar } from '../../canonical-model/src/civil-calendar.js';
+
+/**
+ * SHOP-PLAN-1: rows as stored to the plan one reader sees. The SQL is in the
+ * module interpreter beside the timeline it extends; everything here is a
+ * plain function of what was read, the zone and the instant.
+ */
+export interface WorkRow {
+  readonly recordId: string;
+  readonly phase: WorkPhase;
+  readonly resourceId: string | null;
+  readonly needed: string | null;
+  readonly afterId: string | null;
+  readonly earliest: string | null;
+  readonly fixed: string | null;
+  readonly due: string | null;
+  readonly priority: number | null;
+  readonly since: string | null;
+  readonly label: string;
+  /** The reader may open it from this List. */
+  readonly visible: boolean;
+  /** Seconds clocked; null when the reader may not see its time. */
+  readonly clocked: number | null;
+  /** Which diary names the bookings of this kind of work; 0 is the page's. */
+  readonly diary: number;
+  /** It belongs to the company the diary is read for. No reader is told whose
+   * the bookings of another company are. */
+  readonly inCompany: boolean;
+}
+export interface WorkResourceRow {
+  readonly recordId: string;
+  readonly label: string;
+  readonly atOnce: string | null;
+  readonly hours: string | null;
+}
+export interface TimeOffRow {
+  readonly resourceId: string;
+  readonly from: string;
+  readonly to: string | null;
+}
+
+/** A stretch of a resource's diary. */
+export interface BookedSpan {
+  readonly from: number;
+  /** Null: it is out past its agreed end, so nobody knows when it is back. */
+  readonly until: number | null;
+  /** Taken as a whole: a joined stretch does not say how many places it holds. */
+  readonly whole: boolean;
+  /** The planned work whose own booking this is. */
+  readonly work: string | null;
+  /** The diary it was read in. The first (0) holds every booking; a later one
+   * only names those of another kind of work, which the first shows joined. */
+  readonly diary: number;
+  /** The record of the page's own kind that booked it, planned or not. */
+  readonly owner: string | null;
+}
+/** Days of the diary read at once: the whole plan, and the day before it. */
+export const DIARY_DAYS = WHOLE_PLAN_WINDOW_DAYS;
+/** Resources read at once. */
+export const DIARY_RESOURCES = 20;
+/** Pages of the diary read for one plan, at most, whatever they are asked for:
+ * 1,200 machines with work, or some 30,000 bookings. */
+export const DIARY_READS = 60;
+/** How often one part is read again when a booking was made meanwhile. */
+const DIARY_TRIES = 3;
+
+const DAY = 86_400_000;
+const QUARTER = 900_000;
+/** More than anybody plans, and still an exact number of seconds. */
+const MOST_HOURS = 1_000_000_000n;
+
+/** A stored decimal of hours as whole seconds, a part of one rounded up. */
+export function hoursToSeconds(hours: string | null): number | null {
+  const read = hours === null ? null : /^(-?)(\d+)(?:\.(\d+))?$/u.exec(hours);
+  if (!read || read[1]) return hours === null ? null : 0;
+  if (BigInt(read[2]!) >= MOST_HOURS) return Number(MOST_HOURS * 3600n);
+  const part = read[3] ?? '';
+  const scale = 10n ** BigInt(part.length);
+  const total = BigInt(read[2]! + part) * 3600n;
+  return Number((total + scale - 1n) / scale);
+}
+
+/** Today in the business's zone. */
+export function planToday(zone: string, now: number) {
+  return new Date(Math.floor(new CivilCalendar(zone).wallAt(now) / DAY) * DAY)
+    .toISOString()
+    .slice(0, 10);
+}
+
+/**
+ * The working hours of each day from today, as instants: empty on a day that
+ * is not a working day; today only what is left of it, in whole quarters of
+ * an hour, so that the plan does not change with every minute.
+ */
+export function workingHours(
+  calendar: NonNullable<BookingResourcePlanValue['calendar']>,
+  zone: string,
+  now: number,
+): { readonly from: number; readonly until: number }[] {
+  const axis = new CivilCalendar(zone);
+  const today = Date.parse(planToday(zone, now) + 'T00:00:00Z');
+  const minutes = (clock: string) =>
+    Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3));
+  return Array.from({ length: WORK_PLAN_HORIZON_DAYS }, (_, n) => {
+    const wall = today + n * DAY;
+    const weekday = ((new Date(wall).getUTCDay() + 6) % 7) + 1;
+    const until = axis.resolveBoundary(wall + minutes(calendar.to) * 60_000);
+    if (!calendar.days.includes(weekday)) return { from: until, until };
+    const opens = axis.resolveBoundary(wall + minutes(calendar.from) * 60_000);
+    if (n > 0 || now <= opens) return { from: Math.min(opens, until), until };
+    const left = Math.floor(Math.max(0, until - now) / QUARTER) * QUARTER;
+    return { from: until - left, until };
+  });
+}
+
+/** What a day's hours leave once the diary is taken out of them. */
+export function dayRoom(
+  hours: { readonly from: number; readonly until: number },
+  own: number | null,
+  atOnce: number,
+  spans: readonly BookedSpan[],
+) {
+  const clip = (at: number) => Math.min(hours.until, Math.max(hours.from, at));
+  const inside = spans
+    .map((s) => ({ ...s, a: clip(s.from), b: clip(s.until ?? Infinity) }))
+    .filter((s) => s.b > s.a);
+  const cuts = [
+    ...new Set([hours.from, hours.until, ...inside.flatMap((s) => [s.a, s.b])]),
+  ].sort((a, b) => a - b);
+  let left = 0;
+  let open = 0;
+  let taken = 0;
+  let over = 0;
+  const twice = new Set<string>();
+  let twiceOther = false;
+  for (let n = 1; n < cuts.length; n += 1) {
+    const [a, b] = [cuts[n - 1]!, cuts[n]!];
+    const all = inside.filter((s) => s.a <= a && s.b >= b);
+    const here = all.filter((s) => s.diary === 0 || s.work !== null);
+    const used = here.some((s) => s.whole)
+      ? atOnce
+      : Math.min(atOnce, here.length);
+    const seconds = (b - a) / 1000;
+    left += (atOnce - used) * seconds;
+    taken += used * seconds;
+    if (used < atOnce) open += seconds;
+    // How many bookings there are at least. In one diary a joined stretch is
+    // beside the bookings it names; two diaries may show the same one.
+    const named = all.filter((s) => !s.whole);
+    const sure = Math.max(
+      named.length,
+      ...all
+        .filter((s) => s.whole)
+        .map((s) => named.filter((m) => m.diary === s.diary).length + 1),
+    );
+    if (sure > atOnce) {
+      over += (sure - atOnce) * seconds;
+      if (sure > named.length) twiceOther = true;
+      for (const s of named) {
+        const who = s.work ?? s.owner;
+        if (who === null) twiceOther = true;
+        else twice.add(who);
+      }
+    }
+  }
+  const length = (hours.until - hours.from) / 1000;
+  const most = own === null ? length : Math.min(length, own);
+  const whole = (n: number) => Math.max(0, Math.floor(n));
+  return {
+    left: whole(Math.min(left, most * atOnce - taken)),
+    open: whole(open),
+    most: whole(most),
+    /** Booked seconds, those that stand twice at one time counted twice. */
+    taken: whole(taken + over),
+    twice: { work: [...twice], other: twiceOther },
+    /** For each piece of work, its own booked seconds in this day. */
+    booked: inside.flatMap((s) =>
+      s.work === null
+        ? []
+        : [{ work: s.work, seconds: whole((s.b - s.a) / 1000) }],
+    ),
+  };
+}
+
+export interface WorkFacts {
+  readonly zone: string;
+  readonly now: number;
+  readonly from: string | undefined;
+  readonly shown: number;
+  readonly calendar: NonNullable<BookingResourcePlanValue['calendar']>;
+  readonly work: readonly WorkRow[];
+  /** Awaited records that are done. */
+  readonly finished: ReadonlySet<string>;
+  /** The resources the reader may read; no other is ever loaded. */
+  readonly resources: readonly WorkResourceRow[];
+  readonly timeOff: readonly TimeOffRow[];
+  readonly clocked: boolean;
+  readonly quotedLeftOut: boolean;
+  readonly unlisted: number;
+  readonly outside: WorkPlanPage['outside'];
+}
+export interface Diary {
+  readonly spans: ReadonlyMap<string, readonly BookedSpan[]>;
+  readonly down: ReadonlySet<string>;
+}
+const neededSeconds = (w: WorkRow) => {
+  const seconds = hoursToSeconds(w.needed);
+  return seconds === null || seconds <= 0 ? null : seconds;
+};
+
+/** The days that never change while the diary is read further. */
+export function planDays(facts: WorkFacts) {
+  const today = planToday(facts.zone, facts.now);
+  const hours = workingHours(facts.calendar, facts.zone, facts.now);
+  const horizon = hours.map((_, n) => workDayAfter(today, n));
+  const first =
+    facts.from !== undefined && facts.from > today ? facts.from : today;
+  const days = Array.from({ length: facts.shown }, (_, n) =>
+    workDayAfter(first, n),
+  ).filter((day) => day <= horizon.at(-1)!);
+  return { today, hours, horizon, days };
+}
+
+/** Places the work around what of the diary has been read. */
+export function placeWork(
+  facts: WorkFacts,
+  { today, hours, horizon }: ReturnType<typeof planDays>,
+  diary: Diary,
+) {
+  const off = new Map<string, [string, string][]>();
+  for (const { resourceId, from, to } of facts.timeOff) {
+    const spans = off.get(resourceId) ?? [];
+    // Typed the wrong way round, both days and those between are still off.
+    spans.push(to === null || to >= from ? [from, to ?? from] : [to, from]);
+    off.set(resourceId, spans);
+  }
+  const booked = new Map<string, { at: number; seconds: number }[]>();
+  /** Work with a booking still to come, in or outside working hours. */
+  const ahead = new Set<string>();
+  const none = {
+    left: 0,
+    open: 0,
+    most: 0,
+    taken: 0,
+    twice: { work: [], other: false },
+    booked: [],
+  };
+  const resources = facts.resources.map((r) => {
+    const own = hoursToSeconds(r.hours);
+    const away = off.get(r.recordId) ?? [];
+    const spans = diary.spans.get(r.recordId) ?? [];
+    const down = diary.down.has(r.recordId);
+    for (const s of spans)
+      if (s.work !== null && (s.until ?? Infinity) > facts.now + QUARTER)
+        ahead.add(s.work);
+    const atOnce = Math.min(
+      1000,
+      Math.max(1, Math.floor(Number(r.atOnce ?? 1))),
+    );
+    return {
+      id: r.recordId,
+      atOnce,
+      down,
+      days: hours.map((day, at) => {
+        if (
+          down ||
+          away.some(([a, b]) => horizon[at]! >= a && horizon[at]! <= b)
+        )
+          return none;
+        const room = dayRoom(day, own, atOnce, spans);
+        for (const { work, seconds } of room.booked) {
+          const list = booked.get(work) ?? [];
+          list.push({ at, seconds });
+          booked.set(work, list);
+        }
+        return room;
+      }),
+    };
+  });
+  const items = facts.work.map((w): WorkItem => ({
+    id: w.recordId,
+    phase: w.phase,
+    resourceId: w.resourceId,
+    needed: neededSeconds(w),
+    done: w.clocked ?? 0,
+    after:
+      w.afterId === null
+        ? null
+        : { id: w.afterId, finished: facts.finished.has(w.afterId) },
+    earliest: w.earliest,
+    fixed: w.fixed,
+    due: w.due,
+    priority: w.priority,
+    since: w.since,
+    name: w.label,
+    booked: booked.get(w.recordId) ?? [],
+  }));
+  const twice = new Set(
+    resources.flatMap((r) => r.days.flatMap((d) => d.twice.work)),
+  );
+  return {
+    resources,
+    plan: planWork({ today, work: items, resources }),
+    twice,
+    outside: new Set([...ahead].filter((id) => !booked.has(id))),
+  };
+}
+
+/**
+ * The one place that decides what leaves this read. Work the reader has no
+ * line for, and bookings, become one sum for each resource and day: no name,
+ * number, size or date of any single one of them.
+ */
+export function workPlanPage(
+  facts: WorkFacts,
+  frame: ReturnType<typeof planDays>,
+  placed: ReturnType<typeof placeWork>,
+  someHidden: boolean,
+  /** Names of records outside the plan, only those the reader may read. */
+  names: ReadonlyMap<string, string>,
+): WorkPlanPage {
+  const { today, horizon, days } = frame;
+  const { plan, resources } = placed;
+  const rows = new Map(facts.work.map((w) => [w.recordId, w]));
+  const planned = new Map(plan.planned.map((p) => [p.id, p]));
+  const given = new Map<string, { recordId: string; seconds: number }[]>();
+  for (const p of plan.planned)
+    for (const d of p.days) {
+      if (!rows.get(p.id)!.visible) continue;
+      const key = p.resourceId + ' ' + d.day;
+      const list = given.get(key) ?? [];
+      list.push({ recordId: p.id, seconds: d.seconds });
+      given.set(key, list);
+    }
+  const hidden = new Map<string, number>();
+  for (const p of plan.planned)
+    for (const d of p.days)
+      if (!rows.get(p.id)!.visible) {
+        const key = p.resourceId + ' ' + d.day;
+        hidden.set(key, (hidden.get(key) ?? 0) + d.seconds);
+      }
+  const ownBooked = new Map<string, number>();
+  for (const p of plan.planned)
+    for (const d of p.booked) {
+      const key = p.resourceId + ' ' + d.day;
+      ownBooked.set(key, (ownBooked.get(key) ?? 0) + d.seconds);
+    }
+  const line = (id: string, notPlanned: WorkNotPlanned | null) => {
+    const w = rows.get(id)!;
+    const p = planned.get(id);
+    const waits =
+      w.afterId !== null &&
+      w.phase !== 'started' &&
+      !facts.finished.has(w.afterId);
+    const before = waits ? rows.get(w.afterId!) : undefined;
+    const hours = neededSeconds(w);
+    return {
+      recordId: id,
+      label: w.label,
+      phase: w.phase,
+      resourceId: w.resourceId,
+      start: p?.start ?? null,
+      end: p?.end ?? null,
+      remaining: hours === null ? null : Math.max(0, hours - (w.clocked ?? 0)),
+      due: w.due,
+      spare: p?.spare ?? null,
+      marks: [
+        ...(p?.marks ?? []),
+        ...(placed.twice.has(id) ? (['bookedTwice'] as const) : []),
+        ...(placed.outside.has(id) ? (['bookedOutside'] as const) : []),
+      ],
+      notPlanned,
+      after: waits
+        ? {
+            recordId: before?.visible ? before.recordId : null,
+            label: before?.visible ? before.label : null,
+            end: before?.visible
+              ? (planned.get(before.recordId)?.end ?? null)
+              : null,
+          }
+        : null,
+    } satisfies WorkPlanLine;
+  };
+  return {
+    today,
+    days,
+    rows: facts.resources.map((r, n) => ({
+      recordId: r.recordId,
+      label: r.label,
+      down: resources[n]!.down,
+      days: days.map((day) => {
+        const room = resources[n]!.days[horizon.indexOf(day)]!;
+        const total = room.most * resources[n]!.atOnce;
+        const key = r.recordId + ' ' + day;
+        // Everything booked, but for the work that is shown by name because
+        // the booking is its own.
+        const promised = Math.max(0, room.taken - (ownBooked.get(key) ?? 0));
+        const who = room.twice.work.map((id) => {
+          const w = rows.get(id);
+          const label = w ? (w.visible ? w.label : undefined) : names.get(id);
+          return label === undefined ? null : { recordId: id, label };
+        });
+        const named = who.filter((w) => w !== null);
+        return {
+          total,
+          other: promised + (hidden.get(key) ?? 0),
+          work: given.get(key) ?? [],
+          ...(who.length || room.twice.other
+            ? {
+                twice: {
+                  work: named,
+                  other: room.twice.other || named.length < who.length,
+                },
+              }
+            : {}),
+        };
+      }),
+    })),
+    lines: [
+      ...plan.planned.map((p) => [p.id, null] as const),
+      ...plan.notPlanned.map((n) => [n.id, n.reason] as const),
+    ]
+      .filter(([id]) => rows.get(id)!.visible)
+      .map(([id, reason]) => line(id, reason)),
+    quotedLeftOut: facts.quotedLeftOut,
+    fullHours: facts.work.some((w) => w.clocked === null),
+    clocked: facts.clocked,
+    noPlan: null,
+    unlisted: facts.unlisted,
+    outside: facts.outside,
+    someBookingsHidden: someHidden,
+  };
+}
+
+/** The page when no whole plan can be made: a reason, never a part of one. */
+export function withoutPlan(
+  zone: string,
+  now: number,
+  quotedLeftOut: boolean,
+  noPlan: NonNullable<WorkPlanPage['noPlan']>,
+): WorkPlanPage {
+  return {
+    today: planToday(zone, now),
+    days: [],
+    rows: [],
+    lines: [],
+    quotedLeftOut,
+    fullHours: false,
+    clocked: false,
+    noPlan,
+    unlisted: 0,
+    outside: { count: 0, more: false },
+    someBookingsHidden: false,
+  };
+}
+
+/** One page of a diary, or why there is none: more bookings than one answer
+ * holds, a booking made between two pages, or no right to see them. */
+export type DiaryPage =
+  | {
+      readonly spans: readonly (BookedSpan & { readonly resourceId: string })[];
+      readonly down: readonly string[];
+      readonly cursor: string | null;
+      /** The reader is told whose bookings these are. */
+      readonly named: boolean;
+    }
+  | 'cut'
+  | 'changed'
+  | 'hidden';
+export interface DiaryPart {
+  readonly diary: number;
+  readonly resourceIds: readonly string[];
+  readonly date: string;
+  readonly days: number;
+  readonly cursor: string | null;
+}
+
+/**
+ * Reads the diary first and places the work once. A resource with work is read
+ * to the end of the plan's days, so that a booking counts however far ahead it
+ * is and every page shows one plan; a resource without work only on the days
+ * shown. An answer that would be cut is asked again for half the resources,
+ * then half the days; all of it together under one limit.
+ */
+export async function planAroundDiary(
+  facts: WorkFacts,
+  read: (part: DiaryPart) => Promise<DiaryPage>,
+  /** The names of records of the page's own kind the reader may read. */
+  namesOf: (
+    recordIds: readonly string[],
+  ) => Promise<ReadonlyMap<string, string>>,
+): Promise<WorkPlanPage | NonNullable<WorkPlanPage['noPlan']>> {
+  const frame = planDays(facts);
+  const spans = new Map<string, BookedSpan[]>();
+  const down = new Set<string>();
+  const axis = new CivilCalendar(facts.zone);
+  const midnight = (n: number) =>
+    axis.resolveBoundary(
+      Date.parse(workDayAfter(frame.today, n) + 'T00:00:00Z'),
+    );
+  /** Where each piece of work is done: a booking elsewhere is not its work. */
+  const placeOf = new Map(facts.work.map((w) => [w.recordId, w.resourceId]));
+  const busy = new Set(facts.work.map((w) => w.resourceId));
+  const ids = facts.resources.map((r) => r.recordId);
+  const firstShown = Math.max(0, frame.horizon.indexOf(frame.days[0] ?? ''));
+
+  /** Days `from` up to, not with, `to`; 0 is today. */
+  type Part = {
+    readonly diary: number;
+    readonly ids: readonly string[];
+    readonly from: number;
+    readonly to: number;
+  };
+  const parts: Part[] = [];
+  const ask = (
+    diary: number,
+    which: readonly string[],
+    from: number,
+    to: number,
+  ) => {
+    for (let n = 0; n < which.length; n += DIARY_RESOURCES)
+      for (let day = from; day < to; day += DIARY_DAYS - 1)
+        parts.push({
+          diary,
+          ids: which.slice(n, n + DIARY_RESOURCES),
+          from: day,
+          to: Math.min(to, day + DIARY_DAYS - 1),
+        });
+  };
+  ask(
+    0,
+    ids.filter((id) => busy.has(id)),
+    0,
+    WORK_PLAN_HORIZON_DAYS,
+  );
+  ask(
+    0,
+    ids.filter((id) => !busy.has(id)),
+    firstShown,
+    firstShown + frame.days.length,
+  );
+  for (const diary of new Set(facts.work.map((w) => w.diary)))
+    if (diary > 0) {
+      const theirs = new Set(
+        facts.work.flatMap((w) => (w.diary === diary ? [w.resourceId] : [])),
+      );
+      ask(
+        diary,
+        ids.filter((id) => theirs.has(id)),
+        0,
+        WORK_PLAN_HORIZON_DAYS,
+      );
+    }
+
+  let reads = 0;
+  const hidden = new Set<number>();
+  const nameless = new Set<number>();
+  const whole = async (
+    part: Part,
+  ): Promise<
+    | {
+        readonly found: readonly (BookedSpan & {
+          readonly resourceId: string;
+        })[];
+        readonly blocked: readonly string[];
+      }
+    | Extract<DiaryPage, string>
+    | 'tooMany'
+  > => {
+    const found: (BookedSpan & { readonly resourceId: string })[] = [];
+    const blocked: string[] = [];
+    let cursor: string | null = null;
+    do {
+      reads += 1;
+      if (reads > DIARY_READS) return 'tooMany';
+      const page: DiaryPage = await read({
+        diary: part.diary,
+        resourceIds: part.ids,
+        // One day earlier: a business day may begin after midnight.
+        date: workDayAfter(frame.today, part.from - 1),
+        days: part.to - part.from + 1,
+        cursor,
+      });
+      if (typeof page === 'string') return page;
+      found.push(...page.spans);
+      blocked.push(...page.down);
+      if (!page.named) nameless.add(part.diary);
+      cursor = page.cursor;
+    } while (cursor !== null);
+    return { found, blocked };
+  };
+  for (let part = parts.shift(); part; part = parts.shift()) {
+    if (hidden.has(part.diary)) continue;
+    let answer = await whole(part);
+    for (let n = 1; answer === 'changed' && n < DIARY_TRIES; n += 1)
+      answer = await whole(part);
+    if (answer === 'changed') return 'bookingsChanged';
+    if (answer === 'tooMany') return 'tooManyBookings';
+    if (answer === 'hidden') {
+      if (part.diary === 0) return 'bookingsHidden';
+      hidden.add(part.diary);
+      nameless.add(part.diary);
+      continue;
+    }
+    if (answer === 'cut') {
+      const { from, to } = part;
+      if (part.ids.length > 1) {
+        const half = Math.ceil(part.ids.length / 2);
+        parts.unshift(
+          { ...part, ids: part.ids.slice(0, half) },
+          { ...part, ids: part.ids.slice(half) },
+        );
+      } else if (to - from > 1) {
+        const middle = from + Math.ceil((to - from) / 2);
+        parts.unshift({ ...part, to: middle }, { ...part, from: middle });
+      } else return 'tooManyBookings';
+      continue;
+    }
+    // Cut to the days this part answers for, so that the day two parts share
+    // is never counted twice.
+    const [low, high] = [midnight(part.from), midnight(part.to)];
+    for (const { resourceId, ...span } of answer.found) {
+      const from = Math.max(low, span.from);
+      const until = Math.min(high, span.until ?? high);
+      if (until <= from) continue;
+      const work =
+        span.work !== null && placeOf.get(span.work) === resourceId
+          ? span.work
+          : null;
+      const list = spans.get(resourceId) ?? [];
+      list.push({ ...span, from, until, work });
+      spans.set(resourceId, list);
+    }
+    for (const id of answer.blocked) down.add(id);
+  }
+  // What was read before a diary turned out to be hidden does not count.
+  for (const [id, list] of spans)
+    spans.set(
+      id,
+      list.filter((s) => !hidden.has(s.diary)),
+    );
+  const placed = placeWork(facts, frame, { spans, down });
+  const strangers = [...placed.twice].filter((id) => !placeOf.has(id));
+  return workPlanPage(
+    facts,
+    frame,
+    placed,
+    // Booked time without a name may be this very work's own: then it stands
+    // there twice, once booked and once planned.
+    facts.work.some(
+      (w) =>
+        (!w.inCompany || nameless.has(w.diary)) &&
+        w.resourceId !== null &&
+        spans.get(w.resourceId)?.some((s) => s.whole),
+    ),
+    strangers.length ? await namesOf(strangers) : new Map(),
+  );
+}

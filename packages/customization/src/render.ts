@@ -159,6 +159,7 @@ import type {
   DocumentTemplatePointer,
   DocumentTemplateRevision,
 } from '../../canonical-model/src/document-template-schema.js';
+import { workPlanSentences } from './work-plan-revision.js';
 import {
   timelineLinkLabel,
   timelineNotShown,
@@ -1447,6 +1448,22 @@ export function renderReleaseDiff(input: {
           ? `Removes the timeline “${name}”. The ${owner} records stay.`
           : `${before ? 'Changes' : 'Adds'} the timeline “${name}” to ${owner}: one row per ${rowType}, by the link “${linkName}”, each ${owner} a bar from ${field(related.interval.start.fieldId)} to ${field(related.interval.end.fieldId)}${related.interval.endConvention === 'inclusiveCivil' ? ' (inclusive)' : ''}. Key facts: ${rows.body.facts.map((f) => field(f.fieldId)).join(', ') || 'none'}. ${timelineNotShown(linkName)} It adds no permissions; a person sees only the records they may already read.`,
       );
+    } else if (
+      rows?.body.sources[0]?.kind === 'plannedWork' &&
+      before?.revisionId !== rows.revisionId
+    ) {
+      // SHOP-PLAN-1: every choice of a work plan, for the approver.
+      const owner = entityLabel(to, rows.body.entityId);
+      const name = String(s.label);
+      if (s.lifecycle === 'retired')
+        lines.push(
+          `Removes the work plan “${name}”. The ${owner} records stay as they are.`,
+        );
+      else
+        lines.push(
+          `${before ? 'Changes' : 'Adds'} the work plan “${name}” of ${owner}.`,
+          ...workPlanSentences(to as never, rows.body),
+        );
     } else if (rows && before?.revisionId !== rows.revisionId) {
       const owner = entityLabel(to, rows.body.entityId);
       const name = String(s.label);

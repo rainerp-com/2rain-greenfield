@@ -368,6 +368,11 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     reason: 'staff account link eligibility is decided when a link is made',
   },
   // Pages, lists and pickers read the column live (note §4, "Emit, no action").
+  'surfaces[].calendarResourceRows.body.sources[].afterRelationId': {
+    class: 'emit',
+    reason:
+      'what work waits for is read live each time a work plan is worked out; nothing is stored',
+  },
   'surfaces[].composition.actions[].inputs[].eligibility.relationId': {
     class: 'emit',
     reason: 'picker eligibility, read live',

@@ -1,3 +1,4 @@
+import { workPlanChoices } from './work-plan-revision.js';
 import { draftedRecordFact, offeredRecordFacts } from './record-fact-draft.js';
 import { draftCustomerLinkFromInput } from './customer-link.js';
 import { changeKindDescriptor } from './change-kinds/index.js';
@@ -784,6 +785,39 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Booking roles that track hand-over and return, for exchanging the booked record while the booking goes on (addBookingSlotTasks with action allowExchange or stopExchange): whether it can be exchanged today (allowed), whether it moves stock (movesStock), and why it cannot be allowed as the app is now (problem):',
           ...targets.bookingSlotExchange.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.workPlans?.length
+      ? [
+          'Record types for a work plan (addWorkPlan), with the links, fields and stages it may name, whether a link’s machine or person has working hours, and its existing plan:',
+          ...targets.workPlans.map((o) =>
+            JSON.stringify({
+              entity: o.entityId,
+              label: o.label,
+              links: o.links.map(
+                ({ id, label, resourceLabel, hasHours, hours }) => ({
+                  id,
+                  label,
+                  resourceLabel,
+                  hasHours,
+                  hours,
+                }),
+              ),
+              neededFields: o.hours,
+              dates: o.dates,
+              wholeNumbers: o.numbers,
+              waitsFor: o.waits,
+              stages: o.stages,
+              plan: o.plan
+                ? {
+                    surface: o.plan.surfaceId,
+                    label: o.plan.label,
+                    lifecycle: o.plan.lifecycle,
+                    choices: workPlanChoices(o.plan.body),
+                  }
+                : null,
+            }),
+          ),
         ]
       : []),
     ...(targets.timelines?.length

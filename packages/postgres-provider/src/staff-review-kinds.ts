@@ -107,8 +107,8 @@ const EVERYDAY_KINDS = [
  * review of its own. None is done yet, so the command refuses them; the slice
  * that reviews one moves it to the list above. Also here: a step an action also
  * does (it may hand over a booking or draft an invoice), the two map kinds
- * (the page asks an outside map service) and "Send by email" (it reaches
- * somebody outside the company).
+ * (the page asks an outside map service), "Send by email" (it reaches somebody
+ * outside the company) and the work plan (it reads the booking diary).
  */
 export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'addBookingSlotTasks',
@@ -116,6 +116,7 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'addMapPlacement',
   'addMapViewRevision',
   'addRatePlanVersion',
+  'addWorkPlan',
   'bindRatePlan',
   'declareBookableResource',
   'declareBookingClass',

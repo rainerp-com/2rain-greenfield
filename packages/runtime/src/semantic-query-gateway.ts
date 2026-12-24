@@ -10,6 +10,9 @@ import {
   type TimelinePage,
 } from './timeline-read.js';
 import {
+  WHOLE_PLAN_WINDOW_SEGMENTS,
+  WINDOW_DAYS,
+  WINDOW_SEGMENTS,
   WindowRequestSchema,
   type ResourceWindowPage,
 } from '../../canonical-model/src/resource-window.js';
@@ -55,6 +58,8 @@ import { recordCatalogParse } from './catalog-parse-count.js';
 import {
   PROGRESS_REMAINING_CAPABILITY,
   TIME_ENTRIES_READ_CAPABILITY,
+  derivedStateFieldId,
+  workPlanFields,
   WORK_LOG_READ_CAPABILITY,
   QueryReadModelSchema,
   type QueryReadModel,
@@ -433,9 +438,28 @@ export interface SemanticQueryExecutionContext {
    * named as withheld, and so is a formula that reads it. Absent, all are.
    */
   readonly onlyTotals?: ReadonlySet<string>;
+  /** SHOP-PLAN-1: the diary of a whole plan, asked by `readDiary` alone. */
+  readonly wholePlanDiary?: true;
 }
 
+export interface DiaryAsk {
+  readonly windowQueryId: string;
+  readonly company: string;
+  readonly resourceIds: readonly string[];
+  readonly slotIds: readonly string[];
+  readonly date: string;
+  readonly days: number;
+  readonly cursor: string | null;
+}
+export interface DiaryAnswer {
+  readonly page: ResourceWindowPage;
+  /** This person is told whose bookings they are; else they are only taken. */
+  readonly named: boolean;
+}
 export interface SemanticQueryExecutionRequest {
+  /** SHOP-PLAN-1: reads one page of a released booking diary as this very
+   * request, with every check that read has. Only for a `plannedWork` view. */
+  readonly readDiary?: (ask: DiaryAsk) => Promise<DiaryAnswer | null>;
   readonly windowAuthority?: { owner: boolean; detail: boolean };
   readonly arguments: ImmutableJsonValue;
   readonly companyListScope?: Readonly<{
@@ -757,6 +781,79 @@ export class SemanticQueryGateway {
       : await read();
     assertRecordResultEnvelope(result);
     return result;
+  }
+
+  /**
+   * SHOP-PLAN-1: one page of a released booking diary, as an ordinary read of
+   * that query by the same person: nothing is allowed here that the booking
+   * calendar would refuse. Null: this person may not read it.
+   */
+  async #readDiary(
+    view: IssuedRequestRuntimeView,
+    ask: DiaryAsk,
+  ): Promise<DiaryAnswer | null> {
+    const q = registeredQueryFromPinnedView(view, ask.windowQueryId);
+    const owner = q?.readModel?.queries.owner;
+    const job = owner && registeredQueryFromPinnedView(view, owner.targetId);
+    const field = job?.selections[0]?.fieldId;
+    const label = q?.selections[0]?.fieldId;
+    if (!q || !field || !label) return null;
+    const detail = q.readModel!.queries.detail?.targetId;
+    const scope = q.legalEntityScope;
+    try {
+      const result = await this.#invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: q.queryId,
+          arguments: {
+            ...(scope
+              ? {
+                  [scope.operand.parameterId]:
+                    scope.cardinality === 'exactlyOne'
+                      ? ask.company
+                      : [ask.company],
+                }
+              : {}),
+            resourceWindow: {
+              company: ask.company,
+              date: ask.date,
+              days: ask.days,
+              slots: [...ask.slotIds],
+              resourceLabel: label,
+              ownerFields: [field],
+              filters: {},
+              ids: [...ask.resourceIds],
+              rows: 20,
+              segments: WHOLE_PLAN_WINDOW_SEGMENTS,
+              ...(ask.cursor ? { cursor: ask.cursor } : {}),
+            },
+          },
+        },
+        'records',
+        Object.freeze({ wholePlanDiary: true as const }),
+      );
+      assertRecordResultEnvelope(result);
+      if (result.outcome !== 'exact' || !result.resourceWindow) return null;
+      return {
+        page: result.resourceWindow,
+        named:
+          detail !== undefined &&
+          (await this.previewEligibility(view, detail, ask.company)) ===
+            'eligible',
+      };
+    } catch (error) {
+      if (
+        error instanceof SemanticQueryPolicyDeniedError ||
+        (error instanceof Error &&
+          (error.message.includes('booking.endpointUnavailable') ||
+            String((error.cause as Error | undefined)?.message).includes(
+              'booking.endpointUnavailable',
+            )))
+      )
+        return null;
+      throw error;
+    }
   }
 
   async #authorizeMapGroup(
@@ -1686,6 +1783,15 @@ export class SemanticQueryGateway {
       : undefined;
     if (
       windowAsk &&
+      ((windowAsk.days ?? 1) > WINDOW_DAYS ||
+        (windowAsk.segments ?? 1) > WINDOW_SEGMENTS) &&
+      !executionContext.wholePlanDiary
+    )
+      throw new MalformedSemanticQueryRequestError(
+        `A diary is read for at most ${String(WINDOW_DAYS)} days and ${String(WINDOW_SEGMENTS)} bookings at once.`,
+      );
+    if (
+      windowAsk &&
       (this.policyNarrowing || executionContext.legalEntityReadScope)
     )
       return unsupportedQueryResult(
@@ -1965,8 +2071,30 @@ export class SemanticQueryGateway {
         return readDispatchPage(this, view, timeline, timelineAsk);
       }
       const intervalSource = timeline.body.sources[0];
-      if (!intervalSource || intervalSource.kind !== 'relatedInterval')
+      if (
+        !intervalSource ||
+        (intervalSource.kind !== 'relatedInterval' &&
+          intervalSource.kind !== 'plannedWork')
+      )
         throw new Error('Timeline interval binding unavailable.');
+      if (
+        intervalSource.kind === 'plannedWork'
+          ? Object.keys(timelineAsk.filters).length ||
+            timelineAsk.cursor !== undefined ||
+            timelineAsk.resource !== undefined
+          : timelineAsk.withoutQuoted !== undefined
+      )
+        throw new MalformedSemanticQueryRequestError(
+          'Timeline selection unavailable.',
+        );
+      // SHOP-PLAN-1: every date, number and stage a plan reads of the work.
+      const planFields =
+        intervalSource.kind === 'plannedWork'
+          ? [
+              ...workPlanFields(intervalSource).map((f) => f.fieldId),
+              derivedStateFieldId(intervalSource.stages.machineId),
+            ]
+          : [];
       for (const [queryId, fieldIds, relationIds] of [
         [
           intervalSource.resourceListQueryId,
@@ -1983,17 +2111,23 @@ export class SemanticQueryGateway {
           [
             timeline.body.title.fieldId,
             ...timeline.body.facts.map((f) => f.fieldId),
+            ...planFields,
           ],
           [],
         ],
         [
           timeline.body.listQuery.queryId,
-          [
-            intervalSource.interval.start.fieldId,
-            intervalSource.interval.end.fieldId,
-            ...Object.keys(timelineAsk.filters),
-          ],
-          [intervalSource.relationId],
+          intervalSource.kind === 'plannedWork'
+            ? [timeline.body.title.fieldId]
+            : [
+                intervalSource.interval.start.fieldId,
+                intervalSource.interval.end.fieldId,
+                ...Object.keys(timelineAsk.filters),
+              ],
+          intervalSource.kind === 'plannedWork' &&
+          intervalSource.afterRelationId
+            ? [intervalSource.relationId, intervalSource.afterRelationId]
+            : [intervalSource.relationId],
         ],
       ] as const) {
         const dep = await this.#dependentAsRead(view, queryId, fieldIds);
@@ -2114,6 +2248,9 @@ export class SemanticQueryGateway {
           parameterValues,
           ...(mapGroupRead ? { mapGroupRead } : {}),
           ...(windowAuthority ? { windowAuthority } : {}),
+          ...(timeline?.body.sources[0]?.kind === 'plannedWork'
+            ? { readDiary: (ask: DiaryAsk) => this.#readDiary(view, ask) }
+            : {}),
           ...(rollups ? { rollups } : {}),
           view,
         }),

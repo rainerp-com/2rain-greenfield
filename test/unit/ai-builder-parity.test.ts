@@ -1000,6 +1000,10 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
     kind: 'addTimelineViewRevision',
     status: { via: 'draftTimelineViewFromInput' },
   },
+  'screen addWorkPlan': {
+    kind: 'addWorkPlan',
+    status: { via: 'draftWorkPlan' },
+  },
   'screen addValidation': {
     kind: 'addValidation',
     status: { via: 'literalValidationDraft' },

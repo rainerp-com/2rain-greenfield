@@ -12,6 +12,7 @@ import {
   blockHost,
   lineParent,
   LINE_TIME_TOTAL_NOTE,
+  WORK_PLAN_READER,
   LINE_TIME_TOTAL_QUERY_READER,
   normalizeApplicationPackage,
   timeClockEngineFacts,
@@ -178,8 +179,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     new RegExp(`requires version ${String(LINE_TIME_TOTAL_QUERY_READER)}`, 'u'),
   );
   // Above every family's number of its day, so no older runtime knows it; what
-  // joined later (STEPS-2, FEE-28-1, MANY-MAKERS-1, SEND-MAIL-1) stands above
-  // it, and no two share one.
+  // joined later (STEPS-2, FEE-28-1, MANY-MAKERS-1, SEND-MAIL-1, SHOP-PLAN-1)
+  // stands above it, and no two share one.
   assert.equal(QUERY_READER_MAXIMUM, LINE_TIME_TOTAL_QUERY_READER);
   const joined = [
     191,
@@ -188,6 +189,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     BILLING_REACHED_PERCENTAGE_SURFACE_READER,
     199,
     203,
+    WORK_PLAN_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

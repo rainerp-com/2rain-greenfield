@@ -1,3 +1,4 @@
+import { WORKSHOP, shopWithPlan } from '../helpers/work-plan-shop.js';
 import {
   DUE,
   dueTypes,
@@ -1637,6 +1638,22 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: EMAIL.quote,
   },
+  // SHOP-PLAN-1: a destination whose link to the machine was retired names it.
+  addWorkPlan: (() => {
+    const { chain, revision } = shopWithPlan(base, WORKSHOP);
+    const source = applied(base, chain.slice(0, -1));
+    const link = id('relation.custom_job_station');
+    const conflict = structuredClone(source);
+    declaration(conflict, 'relations', 'relationId', link).lifecycle =
+      'retired';
+    return {
+      source,
+      change: revision,
+      conflict,
+      subject: link,
+      code: 'INCOMPATIBLE_TYPE',
+    };
+  })(),
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 
 test('booking rules replay active and retired over label edits, a new field and a list arrangement', async () => {

@@ -60,6 +60,7 @@ export * from './board-revision.js';
 export * from './calendar-revision.js';
 export * from './resource-rows-revision.js';
 export * from './timeline-view-revision.js';
+export * from './work-plan-revision.js';
 export {
   CHANGE_KINDS,
   changeKindDescriptor,
