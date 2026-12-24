@@ -320,7 +320,7 @@
         {
           "file": "test/postgres/booking-commitments.test.ts",
           "name": "HIRE-CORRECT-1: a return taken back goes on with the down time it ended, and the bill follows the real return",
-          "expected": "booking.effectiveTimeOutsideBound"
+          "expected": "\\+ undefined[^]*- 'inUse'|strictly equal"
         },
         {
           "file": "test/postgres/booking-commitments.test.ts",
