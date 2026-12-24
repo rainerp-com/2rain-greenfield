@@ -150,8 +150,8 @@
       "name": "booking-busy-record-live-read",
       "claim": "C9: the record Tasks read the live answer, so a record with more than 512 past bookings or 4,096 history rows still offers Confirm and Cancel instead of losing them to booking.usageLimit.",
       "file": "apps/web/src/booking-task.ts",
-      "original": "      arguments: { recordId, ...scopeArgument, usage: { live: true } },",
-      "replacement": "      arguments: { recordId, ...scopeArgument, usage: { from: '0001-01-01T00:00:00Z', until: '9999-12-30T00:00:00Z' } },",
+      "original": "    arguments: { recordId, ...scopeArgument, usage: { live: true } },",
+      "replacement": "    arguments: { recordId, ...scopeArgument, usage: { from: '0001-01-01T00:00:00Z', until: '9999-12-30T00:00:00Z' } },",
       "test": {
         "files": ["test/postgres/booking-slot-ui-tasks.test.ts"],
         "namePattern": "^a record with more than 512 past bookings, and one with more than 4,096 history rows, still offers Cancel \\(and Confirm of a live hold\\)$"
