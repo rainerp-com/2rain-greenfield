@@ -27,7 +27,7 @@ export interface CompiledApprovalStep {
 }
 
 export interface CompiledApprovalAmount {
-  readonly source: 'field' | 'total' | 'orderTotal';
+  readonly kind: 'field' | 'total' | 'orderTotal';
   /** The figure's id, as the query below answers it. */
   readonly fieldId: string;
   /** The read that shows the figure: whoever may not read it cannot approve. */
@@ -190,7 +190,7 @@ export function compiledApprovalAmount(
 ): CompiledApprovalAmount | { readonly rule: string } {
   const read = recordReadQuery(source, entityId)?.queryId;
   const settle = (
-    compiled: Pick<CompiledApprovalAmount, 'source' | 'fieldId' | 'queryId'> & {
+    compiled: Pick<CompiledApprovalAmount, 'kind' | 'fieldId' | 'queryId'> & {
       readonly totalIds?: readonly string[];
     },
     currency: Currency,
@@ -235,7 +235,7 @@ export function compiledApprovalAmount(
       source.fields.some((field) => field.fieldId === currencyFieldId)
       ? settle(
           {
-            source: 'orderTotal',
+            kind: 'orderTotal',
             fieldId: totalOf(shown[0]!)!,
             queryId: shown[0]!.queryId,
           },
@@ -265,7 +265,7 @@ export function compiledApprovalAmount(
   }
   if (!rollups.length && !derived.length)
     return settle(
-      { source: 'field', fieldId, queryId: read },
+      { kind: 'field', fieldId, queryId: read },
       currencyOf(source, fieldId, entityId),
     );
   if (
@@ -290,7 +290,7 @@ export function compiledApprovalAmount(
     return { rule: OTHER_RECORDS };
   return settle(
     {
-      source: 'total',
+      kind: 'total',
       fieldId,
       queryId: read,
       totalIds: [...rollups, ...derived].map((one) => one.fieldId).sort(),

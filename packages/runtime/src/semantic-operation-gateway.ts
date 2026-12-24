@@ -7105,7 +7105,7 @@ function assertCompiledSteps(
   assertExactKeys(
     amount,
     [
-      'source',
+      'kind',
       'fieldId',
       'queryId',
       ...['currencyCode', 'currencyFieldId', 'totalIds'].filter((key) =>
@@ -7117,8 +7117,8 @@ function assertCompiledSteps(
   assertCanonicalId(amount.fieldId, 'approval amount fieldId', invalid);
   assertCanonicalId(amount.queryId, 'approval amount queryId', invalid);
   if (
-    !['field', 'total', 'orderTotal'].includes(String(amount.source)) ||
-    (amount.source === 'total') !== Array.isArray(amount.totalIds) ||
+    !['field', 'total', 'orderTotal'].includes(String(amount.kind)) ||
+    (amount.kind === 'total') !== Array.isArray(amount.totalIds) ||
     (amount.currencyCode !== undefined &&
       !/^[A-Z]{3}$/u.test(String(amount.currencyCode))) ||
     (amount.currencyFieldId !== undefined && amount.currencyCode === undefined)

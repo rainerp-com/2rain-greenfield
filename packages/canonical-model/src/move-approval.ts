@@ -369,7 +369,7 @@ export function compiledApprovalBindings(revision: BindingSource): {
     if (
       argumentFieldIds?.some(
         (id) =>
-          compiled.source !== 'orderTotal' ||
+          compiled.kind !== 'orderTotal' ||
           isAmountInput(revision, id) ||
           id === compiled.currencyFieldId,
       )

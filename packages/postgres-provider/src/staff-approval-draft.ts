@@ -140,9 +140,12 @@ export function staffApprovalDraft(
     const amountOpen =
       (await drafts.openedKinds?.(context))?.has('approvalAmount') === true;
     const types: Omit<MoveApprovalTarget, 'queryId'>[] = [];
-    for (const { queryId, amounts, ...type } of moveApprovalTargets(definition))
-      if (await readable([queryId]))
-        types.push({ ...type, ...(amountOpen && amounts && { amounts }) });
+    for (const { queryId, amounts, ...plain } of moveApprovalTargets(
+      definition,
+    )) {
+      const type = { ...plain, ...(amountOpen && amounts && { amounts }) };
+      if (await readable([queryId])) types.push(type);
+    }
     // READ-RIGHT-1: roles of the live design that may approve, not read. As the
     // moves above: a type the author may not read is not named to them.
     const blind: string[] = [];

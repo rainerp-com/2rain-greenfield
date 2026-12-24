@@ -211,12 +211,22 @@ test('an owner sets who approves from which amount by clicking, and it holds to 
         await passkeyDevice(context, theirs);
         await enroll(theirs, f, token);
         await signIn(theirs, f);
-        await giveRole(page, f, {
-          staffId,
-          person: 'Sam Lead',
-          company,
-          role: 'Lead',
-        });
+        // The staff worker applies the decision, as it does beside a deployment.
+        let given = false;
+        await Promise.all([
+          giveRole(page, f, {
+            staffId,
+            person: 'Sam Lead',
+            company,
+            role: 'Lead',
+          }).finally(() => (given = true)),
+          (async () => {
+            while (!given) {
+              await review.activations();
+              await new Promise((resolve) => setTimeout(resolve, 1000));
+            }
+          })(),
+        ]);
         const sam = (people.sam = ownerClicks(
           theirs,
           realm.erpOrigin,

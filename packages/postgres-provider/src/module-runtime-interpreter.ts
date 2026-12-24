@@ -6701,9 +6701,9 @@ export async function readApprovalAmount(
   const currency = declared.currencyFieldId
     ? text(record.values[declared.currencyFieldId])
     : (declared.currencyCode ?? null);
-  if (declared.source === 'field')
+  if (declared.kind === 'field')
     return { amount: text(record.values[declared.fieldId]), currency };
-  if (declared.source === 'orderTotal') {
+  if (declared.kind === 'orderTotal') {
     const cents = await pricedOrderTotal(
       client,
       storage,

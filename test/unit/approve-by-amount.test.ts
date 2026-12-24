@@ -164,7 +164,7 @@ const bound = (definition: ReturnType<typeof design>) =>
 test('exactly the limit is not above it, whatever the spelling', () => {
   const approval = {
     amount: {
-      source: 'field',
+      kind: 'field',
       fieldId: field('x'),
       queryId: `${NS}:query.x`,
       currencyCode: 'CAD',
@@ -224,7 +224,7 @@ test('an own record type and the purchase order compile, each with its own amoun
   assert.deepEqual(
     moves.get(`${NS}:operation.custom_claim_action_agree`)?.amount,
     {
-      source: 'total',
+      kind: 'total',
       fieldId: field('custom_claim_total'),
       queryId: `${NS}:query.custom_claim_get`,
       totalIds: [field('custom_claim_total')],
@@ -234,7 +234,7 @@ test('an own record type and the purchase order compile, each with its own amoun
   assert.deepEqual(
     moves.get(`${NS}:operation.purchase_order_release`)?.amount,
     {
-      source: 'orderTotal',
+      kind: 'orderTotal',
       fieldId: `${NS}:metric.order_total`,
       queryId: `${NS}:query.commercial_purchase_order_get`,
       currencyCode: 'CAD',

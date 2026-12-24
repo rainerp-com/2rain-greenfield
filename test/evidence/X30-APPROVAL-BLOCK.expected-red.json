@@ -141,8 +141,8 @@
       "name": "x30-state-writer-approved-edge",
       "claim": "The single state writer moves an approved edge only when the same transaction consumed a matching decision, whoever calls it; a capability on an approved edge is refused (X15).",
       "file": "packages/postgres-provider/src/record-state-move.ts",
-      "original": "    if (consumed.rows[0]?.consumed !== true)\n",
-      "replacement": "    if (consumed.rows[0]?.consumed !== true && false)\n",
+      "original": "      consumed.rows[0]?.consumed !== true &&\n",
+      "replacement": "      consumed.rows[0]?.consumed !== true &&\n      false &&\n",
       "test": {
         "files": ["test/postgres/x30-approval-block.test.ts"]
       },
