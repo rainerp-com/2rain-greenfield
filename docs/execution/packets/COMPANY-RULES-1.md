@@ -1,7 +1,7 @@
 # COMPANY-RULES-1, slices 1 and 2 — a customer's own rule is asked when a person presses the action
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by BATCH-267; its record says what the full CI showed)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51539038018
 Lane 2026-12-24, `packet/COMPANY-RULES-1` with `packet/BATCH-263` at its final record merged. Tier: Critical. Slice 1 accepted at 033ce634a. Slice 2 code final at 78c419dc6; review round 1 (REVISE) answered: product code final at 5c6d464fe, tests at f9b175e24. No migration, permission, grant or dependency. Operation reader **208** (it takes the place of slice 1's 194; provisional).
 Charter, design: `COMPANY-RULES-1-charter.md`, `-design.md`; the paragraph for slice 2: `-slice-2.md`.
 

@@ -106,7 +106,7 @@
         {
           "file": "test/unit/linked-step.test.ts",
           "name": "a release that holds no design declares no step and is still read",
-          "expected": "Cannot read properties of null (reading 'stateMachines')"
+          "expected": "a release without a design cannot be read"
         }
       ]
     }

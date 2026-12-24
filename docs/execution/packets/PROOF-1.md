@@ -1,7 +1,7 @@
 # PROOF-1 — Does it work on a database, or do we only think so?
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by BATCH-267; its record says what the full CI showed)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51539038018
 Branch `packet/PROOF-1`, on `packet/BATCH-263` 044fefa81. Tests and a list only: no product file, migration, reader, permission or dependency changes.
 
 ## Start

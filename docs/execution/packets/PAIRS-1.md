@@ -1,7 +1,7 @@
 # PAIRS-1 — Every two parts of Customize tried together, in both orders: what works, what refuses, and why
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by BATCH-267; its record says what the full CI showed)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51539038018
 Branch `packet/PAIRS-1` from `packet/BATCH-263`, merged again at 044fefa81. Tests and two documents only: no product code, migration, permission, grant, change kind, reader rung or dependency. No refusal is weakened. Critical by path: none. `.github/workflows/ci.yml` changes only as `regen-shared` writes it.
 
 ## Start
