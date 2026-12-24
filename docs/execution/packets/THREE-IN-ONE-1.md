@@ -43,7 +43,7 @@ Branch `packet/THREE-IN-ONE-1` from `packet/BATCH-253` 3fe4ec9f6 with `claude/ol
 | N8 Unit in repair, **two jobs** | works (`-one-unit`, `-service`) | the second job reads who has the unit too; it stays In repair until both let go, also by hand. A job does not close while its unit is in repair, and "Send to repair" says a customer waits; the owner chooses refuse or warn | BOOKING-EDGES-1 |
 | N9 A booked unit is not free stock | works (BOOKED-STOCK-1) | on hand stays 1 and "Held by bookings" says who holds it; a sales order cannot ship it, and the hand-over works (`-one-unit`) | |
 | N10 Several units, or a replacement | workaround | one hand-over per order: "Start a new Rental orders for the next rental" | several hand-overs on one record |
-| N11 Hand-over typed in after the booked time ended | gap | "This booking changed since you opened it", each time (seen) | record a late hand-over, or say what is wrong |
+| N11 Hand-over typed in after the booked time ended | works (HIRE-RIGHT-1) | recorded for the time typed; a second person's page from before it reads "This booking changed since you opened it" (`-rates`) | |
 | N12 Stock recorded more than 7 days late | gap | refused with a code instead of words; no screen changes the 7 days | a sentence, and a company setting |
 | N13 The fleet's wear | blocked | a loader stays at CAD 5,000 | depreciation; accounting choice, yours |
 | C1, C2 | works | no two boxes of the role screen read the same; a used SKU gets a sentence that names the field | BOOKING-EDGES-1 |

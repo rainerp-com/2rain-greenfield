@@ -64,6 +64,7 @@ import { previewPosting } from '../helpers/billing-drafts-world.js';
 import { hostChange, lineStockMember } from '../helpers/line-stock-fixture.js';
 import { declareItem } from '../helpers/open-item-fixture.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
+import { renderSurfaceRuntimeWithData } from '../../apps/web/src/surface-runtime.js';
 
 type Row = Record<string, unknown>;
 type World = AgentWorld & { close(): Promise<void> };
@@ -262,6 +263,44 @@ const attempt = (pending: Promise<unknown>) =>
       JSON.stringify(error, Object.getOwnPropertyNames(error as object)),
   );
 const RELEASE_REQUIRED = /bookingReleaseRequired|Cancel or return the booking/u;
+/**
+ * HIRE-RIGHT-1 (claim 6): `require_record_archivable` (0088) still refuses, and
+ * the refusal says why and the way out. That way out is on the record's page.
+ */
+async function archiveRefusedForItsBooking(
+  w: World,
+  owner: string,
+  recordId: string,
+  archive: Promise<unknown>,
+) {
+  const refused = await archive.then(
+    (value) => ({ code: null, message: JSON.stringify(value) }),
+    (error: unknown) => error as { code: unknown; message: string },
+  );
+  assert.deepEqual(
+    [refused.code, refused.message],
+    [
+      'MODULE_ARCHIVE_BOOKED',
+      'This record still has a booking. Cancel the booking first, then archive the record. Nothing was changed.',
+    ],
+    `a ${owner} was archived while its Bay was live`,
+  );
+  // On a page with stages the booking's buttons are in its actions menu.
+  const type = `custom_${owner}`;
+  const { queryGateway, operationGateway, operationMediation } = w.runtime;
+  const page = await w.runtime.entry.run(MANAGER, (view) =>
+    renderSurfaceRuntimeWithData(
+      view,
+      `/?surface=${encodeURIComponent(id(`surface.${type}_detail`))}&record=${recordId}&${encodeURIComponent(id(`parameter.${type}_get_legal_entity_scope`))}=${COMPANY}`,
+      { queryGateway, operationGateway, operationMediation },
+    ),
+  );
+  assert.match(
+    page.html,
+    /<(?:button|a)[^>]*>Cancel Bay<\/(?:button|a)>/u,
+    'the page offers no way to cancel the booking',
+  );
+}
 
 /** A Bay held and confirmed on the record, 09:00 plus `hour`. */
 async function bookBay(
@@ -513,18 +552,16 @@ test('document stock and line stock: a parts slip holding a Bay is neither confi
     assert.equal(await live(admin, slip!.id), 1);
     assert.equal(await movements(slip!.id), 0, 'stock moved on a refusal');
     // Archive, through the runtime: refused while the Bay is live.
-    const archive = await attempt(
+    await archiveRefusedForItsBooking(
+      w,
+      SLIP,
+      slip!.id,
       w.invoke(`custom_${SLIP}_archive`, {
         recordId: slip!.id,
         expectedRevision: (await w.read(`custom_${SLIP}`, slip!.id)).revision,
       }),
     );
-    // require_record_archivable (0088): any live booking, a P0001 refusal.
-    assert.match(
-      archive,
-      /sqlstate=P0001/u,
-      'a parts slip was archived while its Bay was live',
-    );
+    assert.equal(await stateOf(w, SLIP, slip!.id), READY);
     assert.equal(await live(admin, slip!.id), 1);
     await bay.cancel();
     ok(await post(await review(slip!.id, ISSUE), ISSUE));
@@ -684,11 +721,7 @@ test('posting: a receipt holding a Bay is not issued (no journal); once the Bay 
         recordId: other,
         expectedRevision: (await w.read('custom_receipt', other)).revision,
       });
-    assert.match(
-      await attempt(archive()),
-      /sqlstate=P0001/u,
-      'a receipt was archived while its Bay was live',
-    );
+    await archiveRefusedForItsBooking(w, RECEIPT, other, archive());
     assert.equal(await live(admin, other), 1);
     await held.cancel();
     ok(await archive());
