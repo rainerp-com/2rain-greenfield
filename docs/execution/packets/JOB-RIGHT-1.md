@@ -1,8 +1,8 @@
 # JOB-RIGHT-1 — What was agreed stays, no second way past the books, a type ends without its old work, and a job says what is still out
 
-Status: IN PROGRESS
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/JOB-RIGHT-1` from `packet/BATCH-263` fe176fb12, with PROOF-1 and PAIRS-1 merged (tests and lists). Critical: money. Code final of round 0: c861e5410; round 1 answers the review of b89fcc1b5, round 2 that of a5ae6cb30. The design read (a7aac582b) said GO with answers; all are built in.
+Branch `packet/JOB-RIGHT-1` from `packet/BATCH-263` fe176fb12, with PROOF-1 and PAIRS-1 merged (tests and lists). Critical: money. Rounds 1 and 2 answer the reviews of b89fcc1b5 and a5ae6cb30; code ACCEPTED at d1f075b15, then BATCH-265 merged (e11cba8c2). The design read (a7aac582b) said GO with answers; all are built in.
 
 ## Start
 - **Exists:** a locked stage refuses edits (BOOKED-STAGES-1); `guardMove` makes an action wait for a fact; a link refuses the archive of what it names; a posting rule names one step.
@@ -49,6 +49,15 @@ A line that reads its section's metres shows a section's number, so its total ma
 
 ## Numbers and shared files
 Operation readers 217 (`KEPT_RECORDS`) and 218 (`PARTS_SETTLED`); 215 is HIRE-RIGHT-1's. PostgreSQL shards 310 to 314. `part-pairs.json` has four new parts; its two orders with a second posting action are refused now, with the sentence. Control `g16-archived-target-read` re-pointed to the new text.
+
+## Controls
+22 of this packet and the re-pointed `g16-archived-target-read`, each red and restored. On the merged code: the nine `kept-*` on PostgreSQL that hold, compare, name or cross a record, the two `ended-kind-*`, `kept-progress-held`, `second-way-untold` and g16. On d1f075b15, before the merge: `second-way-past-a-posting`, the two `*-older-runtime`, `kept-decided-by-a-customer`, `kept-total-over-links`. On b89fcc1b5, before round 1: the four `parts-*`; the code they change is the same since. Three expected texts were corrected after a run, never a claim.
+
+## Gates
+On the merged code, all green. Typecheck; `expected-red validate` 6487 entries in 552 lists; `regen-shared --check`. Unit files: kept-records 15, record-move-after 4, staff-review-kinds 9, reader-rung-registry 4, ai-builder-parity 49, part-pairs 110. PostgreSQL files (subtests and their file): kept-figures 7, kept-records 6, kept-records-links 1, kept-records-clicks 5 (browser), parts-settled 7, proof-make-price 12, proof-repair-bill 11, part-pairs-order 5, g16-linked-reads 6. On the first merge (df17e4233): lint, app and demo release, lineage, boundaries, schema, contracts.
+
+## Not verified
+Not run here on this code, by the ruling ("no long local gates"): the full unit, walkthrough, compile-perf, compiler, integration, agent, architecture and locale suites and every other PostgreSQL file. Claim 6 was measured again on the merged code: the same two digests as on PROOF-1 before this packet. No real model was called.
 
 ## Test it yourself
 1. Customize: a type "Jobs" with the stages Quote, Agreed, Closed; a type "Sections" with an amount, a link to a job and the stages New, Included; a total on Jobs over the included sections.
