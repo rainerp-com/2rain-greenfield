@@ -88,9 +88,10 @@ test(
           pump: string,
           from: number,
           to: number,
+          of = y,
         ) => {
           await w.clock(day(-6, '10:00'));
-          const one = await y.booked(customer, pump, day(from), day(to));
+          const one = await of.booked(customer, pump, day(from), day(to));
           await w.clock(Date.now());
           return one;
         };
@@ -126,9 +127,14 @@ test(
           'a hand-over typed after the agreed end is recorded on the page, before and after the clock settled it',
           async () => {
             for (const settled of [false, true]) {
-              // A pump of its own each time: no booking is made in a unit's past.
-              const pump = settled ? await y.pump('P-4') : y.p1;
-              const one = await booked(alder, pump, -4, -3);
+              // Pumps of its own each time: none is booked in its own past.
+              const set = settled
+                ? await stocked(w, {
+                    code: '-S',
+                    since: new Date(at(day(-6))).toISOString(),
+                  })
+                : y;
+              const one = await booked(alder, set.p1, -4, -3, set);
               if (settled) {
                 await w.pool.query('SELECT platform.booking_sweep_due(128)');
                 const { rows } = await w.pool.query<{ state: string }>(
@@ -143,7 +149,7 @@ test(
               );
               assert.match(review, /Handed over on /u);
               assert.doesNotMatch(answer, /changed since you opened it/u);
-              assert.equal(await y.pieces(), '2/1');
+              assert.equal(await set.pieces(), '2/1');
               const actions = words(await page(one.id).actions());
               assert.ok(!actions.includes('Hand over Pump'), actions);
               // Every step after it takes the booking as any other.
@@ -174,7 +180,7 @@ test(
                   ...(back?.arguments ?? {}),
                 }),
               );
-              assert.equal(await y.pieces(), '3/0');
+              assert.equal(await set.pieces(), '3/0');
               assert.equal(await one.generate(), 'succeeded');
               assert.deepEqual(await one.amounts(), ['180.00']);
               assert.equal(await one.generate(), 'succeeded');
