@@ -33,17 +33,17 @@ Counted at the browser: every click, and every field typed or picked. "Wait" is 
 | **Set-up in all** | **156** | **88** | **about 12 minutes** |
 | The business itself: visit, quote, parts, time, bill, payment, books | 135 | 67 | 2:49 |
 
-An owner who goes this fast is stopped once: the sign-in service takes 30 requests from one address in 15 minutes, signing in is six of them, an approval on Decisions four, a customer's access six. Six designs and one customer make 36. The count was read in a run (30 of 30 used); the words, from the code: "Too many requests came from this network address. Wait 5 minutes, then try again." Decisions also asks for "Find pending decisions" each time, although the link "Ready on Decisions" was followed from one change.
+An owner who goes this fast is stopped once: the sign-in service takes 30 requests from one address in 15 minutes, signing in and linking the owner's contact are six of them, an approval on Decisions four, a customer's access six. Six designs and one customer make 36. The count was read in a run (30 of 30 used); the words, from the code: "Too many requests came from this network address. Wait 5 minutes, then try again." Decisions also asks for "Find pending decisions" each time, although the link "Ready on Decisions" was followed from one change.
 
 ## 1. Rental: the amounts, before the first run
 Two machines at 12,000.00 and 4 filters at 18.50 are bought: 24,000.00 + 74.00 = 24,074.00. Prices: 100.00 a day, 400.00 a week, 1,000.00 for 28 days.
 
 | Step | Expected |
 |---|---|
-| Quote, approval, contract signed by the customer | prices 100.00, 400.00, 1,000.00 on the paper; nothing in the books |
+| Quote, approval, contract signed by the customer | prices 100.00, 400.00, 1,000.00 on the paper (not checked: the test sees only that it is a PDF); nothing in the books |
 | Hand-over of machine 1 | 1 at home, 1 out; stock value stays 24,074.00 |
 | Out 14 days and 23 hours (15 started days) | 2 x 400.00 + 1 x 100.00 = 900.00, below 1,000.00: nothing is billed yet |
-| Out 15 days and 1 hour (16 started days) | 2 x 400.00 + 2 x 100.00 = 1,000.00: the whole 28 days are billed, 1,000.00, while the machine is still out |
+| Out 15 days and 1 hour (16 started days) | 2 x 400.00 + 2 x 100.00 = 1,000.00: the whole 28 days are ready to bill, 1,000.00, while the machine is still out; a person presses |
 | Exchange for machine 2 | still 1 at home, 1 out; no new charge, value stays |
 | Return on day 33 | 2 at home, 0 out; 28 days 1,000.00 + 5 days min(500.00, 400.00) = 1,400.00 in all |
 | Check, repair with 2 filters and clocked time | 2 x 18.50 = 37.00 on the repair; 2 filters left, 37.00 |
@@ -54,14 +54,14 @@ Two machines at 12,000.00 and 4 filters at 18.50 are bought: 24,000.00 + 74.00 =
 ### What happened
 | Step | Result | What the person sees |
 |---|---|---|
-| Customer, items, books, stock accounts | clicks | |
+| Customer, items, books, stock accounts | clicks | the owner's Staff ID and their contact's record ID are copied by hand to link the two |
 | Machine in stock with a cost | clicks | "Name" of the machine is also its serial number |
 | Day, week and 28-day price | clicks | one rule, three prices, published together |
 | Quote and approval, alone | clicks | "Approved by the person who asked; nobody else checked it." Works because the form lets the owner name a role nobody holds |
 | Prices on the contract | by hand | the three prices on the paper are typed on the quote; the prices that are charged are published apart. Nothing compares the two |
 | Contract signed by the customer | clicks | "Signed v1 by Customer A" |
 | Hold, hand over | clicks | "1 EA of Compact loader moves from North depot to Out with customers." |
-| 28 days billed as soon as they are cheapest | clicks | not at 14 days 23 hours; at 15 days 1 hour "the 28-day price was reached", 1,000.00 |
+| 28 days ready to bill as soon as they are cheapest | clicks | not at 14 days 23 hours; at 15 days 1 hour "the 28-day price was reached", 1,000.00 |
 | Exchange | clicks | "The hours, the price and this record do not change. Time is billed as one stretch." |
 | Return | clicks | |
 | Check of the machine | by hand | nothing opens a check. It is a clocked note on the repair, or a record type of the owner's own ("Unit checks", a yes or no for each question: tried, works by clicking), and the owner must remember it |

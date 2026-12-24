@@ -10,21 +10,22 @@ Branch `packet/WHOLE-SHOPS-1` from `origin/main` 28e63b0b0. Tests and set-up onl
 - **Slice:** two journeys on the deployed sign-in, identity and worker processes, from a blank company, in Chromium.
 
 ## Answer
-1. **Both businesses work from a blank company to balanced books, by clicking.** The hire: 1,000.00 billed the moment 28 days is the cheapest price, while the machine is out, then 400.00; stock 24,037.00. The appliance job: 300.00 billed, 60.00 of parts.
+1. **Both businesses work from a blank company to balanced books, by clicking.** The hire: 1,000.00 is ready to bill the moment 28 days is the cheapest price, while the machine is out, and a person presses; then 400.00; stock 24,037.00. The appliance job: 300.00 billed, 60.00 of parts.
 2. **What a hire shop would miss most:** a machine in check or repair can be hired out, and nothing says so. For an owner who signs in there is no way to set that up. It works today only when we install it (GREEN-TAG-1).
 3. **What a repair shop would miss most:** a warranty line at 0.00 does not reach the invoice by itself; a visit cannot name its job; a job has no field for a diagnosis; its quote cannot be signed.
 4. **A trap for an owner who works alone:** "Opening a record needs an approval" locks their own jobs. The way out exists and neither the refusal nor the form for a new record names it: in "Approval of a move", choose the role Admin, which nobody holds.
-5. **An owner who sets up fast is stopped** by the sign-in service's 30 requests in 15 minutes: signing in, six approvals and one customer's access are 36. The journey waits, as a person must.
+5. **The price signed and the price charged are typed apart, and nothing compares them.** The three prices on the paper are typed on the quote; those that are billed are published apart. A slip bills something else than what was signed. The journey checks that the paper is a PDF; it does not read the prices on it.
+6. **An owner who sets up fast is stopped** by the sign-in service's 30 requests in 15 minutes: signing in, six approvals and one customer's access are 36. The journey waits, as a person must.
 
 **Set-up, counted at the browser:** rental 165 clicks, 101 fields and 14 minutes of waiting; appliance repair 156, 88 and 12 minutes. A person adds their own reading and typing. Nearly all of the wait is the staff worker preparing each design (70 to 150 s).
 
 ## Files
 - `test/postgres/whole-shop-rental.test.ts`, `whole-shop-appliance.test.ts`: the journeys. `test/helpers/whole-shops.ts`: what each owner clicks on Customize. `whole-shops-run.ts`: the run, the count, stock and books as shown.
 - `test/helpers/owner-clicks-contract.ts`: `visitCompany` takes any other form, and tells the count of each finished step. What its other journeys do is unchanged.
-- Regenerated: `package.json`, `scripts/run-matrix.sh`, `ci.yml` (shards 356 and 357, provisional).
+- Regenerated: `package.json`, `scripts/run-matrix.sh`, `ci.yml` (shards 454 and 455, given at the join).
 
 ## Not done by a person
-The hosting company's two steps (install, invitation); passkeys (a virtual device); the virus scanner's stand-in; home and saved addresses are opened by address. **The clock of the hire:** the database's clock for bookings and charges is set ahead to days 14, 15, 20 and 32 (`hireClock`), so its invoices carry dates in the future. The appliance shop moves no clock.
+The hosting company's two steps (install, invitation); passkeys (a virtual device); the virus scanner's stand-in; home and saved addresses are opened by address. the Staff page is opened by address too, and two ids, the owner's Staff ID and their contact's record ID, are copied by hand into two fields. **The clock of the hire** (`hireClock`): the database's clock is set ahead to days 14, 15, 20 and 32 for bookings and charges, and with them "today" in 16 ledger functions, among them the guard that refuses a document dated ahead and the trial balance. So the invoices are issued, and the balanced books are read, with the books' day 32 days ahead. Stock is recorded on the real day: stock dates over a 33-day hire are not proven, nor is the default date of an invoice (the test types it). The appliance shop moves no clock.
 
 ## Decisions
 - The check of a machine is a clocked note on its repair. A record type of the owner's own, "Unit checks" with a yes or no for each question, was made and used in an earlier run of this journey (18 clicks, 6 entries, 129 s more); it is left out because the file would pass the time limit of one shard. The limit is untouched.
@@ -33,7 +34,7 @@ The hosting company's two steps (install, invitation); passkeys (a virtual devic
 - A missing part is written down, not built.
 
 ## Controls (`test/evidence/WHOLE-SHOPS-1.expected-red.json`)
-`ws1-hire-billed-too-soon` and `ws1-job-billed-wrong-amount` (money), `ws1-exchange-stock-one-way` (stock), `ws1-unagreed-quote-billed` (who may be billed). Each was run by hand in a worktree of its own: the entry applied, its journey run, the declared text read, the file put back and compared with git. All four are red for the declared reason. The restored half is the plain green run of the same two files; the runner itself (`expected-red run`) was not used, because it runs each journey twice.
+`ws1-hire-billed-too-soon` and `ws1-job-billed-wrong-amount` (money), `ws1-exchange-stock-one-way` (stock: the database refuses such an exchange whole; it does not show that a wrong stock figure turns the journey red), `ws1-unagreed-quote-billed` (who may be billed), and `ws1-billed-amount-not-taken-off`, added at the join (the 1,000.00 taken off the last invoice; its run is in BATCH-269's record). The first four were each run by hand in a worktree of its own: the entry applied, its journey run, the declared text read, the file put back and compared with git. All four are red for the declared reason. The restored half is the plain green run of the same two files; the runner itself (`expected-red run`) was not used, because it runs each journey twice.
 
 ## Gates
 - PostgreSQL 16 (en_US.UTF-8), Chromium, Node 22.22.2: `whole-shop-rental` 1 of 1 (1,141 s), `whole-shop-appliance` 1 of 1 (1,008 s), each with another journey beside it; `returned-unit-repair` 1 of 1; `owner-clicks-contract-stock` 1 of 1 (it uses the changed `visitCompany`).

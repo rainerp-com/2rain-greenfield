@@ -4,8 +4,8 @@ Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/PREPAID-SPREAD-1` from `origin/main` 28e63b0b0. Critical: money, one migration. Used by at least two trades: insurance of rented machines, yearly licences of a workshop. No trade word is in the code.
 
-## Question for the owner (built as the brief says; nothing waits for it)
-**Equal months, or by days?** ADR-0093 §4 knows one split, by days, which income uses: 1,200.00 for a year gives January 101.91 and February 92.06. The brief asks for 100.00 a month, and 333.33, 333.33, 333.34. So costs are equal months, with the same rounding (floor of the running total, the last month takes the rest), and income stays by days. *Recommended:* yes; the ADR then needs one sentence. The same question stands open for income (DEFERRED-REVENUE-1, ruling 1).
+## Equal months
+Costs are split in equal months (1,000.00 over three: 333.33, 333.33, 333.34), by the floor of the running total; income stays by days. Ruled, and ADR-0093 section 4 says so since the join. The same question stands open for income (DEFERRED-REVENUE-1, ruling 1).
 
 ## What a person gets
 - **A customization.** On the form "Issue posting" of a supplier bill with lines: "Costs paid for several months: wait in Prepaid expense" (or Other current asset). The assistant has the same choice (`spreadCosts`). The lines get "Cost from" and "Number of months". The account is the company's own active account of that kind; with two of one kind and none assigned, the issue is refused in words.
