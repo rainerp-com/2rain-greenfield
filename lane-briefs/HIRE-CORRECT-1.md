@@ -38,3 +38,7 @@ Full text: claude/review-HIRE-CORRECT-1. Two holes of one kind, both in `credite
 - Small: once the record is rebooked, the reminder to credit a by-hand bill of the old booking stays until it is credited.
 If the one sum turns out larger than about a day's work, stop, push what you have and write why.
 Push `fix(HIRE-CORRECT-1): round 2, code final`; only this is read again.
+
+## PAUSE-RENT-1 is ACCEPTED (cf70dc058): after your one sum, merge it yourself
+Your migration restates three booking functions from the OLD text: take PAUSE-RENT-1's text and add your own lines. New silent case: a wrong return removes a planned stop, and taking that return back does not restore it, so rent runs on. Taking a return back restores the stop; a corrected return also moves the end of a stop. Tests to the cent for both. Then B3 (210.00) again on the merged functions, also for down time corrected or entered late after the return.
+Push the sum first (`fix(HIRE-CORRECT-1): round 2, code final`), then `merge(HIRE-CORRECT-1): PAUSE-RENT-1, code final`. Both are read together.
