@@ -363,6 +363,31 @@ const WORDS: readonly (readonly [
     () =>
       'These credit notes take back lines of a bill, and a bill with sales tax cannot be credited line by line: how its tax is taken back is not decided. Keep the bill without sales tax, or use credit notes that go against one account.',
   ],
+  [
+    /^“(.+)” waits for the signature “(.+)”, so it must lead to a state where the record can no longer be edited\.$/u,
+    (_, found) =>
+      `“${found![1]!}” waits for the signature “${found![2]!}”, and what was signed is not edited afterwards, not even with an approval. Take the editing in the stage it leads to off, or let another action wait for the signature.`,
+  ],
+  [
+    /^(.+) is also reserved by quantity through a group it belongs to/u,
+    (_, found) =>
+      `${found![1]!} is also booked by quantity through a group, which would hand a unit over without its stock. Take it out of that group first, or leave its stock as it is.`,
+  ],
+  [
+    /^The signature slot (“.+”) is retired, so its consent cannot change\.$/u,
+    (_, found) =>
+      `The signature ${found![1]!} was ended, so the words a customer agrees to in it stay as they were. Add a new signature with the words you want.`,
+  ],
+  [
+    /^A move that holds or releases stock, or that waits for a parts slip, is pressed by staff; a customer decision cannot make it\.$/u,
+    (_, found) =>
+      `${found![0]} Choose other actions for the customer, or take the hold off the action.`,
+  ],
+  [
+    'A list of steps hands over or takes back before it moves the same linked record.',
+    () =>
+      'A list of steps hands over or takes back first and moves the same linked record afterwards. Take the step that moves it off, add this one, and then add that one again.',
+  ],
   [/^(.*\S) \([a-z][\w.]*:[\w.]+\)$/u, (_, found) => found![1]!],
 ];
 

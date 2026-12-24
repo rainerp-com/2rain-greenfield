@@ -172,6 +172,7 @@ export const reachabilityProducers = [
     'test/unit/step-posting.test.ts',
     'test/unit/part-pairs-2.test.ts',
     'test/unit/part-pairs-5.test.ts',
+    'test/unit/pairs-fix.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',

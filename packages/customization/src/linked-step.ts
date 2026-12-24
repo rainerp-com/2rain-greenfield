@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { plainWords } from './refused-words.js';
+
 import {
   issuedFacts,
   linkableAction,
@@ -1060,7 +1062,7 @@ export function draftLinkedStep(
     ...(maker ? { madeBy: maker.facts.stepId } : {}),
   });
   const problem = stepListProblem(list, move.leadsTo);
-  if (problem) throw new Error(problem);
+  if (problem) throw new Error(plainWords(problem));
   if (choice.whenRefused && !step.mayStayUndone)
     throw new Error(
       `${step.operationLabel} either happens or stops the action; only a move of a linked record may stay undone.`,

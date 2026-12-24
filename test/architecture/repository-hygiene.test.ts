@@ -266,6 +266,7 @@ const suiteDefinitions = [
       'test/unit/openai-model.test.ts',
       'test/unit/opened-stages.test.ts',
       'test/unit/pack-postgres-shards.test.ts',
+      'test/unit/pairs-fix.test.ts',
       'test/unit/part-for-record.test.ts',
       'test/unit/part-pairs-1.test.ts',
       'test/unit/part-pairs-2.test.ts',
