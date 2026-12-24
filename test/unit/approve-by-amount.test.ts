@@ -190,7 +190,11 @@ test('exactly the limit is not above it, whatever the spelling', () => {
     ['-1000.00', 0],
     ['-5000', 1],
   ] as const)
-    assert.equal(needed(amount), steps, amount);
+    assert.equal(
+      needed(amount),
+      steps,
+      `APPROVE-BY-AMOUNT-1 exact: ${amount} asks for another number of approvals`,
+    );
   for (const amount of [null, '', '1e9', 'NaN', '1,000.00'])
     assert.equal(needed(amount), null, String(amount));
   const named = {
@@ -199,7 +203,11 @@ test('exactly the limit is not above it, whatever the spelling', () => {
   };
   assert.equal(approvalStepsNeeded(named, { amount: '5', currency: 'CAD' }), 0);
   for (const currency of ['USD', null])
-    assert.equal(approvalStepsNeeded(named, { amount: '5', currency }), 2);
+    assert.equal(
+      approvalStepsNeeded(named, { amount: '5', currency }),
+      2,
+      'APPROVE-BY-AMOUNT-1 currency: an amount was compared with limits in another currency',
+    );
   assert.equal(approvalStepsNeeded({}, undefined), 1);
 });
 
@@ -394,7 +402,11 @@ test('the form posts the limits it shows, and the change stores them', () => {
     /in the steps by amount only/u,
   );
   // Closed until it is opened by its own name, and the owner's to write.
-  assert.equal(partWaits(composed.change, new Set()), true);
+  assert.equal(
+    partWaits(composed.change, new Set()),
+    true,
+    'APPROVE-BY-AMOUNT-1 closed: limits can be sent for review with nothing opened',
+  );
   assert.equal(partWaits(composed.change, new Set(['approvalAmount'])), false);
   assert.equal(partWaits(on, new Set()), false);
   assert.equal(

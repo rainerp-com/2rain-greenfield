@@ -140,7 +140,7 @@
     },
     {
       "name": "pairs-fix-reviewed-pair-exact",
-      "file": "db/migrations/0287_staff_review_approval_with_stock.sql",
+      "file": "db/migrations/0294_approve_by_amount.sql",
       "claim": "Only the exact pair is shown to a reviewer: were a named approver let into it, a person without the owner seat could change who approves.",
       "original": "['kind','entity','action','requesterMayDecide'] = '{}'::jsonb\n      AND change#>>'{patches,1,kind}'",
       "replacement": "['kind','entity','action','requesterMayDecide','approver'] = '{}'::jsonb\n      AND change#>>'{patches,1,kind}'",

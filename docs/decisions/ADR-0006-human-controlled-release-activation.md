@@ -177,4 +177,10 @@ Orchestrator ruling, 2026-12-21, under the owner's 2026-12-20 decision
   while another active person is in the named role in that company, whatever
   version of the role they hold; the page names them and says to give them the
   role again or to name another role.
+- **By amount, in steps** (APPROVE-BY-AMOUNT-1, 2026-12-24, migration 0294). An
+  approval may name up to three approvers, each from an amount up, asked in that
+  order; every step is a request of its own under the rules above. The person who
+  asked decides none of them, with the sole-owner exception read per step: at the
+  owner's own step it is for an only owner, since nobody else could give it. One
+  person's yes counts for one step; the owner may add the owner's own.
 - No permission or grant is added or widened.

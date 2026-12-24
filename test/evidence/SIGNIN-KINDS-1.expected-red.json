@@ -95,7 +95,7 @@
     {
       "name": "kinds-set-loosens-approval",
       "claim": "Wider authority: a new stage beside an approval of edits, and inside a set taking a live approval off or naming who approves, need an author who holds the owner seat.",
-      "file": "db/migrations/0277_staff_change_admissions.sql",
+      "file": "db/migrations/0294_approve_by_amount.sql",
       "original": "    OR platform.staff_has_role(t,e,author,'staff-owner')\n",
       "replacement": "    OR true\n",
       "test": {
@@ -329,7 +329,7 @@
     {
       "name": "kinds-way-round-approval",
       "claim": "Wider authority (review B2): an action round a live approval needs an author with the owner seat, in the database.",
-      "file": "db/migrations/0277_staff_change_admissions.sql",
+      "file": "db/migrations/0294_approve_by_amount.sql",
       "original": "      WHEN 'extendLifecycle' THEN EXISTS (",
       "replacement": "      WHEN 'extendLifecycle' THEN false AND EXISTS (",
       "test": {
@@ -401,7 +401,7 @@
     {
       "name": "kinds-way-round-approval-of-edits",
       "claim": "A new stage or action on a type whose edits need an approval asks for the owner seat, in the database.",
-      "file": "db/migrations/0277_staff_change_admissions.sql",
+      "file": "db/migrations/0294_approve_by_amount.sql",
       "original": "ON stage->>'stateId'=held->>'targetId'",
       "replacement": "ON false",
       "test": {

@@ -63,7 +63,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
            JOIN platform.current_policy_roles r USING (tenant_id, environment_id, role_id)
            WHERE (m.tenant_id, m.environment_id, m.principal_id) = (s.tenant_id, s.environment_id, s.principal_id)
              AND m.revoked_at IS NULL AND r.revoked_at IS NULL
-             AND r.role_key = 'staff-business:' || p_role || ':' || r.role_id::text
+             AND r.role_key = concat('staff-business:', p_role, ':', r.role_id)
              AND (m.legal_entity_id IS NULL OR m.legal_entity_id = p_company)) END
        AND north_star_internal.move_approval_is_person(s.principal_id))
 $$;
@@ -86,11 +86,16 @@ DECLARE
   IF NOT own AND north_star_internal.move_approval_named(p_principal, p_target.decider_permission_id,
        p_target.decider_resource_id, p_target.legal_entity_id, p_excluded, p_role) THEN
     RETURN 'named-approver'; END IF;
+  -- The owner's own step: only another owner could decide it instead.
+  IF p_role = '@owner' THEN RETURN CASE
+    WHEN own AND platform.staff_has_role(north_star_internal.trusted_tenant_id(),
+        north_star_internal.trusted_environment_id(), p_principal, 'staff-owner')
+      AND NOT north_star_internal.move_approval_role_standing(p_principal, p_target.legal_entity_id, '@owner')
+    THEN 'sole-owner' WHEN own THEN 'selfRefused' END; END IF;
   IF platform.staff_has_role(north_star_internal.trusted_tenant_id(),
        north_star_internal.trusted_environment_id(), p_principal, 'staff-owner')
-     -- The owner's own step: only another owner could decide it instead.
-     AND (p_role = '@owner' OR NOT EXISTS (SELECT FROM north_star_internal.move_approval_other_people(p_principal,
-       p_target.decider_permission_id, p_target.decider_resource_id, p_target.legal_entity_id, p_excluded)))
+     AND NOT EXISTS (SELECT FROM north_star_internal.move_approval_other_people(p_principal,
+       p_target.decider_permission_id, p_target.decider_resource_id, p_target.legal_entity_id, p_excluded))
      AND NOT north_star_internal.move_approval_role_standing(p_principal, p_target.legal_entity_id, p_role) THEN
     RETURN 'sole-owner'; END IF;
   RETURN CASE WHEN own THEN 'selfRefused' END; END $$;
@@ -277,10 +282,11 @@ RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS 
   SELECT coalesce(CASE change->>'kind'
     WHEN 'saveStaffRole' THEN true
     WHEN 'requireApproval' THEN jsonb_typeof(change->'action')='string'
-      AND (change - ARRAY['kind','entity','action','required','approver','requesterMayDecide'] = '{}'::jsonb
-        -- APPROVE-BY-AMOUNT-1: or by amount, in its one exact shape.
-        OR (change - ARRAY['kind','entity','action','amount','steps'] = '{}'::jsonb
-          AND jsonb_typeof(change->'amount')='object' AND jsonb_typeof(change->'steps')='array'))
+      AND change - ARRAY['kind','entity','action','required','approver','requesterMayDecide'] = '{}'::jsonb
+      -- APPROVE-BY-AMOUNT-1: or by amount, in its one exact shape.
+      OR (jsonb_typeof(change->'action')='string'
+        AND change - ARRAY['kind','entity','action','amount','steps'] = '{}'::jsonb
+        AND jsonb_typeof(change->'amount')='object' AND jsonb_typeof(change->'steps')='array')
     WHEN 'changeSet' THEN change - ARRAY['kind','patches'] = '{}'::jsonb
       AND jsonb_typeof(change->'patches')='array' AND jsonb_array_length(change->'patches')=2
       AND change#>>'{patches,0,kind}'='requireApproval'

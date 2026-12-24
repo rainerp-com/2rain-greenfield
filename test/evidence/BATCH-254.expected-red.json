@@ -117,7 +117,7 @@
     },
     {
       "name": "b254-lapsed-because-role-stands",
-      "file": "db/migrations/0236_sole_owner_while_role_stands.sql",
+      "file": "db/migrations/0294_approve_by_amount.sql",
       "claim": "The request list says that somebody in the named role ended the owner's unused approval (a person told a wrong reason acts on it): without the clause it says the owner may no longer approve.",
       "original": "\n          OR north_star_internal.move_approval_role_standing(a.decided_by, a.legal_entity_id, binding.approver_role)) THEN 'another'",
       "replacement": ") THEN 'another'",

@@ -112,7 +112,7 @@
     },
     {
       "name": "tio-approved-outside-the-role",
-      "file": "db/migrations/0222_named_approver.sql",
+      "file": "db/migrations/0294_approve_by_amount.sql",
       "claim": "Only the named role approves a rental quote: were the role not compared, a person with the approver's very permissions in another role would be offered Approve.",
       "original": "         AND r.role_key = 'staff-business:' || p_role || ':' || r.role_id::text",
       "replacement": "         AND r.role_key IS NOT NULL",

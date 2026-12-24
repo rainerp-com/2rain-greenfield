@@ -1,4 +1,4 @@
-// postgres-suite: postgres-172 (estimate 240 s)
+// postgres-suite: postgres-356 (estimate 240 s)
 /**
  * APPROVE-BY-AMOUNT-1: up to 1,000.00 nobody approves; above it a lead does;
  * above 10,000.00 the owner does too, after the lead. For a record type of the
@@ -173,10 +173,7 @@ test(
             permission('legal_entity_read'),
           ];
           const wide = [...narrow, permission('custom_claim_lines_read')];
-          await publish([
-            role('lead', 'Lead', narrow),
-            role('director', 'Director', wide),
-          ]);
+          await publish([role('lead', 'Lead', narrow)]);
           const lead = { kind: 'role', roleKey: 'lead' };
           const steps = [
             { above: '1000.00', approver: lead },
@@ -213,7 +210,7 @@ test(
                 { above: '1000.00', approver: lead },
                 {
                   above: '2000.00',
-                  approver: { kind: 'role', roleKey: 'director' },
+                  approver: { kind: 'role', roleKey: 'admin' },
                 },
               ],
             },
@@ -419,16 +416,16 @@ test(
               };
               const lea = await account('Lea Lead');
               const leo = await account('Leo Lead');
-              const dee = await account('Dee Director');
-              const dan = await account('Dan Director');
+              const dee = await account('Dee Admin');
+              const dan = await account('Dan Admin');
               const ada = await account('Ada Admin');
               await give(ada, 'Admin');
               /** Who approves the first step of this record type. */
               const first = (asked: Asked) =>
                 person(typeOf(asked) === 'purchase_order' ? ada : lea);
               await give(lea, 'Lead');
-              await give(dee, 'Director');
-              await give(dan, 'Director');
+              await give(dee, 'Admin');
+              await give(dan, 'Admin');
 
               await t.test(
                 'an approver who may not see the amount is refused in words, and may decline',
@@ -438,12 +435,12 @@ test(
                   const [shown] = (await history(asked, person(lea))).filter(
                     ({ approvalId }) => approvalId === id,
                   );
-                  assert.equal(shown?.amountHidden, true);
                   assert.equal(
-                    shown?.amountStep?.amount,
-                    null,
+                    shown?.amountHidden,
+                    true,
                     'APPROVE-BY-AMOUNT-1 hidden: the amount was told to a person who may not read it',
                   );
+                  assert.equal(shown?.amountStep?.amount, null);
                   assert.equal(
                     await decide(person(lea), id),
                     'amountReadRequired',
@@ -625,7 +622,7 @@ test(
                     'nextStep',
                   );
                   const [second] = await waiting(asked);
-                  await give(leo, 'Director');
+                  await give(leo, 'Admin');
                   assert.equal(
                     await decide(owner, second!.id),
                     'earlierStep',
@@ -633,7 +630,7 @@ test(
                   );
                   await give(leo, 'Lead');
                   assert.equal(await decide(owner, second!.id), 'decided');
-                  await give(leo, 'Director');
+                  await give(leo, 'Admin');
                   assert.equal(
                     await press(asked),
                     REQUIRED,
@@ -661,7 +658,7 @@ test(
                   const again = await ask(asked);
                   assert.equal(
                     (await waiting(asked))[0]?.role,
-                    'director',
+                    'admin',
                     'a standing yes of the lead was asked for again',
                   );
                   assert.equal(await decide(person(dee), again), 'decided');
@@ -685,6 +682,36 @@ test(
                       code: 'MODULE_MOVE_APPROVAL_AMOUNT_UNKNOWN',
                     });
                   }
+                },
+              );
+
+              await t.test(
+                'with a second owner, nobody gives the owner’s step to their own request',
+                async () => {
+                  const olga = await account('Olga Owner');
+                  await pool.query(
+                    `INSERT INTO platform.current_policy_memberships
+                       (tenant_id,environment_id,membership_id,principal_id,role_id)
+                     SELECT tenant_id,environment_id,gen_random_uuid(),$3,role_id
+                       FROM platform.current_policy_roles
+                      WHERE (tenant_id,environment_id,role_key)=($1,$2,'staff-owner') AND revoked_at IS NULL`,
+                    [tenantId, environmentId, olga],
+                  );
+                  const asked = await claim('12000');
+                  assert.equal(
+                    await decide(person(lea), await ask(asked, owner)),
+                    'nextStep',
+                  );
+                  const [second] = await waiting(asked);
+                  assert.equal(
+                    await decide(owner, second!.id),
+                    'selfRefused',
+                    'APPROVE-BY-AMOUNT-1 two owners: the owner approved their own request while another owner could',
+                  );
+                  assert.equal(
+                    await decide(person(olga), second!.id),
+                    'decided',
+                  );
                 },
               );
 
