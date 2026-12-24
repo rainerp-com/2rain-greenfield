@@ -251,6 +251,11 @@
           "file": "test/postgres/hire-corrections-owed.test.ts",
           "name": "credited, billed by hand, and credited again on the first invoice: 60.00 is owed the second time too",
           "expected": "bill CAD 60.00 by hand"
+        },
+        {
+          "file": "test/postgres/hire-corrections-owed.test.ts",
+          "name": "a credit for another reason is counted, named by its number, and said to be left out",
+          "expected": "bill CAD 20.00 by hand"
         }
       ]
     },
@@ -442,7 +447,7 @@
         {
           "file": "test/unit/hire-correct-one-sum.test.ts",
           "name": "credited, taken back and out again, in any order and under any rule: the next charge bills all of it, and nothing is by hand",
-          "expected": "The next charge bills the other"
+          "expected": "credited first"
         },
         {
           "file": "test/unit/hire-correct-one-sum.test.ts",
