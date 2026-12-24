@@ -8,17 +8,23 @@ Branch `packet/CREDIT-LIMIT-2` from `origin/main` 28e63b0b0. Critical: money and
 1. **The rule.** "Rule on an action" has a new choice: the customer's limit, what a record is worth (its own money field, or one of its lines added up) and the stages in which it counts as agreed work. Three figures count: open invoices less payments and credits; agreed and not billed; this record. Limit 5,000.00, open 3,200.00, agreed 1,000.00: 800.00 passes, 800.01 is stopped.
 2. **Every action from outside into those stages asks**, also one that is a step of another record's action, and one added later. The first stage cannot count.
 3. **Empty is no limit, 0.00 is nothing on credit.** What cannot be known stops in words: an amount not filled in, a record in another currency. Papers in another currency are named with number and amount, never converted.
-4. **The person reads** the three figures, the limit and what is over: on the review before the yes and in the refusal. Whoever may not read one of the types that count, or where another legal company's records count, reads only that the limit is reached.
+4. **The person reads** the three figures, the limit and what is over: on the review before the yes and in the refusal. Whoever may not read one of the types that count, or an agreed rate that counts, or where another legal company's records count, reads only that the limit is reached.
 5. **A person the company names may let one through:** a second action with a right of its own, and a text for the reason. The history keeps the action, the person and the reason. No new kind of right.
 6. **Two at once** never use the same room: one lock for each customer, the same one the built-in Confirm takes. The second is told to try again, or reads the new figures.
 7. **One rule, not two.** One module adds up the figures (`credit-exposure.ts`) and the built-in Confirm asks it: it counts the own types, they count it.
 
 ## The design read (ACCEPT with five rulings), each built and tested
 - **D1. Edits are asked too.** While a record counts as agreed, any write that makes it worth more, or changes its customer or currency, is refused by the same rule under the same lock; one that lowers it never is. It stands in the one place where every write of a record is prepared, so lines that are added, filled in by a button or brought back, worked-out prices and steps all pass it. 100.00 agreed, then 10,000.00: refused.
-- **D2. Nobody is stopped because the rule was added.** When the change goes live, every 0 that stands in that limit becomes empty, in the same transaction. A 0.00 found later was entered by a person who read what it means. Author and approver read the number of customers (counted by the server, bound into the approved text). Ten old customers at 0: no limit before and after.
+- **D2. Nobody is stopped because the rule was added.** When the change goes live, every 0 that stands in that limit becomes empty. Ten old customers at 0: no limit before and after. How, see round 2.
 - **D3. The yes holds for the figures it saw.** The review gives them one name, the confirmed input carries it back, and the writer compares under the lock. If they changed, nothing moves and the new figures are shown. A press that never showed them (board, assistant, automation) lets nothing through, nor does a person who may not read them. The limit is not raised: the record counts as agreed from then on.
 - **D4.** Cancelled or archived work leaves the sum at once; what is billed in part counts its rest. 10,000.00 with 40 % (its deposit too) billed: 4,000.00 open and 6,000.00 agreed; after a void 0.00 and 10,000.00.
 - **D5. Without the rule nothing changes:** the shipped app compiles to the same bytes, and company B's release, choices, prompt and approver's text have the same digests. New for B are only the choice `creditLimit` in the assistant's description of `guardMove` and the sentences that explain it (both texts compared). The built-in order reads 0 as "none" as before.
+
+## Round 2 (REVISE on 6dc9755a4), each cure with a test and a control
+- **B1. A line waits for the action that agrees its record.** A write on a line holds the record (`FOR SHARE`) before its stage is read, after the line's own row as every line write does. Two connections, both orders: the second waits, then 10,000.00 is refused; ten real races, no deadlock.
+- **B2. A 0 is emptied one time for each limit.** `platform.credit_limit_starts` (append only, one row per tenant and limit) keeps when, by which release and which customers. It runs after the switch in its transaction; a going live that fails at its very end leaves every 0. A later going live empties nothing, and the approver reads that a 0 now means nothing on credit. The customers at 0 are counted again at the review and at the approval ("3 now, and 2 when this was drafted"); the page after going live says how many it was in the end. Each changed customer's revision goes up.
+- **B3. Every record and invoice is read with its legal company.** A dollar invoice of a company the reader may not read is not named: only that the limit is reached.
+- A draft that is brought back is not asked, agreed work is. An amount or limit worked out from an agreed rate (EXT-FIELDS-1) is not told to who may not read the price lists. The reason is typed by clicking. Tests for: another customer, an action added later, the let-through as a step (refused), the built-in customer's page.
 
 ## Decided
 - With the rule on the built-in customer, "Set credit limit" says "0 for nothing on credit, empty for no limit" and may be left empty. The built-in customer's page then shows the limit and no open, agreed or available figure: it cannot read the own types, and too much room would be wrong.
@@ -28,17 +34,22 @@ Branch `packet/CREDIT-LIMIT-2` from `origin/main` 28e63b0b0. Critical: money and
 - The built-in "credit hold" is another rule; own types do not read it.
 
 ## Database and shared files
-Migration **0294 here, reserved as 0306** (the runner takes no gap): the closed list of the real sign-in with one row more, and a function that turns 0 into empty in one column of the caller's own tenant. **To read:** the two platform logins of 0086 may execute it; no person gets a right. Closed for a signed-in owner (`kind=creditLimit`) in worker and database. Operation reader 221, provisional. New part `rule.creditLimit` in the pair list.
+Migration **0294 here, reserved as 0306** (the runner takes no gap): the closed list of the real sign-in with one row more, the table above, one function that begins a limit (it asks that the named release is the live one, and acts once) and two that read. **To read:** the two platform logins of 0086 may execute the first, the application's login the other two; no person gets a right. Closed for a signed-in owner (`kind=creditLimit`) in worker and database. Operation reader 221, provisional. New part `rule.creditLimit` in the pair list.
+
+## Join notes
+Copy the closed list again from the last text on `main`; 0294 becomes 0306. These clash with other rows: reader 221, shards 355 to 357, `company-rule-pins.json`, `part-pairs.json`, `staff-kind-fields.json`, the table count (344 here).
 
 ## Limits
 - Several lines worked out again by one press are asked one after the other: if one rises and another falls, the press can be refused although the sum does not rise.
 - An action that the customer decides through a link cannot lead into an agreed stage, whichever is set up first: the database makes that decision and asks no limit.
 - The reason may stand there from an earlier time; the history shows when it was written.
-- When every 0 becomes empty, the customers' own history does not show it; the approved text does.
+- **The line in the customer's history is prepared, not yet on a page:** `main` has no history page of a record. `limitsEmptiedOf` gives the sentence and the time; the packet that brings the page (HISTORY-1) reads it at the join.
+- A closed built-in order that is opened again counts and is not asked, as before this packet; the approver reads it.
+- When two customers are joined, finished work that stands in a counted stage stays with the archived one and leaves the sum. A person can cancel it, move it to a stage that does not count, or lower the limit of the one that remains.
 - More than 5,000 open agreed lines of one customer are not added up: the action stops and says so.
 
 ## Not verified
-- Joining two customers with agreed work; a let-through that also needs an approval; a real model; hosted CI.
+- Joining two customers with agreed work by running it; a let-through that also needs an approval; a real model; hosted CI.
 @@GATES@@
 
 ## Test it yourself

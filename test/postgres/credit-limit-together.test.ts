@@ -361,7 +361,8 @@ test('one limit for everybody', { timeout: 900_000 }, (t) =>
           try {
             await writer.query('BEGIN');
             await writer.query("SET LOCAL session_replication_role='replica'");
-            const legal = randomUUID();
+            // It sorts before this company: the first row found is the wrong one.
+            const legal = '00000000-0000-4000-8000-00000000abce';
             for (const name of [ORDER, `${ORDER}_lines`]) {
               const { rows } = await writer.query<{ names: string }>(
                 `SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) AS names
