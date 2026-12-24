@@ -7,7 +7,7 @@ nothing. The token is read-only: nothing is committed for you.
 
 | Label | What runs |
 |---|---|
-| `run-controls` | `bash scripts/check-expected-red.sh --run <name>`, one control per job, four at a time, 45 minutes per job. **Which controls:** every `test/evidence/*.expected-red.json` entry the pull request adds or changes against its base. **Override:** a line `controls: name1 name2` in the pull request body runs exactly those names. |
+| `run-controls` | `bash scripts/check-expected-red.sh --run <name>`, one control per job, in two matrices of eight at a time (up to 512 controls), 45 minutes per job. The job `Every selected control ran` is red unless the controls run are exactly the ones selected. **Which controls:** every `test/evidence/*.expected-red.json` entry the pull request adds or changes against its base. **Override:** a line `controls: name1 name2` in the pull request body runs exactly those names. |
 | `regen-snapshot` | `node --import tsx test/helpers/generate-fresh-tenant-full-replay-schema.ts` on a clean checkout of the head. Uploads the artifact `full-replay-schema-snapshot-<head sha>` (kept 7 days) and says whether it differs from the committed file. |
 
 ## Asking for a run

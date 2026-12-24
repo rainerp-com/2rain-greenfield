@@ -86,6 +86,8 @@ jobs:
     timeout-minutes: 10
     outputs:
       names: ${{ steps.select.outputs.names }}
+      names_a: ${{ steps.select.outputs.names_a }}
+      names_b: ${{ steps.select.outputs.names_b }}
       count: ${{ steps.select.outputs.count }}
       head_sha: ${{ steps.resolve.outputs.head_sha }}
     steps:
@@ -122,17 +124,21 @@ jobs:
             --output "$GITHUB_OUTPUT" \
             --summary "$GITHUB_STEP_SUMMARY"
 
+  # RUN-FASTER-1: two matrices of 8 at a time (16 together, as before).
   control:
     name: expected-red ${{ matrix.control }}
     needs: select-controls
-    if: needs.select-controls.outputs.count != '0'
+    if: needs.select-controls.outputs.names_a != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    # GitHub's own count of this matrix's jobs, for `controls-complete`.
+    outputs:
+      total: ${{ strategy.job-total }}
     strategy:
       fail-fast: false
-      max-parallel: 16
+      max-parallel: 8
       matrix:
-        control: ${{ fromJSON(needs.select-controls.outputs.names) }}
+        control: ${{ fromJSON(needs.select-controls.outputs.names_a) }}
     steps:
       # Whole history for every control (CI-8): tests read it (`git show
       # SHA:file`, archived worktrees, readReportsPredecessor), and with one
@@ -184,6 +190,103 @@ jobs:
             --log "$RUNNER_TEMP/expected-red.log" \
             --sha "$HEAD_SHA" \
             --summary "$GITHUB_STEP_SUMMARY"
+
+  # RUN-FASTER-1: the other half of the controls. One matrix holds at most 256
+  # jobs, and a stack of batches changes more. The steps are `control`'s, word
+  # for word (test/architecture pins it): edit both.
+  control-b:
+    name: expected-red ${{ matrix.control }}
+    needs: select-controls
+    if: needs.select-controls.outputs.names_b != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    # GitHub's own count of this matrix's jobs, for `controls-complete`.
+    outputs:
+      total: ${{ strategy.job-total }}
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        control: ${{ fromJSON(needs.select-controls.outputs.names_b) }}
+    steps:
+      # Whole history for every control (CI-8): tests read it (`git show
+      # SHA:file`, archived worktrees, readReportsPredecessor), and with one
+      # commit they fail as "the mutated run executed no test".
+      - name: Check out the commit under test
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.select-controls.outputs.head_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Install frozen dependencies
+        run: bash scripts/ci-install.sh
+      # The document-template suite includes the compiled production launcher
+      # case, which is skipped without dist/ and so would leave the restored
+      # suite short of wholly green.
+      - name: Build the compiled application for document controls
+        if: startsWith(matrix.control, 'generated-pdf-') || startsWith(matrix.control, 'documents-')
+        run: corepack pnpm build
+      # The runner's own rules apply unchanged: mutation first, the declared
+      # kills with their declared reasons, then the restored suite wholly green.
+      # The step bound leaves the job's last minutes for the report below.
+      - name: Reproduce the declared red, then the restored green
+        timeout-minutes: 40
+        env:
+          CONTROL: ${{ matrix.control }}
+        run: |
+          set +e
+          bash scripts/check-expected-red.sh --run "$CONTROL" 2>&1 |
+            tee "$RUNNER_TEMP/expected-red.log"
+          status="${PIPESTATUS[0]}"
+          echo "$status" >"$RUNNER_TEMP/expected-red.status"
+          exit "$status"
+      - name: Report the outcome
+        if: success() || failure()
+        env:
+          CONTROL: ${{ matrix.control }}
+          HEAD_SHA: ${{ needs.select-controls.outputs.head_sha }}
+        run: |
+          status="$(cat "$RUNNER_TEMP/expected-red.status" 2>/dev/null || echo none)"
+          node scripts/expected-red-on-demand.mjs outcome \
+            --name "$CONTROL" \
+            --status "$status" \
+            --log "$RUNNER_TEMP/expected-red.log" \
+            --sha "$HEAD_SHA" \
+            --summary "$GITHUB_STEP_SUMMARY"
+
+  # RUN-FASTER-1: the controls run must be the controls selected, each once.
+  controls-complete:
+    name: Every selected control ran
+    needs: [select-controls, control, control-b]
+    if: ${{ !cancelled() && needs.select-controls.result == 'success' && needs.select-controls.outputs.count != '0' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out the commit under test
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.select-controls.outputs.head_sha }}
+          persist-credentials: false
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Compare the controls run with the controls selected
+        env:
+          NAMES: ${{ needs.select-controls.outputs.names }}
+          NAMES_A: ${{ needs.select-controls.outputs.names_a }}
+          NAMES_B: ${{ needs.select-controls.outputs.names_b }}
+          RESULT_A: ${{ needs.control.result }}
+          RESULT_B: ${{ needs.control-b.result }}
+          TOTAL_A: ${{ needs.control.outputs.total }}
+          TOTAL_B: ${{ needs.control-b.outputs.total }}
+        run: node scripts/expected-red-on-demand.mjs tally --summary "$GITHUB_STEP_SUMMARY"
 
   regen-snapshot:
     name: Regenerate the full-replay schema snapshot
