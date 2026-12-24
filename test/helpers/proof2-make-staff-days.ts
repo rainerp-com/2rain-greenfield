@@ -17,6 +17,7 @@ import {
 
 /** Fields a person searches a record for. */
 const LINKS = ['Customer', 'Project', 'Section'];
+const BEYOND = 'a person reached what no role of theirs gives them';
 const DENIED = /Access denied|Company access required/u;
 
 /** A step that shows this person nothing: a refusal page, or a page that says
@@ -29,11 +30,7 @@ async function denied(who: OwnerClicks, step: () => Promise<unknown>) {
     .catch((error: Error) => {
       if (!/the step was not refused/u.test(error.message)) throw error;
     });
-  assert.match(
-    await who.text(),
-    DENIED,
-    'a person reached what no role of theirs gives them',
-  );
+  assert.match(await who.text(), DENIED, BEYOND);
 }
 
 export async function rolesDay(shop: Shop) {
@@ -126,13 +123,13 @@ export async function rolesDay(shop: Shop) {
   await office.visit(section);
   assert.match(await office.text(), /North/u);
   // It cannot bill, and opens neither bills nor payments by address.
-  assert.ok(!(await office.offers('Bill up to')));
+  assert.ok(!(await office.offers('Bill up to')), BEYOND);
   for (const address of [bills, payments])
     await denied(office, () => office.visit(address));
   // The workshop opens its work order, and no job and no price.
   await worker.visit(work);
   assert.match(await worker.text(), /W-1/u);
-  assert.ok(!(await worker.offers('Start')));
+  assert.ok(!(await worker.offers('Start')), BEYOND);
   await worker.visit(weld);
   await task(worker, 'Clock in as Wim Workshop');
   await worker.visit(weld);
