@@ -1,0 +1,24 @@
+{
+  "packet": "LOST-UNIT-1B",
+  "rationale": {
+    "unobserved": "LOST-UNIT-1B gives a step of an action the parts that say what it acts on: the booked one (booked), the day it was lost (onDay), a line filled from it (addLine, with its number and the currency of its price), the action it takes back (undoes), and that finding nothing to do does not stop the action (whenNothing). No corpus package declares one. test/unit/lost-unit-design.test.ts composes them in Customize, compiles the release and covers the refusals; test/postgres/lost-unit.test.ts and lost-unit-bare.test.ts run them on PostgreSQL. A company rule shares the step's shape and proposes none of them (companyRuleProblem)."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.logicBlocks[].uses[].proposes.steps[].step.addLine.$presence",
+    "authoredLanguage:$.logicBlocks[].uses[].proposes.steps[].step.addLine.currency.$presence",
+    "authoredLanguage:$.logicBlocks[].uses[].proposes.steps[].step.addLine.numberFieldId.$presence",
+    "authoredLanguage:$.logicBlocks[].uses[].proposes.steps[].step.booked.$presence",
+    "authoredLanguage:$.logicBlocks[].uses[].proposes.steps[].step.onDay.$presence",
+    "authoredLanguage:$.logicBlocks[].uses[].proposes.steps[].step.undoes.$presence",
+    "authoredLanguage:$.logicBlocks[].uses[].proposes.steps[].step.whenNothing",
+    "authoredLanguage:$.logicBlocks[].uses[].proposes.steps[].step.whenNothing.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].linkedSteps[].addLine.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].linkedSteps[].addLine.currency.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].linkedSteps[].addLine.numberFieldId.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].linkedSteps[].booked.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].linkedSteps[].onDay.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].linkedSteps[].undoes.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].linkedSteps[].whenNothing",
+    "authoredLanguage:$.stateMachines[].transitions[].linkedSteps[].whenNothing.$presence"
+  ]
+}

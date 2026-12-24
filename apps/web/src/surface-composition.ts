@@ -9463,12 +9463,15 @@ export function stepFiguresHtml(
 /**
  * STEPS-2: a finished record says how what its action posted is undone: each
  * step by its own button, the last one first, which is the order the engines
- * allow. Nothing undoes a whole list at once. It goes by what the press really
+ * allow. Only an action of the owner’s own takes a whole list back at once
+ * (LOST-UNIT-1B), and it is named first. It goes by what the press really
  * posted and what of it still stands (`readStepPostings`), never by the stage.
  */
 export function stepUndoHtml(
   postings: readonly {
     readonly action: string;
+    /** The action that takes all of it back. */
+    readonly takenBackBy?: string | undefined;
     /** In the order they were posted, each named as this person may see it. */
     readonly posted: readonly {
       readonly kind: 'taken' | 'issued' | 'handedOver' | 'returned';
@@ -9478,7 +9481,7 @@ export function stepUndoHtml(
   }[],
 ): string {
   if (!postings.length) return '';
-  const told = postings.map(({ action, posted }) => {
+  const told = postings.map(({ action, posted, takenBackBy }) => {
     const undo = posted.toReversed().map(({ kind, type, name }) => {
       const what = name
         ? `${type} ${name}`
@@ -9492,7 +9495,7 @@ export function stepUndoHtml(
         ? `Void the ${what}, on its own page, or credit it.`
         : `Put the parts back that are still out, from the ${what}.`;
     });
-    return `<p>${h(`“${action}” also posted. No button undoes all of it at once. Undo it step by step, in this order:`)}</p><ol>${undo.map((words) => `<li>${h(words)}</li>`).join('')}</ol>`;
+    return `<p>${h(`“${action}” also posted. ${takenBackBy ? `“${takenBackBy}” takes all of it back at once. By hand it goes` : 'No button undoes all of it at once. Undo it'} step by step, in this order:`)}</p><ol>${undo.map((words) => `<li>${h(words)}</li>`).join('')}</ol>`;
   });
   return `<section class="linked-step-runs" data-step-undo aria-label="How to undo it"><h2>How to undo it</h2>${told.join('')}</section>`;
 }

@@ -48,7 +48,7 @@
     {
       "name": "batch-266-shares-closed-for-staff",
       "claim": "A wider right: a signed-in owner whose document buttons were opened still cannot set up one that bills in shares; the database closes it as the worker does.",
-      "file": "db/migrations/0293_booking_corrections.sql",
+      "file": "db/migrations/0294_lost_unit.sql",
       "original": "      ('declareDocumentGeneration','$.**.share'),\n",
       "replacement": "",
       "test": {

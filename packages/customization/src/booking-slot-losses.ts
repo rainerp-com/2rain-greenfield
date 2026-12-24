@@ -2,6 +2,11 @@ import { createHash } from 'node:crypto';
 import { canonicalize, CanonicalIdSchema } from '@north-star/canonical-model';
 import { z } from 'zod';
 
+import {
+  mergedSteps,
+  stepsOfMove,
+} from '../../canonical-model/src/merged-steps.js';
+
 /**
  * LOST-UNIT-1B: the one a tracked role has handed over can be lost: its booking
  * ends on the day it was lost and nothing comes back, and that can be taken
@@ -179,14 +184,15 @@ export function applySlotLosses(
   const held = lossOf(authored, slotId);
   if (!choices.losses) {
     if (!held) return refuse(SLOT_LOSSES_SENTENCES.absent(name));
+    const design = mergedSteps(authored);
     if (
-      rows(authored, 'stateMachines').some((machine) =>
+      rows(design, 'stateMachines').some((machine) =>
         rows(machine, 'transitions').some((t) =>
-          rows(t, 'linkedSteps').some(
+          stepsOfMove(design, t).some(
             (step) =>
               own.includes(String(step.operationId)) ||
               step.booked === slotId ||
-              (step.addLine as Row | undefined)?.slotId === slotId,
+              step.addLine?.slotId === slotId,
           ),
         ),
       )

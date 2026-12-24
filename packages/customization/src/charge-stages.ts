@@ -7,6 +7,11 @@ import {
   isGenerateCharges,
 } from '../../canonical-model/src/charge-stages.js';
 
+import {
+  mergedSteps,
+  stepsOfMove,
+} from '../../canonical-model/src/merged-steps.js';
+
 /**
  * BOOKED-STAGES-1 (review B2): in which stages of a record its charges may be
  * generated. Where a booking is limited to stages, the record is agreed only
@@ -44,9 +49,10 @@ function stagesBilledByAction(source: unknown, entityId: string): string[] {
       o.lifecycle !== 'retired' && isGenerateCharges(o) ? [o.operationId] : [],
     ),
   );
-  return rows(machineOf(source, entityId), 'transitions').flatMap((t) =>
+  const design = mergedSteps(source);
+  return rows(machineOf(design, entityId), 'transitions').flatMap((t) =>
     t.meaning !== 'cancels' &&
-    ((t.linkedSteps ?? []) as readonly Row[]).some(
+    stepsOfMove(design, t).some(
       (step) => !step.relationId && generates.has(step.operationId),
     )
       ? [target(t.toState)]

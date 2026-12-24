@@ -17379,6 +17379,15 @@ async function stepUndoSection(
       action:
         catalog.find((op) => op.operationId === operationId)?.label ??
         'This action',
+      takenBackBy: catalog.find(
+        ({ effect, lifecycle }) =>
+          lifecycle === 'active' &&
+          effect.kind === 'transitionStateEffect' &&
+          effect.linkedSteps?.some(
+            (step) =>
+              step.acts === 'takeBack' && step.operationId === operationId,
+          ),
+      )?.label,
       posted: records,
     });
   }

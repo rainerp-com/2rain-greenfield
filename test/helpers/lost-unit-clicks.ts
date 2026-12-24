@@ -115,6 +115,7 @@ export async function lostJourney(
   assert.equal(await w.state(TYPES.rental, rental), 'lost');
   const done = await open(TYPES.rental, rental);
   await shot?.(page, 'done');
+  assert.match(done, /“Undo report lost” takes all of it back at once/u);
   assert.match(done, /Fleet unit is lost: Loader 1 was out from/u);
   assert.match(
     await open(TYPES.rental, later),

@@ -23,7 +23,7 @@
     {
       "name": "allocation-other-company-resource",
       "claim": "A work order of one company cannot allocate a technician that belongs to another company: the booking writer compares the resource's company with the owner's.",
-      "file": "db/migrations/0293_booking_corrections.sql",
+      "file": "db/migrations/0294_lost_unit.sql",
       "original": "OR target_company IS DISTINCT FROM diary.company_id OR (target_company IS NOT NULL AND target_company IS DISTINCT FROM owner_company)",
       "replacement": "OR target_company IS DISTINCT FROM diary.company_id",
       "test": {
