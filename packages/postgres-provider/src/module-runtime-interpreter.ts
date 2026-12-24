@@ -1,5 +1,6 @@
 import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
 import { standingAuthorityOf } from '@north-star/runtime';
+import { bookedDateRefusal, recordHours } from './booked-dates.js';
 import type { PostgresCapabilityOperationExecutorFactory } from './capability-operation-executor-factory.js';
 import {
   PostingRuleRefusal,
@@ -8380,10 +8381,33 @@ async function prepareMutationBody(
     throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
   }
   if (kind === 'archiveRecordEffect') {
-    await client.query(
-      'SELECT north_star_internal.require_record_archivable($1,$2)',
-      [entity.entityId, input.recordId],
-    );
+    // HIRE-RIGHT-1: read first, since the refusal ends the transaction.
+    const own = verifying
+      ? []
+      : await recordHours(client, entity.entityId, input.recordId, null);
+    await client
+      .query('SELECT north_star_internal.require_record_archivable($1,$2)', [
+        entity.entityId,
+        input.recordId,
+      ])
+      .catch((error: unknown) => {
+        if (
+          !(error instanceof Error) ||
+          error.message !== 'booking.activeAllocation'
+        )
+          throw error;
+        throw failure(
+          'MODULE_ARCHIVE_BOOKED',
+          `${
+            own.some(({ state }) => state === 'inUse')
+              ? 'What this record booked is still out. Return it first.'
+              : own.length
+                ? 'This record still has a booking. Cancel the booking first, then archive the record.'
+                : 'This record is booked, or it is out on a booking. Cancel or return that booking first.'
+          } Nothing was changed.`,
+          entity.entityId,
+        );
+      });
   }
   if (prior.revision !== input.expectedRevision) {
     throw failure(
@@ -8558,6 +8582,23 @@ async function prepareMutationBody(
         prior.values,
         input.patch,
       );
+    if (!verifying) {
+      const booked = await bookedDateRefusal(
+        client,
+        request.view,
+        entity.entityId,
+        input.recordId,
+        prior.values,
+        input.patch,
+        (fieldId) => frozenFieldLabel(storage, fieldId),
+      );
+      if (booked)
+        throw failure(
+          'MODULE_BOOKED_DATE_KEPT',
+          booked.sentence,
+          booked.fieldId,
+        );
+    }
   }
   if (kind === 'transitionStateEffect') {
     const catalog = request.view.projections.operation.payload;
@@ -11765,11 +11806,17 @@ async function assertNoActiveDependents(
         WHERE ${quoted(relation.relationColumn.physicalName)} = $1
           AND ${quoted(source.archive.archivedAtColumn)} IS NULL
         LIMIT 1`;
+  // HIRE-RIGHT-1: which type still names it; the page says it in words.
   const restricted = (relation: StorageRelation) =>
     failure(
       'MODULE_ARCHIVE_RESTRICTED',
       'record has active dependent records',
       relation.relationId,
+      {
+        dependentEntityId: relation.sourceEntityId,
+        dependentKind:
+          relation.ownership === 'parentScopedChild' ? 'line' : 'record',
+      },
     );
   if (
     checks.length > 1 &&

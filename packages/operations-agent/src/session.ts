@@ -586,7 +586,7 @@ export class OperationsAgentSession {
     // says it (the open-item core words it for this person).
     if (
       error instanceof Error &&
-      error.message === 'openItem.lineSourceChanged' &&
+      error.message.startsWith('openItem.') &&
       'sentence' in error &&
       typeof error.sentence === 'string'
     )

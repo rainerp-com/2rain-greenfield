@@ -6613,11 +6613,16 @@ function resourceStatusForms(blocks: BookingRuleTargets['blocks']): string {
   return blocks
     .flatMap((t) =>
       t.fields.map((field) => {
-        const current =
+        const stands =
           t.current?.predicate?.fieldId === field.fieldId
-            ? t.current.predicate.values
-            : [];
-        return `<form method="post" data-resource-status="${escapeHtml(t.resourceEntity)}"><fieldset class="panel"><legend>When can ${escapeHtml(t.label)} not be booked?</legend><p>While its ${escapeHtml(field.label)} is one of these, it takes no new booking. Bookings it has stay.${t.current?.predicate && !current.length ? ' This replaces the status that stops bookings now.' : ''}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareResourceBlock"><input type="hidden" name="resourceEntity" value="${escapeHtml(t.resourceEntity)}"><input type="hidden" name="statusField" value="${escapeHtml(field.fieldId)}">${field.values.map((v) => `<label><input type="checkbox" name="status:${escapeHtml(v.valueId)}"${current.includes(v.valueId) ? ' checked' : ''}> ${escapeHtml(v.label)}</label>`).join(' ')}<button>Review when it cannot be booked</button></fieldset></form>`;
+            ? t.current.predicate
+            : undefined;
+        const current = stands?.values ?? [];
+        // HIRE-RIGHT-1: only where a booking names the one it takes.
+        const later = t.canBookLater
+          ? `<p>Which of these pass by themselves? Then a booking for later can be made meanwhile. Whoever books is told, and nothing is handed over until it has passed.</p>${field.values.map((v) => `<label><input type="checkbox" name="later:${escapeHtml(v.valueId)}"${stands?.later?.includes(v.valueId) ? ' checked' : ''}> ${escapeHtml(v.label)}: can be booked for later</label>`).join(' ')}`
+          : '';
+        return `<form method="post" data-resource-status="${escapeHtml(t.resourceEntity)}"><fieldset class="panel"><legend>When can ${escapeHtml(t.label)} not be booked?</legend><p>While its ${escapeHtml(field.label)} is one of these, it takes no new booking. Bookings it has stay.${t.current?.predicate && !current.length ? ' This replaces the status that stops bookings now.' : ''}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareResourceBlock"><input type="hidden" name="resourceEntity" value="${escapeHtml(t.resourceEntity)}"><input type="hidden" name="statusField" value="${escapeHtml(field.fieldId)}">${field.values.map((v) => `<label><input type="checkbox" name="status:${escapeHtml(v.valueId)}"${current.includes(v.valueId) ? ' checked' : ''}> ${escapeHtml(v.label)}</label>`).join(' ')}${later}<button>Review when it cannot be booked</button></fieldset></form>`;
       }),
     )
     .join('');
@@ -6631,8 +6636,19 @@ function resourceStatusFrom(
   const values = Object.keys(form)
     .filter((key) => key.startsWith('status:') && form[key] === 'on')
     .map((key) => key.slice('status:'.length));
+  const later = Object.keys(form)
+    .filter((key) => key.startsWith('later:') && form[key] === 'on')
+    .map((key) => key.slice('later:'.length));
+  if (later.some((value) => !values.includes(value)))
+    throw new Error(
+      'A status that can be booked for later has to be ticked as one that stops bookings too.',
+    );
   const predicate = values.length
-    ? { fieldId: String(form.statusField), values }
+    ? {
+        fieldId: String(form.statusField),
+        values,
+        ...(later.length && { later }),
+      }
     : undefined;
   const asked = block ? askedByBlock(block, predicate) : [];
   const given = asked.flatMap(({ entity, action, link }, index) => {

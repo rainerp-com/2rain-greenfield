@@ -75,6 +75,12 @@ export type LiveBookings =
       readonly titles: ReadonlyMap<string, string>;
       /** UNIT-EXCHANGE-1: its bookings that were exchanged, live or over. */
       readonly exchanged?: readonly BookingExchange[];
+      /** HIRE-RIGHT-1: bookings that ended without a hand-over, and the Tasks
+       * that may still record one. */
+      readonly lapsed?: {
+        readonly slots: ReadonlyMap<string, LiveBooking>;
+        readonly actionIds: ReadonlySet<string>;
+      };
     }
   | { readonly status: 'unavailable'; readonly cause: BookingReadCause };
 
@@ -270,8 +276,13 @@ export async function loadLiveBookings(
         return { status: 'unavailable', cause: 'failed' };
       live.set(booking.slotId, booking);
     }
+    // Its booking stands as it was agreed: the engine takes it up from there.
+    const lapsed = new Map<string, LiveBooking>();
+    for (const booking of answer.lapsed ?? [])
+      if (!live.has(booking.slotId))
+        lapsed.set(booking.slotId, { ...booking, state: 'confirmed' });
     const titles = new Map<string, string>();
-    for (const [slotId, booking] of live) {
+    for (const [slotId, booking] of [...live, ...lapsed]) {
       const binding = bindings.get(slotId);
       if (!binding || !booking.resourceId || booking.groupId) continue;
       const title = await resourceTitle(
@@ -290,10 +301,41 @@ export async function loadLiveBookings(
       slots: live,
       titles,
       ...(answer.exchanged && { exchanged: answer.exchanged }),
+      ...(lapsed.size && {
+        lapsed: {
+          slots: lapsed,
+          actionIds: new Set(
+            composition.actions
+              .filter(
+                (a) =>
+                  a.steps.length === 1 &&
+                  firstStepBooking(view, a)?.operation === 'start',
+              )
+              .map((a) => a.actionId),
+          ),
+        },
+      }),
     };
   } catch (error) {
     return { status: 'unavailable', cause: bookingReadCause(error) };
   }
+}
+
+/**
+ * HIRE-RIGHT-1: the bookings as one Task sees them. Where a role's last booking
+ * ended without a hand-over, Hand over still acts on it; every other Task
+ * finds nothing booked, so a new booking may be made as before.
+ */
+export function bookingsFor<T extends LiveBookings | undefined>(
+  bookings: T,
+  action: Action,
+): T {
+  if (bookings?.status !== 'ready' || !bookings.lapsed) return bookings;
+  const slotId = actionBookingSlot(action);
+  const lapsed = slotId && bookings.lapsed.slots.get(slotId);
+  return lapsed && bookings.lapsed.actionIds.has(action.actionId)
+    ? { ...bookings, slots: new Map([...bookings.slots, [slotId, lapsed]]) }
+    : bookings;
 }
 
 /** The pages of the release, as the surface runtime reads them. */
@@ -1515,7 +1557,8 @@ export function intervalInstants(
  * the booking engine decides it now. A record that is free is not in it. With
  * no hours chosen only a blocked record is named. Null when this person may
  * not see availability, or it could not be read: nothing is then said to be
- * free, and Confirm still refuses.
+ * free, and Confirm still refuses. HIRE-RIGHT-1: `atPresent` is filled with
+ * the records free for these later hours whose status blocks them now.
  */
 export async function notAvailable(
   view: RequestRuntimeView,
@@ -1528,6 +1571,7 @@ export async function notAvailable(
   invoke: Invoke,
   isText: (fieldId: string) => boolean,
   typeLabel: (entityId: string) => string,
+  atPresent?: Map<string, string>,
 ): Promise<ReadonlyMap<string, string> | null> {
   const binding = slotBinding(view, slotId);
   const raw = rawQueries(view).find(
@@ -1545,7 +1589,8 @@ export async function notAvailable(
       : undefined;
   if (!binding || !query || !field) return null;
   if (resources.length > AVAILABILITY_BATCH * AVAILABILITY_BATCHES) return null;
-  const now = Date.now();
+  // Without hours a status that lets a later booking be made stops nothing yet.
+  const now = Date.now() + 300_000;
   const window = hours ?? {
     start: new Date(now).toISOString(),
     end: new Date(now + 3_600_000).toISOString(),
@@ -1592,8 +1637,7 @@ export async function notAvailable(
       });
       const answer = BookingFreeAnswer.parse(result.records[0]?.values[field]);
       for (const one of answer.resources) {
-        if (one.fits && !one.blocked) continue;
-        if (one.blocked) {
+        const marked = () => {
           const state = answer.taken.find(
             (t) => t.recordId === one.recordId,
           )?.state;
@@ -1601,10 +1645,12 @@ export async function notAvailable(
             state && binding.blockFieldId
               ? blockedState(state, binding.blockFieldId)
               : null;
-          reasons.set(
-            one.recordId,
-            says ? `${says} now` : 'marked unavailable now',
-          );
+          return says ? `${says} now` : 'marked unavailable now';
+        };
+        if (one.blockedNow) atPresent?.set(one.recordId, marked());
+        if (one.fits && !one.blocked) continue;
+        if (one.blocked) {
+          reasons.set(one.recordId, marked());
           continue;
         }
         if (!hours) continue;

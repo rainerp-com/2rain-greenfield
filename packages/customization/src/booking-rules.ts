@@ -104,6 +104,9 @@ export const ResourceBlockDraft = z.strictObject({
       /** A required choice field (or the state) and the values that block. */
       fieldId: id.optional(),
       values: BookingResourceBlocks.shape.values.optional(),
+      /** HIRE-RIGHT-1: of `values`, those that let a booking for later be
+       * made; the hand-over still waits. */
+      later: BookingResourceBlocks.shape.later,
       /** RESOURCE-ALLOCATION-1: working hours, days off, capacity, overbooking. */
       plan: BookingResourcePlan.optional(),
       /** The answer for each listed step that asks (`steps` of the resource). */
@@ -445,6 +448,8 @@ export function bookingRuleTargets(source: Catalog) {
             b.operation === 'hold' &&
             b.kind === 'unit',
         ),
+        // HIRE-RIGHT-1: every booking of it names the one booked.
+        canBookLater: ops.every(({ b }) => b.kind === 'unit'),
         capacityFields: source.fields
           .filter(
             (f) =>
@@ -510,6 +515,7 @@ export function bookingRuleTargets(source: Catalog) {
           // A class member carries no plan (named resources only).
           planAnchor: undefined as string | undefined,
           canPlan: false,
+          canBookLater: false,
           capacityFields: [] as { fieldId: string; label: string }[],
           timeOffSources: [] as ReturnType<typeof timeOffSources>,
           current:
@@ -636,7 +642,7 @@ function invalidBlockField(
 ) {
   const field = offer.fields.find((f) => f.fieldId === predicate.fieldId);
   if (!field) return predicate.fieldId;
-  return predicate.values.find(
+  return [...predicate.values, ...(predicate.later ?? [])].find(
     (id) => !field.values.some((v) => v.valueId === id),
   );
 }
@@ -683,6 +689,7 @@ function blockChoicesFor(
       predicate: {
         fieldId: predicate.fieldId,
         values: ordered(predicate.values),
+        ...(predicate.later && { later: ordered(predicate.later) }),
       },
     }),
     ...(plan && { plan }),
@@ -741,7 +748,11 @@ export function draftResourceBlock(
     d.action === 'retire'
       ? t.current!.predicate
       : d.fieldId !== undefined || d.values !== undefined
-        ? BookingResourceBlocks.parse({ fieldId: d.fieldId, values: d.values })
+        ? BookingResourceBlocks.parse({
+            fieldId: d.fieldId,
+            values: d.values,
+            ...(d.later && { later: d.later }),
+          })
         : undefined;
   const plan =
     d.action === 'retire'
@@ -766,6 +777,10 @@ export function draftResourceBlock(
   if (optional)
     throw new Error(
       `${optional.label} can be left empty, so it cannot decide whether ${t.label} is down. Make it required, or use ${t.label}'s status.`,
+    );
+  if (pred?.later && !t.canBookLater)
+    throw new Error(
+      `${t.label} is not booked by name, so a status cannot let a later booking of it be made.`,
     );
   if (problem)
     throw new Error(
@@ -857,6 +872,7 @@ function draftResourceRuleChange(
         ...(predicate && {
           fieldId: predicate.fieldId,
           values: [...predicate.values],
+          ...(predicate.later && { later: [...predicate.later] }),
         }),
         ...(plan && { plan }),
         ...(steps?.length && { steps: [...steps] }),

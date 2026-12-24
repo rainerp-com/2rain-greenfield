@@ -142,6 +142,7 @@ import {
   type IntervalEntry,
   LATE_RECORD_NOTE,
   type LiveBookings,
+  bookingsFor,
   loadLiveBookings,
   repeatedOffsets,
   resolveInterval,
@@ -2027,7 +2028,13 @@ function taskRows(action: Action, data: CompositionData): Row[] {
     ),
   );
 }
-function applicable(action: Action, data: CompositionData): boolean {
+/** The page's values as one Task reads them (HIRE-RIGHT-1). */
+const forTask = (action: Action, data: CompositionData): CompositionData => {
+  const bookings = bookingsFor(data.bookings, action);
+  return bookings && bookings !== data.bookings ? { ...data, bookings } : data;
+};
+function applicable(action: Action, page: CompositionData): boolean {
+  const data = forTask(action, page);
   if (!action.navigate && !data.offeredActionIds.has(action.actionId))
     return false;
   // A task on rows with a withheld name is refused, so it is not offered.
@@ -4546,7 +4553,7 @@ async function resumeTask(
     session: {
       action,
       surfaceId: surface.surfaceId,
-      data,
+      data: forTask(action, data),
       identity: identity(view),
       inputs: { ...frame.inputs },
       ...(frame.boundInputs ? { boundInputs: { ...frame.boundInputs } } : {}),
@@ -4612,6 +4619,7 @@ async function submitTaskStage(
     data: CompositionData,
     choices: readonly SemanticRecordDto[],
     interval: string,
+    atPresent?: Map<string, string>,
   ) => {
     const hold = holdInputs(view, current.action);
     if (!hold || !choices.length) return Promise.resolve(null);
@@ -4644,6 +4652,7 @@ async function submitTaskStage(
       gateways.queryGateway.invoke.bind(gateways.queryGateway),
       (fieldId) => presentedField(view, fieldId)?.kind === 'textFieldType',
       (entityId) => resourceLabel(view, entityId),
+      atPresent,
     );
   };
   let displaySuggestions: Readonly<Record<string, readonly string[]>> = {};
@@ -5162,7 +5171,7 @@ async function submitTaskStage(
     session = {
       action,
       surfaceId: surface.surfaceId,
-      data,
+      data: forTask(action, data),
       identity: identity(view),
       inputs: {},
       rowIds: Object.freeze(
@@ -6021,6 +6030,7 @@ async function submitTaskStage(
         // N7: not free for the hours chosen: the review says so. The engine
         // decides, under its locks, when it is confirmed.
         const hold = holdInputs(view, current.action);
+        const atPresent = new Map<string, string>();
         const taken =
           choice &&
           hold?.resourceInputId === input.inputId &&
@@ -6031,11 +6041,17 @@ async function submitTaskStage(
                   current.data,
                   [choice],
                   inputs[hold.intervalInputId]!,
+                  atPresent,
                 )
               )?.get(choice.recordId)
             : undefined;
         if (taken)
           notFree = `${text(recordValue(choice!, input.labelField!.targetId))} is not available: ${taken}. Choose another or other hours; confirming this one will be refused.`;
+        // HIRE-RIGHT-1: it may be booked for later, and is not ready today.
+        const present = choice && !taken && atPresent.get(choice.recordId);
+        const notYet =
+          present &&
+          `${text(recordValue(choice!, input.labelField!.targetId))} is ${present}. It can be booked for these later hours, but it is not handed over while that lasts.`;
         const marked =
           choice && hold?.resourceInputId === input.inputId
             ? attentionState(
@@ -6050,6 +6066,7 @@ async function submitTaskStage(
             text(recordValue(choice!, input.labelField!.targetId)),
             stateLabelFromId(marked, choice!.entityId),
           );
+        if (notYet) caution = [notYet, caution].filter(Boolean).join(' ');
         if (!choice) error = 'Choose an available reference.';
         else
           referenceLabels[input.inputId] = text(

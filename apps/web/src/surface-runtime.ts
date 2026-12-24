@@ -278,7 +278,7 @@ import {
   issueAccountGuidance,
   ledgerRefusalSentence,
 } from './ledger-refusals.js';
-import { plainRefusalSentence } from './plain-refusals.js';
+import { dependentsSentence, plainRefusalSentence } from './plain-refusals.js';
 import { pressNotes, pressNotesHtml } from './press-notes.js';
 import { approvalDayWords } from '../../../packages/runtime/src/approval-linked-step.js';
 import { actionKind } from '../../../packages/runtime/src/step-actions.js';
@@ -7522,7 +7522,12 @@ async function submitSurfaceRuntimeIntentInContext(
     // REVERSE-1 fix round 3: a ledger refusal a person can act on is said in
     // plain words, never by its name. UI-GAPS-1: so is every other refusal
     // the provider already words (plain-refusals.ts), one mechanism.
-    const plainSentence = plainRefusalSentence(error);
+    const plainSentence =
+      plainRefusalSentence(error) ??
+      dependentsSentence(error, (entityId) => {
+        const label = resourceLabel(view, entityId);
+        return label === 'unit' ? null : label;
+      });
     if (plainSentence) {
       const title = ledgerRefusalSentence(error)
         ? 'Not posted'

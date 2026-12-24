@@ -5,6 +5,7 @@ import {
 import {
   inspectValidation,
   sameValidationValue,
+  UNANSWERED,
   type ResolvedOperand,
   type ValidationScalar,
 } from '../../canonical-model/src/formula-validation.js';
@@ -67,7 +68,8 @@ function readField(
 ): ResolvedOperand {
   if (!Object.hasOwn(values, fieldId)) return unreadable;
   const value = values[fieldId];
-  if (value === null) return { status: 'absent' };
+  if (value === null)
+    return type.kind === 'boolean' ? UNANSWERED : { status: 'absent' };
   if (type.kind === 'dateTime') {
     // Presence on the whole logical value, and (X7) its stored instant
     // compared with another date-time's; its capture is never compared.

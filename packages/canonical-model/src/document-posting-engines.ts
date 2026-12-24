@@ -113,9 +113,11 @@ import {
 import {
   BOOKING_STATE_LIMIT_OPERATION_READER,
   BOOKING_EXCHANGE_OPERATION_READER,
+  BOOKING_LATER_OPERATION_READER,
   BOOKING_PLAN_OPERATION_READER,
   BOOKING_RELEASE_OPERATION_READER,
   hasBookingPlan,
+  hasLaterBookings,
   hasStockedExchange,
   hasBookingRelease,
   hasBookingStateLimit,
@@ -407,6 +409,7 @@ export function postingOperationReaderFloors(
   if (hasBookingPlan(revision)) declared.push(BOOKING_PLAN_OPERATION_READER);
   if (hasStockedExchange(revision))
     declared.push(BOOKING_EXCHANGE_OPERATION_READER);
+  if (hasLaterBookings(revision)) declared.push(BOOKING_LATER_OPERATION_READER);
   // ACCT-DOC-CORE: a runtime below rung 113 would issue without the
   // application or post a declared stock line to expense.
   if (declaresIssueApplyContract(revision))

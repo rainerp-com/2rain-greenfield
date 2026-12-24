@@ -1027,11 +1027,20 @@ export function renderReleaseDiff(input: {
           )
           .join(' or ');
         const name = entityLabel(definition, entity);
+        const later = blocks.later
+          ?.map(
+            (v) =>
+              '“' + (options?.find((o) => o.optionId === v)?.label ?? v) + '”',
+          )
+          .join(' or ');
+        const laterWords = later
+          ? ` While it is ${later}, it can still be booked for hours that begin later: whoever books is told that it is ${later} now, and it is not handed over or exchanged for until that ends.`
+          : '';
         rules.set('block/' + entity, {
           terms: canonicalize(blocks),
           added: machine
-            ? `Blocks new bookings of “${name}” while it is ${labels}. Each move is confirmed by a person; moving it on makes it bookable again.`
-            : `Blocks new bookings of “${name}” while “${fieldLabel(definition, fieldId)}” is ${labels}.`,
+            ? `Blocks new bookings of “${name}” while it is ${labels}. Each move is confirmed by a person; moving it on makes it bookable again.${laterWords}`
+            : `Blocks new bookings of “${name}” while “${fieldLabel(definition, fieldId)}” is ${labels}.${laterWords}`,
           removed: `Removes the status block on “${name}”. Existing bookings keep their commands.`,
         });
       }
