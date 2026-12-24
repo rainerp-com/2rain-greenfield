@@ -89,7 +89,7 @@ const CANONICAL_DECIMAL = /^(-?)(0|[1-9]\d*)(?:\.(\d*[1-9]))?$/u;
 const STORED_DECIMAL = /^(-?)(0|[1-9]\d*)(?:\.(\d+))?$/u;
 
 /** A stored field value as the block's port reads it, or why it cannot. */
-function readPort(
+export function readPort(
   port: LogicBlockPort,
   field: LogicBlockFieldShape,
   value: unknown,

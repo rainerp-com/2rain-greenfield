@@ -361,7 +361,7 @@ export function postingOperationReaderFloors(
   // STEPS-2: a runtime below rung 193 knows no step that sets a field.
   if (declaresFieldStep(design))
     declared.push(LINKED_STEP_FIELD_OPERATION_READER);
-  // COMPANY-RULES-1: a runtime below rung 194 would run a rule's steps without
+  // COMPANY-RULES-1: a runtime below rung 208 would run a rule's steps without
   // asking the rule.
   if (declaresCompanyRule(design)) declared.push(COMPANY_RULE_OPERATION_READER);
   // LINK-SET-LATER S1: a runtime below rung 106 cannot read a set operation.

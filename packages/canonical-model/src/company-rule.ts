@@ -22,11 +22,12 @@ import { customerDecisionBypassesRule } from './posting-rule.js';
  * yes or no to steps the approved design binds to it; a person reads the exact
  * steps and says yes; it never posts, issues or approves.
  *
- * Reader rung 194 (operation family; provisional, renumbered at merge), written
- * only when a rule is present: a lower runtime would run a rule's steps without
- * asking the rule, so it must refuse the release.
+ * Reader rung 208 (operation family; provisional, renumbered at merge), written
+ * only when a rule is present: a lower runtime cannot ask the rule at the
+ * press, nor read a yes that says which steps the rule left out, so it must
+ * refuse the release. Slice 1 wrote 194, and refuses this one.
  */
-export const COMPANY_RULE_OPERATION_READER = 194;
+export const COMPANY_RULE_OPERATION_READER = 208;
 
 type Json = Readonly<Record<string, unknown>>;
 const rows = (source: unknown, key: string): readonly Json[] => {
@@ -93,9 +94,9 @@ function proposedStepProblem(
   if (move.needsApproval)
     return 'A company rule cannot ask for a move that needs an approval of its own.';
   // The booking engine reads who has a record from the actions' own steps
-  // (0264, 0266): it would not see that a rule took it or let it go.
-  return move.toStateId === undefined || step.keeps
-    ? 'A company rule cannot yet move a record into or out of a stage in which it cannot be booked.'
+  // (0264, 0266), so a rule's move never takes hold (`stepDoes`'s `cancels`).
+  return step.keeps
+    ? 'A step of a company rule never keeps the other record for this one.'
     : null;
 }
 
@@ -164,6 +165,10 @@ export function companyRuleProblem(design: MergedDesign): LinkedStepProblem {
       )
         return refuse(
           'A company rule cannot stand on an action that posts to the books or the stock.',
+        );
+      if (presses.some((op) => op.opens !== undefined))
+        return refuse(
+          'A company rule cannot stand on an action that opens another record.',
         );
       if (
         operations.some((op) =>

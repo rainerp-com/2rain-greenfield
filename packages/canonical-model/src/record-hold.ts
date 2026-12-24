@@ -31,7 +31,9 @@ export interface StepEdge {
 export type StepDoes = 'keeps' | 'lets' | 'other';
 export function stepDoes(
   step: StepEdge,
-  /** The record's own move cancels it: whatever it does, it lets go. */
+  /** The record's own move cancels it: whatever it does, it lets go. So does a
+   * step of a company rule (COMPANY-RULES-1): the database reads who has a
+   * record from the actions' own steps, and a rule may answer no. */
   cancels: boolean,
   stopped: ReadonlySet<string>,
 ): StepDoes {
@@ -214,6 +216,7 @@ function typeOf(design: MergedDesign, machine: Json): Type {
               ...(one.whenRefused === 'goOn' || one.rule
                 ? { goesOn: true as const }
                 : {}),
+              ...(one.rule ? { neverTakes: true as const } : {}),
             },
           ]
         : [];
@@ -388,7 +391,7 @@ function waitsOf(
         does: (move, step, edge) =>
           stepDoes(
             { from: edge.from, to: edge.to, keeps: step.keeps },
-            move.cancels === true,
+            move.cancels === true || step.neverTakes === true,
             blocked,
           ),
         outcome: (does, edge, now) => stepOutcome(does, edge, blocked, now),
@@ -417,7 +420,7 @@ function pairProblem(
   const does = (move: Move, step: Move) =>
     stepDoes(
       { from: step.from, to: step.to, keeps: overLink(move)?.keeps },
-      move.cancels,
+      move.cancels || overLink(move)?.neverTakes === true,
       blocked,
     );
   const gives = moves.filter((move) => {
@@ -444,6 +447,9 @@ function pairProblem(
         found.push({ move, pair: [move.to, y, has && !move.cancels] });
         continue;
       }
+      // COMPANY-RULES-1: the rule may answer no; nothing is moved or let go.
+      if (overLink(move)?.neverTakes)
+        found.push({ move, pair: [move.to, y, has && !move.cancels] });
       const it = does(move, step);
       const outcome = stepOutcome(it, step, blocked, {
         state: y,

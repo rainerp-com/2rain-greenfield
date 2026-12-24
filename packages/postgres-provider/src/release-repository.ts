@@ -33,6 +33,7 @@ import {
   declaresMoveApprovals,
   MOVE_APPROVAL_OPERATION_READER,
 } from '../../canonical-model/src/move-approval.js';
+import { companyRuleProblem } from '../../canonical-model/src/company-rule.js';
 import { compiledLinkedSteps } from '../../canonical-model/src/linked-step.js';
 import { mergedSteps } from '../../canonical-model/src/merged-steps.js';
 import {
@@ -1678,11 +1679,17 @@ function verifyCompiledRelease(
         'MOVE_APPROVAL_PROJECTION_CONTRACT_MISMATCH',
         'move or change approvals disagree with the released declarations',
       );
+    const listed = mergedSteps(
+      parseNormalizedApplicationPackageJson(revision.desiredState),
+    );
+    // COMPANY-RULES-1: the closed list of what a rule may ask for, and where a
+    // rule may stand, is asked again of what is stored, whoever compiled it.
+    const ruleProblem = companyRuleProblem(listed);
+    if (ruleProblem)
+      throw integrity('COMPANY_RULE_NOT_ADMITTED', ruleProblem.rule);
     // LINKED-STEP S1: every compiled step is the one the stored definition
     // derives, both ways, so catalog bytes can neither drop nor widen a step.
-    const steps = compiledLinkedSteps(
-      mergedSteps(parseNormalizedApplicationPackageJson(revision.desiredState)),
-    );
+    const steps = compiledLinkedSteps(listed);
     const catalogSteps = (
       Array.isArray(catalog?.operations)
         ? (catalog.operations as unknown[])

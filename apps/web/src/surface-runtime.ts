@@ -121,6 +121,9 @@ import {
   stateLabelFromId,
   opensSentence,
 } from './linked-step-review.js';
+import { ruleSentences, type RaisedWords } from './company-rule-words.js';
+import { runsStep } from '../../../packages/canonical-model/src/linked-step.js';
+import type { RaisedBefore } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import type {
   RecordTemplateLibrary,
   RecordTemplateRevision,
@@ -180,6 +183,7 @@ import {
   type TaskInputReviewGateway,
   type TaskJournalGateway,
   reviewPairs,
+  readShownRecord,
   stepDraftPages,
   stepFiguresHtml,
   stepUndoHtml,
@@ -6363,7 +6367,11 @@ async function submitSurfaceRuntimeIntentInContext(
   // BOOKING-EDGES-1 (N8): what the owner wants looked at before this move, then
   // money still held for the record; BOOKED-STAGES-1: and, for a move that ends
   // it, what it has not billed.
-  const heldWarning = async (operationId: string) => {
+  const heldWarning = async (
+    operationId: string,
+    /** COMPANY-RULES-1: the steps this press does not do. */
+    without: readonly string[] = [],
+  ) => {
     const company = legalEntitySelectionForSurface(
       binding,
       new URL(requestUrl, 'http://surface-runtime.local'),
@@ -6374,6 +6382,7 @@ async function submitSurfaceRuntimeIntentInContext(
           operationId,
           submission.recordId,
           company ?? null,
+          without,
         )
       : [];
     const [held, unbilled, lines] = await Promise.all([
@@ -6873,6 +6882,13 @@ async function submitSurfaceRuntimeIntentInContext(
     const catalog = parsePinnedOperationCatalog(
       view.projections.operation.payload,
     );
+    const ownMove = catalog.find(
+      (op) => op.operationId === operation.operationId,
+    )?.effect;
+    const ownSteps =
+      ownMove?.kind === 'transitionStateEffect'
+        ? (ownMove.linkedSteps ?? [])
+        : [];
     // STEPS-1 (c): the drafts of the engine actions, read in the rehearsal.
     const drafts = stepDraftPages(
       view,
@@ -6880,6 +6896,7 @@ async function submitSurfaceRuntimeIntentInContext(
       gateways,
       company ?? '',
       targetLabel,
+      new Set(ownSteps.flatMap(({ rule, stepId }) => (rule ? [stepId] : []))),
     );
     try {
       const prepared = await gateways.operationGateway.prepareMoveReview(
@@ -6894,6 +6911,7 @@ async function submitSurfaceRuntimeIntentInContext(
       // STEPS-1 (c): the action's own rule refused in the rehearsal: its words.
       if (prepared.review.stopped) {
         const words =
+          companyRuleStop(prepared.review.stopped) ??
           moveRefusalOf(prepared.review.stopped)?.message ??
           plainRefusalSentence(prepared.review.stopped);
         if (!words) throw prepared.review.stopped;
@@ -7118,7 +7136,47 @@ async function submitSurfaceRuntimeIntentInContext(
         (line) => moveNames[(prepared.review.moveLines ?? []).indexOf(line)]!,
         (line) => actionTexts[actionLines.indexOf(line)]!,
       );
-      const text = `${note ? `${note} ` : ''}${summary.text}`;
+      // COMPANY-RULES-1: the rules first, and what stands from before.
+      const raised =
+        ownMove?.kind === 'transitionStateEffect'
+          ? await raisedWords(
+              view,
+              selection.surfaces,
+              gateways,
+              company ?? '',
+              {
+                entityId: ownMove.entity.targetId,
+                recordId: submission.recordId ?? '',
+              },
+              prepared.review.raised ?? [],
+              targetLabel,
+              stepNameOf,
+            )
+          : [];
+      const text = [
+        note,
+        ruleSentences(
+          prepared.review,
+          ownSteps.map((step) => ({
+            stepId: step.stepId,
+            label: stepNameOf(step.operationId),
+            rule: step.rule,
+          })),
+          raised,
+        ),
+        summary.text,
+      ]
+        .filter(Boolean)
+        .join(' ');
+      const standing = raised
+        .flatMap(({ href, record }) =>
+          href && record
+            ? [
+                `<p data-rule-raised><a class="secondary-action" href="${escapeHtml(href)}">Open ${escapeHtml(record)}</a></p>`,
+              ]
+            : [],
+        )
+        .join('');
       // ONE-DOOR-1: the action itself needs an approval and none covers the
       // record and its step as they are: asked for here, never confirmed.
       // STEPS-2: whoever asks for an approval of figures, or uses one, reads
@@ -7160,8 +7218,15 @@ async function submitSurfaceRuntimeIntentInContext(
         requestUrl,
         { input: prepared.input ?? {}, summary: until, columns: [], rows: [] },
         false,
-        await heldWarning(operation.operationId),
-        drafts.html() + stepFiguresHtml(actionLines, stepNameOf, reviewPairs),
+        await heldWarning(
+          operation.operationId,
+          (prepared.review.linkedSteps ?? []).flatMap((entry) =>
+            runsStep(entry) ? [] : [entry.stepId],
+          ),
+        ),
+        standing +
+          drafts.html() +
+          stepFiguresHtml(actionLines, stepNameOf, reviewPairs),
       );
     } catch {
       return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
@@ -7376,6 +7441,13 @@ async function submitSurfaceRuntimeIntentInContext(
         requestUrl,
         'unusable',
       );
+    // COMPANY-RULES-1: the press itself changed what the rule had read.
+    const stopped = companyRuleStop(error);
+    if (stopped)
+      return {
+        statusCode: 422,
+        html: plainRefusalPage(`${operation.label}: not done`, stopped),
+      };
     // LINKED-STEP S1: the move and its step rolled back together; the page
     // reviews again and says why (a stale review mints a fresh key).
     const stepRefusal = linked ? linkedStepRefusalReason(error) : null;
@@ -13004,6 +13076,79 @@ function recordPageHref(
   if (query?.legalEntityScope && company)
     target.set(query.legalEntityScope.operand.parameterId, company);
   return `/?${target.toString()}`;
+}
+
+/** COMPANY-RULES-1: the words of a press its rules stopped, or null. */
+const companyRuleStop = (error: unknown): string | null =>
+  error instanceof Error && error.name === 'CompanyRuleStop'
+    ? error.message
+    : null;
+
+/**
+ * COMPANY-RULES-1: the records an earlier press made for a rule, each through
+ * this person's own read of it and of the pressed record. Of the fields its
+ * button copies the numbers are told, there and as they would be copied now.
+ */
+async function raisedWords(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  gateways: Pick<SurfaceRuntimeGateways, 'queryGateway'>,
+  company: string,
+  source: { readonly entityId: string; readonly recordId: string },
+  raised: readonly RaisedBefore[],
+  typeLabel: (entityId: string) => string,
+  buttonOf: (operationId: string) => string,
+): Promise<readonly (RaisedWords & { readonly href: string | null })[]> {
+  if (!raised.length) return [];
+  const read = (entityId: string, recordId: string) =>
+    readShownRecord(view, surfaces, gateways, entityId, recordId, company);
+  const own = await read(source.entityId, source.recordId);
+  const labels = recordApprovalFieldLabels(view);
+  return Promise.all(
+    raised.map(async (one) => {
+      const record = await read(one.entityId, one.recordId);
+      const name =
+        record &&
+        (await recordDisplayName(
+          view,
+          surfaces,
+          gateways,
+          one.entityId,
+          one.recordId,
+          company,
+        ));
+      return {
+        stepId: one.stepId,
+        button: buttonOf(one.operationId),
+        asked: one.asked,
+        record: record && `${typeLabel(one.entityId)}${name ? ` ${name}` : ''}`,
+        figures: one.copies.flatMap(({ from, to }) => {
+          const [there, now] = [record?.values[to], own?.values[from]];
+          return record &&
+            own &&
+            typeof there === 'string' &&
+            /^-?\d+(?:\.\d+)?$/u.test(there) &&
+            labels.has(to)
+            ? [
+                {
+                  label: labels.get(to)!,
+                  there: displayFieldValue(view, record, to, there),
+                  now: displayFieldValue(view, own, to, now ?? null),
+                },
+              ]
+            : [];
+        }),
+        href: record
+          ? recordPageHref(
+              view,
+              surfaces,
+              { entityId: one.entityId, recordId: one.recordId },
+              company,
+            )
+          : null,
+      };
+    }),
+  );
 }
 
 export function renderMyTime(

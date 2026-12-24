@@ -492,6 +492,17 @@ import {
 } from './logic-block-binding.js';
 import { evaluateApprovedLogicBlock } from './logic-block-runtime.js';
 import {
+  COMPANY_RULE_SENTENCES,
+  withSteps,
+  type AskedRules,
+} from '../../runtime/src/company-rules.js';
+import {
+  askRules,
+  readRules,
+  requireSameRuleInputs,
+  rulesOnMove,
+} from './company-rule-press.js';
+import {
   logicBlockCycleProblems,
   logicBlockSetClassification,
   logicBlockTargetProblem,
@@ -499,6 +510,7 @@ import {
   type LogicBlockDefinition,
 } from '@north-star/canonical-model';
 import {
+  checkRaisedBefore,
   LinkedStepRefusalError,
   checkActionStep,
   checkReviewedRevisions,
@@ -2169,6 +2181,51 @@ export class PostgresModuleRuntimeInterpreter
   } satisfies OpenedRecordHost);
 
   /**
+   * COMPANY-RULES-1: one short read of the pressed record, then the rules, with
+   * nothing held. The record is this customer's (the tenant wall) and of the
+   * company the page is in, or there is nothing to ask about.
+   */
+  async askCompanyRules(
+    request: Parameters<
+      NonNullable<SemanticOperationExecutor['askCompanyRules']>
+    >[0],
+  ): Promise<AskedRules | null> {
+    if (this.#documentNumbers === 'verificationSentinel') return null;
+    const { effect } = request.definition;
+    const read = await withRecordWrite(
+      this.pool,
+      request.context,
+      async (client) => {
+        const storage = await this.#loadPinnedStorageTarget(client, request);
+        const entity = requiredEntity(storage, effect.entity.targetId);
+        const rules = rulesOnMove(
+          storage.logicBlockDefinition,
+          entity.entityId,
+          effect.transition.targetId,
+        );
+        const record = await withModuleRuntimeRole(client, () =>
+          loadRawRecord(
+            client,
+            entity,
+            request.recordId,
+            false,
+            [],
+            false,
+            request.company,
+          ),
+        );
+        if (!record || !rules.length)
+          throw new LinkedStepRefusalError(
+            'unavailable',
+            effect.linkedSteps![0]!.stepId,
+          );
+        return readRules(rules, record);
+      },
+    );
+    return askRules(read, { tenant: request.context.tenantId });
+  }
+
+  /**
    * LINKED-STEP S1 (note §3.1): read-only review of a move's linked step --
    * A's revision and link, and the live booking in the step's role on B.
    */
@@ -2655,7 +2712,7 @@ export class PostgresModuleRuntimeInterpreter
     let writeSource: (() => Promise<SemanticRecordDto>) | undefined;
     // LINKED-STEP S1 (A2): verify the reviewed token here, then attest each
     // hand-over through the issuer login, before A's transaction.
-    const linkedDefinition = declaresLinkedStep(request.definition)
+    let linkedDefinition = declaresLinkedStep(request.definition)
       ? request.definition
       : null;
     const linkedPlan: LinkedStepPlan | null = linkedDefinition
@@ -2667,6 +2724,17 @@ export class PostgresModuleRuntimeInterpreter
           recordWriterAttempt(this.pool, request.context),
         )
       : null;
+    // COMPANY-RULES-1: from here on the action is the one the person said yes
+    // to, without the steps its rules did not ask for: the locks, the writer
+    // and what follows the move all read one list.
+    const pressed = linkedDefinition;
+    if (linkedDefinition && linkedPlan?.left?.length) {
+      const does = new Set(linkedPlan.steps.map((one) => one.compiled.stepId));
+      linkedDefinition = withSteps(linkedDefinition, ({ stepId }) =>
+        does.has(stepId),
+      );
+      request = Object.freeze({ ...request, definition: linkedDefinition });
+    }
     // STEPS-1 (c): the gateway runs the engine actions in the transaction of
     // the whole list. Without one they would be left out in silence.
     const ownAttempt = recordWriterAttempt(this.pool, request.context);
@@ -3452,6 +3520,34 @@ export class PostgresModuleRuntimeInterpreter
             const underModule = <T>(run: () => Promise<T>) =>
               withModuleRuntimeRole(client, run);
             const moved = movedCompanies.get(request) ?? null;
+            if (linkedPlan.read && pressed) {
+              const stored = await underModule(() =>
+                loadRawRecord(
+                  client,
+                  currentEntity,
+                  parsedInput.recordId,
+                  false,
+                  [],
+                ),
+              );
+              requireSameRuleInputs(
+                rulesOnMove(
+                  currentStorage.logicBlockDefinition,
+                  currentEntity.entityId,
+                  pressed.effect.transition.targetId,
+                ),
+                linkedPlan.read,
+                stored?.values ?? {},
+              );
+              await checkRaisedBefore(
+                client,
+                currentStorage,
+                request.view,
+                linkedPlan,
+                { recordId: parsedInput.recordId, company: moved },
+                underModule,
+              );
+            }
             // STEPS-1 (c): before any step writes, each record an engine
             // action will draft from is the one that was reviewed.
             for (const { compiled, reviewed } of linkedPlan.steps)
@@ -3502,10 +3598,13 @@ export class PostgresModuleRuntimeInterpreter
             );
             accepted = {
               ...accepted,
-              command: withActionStepChanges(
-                withLinkedMoveChanges(
-                  withLinkedStepChanges(accepted.command, runs),
-                  moves,
+              command: withRuleChanges(
+                withActionStepChanges(
+                  withLinkedMoveChanges(
+                    withLinkedStepChanges(accepted.command, runs),
+                    moves,
+                  ),
+                  linkedPlan,
                 ),
                 linkedPlan,
               ),
@@ -3618,7 +3717,7 @@ export class PostgresModuleRuntimeInterpreter
                   ],
                 );
               }
-            : linkedPlan
+            : linkedPlan?.steps.length
               ? async (client) => {
                   const live = await this.#lockStepList(
                     client,
@@ -3818,10 +3917,23 @@ export class PostgresModuleRuntimeInterpreter
       .catch((error: unknown) => {
         // STEPS-1 (b): another person's press won; a page never shows the
         // database's own words for that.
-        if (linkedPlan && lockConflict(error))
+        const [first] = linkedPlan
+          ? [...linkedPlan.steps, ...(linkedPlan.left ?? [])]
+          : [];
+        if (first && lockConflict(error))
+          throw new LinkedStepRefusalError('tryAgain', first.compiled.stepId);
+        // COMPANY-RULES-1: the rule answered about the record as it was.
+        if (
+          first &&
+          linkedPlan?.read &&
+          error instanceof ModuleRuntimeInterpreterError &&
+          error.code === 'MODULE_REVISION_CONFLICT'
+        )
           throw new LinkedStepRefusalError(
-            'tryAgain',
-            linkedPlan.steps[0]!.compiled.stepId,
+            'stale',
+            first.compiled.stepId,
+            null,
+            { message: COMPANY_RULE_SENTENCES.changed },
           );
         // Workflow keeps its own refusal code for the same fence.
         throw error instanceof BusinessWriteFenceError
@@ -9675,6 +9787,45 @@ function withActionStepChanges(
                 : { targetRecordId: reviewed.targetRecordId }),
               outcome: 'started',
               operationId: compiled.operationId,
+            }),
+            oldState: Object.freeze({ state: 'ABSENT' }),
+          }),
+        ),
+      ]),
+    }),
+  });
+}
+
+/**
+ * COMPANY-RULES-1: A's change document says of each rule's step that was not
+ * done why: the rule did not ask for it, it could not be worked out and the
+ * person went on without it, or the record made earlier still stands.
+ */
+function withRuleChanges(
+  command: AcceptedMutationCommand,
+  plan: LinkedStepPlan,
+): AcceptedMutationCommand {
+  const { left } = plan;
+  if (!left?.length) return command;
+  return Object.freeze({
+    ...command,
+    change: Object.freeze({
+      ...command.change,
+      changes: Object.freeze([
+        ...command.change.changes,
+        ...left.map(({ compiled, told }): BusinessFieldChangeInput =>
+          Object.freeze({
+            classification: 'INTERNAL',
+            fieldId: auditFieldId(compiled.stepId),
+            newState: valueState({
+              outcome:
+                told.expect === 'notProposed' && told.failed
+                  ? 'ruleFailed'
+                  : told.expect,
+              rule: compiled.rule!.logicBlockId,
+              ...(told.expect === 'raisedBefore'
+                ? { raisedRecordId: told.raisedRecordId }
+                : {}),
             }),
             oldState: Object.freeze({ state: 'ABSENT' }),
           }),

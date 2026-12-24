@@ -255,7 +255,8 @@ function wayBack(
   const steps = (edge: Edge) =>
     (edge.move?.effect.linkedSteps ?? []).flatMap((step) => {
       const target =
-        step.operationKind === 'move' && step.relationId
+        // COMPANY-RULES-1: a rule may answer no: nothing is known of its step.
+        step.operationKind === 'move' && step.relationId && !step.rule
           ? catalog.find(
               (one): one is Move =>
                 live(one) &&

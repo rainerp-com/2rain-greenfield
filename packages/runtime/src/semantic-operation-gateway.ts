@@ -143,6 +143,8 @@ import {
   isReviewedLinkedAction,
   postsWhatItMakes,
   ReviewedLinkedSteps,
+  runsStep,
+  type ReviewedEntry,
   type ReviewedLinkedAction,
   type ReviewedStep,
 } from '../../canonical-model/src/linked-step.js';
@@ -171,6 +173,13 @@ import {
   type StepFigures,
   StepOutcomeChanged,
 } from './step-actions.js';
+import {
+  CompanyRuleStop,
+  entriesOfList,
+  ruledSteps,
+  withSteps,
+  type AskedRules,
+} from './company-rules.js';
 import { SET_RELATION_ARGUMENT_KEYS } from '../../canonical-model/src/link-set.js';
 import {
   QUERY_BOUNDARY_PERMISSION_ID,
@@ -666,6 +675,18 @@ export interface SemanticOperationExecutor {
   /** GREEN-TAG-1: runs a step and the record it opens in one commit. */
   readonly openedRecords?: OpenedRecordHost | undefined;
   previewLineFill?(request: LineFillRequest): Promise<LineFillPreview>;
+  /**
+   * COMPANY-RULES-1: reads what the rules of this action read, in one short
+   * read that is over before a rule runs, and asks them. Null where nothing is
+   * asked: release verification reads every step as proposed.
+   */
+  askCompanyRules?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly definition: RegisteredTransitionOperationDefinition;
+    readonly recordId: string;
+    readonly company: string;
+  }): Promise<AskedRules | null>;
   /** LINKED-STEP S1: read-only; reads A, its link and B's live booking. */
   previewLinkedSteps?(
     request: LinkedStepPreviewRequest,
@@ -1004,6 +1025,17 @@ export interface StepDraft {
   readonly day?: string | null;
 }
 
+/** COMPANY-RULES-1: a record that a rule's step made once, and that stands. */
+export interface RaisedBefore {
+  readonly stepId: string;
+  readonly operationId: string;
+  readonly entityId: string;
+  readonly recordId: string;
+  readonly asked: boolean;
+  /** What its button copied, from the pressed record's field to its own. */
+  readonly copies: readonly { readonly from: string; readonly to: string }[];
+}
+
 export interface LinkedStepPreview {
   readonly recordId: string;
   readonly expectedRevision: number;
@@ -1015,7 +1047,12 @@ export interface LinkedStepPreview {
   /** STEPS-1: the step IDs in the order they run, when there is a list. */
   readonly order?: readonly string[];
   /** Present only when every step can run: the reviewed `linkedSteps`. */
-  readonly linkedSteps?: readonly ReviewedStep[];
+  readonly linkedSteps?: readonly ReviewedEntry[];
+  /** COMPANY-RULES-1: what the rules of the action read and answered. */
+  readonly asked?: AskedRules;
+  /** COMPANY-RULES-1: records an earlier press made for a rule's step and that
+   * still stand, whether the rule asks for one now (`asked`) or not. */
+  readonly raised?: readonly RaisedBefore[];
   /**
    * ONE-DOOR-1: the move itself needs an approval and none covers the record
    * and its step as they are now. No `linkedSteps`, so no token.
@@ -1067,6 +1104,8 @@ export interface LinkedStepPreviewRequest {
   readonly company: string;
   /** LINKED-STEP-MOVE: each move step's admitted target (note §3.4). */
   readonly linkedMoveTargets?: readonly LinkedMoveTarget[];
+  /** COMPANY-RULES-1: what the rules of the action answered. */
+  readonly asked?: AskedRules;
 }
 
 export interface IssueReviewRequest {
@@ -2019,6 +2058,31 @@ export class SemanticOperationGateway {
         });
       linkedMoveTargets.push({ ...target, elsewhere });
     }
+    const ruled = ruledSteps(definition.effect.linkedSteps).length > 0;
+    let asked: AskedRules | null = null;
+    if (ruled) {
+      // The rules read the record for this person: under their own read of it.
+      if (
+        named ||
+        !this.executor.askCompanyRules ||
+        !(await this.#mayReadLinkedMoveTarget(view, operationId, company))
+      )
+        throw new SemanticOperationPolicyDeniedError(operationId, view);
+      try {
+        asked = await this.executor.askCompanyRules({
+          view,
+          context: trustedContextForRequestRuntimeView(view),
+          definition,
+          recordId,
+          company,
+        });
+      } catch (error) {
+        if (!(error instanceof CompanyRuleStop)) throw error;
+        return {
+          review: { recordId, expectedRevision: 0, lines: [], stopped: error },
+        };
+      }
+    }
     const previewed = await this.executor.previewLinkedSteps({
       view,
       context: trustedContextForRequestRuntimeView(view),
@@ -2026,6 +2090,7 @@ export class SemanticOperationGateway {
       recordId,
       company,
       linkedMoveTargets,
+      ...(asked ? { asked } : {}),
     });
     let review = await this.#reviewLinkedMoves(view, previewed, company);
     if (denied) return { review, denied };
@@ -2035,11 +2100,17 @@ export class SemanticOperationGateway {
       recordId: told.recordId,
       expectedRevision: told.expectedRevision,
       ...(moveArguments ? { arguments: moveArguments } : {}),
+      ...(asked ? { ruleInputs: asked.inputs } : {}),
       linkedSteps: told.linkedSteps!.map(
         (step) => ({ ...step }) as Record<string, ImmutableJsonValue>,
       ),
     });
-    if (review.linkedSteps && actionSteps(definition.effect.linkedSteps).length)
+    // COMPANY-RULES-1: with a rule always, also when it asks for nothing: what
+    // the action itself changes is compared with what the rule read.
+    if (
+      review.linkedSteps &&
+      (ruled || actionSteps(definition.effect.linkedSteps).length)
+    )
       review = await this.#rehearseActionList(
         view,
         definition,
@@ -2099,10 +2170,19 @@ export class SemanticOperationGateway {
     operationId: string,
     recordId: string,
     company: string | null,
+    /** COMPANY-RULES-1: the steps this press does not do. */
+    without: readonly string[] = [],
   ): Promise<readonly string[]> {
     assertRequestRuntimeView(view);
     const catalog = readPinnedOperationCatalog(view);
-    const definition = catalog.find((op) => op.operationId === operationId);
+    const listed = catalog.find((op) => op.operationId === operationId);
+    const definition =
+      without.length && listed && declaresLinkedStep(listed)
+        ? withSteps<RegisteredTransitionOperationDefinition>(
+            listed,
+            ({ stepId }) => !without.includes(stepId),
+          )
+        : listed;
     const ends = !!definition && letsGoOfOthers(catalog, definition);
     if (
       definition?.lifecycle !== 'active' ||
@@ -2260,6 +2340,8 @@ export class SemanticOperationGateway {
       moveLines: lines,
       ...(review.actionLines ? { actionLines: review.actionLines } : {}),
       ...(review.order ? { order: review.order } : {}),
+      ...(review.asked ? { asked: review.asked } : {}),
+      ...(review.raised ? { raised: review.raised } : {}),
       ...(review.needsApproval ? { needsApproval: true as const } : {}),
     };
   }
@@ -3453,7 +3535,9 @@ export class SemanticOperationGateway {
                 }
               ).documentGenerations,
             );
-            if (!told || !isReviewedLinkedAction(told))
+            // COMPANY-RULES-1: not asked for by its rule, or made before.
+            if (told && !runsStep(told) && step.rule) return;
+            if (!told || !runsStep(told) || !isReviewedLinkedAction(told))
               throw new StepActionRefusal('stale', step);
             if (!operation || !kind)
               throw new StepActionRefusal('refused', step);
@@ -3802,7 +3886,7 @@ export class SemanticOperationGateway {
       readonly effect: { readonly linkedSteps: readonly CompiledLinkedStep[] };
     },
     request: SemanticOperationRequestEnvelope,
-    reviewed: readonly ReviewedStep[] | undefined,
+    reviewed: readonly ReviewedEntry[] | undefined,
   ): Promise<'new' | 'done'> {
     // A long token stands in the store; the page sends its short name.
     await this.mediation.resolveConfirmationGrant(
@@ -3811,12 +3895,14 @@ export class SemanticOperationGateway {
     );
     const input = isRecord(request.input) ? request.input : {};
     const first = definition.effect.linkedSteps[0]!;
-    const steps = definition.effect.linkedSteps.flatMap((compiled) => {
-      const told = reviewed?.find(({ stepId }) => stepId === compiled.stepId);
-      return told ? [{ compiled, reviewed: told }] : [];
-    });
+    const entries = entriesOfList(definition.effect.linkedSteps, reviewed);
+    const steps = (entries ?? []).flatMap((told, at) =>
+      runsStep(told)
+        ? [{ compiled: definition.effect.linkedSteps[at]!, reviewed: told }]
+        : [],
+    );
     if (
-      steps.length !== definition.effect.linkedSteps.length ||
+      !entries ||
       typeof input.recordId !== 'string' ||
       typeof input.expectedRevision !== 'number'
     )

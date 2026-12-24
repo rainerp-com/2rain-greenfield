@@ -48,7 +48,6 @@ import { logicBlockFromForm } from '../../packages/customization/src/logic-block
 import { stepListSentences } from '../../packages/customization/src/step-list-words.js';
 import { linkedStepRemovals } from '../../packages/customization/src/linked-step.js';
 import { logicBlocksUsedOn } from '../../packages/postgres-provider/src/logic-block-binding.js';
-import { RULE_NOT_ASKED } from '../../packages/postgres-provider/src/linked-step-runner.js';
 import { compileLogicBlock } from '../../packages/postgres-provider/src/logic-block-compile.js';
 import { releaseLogicBlockIssues } from '../../packages/postgres-provider/src/logic-block-runtime.js';
 import {
@@ -61,6 +60,7 @@ import {
   hireRelease,
   HIRE,
   HIRE_LOADER,
+  CHARGE,
   HOURS,
   LOADER,
   NEEDS_SERVICE,
@@ -459,7 +459,7 @@ test('a step outside the closed list is refused at drafting, by its reason', () 
         keeps: true,
       }),
     ]),
-    /into or out of a stage in which it cannot be booked/u,
+    /never keeps the other record for this one/u,
   );
   assert.match(
     with_([
@@ -701,33 +701,16 @@ test('a rule reads no value the action’s form asks for, no stage, and stands o
     }),
     /an action of a record type you built/u,
   );
-  // A stage in which the loader cannot be booked: the booking engine would not
-  // see that a rule took it.
+  // The action also opens a record: who has the loader then would be read from
+  // the action's own steps only.
   assert.match(
     edited((design) => {
-      const machine = (design.stateMachines as Row[]).find(
-        (one) => (one.entity as Row).targetId === LOADER,
+      const press = (design.operations as Row[]).find(
+        (one) => one.operationId === RETURNED_OP,
       )!;
-      (design.operations as Row[]).push({
-        operationId: id('operation.hold'),
-        confirmation: 'humanRequired',
-        effect: { kind: 'registeredCapabilityEffect' },
-        booking: {
-          bindingVersion: 'booking.commitment/v1',
-          operation: 'hold',
-          kind: 'unit',
-          resourceEntity: LOADER,
-          resourceBlocks: {
-            fieldId: String(machine.machineId).replace(
-              ':',
-              ':derived_state_field.',
-            ),
-            values: [id('state.custom_loader_in_service')],
-          },
-        },
-      });
+      press.opens = { entityId: CHARGE, links: [] };
     }),
-    /into or out of a stage in which it cannot be booked/u,
+    /cannot stand on an action that opens another record/u,
   );
 });
 
@@ -1020,9 +1003,7 @@ test('the approver reads the rule, its steps in order, what it reads, where it d
     '  > More than 250 hours: the loader goes to service and the cleaning is charged.',
     'It runs when a person presses “Returned” on a Hire, and at no other time: not on a save, not on a timer, and not for a workflow, an import or the assistant.',
     'It reads only “Hours used” of the Hire, as stored.',
-    // Slice 2 asks the rule at the press: it takes this line and
-    // RULE_NOT_ASKED away together.
-    'This version cannot ask the rule yet: while the rule is on, nobody can do “Returned” on a Hire, whatever the rule would answer.',
+    'If one of these fields is empty and the rule needs it, “Returned” waits until it is filled in. If the rule itself cannot be worked out, the person is told so and may go on with “Returned” without its steps; the history says so.',
     '“Found” leads to the same stage, and the rule does not run there.',
     'Example “250 hours”: Hours used 250: nothing to add.',
   ])
@@ -1069,7 +1050,7 @@ test('the approver reads the rule, its steps in order, what it reads, where it d
     'From now on “Returned” is refused to the workflow “close-hires”, because a person must read the steps.',
   ]);
   assert.deepEqual(refusedWorkflow(customerBAuthored()), []);
-  assert.match(RULE_NOT_ASKED, /this version cannot ask the rule yet/u);
+  assert.doesNotMatch(text, /cannot ask the rule yet/u);
   // Nothing about rules is said of an application that has none.
   assert.deepEqual(
     companyRuleReviewLines(

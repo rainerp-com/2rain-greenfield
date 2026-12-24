@@ -10,6 +10,7 @@ import {
 import { isCompanyRule } from '../../canonical-model/src/logic-block.js';
 import { canonicalize } from '../../canonical-model/src/canonicalize.js';
 import { codeLines, describedLines, visible } from './logic-block-review.js';
+import { stepEdge } from './linked-step.js';
 import {
   ruleDecides,
   storedStepPlace,
@@ -60,14 +61,6 @@ function actionOf(design: MergedDesign<Design>, use: LogicBlockUse) {
   return null;
 }
 
-/**
- * Slice 1 only: no press asks a rule yet, so its action offers no yes
- * (`RULE_NOT_ASKED` in linked-step-runner.ts). The approver reads that here;
- * the slice that asks the rule at the press takes both away together.
- */
-export const ruleNotAskedYet = (action: string, type: string): string =>
-  `This version cannot ask the rule yet: while the rule is on, nobody can do “${action}” on a ${type}, whatever the rule would answer.`;
-
 function useLines(
   from: MergedDesign<Design>,
   to: MergedDesign<Design>,
@@ -105,6 +98,42 @@ function useLines(
           transition.transitionId,
     )
     .map((op) => String(op.operationId));
+  // What the move of a linked record brings with it, for the approver of the
+  // rule and of a later change to that move alike: the line changes with it.
+  const moved = mine.flatMap((step) => {
+    if (step.operationKind !== 'move') return [];
+    const edge = stepEdge(to, step.operationId);
+    const relation = to.relations?.find(
+      (row) => row.relationId === step.relationId,
+    );
+    const target = label(
+      to.entities as readonly Json[],
+      'entityId',
+      refOf(relation?.targetEntity),
+    );
+    const id = refOf(
+      (
+        (to.operations ?? []).find((op) => op.operationId === step.operationId)
+          ?.effect as Json | undefined
+      )?.transition,
+    );
+    const asked = (to.stateMachines ?? [])
+      .flatMap((one) => (one.transitions ?? []) as Json[])
+      .find((one) => one.transitionId === id);
+    const own = Array.isArray(asked?.conditions) ? asked.conditions.length : 0;
+    return [
+      ...(own
+        ? [
+            `“${String(asked!.label)}” on the ${target} has ${own === 1 ? 'a rule' : `${String(own)} rules`} of its own. When one of them refuses it, “${action}” does not happen either.`,
+          ]
+        : []),
+      ...(edge && (edge.stopped.has(edge.from) || edge.stopped.has(edge.to))
+        ? [
+            `After “${String(asked?.label)}” the ${type} does not have the ${target}: anybody who may moves the ${target} on.`,
+          ]
+        : []),
+    ];
+  });
   const old = actionOf(from, use);
   const newlyRead = !old || !stepsOfMove(from, old.transition).length;
   const workflows = newlyRead
@@ -118,7 +147,6 @@ function useLines(
       refOf(other.toState) === refOf(transition.toState),
   );
   return [
-    ruleNotAskedYet(action, type),
     `It runs when a person presses “${action}” on a ${type}, and at no other time: not on a save, not on a timer, and not for a workflow, an import or the assistant.`,
     `It can ask for ${mine.length === 1 ? 'this step' : 'these steps'} and no others: ${mine.map((step, at) => `${String(at + 1)}. ${place(step)}`).join('; ')}.`,
     ...(steps.length > mine.length
@@ -128,6 +156,8 @@ function useLines(
       : []),
     `It reads only ${named(reads.map((one) => one.label))} of the ${type}, as stored.`,
     `The person reads the exact steps and figures and says yes or no. The steps then happen under that person’s own rights, all of them or none. If a step it asks for is refused, “${action}” does not happen either.`,
+    `If one of these fields is empty and the rule needs it, “${action}” waits until it is filled in. If the rule itself cannot be worked out, the person is told so and may go on with “${action}” without its steps; the history says so.`,
+    ...moved,
     ...(workflows.length
       ? [
           `From now on “${action}” is refused to ${workflows.length === 1 ? 'the workflow' : 'the workflows'} ${named(workflows.map(({ workflowId }) => workflowId))}, because a person must read the steps.`,

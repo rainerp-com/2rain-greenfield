@@ -231,7 +231,7 @@ export const CompiledLinkedStep = z.strictObject({
   /** STEPS-2 (c): present only on a step that issues: what the review tells of
    * the invoice beside its total. */
   tells: IssuedFacts.optional(),
-  /** COMPANY-RULES-1 (rung 194): present only on a step a company rule may
+  /** COMPANY-RULES-1 (rung 208): present only on a step a company rule may
    * propose: the rule, and which of its answers says yes to it. */
   rule: z
     .strictObject({
@@ -324,12 +324,56 @@ export const ReviewedLinkedAction = z.strictObject({
 export type ReviewedLinkedAction = z.infer<typeof ReviewedLinkedAction>;
 export type ReviewedStep =
   ReviewedLinkedStep | ReviewedLinkedMove | ReviewedLinkedAction;
+
+/**
+ * COMPANY-RULES-1: a rule's step that this press does not do. It names no
+ * record, revision or link: a step nobody asks for asks for nothing.
+ */
+export const ReviewedNotProposed = z.strictObject({
+  stepId: id,
+  expect: z.literal('notProposed'),
+  /** The rule could not be worked out, and the person goes on without it. */
+  failed: z.literal(true).optional(),
+});
+/**
+ * COMPANY-RULES-1: a rule asks for a record its button made at an earlier
+ * press, and which still stands. None is added; it must still stand, as the
+ * person read it, at the yes.
+ */
+export const ReviewedRaisedBefore = z.strictObject({
+  stepId: id,
+  expect: z.literal('raisedBefore'),
+  raisedRecordId: z.uuid(),
+  raisedRevision: z.int().min(1),
+});
+export type ReviewedNotProposed = z.infer<typeof ReviewedNotProposed>;
+export type ReviewedRaisedBefore = z.infer<typeof ReviewedRaisedBefore>;
+/** What a yes says of one step of the list: every step has its entry. */
+export type ReviewedEntry =
+  ReviewedStep | ReviewedNotProposed | ReviewedRaisedBefore;
+/** Whether this press runs the step. */
+export const runsStep = (entry: ReviewedEntry): entry is ReviewedStep =>
+  entry.expect !== 'notProposed' && entry.expect !== 'raisedBefore';
+
 export const ReviewedLinkedSteps = z
   .array(
-    z.union([ReviewedLinkedStep, ReviewedLinkedMove, ReviewedLinkedAction]),
+    z.union([
+      ReviewedLinkedStep,
+      ReviewedLinkedMove,
+      ReviewedLinkedAction,
+      ReviewedNotProposed,
+      ReviewedRaisedBefore,
+    ]),
   )
   .min(1)
   .max(LINKED_STEP_LIMIT);
+
+/** COMPANY-RULES-1: by rule and input, a digest of each value the rules read. */
+export const RuleInputDigests = z.record(
+  z.string().max(64),
+  z.record(z.string().max(40), z.string().regex(/^[0-9a-f]{16}$/u)),
+);
+export type RuleInputDigests = z.infer<typeof RuleInputDigests>;
 
 /** Is this reviewed entry a move step's? */
 export function isReviewedLinkedMove(
