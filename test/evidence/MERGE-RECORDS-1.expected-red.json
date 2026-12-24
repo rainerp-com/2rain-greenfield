@@ -556,8 +556,8 @@
       "name": "merge-bill-button-lines",
       "claim": "A closed record whose lines a billing button would still bill keeps its customer. The mutant takes a line that no invoice names for billed.",
       "file": "packages/postgres-provider/src/record-merge-owed.ts",
-      "original": "        ' IS DISTINCT FROM 0 AND NOT ' +\n",
-      "replacement": "        ' IS DISTINCT FROM 0 AND false AND NOT ' +\n",
+      "original": "        ' IS DISTINCT FROM 0 AND ' +\n",
+      "replacement": "        ' IS DISTINCT FROM 0 AND false AND ' +\n",
       "test": {
         "files": ["test/postgres/merge-owed.test.ts"]
       },

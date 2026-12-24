@@ -114,7 +114,7 @@
       "name": "unit-stock-one-connection",
       "claim": "(g) The booking is applied on the posting's own connection, so a stock refusal takes the hand-over back. The mutant applies it in a transaction of its own; the deferred pairing check is then the only thing left to stop a unit that is out with its stock on the shelf, and the stock refusal the person needs is never reached.",
       "file": "packages/postgres-provider/src/inventory-posting-service.ts",
-      "original": "        booking = joined?.after?.booking ?? (await applyUnitBooking(client, u));\n",
+      "original": "        booking = joined?.booking ?? (await applyUnitBooking(client, u));\n",
       "replacement": "        const second = await this.pool.connect();\n        try {\n          await second.query('BEGIN');\n          await setTrustedIdentity(second, context);\n          booking = await applyUnitBooking(second, u);\n          await second.query('COMMIT');\n        } finally {\n          await second.query('ROLLBACK');\n          second.release();\n        }\n",
       "test": {
         "files": ["test/postgres/unit-stock-custody.test.ts"],
@@ -222,7 +222,7 @@
       "name": "unit-stock-other-role",
       "claim": "A unit whose stock moves cannot be put in use by another role that moves none. The mutant looks only at Hand over, so an import, exchange or correction on a second role leaves the unit out with its stock on the shelf.",
       "file": "packages/canonical-model/src/document-posting.ts",
-      "original": "['start', 'recordExisting', 'swap', 'correctActuals'].includes(\n          booking.operation,\n        ) &&\n        booking.resourceEntity",
+      "original": "(['start', 'recordExisting', 'swap'].includes(booking.operation) ||\n          correctsUse(o)) &&\n        booking.resourceEntity",
       "replacement": "['start'].includes(booking.operation) &&\n        booking.resourceEntity",
       "test": {
         "files": ["test/unit/unit-stock-compile.test.ts"]

@@ -96,10 +96,18 @@ test('the walk reads a second object that looks like the first and differs furth
 });
 
 test('the worker and SQL close the same parts, at any depth and for every one of them', () => {
-  const sql = readFileSync(MIGRATION, 'utf8');
+  // The function as the last migration that states it leaves it.
+  const sql = globSync('db/migrations/*.sql')
+    .sort()
+    .map((file) => readFileSync(file, 'utf8'))
+    .findLast((text) =>
+      text.includes('FUNCTION north_star_internal.staff_member_closed_part('),
+    )!;
   const listed = [
     ...sql
-      .slice(sql.indexOf('staff_member_closed_part('))
+      .slice(
+        sql.indexOf('FUNCTION north_star_internal.staff_member_closed_part('),
+      )
       .split(') closed(kind,part)')[0]!
       .matchAll(/\('(\w+)','([^']+)'\)/gu),
   ].map(([, kind, path]) => `${kind!} ${path!}`);

@@ -336,6 +336,7 @@ import {
   type PriceRuleTarget,
 } from '../../../packages/customization/src/booked-record-draft.js';
 import {
+  CALENDAR_MONTH_WORDS,
   EACH_PERIOD_WORDS,
   PRICE_LENGTH_WORDS,
   PERCENTAGES_WORDS,
@@ -2774,7 +2775,7 @@ function priceRuleForm(
         ),
       ],
       values.designSchedule,
-    )}</select></label><p>${escapeHtml(PRICE_REACHED_WORDS)}</p>` +
+    )}</select></label><p>${escapeHtml(PRICE_REACHED_WORDS)}</p><p>${escapeHtml([CALENDAR_MONTH_WORDS.cut, CALENDAR_MONTH_WORDS.whole, CALENDAR_MONTH_WORDS.together].join(' '))}</p>` +
     `<fieldset><legend>Percentages of the time charged (optional)</legend><p>This form takes them only for prices that are billed at least every 28 days and as soon as the 28-day price is reached. ${escapeHtml(PERCENTAGES_WORDS)}</p>${PERCENTAGE_CONTROLS.map(
       (control, at) =>
         `<label>Percentage ${String(at + 1)} name<input name="${control}" maxlength="40" value="${escapeHtml(values[control] ?? '')}"></label>`,
@@ -6076,8 +6077,24 @@ export function renderLinePosition(
 export function renderReturnCredit(context: SurfaceComponentContext): string {
   const data = context.data?.status === 'READY' ? context.data : undefined;
   const here = data?.composition?.record;
-  return (data?.composition?.returnCredits ?? [])
-    .filter((offer) => offer.entityId !== here?.entityId)
+  const offers = data?.composition?.returnCredits ?? [];
+  // CREDIT-AHEAD-1: on the record's own page the button stands with the others.
+  const unused = offers
+    .filter((offer) => offer.takeOperationId === undefined)
+    .map(
+      (offer) =>
+        `<section class="panel" data-unused-time><h2>Credit for time not used</h2>${returnCreditWords(
+          offer,
+        )
+          .map((note) => `<p>${escapeHtml(note)}</p>`)
+          .join('')}</section>`,
+    );
+  return offers
+    .filter(
+      (offer) =>
+        offer.takeOperationId !== undefined &&
+        offer.entityId !== here?.entityId,
+    )
     .map((offer) => {
       const page = recordPageOf(context, offer.entityId);
       if (!page) return '';
@@ -6090,6 +6107,7 @@ export function renderReturnCredit(context: SurfaceComponentContext): string {
           '',
         )}<p>This covers everything that came back of <a href="${escapeHtml(href)}">${escapeHtml(offer.recordName)}</a>.</p>${offer.offered ? `<form method="post" action="${escapeHtml(href)}"><input type="hidden" name="compositionAction" value="${escapeHtml(offer.operationId.replace(':operation.', ':action.'))}"><button type="submit">${escapeHtml(offer.label)}</button></form>` : ''}</section>`;
     })
+    .concat(unused)
     .join('');
 }
 

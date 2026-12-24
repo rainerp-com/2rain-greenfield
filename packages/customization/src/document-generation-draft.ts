@@ -19,6 +19,8 @@ import {
 } from '@north-star/canonical-model';
 import { z } from 'zod';
 
+import { SHARE_TEXT_LENGTH } from '../../canonical-model/src/bill-share.js';
+
 import { generationChoiceProblem } from './apply/document-generation.js';
 import { isTenantId } from './apply/shared.js';
 import { billStagesSentence, chosenStages } from './bill-stage-words.js';
@@ -999,6 +1001,11 @@ export interface LineBillingTarget {
   readonly description: string;
   /** BILL-TAKEN-1: `amount` is the price of one unit, billed for what the
    * lines took from stock; `describe` is the bill line's text field. */
+  /** EVERY-LINKED-1: billed in shares, up to a percent typed at each press. */
+  readonly share?: {
+    readonly deposit?: string;
+    readonly describe: string;
+  };
   readonly taken?: {
     readonly describe?: string;
     /** The line's other amounts: one of them is its total, compared with. */
@@ -1048,7 +1055,8 @@ export function lineBillingMember(
             relation: t.lines,
             amount: t.amount,
             ...(t.copy && { copy: t.copy }),
-            ...(words && { words }),
+            ...(words && !t.share && { words }),
+            ...(t.share && { share: t.share }),
           },
       earned: { kind: t.taken ? 'taken' : 'pressDay' },
     },
@@ -1056,8 +1064,22 @@ export function lineBillingMember(
 }
 
 export function lineBillingTargets(source: unknown): LineBillingTarget[] {
-  return billingTargets(source, false);
+  return billingTargets(source, false).filter((t) => !t.share);
 }
+
+/** EVERY-LINKED-1: the same lines, billed up to a percent typed each time. */
+export function shareBillingTargets(source: unknown): LineBillingTarget[] {
+  return billingTargets(source, false).filter((t) => !!t.share);
+}
+
+/** Every line a button may bill, as the form and the assistant list them. */
+export const billingOffers = (targets: {
+  readonly lineBilling?: readonly LineBillingTarget[] | undefined;
+  readonly shareBilling?: readonly LineBillingTarget[] | undefined;
+}): readonly LineBillingTarget[] => [
+  ...(targets.lineBilling ?? []),
+  ...(targets.shareBilling ?? []),
+];
 
 /**
  * BILL-TAKEN-1: the same choices for lines that take from stock: what was
@@ -1113,6 +1135,16 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
           (f.fieldType as Row | undefined)?.kind === 'textFieldType',
       )
       .sort((a, b) => Number(a.orderKey) - Number(b.orderKey))[0]?.fieldId;
+    // EVERY-LINKED-1: the first one long enough to say which share is billed.
+    const says = fields
+      .filter(
+        (f) =>
+          targetOf(f.entity) === invoice.lines!.entityId &&
+          (f.fieldType as Row | undefined)?.kind === 'textFieldType' &&
+          Number((f.fieldType as Row).maximumLength) >= SHARE_TEXT_LENGTH,
+      )
+      .sort((a, b) => Number(a.orderKey) - Number(b.orderKey))[0]?.fieldId as
+      string | undefined;
     for (const table of tables) {
       const parent = links.find(
         (r) =>
@@ -1255,6 +1287,35 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
             ) === null
           )
             result.push(choice);
+          if (!taken && !copy.length && !discounts.length && says)
+            for (const deposit of [
+              undefined,
+              ...rows(table.reportSource, 'amounts').flatMap((one) =>
+                one.fieldId !== entry.fieldId &&
+                JSON.stringify(one.currency) === JSON.stringify(entry.currency)
+                  ? [String(one.fieldId)]
+                  : [],
+              ),
+            ]) {
+              const share = {
+                ...(deposit !== undefined && { deposit }),
+                describe: says,
+              };
+              const plain = { ...choice };
+              delete (plain as { words?: unknown }).words;
+              const offered: LineBillingTarget = {
+                ...plain,
+                share,
+                description: `${choice.description} · in shares, up to a percent typed each time${deposit === undefined ? '' : `, with ${nameOf(deposit)} as a deposit to take off in step`}`,
+              };
+              if (
+                generationChoiceProblem(
+                  def,
+                  lineBillingMember(offered, 'Bill lines'),
+                ) === null
+              )
+                result.push(offered);
+            }
         }
       }
     }
@@ -1287,6 +1348,7 @@ export const lineBillingKey = (t: LineBillingTarget) =>
     ...(t.taken
       ? ['taken', t.taken.describe ?? '', t.taken.totals.map((x) => x.id)]
       : []),
+    ...(t.share ? ['share', t.share.deposit ?? '', t.share.describe] : []),
     ...(t.copy ? [t.copy] : []),
     ...(t.discounts?.length
       ? [t.discounts.map((d) => [d.into, d.preselected ?? null])]
@@ -1391,7 +1453,9 @@ export function draftLineBilling(
     /** What each line will say, said beside the preview. */
     words: target.taken?.describe
       ? 'Each line says how much was taken and on which slip.'
-      : lineWordsSentence(target.words, said),
+      : target.share
+        ? 'Each line says which share of which amount it bills.'
+        : lineWordsSentence(target.words, said),
     /** What a bill of what was taken is compared with, beside the preview. */
     total: total
       ? `The page and the press say when a line’s ${total.label} is not its quantity times its price per unit. The price per unit is what is billed.${fixedTotalWords([total])}`
@@ -1484,6 +1548,7 @@ export function draftDocumentGenerationFromInput(
   targets: {
     readonly documentGenerations?: readonly DocumentGenerationTarget[];
     readonly lineBilling?: readonly LineBillingTarget[];
+    readonly shareBilling?: readonly LineBillingTarget[];
     readonly collect?: readonly CollectTarget[];
     readonly timeBilling?: readonly TimeBillingTarget[];
     readonly wordedButtons?: readonly WordedButton[];
@@ -1551,7 +1616,7 @@ export function draftDocumentGenerationFromInput(
       'A billing button has only kind, label, billMapping (a listed billing key, copied exactly), billDiscounts (one answer for each listed discount field), billTotal (one of the listed line totals), whenStates (listed stages it is billed in) and billWords (what each line says).',
     );
   return draftLineBilling(
-    targets.lineBilling ?? [],
+    billingOffers(targets),
     parsed.data.billMapping,
     parsed.data.label,
     Object.fromEntries(

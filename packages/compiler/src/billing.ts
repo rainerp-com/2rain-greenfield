@@ -5,18 +5,28 @@ import {
   BILLING_TERMS_CAPABILITY,
   billingEvidenceQuery,
   type AuthoredBillingPlan,
+  hasBillingUnusedTimeCredit,
 } from '../../canonical-model/src/billing.js';
 import {
   isOpenItemIssue,
   bindOpenItems,
   draftLinesProblem,
 } from '../../canonical-model/src/open-item.js';
+import {
+  documentGenerationsOf,
+  UNUSED_TIME_NEEDS_BUTTON,
+} from '../../canonical-model/src/document-generation.js';
 import { bindProgress } from '../../canonical-model/src/progress.js';
 import { resolveEngineRoleSource } from '../../canonical-model/src/engine-role-source.js';
 import {
   BILLING_PARENT_QUERY_KEY,
   billingPlanRoles,
 } from '../../canonical-model/src/billing-role-sources.js';
+import {
+  pausesUnseenBy,
+  recordsPauses,
+  stopsUndoneBy,
+} from '../../canonical-model/src/billing-pauses.js';
 import { serviceUseProvider } from '../../canonical-model/src/service-evidence.js';
 import {
   PRICED_LINES_NOT_SUPPLIED,
@@ -60,6 +70,20 @@ export function billingBindingProblem(
       b.assignmentOperationId,
     ];
     const model = outer && 'readModel' in outer ? outer.readModel : null;
+    // PAUSE-RENT-1: time that is said not to be charged is not charged.
+    const billed = source?.sourceEntity.targetId;
+    if (
+      billed !== undefined &&
+      recordsPauses(def, billed) &&
+      pausesUnseenBy(def, billed).includes(p.id)
+    )
+      return 'a record type that records when its booked record did not work is billed by the time it was out';
+    if (
+      billed !== undefined &&
+      recordsPauses(def, billed, 'chargeStops') &&
+      stopsUndoneBy(def, billed).includes(p.id)
+    )
+      return 'a record type whose charge can stop before the return is not charged for time after it';
     const selectedField = (q: typeof source, fieldId: string) =>
       q?.queryType === 'get' &&
       q.legalEntityScope?.cardinality === 'exactlyOne' &&
@@ -272,6 +296,17 @@ export function billingBindingProblem(
         billingDraftProblem(def, p, boundGenerates);
       if (problem) return problem;
     }
+    // CREDIT-AHEAD-1: money is promised back only where a button of the same
+    // record can draft it, so no approved rule promises what nobody can give.
+    if (
+      hasBillingUnusedTimeCredit(p) &&
+      !documentGenerationsOf(def).some(
+        (g) =>
+          g.target.kind === 'unusedTime' &&
+          g.sourceEntityId === source?.sourceEntity.targetId,
+      )
+    )
+      return `BILLING_DRAFT_TARGET_INVALID: ${UNUSED_TIME_NEEDS_BUTTON}`;
   }
   for (const op of def.operations)
     if (

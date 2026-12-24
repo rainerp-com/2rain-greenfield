@@ -171,14 +171,15 @@ export const STAFF_PARTS_CLOSED: Readonly<
   },
   /** Q3 inside a kind that is not: priced lines, stock that moves or is
    * counted, what an action does to held stock and bookings, a step that posts,
-   * one press that makes a document for each of many records. */
+   * one press that makes a document for each of many records, a line billed in
+   * shares, a credit for time billed ahead (BATCH-266). */
   untilOwnReview: {
     addRecordType: ['pricedLines'],
     declareLifecycle: ['receiveStock', 'sendStockBack', 'progress'],
     extendLifecycle: ['stock', 'cancels'],
     addLinkedStep: ['madeBy'],
     declareLineStock: ['beforeApproval'],
-    declareDocumentGeneration: ['perLinked'],
+    declareDocumentGeneration: ['perLinked', 'share', 'kind=unusedTime'],
   },
 });
 

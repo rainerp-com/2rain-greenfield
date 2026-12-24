@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "packet": "BATCH-266",
+  "entries": [
+    {
+      "name": "batch-266-credit-is-no-bill",
+      "claim": "A lost credit: the rule that a line billed whole stands on one bill (MANY-MAKERS-1) never takes a credit for time not used for a bill of the record it is about. Without the exception the time and its percentage count as two bills of one record, and the button drafts nothing: 300.00 and 36.00 are never given back.",
+      "file": "db/migrations/0280_supplied_shares.sql",
+      "original": "          AND left(l.supply_key, 11) <> '[\"$unused\",' -- BATCH-266\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/credit-ahead-press.test.ts"],
+        "namePattern": "^a credit for time not used is drafted once, whoever presses and whatever changes$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-ahead-press.test.ts",
+          "name": "the same confirmation twice makes one draft",
+          "expected": "30000"
+        },
+        {
+          "file": "test/postgres/credit-ahead-press.test.ts",
+          "name": "two people who saw the same review: one draft",
+          "expected": "30000"
+        },
+        {
+          "file": "test/postgres/credit-ahead-press.test.ts",
+          "name": "one connection is enough for one press",
+          "expected": "30000"
+        },
+        {
+          "file": "test/postgres/credit-ahead-press.test.ts",
+          "name": "an open draft is named, never doubled; one that was removed is drafted anew",
+          "expected": "takes these invoice lines back already"
+        },
+        {
+          "file": "test/postgres/credit-ahead-press.test.ts",
+          "name": "a draft whose return was corrected since cannot be issued",
+          "expected": "a draft of other dates was issued"
+        },
+        {
+          "file": "test/postgres/credit-ahead-press.test.ts",
+          "name": "undo: a voided credit is due again, and its invoice waits for it",
+          "expected": "reading 'credit'"
+        }
+      ]
+    },
+    {
+      "name": "batch-266-shares-closed-for-staff",
+      "claim": "A wider right: a signed-in owner whose document buttons were opened still cannot set up one that bills in shares; the database closes it as the worker does.",
+      "file": "db/migrations/0283_staff_closed_parts.sql",
+      "original": "      ('declareDocumentGeneration','$.**.share'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"],
+        "namePattern": "^the worker and SQL close the same parts, at any depth and for every one of them$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "the worker and SQL close the same parts, at any depth and for every one of them",
+          "expected": "declareDocumentGeneration"
+        }
+      ]
+    }
+  ]
+}
