@@ -1383,6 +1383,15 @@ export async function provisionLocalDemoReleaseAuthorization(
     { operations, permissions },
     capabilityFactories,
   );
+  // CLOCK-FIX-1: "Correct time" is not the owner's by their seat either, so
+  // the demo's stand-in starts without it and is named for it like anybody.
+  const namedOnly = new Set<string>(
+    operations.flatMap((op) =>
+      'timeClock' in op && op.timeClock?.operation === 'correct'
+        ? [op.permission.targetId]
+        : [],
+    ),
+  );
   const ownerWithheld = withheldBy(
     (factory) =>
       factory.explicitRoleOnly === true &&
@@ -1407,7 +1416,9 @@ export async function provisionLocalDemoReleaseAuthorization(
     identities.manager,
     withEngineGrants(
       roles['local-demo-manager'].filter(
-        (binding) => !ownerWithheld.has(binding.permissionId),
+        (binding) =>
+          !ownerWithheld.has(binding.permissionId) &&
+          !namedOnly.has(binding.permissionId),
       ),
     ),
     'local-demo-manager',

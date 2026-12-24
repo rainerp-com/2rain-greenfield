@@ -90,7 +90,10 @@ export const clockStagesKind = defineChangeKind({
     ],
   },
   builder: {
-    reviewLabel: (label) => `Where a clock may start on “${label}”`,
+    reviewLabel: (label) =>
+      label
+        ? `Where a clock may start on “${label}”`
+        : 'Where a clock may start',
     fields: [
       {
         name: 'states',

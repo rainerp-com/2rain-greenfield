@@ -71,7 +71,8 @@ export const timeCorrectionsKind = defineChangeKind({
     ],
   },
   builder: {
-    reviewLabel: (label) => `Correct time on “${label}”`,
+    reviewLabel: (label) =>
+      label ? `Correct time on “${label}”` : 'Correct time',
     fields: [
       {
         name: 'credit',

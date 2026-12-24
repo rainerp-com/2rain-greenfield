@@ -47,6 +47,12 @@ export function dayWords(day: string): string {
   return `${String(Number(date))} ${MONTHS[Number(month) - 1] ?? month ?? ''} ${year ?? ''}`;
 }
 
+/** "3 Mar 2025", or "3 Mar 2025 to 5 Mar 2025" over several days. */
+export function daysWords(days: readonly string[]): string {
+  const [from, to] = [days.toSorted()[0]!, days.toSorted().at(-1)!];
+  return from === to ? dayWords(from) : `${dayWords(from)} to ${dayWords(to)}`;
+}
+
 /** A rate as money: at least two decimals, no zeros beyond them. */
 export function rateWords(rate: string): string {
   const [whole, fraction = ''] = rate.split('.');
@@ -71,10 +77,7 @@ export function timeLineText(
   },
   maximumLength: number,
 ): string {
-  const days =
-    line.from === line.to
-      ? dayWords(line.from)
-      : `${dayWords(line.from)} to ${dayWords(line.to)}`;
+  const days = daysWords([line.from, line.to]);
   const figures = `${durationWords(line.seconds)} at ${line.currency} ${rateWords(line.rate)} an hour, ${days}`;
   if (!line.person) return figures;
   const room = maximumLength - figures.length - 2;

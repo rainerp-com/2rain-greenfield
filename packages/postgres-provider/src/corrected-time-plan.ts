@@ -12,7 +12,7 @@ import {
 } from '../../canonical-model/src/document-generation.js';
 import { CanonicalIdSchema } from '../../canonical-model/src/schemas.js';
 import {
-  dayWords,
+  daysWords,
   durationWords,
   timeSupplyKeyPrefix,
 } from '../../canonical-model/src/time-billing.js';
@@ -329,7 +329,7 @@ export async function planCorrectedTime(
       const days = [...new Set(one.now.map(({ billed }) => billed.day))].sort();
       const seconds = (of: readonly number[]) =>
         durationWords(of.reduce((total, s) => total + s, 0));
-      return `Corrected time of ${days.map(dayWords).slice(0, 1).join('')}${days.length > 1 ? ` to ${dayWords(days.at(-1)!)}` : ''}: ${seconds(one.now.map(({ billed }) => billed.seconds))} was invoiced, it is ${seconds(one.now.map((x) => x.seconds))}`;
+      return `Corrected time of ${daysWords(days)}: ${seconds(one.now.map(({ billed }) => billed.seconds))} was invoiced, it is ${seconds(one.now.map((x) => x.seconds))}`;
     };
     const drafts: CreditDraft[] = invoices.flatMap((row) => {
       const of = due.filter((one) => one.line.invoiceId === row.id);

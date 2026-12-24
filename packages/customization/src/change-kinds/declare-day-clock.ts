@@ -53,7 +53,8 @@ export const dayClockKind = defineChangeKind({
     ],
   },
   builder: {
-    reviewLabel: (label) => `Clock the whole day on “${label}”`,
+    reviewLabel: (label) =>
+      label ? `Clock the whole day on “${label}”` : 'Clock the whole day',
     fields: [],
     offerInput: (offer) => ({ entity: (offer as DayClockOffer).entityId }),
     offerLabel: (offer) => (offer as DayClockOffer).label,

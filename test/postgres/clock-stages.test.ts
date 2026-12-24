@@ -1,4 +1,4 @@
-// postgres-suite: postgres-248 (estimate 120 s)
+// postgres-suite: postgres-358 (estimate 240 s)
 /**
  * CLOCK-FIX-1 on PostgreSQL: a clock starts only at the stages the owner
  * chose, for a record and for a line by its own stage and by its record's;

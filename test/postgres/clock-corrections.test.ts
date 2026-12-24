@@ -1,4 +1,4 @@
-// postgres-suite: postgres-264 (estimate 200 s)
+// postgres-suite: postgres-357 (estimate 290 s)
 /**
  * CLOCK-FIX-1 on PostgreSQL: a person named for it corrects, adds and removes
  * recorded time; hours, cost and the bill follow; an issued invoice never
@@ -24,6 +24,7 @@ import {
 } from '../helpers/time-corrections-fixture.js';
 import { CALL, JOB, VISIT } from '../helpers/time-billing-fixture.js';
 import { timeBillingWorld } from '../helpers/time-billing-world.js';
+import { named } from '../helpers/time-correctors.js';
 import {
   headers,
   outcome,
@@ -47,6 +48,16 @@ const shop = () =>
         "UPDATE platform.staff_record_links SET linked_at='2024-01-01T00:00:00Z' WHERE tenant_id=$1 AND unlinked_at IS NULL",
         [s.w.tenant],
       );
+      // The company's own clock: seven hours behind UTC in winter, six in summer.
+      const calendar = randomUUID();
+      await client.query(
+        'INSERT INTO platform.business_calendars(calendar_id,tenant_id,environment_id,company_id) VALUES($1,$2,$3,$4)',
+        [calendar, s.w.tenant, s.w.environment, COMPANY],
+      );
+      await client.query(
+        "INSERT INTO platform.business_calendar_versions(tenant_id,calendar_id,version,effective_from,time_zone,business_day_boundary) VALUES($1,$2,1,'2000-01-01T00:00:00Z','America/Denver','00:00')",
+        [s.w.tenant, calendar],
+      );
       await client.query('COMMIT');
     } finally {
       client.release();
@@ -54,40 +65,6 @@ const shop = () =>
     return s;
   })());
 
-/** Gives a person a role that names these rights, in one company (null: in
- * all), as a published role does; the answer takes it away again. */
-async function named(
-  w: TimeWorld,
-  who: Person,
-  grants: readonly (readonly [permission: string, type: string])[],
-  company: string | null = COMPANY,
-  key = 'time-corrector',
-) {
-  const role = randomUUID();
-  await w.admin.query(
-    'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,$4)',
-    [
-      w.tenant,
-      w.environment,
-      role,
-      key === 'staff-owner' ? key : `${key}-${role}`,
-    ],
-  );
-  for (const [permission, type] of grants)
-    await w.admin.query(
-      'INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id) VALUES($1,$2,$3,$4,$5)',
-      [w.tenant, w.environment, role, permission, `${NS}:entity.${type}`],
-    );
-  await w.admin.query(
-    'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES($1,$2,gen_random_uuid(),$3,$4,$5)',
-    [w.tenant, w.environment, who.principal, role, company],
-  );
-  return () =>
-    w.admin.query(
-      'UPDATE platform.current_policy_memberships SET revoked_at=statement_timestamp() WHERE (tenant_id,environment_id,principal_id,role_id)=($1,$2,$3,$4)',
-      [w.tenant, w.environment, who.principal, role],
-    );
-}
 const RIGHT = (local: string) => [CORRECT_PERMISSION(local), local] as const;
 
 interface Asked {
@@ -117,7 +94,7 @@ const correct = async (
   return done.capabilityResult as Record<string, unknown>;
 };
 const DENIED = /not permitted|denied|refused|not allowed|endpointUnavailable/iu;
-/** The company's wall clock is Edmonton's: 16:00Z is 09:00 in winter. */
+/** The company's wall clock is Denver's: 16:00Z is 09:00 in winter. */
 const local = (day: string, time: string) => `${day}T${time}`;
 const noted = async (s: Shop, type: string, recordId: string) =>
   s.refusedPress(type, recordId);
@@ -162,50 +139,46 @@ test('nobody corrects time without being named for it: not a role with everythin
         endedAt: local('2025-01-06', '10:30'),
       }),
     );
-  // Ana's demo role holds every permission a role with everything holds; Ben
-  // clocks and reads.
+  // Ana's role stands for one with every right; Ben clocks and reads.
   for (const who of [ana, ben])
     assert.match(await ask(who), DENIED, `${who.name} corrected time unnamed`);
   // The owner's seat holds every permission, this one too, and gives it to nobody.
   const seat = await named(w, ana, [RIGHT(VISIT)], null, 'staff-owner');
   assert.match(await ask(ana), DENIED, 'the owner’s seat corrects time');
   // The database refuses by itself, past the gateway.
-  const direct = await w
-    .asRuntimeWrite('manager', async (client, view) => {
-      const { rows } = await client.query<{ done: { refused?: string } }>(
-        'SELECT platform.time_apply($1,$2,$3,$4,$5,$6) AS done',
-        [
-          view.release.releaseId,
-          view.pointer.fence,
-          `${NS}:operation.${CORRECT(VISIT)}`,
-          randomUUID(),
-          {
-            recordId: one,
-            act: 'remove',
-            entryId,
-            entryRevision: 2,
-            reason: 'Direct',
-          },
-          {
-            executionPrincipal: { kind: 'HUMAN', principalId: ana.principal },
-            requestId: view.requestId,
-            channel: 'UI',
-            policyVersion: (
-              await client
-                .query<{ v: string }>(
-                  "SELECT 'northstar.current-policy/'||policy_version::text AS v FROM platform.current_policy_epochs WHERE (tenant_id,environment_id)=($1,$2)",
-                  [w.tenant, w.environment],
-                )
-                .catch(() => ({ rows: [{ v: '' }] }))
-            ).rows[0]?.v,
-          },
-        ],
-      );
-      return rows[0]!.done;
-    })
-    .catch((error: unknown) => ({ refused: String(error) }));
-  assert.ok(
+  const { rows: epochs } = await w.admin.query<{ v: string }>(
+    'SELECT policy_version::text AS v FROM platform.current_policy_epochs WHERE (tenant_id,environment_id)=($1,$2)',
+    [w.tenant, w.environment],
+  );
+  const policyVersion = `northstar.current-policy/${epochs[0]!.v}`;
+  const direct = await w.asRuntimeWrite('manager', async (client, view) => {
+    const { rows } = await client.query<{ done: { refused?: string } }>(
+      'SELECT platform.time_apply($1,$2,$3,$4,$5,$6) AS done',
+      [
+        view.release.releaseId,
+        view.pointer.fence,
+        `${NS}:operation.${CORRECT(VISIT)}`,
+        randomUUID(),
+        {
+          recordId: one,
+          act: 'remove',
+          entryId,
+          entryRevision: 2,
+          reason: 'Direct',
+        },
+        {
+          executionPrincipal: { kind: 'HUMAN', principalId: ana.principal },
+          requestId: view.requestId,
+          channel: 'UI',
+          policyVersion,
+        },
+      ],
+    );
+    return rows[0]!.done;
+  });
+  assert.equal(
     direct.refused,
+    'timeClock.endpointUnavailable',
     'the database wrote a correction by the owner’s seat',
   );
   await seat();
@@ -296,7 +269,7 @@ test('2:00 at 64.00 becomes 1:30: the draft says it is out of date and is made a
   );
   assert.match(
     await outcome(s.issue(documentId!, '128')),
-    /billed again|changed|Press/u,
+    /^openItem\.lineSourceChanged$/u,
     'an invoice went out with hours that were corrected',
   );
   const again = await s.press(VISIT, visit);
@@ -354,7 +327,7 @@ test('an issued invoice stays: 32.00 is given back once, and what comes back lat
   ]);
   assert.match(
     await noted(s, VISIT, visit),
-    /Time of 3 Mar 2025 was corrected after it was invoiced: 2 h was billed, it is now 1 h 30 min\. The invoice stays as it is; CAD 32\.00 was billed too much\. Press “Draft a credit for corrected time” to draft the credit\./u,
+    /Time of 3 Mar 2025 was corrected after it was invoiced: 2 h was billed, it is now 1 h 30 min\. The invoice stays as it is; CAD 32\.00 was billed too much, less what was credited for it by hand\. Press “Draft a credit for corrected time” to draft the credit\./u,
   );
   const first = await credited(s, visit);
   assert.deepEqual(first.lines, [
@@ -375,6 +348,11 @@ test('an issued invoice stays: 32.00 is given back once, and what comes back lat
     'a credit went out for time that was corrected since',
   );
   await to('10:30', 4);
+  const [stale] = await s.lineRecords(first.credit, CREDIT);
+  await s.invoke(`${CREDIT}_lines_archive`, {
+    recordId: stale!.recordId,
+    expectedRevision: stale!.revision,
+  });
   await s.invoke(`${CREDIT}_archive`, {
     recordId: first.credit,
     expectedRevision: await s.revisionOf(CREDIT, first.credit),
@@ -513,6 +491,7 @@ test('what cannot be recorded is refused, and writes nothing', async () => {
   const { w } = s;
   const drop = await named(w, w.ana, [RIGHT(VISIT)]);
   const visit = await s.visit('Refusals', '64');
+  await w.settle();
   await w.clock('2027-02-01T16:00:00Z');
   const entry = await w.clockIn(w.ben, VISIT, visit);
   await w.clock('2027-02-01T18:00:00Z');
@@ -545,7 +524,7 @@ test('what cannot be recorded is refused, and writes nothing', async () => {
     await ask('correct', { ...mine, ...at('09:00', '10:00'), reason: ' ' }),
     'timeClock.reasonRequired',
   );
-  // 02:30 on 14 March 2027 does not exist; 01:30 on 7 November 2027 comes twice.
+  // 02:30 on 8 March 2026 does not exist; 01:30 on 1 November 2026 comes twice.
   assert.equal(
     await ask('add', {
       workerRecordId: w.ben.worker,
@@ -635,6 +614,7 @@ test('the same press twice is one correction; of two people at once one wins; an
     await named(w, w.ben, [RIGHT(VISIT)]),
   ];
   const visit = await s.visit('Twice', '64');
+  await w.settle();
   await w.clock('2027-03-01T16:00:00Z');
   const { entryId } = await w.clockIn(w.ben, VISIT, visit);
   await w.clock('2027-03-01T18:00:00Z');
@@ -765,6 +745,7 @@ test('the page: who may correct sees the way, reads old and new before the yes, 
   const { w } = s;
   const drop = await named(w, w.ana, [RIGHT(VISIT)]);
   const visit = await s.visit('Page', '64');
+  await w.settle();
   await w.clock('2027-04-05T15:00:00Z');
   const { entryId } = await w.clockIn(w.ben, VISIT, visit);
   await w.clock('2027-04-05T17:00:00Z');
@@ -888,10 +869,11 @@ test('a day clock beside the job clock: 8 h 30 min, 5 h 30 min on jobs, 3 h on n
   const other = await s.made(DAY, { name: 'Another' }, {});
   const visit = await s.visit('Of a day', '64');
   const job = await s.job('Of a day');
-  // Edmonton is six hours behind UTC in May.
+  // Denver is six hours behind UTC in May.
   const at = (time: string) => w.clock(`2027-05-03T${time}:00Z`);
   const out = async (type: string, recordId: string, entry: unknown) =>
     w.clockOut(ben, type, recordId, String(entry), 1);
+  await w.settle();
   await at('14:00');
   const mine = await Promise.all([
     outcome(w.clockIn(ben, DAY, day)),

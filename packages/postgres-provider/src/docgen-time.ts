@@ -20,6 +20,7 @@ import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import {
   billedSeconds,
   dayWords,
+  daysWords,
   durationWords,
   rateWords,
   timeDeclarationDigest,
@@ -602,7 +603,7 @@ export async function executeBillTime(
           if (toBack > 0n)
             notes.push(
               ofTime(
-                `Time of ${dayWords(now[0]!.billed.day)} was corrected after it was invoiced: ${durationWords(now.reduce((sum, one) => sum + one.billed.seconds, 0))} was billed, it is now ${durationWords(now.reduce((sum, one) => sum + one.seconds, 0))}. The invoice stays as it is; ${currency} ${centsText(toBack)} was billed too much. ${backWay(row.item_id)}`,
+                `Time of ${daysWords(now.map((one) => one.billed.day))} was corrected after it was invoiced: ${durationWords(now.reduce((sum, one) => sum + one.billed.seconds, 0))} was billed, it is now ${durationWords(now.reduce((sum, one) => sum + one.seconds, 0))}. The invoice stays as it is; ${currency} ${centsText(toBack)} was billed too much, less what was credited for it by hand. ${backWay(row.item_id)}`,
                 'Time of this record was corrected to less after it was invoiced.',
               ),
             );
@@ -934,7 +935,7 @@ export async function executeBillTime(
         );
         const days = now.map((one) => one.now.workDay).sort();
         const text =
-          `Corrected time of ${dayWords(days[0]!)}: ${durationWords(now.reduce((sum, one) => sum + billedSeconds(one.seconds, terms.rounding!), 0))} at ${currency} ${rateWords(terms.rate!)} an hour, less what was invoiced`.slice(
+          `Corrected time of ${daysWords(days)}: ${durationWords(now.reduce((sum, one) => sum + billedSeconds(one.seconds, terms.rounding!), 0))} at ${currency} ${rateWords(terms.rate!)} an hour, less what was invoiced`.slice(
             0,
             describeLength,
           );
