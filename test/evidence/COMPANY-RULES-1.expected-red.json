@@ -322,8 +322,8 @@
       "name": "company-rule-takes-hold",
       "claim": "A rule’s move into a stage that stops bookings never makes the pressed record have the other one: the database does not see such a step. The mutant lets it take hold; the loader could never leave service.",
       "file": "packages/postgres-provider/src/record-holds.ts",
-      "original": "      source.effect.cancels === true || own?.rule !== undefined,",
-      "replacement": "      source.effect.cancels === true,",
+      "original": "      source.effect.cancels === true || ruled,",
+      "replacement": "      source.effect.cancels === true || (ruled && !ruled),",
       "test": {
         "files": ["test/unit/company-rule-press.test.ts"]
       },

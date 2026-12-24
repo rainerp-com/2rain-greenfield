@@ -249,14 +249,23 @@ export function stepOf(
     step.entity.targetId,
     step.stateFieldId,
   );
-  const own = source.effect.linkedSteps?.find(
-    (one) => one.operationKind === 'move' && one.relationId === relationId,
-  );
+  // COMPANY-RULES-1: a rule's step takes nothing (`stepDoes`).
+  const ruled =
+    source.effect.linkedSteps?.some(
+      (one) => one.rule !== undefined && one.relationId === relationId,
+    ) === true;
   return {
     stopped,
     does: stepDoes(
-      { from: step.fromStateId, to: step.toStateId, keeps: own?.keeps },
-      source.effect.cancels === true || own?.rule !== undefined,
+      {
+        from: step.fromStateId,
+        to: step.toStateId,
+        keeps: source.effect.linkedSteps?.find(
+          (one) =>
+            one.operationKind === 'move' && one.relationId === relationId,
+        )?.keeps,
+      },
+      source.effect.cancels === true || ruled,
       stopped,
     ),
   };
