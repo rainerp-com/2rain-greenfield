@@ -50,6 +50,7 @@ import { storageOf } from './charge-so-far.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
 import { LineStockStorage } from './line-stock-guard.js';
 import {
+  fieldOf,
   getOf,
   inBatches,
   queryOf,
@@ -644,21 +645,18 @@ export function buyingOrders(
       string,
       Pick<BuyingFacts, 'preferredSupplierId' | 'leadTimeDays'>
     >();
-    const shape = buyingOrdersOf(view.projections.surface.payload)!;
-    const ns = shape.name.split(':')[0]!;
+    const target = await storageOf(pool, view);
+    const { flow } = buyingOrdersOf(view.projections.surface.payload)!;
+    const itemType = storedTarget(target, flow.itemRelationId);
     if (
-      (await queries.previewEligibility(view, `${ns}:query.item_get`, null)) !==
+      (await queries.previewEligibility(view, getOf(itemType), null)) !==
       'eligible'
     )
       return found;
-    const target = await storageOf(pool, view);
-    const item = target.entities.find(
-      (e) => e.entityId === `${ns}:entity.item`,
-    );
+    const item = target.entities.find((e) => e.entityId === itemType);
     const column = (local: string) =>
-      item?.columns.find(
-        (c) => c.canonicalFieldId === `${ns}:field.item_${local}`,
-      )?.physicalName;
+      item?.columns.find((c) => c.canonicalFieldId === fieldOf(itemType, local))
+        ?.physicalName;
     const supplier = column('preferred_supplier_id');
     const lead = column('lead_time_days');
     if (!item || !supplier || !lead) return found;
