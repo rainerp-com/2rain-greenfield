@@ -11,7 +11,10 @@ import {
   BILLING_REACHED_PERCENTAGE_SURFACE_READER,
   BILLING_UNUSED_TIME_SURFACE_READER,
 } from '../../packages/canonical-model/src/billing.js';
-import { BOOKING_PAUSE_OPERATION_READER } from '../../packages/canonical-model/src/booking.js';
+import {
+  BOOKING_LATER_OPERATION_READER,
+  BOOKING_PAUSE_OPERATION_READER,
+} from '../../packages/canonical-model/src/booking.js';
 import { GIVEN_TEXT_OPERATION_READER } from '../../packages/canonical-model/src/move-condition.js';
 import {
   blockHost,
@@ -189,7 +192,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
   );
   // Above every family's number of its day, so no older runtime knows it; what
   // joined later (STEPS-2, PAUSE-RENT-1, FEE-28-1, DELIVER-UNIT-1,
-  // EVERY-LINKED-1, MANY-MAKERS-1, CREDIT-AHEAD-1, FORM-GAPS-1) stands above
+  // EVERY-LINKED-1, MANY-MAKERS-1, CREDIT-AHEAD-1, FORM-GAPS-1, HIRE-RIGHT-1) stands above
   // it, and no two of a family share one.
   assert.equal(QUERY_READER_MAXIMUM, LINE_TIME_TOTAL_QUERY_READER);
   const joined = [
@@ -205,6 +208,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     199,
     BILLING_UNUSED_TIME_SURFACE_READER,
     GIVEN_TEXT_OPERATION_READER,
+    BOOKING_LATER_OPERATION_READER,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

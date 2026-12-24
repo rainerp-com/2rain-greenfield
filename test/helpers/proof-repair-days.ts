@@ -548,7 +548,8 @@ export const threeCharges: Scenario = async (shop, day) => {
   const first = await day.charge('Section one', '2400.00');
   await day.charge('Section two', '1500.00');
   const draft = await day.collect('Sections');
-  assert.deepEqual(draft.lines, [
+  // Collect promises no order of the lines.
+  assert.deepEqual([...draft.lines].sort(), [
     '— Section one 2,400.00 CAD',
     '— Section two 1,500.00 CAD',
   ]);
