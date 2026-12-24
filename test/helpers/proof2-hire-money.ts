@@ -173,7 +173,10 @@ export async function kindsOfPump(m: Money) {
   // A kind with no price at all: no bill, and it is said which one is missing.
   const none = await whole(m, alder, 'Unpriced', 3);
   const said = await generateWords(m.w, KINDED.local, none.id);
-  console.log('S7 unpriced:', said.slice(-900));
+  assert.match(
+    said,
+    /Nothing was drafted\. The charges under rate plan “Hires rate” cannot be drafted: no price is published for it yet\./u,
+  );
   assert.notEqual(await none.generate(), 'succeeded');
   assert.deepEqual(await none.amounts(), []);
   // Birk's own price for the large pump.
@@ -362,7 +365,11 @@ export async function deposit(m: Money) {
   await h.billed(theirs, ['270.00']);
   const others = await pay('10', await theirs.issue('2027-06-04'));
   assert.match(tooMuch, /openItem\.exceedsBalance/u);
-  assert.match(others, /openItem\.counterpartyMismatch/u);
+  assert.match(
+    others,
+    /openItem\.counterpartyMismatch/u,
+    'the deposit of one customer paid the invoice of another',
+  );
   assert.equal(await pay('270'), 'succeeded');
   const stand = async () => [
     await balance(INVOICE, invoice),

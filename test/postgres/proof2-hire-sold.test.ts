@@ -8,31 +8,36 @@ import test from 'node:test';
 
 import {
   agreeRental,
-  billShipment,
   bookSinceEarlier,
   buy,
   handOver,
   invitePerson,
+  issue,
   move,
   newFleetUnit,
   newItem,
   newParty,
+  ownList,
   quoteRental,
   sell,
   setUpCompany,
   shipWhole,
   stockOf,
-  takeBack,
   task,
   trialBalance,
   twoDays,
   withThreeInOne,
+  type Shop,
 } from '../helpers/three-in-one.js';
+import { companyToday } from '../helpers/owner-clicks-journey.js';
 import { APPROVER_ROLE } from '../helpers/three-in-one-setup.js';
 
 const ITEM = 'Loader pump';
 const NOT_FREE =
   /This stock is booked, or is out with somebody on a booking, so it is not free to take\. Nothing was moved\./u;
+
+/** An amount without its currency and its thousands' commas. */
+const plain = (value: unknown) => String(value).replace(/CAD |,/gu, '');
 
 test('S31 selling a pump of the fleet', { timeout: 1_500_000 }, async (t) => {
   await withThreeInOne(
@@ -51,16 +56,14 @@ test('S31 selling a pump of the fleet', { timeout: 1_500_000 }, async (t) => {
       await newFleetUnit(o, 'Loader 2', ITEM, true);
       const stock = async () => {
         const { onHand, value } = await stockOf(o, ITEM);
-        return `${String(onHand)} ${String(value)}`;
+        return `${String(onHand)} ${plain(value)}`;
       };
-      const book = async () =>
-        Object.fromEntries(
-          (await trialBalance(o)).map(([code, , debit, credit]) => [
-            String(code),
-            [debit, credit],
-          ]),
-        );
-      assert.match(await stock(), /^2 (?:CAD )?8,000\.00/u);
+      /** What the books hold on an account, as the trial balance shows it. */
+      const held = async (code: string) => {
+        const row = (await trialBalance(o)).find(([one]) => one === code);
+        return Number(plain(row?.[2]) || 0) - Number(plain(row?.[3]) || 0);
+      };
+      assert.equal(await stock(), '2 8000.00');
 
       // Loader 2 is free: sold at 5,200.00, at the cost of 4,000.00.
       const sale = await sell(o, {
@@ -70,10 +73,11 @@ test('S31 selling a pump of the fleet', { timeout: 1_500_000 }, async (t) => {
         price: '5200',
       });
       const slip = await shipWhole(o, sale);
-      const bill = await billShipment(o, 'Bill 1', '5,200', 'Pump sold').catch(
-        () => null,
-      );
-      console.log('bill', bill, await stock(), JSON.stringify(await book()));
+      assert.equal(await stock(), '1 4000.00');
+      const { address: bill, total } = await typedInvoice(shop, '5200');
+      assert.equal(total, '5200.00');
+      // Sold for 5,200.00 at a cost of 4,000.00: 1,200.00 is earned.
+      assert.deepEqual([await held('4000'), await held('5000')], [-5200, 4000]);
 
       // Loader 1 is booked and then out: a sale takes neither.
       const agreed = twoDays();
@@ -106,13 +110,37 @@ test('S31 selling a pump of the fleet', { timeout: 1_500_000 }, async (t) => {
       };
       assert.match(await refused(), NOT_FREE);
       await handOver(o, rental.address);
-      console.log('out:', (await refused()).slice(-900));
+      assert.match(await refused(), NOT_FREE);
+      assert.equal(await stock(), '1 4000.00');
 
       // Undo: Loader 2 comes back at the cost it left at, the invoice is void.
-      await takeBack(o, slip, '4,000.00');
-      console.log('back', await stock());
-      void move;
+      await o.visit(slip);
+      await task(o, 'Prepare return');
+      await o.press('Open return');
+      await o.press('Put back in stock');
+      assert.equal(plain((await o.preview()).rows[0]!.at(-2)), '4000.00');
+      await o.press('Confirm Put back in stock');
+      await o.visit(bill);
+      await move(o, 'Void');
+      assert.equal(await stock(), '2 8000.00');
+      assert.deepEqual([await held('4000'), await held('5000')], [0, 0]);
     },
     { worker: true },
   );
 });
+
+/** The invoice of what was sold, typed and issued. */
+async function typedInvoice({ o }: Shop, amount: string) {
+  await ownList(o, 'Customer invoices');
+  await o.press('New');
+  await o.fill('Name', 'Bill 1');
+  await o.fill('Currency', 'CAD');
+  await o.fill('Document date', companyToday());
+  await o.choose('Customer', 'Customer', 'Customer A');
+  await o.fill('Line 1 item', 'Pump sold');
+  await o.fill('Line 1 amount', amount);
+  await o.press('Save draft');
+  const address = o.address();
+  const { rows } = await issue(o);
+  return { address, total: plain(rows[0]!.at(-2)) };
+}

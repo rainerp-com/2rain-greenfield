@@ -1,0 +1,65 @@
+// postgres-suite: postgres-999 (estimate 700 s)
+/**
+ * PROOF-2, SCENARIOS-REPAIR.md S1 f and h, S2 c to e, S9, S12, S13, S15, S21
+ * to S24, S28, S30, S31, S37 and S38: hours and their price, what is found out
+ * after the bill, parts by number and at cost, on PostgreSQL. Every expected
+ * figure is the scenario's own. "TODAY WRONG" says what the program does now
+ * and what is expected; it turns red when the cure is in.
+ */
+import test from 'node:test';
+
+import * as days from '../helpers/proof2-repair-hours-days.js';
+import { HOURS_STEPS } from '../helpers/proof2-repair-hours-steps.js';
+import { workshop, type Workshop } from '../helpers/proof2-repair-shop.js';
+import { withRepairWorld } from '../helpers/proof2-repair-world.js';
+
+test('repair jobs, hours and corrections', { timeout: 1_500_000 }, (t) =>
+  withRepairWorld('proof2-repair-hours', HOURS_STEPS, async (world) => {
+    const w = await workshop(world);
+    const say = (name: string, run: (shop: Workshop) => Promise<void>) =>
+      t.test(name, () => run(w));
+    await say(
+      'S1 f a visit billed whole is not billed again when it is raised; the 20.00 more is a line of its own, once',
+      days.visit,
+    );
+    await say(
+      'S1 h an invoice typed by hand for the same customer is named by its number',
+      days.typedFirst,
+    );
+    await say(
+      'TODAY WRONG S2 c, S2 d, S24: no press adds or changes a clocked entry; expected 3.50 or 2.50 hours and 105.00 or 75.00, got 3.00 and 90.00 while 32.00 is billed or credited by hand',
+      days.lateHours,
+    );
+    await say('S9 the hourly price of a job', days.hourlyPrice);
+    await say(
+      'S12 free of charge: nobody bills it, and the cost stays',
+      days.freeOfCharge,
+    );
+    await say(
+      'S13 one agreed price, billed by its own button',
+      days.agreedPrice,
+    );
+    await say(
+      'S15 tax once for the document, 1.01; its catalog, registration and account have no page',
+      days.tax,
+    );
+    await say('S21 one clock at a time', days.oneClock);
+    await say(
+      'TODAY WRONG S21: a clock on a Draft, Cancelled or Closed job is accepted, expected refused',
+      days.clockAnywhere,
+    );
+    await say('S23 typed and clocked hours together', days.typedAndClocked);
+    await say('S28 lots and serial numbers', days.lots);
+    await say('S30 parts come back at the cost they left at', days.broken);
+    await say(
+      'TODAY WRONG S30: a line with 5 parts out is removed, expected a word about them, got none',
+      days.lineGone,
+    );
+    await say('S31 the average to the cent', days.average);
+    await say('S37 14 days to pay', days.dueDay);
+    await say(
+      'TODAY WRONG S38: Void asks no reason and always bills again, expected a question',
+      days.voiding,
+    );
+  }),
+);

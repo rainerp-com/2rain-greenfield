@@ -79,5 +79,8 @@ test('S41: a hire cannot give itself a number; only money documents have one', (
     field: { label: 'Contract number', type: 'documentNumber', prefix: 'C' },
   });
   assert.equal(parsed.status, 'invalid');
-  console.log(JSON.stringify(parsed).slice(0, 900));
+  assert.match(
+    JSON.stringify(parsed),
+    /field\.type: Invalid option: expected one of /u,
+  );
 });
