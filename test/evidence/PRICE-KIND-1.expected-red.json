@@ -29,13 +29,18 @@
         },
         {
           "file": "test/unit/price-kind.test.ts",
-          "name": "agreed once a week is billed: it counts from there, and taken back from its own day",
-          "expected": "'120000' !== '70000'"
+          "name": "the prices found at the hand-over stay; what is published later is for others",
+          "expected": "'60000' !== '1500'"
         },
         {
           "file": "test/unit/price-kind.test.ts",
-          "name": "the prices found at the hand-over stay; what is published later is for others",
-          "expected": "'60000' !== '1500'"
+          "name": "the newest agreement counts for the days it names; one taken back leaves the others",
+          "expected": "'168000' !== '134400'"
+        },
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "a rule priced period by period: the agreed price counts from the day that was said",
+          "expected": "'264000' !== '228000'"
         }
       ]
     },
@@ -109,6 +114,31 @@
           "file": "test/unit/price-kind.test.ts",
           "name": "agreed once a week is billed: it counts from there, and taken back from its own day",
           "expected": "'120000' !== '70000'"
+        },
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "a discount agreed in mid-hire: days and weeks never start counting again",
+          "expected": "'84000' !== '78900'"
+        },
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "any agreed prices: what is billed stays, and a lower price never costs more",
+          "expected": "\"first\":\\{"
+        },
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "the newest agreement counts for the days it names; one taken back leaves the others",
+          "expected": "'168000' !== '159600'"
+        },
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "a rule priced period by period: the agreed price counts from the day that was said",
+          "expected": "'126000' !== '98000'"
+        },
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "a percentage agreed later follows its new rate from its day",
+          "expected": "'10080' !== '3960'"
         }
       ]
     },
@@ -126,6 +156,21 @@
           "file": "test/unit/price-kind.test.ts",
           "name": "with nothing billed any more, a price agreed since wins over the old pins; one taken back does not come back",
           "expected": "'50000' !== '60000'"
+        },
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "a discount agreed in mid-hire: days and weeks never start counting again",
+          "expected": "'78900' !== '80700'"
+        },
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "the newest agreement counts for the days it names; one taken back leaves the others",
+          "expected": "'159600' !== '168000'"
+        },
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "a rule priced period by period: the agreed price counts from the day that was said",
+          "expected": "'228000' !== '332000'"
         }
       ]
     },
@@ -284,7 +329,7 @@
     },
     {
       "name": "pk1-counts-anew",
-      "claim": "A price agreed in mid-hire charges the time since as all of it less the billed part, never from zero again (silent harm: a discount makes the hire dearer, 1,086.00 for 789.00).",
+      "claim": "A price agreed in mid-hire charges the time since as all of it less what the billed time costs at the new prices (silent harm: the billed time is paid twice).",
       "file": "packages/domain/src/billing/quote.ts",
       "original": "        then = prices[k]!.cost(spans, at);",
       "replacement": "        then = prices[k]!.cost([], at);",
@@ -294,8 +339,33 @@
       "kills": [
         {
           "file": "test/unit/price-kind.test.ts",
-          "name": "x",
-          "expected": "x"
+          "name": "agreed once a week is billed: it counts from there, and taken back from its own day",
+          "expected": "'100000' !== '70000'"
+        },
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "a discount agreed in mid-hire: days and weeks never start counting again",
+          "expected": "'84000' !== '78900'"
+        },
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "any agreed prices: what is billed stays, and a lower price never costs more",
+          "expected": "\"first\":\\{"
+        },
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "the newest agreement counts for the days it names; one taken back leaves the others",
+          "expected": "'168000' !== '159600'"
+        },
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "a rule priced period by period: the agreed price counts from the day that was said",
+          "expected": "'126000' !== '98000'"
+        },
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "a percentage agreed later follows its new rate from its day",
+          "expected": "'6510' !== '6255'"
         }
       ]
     },
@@ -311,8 +381,13 @@
       "kills": [
         {
           "file": "test/unit/price-kind.test.ts",
-          "name": "x",
-          "expected": "x"
+          "name": "a discount agreed in mid-hire: days and weeks never start counting again",
+          "expected": "'36000' !== '33000'"
+        },
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "any agreed prices: what is billed stays, and a lower price never costs more",
+          "expected": "\"first\":\\{"
         }
       ]
     },
@@ -328,8 +403,33 @@
       "kills": [
         {
           "file": "test/unit/price-kind.test.ts",
-          "name": "x",
-          "expected": "x"
+          "name": "agreed once a week is billed: it counts from there, and taken back from its own day",
+          "expected": "'120000' !== '70000'"
+        },
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "a discount agreed in mid-hire: days and weeks never start counting again",
+          "expected": "'84000' !== '78900'"
+        },
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "any agreed prices: what is billed stays, and a lower price never costs more",
+          "expected": "\"first\":\\{"
+        },
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "the newest agreement counts for the days it names; one taken back leaves the others",
+          "expected": "'168000' !== '159600'"
+        },
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "a rule priced period by period: the agreed price counts from the day that was said",
+          "expected": "'126000' !== '98000'"
+        },
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "a percentage agreed later follows its new rate from its day",
+          "expected": "'10080' !== '3960'"
         }
       ]
     },
@@ -345,8 +445,8 @@
       "kills": [
         {
           "file": "test/unit/price-kind.test.ts",
-          "name": "x",
-          "expected": "x"
+          "name": "a percentage agreed later follows its new rate from its day",
+          "expected": "'10080' !== '3960'"
         }
       ]
     },
@@ -362,8 +462,8 @@
       "kills": [
         {
           "file": "test/unit/price-kind.test.ts",
-          "name": "x",
-          "expected": "x"
+          "name": "the newest agreement counts for the days it names; one taken back leaves the others",
+          "expected": "'142800' !== '134400'"
         }
       ]
     },
