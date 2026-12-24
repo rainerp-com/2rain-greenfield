@@ -10,6 +10,7 @@ import { calendarView } from './calendar-view.js';
 import { resourceRowsView } from './resource-rows-view.js';
 import { timelineView } from './timeline-view.js';
 import { bookingSet } from './booking-set.js';
+import { lossReportKind } from './declare-loss-report.js';
 import { preparedBillsKind } from './declare-prepared-bills.js';
 import { keptWhileKind } from './declare-kept-while.js';
 import { keptLinksKind } from './declare-kept-links.js';
@@ -24,6 +25,7 @@ import { permissionByNameKind } from './declare-permission-by-name.js';
 export * from './descriptor.js';
 export * from './builder.js';
 export { boardView, calendarView, resourceRowsView, timelineView, bookingSet };
+export { lossReportKind } from './declare-loss-report.js';
 export { preparedBillsKind } from './declare-prepared-bills.js';
 export { keptWhileKind } from './declare-kept-while.js';
 export { keptLinksKind } from './declare-kept-links.js';
@@ -55,6 +57,7 @@ export const CHANGE_KINDS = Object.freeze([
   documentEmailKind,
   workPlanKind,
   stockCostsKind,
+  lossReportKind,
   preparedBillsKind,
 ] as const);
 

@@ -688,6 +688,15 @@ function normalizeParsed(
           }))
           .sort((left, right) => compareCodeUnits(left.id, right.id)),
       }),
+    // LOST-UNIT-1A: likewise.
+    ...(authored.languageVersion === 'v6' &&
+      authored.lossReports && {
+        lossReports: [...authored.lossReports].sort(
+          (left, right) =>
+            compareCodeUnits(left.entityId, right.entityId) ||
+            compareCodeUnits(left.slotId, right.slotId),
+        ),
+      }),
     // SEND-MAIL-1: emitted only when declared, so omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&
       authored.documentEmails && {

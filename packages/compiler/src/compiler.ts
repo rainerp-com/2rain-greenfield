@@ -144,6 +144,7 @@ import { compilerDiagnostic, finalizeDiagnostics } from './diagnostics.js';
 import { billingBindingProblem } from './billing.js';
 import { documentEmailProblem } from '../../canonical-model/src/document-email.js';
 import { dueAgainProblem } from '../../canonical-model/src/due-again.js';
+import { lossReportProblem } from '../../canonical-model/src/loss-report.js';
 import { documentGenerationProblems } from '../../canonical-model/src/document-generation.js';
 import {
   WorkflowGrantBindingError,
@@ -777,6 +778,24 @@ function compileApplicationInternal(
             generationProblem.operationId,
           ),
           rule: generationProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // LOST-UNIT-1A: only a name nothing answers to; what a report still needs is
+  // said on its page and stops no other change.
+  const lossProblem = lossReportProblem(packageRevision);
+  if (lossProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.lossReports',
+            lossProblem.subject,
+          ),
+          rule: lossProblem.message,
         },
       ],
       maximumDiagnostics,

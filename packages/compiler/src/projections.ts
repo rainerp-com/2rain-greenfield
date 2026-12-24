@@ -8,6 +8,10 @@ import {
   declaresDueAgain,
 } from '../../canonical-model/src/due-again.js';
 import {
+  bindLossReports,
+  lossReportsOf,
+} from '../../canonical-model/src/loss-report.js';
+import {
   compiledMoveConditions,
   doneByOwnStep,
   type MoveConditionDefinition,
@@ -1202,6 +1206,16 @@ export function lowerBaseProjectionPayloads(
     surface.payload = {
       ...(surface.payload as object),
       dueAgain: bindDueAgain(verificationPackageRevision),
+    };
+  }
+  // LOST-UNIT-1A: each report, resolved, or what it lacks by now.
+  if (lossReportsOf(verificationPackageRevision).length) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      lossReports: bindLossReports(verificationPackageRevision),
     };
   }
   // X5-DOCGEN: the declared generations ride the surface manifest, read by

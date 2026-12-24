@@ -134,6 +134,8 @@ const KIND_EFFECTS: Readonly<
   // JOB-RIGHT-1: what may still be changed or archived, and when.
   declareKeptWhile: LIFECYCLE,
   declareKeptLinks: LIFECYCLE,
+  // LOST-UNIT-1A: one press that ends a booking, takes stock out and issues.
+  declareLossReport: POSTING,
   saveStaffRole: PERMISSION,
   saveWorkflow: LIFECYCLE,
   saveLogicBlock: NONE,
@@ -218,6 +220,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareStockCosts: 'Lets a bill’s costs be added to stock',
   declareKeptWhile: 'Keeps what was agreed as it is',
   declareKeptLinks: 'Lets a record end while old ones keep it',
+  declareLossReport: 'Lets a booked unit be reported lost',
 };
 
 const LABEL_PATHS: readonly (readonly string[])[] = [

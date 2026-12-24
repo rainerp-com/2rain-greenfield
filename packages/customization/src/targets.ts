@@ -18,6 +18,7 @@ import type { BookingSetTarget } from './booking-set.js';
 import type { PreparedBillsOffer } from './change-kinds/declare-prepared-bills.js';
 import type { KeptWhileOffer } from './change-kinds/declare-kept-while.js';
 import type { KeptLinksOffer } from './change-kinds/declare-kept-links.js';
+import type { LossReportOffer } from './change-kinds/declare-loss-report.js';
 import type { DocumentEmailOffer } from './document-email-offers.js';
 import type { WorkPlanOffer } from './work-plan-revision.js';
 import type { MeterReadingOffer } from './change-kinds/add-meter-reading.js';
@@ -392,6 +393,7 @@ export interface CustomizationTargets {
   readonly preparedBillsOffers?: readonly PreparedBillsOffer[];
   readonly keptWhileOffers?: readonly KeptWhileOffer[];
   readonly keptLinksOffers?: readonly KeptLinksOffer[];
+  readonly lossReportOffers?: readonly LossReportOffer[];
   readonly documentEmailOffers?: readonly DocumentEmailOffer[];
   readonly workPlans?: readonly WorkPlanOffer[];
   readonly meterReadingOffers?: readonly MeterReadingOffer[];

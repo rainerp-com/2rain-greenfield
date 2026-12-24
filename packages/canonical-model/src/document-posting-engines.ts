@@ -3,6 +3,7 @@ import {
   declaresDocumentEmail,
 } from './document-email.js';
 import { DUE_AGAIN_OPERATION_READER, declaresDueAgain } from './due-again.js';
+import { LOSS_REPORT_OPERATION_READER, lossReportsOf } from './loss-report.js';
 import { declaresChargeStages } from './charge-stages.js';
 import {
   LOCKED_STAGE_OPERATION_READER,
@@ -515,6 +516,9 @@ export function postingOperationReaderFloors(
   // SERVICE-DUE-1: a runtime below this rung would store a lower meter
   // reading without a word.
   if (declaresDueAgain(revision)) declared.push(DUE_AGAIN_OPERATION_READER);
+  // LOST-UNIT-1A: a runtime below this rung would bill a lost unit's rent on.
+  if (lossReportsOf(revision).length)
+    declared.push(LOSS_REPORT_OPERATION_READER);
   // SEND-MAIL-1: a runtime below this rung does not know the catalog key.
   if (declaresDocumentEmail(revision))
     declared.push(DOCUMENT_EMAIL_OPERATION_READER);

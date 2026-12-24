@@ -156,6 +156,7 @@ import {
   olderRecordsBillingSentence,
 } from './existing-record-cautions.js';
 import { stockActionStopSentences } from './stock-action-meaning.js';
+import { lossReportSentences } from './apply/declare-loss-report.js';
 import { preparedBillsSentences } from './apply/declare-prepared-bills.js';
 import { stockCostChangeSentences } from './stock-cost-words.js';
 import { lineFillSentences } from './line-fill.js';
@@ -758,6 +759,12 @@ export function renderReleaseDiff(input: {
     if (!plan.bindings || before?.bindings) continue;
     lines.push(billingBindingSentence(from, to, plan));
   }
+  // LOST-UNIT-1A: one press that ends a booking, takes stock out and issues.
+  for (const sentence of lossReportSentences(
+    from as unknown as Json,
+    to as unknown as Json,
+  ))
+    lines.push(sentence);
   // REPEAT-BILL-1: drafts the daily run prepares (declarePreparedBills).
   for (const sentence of preparedBillsSentences(
     from as unknown as Json,

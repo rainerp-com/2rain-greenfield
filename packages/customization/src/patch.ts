@@ -39,6 +39,7 @@ import { BookingSetPatch } from './booking-set.js';
 import { PreparedBillsPatch } from './change-kinds/declare-prepared-bills.js';
 import { KeptWhilePatch } from './change-kinds/declare-kept-while.js';
 import { KeptLinksPatch } from './change-kinds/declare-kept-links.js';
+import { LossReportPatch } from './change-kinds/declare-loss-report.js';
 import { DocumentEmailPatch } from './change-kinds/declare-document-email.js';
 import { WorkPlanPatch } from './work-plan-revision.js';
 import { MeterReadingPatch } from './change-kinds/add-meter-reading.js';
@@ -773,6 +774,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   BookingSetPatch,
   KeptWhilePatch,
   KeptLinksPatch,
+  LossReportPatch,
   DocumentEmailPatch,
   WorkPlanPatch,
   StockCostsPatch,
