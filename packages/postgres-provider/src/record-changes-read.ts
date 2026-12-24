@@ -825,7 +825,10 @@ export function recordChangesRead(options: {
         [...rows.keys()].map((id) => ({ entityId: type.entityId, id })),
       ),
     ].flatMap((one) =>
-      documentTypes(one.entityId).map((recordType) => ({ ...one, recordType })),
+      // A posting is filed on the record, never on a line of it.
+      (one.id === recordId ? documentTypes(one.entityId) : [one.entityId]).map(
+        (recordType) => ({ ...one, recordType }),
+      ),
     );
     const pairs = [
       asked.map((a) => a.recordType),
