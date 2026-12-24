@@ -46,7 +46,10 @@ import {
   type BillingCoverage,
 } from '../../canonical-model/src/billing-charge-set.js';
 import { wayToEdit } from '../../runtime/src/way-to-edit.js';
-import type { OwedThrough } from '../../canonical-model/src/billing-cover.js';
+import type {
+  OwedThrough,
+  TimeSoFar,
+} from '../../canonical-model/src/billing-cover.js';
 import {
   billingAnswer,
   pricedItemMissing,
@@ -75,7 +78,6 @@ import { serviceUseFence } from './service-use-fence.js';
 import {
   dueArrearsCycle,
   reviewArrearsCharges,
-  type TimeSoFar,
 } from '../../domain/src/billing/arrears.js';
 import {
   withTrustedRequestCheck,

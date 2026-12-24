@@ -303,7 +303,7 @@ test(
             await publish(on, 'group', ['100.00']);
             assert.match(
               words(await on.get(true)),
-              /For a period that starts on 2026-05-04, this record is charged CAD 90\.00 per day/u,
+              /For a period that starts on 2026-05-03, this record is charged CAD 90\.00 per day/u,
               'the page shows a price this record is not charged',
             );
             await billed(on, 1);

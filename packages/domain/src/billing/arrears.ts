@@ -31,7 +31,10 @@ import {
 } from './quote.js';
 import { owedThrough } from './running-total.js';
 import { digest } from './terms.js';
-import type { OwedThrough } from '../../../canonical-model/src/billing-cover.js';
+import type {
+  OwedThrough,
+  TimeSoFar,
+} from '../../../canonical-model/src/billing-cover.js';
 import {
   advanceComponentIds,
   type BilledStart,
@@ -420,11 +423,6 @@ export function reviewArrearsCharges(
   return overBilled ? { ...review, next: undefined, overBilled } : review;
 }
 
-/** PRICE-KIND-1: every line of the time until the review, in cents. */
-export interface TimeSoFar {
-  readonly total: string;
-  readonly unbilled: string;
-}
 /** Null when it cannot be told: a figure is then left out, never guessed. */
 function timeSoFar(
   plan: BillingPlan,
