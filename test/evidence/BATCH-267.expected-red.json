@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "packet": "BATCH-267",
+  "entries": [
+    {
+      "name": "b267-refusal-names-hidden-type",
+      "claim": "Wider reading (join of PAIRS-FIX-1 with SIGNIN-PAGE-1): a refusal written in words never tells a signed-in author the name of a record type they may not read.",
+      "file": "apps/api/src/staff-customize.ts",
+      "original": "  return [...read.hidden, ...read.hiddenLabels].some(names)\n",
+      "replacement": "  return [...read.hidden].some(names)\n",
+      "test": {
+        "files": ["test/unit/staff-customize.test.ts"],
+        "namePattern": "a refusal in words never names a record type the person may not read"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-customize.test.ts",
+          "name": "a refusal in words never names a record type the person may not read",
+          "expected": "also presses “Settle” on Pay"
+        }
+      ]
+    }
+  ]
+}

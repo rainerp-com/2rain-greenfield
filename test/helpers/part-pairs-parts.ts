@@ -48,6 +48,7 @@ import {
   draftTimeBilling,
   draftTimelineViewFromInput,
   draftWorkLog,
+  draftWorkPlan,
   editStageTargets,
   lineBillingKey,
   lineBillingTargets,
@@ -61,6 +62,7 @@ import {
   takenBillingTargets,
   timeBillingTargets,
   timeEntriesChange,
+  workPlanOffers,
   CustomizationPatchSchema,
   preparePatchForRecording,
   type CustomizationPatch,
@@ -1564,6 +1566,23 @@ part(
   },
   { slot: 'paper' },
 );
+// SEND-MAIL-1: a person reads the email and says yes; nothing goes by itself.
+part(
+  'paper.email',
+  'An agreed order is sent to its customer by email',
+  'declareDocumentEmail',
+  {
+    kind: 'declareDocumentEmail',
+    entity: entity(ORDER),
+    template: TEMPLATE.templateId,
+    customer: relation(`${ORDER}_customer`),
+    finalAction: action(ORDER, 'agree'),
+    stages: [state(`${ORDER}_agreed`)],
+    subject: 'Order {number}',
+    words: 'Hello {customer}, your order {number} is attached.',
+  },
+  { needs: ['stages', 'paper'] },
+);
 part(
   'paper.signature',
   'The customer signs an order',
@@ -1991,6 +2010,27 @@ part(
     });
   },
   { needs: ['address'] },
+);
+// SHOP-PLAN-1: jobs on the unit they name, in the unit's working hours.
+part(
+  'view.plan',
+  'Jobs are planned day by day on their unit',
+  'addWorkPlan',
+  (authored: Row) =>
+    draftWorkPlan(workPlanOffers(authored as never), {
+      kind: 'addWorkPlan',
+      label: 'Job plan',
+      entity: entity(JOB),
+      relationId: relation(`${JOB}_unit`),
+      neededFieldId: field(`${JOB}_rate`),
+      dueFieldId: field(`${JOB}_day`),
+      stages: {
+        agreed: [state(`${JOB}_open`)],
+        started: [state(`${JOB}_under_way`)],
+        done: [state(`${JOB}_finished`)],
+      },
+    }),
+  { needs: ['booking.hours'] },
 );
 const reporting = (authored: Row) =>
   only(
