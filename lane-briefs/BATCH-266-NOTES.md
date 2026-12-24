@@ -49,3 +49,5 @@ The pull request's full run does them again. As soon as BATCH-265 says `record B
 
 ## PAUSE-RENT-1 18611cec2 is MISSING here (04:25Z): merge it before BUILT
 A function moved unchanged (`unreadPauseEdges` into canonical-model); without it test/architecture/module-press-law is red (two tests) in the full CI. Take origin/packet/PAUSE-RENT-1 (98d46c49d), keep YOUR shard packing and evidence downloads, then run ALL of test/architecture once.
+
+CREDIT-AHEAD-1 4315a827e (record BUILT) and PAUSE-RENT-1 98d46c49d: take their records with your own final record.
