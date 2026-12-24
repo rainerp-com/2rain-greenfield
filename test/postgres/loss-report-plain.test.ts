@@ -1,3 +1,4 @@
+// postgres-suite: postgres-360 (estimate 380 s)
 /**
  * LOST-UNIT-1A: pumps whose hand-over moves no stock, hired at a price until the
  * agreed end. The rent still stops at the loss, also weeks back; a pump leaves

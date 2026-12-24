@@ -5,7 +5,7 @@
     {
       "name": "unit-stock-pairing",
       "claim": "(a) A hand-over that moves no stock cannot commit from any door. Without the deferred check, the booking engine called alone (what a linked step does) commits the unit as out while it is still counted on the shelf.",
-      "file": "db/migrations/0293_booking_corrections.sql",
+      "file": "db/migrations/0294_loss_reports.sql",
       "original": "north_star_internal.booking_stock_matches(a,NEW,'out')) THEN RAISE EXCEPTION 'booking.stockTransferRequired'; END IF;",
       "replacement": "north_star_internal.booking_stock_matches(a,NEW,'out')) THEN NULL; END IF;",
       "test": {

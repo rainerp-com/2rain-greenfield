@@ -167,7 +167,7 @@ DECLARE limit_now numeric; others numeric; reopening boolean; BEGIN
   SELECT coalesce(sum(CASE WHEN b.state='inUse' THEN b.out_quantity ELSE b.quantity END),0) INTO others FROM platform.booking_commitments b
     WHERE b.resource_key=d.resource_key AND b.booking_id<>f.booking_id AND
       ((b.state='inUse' AND (NOT planned OR upper(b.occupied_interval)<=decision)) OR
-       (NOT planned AND NOT reopening AND b.state IN ('hold','confirmed') AND NOT (f.occupied_interval @> decision) AND b.occupied_interval @> decision));
+       (NOT planned AND b.state IN ('hold','confirmed') AND NOT (f.occupied_interval @> decision) AND b.occupied_interval @> decision AND NOT reopening));
   IF others+coalesce(f.out_quantity,f.quantity)>coalesce(limit_now,0) THEN RAISE EXCEPTION 'booking.capacityTaken'; END IF; END $$;
 
 -- What the live design says of one report: who may press it, and the operations it runs.

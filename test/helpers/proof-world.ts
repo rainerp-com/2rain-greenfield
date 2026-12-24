@@ -123,7 +123,9 @@ export async function openProofWorld(
         together = [];
       };
       for (const patch of patches) {
-        if (['addValidation', 'guardMove'].includes(patch.kind)) {
+        if (
+          ['addValidation', 'guardMove', 'saveStaffRole'].includes(patch.kind)
+        ) {
           await flush();
           await saveOne([patch]);
         } else

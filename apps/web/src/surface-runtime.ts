@@ -201,11 +201,25 @@ import {
   type OpenAccountsPageGateway,
 } from './open-accounts.js';
 import {
+  LOSS_REPORT_PARAMETER,
+  goodsReview,
   lossBadge,
-  lossNoticesHtml,
-  lossReportBody,
+  lossRefusalWords,
+  lossReportHref,
+  lossSpan,
   readLossReportAsk,
+  type LaterBookingLine,
+  type LossAsk,
+  type LossDatedAsk,
+  type LossFiguresPage,
+  type LossNamed,
+  type LossNoticesPage,
+  type LossPageAsk,
+  type LossPressed,
   type LossReportPageGateway,
+  type LossReview,
+  type LossReviewed,
+  type UndoFiguresPage,
 } from './loss-report.js';
 import {
   landingWords,
@@ -15472,6 +15486,204 @@ export async function withMergedNotice(
       mergedNoticeHtml(standing, (id) => link(entityId, id)) +
       page.html.slice(start),
   };
+}
+
+const lossList = (rows: readonly string[]) =>
+  `<ul>${rows.map((row) => `<li>${row}</li>`).join('')}</ul>`;
+const lossTable = (caption: string, review: LossReview) =>
+  `<table class="customize-table"><caption>${escapeHtml(caption)}</caption><thead><tr>${review.columns.map((c) => `<th scope="col">${escapeHtml(c)}</th>`).join('')}</tr></thead><tbody>${review.rows
+    .map(
+      (row) =>
+        `<tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`,
+    )
+    .join('')}</tbody></table>`;
+type LossLink = (entityId: string, recordId: string) => string | null;
+const lossNamed = (one: LossNamed, link: LossLink, unseen: string) => {
+  const href = one.label === null ? null : link(one.entityId, one.recordId);
+  const label = escapeHtml(one.label ?? unseen);
+  return href ? `<a href="${escapeHtml(href)}">${label}</a>` : label;
+};
+const lossLaterLine = (one: LaterBookingLine, link: LossLink) =>
+  one.label === null
+    ? `A booking that is not shown to you, ${escapeHtml(lossSpan(one))}`
+    : `${lossNamed(one, link, '')}, ${escapeHtml(lossSpan(one))}`;
+
+const lossConfirmForm = (
+  ask: LossPageAsk,
+  confirmation: { readonly digest: string; readonly token: string },
+  requestKey: string,
+  button: string,
+) =>
+  `<form method="post" action="${escapeHtml(lossReportHref(ask))}"><input type="hidden" name="lossToken" value="${escapeHtml(confirmation.token)}"><input type="hidden" name="lossDigest" value="${escapeHtml(confirmation.digest)}"><input type="hidden" name="lossKey" value="${escapeHtml(requestKey)}"><button type="submit" class="primary-action">${button}</button></form>`;
+
+const lossDateForm = (ask: LossDatedAsk) =>
+  `<form method="get" action="/"><input type="hidden" name="${LOSS_REPORT_PARAMETER}" value="${escapeHtml(ask.recordId)}"><input type="hidden" name="type" value="${escapeHtml(ask.entityId)}"><input type="hidden" name="slot" value="${escapeHtml(ask.slotId)}">${ask.company ? `<input type="hidden" name="company" value="${escapeHtml(ask.company)}">` : ''}<label for="lost-on">The day it was lost</label> <input id="lost-on" type="date" name="lostOn" required value="${escapeHtml(ask.lostOn ?? '')}"> <button type="submit" class="${ask.lostOn ? 'secondary-action' : 'primary-action'}">Show every figure</button></form>`;
+
+function lossFiguresBody(
+  ask: LossDatedAsk,
+  answer: LossReviewed<LossFiguresPage> | null,
+  held: string | undefined,
+  link: LossLink,
+  requestKey: string,
+): string {
+  const intro =
+    '<p>Use this when a unit that is out will not come back. Enter the day it was lost and read every figure; nothing happens until you confirm.</p>';
+  if (!answer) return intro + lossDateForm(ask);
+  if (answer.kind === 'refused')
+    return `${lossDateForm(ask)}<p role="alert" data-loss-refused>${escapeHtml(lossRefusalWords(answer))}</p>`;
+  const f = answer.figures;
+  const money = (amount: string) => `${f.currency} ${amount}`;
+  const charges = f.lines.filter(({ kind }) => kind === 'charge');
+  const other = f.lines.filter(({ kind }) => kind === 'other');
+  return [
+    lossDateForm(ask),
+    `<h2>${escapeHtml(f.unit)} was lost on ${escapeHtml(f.lostOn)}</h2>`,
+    `<section data-loss-booking><h3>The booking</h3><p>${escapeHtml(f.record)} ends on ${escapeHtml(f.lostOn)}, and its rent with it; that day is charged. ${escapeHtml(f.unit)} then shows as Lost and cannot be booked or handed out.</p></section>`,
+    `<section data-loss-invoice><h3>The invoice</h3><p>Issued to ${escapeHtml(f.customer)}, dated ${escapeHtml(f.day)}.</p><table class="customize-table"><thead><tr><th scope="col">Line</th><th scope="col">Amount</th></tr></thead><tbody>${f.lines
+      .map(
+        (line) =>
+          `<tr data-loss-line="${line.kind}"><td>${escapeHtml(line.words || (line.kind === 'charge' ? 'Rent' : 'A line without words'))}</td><td>${escapeHtml(money(line.amount))}</td></tr>`,
+      )
+      .join(
+        '',
+      )}</tbody><tfoot><tr><th scope="row">Total</th><td data-loss-total>${escapeHtml(money(f.total))}</td></tr></tfoot></table>${charges.length ? '' : '<p>No rent is left to bill until that day.</p>'}${other.length ? '<p><strong>This draft already had lines of its own.</strong> They are issued with it: read them above.</p>' : ''}${lossTable('What it posts', f.issue)}</section>`,
+    f.stock
+      ? `<section data-loss-stock><h3>Stock</h3><p>One ${escapeHtml(f.stock.item)} leaves stock from ${escapeHtml(f.stock.place)} on ${escapeHtml(f.day)}, at its cost in the books. Where the books keep stock, that cost goes from inventory to cost of sales.</p>${lossTable('What leaves stock', goodsReview(f.stock))}</section>`
+      : `<section data-loss-stock><h3>Stock</h3><p>${escapeHtml(f.unit)} is not in stock, so nothing leaves stock.</p></section>`,
+    f.tooMuch
+      ? `<section data-loss-too-much role="note"><h3>Rent already billed past that day</h3><p>${escapeHtml(f.tooMuch.invoices.join(', '))} ${f.tooMuch.invoices.length === 1 ? 'bills' : 'bill'} time after ${escapeHtml(f.lostOn)}. ${escapeHtml(f.tooMuch.words.join(' '))} This press does not take it off: give the customer a credit note afterwards.</p></section>`
+      : '',
+    f.otherDrafts
+      ? `<p data-loss-drafts>${f.otherDrafts === 1 ? 'Another draft invoice still carries' : `${String(f.otherDrafts)} other draft invoices still carry`} rent of this record. It stays; issue it as you would without this.</p>`
+      : '',
+    f.later.length
+      ? `<section data-loss-later role="note"><h3>Booked later: ${f.later.length === 1 ? 'needs another unit' : 'these need another unit'}</h3>${lossList(f.later.map((one) => lossLaterLine(one, link)))}<p>They keep their unit, dates and stage, and are marked until somebody gives them another unit.</p></section>`
+      : '<p data-loss-later>Nobody booked this unit for later.</p>',
+    held ? `<p data-loss-held role="note">${escapeHtml(held)}</p>` : '',
+    '<p>All of this happens, or none of it. It can be undone until somebody pays or credits the invoice.</p>',
+    f.undoNeeds.length
+      ? `<p data-loss-undo-needs role="note">You cannot undo it yourself: an undo also uses ${escapeHtml(f.undoNeeds.map((one) => `“${one}”`).join(', '))}, which you may not. Somebody who may use all of it can.</p>`
+      : '',
+    lossConfirmForm(ask, answer.confirmation, requestKey, 'Report lost'),
+  ].join('');
+}
+
+function lossUndoBody(
+  ask: LossPageAsk & { lossId: string },
+  answer: LossReviewed<UndoFiguresPage>,
+  requestKey: string,
+): string {
+  if (answer.kind === 'refused')
+    return `<p role="alert" data-loss-refused>${escapeHtml(lossRefusalWords(answer))}</p>`;
+  const f = answer.figures;
+  return [
+    `<h2>${escapeHtml(f.unit)}, reported lost on ${escapeHtml(f.lostOn)}</h2>`,
+    lossList([
+      `Invoice ${escapeHtml(f.invoice)} of ${escapeHtml(f.currency)} ${escapeHtml(f.total)} is voided. Its number stays used.`,
+      f.stock
+        ? `One ${escapeHtml(f.stock.item)} comes back into stock at ${escapeHtml(f.stock.place)}, at exactly the cost it left at.`
+        : 'Nothing had left stock, so nothing comes back.',
+      `${escapeHtml(f.record)} is open again with this unit, and its rent goes on. Bill it as before.`,
+      'Bookings that waited for another unit keep what somebody gave them meanwhile; the others have this one again.',
+    ]),
+    f.stock
+      ? `${lossTable('What comes back into stock', goodsReview(f.stock))}`
+      : '',
+    `<p>The opposite entries are dated ${escapeHtml(f.day)}. All of it happens, or none of it.</p>`,
+    lossConfirmForm(ask, answer.confirmation, requestKey, 'Undo loss report'),
+  ].join('');
+}
+
+function lossReportBody(
+  ask: LossPageAsk,
+  answer:
+    | {
+        readonly of: 'report';
+        readonly told: LossReviewed<LossFiguresPage> | null;
+      }
+    | { readonly of: 'undo'; readonly told: LossReviewed<UndoFiguresPage> }
+    | { readonly of: 'pressed'; readonly told: LossPressed },
+  held: string | undefined,
+  link: LossLink,
+  invoiceEntityId: string | null,
+  requestKey: string,
+): { readonly title: string; readonly html: string } {
+  const undo = 'lossId' in ask;
+  const title = undo ? 'Undo loss report' : 'Report lost';
+  const back = link(ask.entityId, ask.recordId);
+  const home = back
+    ? `<p><a href="${escapeHtml(back)}">Back to the record</a></p>`
+    : '';
+  const body = () => {
+    if (answer.of === 'pressed') {
+      if (answer.told.kind === 'refused')
+        return `<p role="alert" data-loss-refused>${escapeHtml(lossRefusalWords(answer.told))}</p><p><a href="${escapeHtml(lossReportHref(ask))}">Read every figure again</a></p>`;
+      const invoice = lossNamed(
+        {
+          entityId: invoiceEntityId ?? '',
+          recordId: answer.told.invoiceId,
+          label: answer.told.invoice,
+        },
+        link,
+        'an invoice that is not shown to you',
+      );
+      return undo
+        ? `<p role="status" data-loss-done>The report is undone. The unit is out on this record again, and ${invoice} is void.</p>`
+        : `<p role="status" data-loss-done>Reported lost. The invoice is issued: ${invoice}.</p>`;
+    }
+    return answer.of === 'undo'
+      ? lossUndoBody(
+          ask as LossPageAsk & { lossId: string },
+          answer.told,
+          requestKey,
+        )
+      : lossFiguresBody(
+          ask as LossDatedAsk,
+          answer.told,
+          held,
+          link,
+          requestKey,
+        );
+  };
+  return { title, html: `<h1>${title}</h1>${body()}${home}` };
+}
+
+/** What a record's page says at its top. */
+function lossNoticesHtml(
+  at: LossAsk,
+  told: LossNoticesPage,
+  link: LossLink,
+): string {
+  const parts: string[] = [];
+  const standing = told.reports.filter(({ undone }) => !undone);
+  for (const one of standing) {
+    const undo = `<a class="secondary-action" data-undo-loss href="${escapeHtml(lossReportHref({ ...at, lossId: one.lossId }))}">Undo loss report</a>`;
+    const invoice = lossNamed(one.invoice, link, 'an invoice not shown to you');
+    parts.push(
+      one.as === 'unit'
+        ? `<p data-unit-lost><strong>Lost</strong> since ${escapeHtml(one.lostOn)}, reported on ${lossNamed(one.record, link, 'a record not shown to you')}. It cannot be booked or handed out. ${undo}</p>`
+        : `<p data-booking-lost><strong>${escapeHtml(one.unit ?? 'The unit')} was reported lost</strong> on ${escapeHtml(one.lostOn)}. This booking ended that day; billed on ${invoice}. ${undo}</p>`,
+    );
+  }
+  const own = told.waiting.filter((one) => one.own);
+  if (own.length)
+    parts.push(
+      `<p role="alert" data-needs-another-unit><strong>Needs another unit.</strong> ${escapeHtml(own[0]!.unit ?? 'The booked one')} was reported lost. ${own.length === 1 ? `This booking, ${escapeHtml(lossSpan(own[0]!))}, keeps it until you exchange it for another or cancel.` : 'These bookings keep it until you exchange it for another or cancel.'}</p>`,
+    );
+  const others = told.waiting.filter((one) => !one.own);
+  if (others.length)
+    parts.push(
+      `<div data-later-bookings><p><strong>Booked later, needs another unit:</strong></p>${lossList(others.map((one) => lossLaterLine(one, link)))}</div>`,
+    );
+  for (const offer of told.offers)
+    parts.push(
+      offer.missing.length
+        ? `<p data-loss-missing>“Report lost” cannot work here yet. Missing: ${escapeHtml(offer.missing.join(' '))}</p>`
+        : `<p><a class="secondary-action" data-report-lost href="${escapeHtml(lossReportHref({ ...at, slotId: offer.slotId, lostOn: null }))}">Report lost</a></p>`,
+    );
+  return parts.length
+    ? `<section class="panel" data-loss>${parts.join('')}</section>`
+    : '';
 }
 
 /** LOST-UNIT-1A: `?lossReport=<record>&type=<type>`, and its confirmation. */

@@ -68,6 +68,7 @@ export const BLOCKS = {
       'addBookingSlotTasks',
       'limitBookingStates',
       'declareBookingSet',
+      'declareLossReport',
     ],
     engines: ['booking'],
   },

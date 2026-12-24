@@ -1,0 +1,10 @@
+{
+  "packet": "LOST-UNIT-1A",
+  "rationale": {
+    "unobserved": "LOST-UNIT-1A adds one optional list that no first-party definition carries; absent stays absent, so every recorded definition keeps its bytes. It names a record type, its booked role, its customer link, the price field of the unit and, where the owner chose one, the staff role that may press. Its execution evidence is test/postgres/loss-report.test.ts and its siblings (one press ends the booking, takes the unit out of stock at cost and issues one invoice, and the undo puts all of it back; a role of its own is refused to everybody else in loss-report-plain.test.ts) and test/unit/declare-loss-report-customize.test.ts (form and assistant draft the same member, and what is missing is named)."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.lossReports.$presence",
+    "authoredLanguage:$.lossReports[].roleKey.$presence"
+  ]
+}

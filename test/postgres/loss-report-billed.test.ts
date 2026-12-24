@@ -1,3 +1,4 @@
+// postgres-suite: postgres-359 (estimate 440 s)
 /**
  * LOST-UNIT-1A: rent billed every week before anybody knew of the loss. What is
  * on a draft is billed once; what is on an issued invoice past the loss is named
@@ -140,8 +141,15 @@ test('rent billed before the loss was known', async (t) => {
           figures.later.map(({ recordId }) => recordId),
           [waiting.id],
         );
-        await p.report(h.id, day(-3));
+        const done = await p.report(h.id, day(-3));
         assert.match(await w.page(HIRE, waiting.id), /Needs another unit\./u);
+        // Its time has begun, and it does not stand in the way of the undo.
+        await p.undo(h.id, done.lossId);
+        assert.match(await w.page(HIRE, h.id), /What this record has now P-7/u);
+        assert.doesNotMatch(
+          await w.page(HIRE, waiting.id),
+          /Needs another unit/u,
+        );
       },
     );
   });

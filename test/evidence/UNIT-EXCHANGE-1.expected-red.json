@@ -5,7 +5,7 @@
     {
       "name": "ue1-exchange-without-stock",
       "claim": "No door commits an exchange that moved no stock. Without the unit in the pairing check, the booking engine called alone changes who has which unit while stock keeps counting the first one out.",
-      "file": "db/migrations/0293_booking_corrections.sql",
+      "file": "db/migrations/0294_loss_reports.sql",
       "original": "IF NOT fixed AND ((was AND now_out AND same) OR",
       "replacement": "IF NOT fixed AND ((was AND now_out) OR",
       "test": {
@@ -131,7 +131,7 @@
     {
       "name": "ue1-return-without-stock",
       "claim": "No door ends a booking whose unit is out as stock without bringing it back. Without the way-back half of the pairing check, the booking engine called alone returns a unit that stock goes on counting as out.",
-      "file": "db/migrations/0293_booking_corrections.sql",
+      "file": "db/migrations/0294_loss_reports.sql",
       "original": "booking_stock_matches(a,NEW,'back')) THEN RAISE EXCEPTION 'booking.stockTransferRequired'; END IF; END IF;",
       "replacement": "booking_stock_matches(a,NEW,'back')) THEN NULL; END IF; END IF;",
       "test": {

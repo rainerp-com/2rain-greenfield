@@ -149,7 +149,7 @@
     {
       "name": "hc1-stock-alone",
       "claim": "No door puts a booking right without its stock: at commit stock must say of the unit what its use says.",
-      "file": "db/migrations/0293_booking_corrections.sql",
+      "file": "db/migrations/0294_loss_reports.sql",
       "original": "IF NOT north_star_internal.booking_stock_true(NEW.tenant_id",
       "replacement": "IF false AND NOT north_star_internal.booking_stock_true(NEW.tenant_id",
       "test": {

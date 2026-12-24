@@ -59,7 +59,7 @@
     {
       "name": "booking-times-future-refused",
       "claim": "A stated time that is still to come is refused. Without the engine's bound the person is not told so beside the field. The table's own CHECK still refuses the row, so this proves the sentence, not the harm.",
-      "file": "db/migrations/0059_booking_fulfilment.sql",
+      "file": "db/migrations/0294_loss_reports.sql",
       "original": "NOT isfinite(instant) OR instant>decision OR days IS NULL",
       "replacement": "NOT isfinite(instant) OR days IS NULL",
       "test": {

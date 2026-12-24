@@ -1,3 +1,4 @@
+// postgres-suite: postgres-356 (estimate 400 s)
 /**
  * LOST-UNIT-1A: "Report lost" on a company that keeps stock in its books. One
  * press ends the hire on the loss date, takes the pump out of stock at its cost

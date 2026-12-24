@@ -97,6 +97,8 @@ const ALONE: Listed = {
   [`${PROVIDER}/unit-stock-transfer.ts`]: [1, NEEDS_A_PERSON],
   [`${PROVIDER}/linked-step-runner.ts`]: [1, NEEDS_A_PERSON],
   [`${PROVIDER}/record-merge.ts`]: [1, NEEDS_A_PERSON],
+  // LOST-UNIT-1A: the booking's approval, of the person's one yes.
+  [`${PROVIDER}/loss-report.ts`]: [1, NEEDS_A_PERSON],
   [`${PROVIDER}/open-item-capability-executor.ts`]: [2, NEEDS_A_PERSON],
   [`${PROVIDER}/custody-capability-executor.ts`]: [1, NEEDS_A_PERSON],
   [`${PROVIDER}/document-stock-executor.ts`]: [1, NEEDS_A_PERSON],

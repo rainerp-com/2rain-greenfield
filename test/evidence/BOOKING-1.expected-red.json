@@ -513,7 +513,7 @@
     {
       "name": "late-handover",
       "claim": "Late recovery refuses capacity already allocated for the new handover.",
-      "file": "db/migrations/0088_booking_class_reservation.sql",
+      "file": "db/migrations/0294_loss_reports.sql",
       "original": "OR\n       (NOT planned AND b.state IN ('hold','confirmed')",
       "replacement": "OR\n       (false AND b.state IN ('hold','confirmed')",
       "test": {

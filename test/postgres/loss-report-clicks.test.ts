@@ -1,3 +1,4 @@
+// postgres-suite: postgres-362 (estimate 350 s)
 /**
  * LOST-UNIT-1A clicked in a real browser: a person hands a pump over, reports it
  * lost, reads every figure, says yes, opens the invoice it made, and takes the
