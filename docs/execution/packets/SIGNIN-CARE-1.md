@@ -28,9 +28,9 @@ All 14 run red for the declared reason and restored on PostgreSQL in the lane, a
 - typecheck, eslint and prettier on every changed file: green. `regen-shared`, 6282 controls validated: OK.
 - New: staff-reversal-by-hand 7, staff-housekeeping 7, staff-housekeeping-work 7, unit staff-housekeeping 4: all pass.
 - Neighbours, all pass: ledger-close, ledger-document-post 24, ledger-cost-objects 8, ledger-dimensions 13, personal-inbox 9, booking-commitments 41, delegated-ledger 3, fixed-assets-product 19, staff-books-start 2.
-Design section 7, all pass: staff-field-preview 5, staff-review-requests, staff-review-approval-change, staff-sole-owner-approval, staff-second-approver, staff-worker-wake, staff-record-additions, staff-owner-activation-recovery, workflow-host 25, `ai-builder-parity`, and 28 of the 29 `owner-clicks-*`.
+- Design section 7, all pass: staff-field-preview 5, staff-review-requests, staff-review-approval-change, staff-sole-owner-approval, staff-second-approver, staff-worker-wake, staff-record-additions, staff-owner-activation-recovery, workflow-host 25, `ai-builder-parity`, and 28 of the 29 `owner-clicks-*`.
 - **Red, not from this packet:** `owner-clicks-merge-customer` fails the same way on the base 088454c48; the newer BATCH-263 (044fefa81) already cures it in the test.
-- Unit and compiler suites 4716 pass; the 9 reds were cured (two inventories this packet had to extend) or pass alone (machine load, memory). Three journeys whose browser was killed for memory pass alone.
+- Unit and compiler suites 4716 pass; the 9 reds were cured (two inventories this packet had to extend) or pass alone (machine load, memory). Three journeys failed while the machine ran out of memory (two crashed browsers, one 20 s click limit: unit-stock, unit-exchange, carriage) and passed when run again.
 - Architecture 420 pass; 6 fail here and on the base alike: they need a docker daemon.
 - Production build and package boundaries: green. **Not run:** GitHub CI, the performance page budget, Playwright browser specs.
 
