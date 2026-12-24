@@ -13,6 +13,11 @@ export function approvedStepSentence(
   return `The approval of ${action} on a ${source} covers this step too: whoever approves reads both, and a person who may not read the ${target} cannot approve it. An approval given before the step was added does not count.`;
 }
 
+import {
+  mergedSteps,
+  stepsOfMove,
+} from '../../canonical-model/src/merged-steps.js';
+
 interface Design {
   readonly entities: readonly {
     readonly entityId?: unknown;
@@ -28,14 +33,15 @@ export function approvedStepSentences(from: Design, to: Design): string[] {
     String(
       definition.entities.find((entity) => entity.entityId === id)?.label ?? id,
     );
-  const both = (definition: Design) =>
-    new Map(
+  const both = (stored: Design) => {
+    const definition = mergedSteps(stored);
+    return new Map(
       (definition.stateMachines ?? [])
         .filter((machine) => machine.lifecycle !== 'retired')
         .flatMap((machine) =>
           ((machine.transitions ?? []) as Json[]).flatMap((transition) => {
             if (!transition.approval) return [];
-            return ((transition.linkedSteps ?? []) as Json[]).map((step) => {
+            return stepsOfMove(definition, transition).map((step) => {
               const relation = (definition.relations ?? []).find(
                 (candidate) => candidate.relationId === step.relationId,
               );
@@ -55,6 +61,7 @@ export function approvedStepSentences(from: Design, to: Design): string[] {
           }),
         ),
     );
+  };
   const before = both(from);
   return [...both(to)]
     .filter(([id]) => !before.has(id))

@@ -661,7 +661,7 @@ jobs:
         # is in git.
         shard:
           [
-            1,
+            328,
             3,
             5,
             313,
@@ -824,7 +824,8 @@ jobs:
             319,
             290,
             320,
-            327,
+            326,
+            1,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -1045,7 +1046,9 @@ jobs:
             301,
             307,
             308,
-            326,
+            329,
+            327,
+            330,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -1843,10 +1846,16 @@ jobs:
           pattern: reachability-*[!0-9]-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability
           merge-multiple: true
-      - name: Download executed-file evidence (0)
+      - name: Download executed-file evidence (0, after an even digit or none)
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: reachability-*[0]-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          pattern: reachability-*[!13579][0]-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: test-results/reachability
+          merge-multiple: true
+      - name: Download executed-file evidence (0, after an odd digit)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: reachability-*[13579][0]-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability
           merge-multiple: true
       - name: Download executed-file evidence (1, after an even digit or none)
@@ -1933,16 +1942,28 @@ jobs:
           pattern: reachability-*[13579][7]-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability
           merge-multiple: true
-      - name: Download executed-file evidence (8)
+      - name: Download executed-file evidence (8, after an even digit or none)
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: reachability-*[8]-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          pattern: reachability-*[!13579][8]-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability
           merge-multiple: true
-      - name: Download executed-file evidence (9)
+      - name: Download executed-file evidence (8, after an odd digit)
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: reachability-*[9]-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          pattern: reachability-*[13579][8]-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: test-results/reachability
+          merge-multiple: true
+      - name: Download executed-file evidence (9, after an even digit or none)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: reachability-*[!13579][9]-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: test-results/reachability
+          merge-multiple: true
+      - name: Download executed-file evidence (9, after an odd digit)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: reachability-*[13579][9]-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability
           merge-multiple: true
       - name: Compare executed files with repository discovery

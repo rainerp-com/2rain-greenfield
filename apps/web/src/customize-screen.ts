@@ -4654,6 +4654,8 @@ function describe(patch: PatchSummary): string {
       return `Validation rule "${label}"`;
     case 'narrowPermission':
       return `Action restriction for "${label}"`;
+    case 'removeCompanyRule':
+      return `Company rule "${label}" taken off`;
     case 'unNarrowPermission':
       return `Removed action restriction for "${label}"`;
     // BOOKING-SLOT-1: the release diff of a resource alone is empty (§3.1).

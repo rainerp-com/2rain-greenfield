@@ -1,6 +1,11 @@
 import { z } from 'zod';
 
 import { billStagesOf, chosenBillStages } from './bill-stages.js';
+import {
+  stepsOfMove,
+  type MergedDesign,
+  type MergedStep,
+} from './merged-steps.js';
 import { blockedStatesOf } from './record-hold.js';
 
 import slipRoute from './line-stock-route.json' with { type: 'json' };
@@ -226,6 +231,14 @@ export const CompiledLinkedStep = z.strictObject({
   /** STEPS-2 (c): present only on a step that issues: what the review tells of
    * the invoice beside its total. */
   tells: IssuedFacts.optional(),
+  /** COMPANY-RULES-1 (rung 208): present only on a step a company rule may
+   * propose: the rule, and which of its answers says yes to it. */
+  rule: z
+    .strictObject({
+      logicBlockId: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u),
+      port: z.string().regex(/^[a-z][a-zA-Z0-9]{0,39}$/u),
+    })
+    .optional(),
 });
 export type CompiledLinkedStep = z.infer<typeof CompiledLinkedStep>;
 export const CompiledLinkedSteps = z
@@ -311,12 +324,56 @@ export const ReviewedLinkedAction = z.strictObject({
 export type ReviewedLinkedAction = z.infer<typeof ReviewedLinkedAction>;
 export type ReviewedStep =
   ReviewedLinkedStep | ReviewedLinkedMove | ReviewedLinkedAction;
+
+/**
+ * COMPANY-RULES-1: a rule's step that this press does not do. It names no
+ * record, revision or link: a step nobody asks for asks for nothing.
+ */
+export const ReviewedNotProposed = z.strictObject({
+  stepId: id,
+  expect: z.literal('notProposed'),
+  /** The rule could not be worked out, and the person goes on without it. */
+  failed: z.literal(true).optional(),
+});
+/**
+ * COMPANY-RULES-1: a rule asks for a record its button made at an earlier
+ * press, and which still stands. None is added; it must still stand, as the
+ * person read it, at the yes.
+ */
+export const ReviewedRaisedBefore = z.strictObject({
+  stepId: id,
+  expect: z.literal('raisedBefore'),
+  raisedRecordId: z.uuid(),
+  raisedRevision: z.int().min(1),
+});
+export type ReviewedNotProposed = z.infer<typeof ReviewedNotProposed>;
+export type ReviewedRaisedBefore = z.infer<typeof ReviewedRaisedBefore>;
+/** What a yes says of one step of the list: every step has its entry. */
+export type ReviewedEntry =
+  ReviewedStep | ReviewedNotProposed | ReviewedRaisedBefore;
+/** Whether this press runs the step. */
+export const runsStep = (entry: ReviewedEntry): entry is ReviewedStep =>
+  entry.expect !== 'notProposed' && entry.expect !== 'raisedBefore';
+
 export const ReviewedLinkedSteps = z
   .array(
-    z.union([ReviewedLinkedStep, ReviewedLinkedMove, ReviewedLinkedAction]),
+    z.union([
+      ReviewedLinkedStep,
+      ReviewedLinkedMove,
+      ReviewedLinkedAction,
+      ReviewedNotProposed,
+      ReviewedRaisedBefore,
+    ]),
   )
   .min(1)
   .max(LINKED_STEP_LIMIT);
+
+/** COMPANY-RULES-1: by rule and input, a digest of each value the rules read. */
+export const RuleInputDigests = z.record(
+  z.string().max(64),
+  z.record(z.string().max(40), z.string().regex(/^[0-9a-f]{16}$/u)),
+);
+export type RuleInputDigests = z.infer<typeof RuleInputDigests>;
 
 /** Is this reviewed entry a move step's? */
 export function isReviewedLinkedMove(
@@ -355,7 +412,8 @@ export const reviewedFamily = (step: ReviewedStep): StepFamily =>
       : 'booking';
 
 type Ref = { readonly targetId: string };
-interface StepSource {
+/** What the rules of a step read of a design. */
+export interface StepSource {
   readonly stateMachines: readonly {
     readonly lifecycle?: string;
     readonly machineId?: string;
@@ -390,113 +448,77 @@ interface StepSource {
   }[];
 }
 
+/** The whole list of each active action, its own steps and its rules'. */
+const activeLists = (
+  design: MergedDesign,
+): readonly {
+  readonly approval: unknown;
+  readonly steps: readonly MergedStep[];
+}[] => {
+  const machines = (design as MergedDesign & Partial<StepSource>).stateMachines;
+  return Array.isArray(machines)
+    ? (machines as StepSource['stateMachines'])
+        .filter((machine) => machine.lifecycle !== 'retired')
+        .flatMap((machine) =>
+          (machine.transitions ?? []).map((transition) => ({
+            approval: transition.approval,
+            steps: stepsOfMove(design, transition),
+          })),
+        )
+    : [];
+};
+
 /** LINKED-STEP-MOVE: does any active move declare a move step (rung 109)? */
-export function declaresLinkedMove(definition: unknown): boolean {
-  const machines = (definition as Partial<StepSource> | null)?.stateMachines;
-  return (
-    Array.isArray(machines) &&
-    machines.some(
-      (machine: StepSource['stateMachines'][number]) =>
-        machine.lifecycle !== 'retired' &&
-        machine.transitions?.some(
-          (transition: { readonly linkedSteps?: unknown }) =>
-            Array.isArray(transition.linkedSteps) &&
-            transition.linkedSteps.some(
-              (step: LinkedStepDefinition) => stepFamily(step) === 'move',
-            ),
-        ),
-    )
+export const declaresLinkedMove = (design: MergedDesign): boolean =>
+  activeLists(design).some(({ steps }) =>
+    steps.some((step) => stepFamily(step) === 'move'),
   );
-}
 
 /**
  * STEPS-1: does any active move do a list, a step that may stay undone, or an
  * engine action?
  */
-export function declaresStepList(definition: unknown): boolean {
-  const machines = (definition as Partial<StepSource> | null)?.stateMachines;
-  return (
-    Array.isArray(machines) &&
-    machines.some(
-      (machine: StepSource['stateMachines'][number]) =>
-        machine.lifecycle !== 'retired' &&
-        machine.transitions?.some(
-          ({ linkedSteps }) =>
-            Array.isArray(linkedSteps) &&
-            (linkedSteps.length > 1 ||
-              linkedSteps.some(
-                (step: LinkedStepDefinition) =>
-                  step.whenRefused !== undefined ||
-                  stepFamily(step) === 'action',
-              )),
-        ),
-    )
+export const declaresStepList = (design: MergedDesign): boolean =>
+  activeLists(design).some(
+    ({ steps }) =>
+      steps.length > 1 ||
+      steps.some(
+        (step) =>
+          step.whenRefused !== undefined || stepFamily(step) === 'action',
+      ),
   );
-}
 
 /** STEPS-2: does any active move set a field, post what a step made, or do more
  * steps than an older runtime reads? */
-export function declaresFieldStep(definition: unknown): boolean {
-  const machines = (definition as Partial<StepSource> | null)?.stateMachines;
-  return (
-    Array.isArray(machines) &&
-    machines.some(
-      (machine: StepSource['stateMachines'][number]) =>
-        machine.lifecycle !== 'retired' &&
-        machine.transitions?.some(
-          ({ linkedSteps }) =>
-            Array.isArray(linkedSteps) &&
-            (linkedSteps.length > STEPS_1_LIMIT ||
-              linkedSteps.some(
-                (step: LinkedStepDefinition) =>
-                  step.setField !== undefined || step.madeBy !== undefined,
-              )),
-        ),
-    )
+export const declaresFieldStep = (design: MergedDesign): boolean =>
+  activeLists(design).some(
+    ({ steps }) =>
+      steps.length > STEPS_1_LIMIT ||
+      steps.some(
+        (step) => step.setField !== undefined || step.madeBy !== undefined,
+      ),
   );
-}
 
 /** ONE-DOOR-1 (b): does any active move need an approval and do a step? */
-export function declaresApprovedLinkedStep(definition: unknown): boolean {
-  const machines = (definition as Partial<StepSource> | null)?.stateMachines;
-  return (
-    Array.isArray(machines) &&
-    machines.some(
-      (machine: StepSource['stateMachines'][number]) =>
-        machine.lifecycle !== 'retired' &&
-        machine.transitions?.some(
-          (transition) =>
-            transition.approval !== undefined &&
-            transition.linkedSteps !== undefined,
-        ),
-    )
+export const declaresApprovedLinkedStep = (design: MergedDesign): boolean =>
+  activeLists(design).some(
+    ({ approval, steps }) => approval !== undefined && steps.length > 0,
   );
-}
 
 /** BOOKING-EDGES-1: does any active move's step keep the linked record? */
-export function declaresKeptLink(definition: unknown): boolean {
-  const machines = (definition as Partial<StepSource> | null)?.stateMachines;
-  return (
-    Array.isArray(machines) &&
-    machines.some(
-      (machine: StepSource['stateMachines'][number]) =>
-        machine.lifecycle !== 'retired' &&
-        machine.transitions?.some((transition) =>
-          transition.linkedSteps?.some((step) => step.keeps === true),
-        ),
-    )
+export const declaresKeptLink = (design: MergedDesign): boolean =>
+  activeLists(design).some(({ steps }) =>
+    steps.some((step) => step.keeps === true),
   );
-}
 
 /** Presence is decided from the declaration, never from a floor. */
-export function declaresLinkedSteps(definition: unknown): boolean {
-  const machines = (definition as Partial<StepSource> | null)?.stateMachines;
+export function declaresLinkedSteps(design: MergedDesign): boolean {
+  const machines = (design as MergedDesign & Partial<StepSource>).stateMachines;
   return (
     Array.isArray(machines) &&
-    machines.some((machine: StepSource['stateMachines'][number]) =>
+    (machines as StepSource['stateMachines']).some((machine) =>
       machine.transitions?.some(
-        (transition: { readonly linkedSteps?: unknown }) =>
-          transition.linkedSteps !== undefined,
+        (transition) => stepsOfMove(design, transition).length > 0,
       ),
     )
   );
@@ -558,7 +580,7 @@ export function linkableBooking(operation: {
  * customer links; `linkedStepProblem`).
  */
 export function linkableMove(
-  revision: Pick<StepSource, 'stateMachines' | 'operations'>,
+  revision: MergedDesign<Pick<StepSource, 'stateMachines' | 'operations'>>,
   operationId: string,
   targetEntityId: string,
 ): {
@@ -614,7 +636,7 @@ export function linkableMove(
       needsApproval,
       problem: 'A move that asks for values cannot be a linked step yet.',
     };
-  if (transition.linkedSteps !== undefined)
+  if (stepsOfMove(revision, transition).length > 0)
     return {
       transitionId,
       toStateId,
@@ -1142,25 +1164,14 @@ export const actionWritesEntry = (
   );
 
 /** S2: does any active move step into a Return (rung 108)? */
-export function declaresLinkedReturn(revision: unknown): boolean {
-  const source = revision as Partial<StepSource> | null;
-  if (!Array.isArray(source?.stateMachines)) return false;
+export function declaresLinkedReturn(design: MergedDesign): boolean {
   const returns = new Set(
-    (source.operations ?? [])
+    ((design as MergedDesign & Partial<StepSource>).operations ?? [])
       .filter((op) => linkableBooking(op)?.operation === 'return')
       .map((op) => op.operationId),
   );
-  return source.stateMachines.some(
-    (machine: StepSource['stateMachines'][number]) =>
-      machine.lifecycle !== 'retired' &&
-      machine.transitions?.some(
-        (
-          transition: StepSource['stateMachines'][number]['transitions'][number],
-        ) =>
-          (transition.linkedSteps ?? []).some((step: LinkedStepDefinition) =>
-            returns.has(step.operationId),
-          ),
-      ),
+  return activeLists(design).some(({ steps }) =>
+    steps.some((step) => returns.has(step.operationId)),
   );
 }
 
@@ -1320,6 +1331,30 @@ export function stepListProblem(
   return undefined;
 }
 
+/**
+ * COMPANY-RULES-1: `stepListProblem` for every combination of answers a rule
+ * can give. The action's own steps are always in the list; each step of a rule
+ * may be left out, and what is left must be a list that can finish as well.
+ */
+function everyAnswerProblem(
+  steps: readonly MergedStep[],
+  facts: readonly ListedStepFacts[],
+  ownStage: string | undefined,
+): string | undefined {
+  const asked = steps.flatMap((step, at) => (step.rule ? [at] : []));
+  const whole = stepListProblem(facts, ownStage);
+  if (whole || !asked.length) return whole;
+  for (let left = 1; left < 2 ** asked.length; left += 1) {
+    const list = facts.filter((_, at) => {
+      const answer = asked.indexOf(at);
+      return answer < 0 || !(left & (1 << answer));
+    });
+    const problem = list.length ? stepListProblem(list, ownStage) : undefined;
+    if (problem) return problem;
+  }
+  return undefined;
+}
+
 /** STEPS-2 (b), (c): whether a list posts to the books or the stock. */
 export const postsWhatItMakes = (
   steps: readonly MadeStep[] | undefined,
@@ -1374,9 +1409,7 @@ export function stepTargetOf(
 }
 
 /** What each declared step may say by itself, before its operation is known. */
-function declaredStepRule(
-  steps: readonly LinkedStepDefinition[],
-): string | undefined {
+function declaredStepRule(steps: readonly MergedStep[]): string | undefined {
   for (const step of steps) {
     const family = stepFamily(step);
     if (family !== 'action' && step.relationId === undefined)
@@ -1403,7 +1436,7 @@ function declaredStepRule(
  * emits exactly these and release admission compares the catalog with them
  * both ways, so catalog bytes can neither drop nor widen a step.
  */
-export function compiledLinkedSteps(revision: StepSource): {
+export function compiledLinkedSteps(revision: MergedDesign<StepSource>): {
   readonly moves: ReadonlyMap<string, readonly CompiledLinkedStep[]>;
   /** Per step, by its move: the types it joins, for the storage rules. */
   readonly endpoints: readonly (readonly [string, LinkedStepEndpoint])[];
@@ -1420,12 +1453,13 @@ export function compiledLinkedSteps(revision: StepSource): {
   for (const machine of revision.stateMachines) {
     if (machine.lifecycle === 'retired') continue;
     for (const transition of machine.transitions) {
-      const declared = transition.linkedSteps;
-      if (declared === undefined) continue;
+      const declared = stepsOfMove(revision, transition);
+      if (!declared.length) continue;
       const subject = transition.transitionId;
       const listRule =
         declaredStepRule(declared) ??
-        stepListProblem(
+        everyAnswerProblem(
+          declared,
           declared.map((step): ListedStepFacts => {
             const family = stepFamily(step);
             const on = stepTargetOf(
@@ -1656,6 +1690,7 @@ export function compiledLinkedSteps(revision: StepSource): {
           ...(step.setField ? { setField: step.setField } : {}),
           ...(step.madeBy ? { madeBy: step.madeBy } : {}),
           ...(facts ? { tells: tells as IssuedFacts } : {}),
+          ...(step.rule ? { rule: step.rule } : {}),
         });
         // It follows no link and joins no two records: nothing to admit.
         if (made) continue;

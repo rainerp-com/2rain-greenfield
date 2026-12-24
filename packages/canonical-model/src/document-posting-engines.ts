@@ -137,6 +137,11 @@ import {
   LINE_PRICING_OPERATION_READER,
 } from './line-pricing.js';
 import {
+  COMPANY_RULE_OPERATION_READER,
+  declaresCompanyRule,
+} from './company-rule.js';
+import { mergedSteps } from './merged-steps.js';
+import {
   declaresApprovedLinkedStep,
   declaresKeptLink,
   declaresLinkedMove,
@@ -273,6 +278,7 @@ export function postingOperationReaderFloors(
   revision: unknown,
   concurrentFloor = 0,
 ): readonly number[] {
+  const design = mergedSteps(revision);
   const floors = openItemPostingReaderFloors(revision, concurrentFloor);
   const declared = documentPostingCatalogTerms(revision).flatMap(([, block]) =>
     typeof block === 'object' && block && 'bindingVersion' in block
@@ -351,24 +357,26 @@ export function postingOperationReaderFloors(
   // FREIGHT-COST-1: a runtime below rung 180 does not know a cost added to stock.
   if (hasStockCosts(revision)) declared.push(STOCK_COST_OPERATION_READER);
   // LINKED-STEP S1: a runtime below rung 103 would run the move alone.
-  if (declaresLinkedSteps(revision))
-    declared.push(LINKED_STEP_OPERATION_READER);
+  if (declaresLinkedSteps(design)) declared.push(LINKED_STEP_OPERATION_READER);
   // LINKED-STEP-MOVE: a runtime below rung 127 would read a move step as a
   // hand-over.
-  if (declaresLinkedMove(revision))
+  if (declaresLinkedMove(design))
     declared.push(LINKED_STEP_MOVE_OPERATION_READER);
   // ONE-DOOR-1: a runtime below rung 173 knows no approval that covers a step.
-  if (declaresApprovedLinkedStep(revision))
+  if (declaresApprovedLinkedStep(design))
     declared.push(LINKED_STEP_APPROVAL_OPERATION_READER);
   // BOOKING-EDGES-1: a runtime below rung 187 would let go of a kept record.
-  if (declaresKeptLink(revision))
+  if (declaresKeptLink(design))
     declared.push(LINKED_STEP_KEEPS_OPERATION_READER);
   // STEPS-1: a runtime below rung 191 reads one step of a list.
-  if (declaresStepList(revision))
+  if (declaresStepList(design))
     declared.push(LINKED_STEP_LIST_OPERATION_READER);
   // STEPS-2: a runtime below rung 193 knows no step that sets a field.
-  if (declaresFieldStep(revision))
+  if (declaresFieldStep(design))
     declared.push(LINKED_STEP_FIELD_OPERATION_READER);
+  // COMPANY-RULES-1: a runtime below rung 208 would run a rule's steps without
+  // asking the rule.
+  if (declaresCompanyRule(design)) declared.push(COMPANY_RULE_OPERATION_READER);
   // LINK-SET-LATER S1: a runtime below rung 106 cannot read a set operation.
   if (declaresSetRelation(revision))
     declared.push(SET_RELATION_OPERATION_READER);
@@ -392,7 +400,7 @@ export function postingOperationReaderFloors(
   if (declaresLinkReads(revision) || declaresStoredTotalReads(revision))
     declared.push(LINK_READ_OPERATION_READER);
   // LINKED-STEP S2: a runtime below rung 108 would refuse a Return step.
-  if (declaresLinkedReturn(revision))
+  if (declaresLinkedReturn(design))
     declared.push(LINKED_STEP_RETURN_OPERATION_READER);
   // BOM-2: a runtime below rung 116 would ignore append and round up.
   if (declaresLineFillOptions(revision))

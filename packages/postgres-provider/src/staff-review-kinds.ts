@@ -47,6 +47,7 @@ export const STAFF_KINDS_NEVER_OPENED: readonly string[] = Object.freeze([
   // Automations and calculations.
   'saveWorkflow',
   'saveLogicBlock',
+  'removeCompanyRule',
   // Posting rules and tax.
   'addPostingRule',
   'endPostingRule',

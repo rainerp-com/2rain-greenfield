@@ -1,3 +1,7 @@
+import {
+  mergedSteps,
+  stepsOfMove,
+} from '../../canonical-model/src/merged-steps.js';
 import { COMPILER_DIAGNOSTIC_COPY } from '../../compiler/src/diagnostics.js';
 
 /**
@@ -34,7 +38,9 @@ interface Move {
   readonly transition: Row;
 }
 
-function design(definition: unknown) {
+function design(stored: unknown) {
+  // COMPANY-RULES-1: with the steps a company's rule may ask for.
+  const definition = mergedSteps(stored);
   const label = (key: string, id: string, value: unknown) =>
     String(
       rows(definition, key).find((r) => r[id] === value)?.label ?? 'this part',
@@ -70,7 +76,7 @@ function design(definition: unknown) {
   /** The first action with a step that `is` holds for, and the pressed one. */
   const step = (is: (pressed: Move) => boolean) => {
     for (const by of moves)
-      for (const one of rows(by.transition, 'linkedSteps')) {
+      for (const one of stepsOfMove(definition, by.transition)) {
         const pressed = moves.find((m) => m.operationId === one.operationId);
         if (pressed && is(pressed)) return { by, pressed };
       }
@@ -78,7 +84,8 @@ function design(definition: unknown) {
   };
   const linked = (entityId: string) =>
     rows(definition, 'customerLinks').filter((l) => l.entityId === entityId);
-  return { label, type, moves, stage, step, linked };
+  const steps = (transition: Row) => stepsOfMove(definition, transition);
+  return { label, type, moves, stage, step, steps, linked };
 }
 
 const STEP_OFF =
@@ -86,7 +93,7 @@ const STEP_OFF =
 
 /** Why one of a customer's two actions is more than a plain one. */
 function decisionWords({ definition, subject }: RefusedAt): string | undefined {
-  const { moves, type } = design(definition);
+  const { moves, type, steps } = design(definition);
   const link =
     rows(definition, 'customerLinks').find((l) => l.definitionId === subject) ??
     rows(definition, 'customerLinks').find(
@@ -105,7 +112,7 @@ function decisionWords({ definition, subject }: RefusedAt): string | undefined {
       return `${how} with “${label}”, and “${label}” needs an approval by staff. A customer’s answer cannot stand in for it. ${instead}`;
     if (t.argumentFields)
       return `${how} with “${label}”, and “${label}” asks staff for values. A customer cannot enter them. ${instead}`;
-    if (t.linkedSteps)
+    if (steps(t).length)
       return `${how} with “${label}”, and “${label}” also does steps on other records. Those are done only when staff press it. ${instead}`;
     if (t.conditions)
       return `${how} with “${label}”, and “${label}” waits for something else first. A customer cannot see to that. ${instead}`;
@@ -236,8 +243,8 @@ const WORDS: readonly (readonly [
   [
     'A linked step cannot do a move that has a linked step itself.',
     ({ definition }) => {
-      const { type, step } = design(definition);
-      const found = step((m) => rows(m.transition, 'linkedSteps').length > 0);
+      const { type, step, steps } = design(definition);
+      const found = step((m) => steps(m.transition).length > 0);
       return found
         ? `“${found.by.label}” on ${type(found.by.entity)} also presses “${found.pressed.label}” on ${type(found.pressed.entity)}, and “${found.pressed.label}” does steps of its own. One press goes one record far. ${STEP_OFF}`
         : undefined;

@@ -1,3 +1,8 @@
+import {
+  mergedSteps,
+  stepsOfMove,
+  type RuleOfStep,
+} from '../../canonical-model/src/merged-steps.js';
 import { orderedOnSentence } from './ordered-on-words.js';
 import { PART_RETURNS_SENTENCE } from '../../canonical-model/src/line-stock.js';
 import { billStageChanges } from './bill-stage-words.js';
@@ -113,6 +118,7 @@ import type {
   ReportRevision,
 } from '@north-star/canonical-model';
 import type { PopupRevision } from '../../canonical-model/src/popup-actions.js';
+import { companyRuleReviewLines } from './company-rule-review.js';
 import { logicBlockReviewLines } from './logic-block-review.js';
 import type { LogicBlockDefinition } from '../../canonical-model/src/logic-block.js';
 import {
@@ -375,7 +381,10 @@ export function renderReleaseDiff(input: {
   /** A rollback reads its forward diff backwards. */
   readonly direction?: 'forward' | 'reverse';
 }): RenderedReleaseDiff {
-  const { diff, from, to } = input;
+  // COMPANY-RULES-1: the approver reads each action's whole list.
+  const { diff } = input;
+  const from = mergedSteps(input.from);
+  const to = mergedSteps(input.to);
   const reverse = input.direction === 'reverse';
   const added = (kind: string) =>
     diff.changes.filter(
@@ -1356,6 +1365,7 @@ export function renderReleaseDiff(input: {
         to.entities.find(({ entityId }) => entityId === id)?.label;
       return typeof label === 'string' ? label : undefined;
     }),
+    ...companyRuleReviewLines(from, to),
   );
   for (const s of to.surfaces) {
     const measure = s.measure as MeasureRevision | undefined;
@@ -3132,14 +3142,13 @@ function reopenedEndSentences(
   to: DiffDefinition,
   entityLabel: (entityId: string) => string,
 ): string[] {
+  const design = mergedSteps(to);
   const machines = (of: DiffDefinition) => (of.stateMachines ?? []) as Json[];
   const moves = (machine: Json) => (machine.transitions ?? []) as Json[];
   const stage = (ref: unknown) => String((ref as Json).targetId);
   const entityOf = (machine: Json) => stage(machine.entity);
   const canHave = (machine: Json) =>
-    moves(machine).some(
-      (move) => ((move.linkedSteps ?? []) as Json[]).length > 0,
-    ) ||
+    moves(machine).some((move) => stepsOfMove(design, move).length > 0) ||
     ((to.operations ?? []) as Json[]).some(
       (op) =>
         op.lifecycle !== 'retired' &&
@@ -3425,16 +3434,23 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
     whenRefused?: 'goOn';
     setField?: StepFieldValue;
     madeBy?: string;
+    rule?: RuleOfStep;
   };
-  const stepsOf = (definition: DiffDefinition) => {
+  const stepsOf = (stored: DiffDefinition) => {
+    const definition = mergedSteps(stored);
     const found = new Map<
       string,
-      { step: Step; machine: Json; transition: Json }
+      { step: Step; machine: Json; transition: Json; list: readonly Step[] }
     >();
     for (const machine of (definition.stateMachines ?? []) as Json[])
-      for (const transition of (machine.transitions ?? []) as Json[])
-        for (const step of (transition.linkedSteps ?? []) as Step[])
-          found.set(step.stepId, { step, machine, transition });
+      for (const transition of (machine.transitions ?? []) as Json[]) {
+        const list = stepsOfMove(
+          definition,
+          transition,
+        ) as unknown as readonly Step[];
+        for (const step of list)
+          found.set(step.stepId, { step, machine, transition, list });
+      }
     return found;
   };
   const before = stepsOf(from);
@@ -3459,7 +3475,7 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
   /** `“Send out” on the Visit its “Visit” link names`. */
   const does = (definition: DiffDefinition, step: Step, own: unknown) => {
     // STEPS-2: on what another step of the same list makes.
-    const list = stepsOf(definition).get(step.stepId)?.transition.linkedSteps;
+    const list = stepsOf(definition).get(step.stepId)?.list;
     if (step.madeBy)
       return storedStepPlace(
         definition,
@@ -3538,6 +3554,8 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
     ];
   };
   for (const [stepId, { step, machine, transition }] of after) {
+    // COMPANY-RULES-1: said with its rule, never as what the action does.
+    if (step.rule) continue;
     const was = before.get(stepId);
     if (was && same(was.step, step)) {
       // Review N1: the step stands, but the move it does now waits (or no
@@ -3648,7 +3666,7 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
     );
   }
   for (const [stepId, { step, machine, transition }] of before) {
-    if (after.has(stepId)) continue;
+    if (after.has(stepId) || step.rule) continue;
     if (step.operationKind === 'move') {
       lines.push(
         `${entityLabel(from, String((machine.entity as Json).targetId))} "${String(transition.label)}" no longer also moves the linked record.`,

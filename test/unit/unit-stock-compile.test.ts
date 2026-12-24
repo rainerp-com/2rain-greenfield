@@ -16,6 +16,7 @@ import {
   bookingDeclarationProblem,
   type VersionedNormalizedApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
+import { mergedSteps } from '../../packages/canonical-model/src/merged-steps.js';
 import { compiledLinkedSteps } from '../../packages/canonical-model/src/linked-step.js';
 import { equipmentId, visitId } from '../helpers/booking-rule-fixture.js';
 import type { Authored } from '../helpers/open-item-fixture.js';
@@ -274,48 +275,50 @@ test('a linked step may not hand over or return a unit whose stock moves', () =>
   const step = (stock: boolean) => {
     const booking = structuredClone(operation(base, START)) as Authored;
     if (!stock) delete booking.booking.stock;
-    return compiledLinkedSteps({
-      stateMachines: [
-        {
-          entity: { targetId: 'northstar.app:entity.trip' },
-          transitions: [
-            {
-              transitionId: 'northstar.app:transition.go',
-              linkedSteps: [
-                {
-                  kind: 'linkedStep',
-                  relationId: 'northstar.app:relation.trip_visit',
-                  operationId: START,
-                  time: 'confirmation',
-                  whenLinkEmpty: 'stop',
-                  schemaVersion: 'v6',
-                  stepId: 'northstar.app:step.go',
-                },
-              ],
-            },
-          ],
-        },
-      ],
-      operations: [
-        booking as never,
-        {
-          operationId: 'northstar.app:operation.go',
-          confirmation: 'humanRequired',
-          effect: {
-            kind: 'transitionStateEffect',
-            transition: { targetId: 'northstar.app:transition.go' },
+    return compiledLinkedSteps(
+      mergedSteps({
+        stateMachines: [
+          {
+            entity: { targetId: 'northstar.app:entity.trip' },
+            transitions: [
+              {
+                transitionId: 'northstar.app:transition.go',
+                linkedSteps: [
+                  {
+                    kind: 'linkedStep',
+                    relationId: 'northstar.app:relation.trip_visit',
+                    operationId: START,
+                    time: 'confirmation',
+                    whenLinkEmpty: 'stop',
+                    schemaVersion: 'v6',
+                    stepId: 'northstar.app:step.go',
+                  },
+                ],
+              },
+            ],
           },
-        },
-      ],
-      relations: [
-        {
-          relationId: 'northstar.app:relation.trip_visit',
-          ownership: 'reference',
-          sourceEntity: { targetId: 'northstar.app:entity.trip' },
-          targetEntity: { targetId: visitId },
-        },
-      ],
-    }).problem;
+        ],
+        operations: [
+          booking as never,
+          {
+            operationId: 'northstar.app:operation.go',
+            confirmation: 'humanRequired',
+            effect: {
+              kind: 'transitionStateEffect',
+              transition: { targetId: 'northstar.app:transition.go' },
+            },
+          },
+        ],
+        relations: [
+          {
+            relationId: 'northstar.app:relation.trip_visit',
+            ownership: 'reference',
+            sourceEntity: { targetId: 'northstar.app:entity.trip' },
+            targetEntity: { targetId: visitId },
+          },
+        ],
+      }),
+    ).problem;
   };
   assert.equal(step(false), null);
   assert.match(step(true)!.rule, /whose stock moves with it/u);

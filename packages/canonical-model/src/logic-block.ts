@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { LinkedStepDefinition } from './linked-step.js';
+
 /**
  * SANDBOXED-LOGIC-1: a logic block is a pure function an owner (or the AI
  * drafter, through the same Customize change) writes in TypeScript for an
@@ -119,7 +121,7 @@ const decimals = z.int().min(0).max(18);
  * own change and pass every check that change passes; posting reads only the
  * stored, validated value.
  */
-export const LogicBlockUseSchema = z.strictObject({
+const CalculationUseSchema = z.strictObject({
   entityId: recordId,
   inputs: z
     .array(
@@ -144,90 +146,163 @@ export const LogicBlockUseSchema = z.strictObject({
     .max(LOGIC_BLOCK_LIMITS.ports),
   guards: z.array(z.strictObject({ port: portKey, message: portLabel })).max(8),
 });
+
+/** COMPANY-RULES-1: steps of one action, its own and all rules' together. */
+export const COMPANY_RULE_STEP_LIMIT = 4;
+
+/**
+ * COMPANY-RULES-1: a use that proposes instead of calculating. When a person
+ * presses the action `transitionId` of a record of the use's type, the rule
+ * answers yes or no to each step bound here, and nothing else: the operation,
+ * the link and the order are fixed by the approved design, and the record and
+ * its input come from the stored records. It sets no field and guards no save,
+ * and it never runs on a save. `position` orders two rules of one action.
+ */
+export const CompanyRuleBinding = z.strictObject({
+  transitionId: recordId,
+  position: z.int().min(1).max(32),
+  steps: z
+    .array(
+      z.strictObject({
+        port: portKey,
+        step: LinkedStepDefinition.extend({ schemaVersion: z.literal('v6') }),
+      }),
+    )
+    .min(1)
+    .max(COMPANY_RULE_STEP_LIMIT),
+});
+export const LogicBlockUseSchema = CalculationUseSchema.extend({
+  proposes: CompanyRuleBinding.optional(),
+});
 export type LogicBlockUse = z.infer<typeof LogicBlockUseSchema>;
 
-export const LogicBlockDefinitionSchema = z
-  .strictObject({
-    logicBlockId: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u),
-    label: portLabel,
-    /** What it calculates, in plain language, for the reviewer. */
-    description: z
-      .string()
-      .trim()
-      .min(1)
-      .max(2000)
-      .refine(
-        (text) => !LOGIC_BLOCK_UNSAFE_TEXT.test(text.replaceAll('\n', '')),
-        'A description holds no control or text-direction characters',
-      ),
-    inputs: inputPorts,
-    outputs: outputPorts,
-    /** The statements inside `function compute(input: Input): Output { ... }`. */
-    body: z
-      .string()
-      .min(1)
-      .refine(
-        (body) => Buffer.byteLength(body) <= LOGIC_BLOCK_LIMITS.bodyBytes,
-        `The body is at most ${String(LOGIC_BLOCK_LIMITS.bodyBytes)} bytes`,
-      ),
-    examples: z
-      .array(LogicBlockExampleSchema)
-      .min(1)
-      .max(LOGIC_BLOCK_LIMITS.examples),
-    /** SANDBOXED-LOGIC-2: where the platform uses it (see `LogicBlockUseSchema`). */
-    uses: z.array(LogicBlockUseSchema).min(1).max(8).optional(),
-    /**
-     * SANDBOXED-LOGIC-2: the executable the platform compiled from `body` in
-     * the sandbox at drafting. Whatever an author sends is replaced at
-     * drafting; approval recompiles and refuses any difference; the serving
-     * process runs only this and never compiles.
-     */
-    compiled: z
-      .strictObject({
-        executable: z
-          .string()
-          .min(1)
-          .max(256 * 1024),
-      })
-      .optional(),
-  })
-  .superRefine((block, context) => {
-    for (const port of block.inputs)
-      if (
-        port.type !== 'rows' &&
-        port.optional &&
-        !block.examples.some((example) => example.input[port.key] === null)
-      )
-        context.addIssue({
-          code: 'custom',
-          path: ['examples'],
-          message: `${port.key} is optional, so an example must show what the calculation gives when it is empty (null)`,
-        });
-    (block.uses ?? []).forEach((use, index) => {
-      const problem = logicBlockUseProblem(block, use);
-      if (problem)
-        context.addIssue({
-          code: 'custom',
-          path: ['uses', index],
-          message: problem,
-        });
-    });
-    block.examples.forEach((example, index) => {
-      for (const [side, declared] of [
-        ['input', block.inputs],
-        ['output', block.outputs],
-      ] as const) {
-        const problem = logicBlockValuesProblem(declared, example[side]);
+const blockSchema = <Use extends typeof LogicBlockUseSchema>(use: Use) =>
+  z
+    .strictObject({
+      logicBlockId: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u),
+      label: portLabel,
+      /** What it calculates, in plain language, for the reviewer. */
+      description: z
+        .string()
+        .trim()
+        .min(1)
+        .max(2000)
+        .refine(
+          (text) => !LOGIC_BLOCK_UNSAFE_TEXT.test(text.replaceAll('\n', '')),
+          'A description holds no control or text-direction characters',
+        ),
+      inputs: inputPorts,
+      outputs: outputPorts,
+      /** The statements inside `function compute(input: Input): Output { ... }`. */
+      body: z
+        .string()
+        .min(1)
+        .refine(
+          (body) => Buffer.byteLength(body) <= LOGIC_BLOCK_LIMITS.bodyBytes,
+          `The body is at most ${String(LOGIC_BLOCK_LIMITS.bodyBytes)} bytes`,
+        ),
+      examples: z
+        .array(LogicBlockExampleSchema)
+        .min(1)
+        .max(LOGIC_BLOCK_LIMITS.examples),
+      /** SANDBOXED-LOGIC-2: where the platform uses it (see `LogicBlockUseSchema`). */
+      uses: z.array(use).min(1).max(8).optional(),
+      /**
+       * SANDBOXED-LOGIC-2: the executable the platform compiled from `body` in
+       * the sandbox at drafting. Whatever an author sends is replaced at
+       * drafting; approval recompiles and refuses any difference; the serving
+       * process runs only this and never compiles.
+       */
+      compiled: z
+        .strictObject({
+          executable: z
+            .string()
+            .min(1)
+            .max(256 * 1024),
+        })
+        .optional(),
+    })
+    .superRefine((block, context) => {
+      const rule = companyRuleShapeProblem(block);
+      if (rule)
+        context.addIssue({ code: 'custom', path: ['uses'], message: rule });
+      for (const port of block.inputs)
+        if (
+          port.type !== 'rows' &&
+          port.optional &&
+          !block.examples.some((example) => example.input[port.key] === null)
+        )
+          context.addIssue({
+            code: 'custom',
+            path: ['examples'],
+            message: `${port.key} is optional, so an example must show what the calculation gives when it is empty (null)`,
+          });
+      (block.uses ?? []).forEach((use, index) => {
+        const problem = logicBlockUseProblem(block, use);
         if (problem)
           context.addIssue({
             code: 'custom',
-            path: ['examples', index, side],
+            path: ['uses', index],
             message: problem,
           });
-      }
+      });
+      block.examples.forEach((example, index) => {
+        for (const [side, declared] of [
+          ['input', block.inputs],
+          ['output', block.outputs],
+        ] as const) {
+          const problem = logicBlockValuesProblem(declared, example[side]);
+          if (problem)
+            context.addIssue({
+              code: 'custom',
+              path: ['examples', index, side],
+              message: problem,
+            });
+        }
+      });
     });
-  });
+export const LogicBlockDefinitionSchema = blockSchema(LogicBlockUseSchema);
+/**
+ * COMPANY-RULES-1: a calculation alone, as the Customize form and the assistant
+ * write one. Neither knows a company rule: `proposes` is refused there as any
+ * unknown key, and the assistant's schema does not name it.
+ */
+export const CalculationDefinitionSchema = blockSchema(
+  CalculationUseSchema as unknown as typeof LogicBlockUseSchema,
+);
 export type LogicBlockDefinition = z.infer<typeof LogicBlockDefinitionSchema>;
+
+/** COMPANY-RULES-1: whether a block is a company rule, not a calculation. */
+export const isCompanyRule = (block: {
+  readonly uses?: readonly LogicBlockUse[] | undefined;
+}): boolean => !!block.uses?.some((use) => use.proposes !== undefined);
+
+/** Why a block with a proposing use is not a company rule as a whole. */
+function companyRuleShapeProblem(block: {
+  readonly outputs: readonly LogicBlockPort[];
+  readonly examples: readonly LogicBlockExample[];
+  readonly uses?: readonly LogicBlockUse[] | undefined;
+}): string | null {
+  if (!isCompanyRule(block)) return null;
+  if (block.uses!.some((use) => !use.proposes))
+    return 'a block either calculates or proposes steps, never both';
+  const actions = block.uses!.map((use) => use.proposes!.transitionId);
+  if (new Set(actions).size !== actions.length)
+    return 'a rule is put on one action once';
+  if (
+    !block.examples.some((example) =>
+      block.outputs.every(({ key }) => example.output[key] === false),
+    )
+  )
+    return 'a rule has an example in which it proposes nothing';
+  const never = block.outputs.find(
+    ({ key }) =>
+      !block.examples.some((example) => example.output[key] === true),
+  );
+  return never
+    ? `a rule has an example in which it proposes each step; none answers yes to ${never.key}`
+    : null;
+}
 
 export const LogicBlocksSchema = z
   .array(LogicBlockDefinitionSchema)
@@ -401,6 +476,22 @@ export function logicBlockUseProblem(
   for (const guard of use.guards)
     if (block.outputs.find(({ key }) => key === guard.port)?.type !== 'boolean')
       return `${guard.port} is not a yes-or-no output`;
+  if (use.proposes) {
+    if (use.sets.length || use.guards.length)
+      return 'a rule that proposes steps sets no field and guards no save';
+    const answers = use.proposes.steps.map(({ port }) => port);
+    if (new Set(answers).size !== answers.length)
+      return 'an answer decides two steps';
+    for (const port of answers)
+      if (!block.outputs.some(({ key }) => key === port))
+        return `${port} is not an output`;
+    for (const { key, type } of block.outputs) {
+      if (type !== 'boolean')
+        return `${key} is not a yes-or-no output; a rule only answers yes or no to a step`;
+      if (!answers.includes(key)) return `${key} decides no step`;
+    }
+    return null;
+  }
   if (!use.sets.length && !use.guards.length)
     return 'a use sets a field or guards the save';
   return null;

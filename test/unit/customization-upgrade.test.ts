@@ -31,6 +31,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
+  CLEANING_RULE,
+  cleaningRule,
+  hireAuthored,
+  RETURNED,
+  takeOffCleaningRule,
+} from '../helpers/company-rule-fixture.js';
+import {
   discloseUpgradeReport,
   type UpgradeReport,
 } from '../../packages/postgres-provider/src/customization-service.js';
@@ -284,6 +291,12 @@ const logicBlock = {
     ],
   },
 } as const;
+const ruleHosts = hireAuthored() as Base;
+const withoutReturned = structuredClone(ruleHosts);
+for (const machine of withoutReturned.stateMachines as Base[])
+  machine.transitions = (machine.transitions as Base[]).filter(
+    (transition) => transition.transitionId !== RETURNED,
+  );
 const item = id('entity.item');
 const itemList = id('surface.item_list');
 const itemSku = id('field.item_sku');
@@ -1257,6 +1270,16 @@ const cases = {
       target.logicBlocks = [{ ...logicBlock.block, label: 'Another rate' }];
     },
   ),
+  // COMPANY-RULES-1: a destination without the action the rule stood on never
+  // held the rule, so there is none to take off.
+  removeCompanyRule: {
+    source: ruleHosts,
+    prefix: [cleaningRule()],
+    conflict: withoutReturned,
+    change: takeOffCleaningRule,
+    code: 'RETIRED_TARGET',
+    subject: CLEANING_RULE,
+  },
   // OPEN-ITEM-1 s3: a destination that already declares the role of the
   // type collides; the compatible replay compiles the tenant-declared role
   // in the sandbox (the in-app path).

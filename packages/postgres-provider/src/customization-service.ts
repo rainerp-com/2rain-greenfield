@@ -1,3 +1,4 @@
+import { isCompanyRule } from '../../canonical-model/src/logic-block.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import {
   leadWithVerificationSentence,
@@ -3286,6 +3287,19 @@ export class PostgresCustomizationService {
         status: 'unsupported' as const,
       });
     }
+    // COMPANY-RULES-1: until slice 3 only code of the platform team runs as a
+    // rule, so neither the assistant nor a signed-in person drafts one, or
+    // takes one off (slice 4). Their review lists stay closed as well.
+    if (
+      touchesCompanyRule(parsed.patch) &&
+      (channel === 'conversationalAi' || (actor && isStaffRequest(actor)))
+    )
+      return Object.freeze({
+        status: 'unsupported' as const,
+        missingCapability: 'company rules here',
+        message:
+          'A company rule cannot be written or taken off here yet. Ask whoever runs your application.',
+      });
     // APPROVAL-FORM-2 (S2): the default of an approval is never stored.
     parsed = { ...parsed, patch: recordedApprovals(parsed.patch) };
     const context = await this.#context(actor);
@@ -7574,6 +7588,11 @@ function memberNamed(outcome: {
       };
 }
 
+/** COMPANY-RULES-1: a change that writes a company rule or takes one off. */
+const touchesCompanyRule = (patch: CustomizationPatch): boolean =>
+  patch.kind === 'removeCompanyRule' ||
+  (patch.kind === 'saveLogicBlock' && isCompanyRule(patch.block));
+
 function patchDisplayLabel(patch: CustomizationPatch): string | null {
   if (patch.kind === 'addPopupActionRevision') return patch.label.text;
   if (patch.kind === 'addRatePlanVersion')
@@ -7591,6 +7610,8 @@ function patchDisplayLabel(patch: CustomizationPatch): string | null {
       return patch.rule.message;
     case 'saveWorkflow':
       return patch.workflow.workflowId;
+    case 'removeCompanyRule':
+      return patch.logicBlockId;
     case 'addRecordType':
     case 'declareDocumentGeneration':
     case 'addLink':

@@ -80,6 +80,8 @@ export function holdLinks(catalog: Catalog): readonly HoldLink[] {
   const links = new Map<string, HoldLink>();
   for (const move of moves)
     for (const step of move.effect.linkedSteps ?? []) {
+      // COMPANY-RULES-1: a rule's step never takes; the SQL does not read it.
+      if (step.rule) continue;
       const effect =
         step.operationKind === 'move'
           ? moves.find((one) => one.operationId === step.operationId)?.effect
@@ -227,7 +229,9 @@ export function finishedLinks(
       link.entityId === own.entity.targetId &&
       !own.linkedSteps?.some(
         (step) =>
-          step.operationKind === 'move' && step.relationId === link.relationId,
+          !step.rule &&
+          step.operationKind === 'move' &&
+          step.relationId === link.relationId,
       ),
   );
 }
@@ -245,6 +249,10 @@ export function stepOf(
     step.entity.targetId,
     step.stateFieldId,
   );
+  const asked =
+    source.effect.linkedSteps?.some(
+      (one) => one.rule !== undefined && one.relationId === relationId,
+    ) === true;
   return {
     stopped,
     does: stepDoes(
@@ -255,6 +263,8 @@ export function stepOf(
           (one) =>
             one.operationKind === 'move' && one.relationId === relationId,
         )?.keeps,
+        // COMPANY-RULES-1: a kind of its own.
+        asked,
       },
       source.effect.cancels === true,
       stopped,

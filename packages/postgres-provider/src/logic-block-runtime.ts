@@ -40,7 +40,12 @@ export type LogicBlockRun =
   | { readonly kind: 'done'; readonly output: string }
   | {
       readonly kind:
-        'execution-failed' | 'invalid-output' | 'cpu-limit' | 'time-limit';
+        | 'execution-failed'
+        | 'invalid-output'
+        | 'cpu-limit'
+        | 'time-limit'
+        /** The worker ended before the program ran: no fault of the program. */
+        | 'not-started';
     };
 
 export type LogicBlockExecutor = (
@@ -60,6 +65,8 @@ export async function runLogicBlockIsolate(
   options: {
     readonly instructionBudget?: number;
     readonly wallMs?: number;
+    /** Test seam: the engine module the worker loads. */
+    readonly engine?: string;
   } = {},
 ): Promise<LogicBlockRun> {
   if (Buffer.byteLength(input) > MAXIMUM_INPUT_BYTES)
@@ -75,11 +82,12 @@ export async function runLogicBlockIsolate(
         instructionBudget:
           options.instructionBudget ?? LOGIC_BLOCK_INSTRUCTION_BUDGET,
         engine:
-          typeof import.meta.resolve === 'function'
+          options.engine ??
+          (typeof import.meta.resolve === 'function'
             ? import.meta.resolve('quickjs-emscripten')
             : pathToFileURL(
                 createRequire(import.meta.url).resolve('quickjs-emscripten'),
-              ).href,
+              ).href),
         executable,
         input,
         maximumOutputBytes: LOGIC_BLOCK_MAXIMUM_OUTPUT_BYTES,
@@ -124,9 +132,11 @@ export async function runLogicBlockIsolate(
       // A clean exit can be seen before the outcome message is, so only an
       // abnormal one decides; a clean exit without an outcome meets the
       // watchdog.
-      worker.once('error', () => resolve({ kind: 'execution-failed' }));
+      const ended = () =>
+        resolve({ kind: watchdog ? 'execution-failed' : 'not-started' });
+      worker.once('error', ended);
       worker.once('exit', (code) => {
-        if (code !== 0) resolve({ kind: 'execution-failed' });
+        if (code !== 0) ended();
       });
     });
   } finally {
@@ -141,6 +151,7 @@ export type LogicBlockRefusalCode =
   | 'LOGIC_BLOCK_COMPILE_REFUSED'
   | 'LOGIC_BLOCK_INPUT_INVALID'
   | 'LOGIC_BLOCK_EXECUTION_FAILED'
+  | 'LOGIC_BLOCK_NOT_STARTED'
   | 'LOGIC_BLOCK_OUTPUT_INVALID'
   | 'LOGIC_BLOCK_LIMIT_EXCEEDED'
   | 'LOGIC_BLOCK_NONDETERMINISTIC';
@@ -208,7 +219,9 @@ export async function evaluateCompiledLogicBlock(
       );
     if (run.kind !== 'done')
       return refusedLogicBlock(
-        'LOGIC_BLOCK_EXECUTION_FAILED',
+        run.kind === 'not-started'
+          ? 'LOGIC_BLOCK_NOT_STARTED'
+          : 'LOGIC_BLOCK_EXECUTION_FAILED',
         'The calculation stopped with an error.',
       );
   }

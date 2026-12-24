@@ -329,6 +329,8 @@ export * from './stock-cost.js';
 export * from './stock-finish.js';
 export * from './linked-step.js';
 export * from './step-catalog.js';
+export * from './merged-steps.js';
+export * from './company-rule.js';
 export * from './link-set.js';
 export * from './link-set-dependents.js';
 export * from './document-posting-engines.js';
