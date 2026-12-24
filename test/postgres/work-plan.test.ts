@@ -411,7 +411,9 @@ test('without the right to see bookings by name there is a plan, and it says wha
 test('only a plan reads a diary past the calendar’s own limits', async () => {
   const w = await world();
   const saw = await station(w, 'Limit saw', '6');
-  const queryId = first.revision.body.sources[0]!.windowQueryId;
+  const source = body.sources[0]!;
+  assert.ok(source.kind === 'plannedWork');
+  const queryId = source.windowQueryId;
   const slot = both.authored.operations as {
     operationId: string;
     booking?: { slotId: string };
