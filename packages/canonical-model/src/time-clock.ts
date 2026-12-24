@@ -51,6 +51,15 @@ const id = z
     /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u,
   );
 
+/** CLOCK-FIX-1: the stages of one record type at which a clock may start. */
+const clockStageRule = z.strictObject({
+  /** The type people clock on, or the type whose line it is. */
+  entityId: id,
+  stateFieldId: id,
+  stateIds: z.array(id).min(1).max(40),
+});
+export type ClockStageRule = z.infer<typeof clockStageRule>;
+
 const clockBinding = z.strictObject({
   bindingVersion: z.literal(TIME_ENTRY_BINDING_VERSION),
   operation: z.enum(['clockIn', 'clockOut']),
@@ -60,6 +69,8 @@ const clockBinding = z.strictObject({
   entityId: id,
   /** The record type's read permission; clock in checks it in SQL (A2). */
   recordReadPermission: id,
+  /** CLOCK-FIX-1: only on Clock in; absent, a clock starts at every stage. */
+  stages: z.array(clockStageRule).min(1).max(2).optional(),
 });
 /**
  * LABOUR-COST-2: "Add a pay rate" of one time block. It appends one dated

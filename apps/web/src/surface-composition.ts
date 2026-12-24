@@ -250,6 +250,7 @@ import {
   duration,
   entityWords,
   hours,
+  clockStageSentence,
   timeClockSentence,
   wallDay,
   wallTime,
@@ -395,6 +396,8 @@ export interface CompositionData {
   lineOf?: LineRecord;
   /** BILL-LINES-STAGE-1: why it is not billed in the stage it is in. */
   billStops?: readonly string[];
+  /** CLOCK-FIX-1: why no clock may start at the stage the record is in. */
+  clockStop?: string;
   /** UNIT-EXCHANGE-1: the units of its exchanged bookings, or the exchanged
    * bookings this unit was out on. */
   exchanges?: readonly ExchangeNote[];
@@ -964,6 +967,72 @@ export function firstStepGuardHolds(
 }
 
 /**
+ * CLOCK-FIX-1: the Clock in of this record type, when the stage of the record,
+ * or of the record it is a line of, lets no clock start, and the sentence that
+ * says so. A stage this person may not read, or that has no name, keeps the
+ * offer: the clock's writer decides under the record's lock either way.
+ */
+async function clockStageStop(
+  view: RequestRuntimeView,
+  record: SemanticRecordDto,
+  scope: string | null,
+  gateways: CompositionGateways,
+  data: Pick<CompositionData, 'lineOf'>,
+): Promise<{ readonly operationId: string; readonly sentence: string } | null> {
+  const clockIn = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find(
+    (candidate) =>
+      candidate.lifecycle === 'active' &&
+      'timeClock' in candidate &&
+      candidate.timeClock?.operation === 'clockIn' &&
+      candidate.timeClock.entityId === record.entityId,
+  );
+  const clock =
+    clockIn && 'timeClock' in clockIn ? clockIn.timeClock : undefined;
+  if (clock?.operation !== 'clockIn' || !clock.stages) return null;
+  for (const rule of clock.stages) {
+    const own = rule.entityId === record.entityId;
+    let values: SemanticRecordDto['values'] | undefined = record.values;
+    if (!own) {
+      const parent = data.lineOf;
+      if (parent?.entityId !== rule.entityId) continue;
+      values = await query(
+        view,
+        gateways,
+        `${rule.entityId.replace(':entity.', ':query.')}_get`,
+        scope,
+        { recordId: parent.recordId, includeArchived: false },
+      )
+        .then((read) =>
+          read.outcome === 'exact' ? read.records[0]?.values : undefined,
+        )
+        .catch(() => undefined);
+    }
+    const stage = values?.[rule.stateFieldId];
+    if (typeof stage !== 'string' || rule.stateIds.includes(stage)) continue;
+    const field = presentedField(view, rule.stateFieldId);
+    const nameOf = (id: string) =>
+      field?.kind === 'enumFieldType'
+        ? field.options.find((option) => option.optionId === id)?.label
+        : undefined;
+    const allowed = rule.stateIds.map(nameOf);
+    const here = nameOf(stage);
+    if (here === undefined || allowed.includes(undefined)) continue;
+    return {
+      operationId: clockIn!.operationId,
+      sentence: clockStageSentence({
+        typeLabel: entityWords(record.entityId),
+        recordLabel: own ? null : entityWords(rule.entityId),
+        stage: here,
+        allowed: allowed as string[],
+      }),
+    };
+  }
+  return null;
+}
+
+/**
  * TAKE-OFFER-1: withheld only when the record's stored state is known and is
  * not a declared take step. No steps declared, or a state this page cannot
  * read, keeps the offer: the draft step refuses under the record's lock.
@@ -1207,6 +1276,17 @@ export async function loadSurfaceComposition(
           action.steps.some((step) => step.operation.targetId === operationId),
       ),
   );
+  const clockStop = await clockStageStop(view, record, scope, gateways, data);
+  if (clockStop) {
+    const waiting = composition.actions.filter(
+      (action) =>
+        offeredActionIds.has(action.actionId) &&
+        action.steps[0]?.operation.targetId === clockStop.operationId,
+    );
+    // Said to whom the button would be offered; nobody else learns of it.
+    if (waiting.length) data.clockStop = clockStop.sentence;
+    for (const action of waiting) offeredActionIds.delete(action.actionId);
+  }
   if (usesTimeClockValues(composition))
     data.timeClock = gateways.timeClock
       ? await gateways.timeClock
@@ -2849,6 +2929,8 @@ export function lineRemovalWords(
 
 /** The record a line belongs to, as the reader may open it. */
 export interface LineRecord {
+  readonly entityId: string;
+  readonly recordId: string;
   readonly surface: CompiledSurfaceDefinition;
   readonly href: string;
   readonly title: string;
@@ -2899,6 +2981,8 @@ async function loadLineRecord(
     const title = recordId ? await nameOf(owner, recordId) : null;
     return recordId && title !== null
       ? {
+          entityId: owner,
+          recordId,
           surface,
           href: linePageHref(view, surface, recordId, company),
           title,
@@ -3469,6 +3553,11 @@ export function renderCompositionActions(
       (data.billStops ?? []).map(
         (sentence) => `<p role="status" data-bill-stop>${h(sentence)}</p>`,
       ),
+    )
+    .concat(
+      data.clockStop
+        ? [`<p role="status" data-clock-stop>${h(data.clockStop)}</p>`]
+        : [],
     )
     .concat((data.exchanges ?? []).map(exchangeNoteHtml))
     .join('');
@@ -7407,6 +7496,7 @@ async function submitTaskStage(
           typeLabel: entityWords(current.data.record.entityId),
           here: mine?.entries.find((e) => e.recordId === recordId) ?? null,
           elsewhere: mine?.entries.find((e) => e.recordId !== recordId) ?? null,
+          stageStop: current.data.clockStop ?? null,
           payRate:
             payRateOperation(view, current.data.record.entityId)
               ?.operationId === current.action.steps[0]?.operation.targetId,

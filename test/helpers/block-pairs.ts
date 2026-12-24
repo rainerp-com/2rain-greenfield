@@ -122,7 +122,12 @@ export const BLOCKS = {
   },
   time: {
     label: 'Clocked time and work log',
-    kinds: ['addTimeEntries', 'setTimeClockRules', 'addWorkLog'],
+    kinds: [
+      'addTimeEntries',
+      'setTimeClockRules',
+      'declareClockStages',
+      'addWorkLog',
+    ],
     engines: [],
   },
   paper: {

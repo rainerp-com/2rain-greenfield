@@ -144,6 +144,8 @@ export interface TimeClockSentenceContext {
   readonly elsewhere?: TimeClockOpenEntryView | null;
   /** The elsewhere record's words when it cannot be read ("a Repair order"). */
   readonly elsewhereFallback?: string;
+  /** CLOCK-FIX-1: why no clock starts here, when the page can say it. */
+  readonly stageStop?: string | null;
   /** LABOUR-COST-2: the refused operation is Add a pay rate. */
   readonly payRate?: boolean;
 }
@@ -180,6 +182,11 @@ export function timeClockSentence(
       return 'That entry is someone else’s. Only they can clock out of it.';
     case 'timeClock.recordArchived':
       return `This ${type} is archived. Time cannot be added.`;
+    case 'timeClock.stageNotAllowed':
+      return (
+        context.stageStop ??
+        `People cannot clock in on this ${type} at the stage it is in now.`
+      );
     case 'timeClock.humanOnly':
       return context.payRate
         ? 'Only a person can add a pay rate.'
@@ -211,6 +218,22 @@ export function timeClockSentence(
         ? 'The pay rate was not added. Try again.'
         : 'Time could not be recorded. Try again.';
   }
+}
+
+/** CLOCK-FIX-1: why Clock in is not offered on this record now. */
+export function clockStageSentence(words: {
+  readonly typeLabel: string;
+  /** The record whose line this is, when its stage decides; else null. */
+  readonly recordLabel: string | null;
+  readonly stage: string;
+  readonly allowed: readonly string[];
+}): string {
+  const { typeLabel, recordLabel, stage, allowed } = words;
+  const names =
+    allowed.length > 1
+      ? `${allowed.slice(0, -1).join(', ')} or ${allowed.at(-1)!}`
+      : allowed[0]!;
+  return `${recordLabel === null ? `This ${typeLabel}` : `The ${recordLabel} of this ${typeLabel}`} is ${stage}. People can clock in only while it is ${names}. Clocking out is always possible.`;
 }
 
 /** The result sentence of a clock operation, from the writer's result. */

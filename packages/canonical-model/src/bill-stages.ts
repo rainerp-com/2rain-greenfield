@@ -35,7 +35,7 @@ const targetOf = (value: unknown) =>
 export function hasStageMeaning(
   surfaces: unknown,
   state: string,
-  meaning: 'blocked' | 'success',
+  meaning: 'blocked' | 'success' | 'inProgress',
 ): boolean {
   return rows(surfaces).some((surface) =>
     rows((surface.list as Json | undefined)?.columns).some((column) =>

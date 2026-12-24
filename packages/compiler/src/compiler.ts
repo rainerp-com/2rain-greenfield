@@ -215,6 +215,7 @@ import {
   POSTING_RULE_QUERY_READER,
 } from '../../canonical-model/src/posting-rule.js';
 import { postingReaderMatches } from '../../canonical-model/src/document-posting-engines.js';
+import { clockStagesProblem } from '../../canonical-model/src/clock-stages.js';
 import { timeClockDeclarationProblem } from '../../canonical-model/src/time-clock.js';
 import { workLogDeclarationProblem } from '../../canonical-model/src/work-log.js';
 import { stockCostDeclarationProblem } from '../../canonical-model/src/stock-cost.js';
@@ -676,7 +677,9 @@ function compileApplicationInternal(
       maximumDiagnostics,
     );
   // TIME-CLOCK (§5.2): the rules a release carries and its time blocks.
-  const timeClockProblem = timeClockDeclarationProblem(packageRevision);
+  const timeClockProblem =
+    timeClockDeclarationProblem(packageRevision) ??
+    clockStagesProblem(packageRevision);
   if (timeClockProblem)
     return failure(
       [

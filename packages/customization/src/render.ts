@@ -162,6 +162,7 @@ import { lineFillSentences } from './line-fill.js';
 import { documentEmailChangeSentences } from './document-email-offers.js';
 import { dueAgainChangeSentences } from './due-again-offers.js';
 import { lineStockChangeSentences } from './line-stock-edit-draft.js';
+import { clockStageChangeSentences } from './clock-stage-words.js';
 import { timeClockChangeSentences } from './time-clock.js';
 import { workLogChangeSentences } from './work-log.js';
 import { bookingStatesChangeSentences } from './booking-states.js';
@@ -789,6 +790,9 @@ export function renderReleaseDiff(input: {
   // TIME-CLOCK slice 1: a time block (addTimeEntries) and the business's
   // time rules (setTimeClockRules), each on its own line.
   for (const sentence of timeClockChangeSentences(from, to))
+    lines.push(sentence);
+  // CLOCK-FIX-1: at which stages a clock may start.
+  for (const sentence of clockStageChangeSentences(from, to))
     lines.push(sentence);
   // WORK-LOG slice 1: a work log (addWorkLog), one block per record type.
   for (const sentence of workLogChangeSentences(from, to)) lines.push(sentence);

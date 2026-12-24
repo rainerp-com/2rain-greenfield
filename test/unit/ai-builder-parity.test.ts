@@ -1600,6 +1600,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // asserted in kept-records.test.ts.
   'declareKeptWhile',
   'declareKeptLinks',
+  // CLOCK-FIX-1: the same form, linked from the Customize page; parity is
+  // asserted in declare-clock-stages-customize.test.ts.
+  'declareClockStages',
   // SEND-MAIL-1: the same declarative descriptor form; form-drafter parity is
   // asserted in declare-document-email-customize.test.ts and case EM01.
   'declareDocumentEmail',

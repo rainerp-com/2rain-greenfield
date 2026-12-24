@@ -133,6 +133,7 @@ const KIND_EFFECTS: Readonly<
   declarePreparedBills: PRICE,
   // JOB-RIGHT-1: what may still be changed or archived, and when.
   declareKeptWhile: LIFECYCLE,
+  declareClockStages: LIFECYCLE,
   declareKeptLinks: LIFECYCLE,
   saveStaffRole: PERMISSION,
   saveWorkflow: LIFECYCLE,
@@ -217,6 +218,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareDocumentEmail: 'Sends a document by email',
   declareStockCosts: 'Lets a bill’s costs be added to stock',
   declareKeptWhile: 'Keeps what was agreed as it is',
+  declareClockStages: 'Limits where a clock may start',
   declareKeptLinks: 'Lets a record end while old ones keep it',
 };
 

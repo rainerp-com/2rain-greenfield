@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "packet": "CLOCK-FIX-1",
+  "entries": [
+    {
+      "name": "declare-clock-stages-first-party-refused",
+      "claim": "declareClockStages never writes onto a record type the owner did not build.",
+      "file": "packages/customization/src/apply/declare-clock-stages.ts",
+      "original": "    !isTenantId(String(entity.entityId))\n  )",
+      "replacement": "    (!isTenantId(String(entity.entityId)) && false)\n  )",
+      "test": {
+        "files": ["test/unit/declare-clock-stages-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-clock-stages-customize.test.ts",
+          "name": "declareClockStages refuses a record type the owner did not build",
+          "expected": "\\+ 'applied'"
+        }
+      ]
+    }
+  ]
+}

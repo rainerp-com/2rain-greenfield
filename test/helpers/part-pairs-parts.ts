@@ -1091,6 +1091,18 @@ const TIME = ['addTimeEntries', 'setTimeClockRules'];
 part('time.job', 'People clock in on jobs', TIME, clock(JOB), {
   slot: 'clock',
 });
+part(
+  'time.jobStages',
+  'People clock in on a job only while it is under way',
+  'declareClockStages',
+  {
+    kind: 'declareClockStages',
+    entity: entity(JOB),
+    of: entity(JOB),
+    states: [`${NS}:state.${JOB}_under_way`],
+  },
+  { needs: ['clock', 'stages'] },
+);
 part('time.order', 'People clock in on orders', TIME, clock(ORDER));
 part('time.task', 'People clock in on a task', TIME, clock(TASKS));
 part(
