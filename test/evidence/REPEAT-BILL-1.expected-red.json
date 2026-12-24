@@ -338,8 +338,8 @@
       "name": "rb1-coverage-lock",
       "claim": "Two presses on one record queue: the second reads the charges after the first has written (harm: it works out the same period and ends in an error).",
       "file": "db/migrations/0082_open_item_supplied_lines.sql",
-      "original": "      = (tenant, environment, company, entity, record, plan) FOR UPDATE; END $$;",
-      "replacement": "      = (tenant, environment, company, entity, record, plan); END $$;",
+      "original": "      = (tenant, environment, company, entity, record, plan) FOR UPDATE;",
+      "replacement": "      = (tenant, environment, company, entity, record, plan);",
       "test": {
         "files": ["test/postgres/prepared-bills-safety.test.ts"]
       },
