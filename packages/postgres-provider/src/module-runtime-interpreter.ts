@@ -122,6 +122,7 @@ import { prepareQuantities, type QuantityGrant } from './quantity-mutation.js';
 import { registeredQueryFromPinnedView } from '../../runtime/src/semantic-query-gateway.js';
 import {
   issueLegalEntityReadScope,
+  type FormerStart,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import {
@@ -2773,11 +2774,14 @@ export class PostgresModuleRuntimeInterpreter
   ): Promise<SemanticOperationResultEnvelope> {
     let policyVersion = request.policyVersion;
     const surfacePayload = request.view.projections.surface.payload;
-    let parsedInput = parseMutationInput(
-      request.definition,
-      request.input,
-      surfacePayload,
-      request.view.projections.operation.payload,
+    let parsedInput = withoutUnseen(
+      request,
+      parseMutationInput(
+        request.definition,
+        request.input,
+        surfacePayload,
+        request.view.projections.operation.payload,
+      ),
     );
     // G13: a rule reading a total is authorized in the write, for the
     // record's own company, once the live policy epoch is known current.
@@ -6191,6 +6195,59 @@ function resolvedEvidenceFields(rule: CompiledPricedValue) {
  * filled in this write. A create is always filled: nothing was agreed or
  * billed of a record that does not exist yet.
  */
+/**
+ * LOOKUP-KEEP-1: what a caller sent and may not write. "Empty" for a value the
+ * person may not see changes nothing; and the evidence is the server's alone,
+ * also while the rule that wrote it is off.
+ */
+function withoutUnseen(
+  request: SemanticOperationExecutionRequest,
+  input: MutationInput,
+): MutationInput {
+  const left = new Set([
+    ...(input.expectedRevision === null ? [] : (request.emptiedUnseen ?? [])),
+    ...(request.view.formerStarts ?? [])
+      .filter(
+        ({ entityId }) =>
+          entityId === request.definition.effect.entity.targetId,
+      )
+      .flatMap((rule) => [rule.basisFieldId, rule.referenceValueFieldId]),
+  ]);
+  if (!left.size) return input;
+  const patch = Object.fromEntries(
+    Object.entries(input.patch).filter(([id]) => !left.has(id)),
+  );
+  if (
+    request.definition.effect.kind === 'updateRecordEffect' &&
+    !Object.keys(patch).length
+  )
+    throw failure('MODULE_PATCH_EMPTY', 'update patch must not be empty');
+  return { ...input, patch };
+}
+
+/** The rules that were live before, whose evidence this release still keeps. */
+function formerEvidenceOf(
+  request: Pick<SemanticOperationExecutionRequest, 'view'>,
+  entity: StorageEntity,
+): readonly FormerStart[] {
+  const former = (request.view.formerStarts ?? []).filter(
+    (rule) =>
+      rule.entityId === entity.entityId &&
+      [rule.fieldId, rule.basisFieldId, rule.referenceValueFieldId].every(
+        (id) => entity.columns.some((column) => column.canonicalFieldId === id),
+      ),
+  );
+  if (!former.length) return former;
+  const live = startingValues(
+    startingUpdateOf(request, entity.entityId)?.inputContract?.resolvedValues,
+  );
+  return former.filter(
+    (rule, at) =>
+      !live.some(({ fieldId }) => fieldId === rule.fieldId) &&
+      former.findIndex(({ fieldId }) => fieldId === rule.fieldId) === at,
+  );
+}
+
 interface StartingFill {
   readonly allowed: boolean;
   /** Set when a value was filled into a saved record. */
@@ -6217,6 +6274,10 @@ async function fillingWhatMayChange<T>(
     !startingUpdateOf(request, effect.entity.targetId)
   )
     return accept();
+  // Review B3: a decided change is written as it was read and approved, and
+  // nothing is added to it.
+  if (stagedChangeApplication.getStore())
+    return accept({ allowed: false, made: false });
   const fill: StartingFill = { allowed: true, made: false };
   await client.query('SAVEPOINT starting_values');
   let done: T;
@@ -6325,15 +6386,30 @@ async function resolveStartingValues(
       : (old?.[fieldId] ?? null);
     const current: ImmutableJsonValue = wanted === '' ? null : (wanted ?? null);
     const kept = old?.[referenceValueFieldId] ?? null;
-    const moved =
+    // Only the link the value came from: a change of the other one is no
+    // reason to read a price again that nobody touched.
+    const otherwiseMoved =
       relinked !== null &&
-      (rule.relationId === relinked ||
-        (rule.otherwise?.kind === 'linked' &&
-          rule.otherwise.relationId === relinked));
-    if (old && !moved && current !== null) {
+      rule.relationId !== relinked &&
+      rule.otherwise?.kind === 'linked' &&
+      rule.otherwise.relationId === relinked &&
+      notTypedOver(old?.[basisFieldId]) === rule.names.otherwise;
+    const moved = relinked !== null && rule.relationId === relinked;
+    if (old && !moved && !otherwiseMoved && current !== null) {
       // Nothing is looked up again: only what the evidence says can change.
-      if (sameStartingValue(current, old[fieldId] ?? null)) continue;
-      patch[basisFieldId] = basisOfTyped(rule, old, current);
+      // It is also put right where it was left behind: the value was edited
+      // while the rule was off, or by an older release.
+      const basis = basisOfTyped(rule, old, current);
+      if (sameStartingValue(current, old[fieldId] ?? null)) {
+        if (
+          kept === null ||
+          fill?.allowed === false ||
+          sameStartingValue(basis, old[basisFieldId] ?? null)
+        )
+          continue;
+        if (fill) fill.made = true;
+      }
+      patch[basisFieldId] = basis;
       continue;
     }
     const follows =
@@ -6359,13 +6435,15 @@ async function resolveStartingValues(
         rule,
         input,
         update,
+        otherwiseMoved,
       );
     } catch (error) {
       if (!(error instanceof StartingValueRefusal)) throw error;
       // A person's own amount needs no answer from the owner's table.
       if (!follows) found = { value: null, basis: null };
       // Nor does an edit of something else wait for one.
-      else if (old && !moved && old[fieldId] == null) continue;
+      else if (old && !moved && !otherwiseMoved && old[fieldId] == null)
+        continue;
       else
         throw failure('MODULE_STARTING_VALUE_REFUSED', error.message, fieldId);
     }
@@ -6418,7 +6496,7 @@ async function resolveStartingValues(
  * looked-up one again when it is the same amount, else typed over it.
  */
 function basisOfTyped(
-  rule: CompiledStartingValue,
+  rule: Pick<CompiledStartingValue, 'basisFieldId' | 'referenceValueFieldId'>,
   old: RawRecord['values'],
   current: ImmutableJsonValue,
 ): string | null {
@@ -6434,7 +6512,8 @@ function basisOfTyped(
 /**
  * LOOKUP-KEEP-1 (D5): an action may itself write a field that starts from a
  * record (a value asked at the press, a step that sets it). It looks nothing
- * up; what the evidence says stays true of the value beside it.
+ * up; what the evidence says stays true of the value beside it. So does an
+ * ordinary save while the rule is off.
  */
 async function evidenceOfMoved(
   client: PoolClient,
@@ -6443,9 +6522,17 @@ async function evidenceOfMoved(
   input: MutationInput,
   prior: RawRecord | null,
 ): Promise<Readonly<Record<string, ImmutableJsonValue>>> {
-  const written = startingValues(
-    startingUpdateOf(request, entity.entityId)?.inputContract?.resolvedValues,
-  ).filter((rule) => Object.hasOwn(input.patch, rule.fieldId));
+  const former = formerEvidenceOf(request, entity);
+  const written = [
+    // A save has resolved the live ones already.
+    ...(request.definition.effect.kind === 'transitionStateEffect'
+      ? startingValues(
+          startingUpdateOf(request, entity.entityId)?.inputContract
+            ?.resolvedValues,
+        )
+      : []),
+    ...former,
+  ].filter((rule) => Object.hasOwn(input.patch, rule.fieldId));
   if (!written.length) return {};
   const old = (
     prior ??
@@ -6464,6 +6551,13 @@ async function evidenceOfMoved(
   return Object.fromEntries(
     written.flatMap((rule) => {
       const basis = basisOfTyped(rule, old, input.patch[rule.fieldId]!);
+      // Nothing was ever looked up for this record: nothing to explain.
+      if (
+        former.some(({ fieldId }) => fieldId === rule.fieldId) &&
+        old[rule.referenceValueFieldId] == null &&
+        old[rule.basisFieldId] == null
+      )
+        return [];
       return sameStartingValue(basis, old[rule.basisFieldId] ?? null)
         ? []
         : [[rule.basisFieldId, basis] as const];
@@ -6586,6 +6680,8 @@ async function readStartingValue(
   rule: CompiledStartingValue,
   input: MutationInput,
   update: boolean,
+  /** Only the other link was changed, and the value came through it. */
+  otherwiseOnly: boolean,
 ): Promise<StartingValue> {
   const reads = new Map<string, Set<string>>([
     [
@@ -6612,10 +6708,10 @@ async function readStartingValue(
   const at = (relationId: string, fieldId: string) =>
     (values[pathOperandKey(relationId, fieldId)] ?? null) as
       string | number | boolean | null;
-  const source = at(rule.relationId, rule.sourceFieldId);
+  const source = otherwiseOnly ? null : at(rule.relationId, rule.sourceFieldId);
   return startingValueOf(rule, {
     source,
-    ...(rule.atLeastFieldId
+    ...(rule.atLeastFieldId && !otherwiseOnly
       ? { atLeast: at(rule.relationId, rule.atLeastFieldId) }
       : {}),
     ...(otherwise
@@ -9418,7 +9514,10 @@ async function prepareMutationBody(
   input = logic.input;
   lockedPrior = logic.prior;
   let classifications = logic.classifications;
-  if (kind === 'transitionStateEffect') {
+  if (
+    kind === 'transitionStateEffect' ||
+    (kind === 'updateRecordEffect' && request.view.formerStarts)
+  ) {
     const evidence = await evidenceOfMoved(
       client,
       request,

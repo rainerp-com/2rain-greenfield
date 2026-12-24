@@ -269,7 +269,29 @@ export function unsupportedRuntimeCapability(
   return null;
 }
 
+/**
+ * LOOKUP-KEEP-1: a field that started from a linked record in a release that
+ * was live before this one, and that this release does not start so (the rule
+ * was taken off or changed, or an older release is live again). What it was
+ * filled with is still stored, so it is guarded by what it was made from.
+ */
+export interface FormerStart {
+  readonly entityId: string;
+  readonly fieldId: string;
+  readonly basisFieldId: string;
+  readonly referenceValueFieldId: string;
+  /** Every field the value was made from, however many steps away. */
+  readonly from: readonly string[];
+  /** The amounts of money among them, with their record type. */
+  readonly prices: readonly {
+    readonly entityId: string;
+    readonly fieldId: string;
+  }[];
+}
+
 export interface LoadedRequestRuntimeDefinition {
+  /** Absent when there is none. */
+  readonly formerStarts?: readonly FormerStart[];
   readonly environmentId: string;
   readonly pointer: {
     readonly fence: number;
@@ -400,6 +422,8 @@ export interface CurrentPolicyGateway {
 }
 
 export interface RequestRuntimeView {
+  /** See `LoadedRequestRuntimeDefinition`. */
+  readonly formerStarts?: readonly FormerStart[];
   readonly entryPolicyVersion: string;
   readonly environmentId: string;
   readonly pointer: {
@@ -1113,6 +1137,9 @@ function constructRequestRuntimeView(
     ),
   });
   const view: RequestRuntimeView = Object.freeze({
+    ...(definition.formerStarts?.length
+      ? { formerStarts: definition.formerStarts }
+      : {}),
     entryPolicyVersion: policyEvidence.policyVersion,
     environmentId: context.environmentId,
     pointer: Object.freeze({ ...definition.pointer }),

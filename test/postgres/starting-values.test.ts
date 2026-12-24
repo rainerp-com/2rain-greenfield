@@ -114,21 +114,21 @@ test('a field that starts from a linked record', { timeout: 900_000 }, (t) =>
           [field(`${JOBS}_hourly_price_comes_from`)]: 'The boss said so',
         };
         const recordId = randomUUID();
-        await w
-          .press(`${JOBS}_create`, {
-            recordId,
-            legalEntityId: COMPANY,
-            values: { [field(`${JOBS}_name`)]: 'Forged', ...forged },
-            relations: { [relation(`${JOBS}_customer`)]: agreed },
-          })
-          .catch(() => undefined);
+        const create = await w.tried(`${JOBS}_create`, {
+          recordId,
+          legalEntityId: COMPANY,
+          values: { [field(`${JOBS}_name`)]: 'Forged', ...forged },
+          relations: { [relation(`${JOBS}_customer`)]: agreed },
+        });
+        // Both are saved, without what only the server writes.
+        assert.equal(create, 'succeeded');
+        assert.deepEqual(await s.hourly(recordId), ['85.00', '85.00', FROM]);
         const made = await s.job({}, agreed);
-        await w
-          .press(`${JOBS}_update`, {
-            ...(await w.onRecord(JOBS, made)),
-            patch: forged,
-          })
-          .catch(() => undefined);
+        const edit = await w.tried(`${JOBS}_update`, {
+          ...(await w.onRecord(JOBS, made)),
+          patch: { ...forged, [field(`${JOBS}_note`)]: 'Forged' },
+        });
+        assert.equal(edit, 'succeeded');
         assert.deepEqual(await s.hourly(made), ['85.00', '85.00', FROM]);
       });
 

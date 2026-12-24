@@ -12,11 +12,13 @@ import { COMPANY } from '../agent/agent-world.js';
 import { nextPlatformRelease } from './application-before-stock-count-workflow.js';
 import {
   BANDS,
+  DEAR_ITEMS,
   field,
   HOURLY,
   ITEM_STEPS,
   JOBS,
   OWN_PRICE,
+  PAYER_STEPS,
   relation,
   STARTING_RULES,
   STARTING_SETUP,
@@ -27,16 +29,18 @@ import { SCOPE, timeWorld, type Person } from './time-clock-world.js';
 
 type Json = Record<string, unknown>;
 export const N = 'northstar.app:';
-const SET_CUSTOMER = `${JOBS}_set_customer`;
+const SET = (link: string) => `${JOBS}_set_${link}`;
 export const FROM = 'Hourly price of Customer';
 
-/** `setLink`: with the action, written by hand, that changes the customer of a
- * saved job. No page can show a release that holds one yet. */
+/** `setLink`: with the actions, written by hand, that change the customer or
+ * the payer of a saved job. No page can show a release that holds one yet. */
 export async function openStartingShop(slug: string, setLink: boolean) {
   const { authored } = composeSteps([
     ...STARTING_SETUP,
     ...STARTING_RULES,
     ...ITEM_STEPS,
+    DEAR_ITEMS,
+    ...(setLink ? PAYER_STEPS : []),
   ]);
   authored.package = (
     JSON.parse(
@@ -49,17 +53,18 @@ export async function openStartingShop(slug: string, setLink: boolean) {
     const update = operations.find(
       (o) => o.operationId === `${N}operation.${JOBS}_update`,
     )!;
-    operations.push({
-      ...update,
-      operationId: `${N}operation.${SET_CUSTOMER}`,
-      label: 'Set the customer',
-      confirmation: 'humanRequired',
-      effect: {
-        ...(update.effect as Json),
-        kind: 'setRelationEffect',
-        relationId: relation(`${JOBS}_customer`),
-      },
-    });
+    for (const link of ['customer', 'payer'])
+      operations.push({
+        ...update,
+        operationId: `${N}operation.${SET(link)}`,
+        label: `Set the ${link}`,
+        confirmation: 'humanRequired',
+        effect: {
+          ...(update.effect as Json),
+          kind: 'setRelationEffect',
+          relationId: relation(`${JOBS}_${link}`),
+        },
+      });
   }
   const release = nextPlatformRelease(
     readCompiledRelease('apps/web/release/app.compiled'),
@@ -82,7 +87,7 @@ export async function openStartingShop(slug: string, setLink: boolean) {
           operationId,
           input: input as never,
           idempotencyKey: randomUUID(),
-          ...(operation === SET_CUSTOMER
+          ...([SET('customer'), SET('payer')].includes(operation)
             ? {
                 confirmationGrant:
                   w.world.runtime.operationMediation.issueConfirmationGrant(
@@ -153,18 +158,22 @@ export async function openStartingShop(slug: string, setLink: boolean) {
         } as never),
       )
     ).records[0]!;
-  const shown = async (id: string) => {
+  const shown = async (id: string, of = HOURLY) => {
     const { values } = await read(w.ana, JOBS, id);
-    const at = (suffix: string) => values[`${HOURLY}${suffix}`] ?? null;
+    const at = (suffix: string) => values[`${of}${suffix}`] ?? null;
     return [
       at('') === null ? null : Number(at('')),
       at('_looked_up') === null ? null : Number(at('_looked_up')),
       at('_comes_from'),
     ];
   };
-  const relink = async (id: string, target: string | null) => {
+  const relink = async (
+    id: string,
+    target: string | null,
+    link = 'customer',
+  ) => {
     const { revision } = await read(w.ana, JOBS, id);
-    return invoke(w.ana, SET_CUSTOMER, {
+    return invoke(w.ana, SET(link), {
       recordId: id,
       expectedRevision: revision,
       target,

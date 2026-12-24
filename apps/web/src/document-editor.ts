@@ -4126,9 +4126,14 @@ function plan(
       operation.inputFields?.map((field) => [field.fieldId, field]),
     );
     const values: Values = {};
+    // LOOKUP-KEEP-1 (review B1): a value the person may not see is not in the
+    // row, so sending it would send "empty".
+    const unseen = new Set(row.record?.withheldFieldIds);
     const written = row.removed
       ? []
-      : editorFieldsToSave(fields, operation, row.record !== null);
+      : editorFieldsToSave(fields, operation, row.record !== null).filter(
+          (field) => !unseen.has(field.fieldId),
+        );
     // ADR-0087 logical date-times (LINE-ROWS-1): written whole as a civil
     // entry the server resolves; a saved value whose civil time is unchanged
     // is not sent, so it keeps its capture.

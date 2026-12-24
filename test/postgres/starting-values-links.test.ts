@@ -8,7 +8,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { field, HOURLY, JOBS } from '../helpers/starting-values-fixture.js';
+import {
+  CALL_OUT,
+  field,
+  HOURLY,
+  JOBS,
+  OWN_PRICE,
+} from '../helpers/starting-values-fixture.js';
 import { FROM, openStartingShop } from '../helpers/starting-values-shop.js';
 
 type Json = Record<string, unknown>;
@@ -56,6 +62,42 @@ test('another customer: a value nobody typed over follows, a typed one stays', a
   );
 });
 
+test('only the link a value came from moves it', async () => {
+  const s = await shop();
+  const [customer, payer, other] = [
+    (await s.customer('85')).recordId,
+    (await s.customer('60')).recordId,
+    (await s.customer('70')).recordId,
+  ];
+  const price = async (id: string, to: string) => {
+    const { revision } = await s.read(s.w.ana, 'party', id);
+    const done = await s.invoke(s.w.ana, 'party_update', {
+      recordId: id,
+      expectedRevision: revision,
+      patch: { [OWN_PRICE]: to },
+    });
+    assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+  };
+  const made = async (links: Record<string, string>) =>
+    (await s.create(JOBS, { name: 'Job' }, links)).recordId;
+  // It came from the customer: another payer reads no price again.
+  const first = await made({ customer, payer });
+  assert.deepEqual(await s.shown(first, CALL_OUT), [85, 85, FROM]);
+  await price(customer, '90');
+  await s.relink(first, other, 'payer');
+  assert.deepEqual(await s.shown(first, CALL_OUT), [85, 85, FROM]);
+  // It came from the payer: that one's price follows, not the customer's.
+  const bare = (await s.customer()).recordId;
+  const second = await made({ customer: bare, payer });
+  const FROM_PAYER = 'Hourly price of Payer';
+  assert.deepEqual(await s.shown(second, CALL_OUT), [60, 60, FROM_PAYER]);
+  await price(bare, '99');
+  await s.relink(second, other, 'payer');
+  assert.deepEqual(await s.shown(second, CALL_OUT), [70, 70, FROM_PAYER]);
+  await s.relink(second, null, 'payer');
+  assert.equal((await s.shown(second, CALL_OUT))[0], null);
+});
+
 test('two people at once on one job: the price is the one of its customer', async () => {
   const s = await shop();
   const [a, b] = [
@@ -69,7 +111,7 @@ test('two people at once on one job: the price is the one of its customer', asyn
       { customer: a },
     );
     const { revision } = await s.read(s.w.ana, JOBS, recordId);
-    await Promise.allSettled([
+    const [moved] = await Promise.allSettled([
       s.relink(recordId, b),
       s.invoke(s.w.ben, `${JOBS}_update`, {
         recordId,
@@ -77,8 +119,11 @@ test('two people at once on one job: the price is the one of its customer', asyn
         patch: { [field(`${JOBS}_note`)]: 'Meanwhile' },
       }),
     ]);
-    const [value, kept] = await s.shown(recordId);
-    assert.equal(value, kept);
-    assert.ok(value === 60 || value === 85);
+    // Whoever came first, the price is the one of the customer it ends with.
+    const price =
+      moved.status === 'fulfilled' && moved.value.outcome === 'succeeded'
+        ? 60
+        : 85;
+    assert.deepEqual(await s.shown(recordId), [price, price, FROM]);
   }
 });

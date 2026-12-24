@@ -50,6 +50,18 @@ const rowsAt = (payload: unknown, key: string): Rows => {
   return Array.isArray(rows) ? (rows as Rows) : [];
 };
 
+/**
+ * LOOKUP-KEEP-1 (review B2): what the guarded fields of a view are worked out
+ * from: its release, and the rules of releases that were live before it.
+ */
+const keyOf = (view: RequestRuntimeView): object | null => {
+  const payload = view.projections.query.payload;
+  return (
+    view.formerStarts ??
+    (typeof payload === 'object' && payload !== null ? payload : null)
+  );
+};
+
 const known = new WeakMap<object, ReadonlySet<string>>();
 
 /** The added amounts of this release, and what is worked out from them. */
@@ -57,8 +69,9 @@ export function agreedPriceFieldIds(
   view: RequestRuntimeView,
 ): ReadonlySet<string> {
   const payload = view.projections.query.payload;
-  if (typeof payload !== 'object' || payload === null) return new Set();
-  const before = known.get(payload);
+  const key = keyOf(view);
+  if (!key) return new Set();
+  const before = known.get(key);
   if (before) return before;
   const queries = rowsAt(payload, 'queries');
   /** Built-in types with a read that names no company: every company's. */
@@ -83,8 +96,12 @@ export function agreedPriceFieldIds(
       )
       .map((b) => String(b.fieldId)),
   );
+  // An older release may not know the price a value was made of.
+  for (const { prices } of view.formerStarts ?? [])
+    for (const price of prices)
+      if (shared.has(price.entityId)) found.add(price.fieldId);
   if (found.size > 0) followed(found, workedOut(view));
-  known.set(payload, found);
+  known.set(key, found);
   return found;
 }
 
@@ -111,9 +128,9 @@ const knownCosts = new WeakMap<object, ReadonlySet<string>>();
  * without such a field has COST-HIDDEN-1's list and no other.
  */
 function costFieldIds(view: RequestRuntimeView): ReadonlySet<string> {
-  const payload = view.projections.query.payload;
-  if (typeof payload !== 'object' || payload === null) return new Set();
-  const before = knownCosts.get(payload);
+  const key = keyOf(view);
+  if (!key) return new Set();
+  const before = knownCosts.get(key);
   if (before) return before;
   const costs = itemCostFieldIds(view);
   const started = new Set(
@@ -126,13 +143,20 @@ function costFieldIds(view: RequestRuntimeView): ReadonlySet<string> {
     followed(started, workedOut(view));
     found = new Set([...costs, ...started]);
   }
-  knownCosts.set(payload, found);
+  knownCosts.set(key, found);
   return found;
 }
 
-/** Every field that starts from a linked record, its evidence with it. */
+/**
+ * Every field that starts from a linked record, its evidence with it; also one
+ * that did so under a rule that was live before: what it was filled with is
+ * still stored, and tells the same.
+ */
 function startedValues(view: RequestRuntimeView): WorkedOut {
-  return rowsAt(view.projections.operation.payload, 'operations').flatMap(
+  const former = (view.formerStarts ?? []).flatMap((rule) =>
+    startingValueFields(rule).map((fieldId) => ({ fieldId, from: rule.from })),
+  );
+  const live = rowsAt(view.projections.operation.payload, 'operations').flatMap(
     (operation) =>
       startingValues(
         rowsAt(operation.inputContract, 'resolvedValues') as never,
@@ -143,6 +167,7 @@ function startedValues(view: RequestRuntimeView): WorkedOut {
         })),
       ),
   );
+  return [...live, ...former];
 }
 
 /**
@@ -154,7 +179,12 @@ function totalsOnRead(view: RequestRuntimeView): WorkedOut {
   return rowsAt(view.projections.query.payload, 'queries').flatMap((query) => [
     ...rowsAt(query, 'rollups').map((total) => ({
       fieldId: String(total.fieldId),
-      from: [total.aggregandFieldId ?? null, total.aggregandTotal ?? null],
+      // "Parts above 100.00" tells the price as a sum of the prices does.
+      from: [
+        total.aggregandFieldId ?? null,
+        total.aggregandTotal ?? null,
+        total.filter ?? null,
+      ],
     })),
     ...rowsAt(query, 'derivedTotals').map((total) => ({
       fieldId: String(total.fieldId),
@@ -287,6 +317,34 @@ export async function fieldsWithheldFrom(
   if (namesField(named, prices) && !(await mayReadAgreedPrices(policy, view)))
     prices.forEach((id) => hidden.add(id));
   return hidden;
+}
+
+/**
+ * LOOKUP-KEEP-1 (review B1): the guarded fields an operation's `input` empties
+ * (in its patch, or in what an action asks) and this person may not see.
+ * Whoever may not read a value cannot mean to empty it: the answer they were
+ * given left it out.
+ */
+export async function emptiedUnseen(
+  policy: CurrentPolicyGateway,
+  view: RequestRuntimeView,
+  input: unknown,
+): Promise<ReadonlySet<string>> {
+  const { patch, arguments: asked } = (input ?? {}) as {
+    readonly patch?: unknown;
+    readonly arguments?: unknown;
+  };
+  const values = patch ?? asked;
+  if (typeof values !== 'object' || values === null) return new Set();
+  const guarded = guardedFieldIds(view);
+  const emptied = Object.entries(values)
+    .filter(
+      ([id, value]) => guarded.has(id) && (value === null || value === ''),
+    )
+    .map(([id]) => id);
+  if (emptied.length === 0) return new Set();
+  const hidden = await fieldsWithheldFrom(policy, view, emptied);
+  return new Set(emptied.filter((id) => hidden.has(id)));
 }
 
 /**

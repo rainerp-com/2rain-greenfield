@@ -98,6 +98,7 @@ test('a price made of a cost, or of an agreed price, is shown to nobody who may 
     return {
       price: number(p.values[ITEM_PRICE]),
       total: number(j.values[field(`${JOBS}_items_total`)]),
+      dear: number(j.values[field(`${JOBS}_dear_items`)]),
       hourly: number(j.values[HOURLY]),
       labour: number(j.values[field(`${JOBS}_labour`)]),
       text: JSON.stringify([j, p]),
@@ -106,8 +107,8 @@ test('a price made of a cost, or of an agreed price, is shown to nobody who may 
   };
   const all = await seen(ana);
   assert.deepEqual(
-    [all.price, all.total, all.hourly, all.labour],
-    [32, 32, 85, 170],
+    [all.price, all.total, all.dear, all.hourly, all.labour],
+    [32, 32, 1, 85, 170],
   );
   const give = await rolesOf(
     s.w.admin,
@@ -127,6 +128,7 @@ test('a price made of a cost, or of an agreed price, is shown to nobody who may 
     `${ITEM_PRICE}_looked_up`,
     `${ITEM_PRICE}_comes_from`,
     field(`${JOBS}_items_total`),
+    field(`${JOBS}_dear_items`),
   ])
     assert.ok(noCost.withheld.includes(id), `${id} is not named as withheld`);
   // The person still saves: the price is filled in, and not told.

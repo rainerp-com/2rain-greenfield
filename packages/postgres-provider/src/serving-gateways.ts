@@ -465,7 +465,11 @@ export function composeServingGateways(
     policy,
     operationMediation,
   );
-  const approvals = new PostgresMoveApprovalService(runtimePool, queryGateway);
+  const approvals = new PostgresMoveApprovalService(
+    runtimePool,
+    queryGateway,
+    policy,
+  );
   const recordApprovals: RecordApprovalGateway = {
     async submit(view, operationId, input, companyId, describe) {
       const context = trustedContextForRequestRuntimeView(view);

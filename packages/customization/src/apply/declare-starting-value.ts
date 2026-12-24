@@ -47,10 +47,12 @@ export function applyStartingValue(
   const label = String(field.label);
   const all = (authored.resolvedValues ?? []) as Json[];
   const known = all.findIndex(
-    (rule) => startingValues([rule]).length > 0 && rule.fieldId === patch.fieldId,
+    (rule) =>
+      startingValues([rule]).length > 0 && rule.fieldId === patch.fieldId,
   );
   if (patch.remove) {
-    if (known < 0) return fail(`“${label}” does not start from another record.`);
+    if (known < 0)
+      return fail(`“${label}” does not start from another record.`);
     all.splice(known, 1);
     if (all.length === 0) delete authored.resolvedValues;
     return null;
@@ -89,8 +91,7 @@ export function applyStartingValue(
     );
   const otherwise =
     patch.otherwise === undefined ? null : pair(patch.otherwise);
-  const [table = '', upTo = '', percent = ''] =
-    patch.markUp?.split(' ') ?? [];
+  const [table = '', upTo = '', percent = ''] = patch.markUp?.split(' ') ?? [];
 
   // The evidence, once: a rule taken off and set again finds it where it was.
   const evidence = (words: string, added: Json): string | Outcome => {
@@ -131,7 +132,11 @@ export function applyStartingValue(
         : {}),
     ...(patch.markUp
       ? {
-          bands: { entityId: table, upToFieldId: upTo, percentFieldId: percent },
+          bands: {
+            entityId: table,
+            upToFieldId: upTo,
+            percentFieldId: percent,
+          },
         }
       : {}),
     ...(atLeast ? { atLeastFieldId: atLeast.fieldId } : {}),
@@ -158,7 +163,9 @@ export function applyStartingValue(
   authored.resolvedValues = all;
   const after = bindStatus(authored);
   if (after.status === 'unknown' && before.status !== 'unknown')
-    return fail('Choose from the listed fields and mark-ups, as they are listed.');
+    return fail(
+      'Choose from the listed fields and mark-ups, as they are listed.',
+    );
   return after.status === 'refused' &&
     (after.subjectId === patch.fieldId || before.status === 'bound')
     ? fail(after.message)
@@ -166,9 +173,7 @@ export function applyStartingValue(
 }
 
 /** What the compiler's own binder says of the package as it stands. */
-function bindStatus(
-  authored: Json,
-):
+function bindStatus(authored: Json):
   | { readonly status: 'bound' | 'unknown' }
   | {
       readonly status: 'refused';
@@ -178,7 +183,11 @@ function bindStatus(
   try {
     const bound = bindLineTotals(normalizeApplicationPackage(authored));
     return bound.status === 'refused'
-      ? { status: 'refused', message: bound.message, subjectId: bound.subjectId }
+      ? {
+          status: 'refused',
+          message: bound.message,
+          subjectId: bound.subjectId,
+        }
       : { status: 'bound' };
   } catch {
     return { status: 'unknown' };
@@ -195,7 +204,9 @@ function offForms(authored: Json, entityId: string, fieldId: string): void {
       form.fields = without(form.fields);
       // `addField` gave the surface a form for this one field: none again.
       if ((form.fields as Json[]).length === 0) delete form.fields;
-      if (Object.keys(form).every((key) => /^(?:kind|schemaVersion)$/u.test(key)))
+      if (
+        Object.keys(form).every((key) => /^(?:kind|schemaVersion)$/u.test(key))
+      )
         delete surface.form;
     }
     const editor = surface.documentEditor as Json | undefined;

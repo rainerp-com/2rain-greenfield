@@ -232,6 +232,54 @@ export const sellingRule = {
   ].join(' '),
   atLeast: `${relation(`${PARTS}_material`)} ${field(`${MATERIALS}_list_price`)}`,
 };
+/** Another price of a job, which looks at a second link where there is none. */
+export const CALL_OUT = field(`${JOBS}_call_out_price`);
+export const PAYER_STEPS = [
+  {
+    name: 'Who else pays for a job',
+    draft: () =>
+      changeSet([
+        {
+          kind: 'addLink',
+          entity: entity(JOBS),
+          target: entity('party'),
+          label: 'Payer',
+          required: false,
+        },
+        {
+          kind: 'addField',
+          entity: entity(JOBS),
+          field: cad('Call out price'),
+        },
+      ]),
+  },
+  {
+    name: 'A call out starts at the price of the customer, or of the payer',
+    draft: () => ({
+      kind: 'declareStartingValue',
+      entity: entity(JOBS),
+      fieldId: CALL_OUT,
+      from: `${relation(`${JOBS}_customer`)} ${OWN_PRICE}`,
+      otherwise: `${relation(`${JOBS}_payer`)} ${OWN_PRICE}`,
+    }),
+  },
+];
+/** How many parts of a job sell above 30.00: it tells the price as well. */
+export const DEAR_ITEMS = {
+  name: 'How many items are dear',
+  draft: () => ({
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity: entity(JOBS),
+    value: {
+      kind: 'total',
+      label: 'Dear items',
+      relationId: relation(`${PARTS}_parent`),
+      operator: 'count',
+      where: [{ fieldId: ITEM_PRICE, operator: 'greaterThan', value: '30' }],
+    },
+  }),
+};
 /** The same as steps an owner takes one after the other. */
 export const STARTING_SETUP = [
   {

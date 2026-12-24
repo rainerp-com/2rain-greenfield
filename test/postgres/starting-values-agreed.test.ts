@@ -1,0 +1,290 @@
+// postgres-suite: postgres-362 (estimate 200 s)
+/**
+ * LOOKUP-KEEP-1 on PostgreSQL (design read D1, review B3): what was agreed is
+ * not filled in. A priced call, and a part of an agreed job, are edited only
+ * with an approval, a closed job not at all, and a visit stays as it is while
+ * its enquiry is accepted. Their prices are empty and their customer has one.
+ * What the approver approves is what is written.
+ *
+ * Jobs, calls, visits and parts are a test case only (rule 17).
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
+import { COMPANY } from '../agent/agent-world.js';
+import { withProofWorld } from '../helpers/proof-world.js';
+import {
+  CALLS,
+  DOOR_STEPS,
+  ENQUIRIES,
+  entity,
+  field,
+  HOURLY,
+  hourlyRule,
+  JOBS,
+  LABOUR,
+  OWN_PRICE,
+  PARTS,
+  relation,
+  SELLING,
+  sellingRule,
+  STARTING_SETUP,
+} from '../helpers/starting-values-fixture.js';
+import { startingWorld } from '../helpers/starting-values-world.js';
+
+const N = 'northstar.app:';
+const step = (name: string, ...patches: unknown[]) => ({
+  name,
+  draft: () =>
+    patches.length === 1 ? patches[0] : { kind: 'changeSet', patches },
+});
+const STAGES = step('Stages of a job', {
+  kind: 'declareLifecycle',
+  entity: entity(JOBS),
+  initial: 'Open',
+  states: [
+    { label: 'Open' },
+    { label: 'Agreed', role: 'inProgress' },
+    { label: 'Closed', role: 'success', locked: true },
+  ],
+  transitions: [
+    { label: 'Agree', from: 'Open', to: 'Agreed' },
+    { label: 'Close', from: 'Open', to: 'Closed' },
+  ],
+});
+const APPROVALS = step(
+  'Edits of a priced call and of an agreed part need approval',
+  ...[
+    [CALLS, 'Priced'],
+    [PARTS, 'Agreed'],
+  ].map(([one, stage]) => ({
+    kind: 'requireApproval',
+    entity: entity(one!),
+    changes: true,
+    whileIn: [stage],
+    requesterMayDecide: true,
+  })),
+);
+const cad = (label: string) => ({
+  label,
+  type: 'money',
+  currency: { kind: 'fixed', code: 'CAD' },
+});
+const CALL_LABOUR = [
+  step(
+    'Hours of a call',
+    ...[{ label: 'Hours', type: 'decimal', scale: 2 }, cad('Labour')].map(
+      (one) => ({ kind: 'addField', entity: entity(CALLS), field: one }),
+    ),
+  ),
+  step(
+    'What a call comes to',
+    JSON.parse(JSON.stringify(LABOUR).replaceAll(JOBS, CALLS)),
+  ),
+];
+/** What is agreed of an enquiry: kept while the enquiry is accepted. */
+const VISITS = 'custom_visits';
+const VISIT_STEPS = [
+  step(
+    'Visits',
+    {
+      kind: 'addRecordType',
+      label: 'Visits',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text', required: true }, cad('Price')],
+    },
+    ...(['party', ENQUIRIES] as const).map((to) => ({
+      kind: 'addLink',
+      entity: entity(VISITS),
+      target: entity(to),
+      label: to === 'party' ? 'Customer' : 'Enquiry',
+      required: false,
+    })),
+    {
+      kind: 'declareLifecycle',
+      entity: entity(VISITS),
+      initial: 'Open',
+      states: [{ label: 'Open' }, { label: 'Fixed', role: 'inProgress' }],
+      transitions: [{ label: 'Fix', from: 'Open', to: 'Fixed' }],
+    },
+  ),
+  step('A fixed visit stays as it is', {
+    kind: 'declareKeptWhile',
+    entity: entity(VISITS),
+    link: relation(`${VISITS}_enquiry`),
+    linkedStates: [`${N}state.${ENQUIRIES}_accepted`],
+    states: [`${N}state.${VISITS}_fixed`],
+    actions: [],
+  }),
+];
+const VISIT_RULE = step('A visit starts at the price of its customer', {
+  kind: 'declareStartingValue',
+  entity: entity(VISITS),
+  fieldId: field(`${VISITS}_price`),
+  from: `${relation(`${VISITS}_customer`)} ${OWN_PRICE}`,
+});
+const CALL_RULE = DOOR_STEPS.find((s) => /starts at the price/u.test(s.name))!;
+
+test('what was agreed is not filled in', { timeout: 900_000 }, (t) =>
+  withProofWorld(
+    'starting-agreed',
+    [
+      ...STARTING_SETUP,
+      DOOR_STEPS[0]!,
+      ...CALL_LABOUR,
+      STAGES,
+      APPROVALS,
+      ...VISIT_STEPS,
+    ],
+    async (w) => {
+      const s = startingWorld(w);
+      const customer = await s.customer('Agreed', '85.00');
+      const material = await s.material('20.00');
+      await s.band('60');
+      const made = async (stage?: 'agree' | 'close') => {
+        const job = await s.job({ hours: '3' }, customer);
+        const part = await s.part(job, material);
+        if (stage) await w.move(JOBS, job, stage);
+        return { job, part };
+      };
+      const [open, agreed, closed] = [
+        await made(),
+        await made('agree'),
+        await made('close'),
+      ];
+      const enquiry = await w.create(ENQUIRIES, { name: 'Pump' }, { customer });
+      const visits = {
+        kept: await w.create(VISITS, { name: 'Kept' }, { customer, enquiry }),
+        free: await w.create(VISITS, { name: 'Free' }, { customer }),
+      };
+      for (const visit of Object.values(visits))
+        await w.move(VISITS, visit, 'fix');
+      const call = await w.create(
+        CALLS,
+        { name: 'Pump', hours: '3' },
+        { customer },
+      );
+      await w.move(CALLS, call, 'set_price', {
+        [field(`${CALLS}_hourly_price`)]: null,
+      });
+      await w.move(ENQUIRIES, enquiry, 'accept');
+
+      await w.ship([step('The rules', hourlyRule, sellingRule)]);
+      await w.ship([CALL_RULE, VISIT_RULE]);
+
+      const number = (value: unknown) =>
+        value === null || value === undefined ? null : Number(value);
+      const amounts = async ({ job, part }: typeof open) => {
+        const [j, p] = [
+          await w.world.read(JOBS, job),
+          await w.world.read(PARTS, part),
+        ];
+        return [
+          number(j.values[HOURLY]),
+          number(j.values[field(`${JOBS}_labour`)]),
+          number(p.values[SELLING]),
+          number(p.values[field(`${PARTS}_amount`)]),
+        ];
+      };
+      const manager = <T>(body: (view: never) => Promise<T>) =>
+        w.app.runtime.entry.run(
+          { headers: { cookie: 'northstar-demo-actor=manager' } },
+          body as never,
+        ) as Promise<T>;
+      const approvals = w.app.runtime.recordApprovals;
+      const approved = async (
+        type: string,
+        id: string,
+        patch: Record<string, ImmutableJsonValue>,
+      ) => {
+        const input = { ...(await w.onRecord(type, id)), patch };
+        const approvalId = await manager((view) =>
+          approvals.submit(
+            view,
+            `${N}operation.${type}_update`,
+            input as never,
+            COMPANY,
+          ),
+        );
+        assert.equal(
+          await manager((view) =>
+            approvals.decide(view, approvalId, 'APPROVED', 'As we said'),
+          ),
+          'decided',
+        );
+      };
+
+      await t.test('an open job and its part are filled in', async () => {
+        await w.edit(JOBS, open.job, { note: 'Called back' });
+        await w.edit(PARTS, open.part, { task: 'Fit it' });
+        assert.deepEqual(await amounts(open), [85, 255, 32, 32]);
+      });
+
+      await t.test(
+        'an approved change writes what was approved and nothing else',
+        async () => {
+          const priced = async () => {
+            const { values } = await w.world.read(CALLS, call);
+            return [
+              values[field(`${CALLS}_name`)],
+              number(values[field(`${CALLS}_hourly_price`)]),
+              number(values[field(`${CALLS}_labour`)]),
+              values[field(`${CALLS}_hourly_price_comes_from`)] ?? null,
+            ];
+          };
+          assert.match(
+            await w.tried(`${CALLS}_update`, {
+              ...(await w.onRecord(CALLS, call)),
+              patch: { [field(`${CALLS}_name`)]: 'Called back' },
+            }),
+            /APPROVAL/u,
+          );
+          await approved(CALLS, call, {
+            [field(`${CALLS}_name`)]: 'Called back',
+          });
+          assert.deepEqual(await priced(), ['Called back', null, null, null]);
+          await approved(PARTS, agreed.part, {
+            [field(`${PARTS}_task`)]: 'Fit it',
+          });
+          assert.equal(
+            (await w.world.read(PARTS, agreed.part)).values[
+              field(`${PARTS}_task`)
+            ],
+            'Fit it',
+          );
+          assert.deepEqual(await amounts(agreed), [null, null, null, null]);
+          // An amount the approver reads and approves is written, as typed.
+          await approved(CALLS, call, {
+            [field(`${CALLS}_hourly_price`)]: '80',
+          });
+          assert.deepEqual((await priced()).slice(1, 3), [80, 240]);
+        },
+      );
+
+      await t.test('a job in a locked stage is not touched', async () => {
+        for (const [type, id, label] of [
+          [JOBS, closed.job, 'note'],
+          [PARTS, closed.part, 'task'],
+        ] as const)
+          await assert.rejects(w.edit(type, id, { [label]: 'Late' }));
+        assert.deepEqual(await amounts(closed), [null, null, null, null]);
+      });
+
+      await t.test('nor what is kept as it was agreed', async () => {
+        await assert.rejects(w.edit(VISITS, visits.kept, { name: 'Changed' }));
+        assert.deepEqual(await s.shown(VISITS, visits.kept, 'price'), [
+          null,
+          null,
+          null,
+        ]);
+        await w.edit(VISITS, visits.free, { name: 'Changed' });
+        assert.deepEqual(await s.shown(VISITS, visits.free, 'price'), [
+          '85.00',
+          '85.00',
+          'Hourly price of Customer',
+        ]);
+      });
+    },
+  ),
+);
