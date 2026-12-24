@@ -526,8 +526,11 @@ in production calls" `prepareUpgradeReview` meant claim 4 of OWNER-SEAT-2 held o
   a staff review admits, with storage or without, are one list read by the worker and by the
   database (`staff_change_admitted`): what the ready forms write, plus the rows of
   `staff_change_admissions`, a table that is empty after an install and that only the installer's
-  `staff open-kinds` writes, per customer and naming the ruling. Inside a set, taking a live approval
-  off or naming who approves asks the owner seat too. A kind closed later stops a prepared or an
-  approved change that is not live yet.
+  `staff open-kinds` writes, per customer, with the ruling as typed and the login that ran it. A kind is
+  judged by what it contains: customer links, tax, stock, posting steps and workflow starts stay
+  closed inside an open kind. A set holds only what the forms write, or only opened kinds. Taking a
+  live approval off or naming who approves inside a set, and any new action or opened stage on a type
+  that has an approval, asks the owner seat. A kind closed later stops a prepared or an approved
+  change that is not live yet.
 - **Unchanged.** Who approves a design (another person, or the sole owner under 0209), who decides a
   record (0222), every permission, grant, limit and timeout.

@@ -54,6 +54,12 @@ export function staffKindsRequest(
       return refuse(
         `"${kind}" is not a change kind of this version. Nothing was changed.`,
       );
+    // Closing is never refused for what a kind is.
+    if (mode === 'close-kinds') continue;
+    if (STAFF_KINDS_AFTER_OWN_REVIEW.includes(kind))
+      return refuse(
+        `"${kind}" can be opened only after its own full review, which is not done. Nothing was changed.`,
+      );
     if (!STAFF_KINDS_OPENABLE.includes(kind))
       return refuse(
         `"${kind}" stays closed: this command cannot open it. Nothing was changed.`,
@@ -70,6 +76,7 @@ export async function recordStaffKinds(
   { kinds, ruling }: StaffKindsRequest,
 ): Promise<{
   readonly changed: readonly string[];
+  readonly login: string;
   readonly open: readonly string[];
 }> {
   const scope = [realm.tenantId, realm.environmentId];
@@ -99,8 +106,11 @@ export async function recordStaffKinds(
       [...scope, opened, ruling, changed],
     );
     const open = await openNow();
+    const { rows } = await client.query<{ login: string }>(
+      'SELECT session_user::text AS login',
+    );
     await client.query('COMMIT');
-    return { changed, open };
+    return { changed, open, login: rows[0]!.login };
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);
     throw error;
@@ -119,7 +129,7 @@ export async function runStaffKindsCommand(
   const request = staffKindsRequest(mode, args);
   const pool = new pg.Pool({ connectionString: await databaseUrl(), max: 1 });
   try {
-    const { changed, open } = await recordStaffKinds(
+    const { changed, open, login } = await recordStaffKinds(
       pool,
       realm,
       mode === 'open-kinds',
@@ -129,16 +139,9 @@ export async function runStaffKindsCommand(
     write(
       [
         changed.length
-          ? `${word} for staff review at ${realm.erpOrigin}, by the ruling "${request.ruling}":`
+          ? `${word} for staff review at ${realm.erpOrigin}, by the ruling "${request.ruling}" (typed, not verified), database login ${login}:`
           : `Nothing changed: every kind named was already ${word.toLowerCase()}.`,
-        ...changed.map(
-          (kind) =>
-            `  ${kind}: ${kindTitle(kind)}` +
-            (mode === 'open-kinds' &&
-            STAFF_KINDS_AFTER_OWN_REVIEW.includes(kind)
-              ? ' (money, stock or booking: only after its own full review)'
-              : ''),
-        ),
+        ...changed.map((kind) => `  ${kind}: ${kindTitle(kind)}`),
         open.length
           ? `Open now, beside what the ready forms send: ${open.join(', ')}`
           : 'Open now: nothing beside what the ready forms send.',

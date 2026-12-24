@@ -78,9 +78,6 @@ const EVERYDAY_KINDS = [
   'addLayoutRevision',
   'addLineTable',
   'addLink',
-  'addLinkedStep',
-  'addMapPlacement',
-  'addMapViewRevision',
   'addMeasureRevision',
   'addMeterReading',
   'addMetricCard',
@@ -105,9 +102,18 @@ const EVERYDAY_KINDS = [
   'setTimeClockRules',
 ] as const;
 
-/** Owner's Q3: each opened only after a full review of its own. */
+/**
+ * Owner's Q3: money, stock and booking parts, each opened only after a full
+ * review of its own. None is done yet, so the command refuses them; the slice
+ * that reviews one moves it to the list above. Also here: a step an action also
+ * does (it may hand over a booking or draft an invoice) and the two map kinds
+ * (the page asks an outside map service).
+ */
 export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'addBookingSlotTasks',
+  'addLinkedStep',
+  'addMapPlacement',
+  'addMapViewRevision',
   'addRatePlanVersion',
   'bindRatePlan',
   'declareBookableResource',
@@ -131,12 +137,48 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'limitBookingStates',
 ]);
 
-/** What the installer's command may name. A new kind is on neither list, so
- * it stays closed until somebody decides (a unit test asks for it). */
-export const STAFF_KINDS_OPENABLE: readonly string[] = Object.freeze([
-  ...EVERYDAY_KINDS,
-  ...STAFF_KINDS_AFTER_OWN_REVIEW,
-]);
+/** What the installer's command may name. A new kind is on none of the three
+ * lists, so it stays closed until somebody decides (a unit test asks for it). */
+export const STAFF_KINDS_OPENABLE: readonly string[] =
+  Object.freeze(EVERYDAY_KINDS);
+
+/**
+ * A kind is judged by what it contains, not by its name: these parts of an
+ * openable kind stay closed whatever is opened, in the worker here and in the
+ * database (`staff_member_closed_part`, the same list). `field` is closed
+ * wherever it stands in the change, `field=value` only with that value. A unit
+ * test walks every field of every kind and fails on one that has no answer.
+ */
+export const STAFF_PARTS_CLOSED: Readonly<
+  Record<
+    'forGood' | 'untilOwnReview',
+    Readonly<Record<string, readonly string[]>>
+  >
+> = Object.freeze({
+  /** Owner's Q4, and what the reviewer of an approval is not told. */
+  forGood: {
+    addDocumentTemplateRevision: ['retireCustomerLinks'],
+    retireDocumentTemplate: ['retireCustomerLinks'],
+    addDocumentField: ['type=signature'],
+    guardMove: ['kind=signed'],
+    addUploadCategory: ['visibility=customer'],
+    addLink: ['recipientScope'],
+    addPopupActionRevision: ['kind=workflowStart'],
+    declareDocumentGeneration: ['taxCode'],
+    bindRatePlan: ['taxCode'],
+    addRatePlanVersion: ['taxCode'],
+    requireApproval: ['argumentFields', 'changes', 'whileIn'],
+  },
+  /** Q3 inside a kind that is not: priced lines, stock that moves or is
+   * counted, what an action does to held stock and bookings, a step that posts. */
+  untilOwnReview: {
+    addRecordType: ['pricedLines'],
+    declareLifecycle: ['receiveStock', 'sendStockBack', 'progress'],
+    extendLifecycle: ['stock', 'cancels'],
+    addLinkedStep: ['madeBy'],
+    declareLineStock: ['beforeApproval'],
+  },
+});
 
 /** The kinds opened for this customer, as the database's reader returned them. */
 export type OpenedKinds = ReadonlySet<string>;
@@ -155,12 +197,23 @@ export function staffReviewAdmits(
   return !!base && (base.includes(record.kind) || opened.has(record.kind));
 }
 
-/** Shapes of open kinds that stay closed with the owner's Q4: a button that
- * starts a workflow, and a signature slot. The database holds the same two. */
-const closedShape = (member: SingleCustomizationPatch): boolean =>
-  (member.kind === 'addPopupActionRevision' &&
-    member.target.kind === 'workflowStart') ||
-  (member.kind === 'addDocumentField' && member.type === 'signature');
+/** Whether `part` stands anywhere in a value. */
+function carries(value: unknown, part: string): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  if (Array.isArray(value)) return value.some((item) => carries(item, part));
+  const [field, wanted] = part.split('=');
+  return Object.entries(value).some(
+    ([key, held]) =>
+      (key === field && (wanted === undefined || held === wanted)) ||
+      carries(held, part),
+  );
+}
+
+/** Whether a single change holds a part that stays closed. */
+export const holdsClosedPart = (member: SingleCustomizationPatch): boolean =>
+  Object.values(STAFF_PARTS_CLOSED).some((kinds) =>
+    kinds[member.kind]?.some((part) => carries(member, part)),
+  );
 
 /** Whether every kind in a change was opened; one closed member closes a set. */
 export function everyKindOpened(
@@ -170,7 +223,9 @@ export function everyKindOpened(
   const members = change.kind === 'changeSet' ? change.patches : [change];
   return (
     members.length > 0 &&
-    members.every((member) => opened.has(member.kind) && !closedShape(member))
+    members.every(
+      (member) => opened.has(member.kind) && !holdsClosedPart(member),
+    )
   );
 }
 
@@ -181,3 +236,35 @@ export const reviewableWithoutStorage = (
 ): boolean =>
   WITHOUT_STORAGE_REVIEWABLE.includes(change.kind) ||
   everyKindOpened(change, opened);
+
+/**
+ * Whether a change may loosen an approval that is live: `extendLifecycle`, on
+ * a record type where any action needs an approval (a new action could reach the
+ * same stage without it), and inside a set an approval taken off or given to a
+ * named approver. Its author then needs the owner seat; `staff_approvals_kept`
+ * asks the same in the database.
+ */
+export function mayLoosenApproval(
+  change: CustomizationPatch,
+  live: {
+    readonly entities: readonly { readonly entityId: string }[];
+    readonly stateMachines?: readonly {
+      readonly entity: { readonly targetId: string };
+      readonly transitions: readonly { readonly approval?: unknown }[];
+    }[];
+  },
+): boolean {
+  return (change.kind === 'changeSet' ? change.patches : [change]).some(
+    (member) =>
+      member.kind === 'extendLifecycle'
+        ? (live.stateMachines ?? []).some(
+            ({ entity, transitions }) =>
+              entity.targetId === member.entity &&
+              transitions.some(({ approval }) => !!approval),
+          )
+        : change.kind === 'changeSet' &&
+          member.kind === 'requireApproval' &&
+          (member.required === false || member.approver !== undefined) &&
+          live.entities.some(({ entityId }) => entityId === member.entity),
+  );
+}

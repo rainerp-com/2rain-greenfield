@@ -10,7 +10,10 @@ import {
   recordsAsStored,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
-import { STAFF_KINDS_OPENABLE } from '../../packages/postgres-provider/src/staff-review-kinds.js';
+import {
+  STAFF_KINDS_AFTER_OWN_REVIEW,
+  STAFF_KINDS_OPENABLE,
+} from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import { fillMember } from '../helpers/bom-fill-fixture.js';
 import { docgenTypes, raiseRepairOrder } from '../helpers/docgen-fixture.js';
 import { lineStockMember } from '../helpers/line-stock-fixture.js';
@@ -117,7 +120,13 @@ test('no openable kind is recorded with an ID this rebuild does not know', () =>
     );
   });
   assert.deepEqual(
-    withIds.filter((kind) => STAFF_KINDS_OPENABLE.includes(kind)).sort(),
+    withIds
+      .filter((kind) =>
+        [...STAFF_KINDS_OPENABLE, ...STAFF_KINDS_AFTER_OWN_REVIEW].includes(
+          kind,
+        ),
+      )
+      .sort(),
     known,
   );
 });
