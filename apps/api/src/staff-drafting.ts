@@ -31,6 +31,8 @@ export interface StaffDrafting {
   readonly staffReviewRequestStatus: PostgresCustomizationService['staffReviewRequestStatus'];
   readonly staffReviewRequestLines: PostgresCustomizationService['staffReviewRequestLines'];
   readonly withdrawStaffReview: PostgresCustomizationService['withdrawStaffReview'];
+  /** SIGNIN-KINDS-1: what was opened for this customer. */
+  readonly staffOpenedKinds: PostgresCustomizationService['staffOpenedKinds'];
   /** BOOKED-STAGES-1: the next consent revision of a contract to sign. */
   readonly nextConsentRevision: PostgresCustomizationService['nextConsentRevision'];
   readonly staffRoleHolderLosses: PostgresCustomizationService['staffRoleHolderLosses'];
