@@ -597,7 +597,7 @@ export const threeCharges: Scenario = async (shop, day) => {
   await o.fill('Amount', '2500.00');
   assert.match(await o.pressRefused('Save'), KEPT);
   await o.visit(first);
-  assert.match(await o.text(), /2,?400\.00/u);
+  assert.match(await o.text(), /Amount 2400 /u);
   assert.equal(await owed(), '4600.00');
   await o.visit(draft.address);
   await move(o, 'Void');
