@@ -36,6 +36,8 @@ A line that reads its section's metres shows a section's number, so its total ma
 ## Decisions
 - Refused, not posted twice over: which second step should post is the owner's to say. The way out stands in the sentence.
 - Limit: a plain edit of a kept record or its lines is refused also when it changes no figure, a note for example.
+- Limit: a section's own total in MONEY that only shows progress ("Cost of finished tasks") also blocks Finish while the job is agreed.
+- Limit: a held total over records that only link to the section is refused in words, not compared.
 - Limit: an amount kept in a plain number field, not a money field, is held only if the job takes it; the approver reads it among the totals that can still change.
 - An owner may name every action that touches a kept stage. One a customer decides on a link must be named, or the rule is refused: the database makes it and compares nothing.
 - Where the job stands is told only to who may open jobs; anybody else reads "Ask somebody who may open the Jobs."
