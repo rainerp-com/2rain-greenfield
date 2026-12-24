@@ -159,6 +159,7 @@ import {
   type TrustedInvocationChannel,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { z } from 'zod';
+import { bareCount, numberEarlierRecords } from './earlier-numbers.js';
 import {
   recordCreations,
   recordTransitions,
@@ -11060,35 +11061,152 @@ async function assignDocumentNumbers(
       );
       continue;
     }
-    await client.query(
-      `SELECT pg_advisory_xact_lock(hashtextextended(
+    patch[field.fieldId] = await nextNumber(
+      client,
+      entity,
+      column,
+      field,
+      numberedCompany(entity, field, input),
+    );
+  }
+  return Object.freeze({ ...input, patch: Object.freeze(patch) });
+}
+
+type AssignedField = NonNullable<
+  NonNullable<
+    SemanticOperationExecutionRequest['definition']['inputContract']
+  >['assignedFields']
+>[number];
+type NumberedCompany = { readonly column: string; readonly id: string } | null;
+
+/**
+ * The next number of one series, under the series' lock (held to commit).
+ * NUMBER-OWN-1: a series may count one company's records only, and may first
+ * number the records that have none yet.
+ */
+async function nextNumber(
+  client: PoolClient,
+  entity: StorageEntity,
+  column: StorageEntity['columns'][number],
+  field: AssignedField,
+  company: NumberedCompany,
+): Promise<string> {
+  await client.query(
+    `SELECT pg_advisory_xact_lock(hashtextextended(
          north_star_internal.trusted_tenant_id()::text || ':' ||
          north_star_internal.trusted_environment_id()::text || ':' || $1, 0))`,
-      [field.sequenceId],
-    );
-    const highest = await client.query<{ highest: string | null }>(
-      `SELECT max(((regexp_match(${foldedColumnSql(entity, column)}, $1))[1])::numeric)::text AS highest
+    [field.sequenceId],
+  );
+  const highest = await client.query<{ highest: string | null }>(
+    `SELECT max(((regexp_match(${foldedColumnSql(entity, column)}, $1))[1])::numeric)::text AS highest
          FROM north_star_module.${quoted(entity.physicalTableName)}
         WHERE tenant_id = north_star_internal.trusted_tenant_id()
-          AND environment_id = north_star_internal.trusted_environment_id()`,
-      [`^${unicodeCaseFold(field.prefix)}-([0-9]+)$`],
-    );
-    const observed = highest.rows[0]?.highest ?? null;
-    const next =
-      observed === null || BigInt(observed) < BigInt(field.start)
-        ? BigInt(field.start)
-        : BigInt(observed) + 1n;
-    const number = `${field.prefix}-${next.toString().padStart(field.minimumDigits, '0')}`;
-    const maximumLength = column.fieldContract.bounds.maximumLength;
+          AND environment_id = north_star_internal.trusted_environment_id()${
+            company === null ? '' : ` AND ${company.column} = $2::uuid`
+          }`,
+    [
+      `^${unicodeCaseFold(field.prefix)}-([0-9]+)$`,
+      ...(company === null ? [] : [company.id]),
+    ],
+  );
+  const observed = highest.rows[0]?.highest ?? null;
+  const first =
+    observed === null || BigInt(observed) < BigInt(field.start)
+      ? BigInt(field.start)
+      : BigInt(observed) + 1n;
+  const maximumLength = column.fieldContract.bounds.maximumLength;
+  const numberAt = (at: number) => {
+    const number = `${field.prefix}-${(first + BigInt(at)).toString().padStart(field.minimumDigits, '0')}`;
     if (maximumLength !== null && number.length > maximumLength)
       throw failure(
         'MODULE_DOCUMENT_SEQUENCE_EXHAUSTED',
         'the next document number no longer fits its field',
         field.fieldId,
       );
-    patch[field.fieldId] = number;
+    return number;
+  };
+  return numberAt(
+    field.earlier === 'inOrder'
+      ? await numberEarlierRecords(client, entity, column, company, numberAt)
+      : 0,
+  );
+}
+
+/**
+ * NUMBER-OWN-1: when a change goes live that gives earlier records a number,
+ * they get it at once, each company in a transaction of its own. What this
+ * leaves out (a record being saved at that moment, a lost connection) the next
+ * create numbers, so nothing here has to be complete.
+ */
+export async function numberEarlierAtGoLive(
+  pool: Pool,
+  context: TrustedRequestContext,
+  operations: readonly RegisteredOperationDefinition[],
+  storage: StorageTargetPayloadV1,
+): Promise<number> {
+  let given = 0;
+  for (const operation of operations) {
+    if (
+      operation.lifecycle !== 'active' ||
+      operation.effect.kind !== 'createRecordEffect'
+    )
+      continue;
+    const entity = requiredEntity(storage, operation.effect.entity.targetId);
+    for (const field of operation.inputContract?.assignedFields ?? []) {
+      const column = entity.columns.find(
+        (candidate) => candidate.canonicalFieldId === field.fieldId,
+      );
+      if (field.earlier !== 'inOrder' || !column) continue;
+      const inScope = <T>(run: (client: PoolClient) => Promise<T>) =>
+        withTrustedRequestTransaction(pool, context, (client) =>
+          withModuleRuntimeRole(client, () => run(client)),
+        );
+      const companies: NumberedCompany[] =
+        field.scope === 'legalEntity' && entity.legalEntity
+          ? await inScope(async (client) => {
+              const name = quoted(entity.legalEntity!.column);
+              const { rows } = await client.query<{ id: string }>(
+                `SELECT DISTINCT ${name}::text AS id
+                   FROM north_star_module.${quoted(entity.physicalTableName)}
+                  WHERE tenant_id = north_star_internal.trusted_tenant_id()
+                    AND environment_id = north_star_internal.trusted_environment_id()
+                    AND archived_at IS NULL
+                  ORDER BY 1`,
+              );
+              return rows.map(({ id }) => ({ column: name, id }));
+            })
+          : [null];
+      for (const company of companies)
+        given += await inScope(async (client) => {
+          const before = await bareCount(client, entity, column, company);
+          if (before > 0)
+            await nextNumber(client, entity, column, field, company);
+          return before;
+        });
+    }
   }
-  return Object.freeze({ ...input, patch: Object.freeze(patch) });
+  return given;
+}
+
+/**
+ * NUMBER-OWN-1: the company whose series a number counts in, or null for a
+ * series of the whole tenant. The company is the created record's own, set and
+ * authorized by the server; a series per company without one is refused.
+ */
+function numberedCompany(
+  entity: StorageEntity,
+  field: AssignedField,
+  input: MutationInput,
+): NumberedCompany {
+  if (field.scope !== 'legalEntity') return null;
+  const id = input.systemInput?.value;
+  if (!entity.legalEntity || typeof id !== 'string')
+    throw failure(
+      'MODULE_FIELD_UNSUPPORTED',
+      'a number counted per company needs the company of the record',
+      field.fieldId,
+    );
+  return { column: quoted(entity.legalEntity.column), id };
 }
 
 function expandDateTimeInputs(

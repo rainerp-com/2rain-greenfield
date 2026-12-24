@@ -148,7 +148,10 @@ import {
   structureBindings,
 } from '../../canonical-model/src/structure.js';
 import { storedStructureCycle } from './structure-read.js';
-import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import {
+  numberEarlierAtGoLive,
+  withModuleRuntimeRole,
+} from './module-runtime-interpreter.js';
 import type { TrustedRequestContext } from '@north-star/runtime';
 import pg from 'pg';
 
@@ -6603,11 +6606,47 @@ export class PostgresCustomizationService {
         'CUSTOMIZE_ACTIVATION_UNVERIFIED',
         'the verified pointer changed during reconciliation',
       );
+    // NUMBER-OWN-1: the release is live whatever becomes of this; a record it
+    // leaves without a number gets one before the next one is created.
+    await this.#numberEarlier(system, expectedReleaseId).catch(() => undefined);
     return Object.freeze({
       releaseId: expectedReleaseId,
       releaseRoot,
       status,
     });
+  }
+
+  /** NUMBER-OWN-1: earlier records of a type the live release numbers "in
+   * order" get theirs now. A release that numbers none is not even loaded. */
+  async #numberEarlier(
+    context: TrustedRequestContext,
+    releaseId: MintedUuid,
+  ): Promise<void> {
+    const { rows } = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) =>
+        client.query<{ asks: boolean }>(
+          `SELECT position(convert_to('"earlier":"inOrder"', 'UTF8') IN revision.desired_state) > 0 AS asks
+             FROM platform.tenant_releases AS release
+             JOIN platform.app_package_revisions AS revision
+               ON revision.tenant_id = release.tenant_id AND revision.revision_id = release.app_package_revision_id
+            WHERE release.tenant_id = $1 AND release.environment_id = $2 AND release.release_id = $3`,
+          [context.tenantId, context.environmentId, releaseId],
+        ),
+    );
+    if (!rows[0]?.asks) return;
+    const { compiled } = await this.#loadRelease(context, releaseId);
+    await numberEarlierAtGoLive(
+      this.connection.runtimePool,
+      context,
+      parsePinnedOperationCatalog(
+        projectionBinding(compiled, PROJECTION_FAMILY_IDS.operationCatalog)
+          .payload,
+      ),
+      projectionBinding(compiled, PROJECTION_FAMILY_IDS.storageTarget)
+        .payload as StorageTargetPayloadV1,
+    );
   }
 
   async #releaseIdForRoot(

@@ -3,6 +3,10 @@ import {
   declaresDocumentEmail,
 } from './document-email.js';
 import { DUE_AGAIN_OPERATION_READER, declaresDueAgain } from './due-again.js';
+import {
+  OWN_NUMBERING_OPERATION_READER,
+  declaresOwnNumbering,
+} from './field-numbering.js';
 import { declaresChargeStages } from './charge-stages.js';
 import {
   LOCKED_STAGE_OPERATION_READER,
@@ -515,6 +519,9 @@ export function postingOperationReaderFloors(
   // SERVICE-DUE-1: a runtime below this rung would store a lower meter
   // reading without a word.
   if (declaresDueAgain(revision)) declared.push(DUE_AGAIN_OPERATION_READER);
+  // NUMBER-OWN-1: a runtime below this rung would count all companies as one.
+  if (declaresOwnNumbering(revision))
+    declared.push(OWN_NUMBERING_OPERATION_READER);
   // SEND-MAIL-1: a runtime below this rung does not know the catalog key.
   if (declaresDocumentEmail(revision))
     declared.push(DOCUMENT_EMAIL_OPERATION_READER);

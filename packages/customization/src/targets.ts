@@ -15,6 +15,7 @@ import {
 } from './document-match-targets.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import type { BookingSetTarget } from './booking-set.js';
+import type { NumberingOffer } from './change-kinds/declare-numbering.js';
 import type { PreparedBillsOffer } from './change-kinds/declare-prepared-bills.js';
 import type { KeptWhileOffer } from './change-kinds/declare-kept-while.js';
 import type { KeptLinksOffer } from './change-kinds/declare-kept-links.js';
@@ -389,6 +390,7 @@ export interface CustomizationTargets {
   readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
+  readonly numberingOffers?: readonly NumberingOffer[];
   readonly preparedBillsOffers?: readonly PreparedBillsOffer[];
   readonly keptWhileOffers?: readonly KeptWhileOffer[];
   readonly keptLinksOffers?: readonly KeptLinksOffer[];

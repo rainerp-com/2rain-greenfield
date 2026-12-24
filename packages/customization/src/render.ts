@@ -161,6 +161,7 @@ import { stockCostChangeSentences } from './stock-cost-words.js';
 import { lineFillSentences } from './line-fill.js';
 import { documentEmailChangeSentences } from './document-email-offers.js';
 import { dueAgainChangeSentences } from './due-again-offers.js';
+import { numberingChangeSentences } from './own-numbering.js';
 import { lineStockChangeSentences } from './line-stock-edit-draft.js';
 import { timeClockChangeSentences } from './time-clock.js';
 import { workLogChangeSentences } from './work-log.js';
@@ -797,6 +798,12 @@ export function renderReleaseDiff(input: {
     lines.push(sentence);
   // SEND-MAIL-1: which documents may leave the company by email.
   for (const sentence of documentEmailChangeSentences(
+    from as unknown as Json,
+    to as unknown as Json,
+  ))
+    lines.push(sentence);
+  // NUMBER-OWN-1: which records number themselves, and what old ones get.
+  for (const sentence of numberingChangeSentences(
     from as unknown as Json,
     to as unknown as Json,
   ))

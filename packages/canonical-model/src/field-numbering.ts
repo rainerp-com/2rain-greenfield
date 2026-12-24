@@ -1,5 +1,28 @@
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 import { CanonicalModelError, diagnostic } from './diagnostics.js';
+import { uniqueScope } from './unique-scope.js';
+
+/**
+ * NUMBER-OWN-1: a create-time number that names its series scope. A lower
+ * runtime would count every company in one series and leave earlier records
+ * without the number the approver was told they get.
+ */
+export const OWN_NUMBERING_OPERATION_READER = 210;
+
+/** Whether a design numbers records an owner built when they are created. */
+export function declaresOwnNumbering(revision: unknown): boolean {
+  const fields = (revision as { readonly fields?: readonly unknown[] } | null)
+    ?.fields;
+  return (fields ?? []).some((field) => {
+    const { numbering } = field as {
+      readonly numbering?: {
+        readonly assignOn?: unknown;
+        readonly scope?: unknown;
+      };
+    };
+    return numbering?.scope !== undefined && numbering.assignOn === undefined;
+  });
+}
 
 /**
  * Release verification writes `V-`-prefixed sentinel values, document numbers
@@ -26,6 +49,12 @@ export const VERIFICATION_SENTINEL_MINIMUM_LENGTH =
  * and for release verification's sentinels. Nothing may offer it for entry:
  * no editor field, no composition binding. A declaration the runtime could not
  * honour is refused here.
+ *
+ * NUMBER-OWN-1: a create-time number that names its `scope` is an owner's own.
+ * It may stand on a field the type already has, whose storage does not change,
+ * so neither presence nor a unique key is asked of it: nobody can write the
+ * field, and the allocator reads every stored number of the series under one
+ * lock. A key it does have must agree with the series.
  */
 export function validateFieldNumbering(
   model: VersionedNormalizedApplicationPackage,
@@ -49,9 +78,32 @@ export function validateFieldNumbering(
     const id = String(field.fieldId);
     if (field.fieldType.kind !== 'textFieldType')
       fail(id, 'a document number is a text field');
-    if (typeof field.businessKey === 'object')
+    const own = numbering.scope !== undefined && !numbering.assignOn;
+    if (typeof field.businessKey === 'object' && !own)
       fail(id, 'a document number cannot declare a scoped unique key');
-    if (numbering.assignOn) {
+    if (numbering.earlier && !own)
+      fail(id, 'only an owner’s own number says what earlier records get');
+    if (own) {
+      const owned = model.entities.some(
+        (e) =>
+          e.entityId === field.entity.targetId &&
+          'companyOwnership' in e &&
+          e.companyOwnership === 'entityOwned',
+      );
+      const key = uniqueScope(field.businessKey);
+      const everywhere =
+        key === 'everywhere' ||
+        field.businessKey === 'tenantEnvironmentCaseInsensitiveUnique';
+      if (field.collation !== 'unicodeCaseInsensitive')
+        fail(id, 'a number is compared without regard to case');
+      if (key === 'parent')
+        fail(id, 'a number is not counted within a parent record');
+      if ((numbering.scope === 'legalEntity') !== (owned && !everywhere))
+        fail(
+          id,
+          'a number is counted per company on a company-owned type, and over the tenant on a shared type or a field unique across companies',
+        );
+    } else if (numbering.assignOn) {
       // OPEN-ITEM-1: assigned at issue, counted per company. A draft has no
       // number, so the field is optional; uniqueness is the issued-number
       // ledger's (unique per company and series), not a tenant-wide key, so
