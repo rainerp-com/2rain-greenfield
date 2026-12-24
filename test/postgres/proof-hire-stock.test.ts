@@ -94,6 +94,20 @@ test('hires of pumps that are stock', { timeout: 900_000 }, async (t) => {
         // before or after the agreed hours.
         for (const at of [undefined, iso(day(-5)), iso(day(-2))])
           assert.match(await refusal(one.out(at)), /booking\.invalidStart/u);
+        // Behind the clock's own step only: a page from before the booking was
+        // confirmed is still an old page.
+        assert.match(
+          await refusal(
+            one.step('start', {
+              bookingId: one.booking()!.bookingId,
+              bookingRevision: one.booking()!.revision - 1,
+              effectiveAt: iso(day(-4)),
+              reason: 'Written down later',
+            }),
+          ),
+          /booking\.staleRevision/u,
+          'a page older than the confirmation handed it over',
+        );
         assert.equal(await late.pieces(), '3/0');
         await one.out(iso(day(-4)));
         assert.equal(await late.pieces(), '2/1');

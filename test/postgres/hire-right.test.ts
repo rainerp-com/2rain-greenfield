@@ -78,12 +78,12 @@ test(
           since: new Date(at(day(-6))).toISOString(),
         });
         const holder = await y.hire(alder, day(-6), day(-5));
-      await w.publish(HIRE, holder.id, 'Hire rate', {
-        day: '90',
-        week: '330',
-        fourWeek: '840',
-      });
-      const booked = async (
+        await w.publish(HIRE, holder.id, 'Hire rate', {
+          day: '90',
+          week: '330',
+          fourWeek: '840',
+        });
+        const booked = async (
           customer: string,
           pump: string,
           from: number,

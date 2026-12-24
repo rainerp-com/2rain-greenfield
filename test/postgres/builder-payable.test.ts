@@ -345,8 +345,8 @@ test(
                   result.outcome === 'succeeded'
                     ? 'succeeded'
                     : JSON.stringify(result),
-                (error: Error & { code?: string }) =>
-                  `${String(error.code)} ${error.message}`,
+                (error: Error & { code?: string; sentence?: string }) =>
+                  `${String(error.code)} ${error.message} ${error.sentence ?? ''}`,
               );
           // While the payment is applied, neither item can be voided and
           // nothing moves: the settlement must be undone first.
@@ -362,6 +362,14 @@ test(
               'an applied ' +
                 kind +
                 ' was voided before its settlement was undone',
+            );
+            // HIRE-RIGHT-1: with what is applied, and what to do first.
+            assert.match(
+              early,
+              kind === 'supplier_payment'
+                ? / of it is applied to other records, so it cannot be voided\. Release that first/u
+                : /A payment or credit of [A-Z]{3} \d+\.\d\d is applied to it, so it cannot be voided\. Release that first/u,
+              'the refused void did not say what is applied',
             );
           }
           assert.deepEqual(
