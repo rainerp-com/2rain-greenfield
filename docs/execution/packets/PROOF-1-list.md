@@ -45,8 +45,8 @@ Not run: S25, S31, S32, S33, S34, S36, S38, S39, S40, S41, S42.
 |---|---|---|
 | 1 deposit used in step with each section | the money passes, by hand | 2,400.00, 3,600.00, 1,500.00 and 700.00 are owed, 1,700.00, 500.00 and 0.00 are left, income 10,700.00. No button works out a section's share: a person types it. Each use ends the hold on the whole deposit, so the rest has to be held again. Odd cents, two at once and the undo were not run |
 | 3, 4, 5, 6, 7, 8, 15, 18 | pass | every figure. 4 and 8 need two section types: "A total of a value that shows Sections's numbers can only be shown on Sections, over its own lines." |
-| 9 labour type ends | **wrong today** | archiving one that a quote uses: expected archived, got "record has active dependent records" |
-| 14 what was agreed is locked | price and new section refused; **wrong today** | an agreed section can still be removed: expected refused, got removed, and the agreed price falls from 10,000.00 to 0.00 |
+| 9 labour type ends | passes since JOB-RIGHT-1, once the owner says it can end | archived while a quote uses it; 525.00 stays, 1,050.00 at 48; a new line is refused it; restored |
+| 14 what was agreed is locked | passes since JOB-RIGHT-1, once the owner says what stays | an agreed section is not removed, its lines neither; the agreed price stays 10,000.00; a quote again, it can be |
 | 26 parts at real cost | passes with the hoses of REPAIR S2 and S30 | the same buttons; the clamps themselves were not run |
 | 33 charges reach one invoice, once | 3,900.00, 4,600.00, 4,600.00 again, void and once more: pass; **wrong today** | a charge on an issued invoice can still be changed, expected refused. It is never billed again. REPAIR S1 g wants that edit to be possible, so the owner decides which of the two is right |
 
@@ -67,7 +67,7 @@ Not run: 2, 10 to 13, 16, 17, 19 to 25, 27 to 32, 34 to 41.
 | S30 parts come back at the cost they left at | first case passes | 14 / 70.00, job cost 12.00. A broken one to another place was not run |
 | S31 average to the cent | second case passes | 3.33, 6.67, 0.00, and 3 / 10.00 again |
 | S34 complete, close, reopen | passes with two rules the owner adds ("clocks stopped", "parts taken"); without them both go through | refused while somebody is clocked in, whether or not there is a rule on Close; Close refused while 1 filter is owed. Tasks, checklist, "Close anyway", roles and two at one moment were not run |
-| S36 cancelling | **wrong today** (marked as not built) | a job with 3 filters taken: expected refused, got cancelled. The review does say "Not billed yet: CAD 54.00 before tax." |
+| S36 cancelling | passes since JOB-RIGHT-1, with a rule the owner adds to Cancel | a job with 3 filters taken: the review names 3 EA, CAD 54.00, and the press is refused; put back, it is cancelled |
 | S37 when a job is billed | an open job, and 95.00 with 182.00 on one draft of 277.00: pass | a Cancelled job bills nothing. Draft, "Complete makes the draft" and the due date were not run |
 
 Not run: S1 h, S2 c, d, e, g, h, S3 to S10, S12 to S24, S26 to S29, S32, S33, S35, S38 to S41. Of these S2 c, d, e, g and h, S5, S8, S13, S14, S22, S24, S26, S33 and S38 are marked as not built yet in the file itself, in whole or in the main part.

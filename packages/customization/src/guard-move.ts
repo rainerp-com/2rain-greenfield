@@ -27,6 +27,7 @@ import {
   lineAnswersOf,
   linkedStatesOf,
   MAX_MOVE_CONDITIONS,
+  takenBillingOf,
   takeOperationOf,
   type LineAnswers,
   type MoveConditionDefinition,
@@ -112,6 +113,9 @@ export const GuardMovePatch = z.strictObject({
     z.strictObject({ kind: z.literal('partsTaken') }),
     /** GREEN-TAG-1: nobody is clocked in on the record. */
     z.strictObject({ kind: z.literal('clocksStopped') }),
+    /** JOB-RIGHT-1: nothing taken is still out, or on no issued invoice. */
+    z.strictObject({ kind: z.literal('partsBack') }),
+    z.strictObject({ kind: z.literal('partsBilled') }),
     /** FACTS-1: the records that link here, and a count of the lines. */
     LinkedHereRequirement,
     CountedRequirement,
@@ -285,6 +289,8 @@ export interface GuardMoveTarget extends RecordFactOffers {
   /** GREEN-TAG-1: its lines are taken from stock; people clock in on it. */
   readonly parts?: true;
   readonly clocks?: true;
+  /** JOB-RIGHT-1: a button bills what was taken. */
+  readonly partsBill?: true;
   readonly linkedLifecycles: readonly GuardMoveLink[];
   /** SIGNED-MOVE-1: the type's active signature slots; absent without one. */
   readonly signatures?: readonly GuardMoveSignature[];
@@ -422,6 +428,7 @@ export function guardMoveTargets(source: Source): GuardMoveTarget[] {
     );
     const parts = takeOperationOf(source, entityId) !== null;
     const clocks = isClockedType(source, entityId);
+    const partsBill = takenBillingOf(source, entityId).length > 0;
     const signatures = moves.length ? signaturesOf(source, entityId) : [];
     const facts = moves.length
       ? recordFactOffers(source, entityId, (type) => canStay(source, type))
@@ -450,6 +457,7 @@ export function guardMoveTargets(source: Source): GuardMoveTarget[] {
             ...(lineAnswers.length ? { lineAnswers } : {}),
             ...(parts ? { parts: true as const } : {}),
             ...(clocks ? { clocks: true as const } : {}),
+            ...(partsBill ? { partsBill: true as const } : {}),
             linkedLifecycles: links,
             ...facts,
             ...(signatures.length ? { signatures } : {}),
@@ -829,6 +837,14 @@ function ownCondition(
       return takeOperationOf(source, entityId)
         ? { kind: 'partsTaken', otherwise }
         : `The lines of ${type} are not taken from stock.`;
+    case 'partsBack':
+      return takeOperationOf(source, entityId)
+        ? { kind: 'partsBack', otherwise }
+        : `The lines of ${type} are not taken from stock.`;
+    case 'partsBilled':
+      return takenBillingOf(source, entityId).length
+        ? { kind: 'partsBilled', otherwise }
+        : `No button of ${type} bills what was taken from stock.`;
     case 'clocksStopped':
       return isClockedType(source, entityId)
         ? { kind: 'clocksStopped', otherwise }
@@ -960,6 +976,10 @@ export function moveConditionSentence(
     return `${moves} on ${type} ${ends} while the ${type} is booked (held, confirmed or handed over).`;
   if (condition.kind === 'partsTaken')
     return `${moves} on ${type} ${ends} while its lines ask for parts not yet taken from stock, or hold parts to put back.`;
+  if (condition.kind === 'partsBack')
+    return `${moves} on ${type} ${ends} while something taken from stock for its lines is not put back, or a slip waits. The parts are named with their value to a person who may read them.`;
+  if (condition.kind === 'partsBilled')
+    return `${moves} on ${type} ${ends} while something taken from stock for its lines, and not put back, is on no issued invoice, or a slip waits. A draft invoice does not count. The parts are named with their value to a person who may read them.`;
   if (condition.kind === 'clocksStopped')
     return [
       `${moves} on ${type} ${ends} while anybody is clocked in on it.`,

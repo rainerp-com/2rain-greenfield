@@ -30,6 +30,7 @@ import { clocksToStop, whereClocked } from './record-finish.js';
 import { unitNow } from './record-holds.js';
 import { hasNow } from './who-has.js';
 import { readTakePosition } from './line-stock-draft.js';
+import { partsOutFact } from './parts-out.js';
 
 /** One live booking of a record as the thing booked (migration 0263). */
 export interface BookedBy {
@@ -123,7 +124,7 @@ export interface FactSubject {
    * person's clock on this record (`ownClockOuts`). */
   readonly stops?: ReadonlySet<string>;
 }
-interface Asked<C> {
+export interface Asked<C> {
   readonly client: PoolClient;
   readonly storage: Storage;
   readonly given: FactSubject;
@@ -156,13 +157,16 @@ export interface FactAnswer {
   readonly sentence: string;
   readonly value: FactValue | null;
 }
-const tells = (
+export const tells = (
   sentence: string,
   entityId: string | null = null,
   count: number | null = null,
   records: FactValue['records'] = [],
 ): FactAnswer => ({ sentence, value: { entityId, count, records } });
-const hidden = (sentence: string): FactAnswer => ({ sentence, value: null });
+export const hidden = (sentence: string): FactAnswer => ({
+  sentence,
+  value: null,
+});
 /** Null when the fact holds. */
 type Answer<K extends Kind> = (
   asked: Asked<Extract<CompiledMoveCondition, { kind: K }>>,
@@ -458,7 +462,7 @@ const linkedFact: Answer<'linkedIn'> = async ({
 };
 
 /** The refusal of a fact that cannot be decided at this moment. */
-const busy = (subject: string) =>
+export const busy = (subject: string) =>
   new ModuleRuntimeInterpreterError(
     'MODULE_TRANSITION_GUARD_REFUSED',
     MOVE_CONDITION_SENTENCES.busy(subject),
@@ -754,7 +758,7 @@ const textFact: Answer<'textGiven'> = async ({
 
 /** The reader of what remains is granted to the runtime login, not to the role
  * a record is written in; that role is taken up again before the next write. */
-async function asRuntime<T>(
+export async function asRuntime<T>(
   client: PoolClient,
   run: () => Promise<T>,
 ): Promise<T> {
@@ -774,4 +778,6 @@ export const RECORD_FACT_ANSWERS: { readonly [K in Kind]: Answer<K> } = {
   linkedHereIn: linkedHereFact,
   countedInFull: countedFact,
   textGiven: textFact,
+  partsBack: partsOutFact,
+  partsBilled: partsOutFact,
 };

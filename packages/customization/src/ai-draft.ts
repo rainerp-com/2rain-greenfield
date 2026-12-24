@@ -525,10 +525,11 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               lineAnswers,
               parts,
               clocks,
+              partsBill,
               signatures,
               ...facts
             }) =>
-              `- ${entityId} — ${label}${booked ? ' (booked by other records: notBooked is possible)' : ''}${parts ? ' (its lines are taken from stock: partsTaken is possible)' : ''}${clocks ? ' (people clock in on it: clocksStopped is possible)' : ''}${lineAnswers?.length ? `. Lines with answers ${lineAnswers.map((t) => `${t.relationId} "${t.label}"${t.stays ? ' (stays is possible)' : ''}: yes/no ${t.flags.map((f) => `${f.fieldId} "${f.label}"`).join(', ') || 'none'}; choices ${t.choices.map((c) => `${c.fieldId} "${c.label}" (${c.options.map((o) => o.label).join(', ')})`).join(', ')}`).join('; ')}` : ''}${offeredRecordFacts(facts)}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}${signatures?.length ? `. Signature slots ${signatures.map((s) => `${s.field} "${s.label}" (signed by ${s.signerLabel})`).join(', ')}` : ''}`,
+              `- ${entityId} — ${label}${booked ? ' (booked by other records: notBooked is possible)' : ''}${parts ? ' (its lines are taken from stock: partsTaken and partsBack are possible)' : ''}${clocks ? ' (people clock in on it: clocksStopped is possible)' : ''}${partsBill ? ' (a button bills what was taken: partsBilled is possible)' : ''}${lineAnswers?.length ? `. Lines with answers ${lineAnswers.map((t) => `${t.relationId} "${t.label}"${t.stays ? ' (stays is possible)' : ''}: yes/no ${t.flags.map((f) => `${f.fieldId} "${f.label}"`).join(', ') || 'none'}; choices ${t.choices.map((c) => `${c.fieldId} "${c.label}" (${c.options.map((o) => o.label).join(', ')})`).join(', ')}`).join('; ')}` : ''}${offeredRecordFacts(facts)}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}${signatures?.length ? `. Signature slots ${signatures.map((s) => `${s.field} "${s.label}" (signed by ${s.signerLabel})`).join(', ')}` : ''}`,
           ),
         ]
       : []),
@@ -2118,10 +2119,24 @@ function guardMoveMember(
     };
   }
   // GREEN-TAG-1: conditions on the record's own lines, parts and clocks.
-  if (req.linesIn || req.partsTaken || req.clocksStopped) {
-    if (!target || !move || req.link || req.states || req.notBooked)
+  const own = [
+    'linesIn',
+    'partsTaken',
+    'clocksStopped',
+    'partsBack',
+    'partsBilled',
+  ].filter((kind) => req[kind]);
+  if (own.length) {
+    if (
+      own.length > 1 ||
+      !target ||
+      !move ||
+      req.link ||
+      req.states ||
+      req.notBooked
+    )
       throw new Error(
-        'Choose a listed record type and one of its listed actions; a condition on its own lines, parts or clocks names no link or stages.',
+        'Choose a listed record type, one of its listed actions and one condition; a condition on its own lines, parts or clocks names no link or stages.',
       );
     const lines = req.linesIn as
       | {
@@ -2137,9 +2152,7 @@ function guardMoveMember(
       kind: 'guardMove',
       entity: target.entityId,
       action: move.label,
-      requires: lines
-        ? { kind: 'linesIn', ...lines }
-        : { kind: req.partsTaken ? 'partsTaken' : 'clocksStopped' },
+      requires: lines ? { kind: 'linesIn', ...lines } : { kind: own[0]! },
       ...otherwise,
     };
   }

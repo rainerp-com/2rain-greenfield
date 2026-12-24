@@ -128,6 +128,9 @@ const KIND_EFFECTS: Readonly<
   declareStockCosts: POSTING,
   // REPEAT-BILL-1: when an invoice is drafted, never an amount.
   declarePreparedBills: PRICE,
+  // JOB-RIGHT-1: what may still be changed or archived, and when.
+  declareKeptWhile: LIFECYCLE,
+  declareKeptLinks: LIFECYCLE,
   saveStaffRole: PERMISSION,
   saveWorkflow: LIFECYCLE,
   saveLogicBlock: NONE,
@@ -206,6 +209,8 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareDue: 'Says when it is due again',
   declarePreparedBills: 'Says when invoices are prepared',
   declareStockCosts: 'Lets a bill’s costs be added to stock',
+  declareKeptWhile: 'Keeps what was agreed as it is',
+  declareKeptLinks: 'Lets a record end while old ones keep it',
 };
 
 const LABEL_PATHS: readonly (readonly string[])[] = [

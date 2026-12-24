@@ -12,6 +12,8 @@ import {
   bookingWindowIds,
 } from './resource-rows-revision.js';
 import { openedRecordLines } from './opened-record.js';
+import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
+import { keptRecordLines } from '../../canonical-model/src/kept-records.js';
 import { editStageSentences } from './edit-stages.js';
 import {
   guardMoveRuleSentence,
@@ -3135,6 +3137,25 @@ function moveMeaningSentences(
     from as unknown as Parameters<typeof moveConditionLines>[0],
     to as unknown as Parameters<typeof moveConditionLines>[1],
   );
+  // JOB-RIGHT-1: what outlasts a change of another record.
+  lines.push(...keptRecordLines(from, to));
+  // JOB-RIGHT-1: an app may hold an action past a posting from before that was
+  // refused; whoever approves the next change of that record type reads it.
+  const about = (definition: DiffDefinition, entityId: string) =>
+    JSON.stringify([
+      (definition.stateMachines ?? []).filter(
+        (m) => ((m as Json).entity as Json).targetId === entityId,
+      ),
+      definition.entities.filter((e) => e.entityId === entityId),
+      ((definition as unknown as { fields?: Json[] }).fields ?? []).filter(
+        (f) => (f.entity as Json).targetId === entityId,
+      ),
+      (
+        (definition as unknown as { postingRules?: Json[] }).postingRules ?? []
+      ).filter((p) => p.sourceTypeId === entityId),
+    ]);
+  for (const { entityId, stands } of unpostedEntrances(to))
+    if (about(from, entityId) !== about(to, entityId)) lines.push(stands);
   for (const [id, { machine, transition }] of transitionsOf(to)) {
     const was = before.get(id)?.transition;
     const cancels = transition.meaning === 'cancels';

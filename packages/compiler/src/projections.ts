@@ -7,6 +7,10 @@ import {
   doneByOwnStep,
   type MoveConditionDefinition,
 } from '../../canonical-model/src/move-condition.js';
+import {
+  compiledKeptRecords,
+  linksKeptAfterArchive,
+} from '../../canonical-model/src/kept-records.js';
 import { STATEMENT_SURFACE_READER } from '../../canonical-model/src/customer-statement.js';
 import { namedDrafts } from '../../canonical-model/src/line-words.js';
 import {
@@ -1656,6 +1660,19 @@ function resolvedEffect(
   /** FACTS-1: the package as written, with its counts and read models. */
   original: unknown,
 ): unknown {
+  if (effect.kind === 'archiveRecordEffect' && effect.keeps) {
+    const keeps = compiledKeptRecords(
+      packageRevision,
+      effect.entity.targetId,
+      effect.keeps,
+    );
+    // A rule that is declared and not compiled would let the write through.
+    if (!keeps)
+      throw new Error(
+        `what ${effect.entity.targetId} keeps could not be compiled`,
+      );
+    return { ...effect, keeps };
+  }
   if (effect.kind !== 'transitionStateEffect') return effect;
   const machine = packageRevision.stateMachines.find((candidate) =>
     candidate.transitions.some(
@@ -3752,10 +3769,13 @@ function verificationPlanPayload(
       });
     }
   }
+  // JOB-RIGHT-1: a link that stays after an archive refuses none.
+  const staysLinked = linksKeptAfterArchive(packageRevision);
   for (const relation of packageRevision.relations.filter(
     (entry) =>
       entry.lifecycle === 'active' &&
       entry.archiveBehavior === 'restrict' &&
+      !staysLinked.has(entry.relationId) &&
       !confirmedFacts.has(entry.targetEntity.targetId) &&
       !coreWrittenEntityIds.has(entry.sourceEntity.targetId),
   )) {

@@ -181,6 +181,13 @@ export function plainRefusalSentence(error: unknown): string | null {
     (code === 'MODULE_BOOKED_DATE_KEPT' || code === 'MODULE_ARCHIVE_BOOKED')
   )
     return message;
+  // JOB-RIGHT-1: a record that stays as it was agreed; the sentence names the
+  // rule and no record.
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    code === 'MODULE_RECORD_KEPT'
+  )
+    return message;
   // SERVICE-DUE-1: a lower meter reading; see the list above.
   if (
     error.name === 'ModuleRuntimeInterpreterError' &&

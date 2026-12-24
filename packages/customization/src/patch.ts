@@ -37,6 +37,8 @@ import { CalendarResourceRowsRevisionSchema } from './resource-rows-revision.js'
 import { TimelineViewRevisionSchema } from './timeline-view-revision.js';
 import { BookingSetPatch } from './booking-set.js';
 import { PreparedBillsPatch } from './change-kinds/declare-prepared-bills.js';
+import { KeptWhilePatch } from './change-kinds/declare-kept-while.js';
+import { KeptLinksPatch } from './change-kinds/declare-kept-links.js';
 import { MeterReadingPatch } from './change-kinds/add-meter-reading.js';
 import { DuePatch } from './change-kinds/declare-due.js';
 import { StockCostsPatch } from './change-kinds/declare-stock-costs.js';
@@ -750,6 +752,8 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   MeterReadingPatch,
   DuePatch,
   BookingSetPatch,
+  KeptWhilePatch,
+  KeptLinksPatch,
   StockCostsPatch,
   PreparedBillsPatch,
   TemplateBindingPatchSchema,

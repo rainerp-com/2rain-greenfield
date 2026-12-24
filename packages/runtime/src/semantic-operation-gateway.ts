@@ -1,4 +1,5 @@
 import { sendsWhereLaterIsBooked } from '../../canonical-model/src/record-hold.js';
+import { CompiledKeptRecords } from '../../canonical-model/src/kept-records.js';
 import { readBackWithoutGuardedFields } from './agreed-prices.js';
 import {
   CompiledMoveConditions,
@@ -2264,6 +2265,43 @@ export class SemanticOperationGateway {
       recordId,
       company,
       linkedMoveTargets,
+    });
+  }
+
+  /**
+   * JOB-RIGHT-1: a move its owner lets wait for parts to be back or billed says
+   * on its review that it will be refused, naming the parts and their value.
+   * Null for every other move: those say it when they are pressed.
+   */
+  async previewMoveStop(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    company: string,
+  ): Promise<string | null> {
+    assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    if (
+      definition?.lifecycle !== 'active' ||
+      definition.effect.kind !== 'transitionStateEffect' ||
+      !definition.effect.conditions?.some(
+        ({ kind, otherwise }) =>
+          otherwise === 'refuse' &&
+          (kind === 'partsBack' || kind === 'partsBilled'),
+      ) ||
+      !this.executor?.previewMoveRefusal ||
+      (await this.previewTaskEligibility(view, [operationId], company)) !==
+        'eligible'
+    )
+      return null;
+    return this.executor.previewMoveRefusal({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definition: definition as RegisteredTransitionOperationDefinition,
+      recordId,
+      company,
     });
   }
 
@@ -6202,7 +6240,17 @@ export function assertPinnedOperationDefinition(
     // Load-bearing O0 fence: capability admission must never make an entity-
     // less record effect valid. The complete entity reference remains required
     // inside this record-only arm.
-    assertExactKeys(value.effect, ['entity', 'kind', 'schemaVersion'], invalid);
+    // JOB-RIGHT-1: an Archive may carry what its record type keeps.
+    const keeps =
+      value.effect.kind === 'archiveRecordEffect' &&
+      Object.hasOwn(value.effect, 'keeps');
+    assertExactKeys(
+      value.effect,
+      ['entity', 'kind', ...(keeps ? ['keeps'] : []), 'schemaVersion'],
+      invalid,
+    );
+    if (keeps && !CompiledKeptRecords.safeParse(value.effect.keeps).success)
+      throw invalid('what a record type keeps is unsupported');
     if (
       value.tier !== 'o0' ||
       !isRecord(value.effect.entity) ||

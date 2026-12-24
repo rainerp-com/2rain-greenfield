@@ -68,6 +68,7 @@ function world() {
     own: async () => (log.push('own'), own),
     ownWritten: async () => void log.push('readBack'),
     header: async () => (log.push('header'), []),
+    kept: async () => void log.push('kept'),
   });
   return { log, client, parts };
 }
@@ -98,6 +99,7 @@ test('totals, posting, steps and counting run in this order, for a press', async
     'own',
     'readBack',
     'header',
+    'kept',
     'post:x.app:transition.finish',
     'steps',
     'count',
@@ -116,7 +118,7 @@ test('a move nothing reads keeps its change list as it was, and counts nothing',
     after.counting(async () => undefined),
     {},
   );
-  assert.deepEqual(w.log, ['lines', 'header']);
+  assert.deepEqual(w.log, ['lines', 'header', 'kept']);
 });
 
 test('a stage out of order is a fault, never a skipped block', async () => {

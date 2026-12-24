@@ -48,6 +48,7 @@ import {
   stoppedSources,
   type UnbilledLinesGateway,
 } from './bill-stage-words.js';
+import { unpostedMoveSentence } from '../../../packages/canonical-model/src/posting-entrances.js';
 import { moveUnbilledWarning } from './move-unbilled-warning.js';
 import { isDeepStrictEqual } from 'node:util';
 import type {
@@ -7335,6 +7336,26 @@ async function submitSurfaceRuntimeIntentInContext(
           company ?? null,
         )
       : [];
+    // JOB-RIGHT-1: a second action into the stage that posts, in an app that
+    // has had one since before it was refused.
+    const unposted = unpostedMoveSentence(
+      view.projections.query.payload,
+      view.projections.operation.payload,
+      operationId,
+    );
+    // JOB-RIGHT-1: parts still out or not billed, where the owner lets this
+    // move wait for them: said before the press that would be refused.
+    const stop =
+      submission.recordId && company
+        ? await gateways.operationGateway.previewMoveStop(
+            view,
+            operationId,
+            submission.recordId,
+            company,
+          )
+        : null;
+    // Nothing else is worth saying before a press that will be refused.
+    if (stop) return stop.replace(/ Nothing was changed\.$/u, '');
     const [held, unbilled, lines] = await Promise.all([
       moveHeldMoneyWarning(
         view,
@@ -7365,6 +7386,7 @@ async function submitSurfaceRuntimeIntentInContext(
       resourceLabel(view, entityId),
     );
     const words = [
+      ...(unposted ? [unposted] : []),
       ...(opens ? [opens] : []),
       ...(looked.length
         ? [MOVE_CONDITION_SENTENCES.warned(looked.join(' '))]

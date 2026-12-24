@@ -5,6 +5,7 @@ import {
   plainReading,
   serviceDue,
 } from '../helpers/due-changes.js';
+import { KEPT, keptPatches } from '../helpers/kept-records-fixture.js';
 import { deliveryId, linkedStepChain } from '../helpers/linked-step-fixture.js';
 import {
   bookingRuleChain,
@@ -641,6 +642,17 @@ const [retiredDueJob, retiredDuePlan] = (
   declaration(copy, 'entities', 'entityId', entityId).lifecycle = 'retired';
   return copy;
 }) as [Base, Base];
+// JOB-RIGHT-1: jobs, their sections and the kinds of work a section names.
+const keptTypes = applied(base, [
+  { kind: 'changeSet', patches: keptPatches() },
+]) as Base;
+const [retiredKept, retiredEnding] = [KEPT.while.entity, KEPT.links.entity].map(
+  (entityId) => {
+    const copy = structuredClone(keptTypes);
+    declaration(copy, 'entities', 'entityId', entityId).lifecycle = 'retired';
+    return copy;
+  },
+) as [Base, Base];
 // BOM-1: the Pattern and Sheet record types before the Sheet fills its
 // lines from its Pattern, and the same with the Sheet retired.
 const fillHosts = applied(base, fillHostPatches()) as Base;
@@ -1660,6 +1672,21 @@ const cases = {
     },
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_agreements'),
+  },
+  // JOB-RIGHT-1: a retired record type identifies each.
+  declareKeptWhile: {
+    source: keptTypes,
+    conflict: retiredKept,
+    change: KEPT.while,
+    code: 'RETIRED_TARGET',
+    subject: KEPT.while.entity,
+  },
+  declareKeptLinks: {
+    source: keptTypes,
+    conflict: retiredEnding,
+    change: KEPT.links,
+    code: 'RETIRED_TARGET',
+    subject: KEPT.links.entity,
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 

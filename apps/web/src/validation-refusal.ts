@@ -62,6 +62,8 @@ const SENTENCE_CODES = [
   'MODULE_RECORD_STILL_HELD',
   // HAS-NOW-1: this record would finish with something still out.
   'MODULE_RECORD_STILL_HAS',
+  // JOB-RIGHT-1: it stays as it was agreed.
+  'MODULE_RECORD_KEPT',
   MOVE_BOOKINGS_OPEN,
 ] as const;
 export interface MoveRefusal {

@@ -11,6 +11,8 @@ import { resourceRowsView } from './resource-rows-view.js';
 import { timelineView } from './timeline-view.js';
 import { bookingSet } from './booking-set.js';
 import { preparedBillsKind } from './declare-prepared-bills.js';
+import { keptWhileKind } from './declare-kept-while.js';
+import { keptLinksKind } from './declare-kept-links.js';
 import { meterReadingKind } from './add-meter-reading.js';
 import { dueKind } from './declare-due.js';
 import { stockCostsKind } from './declare-stock-costs.js';
@@ -21,6 +23,8 @@ export * from './descriptor.js';
 export * from './builder.js';
 export { boardView, calendarView, resourceRowsView, timelineView, bookingSet };
 export { preparedBillsKind } from './declare-prepared-bills.js';
+export { keptWhileKind } from './declare-kept-while.js';
+export { keptLinksKind } from './declare-kept-links.js';
 export { meterReadingKind } from './add-meter-reading.js';
 export { dueKind } from './declare-due.js';
 export { stockCostsKind } from './declare-stock-costs.js';
@@ -42,6 +46,8 @@ export const CHANGE_KINDS = Object.freeze([
   meterReadingKind,
   dueKind,
   bookingSet,
+  keptWhileKind,
+  keptLinksKind,
   stockCostsKind,
   preparedBillsKind,
 ] as const);

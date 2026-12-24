@@ -330,6 +330,7 @@ interface CustomizationStatus {
 interface CustomizationTargets {
   readonly guardMoves?: ServiceTargets['guardMoves'];
   readonly postingRuleForms?: ServiceTargets['postingRuleForms'];
+  readonly unpostedActions?: ServiceTargets['unpostedActions'];
   readonly bookingStates?: ServiceTargets['bookingStates'];
   readonly bookingRules?: ServiceTargets['bookingRules'];
   readonly lineFills?: ServiceTargets['lineFills'];
@@ -570,6 +571,7 @@ import {
 import {
   endPostingRulePreview,
   postingRuleForms,
+  unpostedActionsList,
   postingRulePreview,
   postingRuleSubmission,
 } from './customize-posting-rule.js';
@@ -2770,6 +2772,7 @@ function overviewGroups(
         linkedStepRemovalForms(targets.linkedStepRemovals ?? []) +
         openedRecordForms(targets.openedRecords ?? []) +
         openedRecordRemovalForms(targets.openedRecordRemovals ?? []) +
+        unpostedActionsList(targets.unpostedActions ?? []) +
         postingRuleForms(targets.postingRuleForms ?? []) +
         permissionForm(targets),
     },
@@ -6426,6 +6429,10 @@ export function ownWorkSubmission(
   if (fact) return fact;
   if (form.requires === 'partsTaken' && target.parts)
     return { kind: 'partsTaken' };
+  if (form.requires === 'partsBack' && target.parts)
+    return { kind: 'partsBack' };
+  if (form.requires === 'partsBilled' && target.partsBill)
+    return { kind: 'partsBilled' };
   if (form.requires === 'clocksStopped' && target.clocks)
     return { kind: 'clocksStopped' };
   const table =
@@ -6474,6 +6481,20 @@ export function ownWorkForms(target: GuardMoveTarget): string[] {
             `${target.label} waits for its parts`,
             `Before an action on ${target.label}, what its lines ask for is compared with what was taken from stock.`,
             'partsTaken',
+          ),
+          form(
+            `${target.label} waits until its parts are back`,
+            `Before an action on ${target.label}, it is looked at whether something taken from stock for it is still out. The parts are named with their value.`,
+            'partsBack',
+          ),
+        ]
+      : []),
+    ...(target.partsBill
+      ? [
+          form(
+            `${target.label} waits until its parts are billed`,
+            `Before an action on ${target.label}, it is looked at whether something taken from stock for it, and not put back, is on no issued invoice. The parts are named with their value.`,
+            'partsBilled',
           ),
         ]
       : []),
