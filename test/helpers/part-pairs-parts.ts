@@ -2310,6 +2310,8 @@ export const NO_PART: Readonly<Record<string, string>> = {
   addPresentationRevision: 'colours and widths of a list',
   addRecordTemplateBindingRevision: 'suggested values of a form',
   unNarrowPermission: 'takes role.narrow off',
+  removeCompanyRule:
+    'takes a company rule off, which no owner puts on: only our own setup does',
   declareDocumentMatch:
     'needs an order, a delivery and a supplier bill of its own; not tried here',
 };

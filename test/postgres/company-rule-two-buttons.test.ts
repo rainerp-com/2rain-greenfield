@@ -176,9 +176,11 @@ test(
                 { line_number: '1', what, amount },
                 { parent: recordId },
               );
-            const button = await a.review(parts, recordId);
-            const made = await a.confirm(parts, button);
-            assert.equal(made.outcome, 'done', made.why);
+            await world.invoke(parts.replace(id('operation.'), ''), {
+              recordId,
+              expectedRevision: (await world.read('custom_hire', recordId))
+                .revision,
+            });
             return recordId;
           };
           const amounts = async (recordId: string) => {

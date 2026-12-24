@@ -18,7 +18,12 @@ import { staffRequestEntry } from '../../packages/postgres-provider/src/request-
 import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
 import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
 import { finishBase } from '../helpers/finish-designs.js';
-import { entity, JOB } from '../helpers/part-for-record-designs.js';
+import {
+  entity,
+  JOB,
+  ns,
+  relation,
+} from '../helpers/part-for-record-designs.js';
 import { shipped } from '../helpers/part-pairs-company.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { ownerSession } from '../helpers/staff-preview-client.js';
@@ -55,7 +60,14 @@ test('finished goods are refused in words until the installer opens them by name
       const drafted = async (label: string) => {
         const outcome = await review.drafting.draftStaffPreview(
           draftRecordAdditions(authored, entity(JOB), {
-            finishedGoods: { label, undoLabel: `${label} undone` },
+            finishedGoods: {
+              label,
+              undoLabel: `${label} undone`,
+              makes: {
+                item: relation(`${JOB}_makes`),
+                quantity: `${ns}field.${JOB}_how_many`,
+              },
+            },
           }),
           owner,
           base,
