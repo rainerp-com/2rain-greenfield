@@ -1566,6 +1566,10 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // Customize page; parity is asserted in due-again-customize.test.ts.
   'addMeterReading',
   'declareDue',
+  // JOB-RIGHT-1: the same form, linked from the Customize page; parity is
+  // asserted in kept-records.test.ts.
+  'declareKeptWhile',
+  'declareKeptLinks',
 ];
 /** Kinds the screen drafts only as members of another form's change set. */
 const INSIDE_FORMS: readonly CustomizationPatchKind[] = [

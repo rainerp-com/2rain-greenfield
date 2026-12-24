@@ -1,5 +1,7 @@
 # PAIRS-1 — which parts refuse to work together
 
+The counts below are PAIRS-1's own run. JOB-RIGHT-1 added four parts and answered their orders in `part-pairs.json`.
+
 139 parts (each change kind of Customize that is more than a picture, and each option of one that changes what happens), every two of
 them, one first and then the other. The company is neutral: Orders with lines, Jobs with tasks, Units that are stock, Bills, a customer.
 A part is drafted by the form's own function where there is one, applied as Save applies it, and compiled.
@@ -84,11 +86,9 @@ the 290 unclear refusals (1.1, 1.3, 1.4, 1.5). Paths: `CU/` = `packages/customiz
 
 ## 3. Silent: accepted, and nobody is told
 
-1. **A second action into the stage that posts, posts nothing.** Agreeing an order posts its fee. Add "Agree by phone", and an order agreed that
-   way has no journal entry. Shown on PostgreSQL: stage agreed, 0 entries, and Reopen runs. The approver reads only "New action on Orders". For the
-   same change stock says "leaves held stock as it is", approvals refuse, and a linked step into that stage is refused because "the posting
-   would be skipped". `CU/apply/lifecycle.ts` could ask or say the same.
-   Reproduce: `books.order`, then `stage.second`; `test/postgres/part-pairs-order.test.ts`, "STANDING GAP".
+1. **A second action into the stage that posts, posts nothing: cured by JOB-RIGHT-1.** It is refused in words when it is made, whichever of
+   the two comes last. An app that has one from before keeps it, posts what it posted, and says so before the yes, to the approver and in
+   Customize. `books.order`, then `stage.second`; `test/postgres/part-pairs-order.test.ts`.
 2. **The same with steps:** Agree makes the job, "Agree by phone" does not, and the review does not say so. `step.makes`, then `stage.second`.
 3. **A list made before a stage was added leaves it out:** a board, and planned demand when "Paused" comes later. `view.board`, then `stage.more`.
 

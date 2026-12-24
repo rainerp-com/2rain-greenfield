@@ -203,6 +203,7 @@ const suiteDefinitions = [
       'test/unit/invoice-words.test.ts',
       'test/unit/item-costs.test.ts',
       'test/unit/item-flow-customize.test.ts',
+      'test/unit/kept-records.test.ts',
       'test/unit/label-key.test.ts',
       'test/unit/labour-cost-routes.test.ts',
       'test/unit/language-conformance-ledger.test.ts',
