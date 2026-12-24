@@ -165,7 +165,10 @@ test(
         };
         const markIn = (shown: string) => {
           const mark = /write “([0-9A-F]{8})”/u.exec(shown)?.[1];
-          assert.ok(mark, shown);
+          assert.ok(
+            mark,
+            `what is owed again is not said, with no mark for a bill by hand: ${shown}`,
+          );
           return mark;
         };
         const cents = async (on: Hire) =>

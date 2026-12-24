@@ -250,12 +250,17 @@
         {
           "file": "test/postgres/hire-corrections-owed.test.ts",
           "name": "credited, billed by hand, and credited again on the first invoice: 60.00 is owed the second time too",
-          "expected": "bill CAD 60.00 by hand"
+          "expected": "^bill CAD 60\\.00 by hand\\n"
         },
         {
           "file": "test/postgres/hire-corrections-owed.test.ts",
           "name": "a credit for another reason is counted, named by its number, and said to be left out",
-          "expected": "bill CAD 20.00 by hand"
+          "expected": "^CAD 50\\.00 of it was credited \\(HC-\\n"
+        },
+        {
+          "file": "test/postgres/hire-corrections-owed.test.ts",
+          "name": "billed by hand for a booking that was taken back and booked again: that it is to be credited is said until it is",
+          "expected": "^what is owed again is not said, with no mark for a bill by hand: "
         }
       ]
     },
@@ -376,12 +381,22 @@
         {
           "file": "test/postgres/hire-corrections-owed.test.ts",
           "name": "the credited charge of a booking that was called off takes nothing off the next one: 150.00 is drafted",
-          "expected": "issuedChargesUnmatched|15000|credit"
+          "expected": "billing\\.issuedChargesUnmatched: Charges already issued for this record were worked out from its start on 4 May"
         },
         {
           "file": "test/postgres/hire-corrections-owed.test.ts",
           "name": "what of that charge is not credited yet is said beside the next one, and never taken off it",
-          "expected": "issuedChargesUnmatched|15000|credit"
+          "expected": "billing\\.issuedChargesUnmatched: Charges already issued for this record were worked out from its start on 4 May"
+        },
+        {
+          "file": "test/postgres/hire-corrections-owed.test.ts",
+          "name": "billed by hand for a booking that was taken back and booked again: that it is to be credited is said until it is",
+          "expected": "billing\\.issuedChargesUnmatched: Charges already issued for this record were worked out from its start on 4 May"
+        },
+        {
+          "file": "test/postgres/hire-corrections-owed.test.ts",
+          "name": "a credit that names no line is named with its amount after a take-back and in the reminder, and the whole is not asked again beside it",
+          "expected": "billing\\.issuedChargesUnmatched: Charges already issued for this record were worked out from its start on 4 May"
         }
       ]
     },
@@ -434,7 +449,7 @@
         {
           "file": "test/postgres/booking-commitments.test.ts",
           "name": "HIRE-CORRECT-1: down time follows the real return also when the hand-over was corrected in between, and stays where somebody ended it",
-          "expected": "strictly equal"
+          "expected": "down time stays ended by a return that was taken back after the hand-over was corrected"
         }
       ]
     },
