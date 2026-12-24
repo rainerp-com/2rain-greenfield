@@ -5,10 +5,13 @@
  * is placed as design data beside the owner's rule.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { COMPANY } from '../agent/agent-world.js';
 import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
 import { shipped } from '../helpers/part-pairs-company.js';
 import {
@@ -22,7 +25,7 @@ import { N, relation, type Json } from '../helpers/proof-world.js';
 import { composeSteps } from '../helpers/three-in-one-setup.js';
 import { timeWorld } from '../helpers/time-clock-world.js';
 
-const SET_JOB = `${N}operation.${SECTIONS}_set_job`;
+const SET_JOB = `${SECTIONS}_set_job`;
 const KEEPS =
   /MODULE_RECORD_KEPT.*While its Jobs is Agreed or Closed it stays as it was agreed, with its lines\. Nothing was changed\. To change it, first use “Back to quote” on the Jobs\./su;
 const JOINS =
@@ -42,7 +45,7 @@ test('no section is linked away from an agreed job, or to one', async () => {
   delete update.precondition;
   operations.push({
     ...update,
-    operationId: SET_JOB,
+    operationId: `${N}operation.${SET_JOB}`,
     label: 'Set the job',
     confirmation: 'humanRequired',
     effect: {
@@ -57,15 +60,44 @@ test('no section is linked away from an agreed job, or to one', async () => {
     customPermissionBindings(authored),
   );
   const { world } = await timeWorld('kept-links', release);
-  const press = async (operation: string, id: string, more: Json = {}) =>
+  const press = (operation: string, id: string, more: Json = {}) =>
     refusal(
-      world.invoke(operation.replace(`${N}operation.`, ''), {
-        recordId: id,
-        expectedRevision: (
-          await world.read(operation.includes(SECTIONS) ? SECTIONS : JOBS, id)
-        ).revision,
-        ...more,
-      } as never),
+      world.runtime.entry.run(
+        { headers: { cookie: 'northstar-demo-actor=manager' } },
+        async (view) => {
+          const operationId = `${N}operation.${operation}`;
+          const input = {
+            recordId: id,
+            expectedRevision: (
+              await world.read(
+                operation.startsWith(SECTIONS) ? SECTIONS : JOBS,
+                id,
+              )
+            ).revision,
+            ...more,
+          } as never;
+          return world.runtime.operationGateway.invoke(
+            view,
+            {
+              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+              operationId,
+              input,
+              idempotencyKey: randomUUID(),
+              confirmationGrant:
+                world.runtime.operationMediation.issueConfirmationGrant(
+                  view,
+                  operationId,
+                  input,
+                ),
+            },
+            world.runtime.operationMediation.issueInvocation(
+              view,
+              'UI',
+              COMPANY,
+            ),
+          );
+        },
+      ),
     );
   const job = async (agreed: boolean) => {
     const { recordId } = await world.create(JOBS, { name: 'Gate' });

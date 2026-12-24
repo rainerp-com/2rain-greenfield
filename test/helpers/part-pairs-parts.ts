@@ -528,6 +528,46 @@ part(
   { needs: ['stages', 'stock'] },
 );
 part(
+  'rule.partsBack',
+  'An order is cancelled when nothing taken is still out',
+  'guardMove',
+  waits(ORDER, 'Cancel', { kind: 'partsBack' }),
+  { needs: ['stages', 'stock'] },
+);
+part(
+  'rule.partsBilled',
+  'An order finishes when what was taken is billed',
+  'guardMove',
+  waits(ORDER, 'Finish', { kind: 'partsBilled' }),
+  { needs: ['stages', 'raise.billTaken'] },
+);
+part(
+  'kept.while',
+  'A started job stays as it is while its order is agreed',
+  'declareKeptWhile',
+  {
+    kind: 'declareKeptWhile',
+    entity: entity(JOB),
+    link: relation(`${JOB}_order`),
+    linkedStates: [`${NS}:state.${ORDER}_agreed`],
+    states: ['under_way', 'finished'].map((one) => `${NS}:state.${JOB}_${one}`),
+    actions: ['start', 'put_back'].map(
+      (one) => `${NS}:transition.${JOB}_${one}`,
+    ),
+  },
+  { needs: ['stages'] },
+);
+part(
+  'kept.links',
+  'A job can be archived while bills name it',
+  'declareKeptLinks',
+  {
+    kind: 'declareKeptLinks',
+    entity: entity(JOB),
+    links: [relation(`${BILL}_lines_job`)],
+  },
+);
+part(
   'rule.clocksStopped',
   'A job finishes when nobody is clocked in',
   'guardMove',

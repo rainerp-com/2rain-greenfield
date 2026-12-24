@@ -9,7 +9,12 @@ import { randomUUID } from 'node:crypto';
 
 import { BillingPlanSchema } from '../../packages/canonical-model/src/billing.js';
 import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
-import { customPermissionBindings } from '../../packages/customization/src/apply.js';
+import { unpostedMoveSentence } from '../../packages/canonical-model/src/posting-entrances.js';
+import {
+  applyCustomizationPatches,
+  customPermissionBindings,
+} from '../../packages/customization/src/apply.js';
+import type { CustomizationPatch } from '../../packages/customization/src/patch.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
@@ -49,9 +54,12 @@ export const LIVE_PARTS = [
 export function releaseOf(ids: readonly string[]) {
   const tried = tryParts(ids.map(partOf));
   assert.equal(tried.stage, 'worked', `${tried.at ?? ''}: ${tried.said ?? ''}`);
+  return releaseFrom(tried.authored!);
+}
+function releaseFrom(design: Row) {
   // The built-in receipt also books its cost, as a company in stock
   // accounting needs.
-  const authored = withReceiptBooks(tried.authored!) as Row;
+  const authored = withReceiptBooks(design) as Row;
   authored.package = shipped().package;
   return {
     authored,
@@ -240,12 +248,30 @@ async function orderOn(name: string, release: unknown, more: Values = {}) {
 }
 
 /**
- * An order that posts its fee when it is agreed, and a second action into the
- * same stage: what each says, and how many journal entries there are.
+ * An app from before JOB-RIGHT-1: an order posts its fee when it is agreed, and
+ * a second action into the same stage was accepted. Such a design is applied
+ * again as it was recorded. What the action says and does, and how many
+ * journal entries there are.
  */
 export async function secondWayIn(name: string) {
-  const { release } = releaseOf(['stage.plain', 'books.order', 'stage.second']);
-  const on = await orderOn(name, release);
+  const { authored: before } = tryParts(
+    ['stage.plain', 'books.order'].map(partOf),
+  );
+  const applied = applyCustomizationPatches(
+    before!,
+    [SECOND_WAY],
+    undefined,
+    false,
+    undefined,
+    undefined,
+    undefined,
+    true,
+  );
+  assert.equal(applied.status, 'applied', JSON.stringify(applied));
+  const on = await orderOn(
+    name,
+    releaseFrom((applied as { authored: Row }).authored).release,
+  );
   const entries = async () =>
     (
       await on.admin.query(
@@ -253,7 +279,19 @@ export async function secondWayIn(name: string) {
         [on.tenant, on.recordId],
       )
     ).rowCount;
+  const says = (action: string) =>
+    on.run('manager', (view) =>
+      Promise.resolve(
+        unpostedMoveSentence(
+          view.projections.query.payload,
+          view.projections.operation.payload,
+          `${NS}:operation.${ORDER}_action_${action}`,
+        ),
+      ),
+    );
   return {
+    says: await says('agree_by_phone'),
+    agreeSays: await says('agree'),
     phone: await on.press('action_agree_by_phone'),
     stage: await on.stage(),
     entries: await entries(),
@@ -261,6 +299,12 @@ export async function secondWayIn(name: string) {
     after: await on.stage(),
   };
 }
+const SECOND_WAY = {
+  kind: 'extendLifecycle',
+  entity: `${NS}:entity.${ORDER}`,
+  states: [],
+  transitions: [{ label: 'Agree by phone', from: 'Draft', to: 'Agreed' }],
+} as const satisfies CustomizationPatch;
 
 /**
  * The fee of an order published from the order after it was agreed, on a

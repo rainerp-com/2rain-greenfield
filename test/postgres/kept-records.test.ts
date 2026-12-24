@@ -84,7 +84,8 @@ test('what was agreed stays', { timeout: 900_000 }, (t) =>
         assert.equal(await price(id), '0.00');
       },
     );
-    await w.ship(KEPT_RULES);
+    // Two changes, each live by itself, so that the last can be rolled back.
+    for (const rule of KEPT_RULES) await w.ship([rule]);
 
     await t.test('10,000.00 stays through every path', async () => {
       const { id, north, task } = await agreed();
@@ -158,6 +159,7 @@ test('what was agreed stays', { timeout: 900_000 }, (t) =>
       const north = await section({ amount: '10000' }, { job: id });
       await w.move(SECTIONS, north, 'include');
       const table = await tableOf(id);
+      const task = await line(north, 'Weld');
       const other = await w.pool.connect();
       try {
         // Somebody is agreeing the job and has not finished.
@@ -167,13 +169,14 @@ test('what was agreed stays', { timeout: 900_000 }, (t) =>
           [id],
         );
         assert.match(
-          await archive(SECTIONS, north),
+          await archive(LINES, task),
           /Somebody is working on this Jobs at the moment\. Nothing was changed\. Try again\./u,
         );
       } finally {
         await other.query('ROLLBACK');
         other.release();
       }
+      assert.equal(await archive(LINES, task), 'succeeded');
       assert.equal(await price(id), '10000.00');
       // Really at once: whoever is first, an agreed 10,000.00 never shrinks.
       for (let round = 0; round < 6; round += 1) {
