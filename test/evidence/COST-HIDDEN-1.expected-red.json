@@ -143,7 +143,7 @@
       "name": "cost-hidden-after-a-write",
       "claim": "An operation returns the item it wrote under its own permission, which shows nobody a cost.",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
-      "original": "    return readBackWithoutItemCosts(this.currentPolicy, view, result);",
+      "original": "    return readBackWithoutGuardedFields(this.currentPolicy, view, result);",
       "replacement": "    return result;",
       "test": {
         "files": ["test/postgres/item-cost-hidden.test.ts"],
@@ -179,8 +179,8 @@
       "name": "cost-hidden-price-by-its-writer",
       "claim": "Only a person who may write the purchase line gets the price it starts from.",
       "file": "packages/runtime/src/item-costs.ts",
-      "original": "  return writes !== null && held(new Map([[writes, startsPriceOf]]));",
-      "replacement": "  return writes !== '';",
+      "original": "    writes !== null &&\n    holdsReads(policy, view, new Map([[writes, startsPriceOf]]))\n",
+      "replacement": "    writes !== ''\n",
       "test": {
         "files": ["test/postgres/item-cost-hidden.test.ts"],
         "namePattern": "an item’s standard cost is shown only to a person who may read what items cost"
@@ -197,8 +197,8 @@
       "name": "cost-hidden-in-reports",
       "claim": "A report that sums an item's cost is withheld whole without the cost reads: its own grants do not say who may read costs.",
       "file": "packages/runtime/src/semantic-query-gateway.ts",
-      "original": "      !(await mayReadItemCosts(this.currentPolicy, view))\n    )\n      return null;",
-      "replacement": "      (await mayReadItemCosts(this.currentPolicy, view)) === null\n    )\n      return null;",
+      "original": "    if ((await fieldsWithheldFrom(this.currentPolicy, view, report)).size)\n      return null;",
+      "replacement": "    if ((await fieldsWithheldFrom(this.currentPolicy, view, report)).size < 0)\n      return null;",
       "test": {
         "files": ["test/unit/report-authorization.test.ts"],
         "namePattern": "a report that sums an item’s standard cost"

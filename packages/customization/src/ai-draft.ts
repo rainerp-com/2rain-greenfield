@@ -72,6 +72,7 @@ import {
   DRAFTER_SELECTION_SCHEMAS,
   CHANGE_SET_SELECTION_KINDS,
   CHANGE_SET_SELECTIONS,
+  DRAFTER_KINDS,
   MAX_CHOSEN_DRAFTER_KINDS,
   NEED_KINDS,
   changeSetSelectionLines,
@@ -921,9 +922,10 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
     ),
     ...(targets.builtInLinkSources?.length
       ? [
-          'Built-in company documents that may take a later addLink (entity), optional only, whose target is a record type you built (custom_):',
+          'Built-in records that may take a later addLink (entity), optional only, whose target is a record type you built (custom_); a shared one links only to a target that is not company owned:',
           ...targets.builtInLinkSources.map(
-            (source) => `- ${source.entityId} — ${source.label}`,
+            (source) =>
+              `- ${source.entityId} — ${source.label}${source.sharedTargetsOnly ? ' (shared)' : ''}`,
           ),
         ]
       : []),
@@ -942,6 +944,16 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           ...targets.approvedMoves.map(
             (move) =>
               `- ${move.entityId} "${move.action}" — ${move.label}: approver ${move.roleKey ?? 'not named (anyone who may approve)'}, requesterMayDecide ${String(move.requesterMayDecide)}`,
+          ),
+        ]
+      : []),
+    // SIGNIN-PAGE-1: only the signed-in page's drafter lists these.
+    ...(targets.namedMoves?.length
+      ? [
+          'Moves and stages of the record types (a change names a move by its label):',
+          ...targets.namedMoves.map(
+            ({ entityId, label, moves, stages }) =>
+              `- ${entityId} — ${label}: moves ${moves.map((move) => JSON.stringify(move)).join(', ')}; stages ${stages.map((stage) => JSON.stringify(stage)).join(', ')}`,
           ),
         ]
       : []),
@@ -1272,8 +1284,19 @@ export interface DraftingOptions<T> {
    * the customer invoice types in this list; absent, none is offered.
    */
   readonly receiptReadable?: readonly StaffLineReference[];
+  /**
+   * SIGNIN-PAGE-1: the only kinds offered and accepted (the signed-in page's
+   * open kinds). Absent, every catalog kind.
+   */
+  readonly kinds?: readonly DrafterKindName[];
   readonly signal?: AbortSignal;
 }
+
+/** The catalog kinds this request may use. */
+const catalogKinds = (options: Pick<DraftingOptions<never>, 'kinds'>) =>
+  options.kinds
+    ? DRAFTER_CATALOG_KINDS.filter((kind) => options.kinds!.includes(kind))
+    : DRAFTER_CATALOG_KINDS;
 
 export interface CheckedDraft<T> {
   readonly status: 'checked';
@@ -1537,7 +1560,7 @@ export async function draftPatchFromRequest<T = never>(
   for (let round = 0; ; round += 1) {
     const askable =
       round === 0
-        ? DRAFTER_CATALOG_KINDS.filter((kind) => !kinds.includes(kind))
+        ? catalogKinds(options).filter((kind) => !kinds.includes(kind))
         : [];
     const drafted = await draftWithKinds(
       model,
@@ -1687,15 +1710,16 @@ type KindChoice =
   | Extract<DraftedRequest, { status: 'invalid' }>;
 
 /** Reads a first-stage answer: known catalog kinds only, at most the cap. */
-export function readKindChoice(input: unknown): KindChoice {
+export function readKindChoice(
+  input: unknown,
+  catalog: readonly string[] = DRAFTER_CATALOG_KINDS,
+): KindChoice {
   const listed = (input as { kinds?: unknown } | null)?.kinds;
   if (!Array.isArray(listed) || listed.length === 0)
     return { status: 'invalid', issues: ['list at least one kind'] };
   const names = [...new Set(listed)].filter((kind) => kind !== 'changeSet');
   const unknown = names.filter(
-    (kind) =>
-      !isDrafterKind(kind) ||
-      !(DRAFTER_CATALOG_KINDS as readonly string[]).includes(kind),
+    (kind) => !isDrafterKind(kind) || !catalog.includes(kind),
   );
   if (unknown.length)
     return {
@@ -1723,7 +1747,15 @@ async function chooseDrafterKinds<T>(
   targets: CustomizationTargets,
   options: DraftingOptions<T>,
 ): Promise<KindChoice> {
-  const system = kindChoiceSystemPrompt(targets);
+  const names = catalogKinds(options);
+  const system = kindChoiceSystemPrompt(
+    targets,
+    options.kinds &&
+      drafterCatalogLines(
+        Object.fromEntries(names.map((kind) => [kind, DRAFTER_KINDS[kind]])),
+      ),
+  );
+  const tool = options.kinds ? kindChoiceTool(names) : KIND_CHOICE_TOOL;
   const calls =
     1 + Math.min(1, options.maximumRepairs ?? MAXIMUM_DRAFT_REPAIRS);
   const conversation: DraftingConversationEntry[] = [{ role: 'user', text }];
@@ -1736,7 +1768,7 @@ async function chooseDrafterKinds<T>(
     const answer = await model.next({
       conversation,
       system,
-      tools: [KIND_CHOICE_TOOL],
+      tools: [tool],
     });
     conversation.push({
       ...(answer.providerContent !== undefined
@@ -1762,7 +1794,7 @@ async function chooseDrafterKinds<T>(
     }
     const choice =
       answer.toolCalls.length === 1
-        ? readKindChoice(call.input)
+        ? readKindChoice(call.input, names)
         : {
             status: 'invalid' as const,
             issues: ['choose the kinds in one tool call'],

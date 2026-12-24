@@ -1,4 +1,4 @@
-// postgres-suite: postgres-287 (estimate 120 s)
+// postgres-suite: postgres-295 (estimate 120 s)
 /**
  * NARROW-SCREENS-1: signing in with a passkey, Today as a signed-in person,
  * Manage sign-in, Manage staff and Decisions, measured on a phone and a small

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-318 (estimate 220 s)
+// postgres-suite: postgres-323 (estimate 220 s)
 /**
  * CREDIT-AHEAD-1 on PostgreSQL: the button for time not used pressed twice, by
  * two people at once and with one connection; a draft whose time changed since;
@@ -90,6 +90,14 @@ test(
         async () => {
           const on = await w.late(AHEAD, 10);
           await (await w.review(on)).confirm();
+          // The tenth day still counts, so the amount is the same: only the
+          // dates it was worked out from tell that it is stale.
+          await on.correct(9.5);
+          await assert.rejects(
+            w.issueCredit(on),
+            /changed|source/iu,
+            'a draft of other dates was issued',
+          );
           await on.correct(12);
           await assert.rejects(w.issueCredit(on), /changed|source|again/iu);
           assert.equal(

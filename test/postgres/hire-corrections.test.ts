@@ -1,4 +1,4 @@
-// postgres-suite: postgres-320 (estimate 200 s)
+// postgres-suite: postgres-325 (estimate 200 s)
 /**
  * HIRE-CORRECT-1, slice 2: what was recorded of a hand-over or a return is put
  * right, and stock says at every moment what the booking says. Counted by hand:

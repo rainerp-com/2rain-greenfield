@@ -1,4 +1,4 @@
-// postgres-suite: postgres-306 (estimate 80 s)
+// postgres-suite: postgres-313 (estimate 80 s)
 /**
  * PAUSE-RENT-1 where hours are billed by meter readings: down time that is
  * entered after a bill asks for the readings it needs before anything else is

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-257 (estimate 100 s)
+// postgres-suite: postgres-263 (estimate 100 s)
 /**
  * INVOICE-WORDS-1 on PostgreSQL, Generate charges under a rule with several
  * prices (hour, day, week, 28 days): the button writes which rates it used,

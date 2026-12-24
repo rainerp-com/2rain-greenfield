@@ -47,10 +47,10 @@ import {
 } from './occurrences.js';
 import { periodUsage, readingSegments } from './meter-readings.js';
 import { committedIntervalId } from './service-use.js';
-import { unreadPauseEdges } from '../../../canonical-model/src/billing-pauses.js';
 import {
   issuedChargesUnmatched,
   pauseNeedsReadings,
+  unreadPauseEdges,
 } from '../../../canonical-model/src/billing-refusals.js';
 import {
   compileRatePlan,

@@ -278,7 +278,7 @@
         {
           "file": "test/postgres/credit-ahead-press.test.ts",
           "name": "a draft whose return was corrected since cannot be issued",
-          "expected": "Missing expected rejection"
+          "expected": "a draft of other dates was issued"
         }
       ]
     },

@@ -323,7 +323,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
       AND u.evidence_kind='use' AND NOT u.voided AND u.effective_end<=p.effective_start)
 $$;
 
--- 0278 whole. `correctActuals` also takes back the last hand-over or return of a unit, a return is
+-- 0282 whole. `correctActuals` also takes back the last hand-over or return of a unit, a return is
 -- measured from when it came back, and down time that a return ended moves with it.
 CREATE OR REPLACE FUNCTION north_star_internal.booking_fulfil(previous platform.booking_commitments,d platform.booking_resources,
   dest platform.booking_resources,command text,input jsonb,binding jsonb,decision timestamptz,effective timestamptz)
@@ -541,7 +541,7 @@ DECLARE
   IF NOT EXISTS (SELECT FROM platform.booking_commitments saved WHERE saved IS NOT DISTINCT FROM f)
     THEN RAISE EXCEPTION 'booking.evidenceMismatch'; END IF;
   RETURN f; END $$;
--- 0278 whole: a role that moves stock may correct its use when its correction moves stock too.
+-- 0282 whole: a role that moves stock may correct its use when its correction moves stock too.
 CREATE OR REPLACE FUNCTION north_star_internal.booking_apply(r uuid, expected_fence bigint, action text, key uuid, input jsonb, actor jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -954,7 +954,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $$
           AND op#>>'{booking,slotId}'=f.slot_id AND op#>>'{booking,ownerEntity}'=own.entity_id)
 $$;
 
--- 0278 whole, plus these.
+-- 0282 whole, plus these.
 CREATE OR REPLACE FUNCTION platform.booking_owner_live(r uuid,fence_number bigint,qid text,id uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
 DECLARE own platform.booking_owner_cursors; bookings jsonb; exchanged jsonb; down jsonb; corrections jsonb; stock jsonb; undone jsonb; corrected jsonb; zone text; as_of timestamptz:=statement_timestamp(); BEGIN

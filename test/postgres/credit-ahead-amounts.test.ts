@@ -1,4 +1,4 @@
-// postgres-suite: postgres-317 (estimate 260 s)
+// postgres-suite: postgres-323 (estimate 260 s)
 /**
  * CREDIT-AHEAD-1 on PostgreSQL. 28 days are billed ahead at 1,000.00 and a
  * waiver of 12 %, 120.00; the invoice is issued once they have passed and the

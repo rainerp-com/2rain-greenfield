@@ -8,7 +8,7 @@ import {
   parseCalculatedDisplayProjection,
   type CalculatedDisplayProjectionEntry,
 } from '../../canonical-model/src/calculated-display-projection.js';
-import { itemCostFieldIds } from './item-costs.js';
+import { guardedFieldIds } from './agreed-prices.js';
 import type { RequestRuntimeView } from './request-runtime-view.js';
 import type {
   RegisteredQueryDefinition,
@@ -91,7 +91,7 @@ export function withCalculatedDisplay(
   };
   // COST-HIDDEN-1: the gateway took a cost this one is worked out from out of
   // the query, so it is not worked out; the answer names it as withheld.
-  const costs = itemCostFieldIds(view);
+  const costs = guardedFieldIds(view);
   const takenOut = ({ operand }: BoundDisplayOperand) =>
     operand.kind === 'field' &&
     costs.has(operand.fieldId) &&

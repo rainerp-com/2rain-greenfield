@@ -203,7 +203,7 @@
     {
       "name": "unit-stock-instant-compared",
       "claim": "The database itself compares the instant of the stock with the booking's. Without the comparison a transfer at another instant is taken for the booking's.",
-      "file": "db/migrations/0279_booking_corrections.sql",
+      "file": "db/migrations/0284_booking_corrections.sql",
       "original": "bool_and(m.effective_at=date_trunc('milliseconds',h.effective_at))",
       "replacement": "bool_and(m.effective_at IS NOT NULL)",
       "test": {

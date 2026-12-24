@@ -1,7 +1,7 @@
 # BILLED-CHARGE-1 — a charge on an issued invoice can no longer be changed, archived or billed again
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by batch 264; its full CI run is named there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51490789579
 Branch `packet/BILLED-CHARGE-1` from `packet/BATCH-263`, its tip 088454c48 merged; that branch has moved on since, and its newer tip is not merged here. Money: Critical. No migration, reader rung, permission, grant, option, screen or dependency. Shard 302 is provisional.
 
 ## The fault, reproduced first (commit e9e125154, red on the unchanged code)

@@ -89,10 +89,9 @@ import {
 
 import type { TrustedRequestContext } from './request-context.js';
 import { calculatedDisplaysForQuery } from './calculated-display.js';
+import { fieldsWithheldFrom } from './agreed-prices.js';
 import {
   dependentQueryWithoutFields,
-  itemCostFieldIds,
-  mayReadItemCosts,
   queryWithoutFields,
   resultWithoutFields,
 } from './item-costs.js';
@@ -900,12 +899,9 @@ export class SemanticQueryGateway {
   ) {
     assertRequestRuntimeView(view);
     if (!this.executor?.executeGrouped) return null;
-    // COST-HIDDEN-1: a report that reads an item's standard cost, in a column,
-    // a sum, a group or a filter, is withheld whole.
-    if (
-      namesField(report, itemCostFieldIds(view)) &&
-      !(await mayReadItemCosts(this.currentPolicy, view))
-    )
+    // COST-HIDDEN-1: a report that reads an item's standard cost or an agreed
+    // price, in a column, a sum, a group or a filter, is withheld whole.
+    if ((await fieldsWithheldFrom(this.currentPolicy, view, report)).size)
       return null;
     const collection = reportCollection(report);
     const list = registeredQueryFromPinnedView(view, collection.queryId);
@@ -1613,7 +1609,7 @@ export class SemanticQueryGateway {
     // person who may not read what items cost, the standard costs leave the
     // query itself, so nothing below can read, search, sort, filter, match or
     // add them up; the answer names them as withheld.
-    const hidden = await this.#withheldCosts(
+    const hidden = await this.#withheldFields(
       view,
       definition,
       request.arguments,
@@ -2182,22 +2178,23 @@ export class SemanticQueryGateway {
   }
 
   /**
-   * COST-HIDDEN-1: which fields that this request reads are withheld from the
-   * person because they tell what an item costs. The right is asked only when
-   * the query or the request names one.
+   * COST-HIDDEN-1, EXT-FIELDS-1: which fields that this request reads are
+   * withheld from the person because they tell what an item costs or a price
+   * agreed with a customer. A right is asked only when the query or the
+   * request names such a field.
    */
-  async #withheldCosts(
+  #withheldFields(
     view: IssuedRequestRuntimeView,
     definition: RegisteredSemanticQueryDefinition,
     argumentsValue: ImmutableJsonValue,
     startsPriceOf?: string,
   ): Promise<ReadonlySet<string>> {
-    const costs = itemCostFieldIds(view);
-    return (namesField(definition, costs) ||
-      namesField(argumentsValue, costs)) &&
-      !(await mayReadItemCosts(this.currentPolicy, view, startsPriceOf))
-      ? costs
-      : new Set();
+    return fieldsWithheldFrom(
+      this.currentPolicy,
+      view,
+      [definition, argumentsValue],
+      startsPriceOf,
+    );
   }
 
   /**
@@ -2213,17 +2210,15 @@ export class SemanticQueryGateway {
     fieldIds: readonly string[],
   ): Promise<RegisteredQueryDefinition | undefined> {
     const dependent = registeredQueryFromPinnedView(view, queryId);
-    const costs = itemCostFieldIds(view);
-    if (
-      !dependent ||
-      !namesField(
-        [fieldIds, dependent.filter, dependent.filterPlan ?? null],
-        costs,
-      ) ||
-      (await mayReadItemCosts(this.currentPolicy, view))
-    )
-      return dependent;
-    return dependentQueryWithoutFields(view, queryId, costs);
+    if (!dependent) return dependent;
+    const hidden = await fieldsWithheldFrom(this.currentPolicy, view, [
+      fieldIds,
+      dependent.filter,
+      dependent.filterPlan ?? null,
+    ]);
+    return hidden.size
+      ? dependentQueryWithoutFields(view, queryId, hidden)
+      : dependent;
   }
 
   /**
@@ -2241,7 +2236,7 @@ export class SemanticQueryGateway {
     return answeredFields(
       view,
       definition,
-      await this.#withheldCosts(view, definition, null),
+      await this.#withheldFields(view, definition, null),
     );
   }
 

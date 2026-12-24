@@ -107,7 +107,7 @@
     {
       "name": "booking-class-place-command",
       "claim": "A class place is changed only by the class commands; a unit command naming a place's booking is refused.",
-      "file": "db/migrations/0279_booking_corrections.sql",
+      "file": "db/migrations/0284_booking_corrections.sql",
       "original": "IF prior_fact.parent_id IS NOT NULL THEN RAISE EXCEPTION 'booking.classPlaceOperationRequired'; END IF;",
       "replacement": "/* the place guard is removed */",
       "test": {
@@ -125,7 +125,7 @@
     {
       "name": "booking-class-overdue-pin",
       "claim": "Possession past the agreed return prevents a new pin on that unit.",
-      "file": "db/migrations/0279_booking_corrections.sql",
+      "file": "db/migrations/0284_booking_corrections.sql",
       "original": "IF NEW.parent_id IS NOT NULL AND NOT isempty(proposed)",
       "replacement": "IF false AND NEW.parent_id IS NOT NULL AND NOT isempty(proposed)",
       "test": {
@@ -233,7 +233,7 @@
     {
       "name": "booking-class-confirm-through-outage",
       "claim": "Confirming a hold kept through an outage cannot commit the broken unit.",
-      "file": "db/migrations/0279_booking_corrections.sql",
+      "file": "db/migrations/0284_booking_corrections.sql",
       "original": "  IF unchanged AND NEW.quantity<=OLD.quantity AND NOT (OLD.state='hold' AND NEW.state='confirmed') THEN RETURN NEW; END IF;",
       "replacement": "  IF unchanged THEN RETURN NEW; END IF;",
       "test": {

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-226 (estimate 239 s)
+// postgres-suite: postgres-233 (estimate 239 s)
 /**
  * BOOKING-SLOT-2 (docs/design-notes/BOOKING-SLOT.md §3.2, test P): a tracked
  * role built by the Customize members hands a unit over (Start) and takes it

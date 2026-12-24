@@ -1,4 +1,4 @@
-// postgres-suite: postgres-298 (estimate 90 s)
+// postgres-suite: postgres-306 (estimate 90 s)
 /**
  * MERGE-RECORDS-1, review round 3, on PostgreSQL in a company without stock
  * accounting: a slip put back whole after its part was merged away; a built-in

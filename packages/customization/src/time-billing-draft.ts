@@ -14,6 +14,7 @@ import { z } from 'zod';
 
 import { generationChoiceProblem } from './apply/document-generation.js';
 import { isTenantId } from './apply/shared.js';
+import { FIXED_MONEY_CURRENCIES } from './patch.js';
 import { chosenStages } from './bill-stage-words.js';
 import {
   DeclareDocumentGenerationSchema,
@@ -75,8 +76,12 @@ interface Mapping {
   readonly source: string;
   readonly document: string;
   readonly customer: string;
+  /** The record's currency field, or one currency code for every record. */
   readonly currency: string;
 }
+/** EXT-FIELDS-1: a selling rate kept in one currency bills in that currency. */
+const currencyOf = (currency: string) =>
+  /^[A-Z]{3}$/u.test(currency) ? { code: currency } : { fieldId: currency };
 const mappingKey = (m: Mapping) =>
   JSON.stringify([m.source, m.document, m.customer, m.currency]);
 
@@ -105,7 +110,7 @@ function member(
       kind: 'bill',
       document: mapping.document,
       counterparty: mapping.customer,
-      currency: { fieldId: mapping.currency },
+      currency: currencyOf(mapping.currency),
       lines: { kind: 'time', ...lines },
       earned: { kind: 'worked' },
     },
@@ -147,7 +152,7 @@ export function timeBillingTargets(source: unknown): TimeBillingTarget[] {
         r.sourceEntity.targetId === entityId &&
         active(r),
     );
-  /** The declared currency field of an amount; '' for a fixed currency. */
+  /** The currency of each amount: its field, or its one code. */
   const amountsOf = (entityId: string) =>
     new Map(
       (
@@ -157,13 +162,23 @@ export function timeBillingTargets(source: unknown): TimeBillingTarget[] {
                 reportSource?: {
                   amounts?: readonly {
                     fieldId: string;
-                    currency: { kind: string; fieldId?: string };
+                    currency: {
+                      kind: string;
+                      fieldId?: string;
+                      currencyCode?: string;
+                    };
                   }[];
                 };
               }
             | undefined
         )?.reportSource?.amounts ?? []
-      ).map((a) => [a.fieldId, a.currency.fieldId ?? ''] as const),
+      ).map(
+        (a) =>
+          [
+            a.fieldId,
+            a.currency.fieldId ?? a.currency.currencyCode ?? '',
+          ] as const,
+      ),
     );
   const number = (f: Field) =>
     f.fieldType.kind === 'exactDecimalFieldType' ||
@@ -173,6 +188,11 @@ export function timeBillingTargets(source: unknown): TimeBillingTarget[] {
     return fieldsOf(entityId).filter(
       (f) => number(f) && !amounts.has(f.fieldId),
     );
+  };
+  /** EXT-FIELDS-1: the amounts kept in `code` on every record. */
+  const amountsIn = (code: string) => (entityId: string) => {
+    const amounts = amountsOf(entityId);
+    return fieldsOf(entityId).filter((f) => amounts.get(f.fieldId) === code);
   };
   const labelOf = (entityId: string) =>
     def.entities.find((e) => e.entityId === entityId)?.label ?? entityId;
@@ -236,14 +256,16 @@ export function timeBillingTargets(source: unknown): TimeBillingTarget[] {
           f.fieldType.kind === 'textFieldType' &&
           f.fieldType.maximumLength === 3,
       );
-      const rates: TimeBillingChoice[] = [
-        ...plainNumbers(source).map((f) => ({
+      const ratesOf = (
+        valuesOf: (entityId: string) => readonly Field[],
+      ): TimeBillingChoice[] => [
+        ...valuesOf(source).map((f) => ({
           id: rateKey({ fieldId: f.fieldId }),
           label: `${f.label} of the ${entity.label}`,
         })),
         ...linksOf(source).flatMap((link) =>
           // A built-in number (a credit limit) is not a price of time.
-          plainNumbers(link.targetEntity.targetId)
+          valuesOf(link.targetEntity.targetId)
             .filter((f) => /:field\.custom_/u.test(f.fieldId))
             .map((f) => ({
               id: rateKey({ via: link.relationId, fieldId: f.fieldId }),
@@ -268,7 +290,7 @@ export function timeBillingTargets(source: unknown): TimeBillingTarget[] {
                   record: own.relationId,
                 })),
             );
-            return plainNumbers(table.entityId).flatMap((f) =>
+            return valuesOf(table.entityId).flatMap((f) =>
               [undefined, ...persons].flatMap((person) =>
                 [undefined, ...shared]
                   .filter(
@@ -302,6 +324,11 @@ export function timeBillingTargets(source: unknown): TimeBillingTarget[] {
             );
           }),
       ];
+      const rates = ratesOf(plainNumbers);
+      // One currency for every record: a rate kept in it bills in it.
+      const fixed = FIXED_MONEY_CURRENCIES.filter(
+        (code) => ratesOf(amountsIn(code)).length > 0,
+      );
       const stages = billStagesOf(def, source);
       const machine = def.stateMachines.find(
         (m) => m.entity.targetId === source && active(m),
@@ -309,16 +336,21 @@ export function timeBillingTargets(source: unknown): TimeBillingTarget[] {
       for (const customer of linksOf(source).filter(
         (r) => r.targetEntity.targetId === party,
       ))
-        for (const currency of currencies.length ? currencies : codes) {
+        for (const currency of [
+          ...(currencies.length ? currencies : codes),
+          ...fixed,
+        ]) {
+          const always = typeof currency === 'string';
+          const kept = always ? currency : currency.fieldId;
           const mapping: Mapping = {
             source,
             document: item.entityId,
             customer: customer.relationId,
-            currency: currency.fieldId,
+            currency: kept,
           };
           // An amount of the record bills only in the currency it is kept in.
-          const own = [...amountsOf(source)]
-            .filter(([, field]) => field === currency.fieldId)
+          const own = [...(always ? [] : amountsOf(source))]
+            .filter(([, field]) => field === kept)
             .map(([fieldId]) =>
               fieldsOf(source).find((f) => f.fieldId === fieldId),
             )
@@ -327,7 +359,9 @@ export function timeBillingTargets(source: unknown): TimeBillingTarget[] {
               id: rateKey({ fieldId: f.fieldId }),
               label: `${f.label} of the ${entity.label}`,
             }));
-          const offered = [...own, ...rates];
+          const offered = always
+            ? ratesOf(amountsIn(currency))
+            : [...own, ...rates];
           const roles = roleFieldId
             ? (item.posting?.counterRole.allowedRoleIds ?? []).map((id) => ({
                 id,
@@ -351,7 +385,7 @@ export function timeBillingTargets(source: unknown): TimeBillingTarget[] {
             continue;
           result.push({
             mapping: mappingKey(mapping),
-            description: `${entity.label} → ${labelOf(item.entityId)} · ${linkLabel(customer.relationId)} · ${currency.label}`,
+            description: `${entity.label} → ${labelOf(item.entityId)} · ${linkLabel(customer.relationId)} · ${always ? `always ${currency}` : currency.label}`,
             rates: offered,
             describe,
             states: (machine?.states ?? [])

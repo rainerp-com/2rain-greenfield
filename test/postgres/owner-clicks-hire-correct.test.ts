@@ -1,4 +1,4 @@
-// postgres-suite: postgres-319 (estimate 260 s)
+// postgres-suite: postgres-324 (estimate 260 s)
 /**
  * HIRE-CORRECT-1, clicked by the owner alone from a blank company, under the
  * rules of owner-clicks-rental.test.ts. The owner ticks two boxes in the form

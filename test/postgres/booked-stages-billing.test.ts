@@ -1,4 +1,4 @@
-// postgres-suite: postgres-185 (estimate 270 s)
+// postgres-suite: postgres-189 (estimate 270 s)
 /**
  * BOOKED-STAGES-1 (review round 1, B1) on PostgreSQL: the hours really used
  * differ from the dates of a contracted record. Generate charges refuses and

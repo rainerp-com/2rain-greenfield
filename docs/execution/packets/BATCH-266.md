@@ -14,15 +14,15 @@ Branch `packet/BATCH-266` from `origin/packet/BATCH-264` `a98fe7c5d`. Integrator
 - Tables 331, CLASSIFIED 1886.
 
 ## Found at the join, no conflict in git showed it
-- **Every credit of CREDIT-AHEAD-1 with a percentage was refused.** 264's rule "a line billed whole stands on one bill" (0275) took the credit's two lines, the time and its percentage, for two bills of the hire they name. The button drafted nothing: 6 of 8 cases of `credit-ahead-press` red. 0276 now says that a credit line for time not used is no bill. Green, 300.00 + 36.00; control `batch-266-credit-is-no-bill`.
+- **Every credit of CREDIT-AHEAD-1 with a percentage was refused.** 264's rule "a line billed whole stands on one bill" (0275) took the credit's two lines, the time and its percentage, for two bills of the hire they name. The button drafted nothing: 6 of 8 cases of `credit-ahead-press` red. 0280 now says that a credit line for time not used is no bill. Green, 300.00 + 36.00; control `batch-266-credit-is-no-bill`.
 - **What a delivery posted was hidden from its page.** 263 lets the page ask only where an action posts by its list; a step that moves a unit's stock was not among them. `recordsPostByStep` holds both.
-- **A control that tested nothing.** `linked-step-return-latest-by-state` changed the text of 0139, which 0277 replaces. It points at 0277 and is red again. A search over all controls found no other one that a migration of this batch outdated.
+- **A control that tested nothing.** `linked-step-return-latest-by-state` changed the text of 0139, which 0281 replaces. It points at 0281 and is red again. A search over all controls found no other one that a migration of this batch outdated.
 - **PAUSE-RENT-1 imported a product module into generic code** (`module-press-law` red). `unreadPauseEdges` stands in the canonical model now, unchanged.
 - One unit file stood in two CI parts.
 
 ## Binding notes, answered
 - **DELIVER-UNIT-1.** Migration and reader as above, both control files follow. No other piece restates `booking_linked_state`. The unit's stock keys are first in the plan of LEDGER-ENTRIES-1: its places are locked with the open draft's rows, its items in the plan. **Its record still says "Running; results follow" under Gates: the results on the joined tree are below.**
-- **EVERY-LINKED-1.** 0276 after 0275, from its text. A line billed by "Bill lines" without a lock is held after Issue: `billed-charge`, '"Bill lines" without a declared lock', on the joined tree.
+- **EVERY-LINKED-1.** 0280 after 0275, from its text. A line billed by "Bill lines" without a lock is held after Issue: `billed-charge`, '"Bill lines" without a declared lock', on the joined tree.
 - **PAUSE-RENT-1.** Numbered after EVERY-LINKED-1's; its later fix (one press bills the second early bill) and its record are in.
 - **CREDIT-AHEAD-1.** No migration; PAUSE-RENT-1's newest commits kept; the guard in `arrears.ts` stops only the giving back. The test helper it moved to `hire-design.ts` keeps 264's extra changes. Its record is not final in its lane.
 - **FORM-GAPS-1.** Its hand edit of `ci.yml` is not taken. The approver reads the calendar month and the percentages; "it stays so" and "needs a text" stand side by side in form, assistant and compiler.
@@ -37,8 +37,8 @@ Branch `packet/BATCH-266` from `origin/packet/BATCH-264` `a98fe7c5d`. Integrator
 - **Run red and restored here:** @@CONTROLS@@
 
 ## Listed
-- **A limit (join review S2).** A record that is billed in shares by one button and whose time is billed ahead by a price rule: its credit for unused time is refused with "billed another way", because rule 7 of 0276 reads it as a bill beside shares. A person credits by hand. Nothing refuses such a design.
-- The exception for credits stands in both reads of 0276; the control proves the first (`open_item_billed_whole`), the second (`open_item_billed_twice` without a list, run once after an upgrade) has none.
+- **A limit (join review S2).** A record that is billed in shares by one button and whose time is billed ahead by a price rule: its credit for unused time is refused with "billed another way", because rule 7 of 0280 reads it as a bill beside shares. A person credits by hand. Nothing refuses such a design.
+- The exception for credits stands in both reads of 0280; the control proves the first (`open_item_billed_whole`), the second (`open_item_billed_twice` without a list, run once after an upgrade) has none.
 - A Return as a linked step takes off a planned stop and ends down time, by the booking's own engine; unlike the booking's own button, the job's page does not say how many days are not charged.
 - What each piece's own record lists as open.
 

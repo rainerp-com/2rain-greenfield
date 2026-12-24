@@ -1,4 +1,7 @@
-import { BillingReviewRefusal } from './billing-evidence.js';
+import {
+  BillingReviewRefusal,
+  type BillingQuoteEvidence,
+} from './billing-evidence.js';
 
 /**
  * BILLING-BINDINGS-1B2: the possession refusals' sentences, beside the
@@ -122,6 +125,48 @@ export function pauseNeedsReadings(zone: string, missing: readonly string[]) {
     `It is marked as down for a while, and its hours are billed by meter readings, so a reading is needed at ${times}. Enter ${missing.length === 1 ? 'it' : 'them'} on this record, or take the down time off and bill these hours by hand, then generate charges again.`,
     { zone },
   );
+}
+
+/**
+ * PAUSE-RENT-1: the starts and ends of pauses at which a meter has no reading,
+ * where a period of it is `pending`. A pause tells its hours apart only there:
+ * without them the hours of the whole period are left out.
+ */
+export function unreadPauseEdges(
+  plan: {
+    readonly components: readonly {
+      readonly kind: string;
+      readonly streamId?: string;
+    }[];
+  },
+  {
+    pauses,
+    meterReadings = [],
+  }: Pick<BillingQuoteEvidence, 'pauses' | 'meterReadings'>,
+  pending: readonly { readonly start: string; readonly end: string }[],
+): string[] {
+  const at = Date.parse;
+  const streams = plan.components.flatMap((c) =>
+    c.kind === 'meter' && c.streamId !== undefined ? [c.streamId] : [],
+  );
+  const edges = pauses
+    .filter((pause) =>
+      pending.some(
+        (period) =>
+          at(pause.start) < at(period.end) &&
+          (pause.end === null || at(period.start) < at(pause.end)),
+      ),
+    )
+    .flatMap((pause) => [pause.start, ...(pause.end ? [pause.end] : [])])
+    .filter((edge) =>
+      streams.some(
+        (stream) =>
+          !meterReadings.some(
+            (r) => r.streamId === stream && at(r.at) === at(edge),
+          ),
+      ),
+    );
+  return [...new Set(edges)].sort((a, b) => at(a) - at(b));
 }
 
 const quotedNames = (names: readonly string[]) =>

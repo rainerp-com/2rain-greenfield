@@ -12182,16 +12182,26 @@ async function assertWorkflowWriteFence(
   const runnable =
     runId &&
     (
-      await client.query<{ runnable: boolean }>(
-        'SELECT platform.workflow_lock_runnable_effect($1, $2, $3, $4, $5) AS runnable',
-        [
-          runId,
-          request.view.pointer.pointerId,
-          request.view.release.releaseId,
-          request.view.pointer.fence,
-          request.idempotencyKey,
-        ],
-      )
+      await client
+        .query<{ runnable: boolean }>(
+          'SELECT platform.workflow_lock_runnable_effect($1, $2, $3, $4, $5) AS runnable',
+          [
+            runId,
+            request.view.pointer.pointerId,
+            request.view.release.releaseId,
+            request.view.pointer.fence,
+            request.idempotencyKey,
+          ],
+        )
+        .catch((error: unknown) => {
+          // SIGNIN-YES-1: the step's signed yes is asked again there.
+          if ((error as { code?: unknown }).code !== 'PZ002') throw error;
+          throw failure(
+            'WORKFLOW_APPROVAL_LAPSED',
+            'The approval of this workflow step no longer stands',
+            request.definition.operationId,
+          );
+        })
     ).rows[0]?.runnable;
   if (!runnable)
     throw failure(

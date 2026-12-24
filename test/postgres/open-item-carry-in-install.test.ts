@@ -1,4 +1,4 @@
-// postgres-suite: postgres-299 (estimate 86 s)
+// postgres-suite: postgres-307 (estimate 86 s)
 /**
  * OO-2a fix round 2 on PostgreSQL: the composed runtime installs a release
  * declaring a carry-in (the activation parity check honours the release's

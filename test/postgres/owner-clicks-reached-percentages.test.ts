@@ -1,4 +1,4 @@
-// postgres-suite: postgres-217 (estimate 250 s)
+// postgres-suite: postgres-224 (estimate 250 s)
 import test from 'node:test';
 import {
   billReachedByClicks,
