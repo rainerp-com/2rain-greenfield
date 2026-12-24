@@ -27,7 +27,7 @@ Status: BUILT (first run of the three scenario files; what was not run is named 
 | S18 changing the end | the booking's own end passes; **wrong today** | the hire has an end of its own: it can be typed past Cedar's booking, and no button of the page changes the booked hours |
 | S19 calling off | passes by hand | the unused delivery job stays planned until a person calls it off |
 | S20 hand-over and return | passes; **wrong today** when typed late | a hand-over typed after the agreed end can never be recorded: "This booking changed since you opened it. Check it and try again.", each time; later the page offers only a new hold |
-| S21 delivery job puts it out | cannot be set up for a pump that is stock | "A linked step cannot hand over or return a unit whose stock moves with it. Use Hand over or Return on the booking." |
+| S21 delivery job puts it out | can be set up since DELIVER-UNIT-1 | its own tests hand the unit over, with its stock |
 | S22, S23, S24, S26 corrections, never left, down time | cannot be set up | no change of Customize makes such a button; the engine has it (`correctActuals`, `pause`) |
 | S27 exchange | passes | 600.00 for one and for two exchanges, also with bills along the way; the exchange opens the check |
 | S28 check after the return | passes | with the owner's rules the damage note and the meter reading (or why there is none) are asked |

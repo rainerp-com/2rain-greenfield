@@ -372,18 +372,13 @@ test('hires of pumps that are stock', { timeout: 900_000 }, async (t) => {
     });
 
     await t.test(
-      'CANNOT BE SET UP S21: a delivery job that hands over a pump that is stock',
+      'S21 a delivery job that hands over a pump that is stock can be set up (DELIVER-UNIT-1, whose own tests run it)',
       async () => {
         const change = await w.service.draft(
           deliveredHandsOver.draft({}) as never,
           'visualBuilder',
         );
-        assert.equal(change.status, 'rejected');
-        assert.ok(
-          JSON.stringify(change).includes(
-            'A linked step cannot hand over or return a unit whose stock moves with it. Use Hand over or Return on the booking.',
-          ),
-        );
+        assert.equal(change.status, 'drafted');
       },
     );
 
