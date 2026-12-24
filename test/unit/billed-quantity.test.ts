@@ -253,7 +253,7 @@ test('a voided month is billed again once, for what it was invoiced for, and nev
   on.press(first(3));
   on.issue();
   on.now('3');
-  on.press(first(4));
+  assert.equal(on.press(first(4))[0]!.cents, 75000);
   on.issue();
   on.voided(first(2));
   const [again, ...more] = on.press(first(4));
@@ -366,9 +366,15 @@ for (const [name, [of, turns]] of Object.entries(RULES))
     const one = billed(turns.map(() => '1'));
     assert.ok(one.some((cents) => cents > 0));
     for (const units of [
-      ['2', '2', '3', '3', '3', '3'],
-      ['4', '4', '1', '1', '2', '4'],
-      ['1', '2', '3', '4', '5', '6'],
+      ['4', '4', '1', '1', '1', '1'],
+      ['6', '5', '4', '3', '2', '1'],
+      // More units again and again: only where each one costs the same.
+      ...(name === 'a fixed fee for each unit'
+        ? [
+            ['2', '2', '3', '3', '3', '3'],
+            ['1', '2', '3', '4', '5', '6'],
+          ]
+        : []),
     ])
       assert.deepEqual(
         billed(units),
@@ -376,6 +382,79 @@ for (const [name, [of, turns]] of Object.entries(RULES))
         `${name}: ${units.join(', ')}`,
       );
   });
+
+test('units added where the price depends on how long each is there: never free, never too much, refused with the way out', () => {
+  /** 100.00 a day, 400.00 a week, 1,000.00 for 28 days, billed every week. */
+  const cheapest = rule(
+    [time({ day: 'day', week: 'week', fourWeek: 'four' })],
+    { day: '100', week: '400', four: '1000' },
+    { kind: 'fixedDays', days: 7 },
+    { pricingWindow: 'serviceTerm' },
+  );
+  const week = (on: ReturnType<typeof agreement>, k: number) => {
+    const cents = on.press(days(7 * k)).reduce((sum, l) => sum + l.cents, 0);
+    on.issue();
+    return cents;
+  };
+  const on = agreement(cheapest);
+  assert.deepEqual(
+    [1, 2, 3].map((k) => week(on, k)),
+    [40000, 40000, 20000],
+  );
+  on.now('3');
+  assert.throws(
+    () => on.press(days(28)),
+    /^Error: billing\.quantityAdded: This record was invoiced for 1 until 21 Jan and has 3 now\..* Put its quantity back to 1, and make a record of its own for the added ones/u,
+    'the added units ride on the price the first one reached',
+  );
+  // The way out: the first goes on as it was, the two have their own first day.
+  on.now('1');
+  assert.equal(week(on, 4), 0);
+  const own = agreement(cheapest);
+  own.now('2');
+  assert.equal(week(own, 1), 80000);
+  // Fewer units: those that stay keep their count.
+  const fewer = agreement(cheapest);
+  fewer.now('3');
+  assert.deepEqual([week(fewer, 1), week(fewer, 2)], [120000, 120000]);
+  fewer.now('1');
+  assert.deepEqual([week(fewer, 3), week(fewer, 4)], [20000, 0]);
+});
+
+test('added units are billed where each day costs the same whatever came before, and where a new month begins the count', () => {
+  const daily = agreement(
+    rule(
+      [time({ day: 'day' })],
+      { day: '10' },
+      { kind: 'fixedDays', days: 7 },
+      { pricingWindow: 'serviceTerm' },
+    ),
+  );
+  assert.equal(daily.press(days(7))[0]!.cents, 7000);
+  daily.issue();
+  daily.now('3');
+  assert.equal(daily.press(days(14))[0]!.cents, 21000);
+  // Several rates, but counted anew each month: the added ones begin with it.
+  const monthly = agreement(
+    rule([time({ day: 'day', month: 'month' })], { day: '100', month: '700' }),
+  );
+  assert.equal(monthly.press(first(2))[0]!.cents, 70000);
+  monthly.issue();
+  monthly.now('3');
+  assert.equal(monthly.press(first(3))[0]!.cents, 210000);
+  // One price for a month, billed every week: the month is paid already.
+  const started = agreement(
+    rule(
+      [time({ month: 'month' })],
+      { month: '250' },
+      { kind: 'fixedDays', days: 7 },
+    ),
+  );
+  assert.equal(started.press(days(7))[0]!.cents, 25000);
+  started.issue();
+  started.now('3');
+  assert.throws(() => started.press(days(14)), /billing\.quantityAdded/u);
+});
 
 test('a service whose quantity never changed is rated by the evidence it always was', () => {
   const digests = (keep: boolean) => {

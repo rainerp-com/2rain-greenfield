@@ -141,8 +141,9 @@ const generateOf = (payload: unknown) => {
 /** What makes it due, in the record's own terms: what stands, and since when. */
 const causeOf = (revision: number, charge: Charge) =>
   `revision ${String(revision)}, charges ${charge.due!.coverage}, since ${charge.due!.since ?? 'its start'}, ${charge.currency} ${charge.unbilled}`;
+const NOTHING = /^0+\.0+$/u;
 const isDue = (charge: ChargeSoFar): charge is Charge =>
-  charge.status === 'charge' && !/^0+\.0+$/u.test(charge.unbilled);
+  charge.status === 'charge' && !NOTHING.test(charge.unbilled);
 
 export function preparedBillsWork(
   pool: Pool,
@@ -193,6 +194,7 @@ export function preparedBillsWork(
       readonly recordId: string;
       readonly revision: number;
     }[],
+    anyStage = false,
   ): Promise<Readonly<Record<string, ChargeSoFar>>> => {
     if (!records.length) return {};
     const read: ChargesSoFar = await charges.read(view, {
@@ -200,6 +202,7 @@ export function preparedBillsWork(
       records,
       company,
       due: true,
+      ...(anyStage && { anyStage }),
     });
     if (read.status !== 'read')
       throw new PreparedBillsRefusal(
@@ -219,6 +222,18 @@ export function preparedBillsWork(
           most,
         );
         const cells = await chargesOf(view, companyId, quoteQueryId, records);
+        // What a record in a stage that is not billed still has open.
+        const stopped = records.filter(({ recordId }) => {
+          const cell = cells[recordId];
+          return cell?.status === 'refused' && cell.kind === 'stopped';
+        });
+        const open = await chargesOf(
+          view,
+          companyId,
+          quoteQueryId,
+          stopped,
+          true,
+        );
         const due: DueRecord[] = [];
         let looked: string | null = null;
         for (const record of records) {
@@ -232,7 +247,11 @@ export function preparedBillsWork(
             ];
           }
           looked = record.recordId;
-          const because = whyListed(record.revision, charge);
+          const because = whyListed(
+            record.revision,
+            charge,
+            open[record.recordId],
+          );
           if (because !== null)
             due.push({ recordId: record.recordId, because });
         }
@@ -265,22 +284,28 @@ export function preparedBillsWork(
 }
 
 /**
- * Why a record is on the day's list, or null. One in a stage that is not billed,
- * or whose time has not begun, is not. One held after a void, one whose draft a
- * person changed and one whose charge cannot be worked out are listed: their step
- * is refused in words, and a person reads them on "Ready to check".
+ * Why a record is on the day's list, or null. One whose time has not begun is
+ * not. One held after a void, one whose draft a person changed and one whose
+ * charge cannot be worked out are listed: their step is refused in words, and a
+ * person reads them on "Ready to check". So is one that was billed before and
+ * moved to a stage that is not billed while something was still open: `open` is
+ * its charge whatever the stage. One never billed waits for its stage unnamed.
  */
-function whyListed(
+export function whyListed(
   revision: number,
   charge: ChargeSoFar | undefined,
+  open?: ChargeSoFar,
 ): string | null {
   if (!charge) return null;
-  if (charge.status === 'refused')
-    return charge.kind === 'stopped' ||
-      charge.reason.toLowerCase().includes(NOT_BEGUN)
-      ? null
-      : `revision ${String(revision)}, cannot be worked out`;
-  return isDue(charge) ? causeOf(revision, charge) : null;
+  if (charge.status === 'charge')
+    return isDue(charge) ? causeOf(revision, charge) : null;
+  if (charge.kind === 'stopped')
+    return open && isDue(open) && !NOTHING.test(open.billed)
+      ? causeOf(revision, open)
+      : null;
+  return charge.reason.toLowerCase().includes(NOT_BEGUN)
+    ? null
+    : `revision ${String(revision)}, cannot be worked out`;
 }
 
 /** Everything one daily run may ask and do, and no more: the reads its price

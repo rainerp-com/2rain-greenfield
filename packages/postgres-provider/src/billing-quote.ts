@@ -41,7 +41,6 @@ import {
 } from '../../canonical-model/src/billing-evidence.js';
 import {
   pricesOfBilled,
-  sameQuantity,
   type BilledQuantity,
   type BilledStart,
   type BillingCoverage,
@@ -494,10 +493,9 @@ async function reviewService(
     const revision = read.parent
       ? `${String(row.revision)}.${String(read.parent.record.revision)}`
       : String(row.revision);
-    // Only what was invoiced for another quantity than the record has now.
+    // The calculation leaves them out when they are the quantity it charges.
     const earlierQuantities = (prior?.billedQuantities ?? []).filter(
-      (days) =>
-        days.quantity !== null && !sameQuantity(days.quantity, quantity),
+      (days) => days.quantity !== null,
     );
     const evidenceAt = (
       prices: Pick<BillingPriorCoverage, 'termPins' | 'pricedAt'> | undefined,

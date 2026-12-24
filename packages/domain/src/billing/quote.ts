@@ -47,7 +47,10 @@ import {
 } from './occurrences.js';
 import { periodUsage, readingSegments } from './meter-readings.js';
 import { committedIntervalId } from './service-use.js';
-import { issuedChargesUnmatched } from '../../../canonical-model/src/billing-refusals.js';
+import {
+  issuedChargesUnmatched,
+  quantityAdded,
+} from '../../../canonical-model/src/billing-refusals.js';
 import {
   compileRatePlan,
   digest,
@@ -686,7 +689,7 @@ function calculate(
   // REPEAT-BILL-1: days invoiced for another quantity than the service has now.
   const invoicedFor = new Map<
     string,
-    { start: number; end: number; quantity: Fraction }[]
+    { start: number; end: number; quantity: Fraction; said: string }[]
   >();
   for (const days of e.billedQuantities ?? []) {
     const k = occurrenceId(days.componentId, days.occurrence);
@@ -696,6 +699,7 @@ function calculate(
         start: instant(days.start),
         end: instant(days.end),
         quantity: decimal(days.quantity),
+        said: days.quantity,
       },
     ]);
   }
@@ -709,20 +713,23 @@ function calculate(
     occurrence: string,
     now: Fraction,
     through: number,
+    said: { readonly now: string },
   ) => {
     const days = invoicedFor
       .get(occurrenceId(id, occurrence))
       ?.filter((d) => d.start < through && d.end > anchor);
     if (!days?.length) return null;
-    const stretches: { end: number; quantity: Fraction }[] = [];
+    const stretches: { end: number; quantity: Fraction; said: string }[] = [];
     let at = anchor;
     for (const day of [...days].sort((a, b) => a.start - b.start)) {
       if (day.end <= at) continue;
-      if (day.start > at) stretches.push({ end: day.start, quantity: now });
+      if (day.start > at)
+        stretches.push({ end: day.start, quantity: now, said: said.now });
       at = Math.min(day.end, through);
-      stretches.push({ end: at, quantity: day.quantity });
+      stretches.push({ end: at, quantity: day.quantity, said: day.said });
     }
-    if (at < through) stretches.push({ end: through, quantity: now });
+    if (at < through)
+      stretches.push({ end: through, quantity: now, said: said.now });
     return stretches;
   };
   const lines: BillingQuoteLine[] = [];
@@ -1009,6 +1016,38 @@ function calculate(
         }
       : { total, net };
   };
+  /**
+   * Units added inside a pricing window that has begun would be charged as if
+   * they had been there since it began. That is right only where a day costs the
+   * same whatever came before it: one rate, no most and no least amount, and
+   * the block the first units paid for has ended.
+   */
+  const mayAddUnits = (
+    c: TimeComponent,
+    active: readonly Span[],
+    from: number,
+  ): boolean => {
+    const running = windowsThrough(from).some(
+      (w) =>
+        w.start < from &&
+        (term !== null || from < w.fullEnd) &&
+        active.some((s) => s.start < from && s.end > w.start),
+    );
+    if (!running) return true;
+    if (
+      Object.keys(c.rates).length > 1 ||
+      c.cap ||
+      c.minimumMoney ||
+      c.minimumDuration
+    )
+      return false;
+    const next = union([...active, { start: from, end: from + 1 }]);
+    return (
+      unitThrough(c, next, from + 1).total.compare(
+        unitThrough(c, active, from).total,
+      ) > 0
+    );
+  };
   const waiting: string[] = [];
   // A rule billed by its reached price is asked at every moment of a period:
   // its reasons, two more searches, are worked out only for a real charge.
@@ -1153,6 +1192,7 @@ function calculate(
         occurrence,
         band.quantity,
         timeThrough,
+        { now: e.bands.find((b) => b.id === band.id)!.quantity },
       );
       let charged = total.times(band.quantity),
         chargedNet = totalNet.times(band.quantity);
@@ -1160,12 +1200,28 @@ function calculate(
         // Each stretch costs what it added to the running total of one unit,
         // times the quantity it was invoiced for, or the present one.
         charged = chargedNet = zero;
-        let before = { total: zero, net: zero };
-        for (const { end, quantity } of stretches) {
+        let before = { total: zero, net: zero },
+          from = anchor,
+          last: { quantity: Fraction; said: string; end: number } | null = null;
+        for (const { end, quantity, said } of stretches) {
           const until =
             end === timeThrough
               ? { total, net: totalNet }
               : unitThrough(c, active, end);
+          // Finished days that cost nothing were never invoiced, so nothing
+          // says how many units they had, and nothing hangs on it.
+          if (end < timeThrough && until.total.compare(before.total) === 0) {
+            from = end;
+            continue;
+          }
+          if (
+            last &&
+            quantity.compare(last.quantity) > 0 &&
+            !mayAddUnits(c, active, from)
+          )
+            throw quantityAdded(e.zone, iso(last.end), last.said, said);
+          last = { quantity, said, end };
+          from = end;
           charged = charged.plus(
             until.total.minus(before.total).times(quantity),
           );

@@ -109,6 +109,25 @@ export function issuedChargesUnmatched(
   );
 }
 
+/**
+ * REPEAT-BILL-1: more units than the days before were invoiced for, under a price
+ * that depends on how long a unit was there (the cheapest of several rates, a
+ * most or a least amount). The added ones would ride on what the first ones have
+ * reached, for too little or nothing, so nobody bills it silently.
+ */
+export const quantityAdded = (
+  zone: string,
+  since: string,
+  before: string,
+  now: string,
+) =>
+  new BillingReviewRefusal(
+    'billing.quantityAdded',
+    'Units were added under a price that counts from the first day',
+    `This record was invoiced for ${before} until ${issuedDay(zone, new Date(Date.parse(since) - 1).toISOString())} and has ${now} now. Its price depends on how long each one is there, so the added ones cannot be billed here. Put its quantity back to ${before}, and make a record of its own for the added ones, from their own first day. Then generate charges again.`,
+    { zone },
+  );
+
 const quotedNames = (names: readonly string[]) =>
   names.map((name) => `“${name}”`).join(' or ');
 
@@ -123,6 +142,7 @@ const EDITS_RECORD: ReadonlySet<BillingReviewRefusal['code']> = new Set([
   'billing.agreedEndDiffersFromBooking',
   'billing.quantityInvalid',
   'billing.quantitiesDisagree',
+  'billing.quantityAdded',
   'billing.periodTooLong',
 ]);
 

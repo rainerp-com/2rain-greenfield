@@ -22,6 +22,7 @@ export class BillingReviewRefusal extends Error {
       | 'billing.issuedChargesUnmatched'
       | 'billing.quantityInvalid'
       | 'billing.quantitiesDisagree'
+      | 'billing.quantityAdded'
       | 'billing.readingsInvalid'
       | 'billing.periodTooLong'
       | 'billing.pricesReplaced',

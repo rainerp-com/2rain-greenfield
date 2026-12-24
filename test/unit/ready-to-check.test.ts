@@ -20,9 +20,10 @@ import {
   invoicePerPeriod,
   preparedPeriods,
 } from '../../packages/postgres-provider/src/billing-generate.js';
-import type {
-  PreparedCharge,
-  PreparedDraft,
+import {
+  whyListed,
+  type PreparedCharge,
+  type PreparedDraft,
 } from '../../packages/postgres-provider/src/prepared-bills.js';
 
 const ZONE = 'America/Edmonton';
@@ -225,4 +226,31 @@ test('preparing stops at the first period that is a person’s to decide', () =>
     /days that are invoiced already/u,
   );
   assert.ok(MOST_PERIODS >= 12);
+});
+
+test('a record that was billed and moved to a stage that is not billed is named while something is open', () => {
+  type Charge = NonNullable<Parameters<typeof whyListed>[1]>;
+  const stopped = {
+    status: 'refused',
+    kind: 'stopped',
+    reason: 'Returned is not a billed stage.',
+  } as unknown as Charge;
+  const open = (billed: string, unbilled: string) =>
+    ({
+      status: 'charge',
+      billed,
+      unbilled,
+      currency: 'CAD',
+      due: { coverage: 'c1', since: '2026-02-01T07:00:00.000Z' },
+    }) as unknown as Charge;
+  assert.match(
+    whyListed(4, stopped, open('250.00', '250.00')) ?? 'not listed',
+    /^revision 4, charges c1, since 2026-02-01/u,
+    'its last period is left out and nobody is told',
+  );
+  // All of it is billed, or none ever was: a quotation is not an open bill.
+  assert.equal(whyListed(4, stopped, open('500.00', '0.00')), null);
+  assert.equal(whyListed(4, stopped, open('0.00', '250.00')), null);
+  assert.equal(whyListed(4, stopped), null);
+  assert.match(whyListed(4, open('0.00', '250.00')) ?? '', /^revision 4/u);
 });

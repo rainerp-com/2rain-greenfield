@@ -165,10 +165,13 @@ test(
                   'the second press looked before the first had written',
                 );
               } finally {
+                await gate.query('ROLLBACK');
                 gate.release();
               }
               assert.equal(
-                (await lastOf(on.recordId))?.state,
+                (await p.itemsOf(scheduleId, on.recordId)).find(
+                  (item) => item.day === '2026-12-04',
+                )?.state,
                 'done',
                 'the second press looked before the first had written',
               );

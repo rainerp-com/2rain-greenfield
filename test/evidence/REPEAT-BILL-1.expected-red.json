@@ -43,16 +43,6 @@
           "file": "test/unit/billed-quantity.test.ts",
           "name": "a voided month is billed again once, for what it was invoiced for, and never twice",
           "expected": "deep-equal"
-        },
-        {
-          "file": "test/unit/billed-quantity.test.ts",
-          "name": "the best of day, week and month, billed every week: each period costs what it adds for one unit, times the units it was billed for",
-          "expected": "the best of day, week and month, billed every week: 2, 2, 3, 3, 3, 3"
-        },
-        {
-          "file": "test/unit/billed-quantity.test.ts",
-          "name": "one stretch from the first day, billed every week: each period costs what it adds for one unit, times the units it was billed for",
-          "expected": "one stretch from the first day, billed every week: 2, 2, 3, 3, 3, 3"
         }
       ]
     },
@@ -367,6 +357,40 @@
           "file": "test/postgres/ready-to-check.test.ts",
           "name": "a draft whose record changed since is said to be out of date and cannot be ticked; corrected words are no change",
           "expected": "a draft that is out of date can be ticked"
+        }
+      ]
+    },
+    {
+      "name": "rb1-added-units-ride",
+      "claim": "Units added under the cheapest of several rates are never billed on what the first ones reached (silent harm: 0.00 instead of 800.00).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "      Object.keys(c.rates).length > 1 ||\n",
+      "replacement": "      Object.keys(c.rates).length > 9 ||\n",
+      "test": {
+        "files": ["test/unit/billed-quantity.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billed-quantity.test.ts",
+          "name": "units added where the price depends on how long each is there: never free, never too much, refused with the way out",
+          "expected": "the added units ride on the price the first one reached"
+        }
+      ]
+    },
+    {
+      "name": "rb1-left-stage-unsaid",
+      "claim": "A record moved to a stage that is not billed while a period was open is named (harm: its last month is never billed and nobody is told).",
+      "file": "packages/postgres-provider/src/prepared-bills.ts",
+      "original": "    return open && isDue(open) && !NOTHING.test(open.billed)\n",
+      "replacement": "    return open && !isDue(open) && !NOTHING.test(open.billed)\n",
+      "test": {
+        "files": ["test/unit/ready-to-check.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ready-to-check.test.ts",
+          "name": "a record that was billed and moved to a stage that is not billed is named while something is open",
+          "expected": "its last period is left out and nobody is told"
         }
       ]
     }

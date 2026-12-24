@@ -1,4 +1,4 @@
-// postgres-suite: postgres-303 (estimate 150 s)
+// postgres-suite: postgres-303 (estimate 300 s)
 /**
  * REPEAT-BILL-1 on PostgreSQL (review round 1, B1): 250.00 a month for each unit,
  * and the quantity changes on the way. What was invoiced never changes and is
@@ -240,6 +240,126 @@ test(
       {
         onTestClock: true,
         unitRates: { unit: 'month', also: [], schedule: 'month' },
+        prepared: [UNITS.local],
+      },
+    );
+  },
+);
+
+test(
+  'REPEAT-BILL-1: units added under the cheapest of several rates stop every way of billing, in words',
+  { timeout: 1_800_000 },
+  async (t) => {
+    await withHires(
+      'prepared-bills-added',
+      [HIRES],
+      false,
+      async ({ app, pool, world, hire, review }) => {
+        const books = await hireInvoices({ app, pool, world });
+        const priced = await hire(UNITS, '2026-01-01T00:00', 2);
+        // 100.00 a day, 400.00 a week, 1,000.00 for 28 days; billed every week.
+        const shown = await review(priced, ['100', '400', '1000']);
+        assert.equal(
+          (await priced.post(controls(shown.html, 'confirmationGrant'))).status,
+          303,
+        );
+        await publishedEarlier({ pool });
+        const p = await preparing({ app, pool });
+        const units = async (recordId: string, quantity: string) => {
+          const done = await world.invoke(`${UNITS.local}_update`, {
+            recordId,
+            expectedRevision: (await world.read(UNITS.local, recordId))
+              .revision,
+            patch: { [`${NS}field.${UNITS.local}_units`]: quantity },
+          });
+          assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+        };
+        try {
+          const ann = await p.owner();
+          const { scheduleId } = await p.setUp(ann, UNITS.local);
+          const on = await hire(UNITS, '2026-01-01T00:00', 60);
+          await units(on.recordId, '1');
+          const amounts = async (recordId: string) =>
+            (await p.standing(recordId)).map((l) => l.cents);
+          await on.elapsed(since('2026-01-22'));
+          await p.run(scheduleId);
+          for (const [k, line] of (await p.standing(on.recordId)).entries())
+            await books.issue(line, '2026-01-22', ['400', '400', '200'][k]!);
+          const invoiced = ['40000', '40000', '20000'];
+          assert.deepEqual(await amounts(on.recordId), invoiced);
+          await units(on.recordId, '3');
+          await on.elapsed(since('2026-01-29'));
+          const STOPPED =
+            /invoiced for 1 until 21 Jan and has 3 now\..*make a record of its own for the added ones/u;
+
+          await t.test(
+            'the run, “Prepare what is due” and Generate charges say it and draft nothing',
+            async () => {
+              await p.run(scheduleId);
+              const item = (await p.itemsOf(scheduleId, on.recordId)).at(-1);
+              assert.match(
+                `${String(item?.state)}: ${String(item?.reason)}`,
+                STOPPED,
+                'the added units are billed too little without a word',
+              );
+              const url = new URL('/', app.baseUrl);
+              url.searchParams.set(
+                'surface',
+                `${NS}surface.${HIRE_INVOICE}_list`,
+              );
+              url.searchParams.set(
+                `${NS}parameter.${HIRE_INVOICE}_list_legal_entity_scope`,
+                COMPANY,
+              );
+              url.searchParams.set('check', '1');
+              const pressed = await fetch(url, {
+                method: 'POST',
+                headers: {
+                  cookie: 'northstar-demo-actor=manager',
+                  origin: url.origin,
+                },
+                body: new URLSearchParams({
+                  checkPress: 'prepare',
+                  checkKey: randomUUID(),
+                }),
+              });
+              assert.match(words(await pressed.text()), STOPPED);
+              await assert.rejects(on.generate(), STOPPED);
+              assert.deepEqual(await amounts(on.recordId), invoiced);
+            },
+          );
+
+          await t.test(
+            'the way it names works: the first goes on at its own price, the added ones from their own first day',
+            async () => {
+              await units(on.recordId, '1');
+              const added = await hire(UNITS, '2026-01-22T00:00', 30);
+              await units(added.recordId, '2');
+              await on.elapsed(since('2026-01-29'));
+              await p.run(scheduleId);
+              assert.deepEqual(await amounts(on.recordId), invoiced);
+              assert.deepEqual(await amounts(added.recordId), ['80000']);
+              // From the 28 days on, the first one is charged again.
+              await on.elapsed(since('2026-02-05'));
+              await p.run(scheduleId);
+              assert.deepEqual((await amounts(on.recordId)).length, 4);
+              assert.deepEqual(await amounts(added.recordId), [
+                '80000',
+                '80000',
+              ]);
+            },
+          );
+        } finally {
+          await p.close();
+        }
+      },
+      {
+        onTestClock: true,
+        unitRates: {
+          unit: 'day',
+          also: ['week', 'fourWeek'],
+          schedule: 'days7',
+        },
         prepared: [UNITS.local],
       },
     );
