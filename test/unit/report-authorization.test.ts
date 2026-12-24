@@ -40,6 +40,7 @@ import {
   reportColumnPermission,
 } from '../../packages/canonical-model/src/declared-report.js';
 import { ITEM_COST_RESULT } from '../../packages/canonical-model/src/item-costs.js';
+import { ROLE_READS_POLICY_INPUT_KIND } from '../../packages/canonical-model/src/role-reads.js';
 import { ReportBodyV4Schema } from '../../packages/canonical-model/src/schemas.js';
 import {
   ReportGrantMissingError,
@@ -767,6 +768,62 @@ test('a report that sums an item’s standard cost needs every read of what item
   const unsaid = world(report(), (payload) => asItems(payload));
   assert.equal(served(await unsaid.run()), false);
 });
+
+// READ-SCOPE-1: hidden from a role, or of a type it sees only its own of.
+for (const [what, kept] of [
+  ['a hidden field', { hiddenFieldIds: [MARGIN], own: null }],
+  [
+    'records of which the role sees only its own',
+    {
+      hiddenFieldIds: [],
+      own: {
+        kind: 'ownRecordsPlan',
+        entityId: ns + 'entity.t_bill',
+        relationId: ns + 'relation.t_bill_worker',
+      },
+    },
+  ],
+] as const)
+  test(`a report over ${what} is withheld whole from that role, and from nobody else`, async () => {
+    const w = world(report(), (payload) => {
+      const catalog = payload as { readonly queries: readonly unknown[] };
+      return {
+        ...catalog,
+        queries: [
+          ...catalog.queries,
+          {
+            ...listQuery(
+              ns + 'query.t_bill_get',
+              LIST_READ,
+              ns + 'entity.t_bill',
+              [MARGIN],
+            ),
+            queryType: 'get',
+          },
+        ],
+        roleReads: [
+          { roleKey: 'technician', entityId: ns + 'entity.t_bill', ...kept },
+        ],
+      } as unknown as ImmutableJsonValue;
+    });
+    let roleKey = 'foreman';
+    const decide = w.policy.authorize.bind(w.policy);
+    w.policy.authorize = async (request) => ({
+      ...(await decide(request)),
+      ...((request.decisionInput as { kind?: string }).kind ===
+        ROLE_READS_POLICY_INPUT_KIND && {
+        heldRoleGroups: [[{ roleKey, legalEntityId: company }]],
+      }),
+    });
+    assert.equal((await w.run()).kind, 'page');
+    roleKey = 'technician';
+    assert.equal(served(await w.run()), false, 'the report was shown');
+    assert.equal(await w.listed(), false);
+    assert.equal(
+      served(await w.run({ export: { resultDigest: 'x'.repeat(64) } })),
+      false,
+    );
+  });
 
 // A map's groups are titled by the linked record, read beside the list.
 test('a map group titled by an item’s standard cost is not titled for who may not read it', async () => {

@@ -32,7 +32,7 @@ One declaration, `roleReads`, beside the staff roles: a role, a record type, hid
 - Papers and files made before stay as they are, and so do an assistant's earlier answers.
 - A field that was ever on a printed paper cannot be hidden: old versions of the paper stay in the design.
 - Links and stages cannot be hidden. The person is always reached by a link, never by a text field.
-- Lists of own types offer no download, so "export" is proved by the shared path alone, not by a file. No report over a restricted type was run on PostgreSQL.
+- Lists of own types offer no download, so no such file was made. A report and its export are tested at the gateway, not on PostgreSQL.
 - An action that gives a saved record to somebody else has no button in Customize today; the save that does it returns nothing (tested on create).
 - ROLE-CHOICES-1's tick was not here to be tested beside this one (review's last point): test it at the join.
 
