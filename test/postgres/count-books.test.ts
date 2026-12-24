@@ -274,17 +274,23 @@ test(
         await t.test(
           'an account only a posting of stock writes to',
           async () => {
+            const cash = randomUUID();
+            await p.scoped((db) => p.account(db, cash, '1000', 'cash'));
             await assert.rejects(
               p.scoped((db) =>
                 db.query(
                   `SELECT north_star_internal.ledger_write_entry((SELECT release_id FROM platform.active_release_pointers LIMIT 1),$1,'manual',
-                   jsonb_build_object('civil',north_star_internal.ledger_business_day($1,now())::text),'CAD',$2::jsonb,'{}',NULL)`,
+                   jsonb_build_object('civil',north_star_internal.ledger_business_day($1,now())::text),'CAD',$2::jsonb,$3::jsonb,NULL)`,
                   [
                     COMPANY,
                     JSON.stringify([
                       { accountId: c.differences, side: 'D', amount: 100 },
-                      { accountId: p.accounts.cost, side: 'C', amount: 100 },
+                      { accountId: cash, side: 'C', amount: 100 },
                     ]),
+                    JSON.stringify({
+                      operationReceiptId: randomUUID(),
+                      entryOrdinal: 1,
+                    }),
                   ],
                 ),
               ),

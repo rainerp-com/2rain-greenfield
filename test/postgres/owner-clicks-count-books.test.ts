@@ -134,7 +134,7 @@ test('an owner alone counts stock into the books, scraps one and takes the count
         await openCount(o, count);
         assert.deepEqual(
           await countedLines(o),
-          [clamp, ['Seal kit', '—', '—', '—']],
+          [['Seal kit', '—', '—', '—']],
           'a blind count shows what is expected',
         );
         await enterCounts(o, { 'Seal kit': '6' });
