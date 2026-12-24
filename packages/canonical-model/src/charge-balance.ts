@@ -34,6 +34,13 @@ export interface ChargeBalance {
     readonly number: string;
     readonly cents: string;
   }[];
+  /** BATCH-268: credits on those lines that a person drafted and nobody issued
+   * yet. They take nothing off what stands; they are not asked for again. */
+  readonly drafted?: readonly {
+    readonly entityId: string;
+    readonly recordId: string;
+    readonly cents: string;
+  }[];
   /** What the charges still bill by themselves. */
   readonly next: string;
   /** Under a rule that gives time back itself: what of a sum that is too much the
@@ -94,13 +101,32 @@ const standingOn = (invoices: Numbered) =>
 
 /** What a person credits of `cents`, and where. A credit already used on those
  * invoices that names no line may have been for this, so it is named and never
- * asked for a second time beside it. */
+ * asked for a second time beside it; nor is one that is drafted, not issued. */
 export function creditWords(
   cents: bigint,
-  { invoices, loose }: Pick<ChargeBalance, 'invoices' | 'loose'>,
+  {
+    invoices,
+    loose,
+    drafted = [],
+  }: Pick<ChargeBalance, 'invoices' | 'loose' | 'drafted'>,
   currency: string,
 ): string {
   const { money, listed } = wordsIn(currency);
+  if (drafted.length) {
+    const on = sum(drafted);
+    const said = `${drafted.length === 1 ? 'A credit' : 'Credits'} for ${money(on)} ${drafted.length === 1 ? 'is' : 'are'} drafted, not issued yet`;
+    if (on < cents)
+      return `${said}; ${creditWords(cents - on, { invoices, loose }, currency)}`;
+    return (
+      said +
+      (on > cents
+        ? `: ${money(on - cents)} more than there is to credit, so lower that before it is issued.`
+        : '.') +
+      (loose.length
+        ? ` ${listed(loose)} ${loose.length === 1 ? 'was used on those invoices already and names' : 'were used on those invoices already and name'} no line: if that was for this, that much less is to be credited.`
+        : '')
+    );
+  }
   const on = standingOn(invoices);
   if (!loose.length) return `give a credit for ${money(cents)} on ${on}.`;
   const rest = cents - sum(loose);
@@ -151,7 +177,7 @@ export function balanceWords(b: ChargeBalance, then = false): BalanceWords {
           ? creditWords(-byHand, b, b.currency)
           : rest <= 0n
             ? `${draft}.${loose}`
-            : `for ${money(drafts)} of it ${draft}; for the other ${money(rest)}, ${creditWords(rest, b, b.currency)}`
+            : `for ${money(drafts)} of it ${draft}; for the other ${money(rest)}: ${creditWords(rest, b, b.currency)}`
       }`,
     };
   }

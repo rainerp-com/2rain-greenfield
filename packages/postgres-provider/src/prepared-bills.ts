@@ -504,6 +504,11 @@ export interface PreparedBillsPage {
     readonly day: string;
     /** A person does it, no run and no charge. */
     readonly byHand?: true;
+    /** The credits it calls drafted, not issued yet. */
+    readonly creditDrafts?: readonly {
+      readonly entityId: string;
+      readonly recordId: string;
+    }[];
   }[];
 }
 
@@ -806,19 +811,42 @@ export function preparedBills(pool: Pool, queryGateway: SemanticQueryGateway) {
 
 /** What a record that was left out still waits for, asked anew: a credit that
  * was given since is not asked for a second time, and a part of it lowers what
- * is asked. One on which nothing is due and nothing is to do is settled. */
+ * is asked. One on which nothing is due and nothing is to do is settled. What
+ * cannot be worked out just now stays, without the amount of another day. */
 export function stillLeft(
   one: PreparedBillsPage['left'][number],
   now: ReadonlyMap<string, ChargeSoFar>,
 ): PreparedBillsPage['left'] {
   const charge = now.get(one.recordId);
-  const byHand = byHandOf(charge);
-  if (byHand && charge && !isDue(charge))
-    return [{ ...one, reason: byHand.join(' '), byHand: true }];
-  if (charge?.status === 'charge' && !isDue(charge)) return [];
-  // Its amount is of the day it was tried, and something else is due now.
-  if (one.reason.startsWith(BY_HAND)) return [];
-  return [one];
+  const wasByHand = one.reason.startsWith(BY_HAND);
+  if (charge?.status !== 'charge')
+    return [
+      wasByHand
+        ? {
+            ...one,
+            reason:
+              'What is left to do here could not be worked out just now. Open the record.',
+            byHand: true,
+          }
+        : // Never handed over: what it asks to credit is of the day it was tried.
+          charge?.kind === undefined &&
+            charge &&
+            one.reason.includes('give a credit')
+          ? { ...one, reason: charge.reason }
+          : one,
+    ];
+  const toDo = byHandOf(charge);
+  if (toDo && (wasByHand || !isDue(charge)))
+    return [
+      {
+        ...one,
+        reason: toDo.join(' '),
+        byHand: true,
+        ...(charge.creditDrafts && { creditDrafts: charge.creditDrafts }),
+      },
+    ];
+  // Done by hand, whatever else is due now; or nothing is left at all.
+  return wasByHand || !isDue(charge) ? [] : [one];
 }
 
 /** Whether anything on a draft is no longer as it was drafted. */

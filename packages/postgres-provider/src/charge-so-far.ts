@@ -450,6 +450,7 @@ export function chargesSoFar(
             lines,
             [mark],
             [...new Set(lines.map((line) => line.counterpartyId))],
+            billed,
           ),
           await creditsByLine(
             client,
@@ -713,6 +714,7 @@ export function chargesSoFar(
             reasons: r.reasons,
             ...(r.next && { waits: nextDueWords(r.plan, r.next) }),
             ...(r.byHand !== undefined && { byHand: r.byHand }),
+            creditDrafts: r.creditDrafts,
             ...overBilledOn(
               r,
               // A credit beside down time is said on the record; it is not

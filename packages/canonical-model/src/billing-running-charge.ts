@@ -51,6 +51,12 @@ export type ChargeSoFar =
       /** HIRE-CORRECT-1: what was credited and is owed again, which no charge
        * bills by itself, in words with the amount a person has to bill. */
       readonly byHand?: readonly string[];
+      /** BATCH-268: the credits those words call drafted, not issued yet: a link
+       * for whoever may read each. */
+      readonly creditDrafts?: readonly {
+        readonly entityId: string;
+        readonly recordId: string;
+      }[];
       /** What "Ready to bill" says beside the amount, when it asked. */
       readonly due?: DueNow;
     }
@@ -197,6 +203,10 @@ export interface ReviewedCharge {
   readonly waits?: string;
   readonly overBilled?: string;
   readonly byHand?: string;
+  readonly creditDrafts?: readonly {
+    readonly entityId: string;
+    readonly recordId: string;
+  }[];
 }
 
 /** Every price rule of one record together, as one Generate drafts them. */
@@ -257,6 +267,9 @@ export function chargeSoFarOf(rules: readonly ReviewedCharge[]): ChargeSoFar {
     }),
     ...(rules.some((rule) => rule.overBilled) && {
       overBilled: rules.flatMap((rule) => rule.overBilled ?? []),
+    }),
+    ...(rules.some((rule) => rule.creditDrafts?.length) && {
+      creditDrafts: rules.flatMap((rule) => rule.creditDrafts ?? []),
     }),
   };
 }

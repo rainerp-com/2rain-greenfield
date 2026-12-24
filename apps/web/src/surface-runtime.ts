@@ -2933,6 +2933,7 @@ async function renderSurfaceRuntimeWithDataInContext(
               legalEntitySelection.length <= 1
                 ? await chargeSoFarPanel(
                     view,
+                    selection.surfaces,
                     gateways,
                     data.records[0],
                     company,
@@ -6611,6 +6612,43 @@ async function checkRoute(
   };
 }
 
+/** BATCH-268: a link to each drafted credit the words beside it name, for who
+ * may read it; nobody else learns that there is one to open. */
+async function creditDraftLinks(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  gateways: SurfaceRuntimeGateways,
+  drafts:
+    | readonly { readonly entityId: string; readonly recordId: string }[]
+    | undefined,
+  company: string,
+): Promise<string> {
+  const links: string[] = [];
+  for (const { entityId, recordId } of drafts ?? []) {
+    const surface = surfaces.find(
+      (s) =>
+        s.surfaceRole === 'record' &&
+        s.lifecycle === 'active' &&
+        surfaceSourceEntityId(view, s) === entityId,
+    );
+    if (
+      surface &&
+      (await readShownRecord(
+        view,
+        surfaces,
+        gateways,
+        entityId,
+        recordId,
+        company,
+      ))
+    )
+      links.push(
+        ` <a href="${escapeHtml(surfaceHref(surface, recordId, false, { view, legalEntitySelection: [company] }))}">Open the drafted credit</a>`,
+      );
+  }
+  return links.join('');
+}
+
 async function readyToCheck(
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: SurfaceRuntimeGateways,
@@ -6729,7 +6767,7 @@ async function readyToCheck(
     for (const one of (entityId && read?.left) || []) {
       const { recordId, reason, day } = one;
       (one.byHand ? byHand : left).push(
-        `<tr>${readyCell('Record', linked(pageOf(entityId!, recordId), await nameOf(entityId!, recordId)))}${readyCell('Why', escapeHtml(reason))}${readyCell('Tried on', escapeHtml(day))}</tr>`,
+        `<tr>${readyCell('Record', linked(pageOf(entityId!, recordId), await nameOf(entityId!, recordId)))}${readyCell(one.byHand ? 'What to do' : 'Why', escapeHtml(reason) + (await creditDraftLinks(view, surfaces, gateways, one.creditDrafts, route.company)))}${readyCell(one.byHand ? 'Found on' : 'Tried on', escapeHtml(day))}</tr>`,
       );
     }
   }
@@ -7246,6 +7284,7 @@ async function prepareWhatIsDue(
 /** RUNNING-CHARGE-2: the same figure on the record's own page. */
 async function chargeSoFarPanel(
   view: RuntimeViewContract.RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
   gateways: SurfaceRuntimeGateways,
   record: SemanticRecordDto,
   company: string,
@@ -7268,6 +7307,17 @@ async function chargeSoFarPanel(
   const charge =
     read.status === 'read' ? read.cells[record.recordId] : undefined;
   if (!charge) return '';
+  const links =
+    charge.status === 'charge'
+      ? await creditDraftLinks(
+          view,
+          surfaces,
+          gateways,
+          charge.creditDrafts,
+          company,
+        )
+      : '';
+  const drafted = links && `<p>${links.trim()}</p>`;
   const body =
     charge.status === 'refused'
       ? `<p>No figure can be shown. ${escapeHtml(charge.reason)}</p>`
@@ -7278,6 +7328,7 @@ async function chargeSoFarPanel(
               `<p role="note"><strong>${escapeHtml(words)}</strong></p>`,
           )
           .join('') +
+        drafted +
         (charge.reasons?.length
           ? `<p>How the part not yet billed is worked out:</p><ul>${charge.reasons.map((reason) => `<li>${escapeHtml(reason)}</li>`).join('')}</ul>`
           : '') +

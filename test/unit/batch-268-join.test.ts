@@ -7,6 +7,8 @@
  *
  * Units are a test case only (rule 17).
  */
+import { creditWords } from '../../packages/canonical-model/src/charge-balance.js';
+import { stillLeft } from '../../packages/postgres-provider/src/prepared-bills.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -221,5 +223,76 @@ test('units added: billed where the prices that are offered make every day cost 
   refused(
     [KIND({ day, fee }), agreedFrom(10, FIRST)],
     'added units ride on a price agreed after they came',
+  );
+});
+
+test('what is left to do by hand and cannot be worked out just now stays, without an amount', () => {
+  const one = {
+    recordId: 'r',
+    reason: 'To do by hand: That is CAD 60.00 too much: give a credit.',
+    day: '2026-05-12',
+  };
+  const left = (charge: unknown) =>
+    stillLeft(one, new Map([['r', charge as never]]));
+  for (const kind of ['later', 'stopped'])
+    assert.deepEqual(
+      left({ status: 'refused', kind, reason: 'Not now.' }),
+      [
+        {
+          ...one,
+          byHand: true,
+          reason:
+            'What is left to do here could not be worked out just now. Open the record.',
+        },
+      ],
+      'a credit that is still owed leaves the list',
+    );
+  const charge = (more: object, unbilled = '0.00') =>
+    left({ status: 'charge', unbilled, due: more });
+  assert.deepEqual(charge({}), []);
+  assert.deepEqual(charge({}, '30.00'), []);
+  // Something else is due as well: what a person has to do stands all the same.
+  assert.equal(charge({ toDo: ['Give it.'] }, '30.00')[0]?.reason, 'Give it.');
+  // Never handed over: the reason of now, not the amount of the day it was tried.
+  const never = {
+    ...one,
+    reason: 'It is billed: give a credit for CAD 210.00.',
+  };
+  assert.equal(
+    stillLeft(
+      never,
+      new Map([['r', { status: 'refused', reason: 'All credited.' } as never]]),
+    )[0]?.reason,
+    'All credited.',
+  );
+});
+
+test('a drafted credit is named, and only what it leaves is asked for', () => {
+  const said = (drafted: number[], asked = 6000n) =>
+    creditWords(
+      asked,
+      {
+        invoices: [{ number: 'INV-1', cents: '21000' }],
+        loose: [],
+        drafted: drafted.map((cents, at) => ({
+          entityId: 'credit',
+          recordId: String(at),
+          cents: String(cents),
+        })),
+      },
+      'CAD',
+    );
+  assert.equal(said([]), 'give a credit for CAD 60.00 on INV-1.');
+  assert.equal(
+    said([6000]),
+    'A credit for CAD 60.00 is drafted, not issued yet.',
+  );
+  assert.equal(
+    said([4000]),
+    'A credit for CAD 40.00 is drafted, not issued yet; give a credit for CAD 20.00 on INV-1.',
+  );
+  assert.equal(
+    said([6000, 6000]),
+    'Credits for CAD 120.00 are drafted, not issued yet: CAD 60.00 more than there is to credit, so lower that before it is issued.',
   );
 });

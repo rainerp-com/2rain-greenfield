@@ -61,7 +61,6 @@ import {
 } from '../../canonical-model/src/billing-refusals.js';
 import {
   coverSpans,
-  uncovered,
   periodKind,
   runDays,
   type BillingCover,
@@ -902,6 +901,7 @@ export async function reviewChargeBinding(
         lines.filter((l) => l.issued && !l.released),
         bookings.map((id) => handMark(id, plan.id)),
         [...new Set(all.lines.map((l) => l.counterpartyId))],
+        { entityId: entity.entityId, recordId },
       ),
     );
   const leftOf = (one: Standing) =>
@@ -1167,45 +1167,28 @@ export async function reviewChargeBinding(
   const correction = await afterCorrections();
   /** What was credited for a hand-over that was taken back is charged again with
    * the one that stands. A goodwill credit among it cannot be told apart, so the
-   * amount is said, once: of days that no invoice took up again since. */
+   * amount is said: on every draft of that charge until an invoice for the
+   * hand-over that stands is issued, and again when that one is voided. It goes
+   * by the bill: the charges count one sum, so no day tells where it is in it. */
   const undone = stored.lines.flatMap((line) => {
     const back = credits.get(line.lineId)?.own ?? 0n;
-    if (back <= 0n || !ofEarlierBooking(line, told?.again)) return [];
-    const since = stored.lines
-      .filter(
+    return back > 0n &&
+      ofEarlierBooking(line, told?.again) &&
+      !stored.lines.some(
         (later) =>
           later.issued &&
           !later.released &&
           !ofEarlierBooking(later, told?.again) &&
-          later.componentId === line.componentId &&
-          later.occurrence === line.occurrence,
+          later.componentId === line.componentId,
       )
-      .flatMap((later) => coverSpans(later));
-    return [
-      {
-        ...line,
-        back,
-        left: coverSpans(line).flatMap(([from, to]) =>
-          uncovered(from, to, since),
-        ),
-      },
-    ];
+      ? [{ ...line, back }]
+      : [];
   });
   const chargedAgain = (
-    lines: readonly Pick<
-      BillingCoverageLine,
-      'componentId' | 'occurrence' | 'covers' | 'periodEnd'
-    >[],
+    lines: readonly Pick<BillingCoverageLine, 'componentId'>[],
   ): string | undefined => {
     const again = undone.filter((one) =>
-      lines.some(
-        (line) =>
-          line.componentId === one.componentId &&
-          line.occurrence === one.occurrence &&
-          coverSpans(line).some(([from, to]) =>
-            one.left.some(([start, end]) => from < end && start < to),
-          ),
-      ),
+      lines.some((line) => line.componentId === one.componentId),
     );
     return again.length
       ? `${money(again.reduce((sum, one) => sum + one.back, 0n))} of the ${money(sumOf(again))} billed for the hand-over that was taken back was credited, so that time is charged again. If any of it was goodwill, change the amount on the draft.`
@@ -1215,14 +1198,23 @@ export async function reviewChargeBinding(
    * this record's use or of the dates it is billed by. */
   async function afterCorrections() {
     const said: string[] = [];
-    if (reminder && leftOf(reminder) > 0n)
+    /** The drafted credits those words name, for a link to each. */
+    const creditDrafts: { entityId: string; recordId: string }[] = [];
+    const named = (of: Standing) => {
+      for (const { entityId, recordId } of of.drafted ?? [])
+        if (!creditDrafts.some((one) => one.recordId === recordId))
+          creditDrafts.push({ entityId, recordId });
+    };
+    if (reminder && leftOf(reminder) > 0n) {
+      named(reminder);
       said.push(
         `${money(leftOf(reminder))} is billed for an earlier booking of this record whose hand-over was taken back: ${creditWords(leftOf(reminder), reminder, plan.currency)}`,
       );
+    }
     const standing =
       corrected && (await standingOn(stored.lines, [corrected.id]));
     if (!corrected || !standing || !standing.invoices.length)
-      return { tooMuch: undefined, said };
+      return { tooMuch: undefined, said, creditDrafts };
     const balance = await chargeBalance(
       {
         currency: plan.currency,
@@ -1255,9 +1247,11 @@ export async function reviewChargeBinding(
     // CREDIT-AHEAD-1: time paid ahead is no more than the rule asks while it
     // goes on, and what it gives back afterwards it says itself.
     const own = givesBack && (corrected.out || draftsAll(balance));
+    if (kind === 'tooMuch' && !own) named(standing);
     return {
       tooMuch: kind === 'tooMuch' && !own ? words : undefined,
       said,
+      creditDrafts,
     };
   }
   /** The charge set of the next Generate, against the coverage it finds.
@@ -1435,6 +1429,7 @@ export async function reviewChargeBinding(
             : undefined),
       unused: unused && { ...unused, ...back! },
       byHand: correction.said.join(' ') || undefined,
+      creditDrafts: correction.creditDrafts,
       chargedAgain: chargedAgain(set.status === 'draft' ? set.lines : []),
       /** The same of each draft that stands, for the list that shows it. */
       chargedAgainOn: new Map(

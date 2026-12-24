@@ -26,6 +26,7 @@ import {
 import {
   creditLinesOn,
   looseCreditsOn,
+  unusedTimeCreditLines,
   type CreditReads,
   type LineCredits,
 } from './billing-credited.js';
@@ -193,7 +194,7 @@ export const handMark = (bookingId: string, planId: string) =>
  * the lines made by hand that carry their marks, and every credit on either. */
 export type Standing = Pick<
   ChargeBalance,
-  'issued' | 'byHand' | 'credits' | 'invoices' | 'loose'
+  'issued' | 'byHand' | 'credits' | 'invoices' | 'loose' | 'drafted'
 >;
 /** Every line and every credit once, whenever each was made. */
 export function addedUp(
@@ -209,7 +210,7 @@ export function addedUp(
   }[],
   /** The lines of the charges; any other was made by hand. */
   own: ReadonlySet<string>,
-): Omit<Standing, 'loose'> {
+): Omit<Standing, 'loose' | 'drafted'> {
   const invoiceOf = new Map(lines.map((row) => [row.line, row.number]));
   const total = (rows: readonly { readonly cents: string }[]) =>
     String(rows.reduce((sum, row) => sum + BigInt(row.cents), 0n));
@@ -246,6 +247,9 @@ export async function standingOf(
   lines: readonly { readonly lineId: string }[],
   marks: readonly string[],
   counterparties: readonly string[],
+  /** The billed record: what its own button drafted (CREDIT-AHEAD-1) is counted
+   * where that button's credits are, not among those a person drafted. */
+  billed: { readonly entityId: string; readonly recordId: string },
 ): Promise<Standing> {
   const nothing = {
     issued: '0',
@@ -300,8 +304,34 @@ export async function standingOf(
     item.entityId,
     standing.map((row) => row.line),
   );
+  const drafts = await creditLinesOn(
+    client,
+    reads,
+    item.entityId,
+    standing.map((row) => row.line),
+    true,
+  );
+  const button = new Set(
+    drafts.length
+      ? (
+          await unusedTimeCreditLines(
+            client,
+            reads.scope.company,
+            billed.entityId,
+            billed.recordId,
+          )
+        ).map((line) => line.creditLineId)
+      : [],
+  );
   return {
     ...addedUp(standing, credited, own),
+    drafted: drafts
+      .filter((one) => !button.has(one.creditLineId))
+      .map(({ entityId, recordId, cents }) => ({
+        entityId,
+        recordId,
+        cents: String(cents),
+      })),
     loose: await looseCreditsOn(client, reads, item.entityId, [
       ...new Set(standing.map((row) => row.id)),
     ]),

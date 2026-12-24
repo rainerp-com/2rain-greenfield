@@ -27,15 +27,18 @@ export interface CreditReads {
     readonly company: string;
   };
 }
-/** The issued credit lines that take some invoice lines back, each with the
- * number of its note. */
+/** The credit lines that take some invoice lines back, each with the number of
+ * its note: the issued ones, or those that stand on a draft. */
 export async function creditLinesOn(
   client: PoolClient,
   { storage, operations, scope }: CreditReads,
   invoiceEntityId: string,
   lineIds: readonly string[],
+  drafts = false,
 ) {
   const notes: {
+    entityId: string;
+    recordId: string;
     number: string;
     creditLineId: string;
     lineId: string;
@@ -43,12 +46,17 @@ export async function creditLinesOn(
   }[] = [];
   if (!lineIds.length) return notes;
   const creditors = new Map<string, Creditor>();
+  /** The stage in which a credit of each type is a draft. */
+  const draftStage = new Map<string, string>();
   for (const operation of operations as readonly {
     readonly openItem?: {
-      readonly item?: { readonly credits?: OpenItemTypeBinding['credits'] };
+      readonly item?: Partial<
+        Pick<OpenItemTypeBinding, 'credits' | 'entityId' | 'states'>
+      >;
     };
   }[]) {
-    const credits = operation.openItem?.item?.credits;
+    const { credits, entityId, states } = operation.openItem?.item ?? {};
+    if (entityId && states) draftStage.set(entityId, states.draft);
     if (credits?.invoice.entityId === invoiceEntityId)
       for (const one of credits.creditors) creditors.set(one.entityId, one);
   }
@@ -69,14 +77,18 @@ export async function creditLinesOn(
     return quoted(found.relationColumn.physicalName);
   };
   for (const one of creditors.values()) {
+    const draft = draftStage.get(one.entityId);
+    const stages = drafts ? (draft === undefined ? [] : [draft]) : one.live;
+    if (!stages.length) continue;
     const { rows } = await withModuleRuntimeRole(client, () =>
       client.query<{
+        record: string;
         number: string | null;
         id: string;
         line: string;
         cents: string;
       }>(
-        `SELECT l.record_id::text AS id, h.${column(one.entityId, one.numberFieldId)}::text AS number, l.${link(one.lineRelationId)}::text AS line,
+        `SELECT l.record_id::text AS id, h.record_id::text AS record, h.${column(one.entityId, one.numberFieldId)}::text AS number, l.${link(one.lineRelationId)}::text AS line,
                 coalesce(round(l.${column(one.lines.entityId, one.lines.amountFieldId)}*100),0)::text AS cents
            FROM ${fulfillmentTable(entity(one.entityId))} h JOIN ${fulfillmentTable(entity(one.lines.entityId))} l
              ON (l.tenant_id,l.environment_id,l.${link(one.lines.relationId)})=(h.tenant_id,h.environment_id,h.record_id)
@@ -88,12 +100,14 @@ export async function creditLinesOn(
           scope.environmentId,
           scope.company,
           [...lineIds],
-          one.live,
+          stages,
         ],
       ),
     );
     for (const row of rows)
       notes.push({
+        entityId: one.entityId,
+        recordId: row.record,
         number: row.number ?? 'A credit note',
         creditLineId: row.id,
         lineId: row.line,

@@ -48,6 +48,15 @@ const HIRES = {
   corrections: true,
   hours: true,
 } as const satisfies HireRule;
+/** EARLY-OUT-1: an early hand-over is charged from its own hour. */
+const EARLY = {
+  ...HIRES,
+  local: 'custom_early_hires',
+  label: 'Early hires',
+  tools: 'Ladders',
+  rule: 'Early day rate',
+  earlyStart: 'handOver',
+} as const satisfies HireRule;
 const KINDS = { ...MIXERS, corrections: true } as const satisfies HireRule;
 const AGREED = '2026-05-04T10:00';
 const at = (days: number) =>
@@ -60,7 +69,7 @@ test(
   async (t) => {
     await withHires(
       'batch-268-corrected',
-      [HIRES, KINDS],
+      [HIRES, KINDS, EARLY],
       false,
       async (hires) => {
         const { app, pool, world, hire, customer } = hires;
@@ -71,6 +80,14 @@ test(
           priceFrom: '2026-01-01',
         });
         await confirm(first, priced);
+        const early = await hire(EARLY as never, AGREED, 2);
+        await early
+          .post({
+            ...controls(await early.get(true), 'name="priceAmount0"'),
+            priceAmount0: '30',
+            priceFrom: '2026-01-01',
+          })
+          .then((page) => confirm(early, page));
         const small = await named(hires, 'sizes', 'Small');
         const mixer = async () => {
           const on = await hire(KINDS as typeof MIXERS, AGREED, 70);
@@ -107,7 +124,7 @@ test(
             recordId: on.recordId,
             expectedRevision: (
               await world.read(
-                role.replace(/_(?:tools|mixers)$/u, ''),
+                role.replace(/_(?:tools|mixers|ladders)$/u, ''),
                 on.recordId,
               )
             ).revision,
@@ -124,9 +141,13 @@ test(
         const cents = async (on: Hire) =>
           (await ready.standing(on)).map((line) => line.cents);
         /** Seven days invoiced: 210.00. */
-        const week = async (name: string, back: boolean) => {
+        const week = async (
+          name: string,
+          back: boolean,
+          type: HireRule = HIRES,
+        ) => {
           const party = await customer(name);
-          const on = await hire(HIRES, AGREED, 90, party);
+          const on = await hire(type as typeof HIRES, AGREED, 90, party);
           await on.out(back ? 7 * DAY : null);
           await on.elapsed(7 * DAY + HOUR);
           await on.generate();
@@ -249,6 +270,66 @@ test(
               '21000',
               '9000',
             ]);
+          },
+        );
+
+        const AGAIN_WORDS = /was credited, so that time is charged again/u;
+        const roleOf = ({ local, tools }: HireRule = HIRES) =>
+          `${local}_${tools.toLowerCase()}`;
+        /** It really went out then: entered two days late, then put right. */
+        const reallyOut = async (on: Hire, when: string, type?: HireRule) => {
+          await step(on, roleOf(type), 'start', at(5));
+          await done((await put(on, 'handOver', when, roleOf(type))).press());
+        };
+        /** 210.00 issued, 30.00 of it credited, the hand-over taken back. */
+        const goodwill = async (name: string, type?: HireRule) => {
+          const one = await week(name, false, type);
+          await (
+            await books.credit(one.party, one.line, '30', '2026-05-12')
+          ).issue();
+          await done(
+            (await put(one.on, 'never', undefined, roleOf(type))).press(),
+          );
+          return one;
+        };
+        await t.test(
+          'a goodwill credit as large as the day that fell away: the draft of the next week says it all the same',
+          async () => {
+            const { on } = await goodwill('Out a day later');
+            await reallyOut(on, '2026-05-05T10:00');
+            await on.elapsed(14 * DAY + HOUR);
+            // Thirteen days are 390.00, and 180.00 of the invoice still stands.
+            says(await on.generate(), AGAIN);
+            assert.deepEqual((await cents(on)).sort(), ['21000', '21000']);
+          },
+        );
+
+        await t.test(
+          'really out three days earlier: the bill of 240.00 says the goodwill, the next bill does not, and voided it is said again',
+          async () => {
+            const { on } = await goodwill('Out earlier', EARLY);
+            await reallyOut(on, '2026-05-01T10:00', EARLY);
+            await on.elapsed(11 * DAY + HOUR);
+            // Two weeks since day -3 are 420.00, and 180.00 still stands.
+            says(await on.generate(), AGAIN);
+            const [bill] = (await ready.standing(on)).filter(
+              (line) => line.cents === '24000',
+            );
+            assert.ok(bill, JSON.stringify(await cents(on)));
+            await books.issue(bill, '2026-05-15', '240');
+            await on.elapsed(18 * DAY + HOUR);
+            assert.doesNotMatch(
+              await on.generate(),
+              AGAIN_WORDS,
+              'a bill after the one that charged it again says it a second time',
+            );
+            assert.deepEqual((await cents(on)).sort(), [
+              '21000',
+              '21000',
+              '24000',
+            ]);
+            await books.voidInvoice(bill.invoice);
+            says(await on.generate(), AGAIN);
           },
         );
 
@@ -396,7 +477,17 @@ test(
           const found = [...html.matchAll(/<tr>[\s\S]*?<\/tr>/gu)]
             .map((m) => m[0])
             .filter((one) => one.includes(id));
-          return found.map(words).join(' | ');
+          return found.join(' | ');
+        };
+        const told = async (id: string) => words(await row(id));
+        const DRAFTED = 'is drafted, not issued yet';
+        const mayReadCredits = async (yes: boolean) => {
+          const { rowCount } = await pool.query(
+            `UPDATE platform.current_policy_permission_grants SET revoked_at=${yes ? 'NULL' : 'transaction_timestamp()'}
+              WHERE permission_id=$1`,
+            [`${NS}permission.custom_hire_credit_read`],
+          );
+          assert.ok(rowCount, 'no right to read credits was found');
         };
         const p = await preparing({ app, pool });
         try {
@@ -417,12 +508,12 @@ test(
               says(item!.reason ?? '', 'CAD 60.00');
               assert.match(item!.reason!, /give a credit/u);
               assert.deepEqual(await cents(on), ['21000']);
-              says(await row(on.recordId), 'give a credit for CAD 60.00');
+              says(await told(on.recordId), 'give a credit for CAD 60.00');
               // Ann gives two thirds of it, then the rest.
               const credit = async (amount: string) =>
                 (await books.credit(party, line, amount, '2026-05-12')).issue();
               await credit('40');
-              const part = await row(on.recordId);
+              const part = await told(on.recordId);
               says(part, 'give a credit for CAD 20.00');
               assert.doesNotMatch(part, /60\.00/u);
               await credit('20');
@@ -449,6 +540,64 @@ test(
           );
 
           await t.test(
+            'a credit that is drafted is named and not asked for again, in part and in full, and a voided one is asked for again',
+            async () => {
+              const { party, on, line } = await week('Drafted', true);
+              await done((await put(on, 'back', '2026-05-09T10:00')).press());
+              await p.run(scheduleId);
+              const part = await books.credit(party, line, '40', '2026-05-12');
+              says(
+                await told(on.recordId),
+                `A credit for CAD 40.00 ${DRAFTED}; give a credit for CAD 20.00 on`,
+              );
+              const rest = await books.credit(party, line, '20', '2026-05-12');
+              const both = await row(on.recordId);
+              says(
+                words(both),
+                'Credits for CAD 60.00 are drafted, not issued',
+              );
+              assert.doesNotMatch(
+                words(both),
+                /give a credit/u,
+                'a drafted credit is asked for a second time',
+              );
+              for (const { id } of [part, rest])
+                assert.ok(both.includes(id), 'the drafted credit has no link');
+              const record = await on.get();
+              says(words(record), 'Credits for CAD 60.00 are drafted');
+              assert.ok(record.includes(rest.id), 'the record has no link');
+              await mayReadCredits(false);
+              try {
+                const unseen = await row(on.recordId);
+                says(words(unseen), 'Credits for CAD 60.00 are drafted');
+                for (const { id } of [part, rest])
+                  assert.ok(!unseen.includes(id), 'a hidden credit has a link');
+              } finally {
+                await mayReadCredits(true);
+              }
+              await part.issue();
+              says(
+                await told(on.recordId),
+                `A credit for CAD 20.00 ${DRAFTED}.`,
+              );
+              await rest.issue();
+              assert.equal(await told(on.recordId), '');
+              const voided = await world.invoke(
+                'custom_hire_credit_action_void',
+                {
+                  recordId: rest.id,
+                  expectedRevision: (
+                    await world.read('custom_hire_credit', rest.id)
+                  ).revision,
+                  arguments: {},
+                } as never,
+              );
+              assert.equal(voided.outcome, 'succeeded', JSON.stringify(voided));
+              says(await told(on.recordId), 'give a credit for CAD 20.00');
+            },
+          );
+
+          await t.test(
             'a draft made by itself says beside its amount what was credited and is charged again',
             async () => {
               const { party, on, line } = await week('By itself', true);
@@ -462,7 +611,7 @@ test(
               await p.run(scheduleId);
               assert.deepEqual((await cents(on)).sort(), ['21000', '9000']);
               const [, draft] = await ready.standing(on);
-              says(await row(draft!.invoice), AGAIN);
+              says(await told(draft!.invoice), AGAIN);
             },
           );
         } finally {
