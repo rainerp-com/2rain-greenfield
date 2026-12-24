@@ -1,4 +1,4 @@
-// postgres-suite: postgres-110 (estimate 125 s)
+// postgres-suite: postgres-112 (estimate 125 s)
 /**
  * QUANTITY-1, review round 1: a line that changed its item after it was billed.
  * What the page says of credits stands once, under the item whose bill they are

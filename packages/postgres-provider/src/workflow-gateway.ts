@@ -386,6 +386,7 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
         error instanceof ModuleRuntimeInterpreterError &&
         (error.code === 'WORKFLOW_STALE_FENCE' ||
           error.code === 'WORKFLOW_POLICY_CHANGED' ||
+          error.code === 'WORKFLOW_APPROVAL_LAPSED' ||
           error.code === 'WORKFLOW_RUN_NOT_RUNNABLE')
       )
         throw new WorkflowEffectRefusal(
@@ -393,7 +394,9 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
             ? 'stale-release-pin'
             : error.code === 'WORKFLOW_RUN_NOT_RUNNABLE'
               ? 'run-not-runnable'
-              : 'current-policy-refused',
+              : error.code === 'WORKFLOW_APPROVAL_LAPSED'
+                ? 'approval-no-longer-stands'
+                : 'current-policy-refused',
         );
       if (
         error instanceof ModuleRuntimeInterpreterError &&

@@ -298,7 +298,7 @@
     {
       "name": "x42-s2-post-lock-expiry",
       "claim": "A membership proof must remain unexpired after waiting for authority.",
-      "file": "db/migrations/0209_staff_sole_owner_approval.sql",
+      "file": "db/migrations/0276_staff_workflow_decisions.sql",
       "original": "observed>=proof.expires_at",
       "replacement": "observed>=proof.expires_at + interval '1 hour'",
       "test": {

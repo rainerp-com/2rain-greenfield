@@ -1,4 +1,4 @@
-// postgres-suite: postgres-120 (estimate 135 s)
+// postgres-suite: postgres-122 (estimate 135 s)
 /**
  * COST-MANY-1, review round 2: in an ordinary rental company one unit's page
  * reads a plain "Together" although other units were rented out and came back.

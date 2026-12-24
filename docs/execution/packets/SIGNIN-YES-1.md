@@ -1,0 +1,55 @@
+# SIGNIN-YES-1: a person's yes inside a workflow is a real signature
+
+Status: BUILT (joined by batch 265; its first full CI had one red, cured there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51507990495
+Branch `packet/SIGNIN-YES-1` from `packet/BATCH-263` `088454c48`. Critical (permissions): full review. Migration **0276** (numbered at the join, BATCH-265). No reader (next free stays 205).
+
+**What a signed-in company can do after this merge: exactly what it can do today.** The table that opens the decision is empty. No migration, starter, release or installer command writes it, and the owner keeps automations closed (Q4, 2026-12-23). The scheduler and every automation stay off.
+
+**Round 1 (review `380e138b0`, REVISE).** B1 was right: PostgreSQL gives code 42501 both for a missing right and for a row rule, so the forgery test proved nothing for the ERP login. It now sets the real company and person, and accepts only "permission denied for table". Settled in the same round: who may say yes, the list, "not applied", and the missing controls.
+
+**What existed.** A run that asked for approval in a signed-in store waited for ever: the old door was shut and nothing replaced it.
+**What this builds.** Decision kind `workflow` (approve or decline), signed with the passkey, used once, bound to the exact figures, and asked again when the step runs.
+
+## Claims
+1. **Closed.** With the table empty the kind is not on the Decisions page, not listed, not reviewable, and an earlier yes stops counting. The runtime, worker, identity and verifier logins cannot write the table.
+2. **Exact.** The person sees and signs the step in words, its figures, the raw input, company, record, run, cursor, release and fence. The step runs only with that operation and that input.
+3. **Once.** One proof decides one step; one yes covers one step; a decided row never changes.
+4. **Who.** An active account with the approver role, the right to the operation and to read the record, in the run's company. A robot, an AI employee and a "design reviewer only" cannot.
+5. **A second person.** Someone whose own entry started the run, directly or through another workflow, may say yes only while nobody else can. Counted as 0209 counts approvers (active or re-enrolling), read from the change documents, asked when the yes is used. While a second person decides, the step stays on their list, says so, and they may only decline it (BATCH-265).
+6. **The list.** Waiting steps are not listed while closed; when open they have 16 places of their own, after every other pending decision, counted by what the person may decide in their own company: the runs of a company where they may not decide take no place (BATCH-265); who decides in two companies still shares the 16 between them, to be cut per company before anybody opens the kind. A step of one's own entry that a second person decides has 16 further places.
+7. **Not applied.** A yes that no longer applies is recorded once as not applied and the page says why. The step still waits and can be signed again.
+8. **Asked again** in the transaction that writes, as its last question, under the policy lock. If the answer is no the run is suspended: `approval-no-longer-stands`.
+9. **The old door** (`workflow_decide_approval`) stays revoked. A trigger refuses a decided row without the proof consumed in the same transaction, even from the owner of the tables.
+10. **Sign-in item 1.** On the real logins, with the scope a request sets, the runtime and the worker cannot write a release approval, attempt, swap, verification, proof or receipt, cannot move the pointer or become another login, and can call no function that does so, helpers followed. The closing text is in ADR-0073, marked draft, for the orchestrator to sign.
+
+## [I] claims of the design, now run
+- "Release approval forged by the runtime: closed in a signed-in store": **true** (claim 10).
+- "A run that asks for approval waits for ever": **true**; it still does while the table is empty.
+- X42 S1 placed the second check in `workflow-gateway.ts`. It is in the database instead (`workflow_lock_runnable_effect`), which the write already calls: same transaction, and no new right for any login.
+
+## Gates (Node 22.22.2, sandbox PostgreSQL 16, en_US.UTF-8)
+At the join (BATCH-265): `staff-workflow-decision` 25 of 25, `standing-authority` 15 of 15, typecheck, production build, `check:schema` and the architecture tests (but for those that need Docker or a user that is not root): green.
+
+## Controls
+20, two of them new at the join. Red and restored there: `signin-item-1-runtime-writes-no-evidence`, red with "north_star_runtime may write release_activation_attempts" (the review's C2), and `workflow-yes-other-company-hides-nothing`. `workflow-yes-starter-is-told` was stopped before its end. The others run on GitHub with the batch.
+
+## Test it yourself
+Nothing new is on any page. `node --import tsx --test test/postgres/staff-workflow-decision.test.ts` (about 4 minutes, a scratch database): the test names are the rules in plain words. It opens the switch by hand in that database only, and shows the real Decisions page in Chromium.
+
+## Decisions, one line each
+- The switch is a table per company environment, checked in one place. No command opens it: automations are on the owner's closed list.
+- Once a run has asked about an operation, that operation runs in that run only on a signed yes for the same input. A design that asks for one record and also creates another of the same type without asking is suspended.
+- The right to read the record is asked for every type, not only owner-built ones (the local demo's rule is narrower).
+- `staff_apply_decision` (0209) and `staff_review_choices` (0208) are restated with one change each; five older controls follow their text into the new migration.
+- X42 S1's read-only worklist in the ERP is not built: the Decisions page takes its place.
+- The page hides the kind from its list; a waiting step brings its two choices with it.
+
+## Left, and not verified
+- **For the reviewer:** a body that never asks for approval still runs under the old unattended rules (create only, Tier A proof). A worker login taken over could also leave the question out of its journal; it gains no more than those rules allow. This is the threat model of ADR-0073, unchanged.
+- The yes is bound to the figures, not to the entry that started the run: if that entry changes or is archived after the yes, the step still makes what was signed.
+- Two equal questions in a row, then two equal steps: the second step is suspended although two yeses were given.
+- A suspended run can only be cancelled; Retry accepts only a changed release.
+- Before anyone opens it: the listing parses the release for each waiting step (about 0.3 s each, up to 64), so it needs a page limit; choices and links show as IDs; X42 S3 to S5 and A6 are not built.
+- The worker login cannot run `assertPilotDatabase` (no right to `staff_realm_configured`). X42 S5 will need that; not given here.
+- Not run: full CI, a real passkey device (the test signs a real WebAuthn answer in code), a non-superuser migration owner.

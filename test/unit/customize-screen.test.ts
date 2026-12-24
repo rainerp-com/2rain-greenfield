@@ -521,7 +521,7 @@ test('Customize reports activation on another page until the operation settles',
   const gate = new Promise<void>((resolve) => {
     finish = resolve;
   });
-  const activate = service.activate;
+  const activate = service.activate!;
   service.activate = async (id) => {
     await gate;
     return activate(id);

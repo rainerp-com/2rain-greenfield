@@ -167,7 +167,7 @@ export async function mirrorUndoWorld(name: string, late = false) {
   );
   const today = (
     await admin.query<{ day: string }>(
-      "SELECT (now() AT TIME ZONE 'America/Vancouver')::date::text AS day",
+      "SELECT (now() AT TIME ZONE 'America/Edmonton')::date::text AS day",
     )
   ).rows[0]!.day;
   /** A job with one unit on it, charged at 11,300.00, not finished. */

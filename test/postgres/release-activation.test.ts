@@ -1,4 +1,4 @@
-// postgres-suite: postgres-273 (estimate 14 s)
+// postgres-suite: postgres-279 (estimate 14 s)
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';

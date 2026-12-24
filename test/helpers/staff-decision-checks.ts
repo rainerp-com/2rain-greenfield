@@ -39,7 +39,7 @@ interface Fixture {
   principal: string;
   company: string | null;
 }
-type Kind = 'release' | 'customize' | 'retry';
+type Kind = 'release' | 'customize' | 'retry' | 'workflow';
 
 export async function provisionDecisionMembership(admin: pg.Pool, f: Fixture) {
   const role = randomUUID(),
@@ -174,11 +174,16 @@ async function consume(
  * A signed WebAuthn assertion for one reviewed decision, begun and ready: the
  * returned call completes it through the real `StaffIdentity.finish`.
  */
-async function passkeyCeremony(
+export async function passkeyCeremony(
   admin: pg.Pool,
   a: Account,
   f: Fixture,
-  choice: { kind: Kind; company: string | null; targets: string[] },
+  choice: {
+    kind: Kind;
+    outcome?: string;
+    company: string | null;
+    targets: string[];
+  },
   binding: string,
 ) {
   const key = generateKeyPairSync('ec', { namedCurve: 'P-256' });

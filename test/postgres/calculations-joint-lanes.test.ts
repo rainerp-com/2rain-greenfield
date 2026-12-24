@@ -1,4 +1,4 @@
-// postgres-suite: postgres-290 (estimate 117 s)
+// postgres-suite: postgres-298 (estimate 117 s)
 /**
  * CALCULATIONS-JOINT-1 round 2 on PostgreSQL: a totals refresh keeps every
  * linked value of its record, also one no line reads and also when a

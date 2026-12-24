@@ -127,6 +127,7 @@ export {
   checkCreateTimeLinks,
   linkableBuiltInHeader,
   linkableLaterTypes,
+  linkableSharedBuiltIn,
   REQUIRED_LINK_LATER_CAPABILITY,
   requiredLinkLaterRefusal,
 } from './apply/link.js';

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-91 (estimate 86 s)
+// postgres-suite: postgres-92 (estimate 86 s)
 /**
  * BILLING-SUPPLY-SEAM on PostgreSQL, a taxed fee note: Generate drafts each
  * component's line with its own tax code (time from the plan's literal, the

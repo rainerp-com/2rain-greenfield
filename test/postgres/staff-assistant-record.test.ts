@@ -1,4 +1,4 @@
-// postgres-suite: postgres-278 (estimate 150 s)
+// postgres-suite: postgres-285 (estimate 150 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Page } from '@playwright/test';
@@ -174,7 +174,10 @@ test('the assistant fills in the new record form; only the person previews and s
         );
 
         // 3. Save the proposal, then the typed one: the same stored bytes.
-        await page.getByRole('button', { name: 'Save draft' }).click();
+        // It compiles before it answers: the wait staff-builder-preview.ts gives it.
+        await page
+          .getByRole('button', { name: 'Save draft' })
+          .click({ timeout: 90_000 });
         await page.getByRole('button', { name: 'Send for review' }).waitFor();
         const first = await saved(f);
         assert.equal(first.length, 1);

@@ -1,0 +1,436 @@
+{
+  "version": 1,
+  "packet": "SIGNIN-KINDS-1",
+  "entries": [
+    {
+      "name": "kinds-empty-is-today",
+      "claim": "Release that should be refused, nothing changes while off: with an empty table the database admits exactly the single kinds a review admitted before.",
+      "file": "db/migrations/0277_staff_change_admissions.sql",
+      "original": "    ELSE north_star_internal.staff_member_opened(north_star_internal.staff_open_change_kinds(t,e),change) END, false)",
+      "replacement": "    ELSE true END, false)",
+      "test": {
+        "files": ["test/postgres/staff-open-kinds.test.ts"],
+        "namePattern": "which changes may be sent for review is one list that only the installer writes"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-open-kinds.test.ts",
+          "name": "which changes may be sent for review is one list that only the installer writes",
+          "expected": "with nothing opened the database admits other single changes than before"
+        }
+      ]
+    },
+    {
+      "name": "kinds-empty-sets-are-today",
+      "claim": "Release that should be refused, nothing changes while off: with an empty table a set holds only the kinds the ready forms write.",
+      "file": "db/migrations/0277_staff_change_admissions.sql",
+      "original": "        OR north_star_internal.staff_change_opened(t,e,change))\n",
+      "replacement": "        OR true)\n",
+      "test": {
+        "files": ["test/postgres/staff-open-kinds.test.ts"],
+        "namePattern": "which changes may be sent for review is one list that only the installer writes"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-open-kinds.test.ts",
+          "name": "which changes may be sent for review is one list that only the installer writes",
+          "expected": "with nothing opened the database admits other set members than the forms write"
+        }
+      ]
+    },
+    {
+      "name": "kinds-storage-wall",
+      "claim": "Release that should be refused: a reviewer is never shown a change WITH prepared storage whose kind is not on the list (before, only the worker looked).",
+      "file": "db/migrations/0277_staff_change_admissions.sql",
+      "original": "      AND (SELECT north_star_internal.staff_change_admitted(t,e,k.channel,x.terms->0->'change')\n",
+      "replacement": "      AND (SELECT true\n",
+      "test": {
+        "files": ["test/postgres/staff-open-kinds.test.ts"],
+        "namePattern": "which changes may be sent for review is one list that only the installer writes"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-open-kinds.test.ts",
+          "name": "which changes may be sent for review is one list that only the installer writes",
+          "expected": "a change with storage whose kind is not on the list is reviewable"
+        }
+      ]
+    },
+    {
+      "name": "kinds-wall-before-staging",
+      "claim": "Release that should be refused: the database refuses a closed kind before any storage is staged and again when the review is inserted.",
+      "file": "db/migrations/0277_staff_change_admissions.sql",
+      "original": "    ELSIF NOT north_star_internal.staff_change_admitted(t,e,k.channel,convert_from(k.payload,'UTF8')::jsonb)\n      OR NOT",
+      "replacement": "    ELSIF NOT",
+      "test": {
+        "files": ["test/postgres/staff-open-kinds.test.ts"],
+        "namePattern": "which changes may be sent for review is one list that only the installer writes"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-open-kinds.test.ts",
+          "name": "which changes may be sent for review is one list that only the installer writes",
+          "expected": "the database would prepare a kind that is not open"
+        }
+      ]
+    },
+    {
+      "name": "kinds-worker-wall",
+      "claim": "Release that should be refused: the ERP and the worker refuse a kind that is not open by themselves.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "  return !!base && (base.includes(record.kind) || opened.has(record.kind));",
+      "replacement": "  return !!base;",
+      "test": {
+        "files": ["test/postgres/staff-open-kinds.test.ts"],
+        "namePattern": "which changes may be sent for review is one list that only the installer writes"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-open-kinds.test.ts",
+          "name": "which changes may be sent for review is one list that only the installer writes",
+          "expected": "a kind that is not open was sent for review"
+        }
+      ]
+    },
+    {
+      "name": "kinds-set-loosens-approval",
+      "claim": "Wider authority: a new stage beside an approval of edits, and inside a set taking a live approval off or naming who approves, need an author who holds the owner seat.",
+      "file": "db/migrations/0277_staff_change_admissions.sql",
+      "original": "    OR platform.staff_has_role(t,e,author,'staff-owner')\n",
+      "replacement": "    OR true\n",
+      "test": {
+        "files": ["test/postgres/staff-open-kinds.test.ts"],
+        "namePattern": "which changes may be sent for review is one list that only the installer writes"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-open-kinds.test.ts",
+          "name": "which changes may be sent for review is one list that only the installer writes",
+          "expected": "a new stage gets round an approval of edits"
+        }
+      ]
+    },
+    {
+      "name": "kinds-closed-after-approval",
+      "claim": "Release activated that should be refused: a change approved while its kind was open does not go live once the kind is closed.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "        if (rows[0]?.closed)",
+      "replacement": "        if (rows[0]?.closed && false)",
+      "test": {
+        "files": ["test/postgres/staff-open-kinds.test.ts"],
+        "namePattern": "which changes may be sent for review is one list that only the installer writes"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-open-kinds.test.ts",
+          "name": "which changes may be sent for review is one list that only the installer writes",
+          "expected": "an approved change went live after its kind was closed"
+        }
+      ]
+    },
+    {
+      "name": "kinds-only-the-installer",
+      "claim": "Wider grant: no service login may write the list.",
+      "file": "db/migrations/0277_staff_change_admissions.sql",
+      "original": "REVOKE ALL ON north_star_internal.staff_change_admissions FROM PUBLIC,north_star_runtime,\n",
+      "replacement": "GRANT INSERT ON north_star_internal.staff_change_admissions TO north_star_runtime;\nREVOKE ALL ON north_star_internal.staff_change_admissions FROM PUBLIC,\n",
+      "test": {
+        "files": ["test/postgres/staff-open-kinds.test.ts"],
+        "namePattern": "which changes may be sent for review is one list that only the installer writes"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-open-kinds.test.ts",
+          "name": "which changes may be sent for review is one list that only the installer writes",
+          "expected": "a service login holds the list"
+        }
+      ]
+    },
+    {
+      "name": "kinds-one-customer",
+      "claim": "Crossed company boundary: a kind opened for one customer is open for no other.",
+      "file": "db/migrations/0277_staff_change_admissions.sql",
+      "original": "      FROM north_star_internal.staff_change_admissions a WHERE (a.tenant_id,a.environment_id)=(t,e)\n",
+      "replacement": "      FROM north_star_internal.staff_change_admissions a WHERE (t,e) IS NOT NULL\n",
+      "test": {
+        "files": ["test/postgres/staff-open-kinds.test.ts"],
+        "namePattern": "which changes may be sent for review is one list that only the installer writes"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-open-kinds.test.ts",
+          "name": "which changes may be sent for review is one list that only the installer writes",
+          "expected": "a kind opened for one customer is open for another"
+        }
+      ]
+    },
+    {
+      "name": "kinds-owner-closed",
+      "claim": "Wider authority: a kind the owner keeps closed cannot be opened, even by the installer command.",
+      "file": "apps/api/src/staff-open-kinds.ts",
+      "original": "    if (!STAFF_KINDS_OPENABLE.includes(kind))",
+      "replacement": "    if (!STAFF_KINDS_OPENABLE.includes(kind) && kind === '')",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"],
+        "namePattern": "the command refuses without a named ruling, an unknown kind and a closed kind, before it opens a database"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "the command refuses without a named ruling, an unknown kind and a closed kind, before it opens a database",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "kinds-named-ruling",
+      "claim": "Wider authority: nothing is opened without the owner ruling by name.",
+      "file": "apps/api/src/staff-open-kinds.ts",
+      "original": "  if (ruling.length < 8 || ruling.length > 500 || ruling.startsWith('--'))",
+      "replacement": "  if (ruling.length > 500)",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"],
+        "namePattern": "the command refuses without a named ruling, an unknown kind and a closed kind, before it opens a database"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "the command refuses without a named ruling, an unknown kind and a closed kind, before it opens a database",
+          "expected": "(?:Missing expected exception|validation function is expected to return)"
+        }
+      ]
+    },
+    {
+      "name": "kinds-no-second-writer",
+      "claim": "Nothing changes while off: no migration, starter or release opens a kind.",
+      "file": "db/migrations/0277_staff_change_admissions.sql",
+      "original": "-- The kinds opened for this customer now.\n",
+      "replacement": "INSERT INTO north_star_internal.staff_change_admissions(tenant_id,environment_id,change_kind,opened,ruling)\n  SELECT tenant_id,environment_id,'saveListView',true,'opened by a migration' FROM platform.staff_relying_parties;\n",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"],
+        "namePattern": "only the installer command writes the list: no migration, starter, release or service does"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "only the installer command writes the list: no migration, starter, release or service does",
+          "expected": "0277_staff_change_admissions"
+        }
+      ]
+    },
+    {
+      "name": "sets-one-closed-member",
+      "claim": "Release that should be refused: one closed member closes the whole set in the worker.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "    members.every(\n      (member) => opened.has(member.kind) && !holdsClosedPart(member),\n",
+      "replacement": "    members.some(\n      (member) => opened.has(member.kind) && !holdsClosedPart(member),\n",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"],
+        "namePattern": "an opened kind is admitted, a closed member closes the whole set, and a closed kind stays closed"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "an opened kind is admitted, a closed member closes the whole set, and a closed kind stays closed",
+          "expected": "true !== false"
+        }
+      ]
+    },
+    {
+      "name": "sets-hand-written-id",
+      "claim": "Release that should be refused: a stored set whose server-made ID was written by hand is not what a draft records.",
+      "file": "packages/customization/src/stored-set-replay.ts",
+      "original": "  return again !== null && canonicalize(again) === canonicalize(stored);",
+      "replacement": "  return again !== null;",
+      "test": {
+        "files": ["test/unit/stored-set-replay.test.ts"],
+        "namePattern": "an ID somebody wrote by hand never comes back as the stored bytes"
+      },
+      "kills": [
+        {
+          "file": "test/unit/stored-set-replay.test.ts",
+          "name": "an ID somebody wrote by hand never comes back as the stored bytes",
+          "expected": "a hand-written server ID was accepted"
+        }
+      ]
+    },
+    {
+      "name": "sets-drafted-again",
+      "claim": "The worker admits a stored set as a fresh draft, without the IDs the server derives; without that no set with such a kind is ever prepared.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "        const again = authoredFromStored(stored);\n",
+      "replacement": "        const again: CustomizationPatch | undefined = stored;\n",
+      "test": {
+        "files": ["test/postgres/staff-open-sets.test.ts"],
+        "namePattern": "a set of opened kinds is prepared as drafted and goes live after a second person’s yes"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-open-sets.test.ts",
+          "name": "a set of opened kinds is prepared as drafted and goes live after a second person’s yes",
+          "expected": "a button that raises a record"
+        }
+      ]
+    },
+    {
+      "name": "kinds-closed-part",
+      "claim": "Wider authority (review B1): a kind that is open stays closed in the database when it holds a closed power: ending customer links, a tax code, stock, a workflow start.",
+      "file": "db/migrations/0277_staff_change_admissions.sql",
+      "original": "    AND NOT north_star_internal.staff_member_closed_part(member), false)",
+      "replacement": "    AND true, false)",
+      "test": {
+        "files": ["test/postgres/staff-open-kinds.test.ts"],
+        "namePattern": "which changes may be sent for review is one list that only the installer writes"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-open-kinds.test.ts",
+          "name": "which changes may be sent for review is one list that only the installer writes",
+          "expected": "what the owner keeps closed"
+        }
+      ]
+    },
+    {
+      "name": "kinds-closed-part-worker",
+      "claim": "Wider authority (review B1): the worker closes the same powers, at any depth, alone and in a set.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "!holdsClosedPart(member)",
+      "replacement": "true",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"],
+        "namePattern": "the worker and SQL close the same parts, at any depth and for every one of them"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "the worker and SQL close the same parts, at any depth and for every one of them",
+          "expected": "opens with"
+        }
+      ]
+    },
+    {
+      "name": "kinds-every-field-answered",
+      "claim": "Wider authority (review B1): a new field of a change kind is asked about before it can open with its kind.",
+      "file": "packages/customization/src/patch.ts",
+      "original": "    view: canonicalId.optional(),\n    sumField: canonicalId.optional(),\n",
+      "replacement": "    view: canonicalId.optional(),\n    paysOut: canonicalId.optional(),\n    sumField: canonicalId.optional(),\n",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"],
+        "namePattern": "every field of every kind that may ever open has an answer, open or closed"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "every field of every kind that may ever open has an answer, open or closed",
+          "expected": "has a field nobody ruled on"
+        }
+      ]
+    },
+    {
+      "name": "kinds-way-round-approval",
+      "claim": "Wider authority (review B2): an action round a live approval needs an author with the owner seat, in the database.",
+      "file": "db/migrations/0277_staff_change_admissions.sql",
+      "original": "      WHEN 'extendLifecycle' THEN EXISTS (",
+      "replacement": "      WHEN 'extendLifecycle' THEN false AND EXISTS (",
+      "test": {
+        "files": ["test/postgres/staff-open-sets.test.ts"],
+        "namePattern": "a set of opened kinds is prepared as drafted and goes live after a second person’s yes"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-open-sets.test.ts",
+          "name": "a set of opened kinds is prepared as drafted and goes live after a second person’s yes",
+          "expected": "an action round a live approval"
+        }
+      ]
+    },
+    {
+      "name": "kinds-way-round-approval-worker",
+      "claim": "Wider authority (review B2): the worker sees the same way round by itself.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "transitions.some(({ approval }) => !!approval)",
+      "replacement": "transitions.some(({ approval }) => approval === 0)",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"],
+        "namePattern": "what may get round a live approval is told from what cannot"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "what may get round a live approval is told from what cannot",
+          "expected": "extendLifecycle"
+        }
+      ]
+    },
+    {
+      "name": "kinds-mixed-set",
+      "claim": "Release that should be refused (review S1): the database refuses a set that mixes an opened kind with one only the forms may write.",
+      "file": "db/migrations/0277_staff_change_admissions.sql",
+      "original": "          WHERE NOT north_star_internal.staff_form_set_member(member))\n",
+      "replacement": "          WHERE NOT north_star_internal.staff_form_set_member(member) AND NOT north_star_internal.staff_change_opened(t,e,member))\n",
+      "test": {
+        "files": ["test/postgres/staff-open-kinds.test.ts"],
+        "namePattern": "which changes may be sent for review is one list that only the installer writes"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-open-kinds.test.ts",
+          "name": "which changes may be sent for review is one list that only the installer writes",
+          "expected": "a set that mixes an opened kind with a form kind"
+        }
+      ]
+    },
+    {
+      "name": "kinds-who-opened",
+      "claim": "Missing audit fact (review S2): the row names the database login that opened the kind.",
+      "file": "db/migrations/0277_staff_change_admissions.sql",
+      "original": "  NEW.opened_by := session_user;\n",
+      "replacement": "  NEW.opened_by := 'somebody';\n",
+      "test": {
+        "files": ["test/postgres/staff-open-kinds.test.ts"],
+        "namePattern": "which changes may be sent for review is one list that only the installer writes"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-open-kinds.test.ts",
+          "name": "which changes may be sent for review is one list that only the installer writes",
+          "expected": "the table does not say which login opened the kind"
+        }
+      ]
+    },
+    {
+      "name": "kinds-way-round-approval-of-edits",
+      "claim": "A new stage or action on a type whose edits need an approval asks for the owner seat, in the database.",
+      "file": "db/migrations/0277_staff_change_admissions.sql",
+      "original": "ON stage->>'stateId'=held->>'targetId'",
+      "replacement": "ON false",
+      "test": {
+        "files": ["test/postgres/staff-open-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-open-kinds.test.ts",
+          "name": "which changes may be sent for review is one list that only the installer writes",
+          "expected": "a new stage gets round an approval of edits"
+        }
+      ]
+    },
+    {
+      "name": "kinds-way-round-approval-of-edits-worker",
+      "claim": "The same, in the worker.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "states?.some(({ stateId }) => stateId === targetId),",
+      "replacement": "false,",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "what may get round a live approval is told from what cannot",
+          "expected": "extendLifecycle"
+        }
+      ]
+    }
+  ]
+}

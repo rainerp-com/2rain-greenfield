@@ -1,3 +1,4 @@
+import type { ReversalsWaiting } from './journal-reversal.js';
 import type * as RuntimeViewContract from '@north-star/runtime/request-runtime-view';
 import type { StarterInvitation } from './starter-screen.js';
 import type {
@@ -80,6 +81,8 @@ export interface LauncherRenderData {
    * other launcher.
    */
   readonly digest?: LauncherDigest;
+  /** SIGNIN-CARE-1: on Today, the journals this person still has to reverse. */
+  readonly reversals?: ReversalsWaiting;
   /** STARTER-INSTALL-1: the way to the starter app, while nothing is entered. */
   readonly starter?: StarterInvitation;
   /** The last code scanned and why it opened nothing; null before a scan. */

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-240 (estimate 200 s)
+// postgres-suite: postgres-214 (estimate 200 s)
 /**
  * SERVICE-DUE-1 clicked in a real browser, from Customize to the last page: a
  * person says which numbers are readings of a meter and when a plan line is

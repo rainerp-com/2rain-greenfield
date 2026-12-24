@@ -101,33 +101,45 @@ export async function mayReadItemCosts(
   view: RequestRuntimeView,
   startsPriceOf?: string,
 ): Promise<boolean> {
-  const held = async (reads: ReadonlyMap<string, string>) => {
-    let companies: readonly string[] | undefined;
-    for (const [permissionId, queryId] of reads) {
-      const decision = await authorizeCurrentPolicy(
-        policy,
-        view,
-        permissionId,
-        Object.freeze({
-          arguments: Object.freeze({}),
-          kind: ITEM_COST_POLICY_INPUT_KIND,
-          queryId,
-          requestId: view.requestId,
-          schemaVersion: QUERY_POLICY_INPUT_VERSION,
-        }),
-      );
-      if (decision.decision === 'ALLOW') continue;
-      const here = decision.heldLegalEntityIds ?? [];
-      companies = companies?.filter((id) => here.includes(id)) ?? here;
-      if (companies.length === 0) return false;
-    }
-    return true;
-  };
   const reads = itemCostReads(view);
-  if (reads && (await held(reads))) return true;
+  if (reads && (await holdsReads(policy, view, reads))) return true;
   if (startsPriceOf === undefined) return false;
   const writes = operationPermission(view, startsPriceOf);
-  return writes !== null && held(new Map([[writes, startsPriceOf]]));
+  return (
+    writes !== null &&
+    holdsReads(policy, view, new Map([[writes, startsPriceOf]]))
+  );
+}
+
+/**
+ * Whether the person holds every one of `reads` (a permission with a query
+ * that asks for it) in one same company, or in every company.
+ */
+export async function holdsReads(
+  policy: CurrentPolicyGateway,
+  view: RequestRuntimeView,
+  reads: ReadonlyMap<string, string>,
+): Promise<boolean> {
+  let companies: readonly string[] | undefined;
+  for (const [permissionId, queryId] of reads) {
+    const decision = await authorizeCurrentPolicy(
+      policy,
+      view,
+      permissionId,
+      Object.freeze({
+        arguments: Object.freeze({}),
+        kind: ITEM_COST_POLICY_INPUT_KIND,
+        queryId,
+        requestId: view.requestId,
+        schemaVersion: QUERY_POLICY_INPUT_VERSION,
+      }),
+    );
+    if (decision.decision === 'ALLOW') continue;
+    const here = decision.heldLegalEntityIds ?? [];
+    companies = companies?.filter((id) => here.includes(id)) ?? here;
+    if (companies.length === 0) return false;
+  }
+  return true;
 }
 
 /**
@@ -264,34 +276,5 @@ export function resultWithoutFields(
     records: Object.freeze(
       result.records.map((record) => recordWithoutFields(record, fieldIds)),
     ),
-  });
-}
-
-/**
- * What an operation returns of the record it wrote. The write is decided by
- * its own permission, which shows nobody a cost. The write is already
- * committed here, so a decision that fails withholds the figure rather than
- * refusing the answer.
- */
-export async function readBackWithoutItemCosts<
-  T extends { readonly readBack: SemanticRecordDto | null },
->(
-  policy: CurrentPolicyGateway,
-  view: RequestRuntimeView,
-  result: T,
-): Promise<T> {
-  const { readBack } = result;
-  if (!readBack || !isItemEntity(readBack.entityId)) return result;
-  const held = new Set(
-    [...itemCostFieldIds(view)].filter((fieldId) => fieldId in readBack.values),
-  );
-  if (
-    held.size === 0 ||
-    (await mayReadItemCosts(policy, view).catch(() => false))
-  )
-    return result;
-  return Object.freeze({
-    ...result,
-    readBack: recordWithoutFields(readBack, held),
   });
 }

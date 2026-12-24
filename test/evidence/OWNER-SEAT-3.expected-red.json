@@ -22,7 +22,7 @@
     {
       "name": "refused-decision-shown-not-applied",
       "claim": "An owner-seat decision the verifier refuses is a terminal receipt the screen shows as not applied, never left as Confirmed and awaiting processing (missing audit row).",
-      "file": "db/migrations/0209_staff_sole_owner_approval.sql",
+      "file": "db/migrations/0276_staff_workflow_decisions.sql",
       "original": "  IF not_applied IS NOT NULL THEN\n    not_applied := left(not_applied,200);",
       "replacement": "  IF not_applied IS NOT NULL AND false THEN\n    not_applied := left(not_applied,200);",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "owner-seat-changed-terms-not-applied",
       "claim": "An owner-seat decision whose reviewed terms changed before the verifier ran is never applied (wider grant: a person raised on terms the owner did not review).",
-      "file": "db/migrations/0209_staff_sole_owner_approval.sql",
+      "file": "db/migrations/0276_staff_workflow_decisions.sql",
       "original": "    not_applied := 'reviewed decision changed'; END IF;",
       "replacement": "    NULL; END IF;",
       "test": {
