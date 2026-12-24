@@ -236,6 +236,8 @@ jobs:
     # carries all of them. This job keeps the static checks, the build, the
     # release-freshness checks and the cleanliness gate; no timeout was raised.
     timeout-minutes: ${{ needs.select.outputs.tier == 'quick' && 35 || 25 }}
+    outputs:
+      broken: ${{ steps.typecheck.outcome == 'failure' || steps.build.outcome == 'failure' }}
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -250,38 +252,54 @@ jobs:
         run: corepack enable
       - name: Install frozen dependencies
         run: bash scripts/ci-install.sh
-      - name: Check packet CI tier declarations
-        run: node scripts/check-record-ci-tier.mjs
-      - name: Check formatting
-        run: corepack pnpm format
-      - name: Check shared derived values match the tree (MERGE-TOOLING-1)
-        run: node scripts/regen-shared.mjs --check
-      - name: Lint
-        run: corepack pnpm lint
+      # RUN-FASTER-1: types and build come first, so a build that cannot work
+      # stops the run at about minute 3 (`fail-fast` below). After them each check
+      # runs even when an earlier one is red, so one round shows every red; any
+      # red step still makes this job red.
       - name: Typecheck
+        id: typecheck
         # Runners for a non-public repository have less memory, so Node's default
         # heap (about 2 GB there) is too small. Same order as the hosted preflight.
         env:
           NODE_OPTIONS: --max-old-space-size=5120
         run: corepack pnpm typecheck
       - name: Build
+        id: build
         run: corepack pnpm build
+      - name: Check packet CI tier declarations
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node scripts/check-record-ci-tier.mjs
+      - name: Check formatting
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: corepack pnpm format
+      - name: Check shared derived values match the tree (MERGE-TOOLING-1)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node scripts/regen-shared.mjs --check
+      - name: Lint
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: corepack pnpm lint
       - name: Check mutation manifests still name live production text
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: corepack pnpm check:expected-red
       - name: Prove the expected-red gate can fail
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: corepack pnpm check:expected-red-controls
       - name: Check compiled demo release freshness
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: corepack pnpm check:demo-release
       - name: Check compiled application release freshness
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: corepack pnpm check:app-release
       # RELEASE-SIZE-1: every release recorded where this commit came from stays,
       # in order. Always compared with origin/main; a queue entry, a pull request
       # and a main push are also compared with the commit they land on.
       - name: Check the recorded releases only grew
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           LANDS_ON: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha || (github.ref == 'refs/heads/main' && github.event.before) || '' }}
         run: corepack pnpm check:release-lineage "$LANDS_ON"
       - name: Check patch whitespace and repository cleanliness
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
           PR_MERGE: ${{ inputs.merge_sha }}
@@ -547,8 +565,7 @@ jobs:
   # quality finishes sooner and the two overlap. Same command, same evidence
   # file (test-results/reachability/architecture.json, roll-up artifact
   # reachability-architecture-<sha>), same required result: check-ci-results
-  # names this job, and fail-fast below cancels the run if it is red. Runs of
-  # about 2 times slow runners fit the 35-minute cap.
+  # names this job. Runs of about 2 times slow runners fit the 35-minute cap.
   architecture:
     needs: select
     if: needs.select.outputs.promote == 'false'
@@ -585,24 +602,17 @@ jobs:
           git diff --exit-code
           test -z "$(git status --porcelain --untracked-files=all)"
 
-  # SPEED-2: a red quality, unit, unit-walkthroughs, node-suites, language-coverage or
-  # architecture job cancels every other job in this run, so a red costs
-  # minutes, not 30. A separate job does it so the failing job itself finishes
-  # as failed (red) and is not cancelled mid-step. Nothing is weakened: no check is skipped or
-  # relaxed, and a cancelled run never counts as a pass (promote and the
+  # RUN-FASTER-1 (after SPEED-2): only a broken build, red types or a red build
+  # in `quality`, cancels the run: nothing else in it can be right then. Any
+  # other red lets the rest go on, so that one round shows every red. A separate
+  # job does it so the failing job itself finishes as failed (red) and is not
+  # cancelled mid-step. Nothing is weakened: no check is skipped or relaxed, a red
+  # run stays red, and a cancelled run never counts as a pass (promote and the
   # reachability roll-up both require success).
   fail-fast:
-    needs:
-      [
-        quality,
-        unit,
-        unit-walkthroughs,
-        node-suites,
-        language-coverage,
-        architecture,
-      ]
-    if: always() && (needs.quality.result == 'failure' || needs.unit.result == 'failure' || needs['unit-walkthroughs'].result == 'failure' || needs['node-suites'].result == 'failure' || needs.language-coverage.result == 'failure' || needs.architecture.result == 'failure')
-    name: Cancel the run after a quality, unit, unit-walkthroughs, node-suites, language-coverage or architecture failure
+    needs: quality
+    if: always() && needs.quality.result == 'failure' && needs.quality.outputs.broken == 'true'
+    name: Cancel the run when types or build are broken
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

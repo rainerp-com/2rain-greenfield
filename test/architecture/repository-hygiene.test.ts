@@ -576,6 +576,7 @@ const suiteDefinitions = [
     discoveryPattern: 'test/architecture/**/*.test.ts',
     expectedFiles: [
       'test/architecture/block-pairs.test.ts',
+      'test/architecture/broken-build-stop.test.ts',
       'test/architecture/build-mode.test.ts',
       'test/architecture/built-in-orders-exit.test.ts',
       'test/architecture/business-calendar.test.ts',
