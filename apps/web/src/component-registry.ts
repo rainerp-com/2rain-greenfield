@@ -314,6 +314,7 @@ import {
   EARLY_START_CONTROL,
   FILL_GAPS_CONTROL,
   PRICED_BY_CONTROL,
+  PREPARED_CONTROL,
   staffDesignControls,
   type StaffDesignOffers,
   type StaffDesignScreen,
@@ -328,6 +329,7 @@ import {
   PRICE_SCHEDULE_WORDS,
   PRICE_UNITS,
   PRICE_UNIT_WORDS,
+  REPEATING_PRICE_WORDS,
   TIME_PRICE_UNITS,
   type PriceRuleTarget,
 } from '../../../packages/customization/src/booked-record-draft.js';
@@ -712,6 +714,8 @@ export type SurfaceDataRenderState =
       readonly documentSent?: string;
       /** BILL-AT-CAP-1: the address of this list's "Ready to bill" page. */
       readonly readyToBill?: string;
+      /** REPEAT-BILL-1: "Ready to check" of an invoice type. */
+      readonly readyToCheck?: string;
       readonly bookingSetActions?: string;
       /** LINKED-STEP S1 (note §7): the linked hand-overs this record shows. */
       readonly linkedStepRuns?: string;
@@ -2723,7 +2727,7 @@ function priceRuleForm(
     `<label>The price is<select name="designUnit">${designOptions(
       PRICE_UNITS.map((unit) => [unit, PRICE_UNIT_WORDS[unit]]),
       values.designUnit ?? 'day',
-    )}</select></label>` +
+    )}</select></label><p>${escapeHtml(REPEATING_PRICE_WORDS)}</p>` +
     `<fieldset><legend>More time prices in this rule (optional)</legend><p>With several, the cheapest combination is charged: a price for 4 weeks (28 days), the usual long price, is used for three weeks when it costs less than three week prices. ${escapeHtml(PRICING_WINDOW_WORDS.serviceTerm)} ${escapeHtml(PRICE_LENGTH_WORDS)}</p>${TIME_PRICE_UNITS.map(
       (unit) =>
         `<label><input type="checkbox" name="${alsoControl(unit)}" value="1"${values[alsoControl(unit)] ? ' checked' : ''}>Also ${escapeHtml(PRICE_UNIT_WORDS[unit])}</label>`,
@@ -2765,7 +2769,7 @@ function priceRuleForm(
       [
         [
           '',
-          'As usual for these prices: with a price per 4 weeks beside others, at least every 28 days and as soon as the 28-day price is reached; else once, when it has ended',
+          'As usual for these prices: with a price per 4 weeks beside others, at least every 28 days and as soon as the 28-day price is reached; a fixed amount that repeats, when each period has ended; else once, when it has ended',
         ],
         ...PRICE_SCHEDULES.map(
           (key) => [key, PRICE_SCHEDULE_WORDS[key]] as const,
@@ -2777,6 +2781,7 @@ function priceRuleForm(
       (control, at) =>
         `<label>Percentage ${String(at + 1)} name<input name="${control}" maxlength="40" value="${escapeHtml(values[control] ?? '')}"></label>`,
     ).join('')}</fieldset>` +
+    `<label><input type="checkbox" name="${PREPARED_CONTROL}" value="1"${values[PREPARED_CONTROL] ? ' checked' : ''}>Prepare its draft invoices when they are due</label><p>Then the invoice list has “Ready to check”: a person checks the drafts there and issues them. Nothing is issued or sent by itself.</p>` +
     pick('Who pays', 'designCustomer', rule.customers) +
     pick('Record currency', 'designCurrencyField', rule.currencies) +
     pick(

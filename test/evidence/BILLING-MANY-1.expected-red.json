@@ -314,8 +314,8 @@
       "name": "bm1-stale-lines-kept",
       "claim": "Test-strength mutation, not a silent-harm control: it removes the withdrawal of stale drafted lines, which this packet only passes through, and Issue would refuse the result aloud (openItem.lineSourceChanged). It shows the re-draft case notices a charge left twice on the note.",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "              lines: supplied,\n              withdraw,",
-      "replacement": "              lines: supplied,\n              withdraw: [],",
+      "original": "                withdraw: invoice.withdraw,",
+      "replacement": "                withdraw: [],",
       "test": {
         "files": ["test/postgres/billing-many-bindings.test.ts"]
       },

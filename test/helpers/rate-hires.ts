@@ -109,6 +109,7 @@ async function openHires(
     payments,
     visits,
     more,
+    prepared,
   }: HiresOptions = {},
 ) {
   const options = {
@@ -130,11 +131,12 @@ async function openHires(
         ...(payments && { payments }),
         ...(visits && { visits }),
         ...(more && { more }),
+        ...(prepared && { prepared }),
       });
     const ship = async (patches: readonly CustomizationPatch[]) => {
       if (!patches.length) return;
       const change = await opened.service.draft(
-        { kind: 'changeSet', patches },
+        patches.length === 1 ? patches[0]! : { kind: 'changeSet', patches },
         'visualBuilder',
       );
       assert.ok(change.status === 'drafted', JSON.stringify(change));
@@ -157,28 +159,30 @@ async function openHires(
       ]);
     };
     await startClock(new Date());
-    /** The later rules rolled back and made again under their names. The clock
-     * is no table of a release, so it is put away meanwhile. */
-    const rollBack = async () => {
+    /** The clock is no table of a release, so it is put away meanwhile. */
+    const releasing = async (run: () => Promise<void>) => {
       const { rows } = await pool.query<{ instant: Date }>(
         'SELECT instant FROM public.booking_test_clock',
       );
       await pool.query('DROP TABLE public.booking_test_clock');
-      assert.equal((await opened.service.rollback()).status, 'rolledBack');
+      await run();
       await startClock(rows[0]!.instant);
     };
-    const makeAgain = async (types: readonly HireRule[]) => {
-      const { rows } = await pool.query<{ instant: Date }>(
-        'SELECT instant FROM public.booking_test_clock',
+    /** The last change taken back, and the later rules made again under their
+     * names. */
+    const rollBack = () =>
+      releasing(async () =>
+        assert.equal((await opened.service.rollback()).status, 'rolledBack'),
       );
-      await pool.query('DROP TABLE public.booking_test_clock');
-      await ship(drafts(types).second);
-      await startClock(rows[0]!.instant);
-    };
+    const makeAgain = (types: readonly HireRule[]) =>
+      releasing(() => ship(drafts(types).second));
     const remake = async (types: readonly HireRule[]) => {
       await rollBack();
       await makeAgain(types);
     };
+    /** REPEAT-BILL-1: one more change live. */
+    const change = (patches: readonly CustomizationPatch[]) =>
+      releasing(() => ship(patches));
     await pool.query(
       'CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT instant FROM public.booking_test_clock $$',
     );
@@ -689,6 +693,8 @@ async function openHires(
       rollBack,
       makeAgain,
       remake,
+      change,
+      rollback: rollBack,
       close,
     };
   } catch (error) {

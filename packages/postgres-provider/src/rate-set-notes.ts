@@ -5,7 +5,6 @@ import {
   pricePlan,
   priceRuleUnits,
   type PriceRuleChoice,
-  type PriceUnit,
   type TimePriceUnit,
 } from '../../customization/src/booked-record-draft.js';
 import { leftOutWords } from '../../customization/src/price-source-words.js';
@@ -120,9 +119,7 @@ export function rateSetNotes(
       ]
     : [];
   if (!priced || priced.length < 2) return left;
-  const units = priced.map(
-    ({ unit }) => unit as Exclude<PriceUnit, 'atStart' | 'atEnd'>,
-  );
+  const units = priced.map(({ unit }) => unit as TimePriceUnit);
   const prices: Prices = Object.fromEntries(
     priced.map(({ slot, unit }) => [unit, values[slot]!]),
   );

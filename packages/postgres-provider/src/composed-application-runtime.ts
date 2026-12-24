@@ -166,6 +166,7 @@ import {
   composedTaskInputReview,
 } from './bank-completion-review.js';
 import { chargesSoFar } from './charge-so-far.js';
+import { preparedBills } from './prepared-bills.js';
 import { returnCreditRead } from './docgen-credit.js';
 import { whoHasRead } from './who-has-read.js';
 import { unbilledLinesRead } from './unbilled-lines-read.js';
@@ -319,6 +320,7 @@ export interface ComposedApplicationRuntime {
   /** RENTAL-FORMS-1: the price form of a record a rate plan bills. */
   readonly ratePrices: ReturnType<typeof ratePrices>;
   readonly chargesSoFar: ReturnType<typeof chargesSoFar>;
+  readonly preparedBills: ReturnType<typeof preparedBills>;
   /** RETURN-CREDIT-1: billed goods that came back, on the pages. */
   readonly returnCredit: ReturnType<typeof returnCreditRead>;
   /** MARK-SENT-1: what was recorded about sending an issued document. */
@@ -672,6 +674,7 @@ export async function createComposedApplicationRuntime(
       ),
       ratePrices: ratePrices(runtimePool),
       chargesSoFar: chargesSoFar(runtimePool, queryGateway),
+      preparedBills: preparedBills(runtimePool, queryGateway),
       returnCredit: returnCreditRead(
         runtimePool,
         queryGateway,

@@ -72,6 +72,9 @@ export type ChargeSoFar =
  */
 export interface DueNow {
   readonly customerId: string;
+  /** What its charges are worked out from, as one digest: each rule with its
+   * version, how often it was charged and voided, and the use it bills by. */
+  readonly coverage: string;
   /** Since when the oldest part is due; null when nothing is. */
   readonly since: string | null;
   /** The zone the price rule counts its days in. */
@@ -88,6 +91,9 @@ export interface DueNow {
   readonly touched: string | null;
   /** A draft stands that was made before a correction, and nothing is due. */
   readonly outdated?: true;
+  /** The drafts that were made before a change of the record, whatever is due
+   * now: they cannot be issued as they stand. */
+  readonly stale?: readonly string[];
 }
 
 /** A page's charges: `withheld` when the viewer may not read the prices or

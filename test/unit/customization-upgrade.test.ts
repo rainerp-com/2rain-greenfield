@@ -535,6 +535,36 @@ const retiredFeeNotes = structuredClone(taxableFeeNotes);
 declaration(retiredFeeNotes, 'entities', 'entityId', FEE_NOTE).lifecycle =
   'retired';
 // P2P-1: a charging document with order lines, and the same retired.
+// REPEAT-BILL-1: agreements billed a fixed amount every month on an invoice.
+const agreements = applied(base, [
+  customization.draftBookedRecord(base, {
+    label: 'Agreements',
+    customer: { target: id('entity.party'), label: 'Customer' },
+    booked: { newLabel: 'Places' },
+  }),
+]);
+const billedAgreements = applied(agreements, [
+  customization.draftPriceRule(agreements, {
+    record: id('entity.custom_agreements'),
+    name: 'Monthly amount',
+    unit: 'eachMonth',
+    schedule: 'month',
+    currency: 'CAD',
+    customer: id('relation.custom_agreements_customer'),
+    currencyField: id('field.custom_agreements_currency'),
+    start: id('field.custom_agreements_starts_at'),
+    end: id('field.custom_agreements_ends_at'),
+    zone: 'America/Edmonton',
+    invoice: { newLabel: 'Agreement invoice', prefix: 'AI' },
+  }),
+]);
+const retiredRepeatBilled = structuredClone(billedAgreements);
+declaration(
+  retiredRepeatBilled,
+  'entities',
+  'entityId',
+  id('entity.custom_agreements'),
+).lifecycle = 'retired';
 const matchableCharges = matchFixture.matchCustomized(matchFixture.MILL)
   .authored as Base;
 const retiredCharges = structuredClone(matchableCharges);
@@ -1618,6 +1648,18 @@ const cases = {
     },
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_other_bill'),
+  },
+  // REPEAT-BILL-1: a retired record type with a price rule identifies it.
+  declarePreparedBills: {
+    source: billedAgreements,
+    conflict: retiredRepeatBilled,
+    change: {
+      kind: 'declarePreparedBills',
+      entity: id('entity.custom_agreements'),
+      prepare: 'whenDue',
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_agreements'),
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 

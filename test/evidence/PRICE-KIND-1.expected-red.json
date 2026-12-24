@@ -294,7 +294,7 @@
     {
       "name": "pk1-price-for-billed-time",
       "claim": "A price agreed while somebody else bills is never published for time that is billed (silent harm: a price that is shown and never used).",
-      "file": "db/migrations/0279_priced_by.sql",
+      "file": "db/migrations/0280_prepared_bills.sql",
       "original": "(l->>'periodEnd')::timestamptz>(body->>'effectiveFrom')::timestamptz)",
       "replacement": "false)",
       "test": {
@@ -311,7 +311,7 @@
     {
       "name": "pk1-foreign-kind-priced",
       "claim": "The database takes a price only for a record of this company that the rule prices by.",
-      "file": "db/migrations/0279_priced_by.sql",
+      "file": "db/migrations/0280_prepared_bills.sql",
       "original": "  IF body ? 'selector' AND NOT north_star_internal.billing_selector_fits(",
       "replacement": "  IF body ? 'never' AND NOT north_star_internal.billing_selector_fits(",
       "test": {

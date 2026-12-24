@@ -538,7 +538,7 @@
     {
       "name": "usage-owner-permission",
       "claim": "The owner usage read and fence require the owner permission in the stored owner company.",
-      "file": "db/migrations/0059_booking_fulfilment.sql",
+      "file": "db/migrations/0280_prepared_bills.sql",
       "original": "PERFORM north_star_internal.booking_require_permission(t,e,principal,company,owner_query->>'permissionId',owner_query->>'sourceEntityId');",
       "replacement": "NULL;",
       "test": {
@@ -555,7 +555,7 @@
     {
       "name": "usage-usage-permission",
       "claim": "The owner usage read and fence require the usage permission in the stored owner company.",
-      "file": "db/migrations/0059_booking_fulfilment.sql",
+      "file": "db/migrations/0280_prepared_bills.sql",
       "original": "PERFORM north_star_internal.booking_require_permission(t,e,principal,company,usage_query->>'permissionId',owner_query->>'sourceEntityId');",
       "replacement": "NULL;",
       "test": {

@@ -22,6 +22,7 @@ export class BillingReviewRefusal extends Error {
       | 'billing.issuedChargesUnmatched'
       | 'billing.quantityInvalid'
       | 'billing.quantitiesDisagree'
+      | 'billing.quantityAdded'
       | 'billing.readingsInvalid'
       | 'billing.pauseNeedsReadings'
       | 'billing.periodTooLong'
@@ -162,6 +163,21 @@ export const BillingQuoteEvidenceSchema = z.strictObject({
   // whose pinned prices already billed this service's time. A corrected first
   // charged moment moves the window, never the prices of what was billed.
   pricedAt: time.optional(),
+  // REPEAT-BILL-1, only when a period was invoiced for another quantity than
+  // the bands have now: the quantity those days were invoiced for. The amount
+  // of invoiced days never moves with a quantity changed since.
+  billedQuantities: z
+    .array(
+      z.strictObject({
+        componentId: id,
+        occurrence: id.max(512),
+        start: time,
+        end: time,
+        quantity: value,
+      }),
+    )
+    .max(4096)
+    .optional(),
   // EARLY-OUT-1, only when the plan charges from an early hand-over and there
   // was one: the start that was agreed. `anchor` is then the hand-over.
   agreedStart: time.optional(),

@@ -102,6 +102,11 @@ export const BILLING_REACHED_PERCENTAGE_SURFACE_READER = 196;
  * drafts that credit. An older reader refuses the value unnamed. Provisional:
  * renumbered at merge. */
 export const BILLING_UNUSED_TIME_SURFACE_READER = 200;
+/** REPEAT-BILL-1: a plan's drafts may be prepared by the daily run on the day
+ * they are due (`bindings.drafts.prepared`). An older reader strict-parses
+ * `drafts` and would refuse the release unnamed. Provisional: renumbered at
+ * merge. */
+export const BILLING_PREPARED_SURFACE_READER = 204;
 /** The longest reason written on a line; its field holds at least this. */
 export const BILLING_LINE_WORDS_LIMIT = 240;
 /** The Generate charges operation's capability (s3b). */
@@ -451,6 +456,9 @@ export const BillingPlanSchema = z
             // Part of the plan's identity (billingPricingPlan keeps it, as 0084
             // does): it is chosen once, with the rule, before any price.
             wordsFieldId: id.optional(),
+            // REPEAT-BILL-1: the daily run may prepare these drafts when they
+            // are due. Not part of the plan's identity: it changes no amount.
+            prepared: z.literal('whenDue').optional(),
           })
           .optional(),
         // PRICE-KIND-1: what the prices of this plan may differ by, by stable
@@ -1035,6 +1043,35 @@ export function hasBillingLineWords(plan: unknown): boolean {
   );
 }
 
+/** Whether a plan's drafts may be prepared by the daily run (the prepared
+ * reader). It reads the stored JSON shape. */
+export function hasBillingPrepared(plan: unknown): boolean {
+  return (
+    isRecord(plan) &&
+    isRecord(plan.bindings) &&
+    isRecord(plan.bindings.drafts) &&
+    plan.bindings.drafts.prepared !== undefined
+  );
+}
+
+/** The Generate charges operations of a release whose drafts may be prepared:
+ * one price rule that says so is enough, because one press drafts them all. */
+export function preparedGenerates(surface: unknown): readonly string[] {
+  const plans = isRecord(surface) ? surface.billingPlans : undefined;
+  return [
+    ...new Set(
+      (Array.isArray(plans) ? plans : [])
+        .filter(hasBillingPrepared)
+        .map((plan) =>
+          String(
+            (plan as { bindings: { drafts: { generateOperationId: unknown } } })
+              .bindings.drafts.generateOperationId,
+          ),
+        ),
+    ),
+  ];
+}
+
 /** Whether a plan prices its time in one continuous window (the service-term
  * reader). It reads the stored JSON shape. */
 export function hasBillingServiceTerm(plan: unknown): boolean {
@@ -1157,6 +1194,7 @@ export function billingReleaseTerms(
       list.some(hasBillingEarlyHandOver)
         ? BILLING_EARLY_START_SURFACE_READER
         : 0,
+      list.some(hasBillingPrepared) ? BILLING_PREPARED_SURFACE_READER : 0,
       list.some(hasBillingLineWords) ? BILLING_LINE_WORDS_SURFACE_READER : 0,
       list.some(hasBillingUnusedTimeCredit)
         ? BILLING_UNUSED_TIME_SURFACE_READER
@@ -1259,6 +1297,7 @@ export function billingReleaseMismatch(
         BILLING_PRICED_BY_SURFACE_READER,
         BILLING_REACHED_PERCENTAGE_SURFACE_READER,
         BILLING_UNUSED_TIME_SURFACE_READER,
+        BILLING_PREPARED_SURFACE_READER,
       ].includes(surfaceFloor))
   );
 }

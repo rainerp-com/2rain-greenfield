@@ -175,6 +175,8 @@ export const reachabilityProducers = [
     'test/unit/credit-ahead.test.ts',
     'test/unit/pause-rent-amounts.test.ts',
     'test/unit/given-text.test.ts',
+    'test/unit/billed-quantity.test.ts',
+    'test/unit/ready-to-check.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
@@ -309,6 +311,7 @@ export const reachabilityProducers = [
     'test/unit/pricing-opening.test.ts',
     'test/unit/price-kind-forms.test.ts',
     'test/unit/price-kind.test.ts',
+    'test/unit/declare-prepared-bills-customize.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',

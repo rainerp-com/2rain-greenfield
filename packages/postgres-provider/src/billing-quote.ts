@@ -43,6 +43,7 @@ import {
 } from '../../canonical-model/src/billing-evidence.js';
 import {
   pricesOfBilled,
+  type BilledQuantity,
   type BilledStart,
   type BillingCoverage,
 } from '../../canonical-model/src/billing-charge-set.js';
@@ -134,7 +135,16 @@ export function billingPlansIn(payload: unknown) {
 }
 /** A plan's compiled digest (s3b: a charge set records it). */
 export function billingPlanDigest(plan: BillingPlansItem) {
-  return canonicalizeAndHash(compileRatePlan(plan).plan).contentHash;
+  const compiled = compileRatePlan(plan).plan;
+  if (!compiled.bindings?.drafts?.prepared)
+    return canonicalizeAndHash(compiled).contentHash;
+  // REPEAT-BILL-1: the same plan, whoever presses Generate charges.
+  const drafts = { ...compiled.bindings.drafts };
+  delete drafts.prepared;
+  return canonicalizeAndHash({
+    ...compiled,
+    bindings: { ...compiled.bindings, drafts },
+  }).contentHash;
 }
 type BillingPlansItem = ReturnType<typeof billingPlansIn>[number];
 
@@ -212,6 +222,8 @@ export interface BillingPriorCoverage {
   readonly pricedAt?: string | undefined;
   /** EARLY-OUT-1: the starts live lines were counted from, when it moved. */
   readonly billedFrom?: readonly BilledStart[] | undefined;
+  /** REPEAT-BILL-1: the quantity each invoiced day was charged for. */
+  readonly billedQuantities?: readonly BilledQuantity[] | undefined;
 }
 
 type ReadModelRequest = Parameters<SemanticQueryReadModelExecutor>[0];
@@ -546,6 +558,10 @@ async function reviewService(
     const revision = read.parent
       ? `${String(row.revision)}.${String(read.parent.record.revision)}`
       : String(row.revision);
+    // The calculation leaves them out when they are the quantity it charges.
+    const earlierQuantities = (prior?.billedQuantities ?? []).filter(
+      (days) => days.quantity !== null,
+    );
     const evidenceAt = (
       prices: Pick<BillingPriorCoverage, 'termPins' | 'pricedAt'> | undefined,
     ) =>
@@ -594,6 +610,9 @@ async function reviewService(
           },
         }),
         allocations: prior?.allocations ?? [],
+        ...(earlierQuantities.length && {
+          billedQuantities: earlierQuantities,
+        }),
         ...(prices?.termPins.length && { termPins: prices.termPins }),
         ...(prices?.pricedAt &&
           hasBillingServiceTerm(plan) && { pricedAt: prices.pricedAt }),

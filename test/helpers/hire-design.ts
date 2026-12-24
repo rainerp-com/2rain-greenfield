@@ -88,12 +88,21 @@ export interface DesignOptions {
   readonly payments?: boolean;
   /** BATCH-264: more changes, live with the rules above. */
   readonly more?: readonly CustomizationPatch[];
+  /** REPEAT-BILL-1: the drafts of these record types are prepared when due. */
+  readonly prepared?: readonly string[];
 }
 /** The two forms' own drafts, for two record types, in one change. */
 export function composeHires(
   types: readonly HireRule[],
   eachPeriod: boolean,
-  { unitRates, credits, payments, visits, more = [] }: DesignOptions = {},
+  {
+    unitRates,
+    credits,
+    payments,
+    visits,
+    more = [],
+    prepared = [],
+  }: DesignOptions = {},
 ) {
   let authored = JSON.parse(
     readFileSync('apps/web/release/app.authored.json', 'utf8'),

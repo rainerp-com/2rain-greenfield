@@ -83,6 +83,10 @@ import {
   OPEN_ITEM_CAPABILITIES,
   OpenItemOperationBinding,
 } from '../../canonical-model/src/open-item.js';
+import {
+  BILLING_GENERATE_CAPABILITY,
+  preparedGenerates,
+} from '../../canonical-model/src/billing.js';
 import { ProgressOperation } from '../../canonical-model/src/progress.js';
 import { authorizedDateTimeWorkingCompany } from './date-time-working-company.js';
 import { recordCatalogParse } from './catalog-parse-count.js';
@@ -818,6 +822,8 @@ export interface OperationReview {
   readonly summary: string;
   readonly columns: readonly string[];
   readonly rows: readonly (readonly string[])[];
+  /** REPEAT-BILL-1: the total an issue books, for a review of several. */
+  readonly money?: { readonly currency: string; readonly total: string };
   /** CREDIT-PART-1: the summary names credit of the customer on no invoice, so
    * no words after it suggest a refund as if none had been given. */
   readonly otherCreditNamed?: true;
@@ -1745,6 +1751,29 @@ export class SemanticOperationMediationAuthority {
     }
     return claims;
   }
+}
+
+/**
+ * REPEAT-BILL-1 (ADR-0073, "One step that needs a person"): a run under a live
+ * standing authority may carry out ONE operation nobody confirms, the Generate
+ * charges of a record type whose release says that its drafts are prepared. It
+ * drafts and never posts. Every other operation a person confirms stays refused
+ * for a run, and the authority, its list and its company are asked as always.
+ */
+function preparedByRun(
+  view: IssuedRequestRuntimeView,
+  definition: RegisteredOperationDefinition,
+  token: string | null,
+): boolean {
+  return (
+    token === null &&
+    standingAuthorityOf(trustedContextForRequestRuntimeView(view)) !== null &&
+    isRegisteredCapabilityOperation(definition) &&
+    definition.effect.capability.targetId === BILLING_GENERATE_CAPABILITY &&
+    preparedGenerates(view.projections.surface.payload).includes(
+      definition.operationId,
+    )
+  );
 }
 
 export class MalformedSemanticOperationRequestError extends Error {
@@ -4434,12 +4463,13 @@ export class SemanticOperationGateway {
         view,
         request.confirmationGrant,
       );
-      this.mediation.assertConfirmationGrant(
-        view,
-        definition,
-        request.input,
-        request.confirmationGrant,
-      );
+      if (!preparedByRun(view, definition, request.confirmationGrant))
+        this.mediation.assertConfirmationGrant(
+          view,
+          definition,
+          request.input,
+          request.confirmationGrant,
+        );
       if (definition.lifecycle !== 'active') {
         await this.#recordNonAccepted(
           view,
