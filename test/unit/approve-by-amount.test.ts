@@ -27,6 +27,7 @@ import {
   approvalForm,
   renderApprovalSlot,
 } from '../../apps/web/src/component-registry.js';
+import { plainRefusalSentence } from '../../apps/web/src/plain-refusals.js';
 import {
   previewApproval,
   sameApproval,
@@ -414,6 +415,19 @@ test('the form posts the limits it shows, and the change stores them', () => {
     true,
     'APPROVE-BY-AMOUNT-1 seat: limits went on without the owner’s seat',
   );
+});
+
+test('a Task says in words why no approval was asked for', () => {
+  for (const code of ['NOT_NEEDED', 'AMOUNT_UNKNOWN'])
+    assert.equal(
+      plainRefusalSentence(
+        Object.assign(new Error('One fixed sentence.'), {
+          name: 'ModuleRuntimeInterpreterError',
+          code: 'MODULE_MOVE_APPROVAL_' + code,
+        }),
+      ),
+      'One fixed sentence.',
+    );
 });
 
 test('one spelling of a limit, and of an amount on the page', () => {

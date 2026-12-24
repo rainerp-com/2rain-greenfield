@@ -54,6 +54,9 @@ import { ledgerRefusalSentence } from './ledger-refusals.js';
  *   sentences: a field's label of the record the person is writing, and the
  *   invoice's number only to a person who may open such invoices.
  *
+ * - APPROVE-BY-AMOUNT-1: an approval asked for where the amount needs none, or
+ *   cannot be worked out. Two fixed sentences.
+ *
  * Anything else -- a refusal named only by a key, a database message, a
  * failure with no refusal identity -- returns null and keeps the page's
  * ordinary diagnostic, so no other message text reaches the page.
@@ -176,6 +179,13 @@ export function plainRefusalSentence(error: unknown): string | null {
   if (
     error.name === 'ModuleRuntimeInterpreterError' &&
     code === 'MODULE_POSTING_RULE_REFUSED'
+  )
+    return message;
+  // APPROVE-BY-AMOUNT-1: no approval can be asked for at this amount.
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    (code === 'MODULE_MOVE_APPROVAL_NOT_NEEDED' ||
+      code === 'MODULE_MOVE_APPROVAL_AMOUNT_UNKNOWN')
   )
     return message;
   // HIRE-RIGHT-1: a date that is also a booking's, and an archive of what is
