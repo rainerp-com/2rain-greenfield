@@ -677,6 +677,10 @@ export async function unusedTimeProblem(
   const now = await planUnusedTime({ ...request, recordId: first.recordId });
   const again = `Remove this draft and press “${request.binding.generation.label}” again.`;
   if (now.typed) return `${now.typed.text} ${again}`;
+  // What is due cannot be said (no right to the record, for one), so neither
+  // can it be said that this draft still gives back the right amount.
+  if (now.unstated && !now.due.size && now.notes[0])
+    return `This draft cannot be issued now. ${now.notes[0].text}`;
   const due = lines.map((line) => now.due.get(line.invoiceLineId) ?? 0n);
   if (lines.every((line, k) => line.cents <= due[k]!)) return null;
   const currency = now.currency ?? '';
@@ -691,9 +695,6 @@ export async function unusedTimeProblem(
     left > 0n
       ? `at most ${sum(due)} is still due.`
       : 'nothing is due any more.',
-    ...(now.unstated && !now.due.size && now.notes[0]
-      ? [now.notes[0].text]
-      : []),
     again,
   ].join(' ');
 }
