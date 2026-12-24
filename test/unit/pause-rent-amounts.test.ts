@@ -6,11 +6,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { pauseReviewLines } from '../../apps/web/src/booking-pauses.js';
 import {
   notChargedWords,
+  overBilledByPauseWords,
   pausedChargeWords,
   timeLength,
 } from '../../packages/customization/src/pause-words.js';
+import { endedStillTooMuch } from '../../packages/postgres-provider/src/billing-credited.js';
 import { refuseUnreadPauses } from '../../packages/postgres-provider/src/billing-generate.js';
 import { LONG, press, pressAll } from '../helpers/bill-at-cap.js';
 import {
@@ -209,6 +212,33 @@ test('a line says what it settles of an earlier bill, and only then', () => {
   );
 });
 
+test('a pause inside a bill that was made early is said by the next one, once', () => {
+  // Billed on day 17 to day 28; stopped on day 18, on again from day 20.
+  const stop = pause(d(18), d(20), { reason: 'operatorRequested' as const });
+  const bill = (from: number, to: number, suppliedAt: number) => ({
+    spans: [[d(from), d(to)]] as const,
+    suppliedAt: iso(d(suppliedAt)),
+  });
+  const said = (
+    from: number,
+    to: number,
+    ...earlier: ReturnType<typeof bill>[]
+  ) =>
+    pausedChargeWords(
+      { pauses: [stop], takenBack: [] },
+      line({ spans: [[d(from), d(to)]], earlier }),
+      ZONE,
+    );
+  const early = bill(0, 28, 17);
+  assert.equal(
+    said(30, 40, early),
+    '2 days not charged: charge stopped (22 May, 09:00 to 24 May, 09:00).',
+  );
+  assert.equal(said(40, 47, early, bill(30, 40, 40)), '');
+  // A bill made after it said it itself.
+  assert.equal(said(30, 40, bill(0, 28, 28)), '');
+});
+
 test('a day is a day of the wall clock, also when the clocks change', () => {
   // 1 November 2026, 02:00: the night has one hour more.
   const [from, to] = [at('2026-10-31T09:00'), at('2026-11-01T09:00')];
@@ -248,7 +278,11 @@ test('hours a meter counts: a pause without a reading at both its ends is refuse
     refused([d(0), d(7)]) ?? '',
     /a reading is needed at 6 May, 09:00 and 8 May, 09:00\. Enter them on this record/u,
   );
-  assert.match(refused([d(0), d(2), d(7)]) ?? '', /8 May, 09:00/u);
+  // Only the one that is missing is asked for.
+  assert.match(
+    refused([d(0), d(2), d(7)]) ?? '',
+    /needed at 8 May, 09:00\. Enter it on this record/u,
+  );
   assert.equal(refused([d(0), d(2), d(4), d(7)]), null);
   // One that goes on needs the reading at its start; one of another period,
   // or a period whose hours are known, asks for nothing.
@@ -258,6 +292,53 @@ test('hours a meter counts: a pause without a reading at both its ends is refuse
   );
   assert.equal(refused([d(0), d(7)], [[d(8), d(9)]]), null);
   assert.equal(refused([d(0), d(7)], [[d(2), d(4)]], []), null);
+});
+
+test('too much for use in a period that is over is a credit, also while the hire goes on', () => {
+  const said = (over: Parameters<typeof overBilledByPauseWords>[0]) =>
+    overBilledByPauseWords(over);
+  const both = { cents: '8000', goesOn: true, ended: '5000' };
+  assert.equal(
+    said(both),
+    'Billed 30.00 more than the time costs so far, because some of it is not charged. The next bills are smaller by it: do not credit it. Billed 50.00 more for use in a period that is over, because some of its time is not charged. No later bill can take it off, so credit it.',
+  );
+  // Credited in part, in full, and with nothing of the running time left.
+  assert.match(
+    said(endedStillTooMuch(both, 2_000n)!),
+    /Billed 30\.00 more for/u,
+  );
+  assert.doesNotMatch(said(endedStillTooMuch(both, 5_000n)!), /over, because/u);
+  const hours = { ...both, cents: '5000' };
+  assert.doesNotMatch(said(hours), /do not credit/u);
+  assert.equal(endedStillTooMuch(hours, 5_000n), null);
+  // A credit for the running time takes nothing off here: the bills do.
+  const time = { cents: '3000', goesOn: true };
+  assert.equal(endedStillTooMuch(time, 9_000n)!.cents, '3000');
+});
+
+test('a planned stop that is taken back says what stays uncharged if it begins first', () => {
+  const of = (now: number) => ({
+    slotId: 's',
+    bookingId: 'b',
+    revision: 1,
+    state: 'inUse' as const,
+    now: iso(now),
+    times: [
+      {
+        id: 'p',
+        revision: 1,
+        start: iso(d(5)),
+        end: null,
+        reason: 'operatorRequested',
+      },
+    ],
+  });
+  const lines = (now: number) =>
+    pauseReviewLines('goOn', of(now), { from: null, until: null }, ZONE);
+  assert.deepEqual(lines(d(5) - 60_000), [
+    'The stop planned for 2026-05-09 09:00 is taken back: the charge goes on. If this is confirmed later than that, the time from then until the confirmation is not charged.',
+  ]);
+  assert.match(lines(d(6)).join(), /1 day not charged\. Time from then on/u);
 });
 
 test('a quote made before this packet has the same digests, with and without a pause', () => {

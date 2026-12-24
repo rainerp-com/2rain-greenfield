@@ -45,9 +45,16 @@ import {
   pricingWindows,
   type Occurrence,
 } from './occurrences.js';
-import { periodUsage, readingSegments } from './meter-readings.js';
+import {
+  periodUsage,
+  readingSegments,
+  unreadPauseEdges,
+} from './meter-readings.js';
 import { committedIntervalId } from './service-use.js';
-import { issuedChargesUnmatched } from '../../../canonical-model/src/billing-refusals.js';
+import {
+  issuedChargesUnmatched,
+  pauseNeedsReadings,
+} from '../../../canonical-model/src/billing-refusals.js';
 import {
   compileRatePlan,
   digest,
@@ -1448,6 +1455,12 @@ function calculate(
   // Fix round 2 R3: charges already issued were rated over occurrences these
   // terms no longer give (a fee keyed by its cycle start after the record's
   // start moved, or another quantity band). Refused by name, never unnamed.
+  // PAUSE-RENT-1: hours billed before a pause was entered find no line while
+  // the pause has no readings, so those are asked for first.
+  const unread = allocations.size
+    ? unreadPauseEdges(plan, e, pendingReadings)
+    : [];
+  if (unread.length) throw pauseNeedsReadings(e.zone, unread);
   if (allocations.size) throw issuedChargesUnmatched(e.zone);
   const result = {
     algorithm,

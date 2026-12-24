@@ -465,3 +465,37 @@ test('a credit by hand counts whole, also what is more than its own charge had t
     assert.deepEqual([found.given, found.beyond], [given, beyond]);
   }
 });
+
+test('a charge that stopped on day 18 and went on from day 20 is billed once, back on day 40', () => {
+  // 38 days: 1,000.00 for 28 and 700.00 for 10 more, with 12 %.
+  const owed = [170_000, 20_400];
+  for (const [billed, rest, why] of [
+    // Two periods were billed ahead, so 300.00 and 36.00 are given back.
+    [{ time: 200_000, fee: 24_000 }, [-30_000, -3_600], 'ahead for 56 days'],
+    [FIRST, [70_000, 8_400], 'ahead for 28 days'],
+    // 200.00 and 24.00 were given back while it was said to be back on day 12.
+    [{ time: 80_000, fee: 9_600 }, [90_000, 10_800], 'credited before'],
+  ] as const) {
+    const seen = review({
+      back: 40,
+      now: 41,
+      paused: [18, 20],
+      billed,
+      pins: first(),
+    });
+    assert.deepEqual(seen.owed, owed, why);
+    assert.deepEqual(seen.rest, rest, why);
+    assert.equal('overBilled' in seen.result, false);
+  }
+  // Still out: nothing is given back while the charge stands still.
+  assert.deepEqual(
+    review({
+      back: null,
+      now: 19,
+      paused: [18, 20],
+      billed: FIRST,
+      pins: first(),
+    }).rest,
+    [0, 0],
+  );
+});

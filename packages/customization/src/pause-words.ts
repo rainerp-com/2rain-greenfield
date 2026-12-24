@@ -84,15 +84,29 @@ const money = (cents: bigint) => {
   return `${digits.slice(0, -2).replace(/\B(?=(?:\d{3})+$)/gu, ',')}.${digits.slice(-2)}`;
 };
 /** More is billed than the time costs because of time that is not charged. While
- * the time goes on the next bills give it back, so nobody has to credit it. */
+ * the time goes on the next bills give it back, so nobody has to credit it; not
+ * so what was charged for use in a period that is over (`ended`). */
 export function overBilledByPauseWords(
-  over: { readonly cents: string; readonly goesOn: boolean },
+  over: {
+    readonly cents: string;
+    readonly goesOn: boolean;
+    readonly ended?: string;
+  },
   /** FEE-28-1: percentages of the time are in the amount too. */
   percentages = false,
 ): string {
-  const amount = `${money(BigInt(over.cents))}${percentages ? ' (with its percentages)' : ''}`;
+  const ended = BigInt((over.goesOn && over.ended) || '0');
+  const time = BigInt(over.cents) - ended;
+  const amount = `${money(time)}${percentages ? ' (with its percentages)' : ''}`;
   return over.goesOn
-    ? `Billed ${amount} more than the time costs so far, because some of it is not charged. The next bills are smaller by it: do not credit it.`
+    ? [
+        time > 0n &&
+          `Billed ${amount} more than the time costs so far, because some of it is not charged. The next bills are smaller by it: do not credit it.`,
+        ended > 0n &&
+          `Billed ${money(ended)} more for use in a period that is over, because some of its time is not charged. No later bill can take it off, so credit it.`,
+      ]
+        .filter(Boolean)
+        .join(' ')
     : `Billed ${amount} more than the time costs, because some of it is not charged. No later bill can take it off, so credit it.`;
 }
 /** Time given back by a credit, and then billed or given back by the bills once
@@ -169,9 +183,20 @@ export function pausedChargeWords(
     ...line.earlier.map((bill) => Date.parse(bill.suppliedAt)),
   );
   const billed = line.earlier.flatMap((bill) => bill.spans);
+  /** Of a bill that was made early and ran past the time it was made: a pause
+   * after that moves the days after it, and no bill has said so yet. */
+  const ahead = (p: NotCharged) =>
+    p.recordedAt !== undefined &&
+    Date.parse(p.recordedAt) > known &&
+    line.earlier.some(
+      (bill) =>
+        Date.parse(bill.suppliedAt) < Date.parse(p.start) &&
+        within(p, bill.spans).length > 0,
+    );
   /** Entered since the last bill, for time that a bill already charged. */
   const late = (p: NotCharged) =>
     line.corrects &&
+    !ahead(p) &&
     p.recordedAt !== undefined &&
     Date.parse(p.recordedAt) > known &&
     within(p, billed).length > 0;
@@ -197,7 +222,7 @@ export function pausedChargeWords(
   );
   const own = told(
     sorted.filter((p) => !late(p)),
-    (p) => within(p, line.spans),
+    (p) => within(p, ahead(p) ? [[-Infinity, end]] : line.spans),
   );
   const since = told(sorted.filter(late), (p) => within(p, [[-Infinity, end]]));
   const back = told(takenBack.filter(late), (p) =>

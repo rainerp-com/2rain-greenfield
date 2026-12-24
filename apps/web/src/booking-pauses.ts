@@ -250,7 +250,8 @@ export function pauseReviewLines(
               `The charge stopped on ${zoned(stop.start, zone)}: ${length(Date.parse(stop.start), start)} not charged. Time from then on is charged.`,
             ]
           : [
-              `The stop planned for ${zoned(stop.start, zone)} is taken back: the charge goes on.`,
+              // Confirmed after that moment, it has begun and only ends there.
+              `The stop planned for ${zoned(stop.start, zone)} is taken back: the charge goes on. If this is confirmed later than that, the time from then until the confirmation is not charged.`,
             ];
   }
 }

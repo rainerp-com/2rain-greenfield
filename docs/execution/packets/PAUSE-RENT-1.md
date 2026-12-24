@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/PAUSE-RENT-1` from `packet/BATCH-263` 088454c48, with `packet/FEE-28-1` f9c42edcf merged. Code final: 3392f6692. Critical: money, bookings. Released from the hold by the owner on 2026-12-23 for exactly this gap.
+Branch `packet/PAUSE-RENT-1` from `packet/BATCH-263` 088454c48, with `packet/FEE-28-1` f9c42edcf merged. Code final, round 1: 1cb8d4074. Critical: money, bookings. Released from the hold by the owner on 2026-12-23 for exactly this gap.
 Used by at least two trades: equipment hire (a machine that stopped, one that is fetched later) and vehicle or trailer leasing (off the road, handed in at a yard); serviced rooms the same way. No trade word is in the code.
 
 ## The cause, measured before any code
@@ -19,8 +19,14 @@ A rule that bills hand-over to return already left out the pauses of a booking: 
 ## Refused, in words
 - Either choice beside a rule on the agreed dates or in advance: such a rule never reads the use, so the page would say "not charged" for charged time.
 - A stop beside a rule that charges to the agreed end or a minimum term.
-- Generate, where hours are read from a meter and a reading is missing at the start or end of a pause.
-- Down time that meets other down time; a stop taken back inside time an issued invoice settled.
+- Generate, where hours are read from a meter and a reading is missing at the start or end of a pause: only the missing ones are asked for, before anything else is said, also for down time entered after a bill.
+- Down time that meets other down time. The charge starting again at a moment that had already passed when an issued invoice was issued.
+
+## Code review round 1 (REVISE at 64ac96ee4): what changed
+- **B1.** An invoice settles the time that had passed when it was issued, not the days to come that it names. Billed on day 17, stopped day 18, kept from day 20, back day 40: 1,700.00 and 12 %, nothing by hand. Red before the fix (`booking.stopInvoiced`).
+- Found with it: a period whose time costs nothing more read "Nothing new to charge" although later days were due; it is passed now, only where a pause stands. The invoice after an early one says "2 days not charged", so the gap between the two is explained.
+- **B2.** The missing readings are asked for before the unmatched charge ("change its start back") is raised.
+- Too much for use in a period that is over is named as a credit, also while the hire goes on; that credit no longer brings "bill by hand". A planned stop taken back says which minutes stay uncharged if it begins before the yes.
 
 ## Rights
 None made or widened (the reader agreed). Entries run under the role's Hand over. An entry later than a hand-over may be entered, and the undo, need the role's existing correction right; its approver now reads that it changes what is charged. The undo counts its 31 days from when the down time began, and the page says so.
@@ -41,12 +47,15 @@ None made or widened (the reader agreed). Entries run under the role's Hand over
 | stopped day 10, back day 13 / planned day 11, back day 20 | 10 / 11 days | 300 / 330 |
 | planned day 12, back day 9 / used on again after 2 days | 9 / 8 days | 270 / 240 |
 | clicked: 12 days, 2 down, 3 stopped | 7 days | 210 |
+| 28 days billed on day 17, stopped 18 to 20, back day 40 | 28 and 10 days | 1,000 + 700, and 12 % |
+| the same: on again at once / from day 30 / also stopped 22 to 25 | 40 / 28 / 35 days | 1,800 / 1,000 / 1,400 |
+| 40 hours a week free, 10.00 each over: week 1 at 80 h, then 2 days down in it | 75 h less 40 | 350 of 400: credit 50 |
 
-GATES_HERE
+Gates: runs still going, results follow in the next commit. GATES_HERE
 
 ## For the join
 - Migration 0272 is the next free number here (the brief said 0278): renumber it with the 18 older controls that name it. It restates `booking_fulfil` (0088), `booking_apply` and `booking_owner_live` (0254) whole, and swaps one check constraint so that only a stop may start later than it is recorded.
-- Reader rung 195. `test/unit/line-host.test.ts` lists it. Then CREDIT-AHEAD-1.
+- Reader rung 195. `test/unit/line-host.test.ts` lists it. CREDIT-AHEAD-1 merges next: three small conflicts; its `!hasBillingUnusedTimeCredit(plan)` belongs in the new `while (cycle && isPaused(use) && …)` of `arrears.ts`, and its settled answer takes `endedStillTooMuch` beside `stillTooMuch`.
 
 ## Not built, and what the owner may change
 - The signed-in design page (Builder) has no box for either choice yet; Customize and the assistant have.

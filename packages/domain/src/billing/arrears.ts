@@ -32,7 +32,10 @@ import {
 } from './quote.js';
 import { owedThrough } from './running-total.js';
 import { digest } from './terms.js';
-import type { OwedThrough } from '../../../canonical-model/src/billing-cover.js';
+import {
+  periodKind,
+  type OwedThrough,
+} from '../../../canonical-model/src/billing-cover.js';
 import {
   advanceComponentIds,
   type BilledStart,
@@ -431,6 +434,9 @@ export interface OverBilled {
   /** Time after the review is charged as far as known now, so later bills can
    * take it off; else only a credit can. */
   readonly goesOn: boolean;
+  /** PAUSE-RENT-1: the part of it that no later bill takes off although time
+   * goes on: use or a fee of a period of its own, never of the running time. */
+  readonly ended?: string;
 }
 
 /**
@@ -470,18 +476,27 @@ function overBilledOf(
         )),
     };
     const { lines } = quoteBillingCycle(plan, until, iso(through));
-    const over = lines.reduce((sum, line) => {
-      const difference = BigInt(line.differenceCents);
-      return difference < 0n ? sum - difference : sum;
-    }, 0n);
+    const overOf = (of: typeof lines) =>
+      of.reduce((sum, line) => {
+        const difference = BigInt(line.differenceCents);
+        return difference < 0n ? sum - difference : sum;
+      }, 0n);
+    const over = overOf(lines);
     if (over <= 0n) return null;
+    const ended = overOf(
+      lines.filter((line) => periodKind(line.occurrence) !== 'time'),
+    );
     const goesOn = until.bands.some((band) =>
       band.intervals.some(
         (span) =>
           span.end === null || instant(span.end) > instant(evidence.asOf),
       ),
     );
-    return { cents: String(over), goesOn };
+    return {
+      cents: String(over),
+      goesOn,
+      ...(goesOn && ended > 0n && { ended: String(ended) }),
+    };
   } catch (error) {
     throw said(error);
   }
@@ -583,20 +598,17 @@ function reviewCharges(
     quote = rate(cycle.end);
   }
   // PAUSE-RENT-1: the same for down time entered after a bill: later periods
-  // take off what the earlier ones cost less. A period that still has another
-  // charge to make is billed first.
-  while (
-    !early &&
-    cycle &&
-    // CREDIT-AHEAD-1: such a rule says itself what it gives back, and when.
-    !hasBillingUnusedTimeCredit(plan) &&
-    isPaused(use) &&
-    takesBack(quote) &&
-    !addsToBills(quote)
-  ) {
+  // take off what the earlier ones cost less. One whose time costs nothing more
+  // is passed too, or it would read as if nothing after it were due. A period
+  // that still has another charge to make is billed first.
+  const periodsOf = early?.periodsOf ?? scheduled(plan, evidence);
+  while (cycle && isPaused(use) && !addsToBills(quote)) {
+    // CREDIT-AHEAD-1: such a rule says itself what it gives back, and when;
+    // time that costs nothing more is passed there too.
+    if (hasBillingUnusedTimeCredit(plan) && takesBack(quote)) break;
     const from = instant(cycle.end);
     const end = evidence.serviceEnd && instant(evidence.serviceEnd);
-    const later = scheduled(plan, evidence)(
+    const later = periodsOf(
       Math.min(instant(evidence.asOf), end || Infinity),
       end || null,
     ).find((o) => o.closed && o.start >= from);

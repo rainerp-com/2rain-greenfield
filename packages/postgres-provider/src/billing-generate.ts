@@ -85,6 +85,7 @@ import type {
 import {
   creditedOnLines,
   creditsOfLines,
+  endedStillTooMuch,
   stillTooMuch,
   unusedTimeCreditLines,
 } from './billing-credited.js';
@@ -118,6 +119,7 @@ import {
   readsOnHeldConnection,
   withTrustedRequestTransaction,
 } from './request-context.js';
+import { unreadPauseEdges } from '../../domain/src/billing/meter-readings.js';
 import { planPriceUnits } from '../../customization/src/booked-record-draft.js';
 import {
   creditedBesidePauseWords,
@@ -1032,7 +1034,12 @@ export async function reviewChargeBinding(
     const tooMuch =
       overBilled && !overBilled.goesOn
         ? stillTooMuch(overBilled, await credited(() => true))
-        : overBilled;
+        : overBilled?.ended
+          ? endedStillTooMuch(
+              overBilled,
+              await credited((line) => periodKind(line.occurrence) !== 'time'),
+            )
+          : overBilled;
     // BATCH-260: the same for a rule that does not say it itself: a line that
     // is too high is settled by the credits given for it.
     // CREDIT-AHEAD-1: a rule that gives time back is never refused for it.
@@ -1064,13 +1071,15 @@ export async function reviewChargeBinding(
     const waits = 'waits' in outcome;
     // One place says what a credit beside down time means: the bills give the
     // time back, or charge it again, by themselves, and count no credit. Only
-    // what the bills still charge too much at the end is the credit's to give.
+    // what no later bill takes off is the credit's to give.
     // CREDIT-AHEAD-1: a rule that gives time back counts its credits itself.
     const standing =
       reviewed.notCharged && !ahead ? await credited(() => true) : 0n;
     const twice =
       standing -
-      (overBilled && !overBilled.goesOn ? BigInt(overBilled.cents) : 0n);
+      BigInt(
+        (overBilled?.goesOn ? overBilled.ended : overBilled?.cents) ?? '0',
+      );
     const paused = !!reviewed.notCharged?.pauses.length;
     const set = chargeSetOf(
       due?.quote.lines ?? [],
@@ -1385,30 +1394,11 @@ function chargeReasons(
  */
 export function refuseUnreadPauses(
   plan: ChargePlan,
-  { pauses, meterReadings = [], zone }: BillingQuoteEvidence,
+  evidence: BillingQuoteEvidence,
   pending: readonly { readonly start: string; readonly end: string }[] = [],
 ) {
-  const at = Date.parse;
-  const unread = pauses.filter(
-    (pause) =>
-      pending.some(
-        (period) =>
-          at(pause.start) < at(period.end) &&
-          (pause.end === null || at(period.start) < at(pause.end)),
-      ) &&
-      plan.components.some(
-        (c) =>
-          c.kind === 'meter' &&
-          [pause.start, pause.end].some(
-            (edge) =>
-              edge !== null &&
-              !meterReadings.some(
-                (r) => r.streamId === c.streamId && at(r.at) === at(edge),
-              ),
-          ),
-      ),
-  );
-  if (unread.length) throw pauseNeedsReadings(zone, unread);
+  const unread = unreadPauseEdges(plan, evidence, pending);
+  if (unread.length) throw pauseNeedsReadings(evidence.zone, unread);
 }
 
 /**
