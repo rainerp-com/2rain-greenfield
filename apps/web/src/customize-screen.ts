@@ -23,6 +23,7 @@ import {
 } from '../../../packages/customization/src/booking-states.js';
 import {
   askedByBlock,
+  LATER_NOT_OFFERED,
   proposesToKeep,
   draftResourcePlanChange,
   draftResourceStatusChange,
@@ -6625,8 +6626,9 @@ function resourceStatusForms(blocks: BookingRuleTargets['blocks']): string {
         const passing = field.values.filter((v) =>
           t.laterValues.includes(v.valueId),
         );
+        const lasting = field.values.filter((v) => !passing.includes(v));
         const later = passing.length
-          ? `<p>Which of these pass by themselves? A booking that begins later can then be made meanwhile. Whoever books is told, and nothing is handed over until it has passed.</p>${passing.map((v) => `<label><input type="checkbox" name="later:${escapeHtml(v.valueId)}"${stands?.later?.includes(v.valueId) ? ' checked' : ''}> ${escapeHtml(v.label)}: can be booked for later</label>`).join(' ')}`
+          ? `<p>Which of these pass by themselves? A booking that begins later can then be made meanwhile. Whoever books is told, and nothing is handed over until it has passed. Leave out one that ${escapeHtml(t.label)} may not come back from, such as a loss.</p>${passing.map((v) => `<label><input type="checkbox" name="later:${escapeHtml(v.valueId)}"${stands?.later?.includes(v.valueId) ? ' checked' : ''}> ${escapeHtml(v.label)}: can be booked for later</label>`).join(' ')}${lasting.map((v) => `<p class="hint">${escapeHtml(LATER_NOT_OFFERED(v.label))}</p>`).join('')}`
           : '';
         return `<form method="post" data-resource-status="${escapeHtml(t.resourceEntity)}"><fieldset class="panel"><legend>When can ${escapeHtml(t.label)} not be booked?</legend><p>While its ${escapeHtml(field.label)} is one of these, it takes no new booking. Bookings it has stay.${t.current?.predicate && !current.length ? ' This replaces the status that stops bookings now.' : ''}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareResourceBlock"><input type="hidden" name="resourceEntity" value="${escapeHtml(t.resourceEntity)}"><input type="hidden" name="statusField" value="${escapeHtml(field.fieldId)}">${field.values.map((v) => `<label><input type="checkbox" name="status:${escapeHtml(v.valueId)}"${current.includes(v.valueId) ? ' checked' : ''}> ${escapeHtml(v.label)}</label>`).join(' ')}${later}<button>Review when it cannot be booked</button></fieldset></form>`;
       }),

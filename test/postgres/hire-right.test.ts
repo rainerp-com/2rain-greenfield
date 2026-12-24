@@ -337,6 +337,160 @@ test(
             await w.edit(HIRE, one.id, { ends_at: when(day(5)) });
           },
         );
+
+        await t.test(
+          'two people at once: a date is changed or the unit is held, never both',
+          async () => {
+            await w.clock(Date.now());
+            const z = await stocked(w, { code: '-T' });
+            const { rows: tables } = await w.pool.query<{ name: string }>(
+              `SELECT e->>'physicalTableName' AS name
+               FROM platform.active_release_pointers p
+              CROSS JOIN LATERAL jsonb_array_elements(north_star_internal.booking_projection(
+                p.tenant_id,p.environment_id,p.release_id,'storageTargetPayload')->'entities') e
+              WHERE e->>'entityId'=$1`,
+              [entity(HIRE)],
+            );
+            // A statement waits at the gate before it has a lock of its own: the
+            // edit after its checks, or the Hold with the hire's row in hand.
+            const gate = 7_215_004;
+            await w.pool.query(
+              `CREATE FUNCTION public.hire_right_gate() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
+               BEGIN PERFORM pg_advisory_xact_lock_shared(${String(gate)}); RETURN NULL; END $$;
+             GRANT EXECUTE ON FUNCTION public.hire_right_gate() TO PUBLIC;`,
+            );
+            const waiting = async (what: string, wanted: number) => {
+              for (let tries = 0; tries < 200; tries += 1) {
+                const { rows } = await w.pool.query<{ n: number }>(
+                  `SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted AND ${what}`,
+                );
+                if (rows[0]!.n >= wanted) return true;
+                await new Promise((resolve) => setTimeout(resolve, 50));
+              }
+              return false;
+            };
+            const atGate = `locktype='advisory' AND objid=${String(gate)}`;
+            const onRow = "locktype IN ('transactionid','tuple')";
+            for (const [first, table, event] of [
+              ['edit', `north_star_module."${tables[0]!.name}"`, 'UPDATE'],
+              ['hold', 'platform.booking_commitments', 'INSERT'],
+            ] as const) {
+              const one = await z.hire(alder, day(2), day(4));
+              await one.move('agree');
+              await w.pool.query(
+                `CREATE TRIGGER aaa_hire_right_gate BEFORE ${event} ON ${table} FOR EACH STATEMENT EXECUTE FUNCTION public.hire_right_gate()`,
+              );
+              const keeper = await w.pool.connect();
+              let said: string[];
+              try {
+                await keeper.query('SELECT pg_advisory_lock($1)', [gate]);
+                const press = {
+                  edit: () =>
+                    refusal(w.edit(HIRE, one.id, { ends_at: when(day(9)) })),
+                  hold: () => refusal(one.hold(z.p1)),
+                };
+                const started = press[first]();
+                assert.ok(await waiting(atGate, 1), `the ${first} never came`);
+                const other = press[first === 'edit' ? 'hold' : 'edit']();
+                // It waits for the row the first one has; or, with no lock on
+                // the row, it goes past and the two part.
+                await Promise.race([other, waiting(onRow, 1)]);
+                await keeper.query('SELECT pg_advisory_unlock($1)', [gate]);
+                said = await Promise.all([started, other]);
+              } finally {
+                keeper.release();
+                await w.pool.query(
+                  `DROP TRIGGER aaa_hire_right_gate ON ${table}`,
+                );
+              }
+              assert.equal(
+                said.filter((x) => x === 'done').length,
+                1,
+                `the ${first} first, and both went through: ${said.join(' | ')}`,
+              );
+              assert.match(
+                said[1]!,
+                first === 'edit'
+                  ? /booking\.staleOwnerRevision/u
+                  : /MODULE_BOOKED_DATE_KEPT/u,
+              );
+              if (first === 'hold') await one.cancel();
+            }
+          },
+        );
+
+        await t.test(
+          'a booking that is over keeps the dates while it can still be handed over, and no longer than that',
+          async () => {
+            const z = await stocked(w, {
+              code: '-O',
+              since: new Date(at(day(-6))).toISOString(),
+            });
+            const dates = (id: string, to: string, from?: string) =>
+              refusal(
+                w.edit(HIRE, id, {
+                  ...(from && { starts_at: when(from) }),
+                  ends_at: when(to),
+                }),
+              );
+            const over =
+              /MODULE_BOOKED_DATE_KEPT .*That booking is over and nothing was handed over: if Pump did go out, record that with Hand over first; if not, hold Pump for the new hours first/u;
+            const one = await booked(alder, z.p1, -4, -3, z);
+            const next = await booked(birk, z.p1, 2, 4, z);
+            // Before the clock settled it, and after.
+            assert.match(await dates(one.id, day(3)), over);
+            await w.pool.query('SELECT platform.booking_sweep_due(128)');
+            assert.match(
+              await dates(one.id, day(3)),
+              over,
+              'the end was typed past the next customer',
+            );
+            const { answer } = await handOver(one.id, day(-4));
+            assert.doesNotMatch(answer, /Nothing was changed/u);
+            assert.equal(await z.pieces(), '2/1');
+            assert.match(
+              await dates(one.id, day(3)),
+              /MODULE_BOOKED_DATE_KEPT/u,
+            );
+            assert.ok(next.booking());
+
+            // It really never went out: held for new hours, then the dates.
+            const two = await booked(alder, z.p2, -4, -3, z);
+            const old = two.booking()!;
+            await w.pool.query('SELECT platform.booking_sweep_due(128)');
+            await two.hold(z.p2, day(6), day(7));
+            assert.equal(await dates(two.id, day(7), day(6)), 'done');
+            // The old booking is behind it now, also once the new one is off.
+            await two.cancel();
+            const actions = words(await page(two.id).actions());
+            assert.ok(!actions.includes('Hand over Pump'), actions);
+            const again = await w.world.runtime.entry.run(
+              { headers: { cookie: 'northstar-demo-actor=manager' } },
+              (view) =>
+                w.world.runtime.operationGateway.previewUnitStock(
+                  view,
+                  `${N}operation.${HIRE}_pump_start`,
+                  two.id,
+                  old.bookingId,
+                  COMPANY,
+                ),
+            );
+            assert.match(
+              await refusal(
+                two.step('start', {
+                  bookingId: old.bookingId,
+                  bookingRevision: old.revision + 1,
+                  effectiveAt: new Date(at(day(-4))).toISOString(),
+                  reason: 'Written down later',
+                  ...again?.arguments,
+                }),
+              ),
+              /booking\.closed/u,
+              'a booking the record has left behind was handed over',
+            );
+            assert.equal(await dates(two.id, day(9)), 'done');
+          },
+        );
       },
     );
   },

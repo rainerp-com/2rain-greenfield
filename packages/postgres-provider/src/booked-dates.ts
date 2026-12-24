@@ -1,11 +1,15 @@
 /**
  * HIRE-RIGHT-1: a role that takes its hours from two dates of the record
- * (`periodFrom`) books those hours. While such a booking is held, confirmed or
- * in use the two dates say what is booked, so the state writer refuses another
- * value: a record whose end was typed past the next booking of its unit would
- * promise what nobody checked. Asked under the record's own row lock; a Hold
- * takes the same lock and the record's revision, so neither can slip in
- * between. Setting a date to what is booked is always allowed.
+ * (`periodFrom`) books those hours. While such a booking is held, confirmed, in
+ * use, or over and can still be handed over late, the two dates say what is
+ * booked, so the state writer refuses another value: a record whose end was
+ * typed past the next booking of its unit would promise what nobody checked.
+ *
+ * The writer takes the record's own row lock before it reads the bookings
+ * (`givesABookingItsHours`), whether or not a rule asks for it. Every booking
+ * command locks the same row first (`booking_lock_kit_endpoints`) and compares
+ * the record's revision after it, so of two people at once one waits and then
+ * meets what the other did. Setting a date to what is booked is allowed.
  */
 import type { PoolClient } from 'pg';
 
@@ -20,7 +24,8 @@ interface BookedDates {
 /** One live booking of a record, as `booking_record_hours` (0272) reads it. */
 export interface RecordHours {
   readonly slotId: string;
-  readonly state: 'hold' | 'confirmed' | 'inUse';
+  /** `noShow`: over without a hand-over, which may still be typed in. */
+  readonly state: 'hold' | 'confirmed' | 'inUse' | 'noShow';
   readonly start: string;
   readonly end: string;
 }
@@ -78,6 +83,17 @@ function bookedDates(
   declared.set(surfaces, found);
   return found;
 }
+
+/** Does this patch write a date that a role of the record takes its hours from? */
+export const givesABookingItsHours = (
+  view: Pick<RequestRuntimeView, 'projections'>,
+  entityId: string,
+  patch: Readonly<Record<string, unknown>>,
+): boolean =>
+  (bookedDates(view).get(entityId) ?? []).some(
+    ({ start, end }) =>
+      Object.hasOwn(patch, start) || Object.hasOwn(patch, end),
+  );
 
 /** The live bookings of one record: of these roles, or of all of them. */
 export async function recordHours(
@@ -137,7 +153,9 @@ export async function bookedDateRefusal(
           sentence: `“${labelOf(fieldId)}” is also the ${side} of this record's booking (${name}), so it does not change by itself. Nothing was saved. ${
             hours.state === 'inUse'
               ? `${name} is handed over already, so what counts now is when it really comes back: record that with Return.`
-              : `To book other hours, cancel the booking, change the dates here and hold ${name} again.`
+              : hours.state === 'noShow'
+                ? `That booking is over and nothing was handed over: if ${name} did go out, record that with Hand over first; if not, hold ${name} for the new hours first and then put the dates here to them.`
+                : `To book other hours, cancel the booking, change the dates here and hold ${name} again.`
           }`,
         };
       }

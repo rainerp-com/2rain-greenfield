@@ -484,13 +484,6 @@ test('hires of pumps that are stock', { timeout: 900_000 }, async (t) => {
         );
         assert.equal(rows[0]!.end.getTime(), at(y.d(4)));
         assert.equal(Date.parse(end.instant), at(y.d(4)));
-        // One that ended without a hand-over holds no dates either.
-        const gone = await y.booked(birk, y.p2, y.d(2), y.d(3));
-        await y.go(5);
-        assert.equal(
-          await refusal(w.edit(HIRE, gone.id, { ends_at: when(y.d(6)) })),
-          'done',
-        );
         // Once it is back, the dates are the hire's own again.
         await y.go(5);
         await one.back();

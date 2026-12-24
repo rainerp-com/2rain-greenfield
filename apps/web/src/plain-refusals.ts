@@ -192,24 +192,26 @@ export function plainRefusalSentence(error: unknown): string | null {
   return null;
 }
 
+const dependentOf = (error: unknown) =>
+  error instanceof Error &&
+  (error as { code?: unknown }).code === 'MODULE_ARCHIVE_RESTRICTED'
+    ? ((error as { details?: Readonly<Record<string, string>> }).details ?? {})
+    : {};
+/** The record type that still names a record whose archive is refused. */
+export const dependentEntity = (error: unknown): string | null =>
+  dependentOf(error).dependentEntityId ?? null;
+
 /**
  * HIRE-RIGHT-1: a record that is still named by another one, in words: the
- * type that names it (never which record: this person may not read it) and
- * what to do. Null for any other refusal, and where the type has no name.
+ * type that names it (never which record) and what to do. `label` is null for
+ * a person who may not read that type; the page then keeps its general words.
  */
 export function dependentsSentence(
   error: unknown,
-  typeLabel: (entityId: string) => string | null,
+  label: string | null,
 ): string | null {
-  if (
-    !(error instanceof Error) ||
-    (error as { code?: unknown }).code !== 'MODULE_ARCHIVE_RESTRICTED'
-  )
-    return null;
-  const { dependentEntityId, dependentKind } =
-    (error as { details?: Readonly<Record<string, string>> }).details ?? {};
-  const label = dependentEntityId ? typeLabel(dependentEntityId) : null;
-  if (!label) return null;
+  const { dependentEntityId, dependentKind } = dependentOf(error);
+  if (!dependentEntityId || !label) return null;
   return dependentKind === 'line'
     ? `This record still has lines (${label}). Archive its lines first, then the record. Nothing was changed.`
     : `Another record still names this one: ${label}. Archive that one first. If it has to stay, because it was issued, posted or finished, this record stays too: close or void it instead. Nothing was changed.`;

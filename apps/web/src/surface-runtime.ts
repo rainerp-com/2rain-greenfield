@@ -7,6 +7,8 @@ import { dueAgainOf } from '../../../packages/canonical-model/src/due-again.js';
 import {
   holdInputs,
   loadLiveBookings,
+  recordHours,
+  samePeriod,
   slotBinding,
   usesBookingValues,
   type LiveBookings,
@@ -181,6 +183,7 @@ import {
   canonicalDecimal,
   compositionValueResolver,
   allowedStates,
+  pageRecord,
   resourceLabel,
   type CompositionData,
   type TaskInputReviewGateway,
@@ -284,7 +287,11 @@ import {
   issueAccountGuidance,
   ledgerRefusalSentence,
 } from './ledger-refusals.js';
-import { dependentsSentence, plainRefusalSentence } from './plain-refusals.js';
+import {
+  dependentEntity,
+  dependentsSentence,
+  plainRefusalSentence,
+} from './plain-refusals.js';
 import { pressNotes, pressNotesHtml } from './press-notes.js';
 import { approvalDayWords } from '../../../packages/runtime/src/approval-linked-step.js';
 import { actionKind } from '../../../packages/runtime/src/step-actions.js';
@@ -7539,12 +7546,26 @@ async function submitSurfaceRuntimeIntentInContext(
     // REVERSE-1 fix round 3: a ledger refusal a person can act on is said in
     // plain words, never by its name. UI-GAPS-1: so is every other refusal
     // the provider already words (plain-refusals.ts), one mechanism.
+    const dependent = dependentEntity(error);
+    // A type is named to a person who may read it; anyone else reads that
+    // something still depends on this record.
+    const named =
+      dependent !== null &&
+      (await gateways.queryGateway
+        .previewEligibility(
+          view,
+          pinnedRecordReadQuery(view, dependent)?.queryId ?? '',
+          legalEntitySelectionForSurface(
+            binding,
+            new URL(requestUrl, 'http://surface-runtime.local'),
+          )[0] ?? null,
+        )
+        .catch(() => 'ineligible')) === 'eligible'
+        ? resourceLabel(view, dependent)
+        : null;
     const plainSentence =
       plainRefusalSentence(error) ??
-      dependentsSentence(error, (entityId) => {
-        const label = resourceLabel(view, entityId);
-        return label === 'unit' ? null : label;
-      });
+      dependentsSentence(error, named === 'unit' ? null : named);
     if (plainSentence) {
       const title = ledgerRefusalSentence(error)
         ? 'Not posted'
@@ -8133,25 +8154,37 @@ async function withoutBookedDates(
     }
   const page = pages.find(({ composition }) => usesBookingValues(composition!));
   if (!periods.size || !page?.composition) return selection;
+  const scope =
+    legalEntitySelectionForSurface(
+      readCompiledSurfaceDataBinding(view, selected),
+      url,
+    )[0] ?? null;
   const bookings = await loadLiveBookings(
     view,
     page.composition,
     recordId,
-    legalEntitySelectionForSurface(
-      readCompiledSurfaceDataBinding(view, selected),
-      url,
-    )[0] ?? null,
+    scope,
     (v, request) => gateways.queryGateway.invoke(v, request),
     () => false,
   );
   if (bookings.status !== 'ready') return selection;
+  // Dates that already differ from what is booked stay on the form: they may
+  // be put to it, and to nothing else.
+  const record = await pageRecord(view, page, recordId, scope, gateways);
+  if (!record) return selection;
+  const booked = [...bookings.slots, ...(bookings.lapsed?.slots ?? [])];
   const kept = new Set(
-    [...bookings.slots].flatMap(([slotId, { state, agreed }]) =>
-      // Over without a hand-over: the dates are the record's own again.
-      state === 'confirmed' && Date.parse(agreed.end) <= Date.now()
-        ? []
-        : (periods.get(slotId) ?? []),
-    ),
+    booked.flatMap(([slotId, { agreed }]) => {
+      const dates = periods.get(slotId);
+      const { period } = dates
+        ? recordHours(
+            { start: dates[0]!, end: dates[1]! },
+            (fieldId) => record.values[fieldId],
+            bookings.zone,
+          )
+        : { period: null };
+      return dates && period && samePeriod(period, agreed) ? dates : [];
+    }),
   );
   if (!kept.size) return selection;
   const { withheldFieldIds, ...shown } = surfaceWithoutFields(selected, kept);
@@ -8174,7 +8207,7 @@ function bookedDatesNote(
 ): string {
   return bookedDateFieldIds?.length
     ? `<p role="note" data-booked-dates>${escapeHtml(
-        `${bookedDateFieldIds.map(pageFieldLabels(view)).join(' and ')} cannot be changed here while this record is booked: they are the hours of its booking. To book other hours, cancel the booking, change them and hold again.`,
+        `${bookedDateFieldIds.map(pageFieldLabels(view)).join(' and ')} cannot be changed here while this record is booked: they are the hours of its booking. To book other hours, cancel the booking, change them and hold again. If its hours are over and nothing was handed over, record the hand-over or hold it for the new hours first.`,
       )}</p>`
     : '';
 }

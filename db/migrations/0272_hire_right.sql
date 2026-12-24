@@ -1,4 +1,4 @@
--- HIRE-RIGHT-1. No table, and no right for any person. Six functions are replaced whole and two are
+-- HIRE-RIGHT-1. No table, and no right for any person. Six functions are replaced whole and three are
 -- new; each body is its newest earlier text with the lines marked HIRE-RIGHT-1.
 -- 1. A hand-over typed after the agreed end. booking_apply settles what is due on the unit
 --    first, so the very press that records it made its own booking "no show", one revision on,
@@ -11,6 +11,25 @@
 -- 4. booking_record_hours: the hours booked on one record, for its own state writer, which
 --    keeps the two dates a role takes its hours from equal to them. It is asked under the
 --    record's lock, which every Hold and hand-over takes too, and answers no person.
+
+-- The one question behind points 1, 2 and 4: can this booking still be handed over, although its
+-- hours are over? Only what the clock ended (a person's own "no show" writes another name), as late
+-- as the role takes a hand-over, and only while nothing was booked in that role of the record after it.
+CREATE FUNCTION north_star_internal.booking_may_go_out_late(f platform.booking_commitments,at timestamptz)
+RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT f.fulfilment_mode='tracked' AND f.parent_id IS NULL AND f.state IN ('confirmed','noShow')
+    AND (at AT TIME ZONE (f.calendar->>'zone'))::date
+      -((upper(f.agreed_interval)-interval '1 microsecond') AT TIME ZONE (f.calendar->>'zone'))::date<=(f.binding->>'maxBackdateDays')::integer
+    AND (f.state='confirmed' OR (EXISTS (SELECT FROM platform.booking_history h
+        WHERE (h.tenant_id,h.environment_id,h.booking_id,h.revision,h.operation)=(f.tenant_id,f.environment_id,f.booking_id,f.revision,'markNoShow'))
+      AND NOT EXISTS (SELECT FROM platform.booking_commitments c
+        JOIN platform.booking_history later ON (later.tenant_id,later.environment_id,later.booking_id,later.revision)=(c.tenant_id,c.environment_id,c.booking_id,1)
+        JOIN platform.booking_history own ON (own.tenant_id,own.environment_id,own.booking_id,own.revision)=(f.tenant_id,f.environment_id,f.booking_id,1)
+        WHERE (c.tenant_id,c.environment_id,c.owner_key,c.slot_id)=(f.tenant_id,f.environment_id,f.owner_key,f.slot_id)
+          AND c.booking_id<>f.booking_id AND c.parent_id IS NULL AND c.binding->>'operation' IS DISTINCT FROM 'recordOutage'
+          AND later.cursor_value>own.cursor_value)))
+$$;
+REVOKE ALL ON FUNCTION north_star_internal.booking_may_go_out_late(platform.booking_commitments,timestamptz) FROM PUBLIC;
 
 -- 0131's body.
 CREATE OR REPLACE FUNCTION north_star_internal.booking_block_operand(t uuid,e uuid,r uuid,entity text)
@@ -478,6 +497,9 @@ DECLARE
         PERFORM north_star_internal.booking_check_class_confirm(prior_fact,decision,blocked_units); END IF;
       IF released_binding->>'bindingVersion'='booking.fulfilment/v1' THEN
         effective:=north_star_internal.booking_effective_instant(input->>'effectiveAt',decision,prior_fact.calendar->>'zone',(prior_fact.binding->>'maxBackdateDays')::integer,input->>'reason');
+        -- HIRE-RIGHT-1: never one the record has booked something else after.
+        IF command='start' AND prior_fact.state='noShow' AND NOT north_star_internal.booking_may_go_out_late(prior_fact,decision)
+          THEN RAISE EXCEPTION 'booking.closed'; END IF;
         fact:=north_star_internal.booking_fulfil(prior_fact,diary,dest,command,input,released_binding,decision,effective);
       ELSIF command='changeInterval' THEN
         SELECT * INTO term FROM north_star_internal.booking_resolve_window(input->'interval',prior_fact.calendar,decision,prior_fact.agreed_interval);
@@ -518,17 +540,9 @@ DECLARE own platform.booking_owner_cursors; bookings jsonb; exchanged jsonb; lap
   -- still takes a hand-over that late and nothing else is booked in it.
   SELECT jsonb_agg(north_star_internal.booking_usage_terms(to_jsonb(f))||jsonb_build_object(
       'resourceId',north_star_internal.booking_live_resource(to_jsonb(f)),'deadline',f.deadline) ORDER BY f.slot_id) INTO lapsed
-    FROM (SELECT DISTINCT ON (c.slot_id) c.* FROM platform.booking_commitments c
-      WHERE (c.tenant_id,c.environment_id)=(own.tenant_id,own.environment_id) AND c.owner_key=own.owner_key
-        AND c.parent_id IS NULL AND c.binding->>'operation' IS DISTINCT FROM 'recordOutage'
-      ORDER BY c.slot_id,c.state IN ('hold','confirmed','inUse') DESC,
-        (SELECT min(h.cursor_value) FROM platform.booking_history h
-          WHERE (h.tenant_id,h.environment_id,h.booking_id)=(c.tenant_id,c.environment_id,c.booking_id)) DESC) f
-    WHERE f.state='noShow' AND f.fulfilment_mode='tracked' AND f.kind='unit' AND f.group_id IS NULL
-      AND (as_of AT TIME ZONE (f.calendar->>'zone'))::date-(upper(f.agreed_interval) AT TIME ZONE (f.calendar->>'zone'))::date
-        <=(f.binding->>'maxBackdateDays')::integer
-      AND EXISTS (SELECT FROM platform.booking_history h WHERE (h.tenant_id,h.environment_id,h.booking_id,h.revision,h.operation)=
-        (f.tenant_id,f.environment_id,f.booking_id,f.revision,'markNoShow'));
+    FROM platform.booking_commitments f
+    WHERE (f.tenant_id,f.environment_id)=(own.tenant_id,own.environment_id) AND f.owner_key=own.owner_key AND f.state='noShow'
+      AND north_star_internal.booking_may_go_out_late(f,north_star_internal.booking_now());
   RETURN jsonb_build_object('schemaVersion','booking.ownerLive/v1','asOf',as_of,
     'ownerRef',jsonb_build_object('entityId',own.entity_id,'recordId',own.record_id),
     'ownerScope',CASE WHEN own.company_id IS NULL THEN '{"kind":"shared"}'::jsonb ELSE jsonb_build_object('kind','company','companyId',own.company_id) END,
@@ -632,14 +646,17 @@ EXCEPTION WHEN no_data_found OR too_many_rows THEN RAISE EXCEPTION 'booking.endp
 
 CREATE FUNCTION north_star_internal.booking_record_hours(owner_entity text,owner_id uuid,slots text[])
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
-  SELECT coalesce(jsonb_agg(jsonb_build_object('slotId',f.slot_id,'state',f.state,
-      'start',lower(f.agreed_interval),'end',upper(f.agreed_interval)) ORDER BY f.slot_id,f.booking_id),'[]'::jsonb)
+  -- `slots` null: every live booking. Else the roles whose hours the record's dates are; there one
+  -- that is over and can still be handed over counts too, and is called noShow.
+  WITH mine AS (SELECT f,upper(f.agreed_interval)<=north_star_internal.booking_now() AS over
     FROM platform.booking_commitments f JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
     WHERE (f.tenant_id,f.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
       AND (o.entity_id,o.record_id)=(owner_entity,owner_id) AND (slots IS NULL OR f.slot_id=ANY(slots)) AND f.parent_id IS NULL
-      AND f.binding->>'operation' IS DISTINCT FROM 'recordOutage'
-      -- One whose hours are over without a hand-over is no longer what the dates say.
-      AND (f.state='inUse' OR (f.state='confirmed' AND (slots IS NULL OR upper(f.agreed_interval)>north_star_internal.booking_now()))
-        OR (f.state='hold' AND f.deadline>north_star_internal.booking_now())) $$;
+      AND f.binding->>'operation' IS DISTINCT FROM 'recordOutage')
+  SELECT coalesce(jsonb_agg(jsonb_build_object('slotId',(f).slot_id,'state',CASE WHEN slots IS NOT NULL AND over AND (f).state='confirmed' THEN 'noShow' ELSE (f).state END,
+      'start',lower((f).agreed_interval),'end',upper((f).agreed_interval)) ORDER BY (f).slot_id,(f).booking_id),'[]'::jsonb)
+    FROM mine WHERE (f).state='inUse' OR ((f).state='hold' AND (f).deadline>north_star_internal.booking_now())
+      OR ((f).state='confirmed' AND (slots IS NULL OR NOT over))
+      OR (slots IS NOT NULL AND over AND north_star_internal.booking_may_go_out_late(f,north_star_internal.booking_now())) $$;
 REVOKE ALL ON FUNCTION north_star_internal.booking_record_hours(text,uuid,text[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION north_star_internal.booking_record_hours(text,uuid,text[]) TO north_star_module_runtime;

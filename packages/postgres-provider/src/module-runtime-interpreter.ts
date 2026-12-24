@@ -1,7 +1,11 @@
 import { sendsWhereLaterIsBooked } from '../../canonical-model/src/record-hold.js';
 import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
 import { standingAuthorityOf } from '@north-star/runtime';
-import { bookedDateRefusal, recordHours } from './booked-dates.js';
+import {
+  bookedDateRefusal,
+  givesABookingItsHours,
+  recordHours,
+} from './booked-dates.js';
 import type { PostgresCapabilityOperationExecutorFactory } from './capability-operation-executor-factory.js';
 import {
   PostingRuleRefusal,
@@ -8379,7 +8383,11 @@ async function prepareMutationBody(
       input.recordId,
       true,
       [],
-      bindings.length > 0,
+      // HIRE-RIGHT-1: a date that is also a booking's is judged under the
+      // record's own row lock, which a Hold and a hand-over take too.
+      bindings.length > 0 ||
+        (kind === 'updateRecordEffect' &&
+          givesABookingItsHours(request.view, entity.entityId, input.patch)),
       input.editCompany,
     ));
   if (!prior) {

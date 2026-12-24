@@ -9,6 +9,7 @@ import test from 'node:test';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import { renderCustomizeScreen } from '../../apps/web/src/customize-screen.js';
 import {
+  dependentEntity,
   dependentsSentence,
   plainRefusalSentence,
 } from '../../apps/web/src/plain-refusals.js';
@@ -85,17 +86,35 @@ const sentences = (from: Row, to: Row) =>
     } as never),
   );
 
-test('only a stage that passes by itself is offered for later: never one a unit may stay in for good', () => {
+test('a stage without a way out is never offered for later; a repair is, also where it can end in one', () => {
   const offered = block().laterValues;
-  assert.ok(offered.includes(stage('in_repair')));
-  assert.ok(offered.includes(stage('in_check')));
-  for (const lasting of ['lost', 'written_off'])
-    assert.ok(!offered.includes(stage(lasting)), lasting);
-  for (const lasting of ['lost', 'written_off'])
-    assert.throws(
-      () => declare([stage(lasting)]),
-      /does not let a later booking of Pumps be made/u,
-    );
+  for (const passes of ['in_repair', 'in_check', 'lost'])
+    assert.ok(offered.includes(stage(passes)), passes);
+  assert.ok(!offered.includes(stage('written_off')), 'written off was offered');
+  assert.throws(
+    () => declare([stage('written_off')]),
+    /“Written off” cannot be booked for later: no action leads out of it/u,
+  );
+  // "In repair" with an action straight into "Written off" is offered too.
+  const scrapped = structuredClone(free.authored) as {
+    stateMachines: { entity: Row; transitions: Row[] }[];
+  };
+  const { transitions } = scrapped.stateMachines.find(
+    (m) => m.entity.targetId === entity(PUMP),
+  )!;
+  const written = transitions.find(
+    (move) => (move.toState as Row).targetId === stage('written_off'),
+  )!;
+  transitions.push({
+    ...written,
+    transitionId: `${N}transition.scrap`,
+    fromState: { ...(written.fromState as Row), targetId: stage('in_repair') },
+  });
+  assert.ok(
+    bookingRuleTargets(scrapped as never)
+      .blocks.find((t) => t.resourceEntity === entity(PUMP))!
+      .laterValues.includes(stage('in_repair')),
+  );
   // And never one that does not stop a booking at all.
   assert.equal(
     BookingResourceBlocks.safeParse({
@@ -165,8 +184,11 @@ test('the approver reads what it allows, and the form offers it only where it ma
   await screen({ ...submit, [`later:${stage('in_repair')}`]: 'on' });
   // The form and the member it drafts say one thing.
   assert.deepEqual(drafts, [declare([stage('in_repair')])]);
-  const lost = await screen({ ...submit, [`later:${stage('lost')}`]: 'on' });
-  assert.match(lost.html, /does not let a later booking of Pumps be made/u);
+  const gone = await screen({
+    ...submit,
+    [`later:${stage('written_off')}`]: 'on',
+  });
+  assert.match(gone.html, /“Written off” cannot be booked for later/u);
   const loose = await screen({
     ...submit,
     [`later:${stage('in_check')}`]: 'on',
@@ -404,18 +426,16 @@ test('a refused Void or delete says its own words, and never a key or an ID', ()
       subjectId: 'northstar.test:relation.x',
       details: { dependentEntityId: entity(HIRE), dependentKind },
     });
-  const label = (id: string) => (id === entity(HIRE) ? 'Hires' : null);
+  assert.equal(dependentEntity(blocked('record')), entity(HIRE));
   assert.match(
-    dependentsSentence(blocked('record'), label)!,
+    dependentsSentence(blocked('record'), 'Hires')!,
     /^Another record still names this one: Hires\. Archive that one first\./u,
   );
   assert.match(
-    dependentsSentence(blocked('line'), label)!,
+    dependentsSentence(blocked('line'), 'Hires')!,
     /^This record still has lines \(Hires\)\. Archive its lines first/u,
   );
-  assert.equal(
-    dependentsSentence(blocked('line'), () => null),
-    null,
-  );
-  assert.equal(dependentsSentence(new Error('other'), label), null);
+  // Nobody is told of a type they may not read.
+  assert.equal(dependentsSentence(blocked('record'), null), null);
+  assert.equal(dependentsSentence(new Error('other'), 'Hires'), null);
 });

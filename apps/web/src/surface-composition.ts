@@ -533,6 +533,24 @@ function withRow(
   };
 }
 
+/** One record as its page reads it, or null where it cannot be read. */
+export async function pageRecord(
+  view: RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  recordId: string,
+  scope: string | null,
+  gateways: CompositionGateways,
+): Promise<SemanticRecordDto | null> {
+  const read = await query(
+    view,
+    gateways,
+    surface.dataSourceQueryId,
+    scope,
+    recordArguments(view, surface, recordId),
+  ).catch(() => null);
+  return read?.records[0] ?? null;
+}
+
 async function query(
   view: RequestRuntimeView,
   gateways: CompositionGateways,

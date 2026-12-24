@@ -166,30 +166,27 @@ function revision(
 }
 
 /** Why a status is not offered for later bookings. */
-export const LATER_NOT_OFFERED = (resource: string, status: string) =>
-  `“${status}” does not let a later booking of ${resource} be made: only a stage that ends by itself does, one with a way out and with no action that ends the ${resource} for good.`;
+export const LATER_NOT_OFFERED = (status: string) =>
+  `“${status}” cannot be booked for later: no action leads out of it, so what is in it stays there.`;
 
 /**
- * HIRE-RIGHT-1: the stages that pass by themselves. A stage without a way out
- * ("written off"), or with an action straight into one ("lost"), may keep the
- * unit for ever, so nothing is booked on it for later. A choice field has no
+ * HIRE-RIGHT-1: the stages a unit can come back from. One without a way out
+ * ("written off") keeps it for good, so nothing is booked on it for later;
+ * which of the others really pass is the owner's to say. A choice field has no
  * ways out to look at, so it offers none.
  */
 function passingStates(source: Catalog, resourceEntity: string): string[] {
   return (source.stateMachines ?? [])
     .filter((m) => active(m) && target(m.entity) === resourceEntity)
     .flatMap((m) => {
-      const moves = ((m.transitions ?? []) as Row[]).filter(active);
-      const waysOut = (state: string) =>
-        moves
-          .filter((move) => target(move.fromState) === state)
-          .map((move) => target(move.toState));
+      const left = new Set(
+        ((m.transitions ?? []) as Row[])
+          .filter(active)
+          .map((move) => target(move.fromState)),
+      );
       return (m.states as Row[])
         .map((state) => String(state.stateId))
-        .filter((state) => {
-          const next = waysOut(state);
-          return next.length > 0 && next.every((to) => waysOut(to).length > 0);
-        });
+        .filter((state) => left.has(state));
     });
 }
 
@@ -814,7 +811,7 @@ export function draftResourceBlock(
       const name =
         t.fields.flatMap((f) => f.values).find((v) => v.valueId === lasting)
           ?.label ?? 'That';
-      throw new Error(LATER_NOT_OFFERED(t.label, name));
+      throw new Error(LATER_NOT_OFFERED(name));
     }
   }
   if (problem)
