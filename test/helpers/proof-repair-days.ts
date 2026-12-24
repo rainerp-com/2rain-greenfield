@@ -227,7 +227,7 @@ export const visitUnbilled: Scenario = async (shop, day) => {
 };
 
 export const chargeOnce: Scenario = async (shop, day) => {
-  const { o } = shop;
+  const { o, page } = shop;
   const charge = await day.charge('Travel', '85.00');
   const first = await day.collect('Charges');
   assert.deepEqual(first.lines, ['— Travel 85.00 CAD']);
@@ -242,21 +242,44 @@ export const chargeOnce: Scenario = async (shop, day) => {
     assert.deepEqual(again.lines, []);
   };
   await nothing('Charges again');
-  // BILLED-CHARGE-1: what an issued invoice was made from stays as billed.
+  // BILLED-CHARGE-1 (batch 264): while its invoice is issued, the charge keeps
+  // what it was billed for and is not archived.
   await o.visit(charge);
   await o.press('Edit');
   await o.fill('Amount', '95.00');
-  assert.match(await o.pressRefused('Save'), ON_ISSUED);
+  assert.match(await o.pressRefused('Save'), KEPT);
   await o.visit(charge);
-  await nothing('After the edit');
+  await nothing('After the refused edit');
   await o.visit(charge);
   await o.press('Archive');
-  assert.match(await o.pressRefused('Confirm Archive'), ON_ISSUED);
+  assert.match(
+    await o.pressRefused('Confirm Archive'),
+    /This record cannot be archived: it is on issued .*Void that invoice first/u,
+  );
   await o.visit(charge);
-  await nothing('After the archive');
+  await nothing('After the refused archive');
+  // The invoice voided, it can be archived and restored, and is billed once.
+  await o.visit(first.address);
+  await move(o, 'Void');
+  await o.visit(charge);
+  await o.press('Archive');
+  await o.press('Confirm Archive');
+  await o.sidebar('Charges');
+  await o.press('Show archived');
+  await o.open('Travel');
+  await o.press('Restore');
+  if (await page.getByRole('button', { name: 'Confirm Restore' }).count())
+    await o.press('Confirm Restore');
+  assert.deepEqual((await day.collect('After the void')).lines, [
+    '— Travel 85.00 CAD',
+  ]);
+  await o.press('Issue');
+  await o.press('Confirm Issue');
+  await nothing('After the restore');
 };
-const ON_ISSUED =
-  /on issued job invoice \S+\. Void that invoice first, or leave the record as it is and credit the invoice/u;
+/** What a charge on an issued invoice answers to another amount. */
+const KEPT =
+  /“Amount” cannot change: it is on issued .*Void that invoice first, or leave the record as it is and credit the invoice\./u;
 
 /** S2's job: 5 hoses at 4.00 sold at 11.00, and three hours: 247.00. */
 async function tractor(shop: Shop, day: Day, name: string) {
@@ -548,7 +571,8 @@ export const threeCharges: Scenario = async (shop, day) => {
   const first = await day.charge('Section one', '2400.00');
   await day.charge('Section two', '1500.00');
   const draft = await day.collect('Sections');
-  assert.deepEqual(draft.lines, [
+  // Two charges of one day stand in the order of their record IDs.
+  assert.deepEqual([...draft.lines].sort(), [
     '— Section one 2,400.00 CAD',
     '— Section two 1,500.00 CAD',
   ]);
@@ -567,11 +591,13 @@ export const threeCharges: Scenario = async (shop, day) => {
   await o.press('Issue');
   await o.press('Confirm Issue');
   assert.equal(await owed(), '4600.00');
-  // BILLED-CHARGE-1: the charge on an issued invoice is not changed.
+  // BILLED-CHARGE-1 (batch 264): the charge on an issued invoice keeps its amount.
   await o.visit(first);
   await o.press('Edit');
   await o.fill('Amount', '2500.00');
-  assert.match(await o.pressRefused('Save'), ON_ISSUED);
+  assert.match(await o.pressRefused('Save'), KEPT);
+  await o.visit(first);
+  assert.match(await o.text(), /2,?400\.00/u);
   assert.equal(await owed(), '4600.00');
   await o.visit(draft.address);
   await move(o, 'Void');

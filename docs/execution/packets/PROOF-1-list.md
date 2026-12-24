@@ -48,7 +48,7 @@ Not run: S25, S31, S32, S33, S34, S36, S38, S39, S40, S41, S42.
 | 9 labour type ends | passes since JOB-RIGHT-1, once the owner says it can end | archived while a quote uses it; 525.00 stays, 1,050.00 at 48; a new line is refused it; restored |
 | 14 what was agreed is locked | passes since JOB-RIGHT-1, once the owner says what stays | an agreed section is not removed, its lines neither; the agreed price stays 10,000.00; a quote again, it can be |
 | 26 parts at real cost | passes with the hoses of REPAIR S2 and S30 | the same buttons; the clamps themselves were not run |
-| 33 charges reach one invoice, once | 3,900.00, 4,600.00, 4,600.00 again, void and once more: pass | since BILLED-CHARGE-1 a charge on an issued invoice is not changed: refused, with the invoice's number |
+| 33 charges reach one invoice, once | 3,900.00, 4,600.00, 4,600.00 again, void and once more: pass | cured by BILLED-CHARGE-1 (batch 264): a charge on an issued invoice cannot be changed; void or credit the invoice first |
 
 Not run: 2, 10 to 13, 16, 17, 19 to 25, 27 to 32, 34 to 41.
 
@@ -58,7 +58,7 @@ Not run: 2, 10 to 13, 16, 17, 19 to 25, 27 to 32, 34 to 41.
 | S1 a job opened again is not billed twice | passes, steps 1 to 6 and the undo | 182.00, then 68.00, owed 250.00; stock and costs exact. After the void 68.00 again; with the 2 filters back only 32.00 |
 | S1 a, b, c, d, e | pass | 68.00 on a new line; 72.00; two windows at once: one draft of 68.00; nothing; the draft grows to 250.00 |
 | S1 f "Site visit" | cannot be set up on a job that bills what was taken | the line is billed by no button: "Visit on Pump f, 90.00, does not come from stock and is not billed by this button." A person types it on an invoice |
-| S1 g a charge collected, then edited or archived and restored | passes | since BILLED-CHARGE-1 the edit and the archive are refused; "Nothing new to collect for this customer and period." each time |
+| S1 g a charge collected, then edited or archived and restored | passes | since BILLED-CHARGE-1 (batch 264) the edit and the archiving are refused while the invoice is issued; after its void, archived and restored, it is billed once |
 | S2 a one hose came back | passes | credit 11.00, owed 236.00, once. Voiding that used credit is refused with "CAD 11.00 of it is applied to other records" and what to release first (HIRE-RIGHT-1); then 247.00 again |
 | S2 b one hose forgotten | passes | 11.00, owed 258.00, void and again |
 | S2 f a paid invoice is not voided | refused, with the reason since HIRE-RIGHT-1 | "A payment or credit of CAD 247.00 is applied to it", and what to release first |

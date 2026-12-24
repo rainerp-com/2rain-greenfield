@@ -25,7 +25,7 @@ The scenario list is `docs/execution/packets/PROOF-1-list.md`. What came out:
    - the hire's own end is typed past the next customer and changes no booking;
    - a customer whose "On hold" box was never answered counts as on hold (with a rule of the owner);
    - a paid invoice and a used credit refuse Void with "Save unavailable" and no reason;
-   - a job is cancelled with parts still out; a labour type in use cannot be ended; a charge on an issued invoice can be changed (never billed again).
+   - a job is cancelled with parts still out; a labour type in use cannot be ended; (a charge on an issued invoice could be changed: cured by batch 264).
 5. **Cannot be set up**, with the refusal word for word: a second time price (S5, S7), percentages beside a bill at the reached price (S13), booking by kind beside by name (S17), a delivery job that hands over stock (S21), money back from a bill made ahead (S37).
 
 ## Files
@@ -35,7 +35,7 @@ The scenario list is `docs/execution/packets/PROOF-1-list.md`. What came out:
 ## Decisions
 - One company per file, and one more set of pumps or one more job per scenario: a set-up takes two minutes, a scenario seconds.
 - Hires run in June 2027, so that prices published today are visible and stock moves only forward. Late hand-overs run by the real clock.
-- MAKE 33 wants a billed charge locked, REPAIR S1 g wants it editable and never billed again. The program does the second. The owner decides; the test states today's answer.
+- MAKE 33 wants a billed charge locked, REPAIR S1 g wanted it editable. BILLED-CHARGE-1 (batch 264) locks it while its invoice is issued; both tests say so.
 - MAKE 4 and 8 need a second section type, because a total and a fill cannot share one.
 - No expected-red controls: this packet changes no product code to break, and each TODAY WRONG test is itself red once the cure is in.
 

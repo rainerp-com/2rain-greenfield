@@ -244,16 +244,27 @@ test('one order counted, booked, billed, charged, clocked and logged', async (t)
       );
       // Whichever came first, the rest of the two may still come, and no more.
       const counted = answers[0] === 'done' ? 2 : 1;
-      const change = async (quantity: string) =>
+      const change = async (line: string, quantity: string) =>
         outcome(
           world.invoke(`${LINES}_update`, {
-            recordId: first,
-            expectedRevision: await revision(LINES, first),
+            recordId: line,
+            expectedRevision: await revision(LINES, line),
             patch: { [`${NS}:field.${LINES}_quantity`]: quantity },
           }),
         );
-      assert.match(await change(counted === 2 ? '1' : '0.5'), /PROGRESS/u);
+      // This line is on an issued bill, which answers first and names it.
+      assert.match(
+        await change(first, counted === 2 ? '1' : '0.5'),
+        /DOCGEN_LINE_INVOICED .*it is on issued bills? /u,
+      );
       assert.deepEqual(await w.figures(on), held);
+
+      // A line that is delivered and not billed: only the count refuses.
+      const unbilled = await w.start();
+      const line = await firstLine(unbilled);
+      await move(DELIVERY, 'confirm', await deliver(unbilled, line, '1'));
+      assert.match(await change(line, '0.5'), /PROGRESS/u);
+      assert.equal(await change(line, '1'), 'done');
     },
   );
 
