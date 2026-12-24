@@ -10,27 +10,22 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
-import {
-  openCustomizeService,
-  startComposedApplication,
-} from '../../apps/api/src/composition-root.js';
+import { openComposedApplicationRuntime } from '../../apps/api/src/composition-root.js';
 import { COMPANY_RULE_SLOTS } from '../../packages/postgres-provider/src/company-rule-press.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { BILLABLE } from '../helpers/billable-fixture.js';
 import {
   cleaningRule,
-  HIRE,
-  hireAuthored,
-  hireDesign,
-  HOURS,
-  raiseOf,
+  customerBAuthored,
+  hireRelease,
   RETURNED_OP,
 } from '../helpers/company-rule-fixture.js';
 import {
   callOffRule,
   COLLECT_OP,
-  customerAChanges,
+  customerARelease,
   hirePresses,
+  hoursFromTheMeter,
   RAISE_OP,
 } from '../helpers/company-rule-world.js';
 import {
@@ -57,37 +52,31 @@ test(
       async ({ connection, pool }) => {
         const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
         const closing: (() => Promise<unknown>)[] = [];
-        const customer = async (tenantSlug: string) => {
-          const options = { databaseUrl, tenantSlug };
-          const app = await startComposedApplication({ ...options, port: 0 });
-          closing.push(() => app.close());
-          const opened = await openCustomizeService(options);
-          closing.push(() => opened.close());
-          const ship = async (change: unknown) => {
-            const drafted = await opened.service.draft(change, 'visualBuilder');
-            assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
-            await opened.service.approve(drafted.patchId);
-            await opened.service.activate(drafted.patchId);
-          };
+        const customer = async (tenantSlug: string, compiled: unknown) => {
+          const runtime = await openComposedApplicationRuntime({
+            compiledApplication: compiled as never,
+            databaseUrl,
+            tenantSlug,
+          });
+          closing.push(() => runtime.close());
           const world = worldOver(
-            app.runtime,
+            runtime,
             String(connection.database),
             databaseUrl,
             tenantSlug,
           );
-          const { tenantId } = app.runtime.identity;
+          const { tenantId } = runtime.identity;
           return {
-            ship,
             world,
             tenantId,
-            ...hirePresses(app.runtime as never, world, pool, tenantId),
+            ...hirePresses(runtime as never, world, pool, tenantId),
           };
         };
         try {
-          const a = await customer('rule-a');
-          for (const change of customerAChanges()) await a.ship(change);
-          await a.ship(rule());
-          await a.ship(callOffRule());
+          const a = await customer(
+            'rule-a',
+            customerARelease([rule(), callOffRule()]).compiled,
+          );
           const { world } = a;
           const acme = (
             await world.invoke('custom_client_create', {
@@ -538,19 +527,10 @@ test(
                 a.review(RETURNED_OP, id, randomUUID()),
                 (error: Error) => !/H-mine/u.test(error.message),
               );
-              const b = await customer('rule-b');
-              await b.ship({
-                kind: 'changeSet',
-                patches: [
-                  ...hireDesign(),
-                  {
-                    kind: 'addLinkedStep',
-                    entity: HIRE,
-                    action: 'Returned',
-                    operation: raiseOf(hireAuthored()),
-                  },
-                ],
-              });
+              const b = await customer(
+                'rule-b',
+                hireRelease(customerBAuthored()),
+              );
               const own = await b.world.create('custom_hire', {
                 name: 'B1',
                 hours_used: '300',
@@ -597,91 +577,45 @@ test(
           await t.test(
             'a calculation that changes the hours inside the press undoes everything and names the field',
             async () => {
-              // Hours used is worked out from the stage: a meter read at the
-              // end counts only once the hire is returned.
-              await a.ship({
-                kind: 'changeSet',
-                patches: ['Hours entered', 'Hours at the end'].map((label) => ({
-                  kind: 'addField',
-                  entity: HIRE,
-                  label,
-                  type: 'decimal',
-                  scale: 1,
-                })),
-              });
-              const port = (key: string, type = 'integer') => ({
-                key,
-                label: key,
-                type,
-              });
-              await a.ship({
-                kind: 'saveLogicBlock',
-                block: {
-                  logicBlockId: 'hours-used',
-                  label: 'Hours used',
-                  description: 'The hours at the end, once the hire is back.',
-                  inputs: [
-                    port('stage', 'text'),
-                    { ...port('entered'), optional: true },
-                    { ...port('end'), optional: true },
-                  ],
-                  outputs: [port('hours')],
-                  body: "return { hours: (input.stage.endsWith('_returned') ? input.end : input.entered) ?? 0 };",
-                  examples: [
-                    {
-                      label: 'out',
-                      input: { stage: 'x_out', entered: 2490, end: 2510 },
-                      output: { hours: 2490 },
-                    },
-                    {
-                      label: 'nothing yet',
-                      input: { stage: 'x_out', entered: null, end: null },
-                      output: { hours: 0 },
-                    },
-                  ],
-                  uses: [
-                    {
-                      entityId: HIRE,
-                      inputs: [
-                        {
-                          port: 'stage',
-                          fieldId:
-                            'northstar.app:derived_state_field.machine.custom_hire',
-                        },
-                        {
-                          port: 'entered',
-                          fieldId: f('hire_hours_entered'),
-                          decimals: 1,
-                        },
-                        {
-                          port: 'end',
-                          fieldId: f('hire_hours_at_the_end'),
-                          decimals: 1,
-                        },
-                      ],
-                      sets: [
-                        {
-                          port: 'hours',
-                          fieldId: HOURS,
-                          when: 'always',
-                          decimals: 1,
-                        },
-                      ],
-                      guards: [],
-                    },
-                  ],
-                },
-              });
-              const loader = await loaderOf('M');
-              const id = await hire('H-meter', null, loader);
-              await edit(id, { hours_entered: '249', hours_at_the_end: '251' });
-              const shown = await press(id);
-              assert.equal(shown.statusCode, 422, shown.html);
-              assert.match(
-                shown.text,
-                /Hours used changed inside this action, and “Cleaning rule” had read the older value\. Nothing was done\./u,
+              const c = await customer(
+                'rule-c',
+                customerARelease([...hoursFromTheMeter(), rule()]).compiled,
               );
-              await untouched(id, loader);
+              const { recordId: loader } = await c.world.create(
+                'custom_loader',
+                { name: 'Loader M' },
+              );
+              const { recordId: id } = await c.world.create(
+                'custom_hire',
+                {
+                  name: 'H-meter',
+                  hours_entered: '249',
+                  charge_quantity: '1',
+                  cleaning_price: '150',
+                  returned_on: '2026-12-23',
+                },
+                { loader },
+              );
+              // The same hours entered: a yes. More of them: undone, and named.
+              const enter = (hours: string) =>
+                c.review(RETURNED_OP, id, COMPANY, {
+                  [f('hire_hours_at_the_end')]: hours,
+                });
+              const same = await enter('249');
+              assert.ok(same.grant, String(same.review.stopped));
+              const more = await enter('251');
+              assert.equal(
+                more.grant,
+                undefined,
+                'a yes for hours the action itself made',
+              );
+              assert.equal(
+                (more.review.stopped as Error).message,
+                'Hours used changed inside this action, and “Cleaning rule” had read the older value. Nothing was done. Ask whoever manages Customize to change the rule or the calculation of Hours used.',
+              );
+              assert.equal(await c.stage('custom_hire', id), 'out');
+              assert.equal(await c.stage('custom_loader', loader), 'ready');
+              assert.deepEqual(await c.raised(id), []);
             },
           );
           const { rows } = await pool.query<{ size: string }>(

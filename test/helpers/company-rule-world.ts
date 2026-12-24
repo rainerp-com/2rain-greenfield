@@ -9,12 +9,11 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 
-import {
-  renderSurfaceRuntimeWithData,
-  submitSurfaceRuntimeIntent,
-} from '../../apps/web/src/surface-runtime.js';
+import type { renderSurfaceRuntimeWithData } from '../../apps/web/src/surface-runtime.js';
+import { submitSurfaceRuntimeIntent } from '../../apps/web/src/surface-runtime.js';
 import { bookingRuleTargets } from '../../packages/customization/src/booking-rules.js';
 import * as customization from '../../packages/customization/src/index.js';
+import { compileLogicBlock } from '../../packages/postgres-provider/src/logic-block-compile.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
@@ -27,8 +26,10 @@ import {
   cleaningRule,
   HIRE,
   HIRE_LOADER,
+  HOURS,
   hireBase,
   hireDesign,
+  hireRelease,
   LOADER,
   NEEDS_SERVICE,
   proposed,
@@ -189,6 +190,104 @@ export function customerAChanges(): readonly Patch[] {
   return [...design, set([...bookedLoaders(design), toSite]), collectCharges];
 }
 
+/**
+ * A's whole application with these changes, compiled once and installed as it
+ * is, the rules' programs compiled as drafting compiles them.
+ */
+export function customerARelease(extra: readonly unknown[]) {
+  const applied = customization.applyCustomizationPatches(hireBase(), [
+    ...customerAChanges(),
+    ...extra.map((change) => {
+      const { kind, block } = change as { kind: string; block: Row };
+      return kind === 'saveLogicBlock'
+        ? {
+            kind,
+            block: {
+              ...block,
+              compiled: {
+                executable: compileLogicBlock(block as never).executable,
+              },
+            },
+          }
+        : change;
+    }),
+  ] as Patch[]);
+  assert.equal(
+    applied.status,
+    'applied',
+    JSON.stringify(applied).slice(0, 900),
+  );
+  const { authored } = applied as { authored: Row };
+  return { authored, compiled: hireRelease(authored) };
+}
+
+/** “Returned” asks for the hours at the end, and a calculation works out Hours
+ * used from them: the action itself then changes what the rule has read. (An
+ * action gets a value to enter with an approval, which is taken off again.) */
+export function hoursFromTheMeter(): readonly unknown[] {
+  const port = (key: string) => ({
+    key,
+    label: key,
+    type: 'integer',
+    optional: true,
+  });
+  const reads = (key: string, field: string) => ({
+    port: key,
+    fieldId: f(field),
+    decimals: 1,
+  });
+  const approval = {
+    kind: 'requireApproval',
+    entity: HIRE,
+    action: 'Returned',
+  };
+  return [
+    ...['Hours entered', 'Hours at the end'].map((label) => ({
+      kind: 'addField',
+      entity: HIRE,
+      field: { label, type: 'decimal', scale: 1 },
+    })),
+    { ...approval, argumentFields: [f('hire_hours_at_the_end')] },
+    { ...approval, required: false },
+    {
+      kind: 'saveLogicBlock',
+      block: {
+        logicBlockId: 'hours-used',
+        label: 'Hours used',
+        description: 'The hours at the end, or those entered before.',
+        inputs: [port('entered'), port('end')],
+        outputs: [{ key: 'hours', label: 'hours', type: 'integer' }],
+        body: 'return { hours: input.end ?? input.entered ?? 0 };',
+        examples: [
+          {
+            label: 'at the end',
+            input: { entered: 2490, end: 2510 },
+            output: { hours: 2510 },
+          },
+          {
+            label: 'nothing yet',
+            input: { entered: null, end: null },
+            output: { hours: 0 },
+          },
+        ],
+        uses: [
+          {
+            entityId: HIRE,
+            inputs: [
+              reads('entered', 'hire_hours_entered'),
+              reads('end', 'hire_hours_at_the_end'),
+            ],
+            sets: [
+              { port: 'hours', fieldId: HOURS, when: 'always', decimals: 1 },
+            ],
+            guards: [],
+          },
+        ],
+      },
+    },
+  ];
+}
+
 /** A second rule, on the action that calls a hire off. */
 export const callOffRule = () =>
   cleaningRule({
@@ -250,6 +349,7 @@ export function hirePresses(
     operationId: string,
     recordId: string,
     company = COMPANY as string,
+    entered?: Record<string, ImmutableJsonValue>,
   ): Promise<Prepared> =>
     run((view) =>
       gateways.operationGateway.prepareMoveReview(
@@ -258,6 +358,7 @@ export function hirePresses(
         operationId,
         recordId,
         company,
+        entered,
       ),
     );
   const confirm = async (

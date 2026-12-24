@@ -1,68 +1,24 @@
 // postgres-suite: postgres-1 (estimate 170 s)
 /**
- * COMPANY-RULES-1 slice 2 on the staff server: a customer whose rule our setup
- * put in before their sign-in was opened. The signed-in owner presses Returned
+ * COMPANY-RULES-1 slice 2 on the staff server: a customer whose application had
+ * its rule before their sign-in was opened (`company-rule-setup.test.ts` proves
+ * how our setup puts it there). The signed-in owner presses Returned
  * on the pages of the real server, reads what the rule asks for, and says yes:
  * at 250 hours nothing is added, at 251 the loader is in service and one charge
  * of 150.00 is made, which their own button bills.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
-import { CAPABILITY_EXECUTOR_FACTORIES } from '../../apps/api/src/erp-capabilities.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
-import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
-import { openCustomizationService } from '../../packages/postgres-provider/src/customization-service.js';
-import { INVENTORY_PROVIDER_ERROR_MAPPINGS } from '../../packages/postgres-provider/src/inventory-provider-error-mappings.js';
-import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
 import { cleaningRule, RETURNED_OP } from '../helpers/company-rule-fixture.js';
-import { COLLECT_OP, customerAChanges } from '../helpers/company-rule-world.js';
+import { COLLECT_OP, customerARelease } from '../helpers/company-rule-world.js';
 import { staffDocumentGateway } from '../helpers/staff-document-stock.js';
 import { staffStockCommands } from '../helpers/staff-priced-receipt.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { ownerSession, transport } from '../helpers/staff-preview-client.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
-
-/** Every change by our own setup: the installer's service and its login. */
-async function setUp(
-  installed: {
-    readonly compiled: unknown;
-    readonly databaseUrl: (user: string) => string;
-  },
-  changes: readonly unknown[],
-) {
-  const authoredPath = 'apps/web/release/app.authored.json';
-  const authored = JSON.parse(await readFile(authoredPath, 'utf8')) as Record<
-    string,
-    unknown
-  > & { package: { packageId: string } };
-  const customize = await openCustomizationService({
-    acknowledgement: readUnboundPermissionAcknowledgementFor(
-      authoredPath,
-      authored.package.packageId,
-    ),
-    firstPartyAuthored: authored,
-    compiledApplication: installed.compiled,
-    databaseUrl: installed.databaseUrl('postgres'),
-    tenantSlug: 'staff-browser',
-    migrationsDirectory: 'db/migrations',
-    capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
-    providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
-    writeInvariants: INVENTORY_WRITE_INVARIANTS,
-  });
-  try {
-    for (const change of changes) {
-      const draft = await customize.service.draft(change, 'visualBuilder');
-      assert.ok(draft.status === 'drafted', JSON.stringify(draft));
-      await customize.service.approve(draft.patchId);
-      await customize.service.activate(draft.patchId);
-    }
-  } finally {
-    await customize.close();
-  }
-}
 
 test(
   'on the staff server a signed-in owner presses an action with a rule: nothing at 250 hours, the loader in service and one billed charge of 150.00 at 251',
@@ -204,11 +160,7 @@ test(
         );
         assert.equal(total.rows[0]!.records, '1', 'the charge was not billed');
       },
-      {
-        drafts: true,
-        afterInstall: (at) =>
-          setUp(at, [...customerAChanges(), cleaningRule()]),
-      },
+      { initial: customerARelease([cleaningRule()]) },
     );
   },
 );

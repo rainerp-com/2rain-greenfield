@@ -15,14 +15,13 @@ import {
   openCustomizeService,
   startComposedApplication,
 } from '../../apps/api/src/composition-root.js';
-import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { worldOver } from '../agent/agent-world.js';
 import {
   cleaningRule,
   hireAuthored,
   hireDesign,
   HIRE,
   raiseOf,
-  RETURNED_OP,
   takeOffCleaningRule,
 } from '../helpers/company-rule-fixture.js';
 import {
@@ -30,7 +29,6 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 
-const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
 const stateField = (local: string) =>
   `northstar.app:derived_state_field.machine.${local}`;
 

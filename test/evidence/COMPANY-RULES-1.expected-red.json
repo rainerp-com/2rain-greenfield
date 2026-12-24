@@ -382,7 +382,7 @@
         {
           "file": "test/postgres/company-rule-press.test.ts",
           "name": "a calculation that changes the hours inside the press undoes everything and names the field",
-          "expected": "422"
+          "expected": "a yes for hours the action itself made"
         }
       ]
     },
