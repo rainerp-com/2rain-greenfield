@@ -67,6 +67,31 @@
           "file": "test/postgres/stock-finish-share.test.ts",
           "name": "two of five take two fifths",
           "expected": "at CAD 400\\.00\\. Job 1 holds CAD 400\\.00"
+        },
+        {
+          "file": "test/postgres/stock-finish-share.test.ts",
+          "name": "the last three take all that is left",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/stock-finish-share.test.ts",
+          "name": "a later cost goes onto what is in stock",
+          "expected": "invalid input syntax for type uuid"
+        },
+        {
+          "file": "test/postgres/stock-finish-share.test.ts",
+          "name": "what is made is a part of something larger",
+          "expected": "'215\\.00'"
+        },
+        {
+          "file": "test/postgres/stock-finish-share.test.ts",
+          "name": "thirds of 100.00 lose no cent",
+          "expected": "No cost stands on this record"
+        },
+        {
+          "file": "test/postgres/stock-finish-share.test.ts",
+          "name": "two accounts, thirds: 200.00 in all",
+          "expected": "No cost stands on this record"
         }
       ]
     },
@@ -84,6 +109,11 @@
           "file": "test/postgres/stock-finish-share.test.ts",
           "name": "parts taken in turns: the person says for how many",
           "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/stock-finish-share.test.ts",
+          "name": "two accounts, thirds: 200.00 in all",
+          "expected": "'48\\.00' !== '0\\.00'"
         }
       ]
     },
@@ -145,20 +175,12 @@
       "original": "RAISE EXCEPTION 'stockFinish.costInStock'; END IF; END LOOP;",
       "replacement": "NULL; END IF; END LOOP;",
       "test": {
-        "files": [
-          "test/postgres/stock-finish-credit.test.ts",
-          "test/postgres/stock-finish-share.test.ts"
-        ]
+        "files": ["test/postgres/stock-finish-credit.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/stock-finish-credit.test.ts",
           "name": "MAKE-STOCK-1: a supplier gives a part of the cost back",
-          "expected": "Missing expected rejection"
-        },
-        {
-          "file": "test/postgres/stock-finish-share.test.ts",
-          "name": "the last three take all that is left",
           "expected": "Missing expected rejection"
         }
       ]

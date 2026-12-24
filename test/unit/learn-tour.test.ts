@@ -207,7 +207,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // RETURN-CREDIT-1: on a return's page, the button of the record its goods
     // came back from; it opens that record's own Task.
     // SUPPLIER-CREDIT-1: + Preview goods back, on Add to a record type.
-    '<button type="submit">': 34,
+    // MAKE-STOCK-1: + Preview finished goods, on Add to a record type.
+    '<button type="submit">': 35,
     '<button class="secondary-action" type="submit">': 1,
     // STAFF-APPROVAL-MERGE-1: "Withdraw" a pending review request; a
     // data-changing command owed an anchor (listed by BATCH-248).
@@ -369,6 +370,8 @@ test('LEARN-1 S2 conformance: every button in the shell renderers is anchored or
       'Preview booking record',
       'Preview price rule',
       'Preview additions',
+      // MAKE-STOCK-1: what a record makes goes into stock.
+      'Preview finished goods',
       // SUPPLIER-CREDIT-1: goods of an arrival can go back to the supplier.
       'Preview goods back',
       'Save draft',

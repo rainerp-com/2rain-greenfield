@@ -407,6 +407,9 @@ export const POSTING_REFERENCE_CLASS: Readonly<
   quantity: 'frozen',
   // RETURN-PART-2: where that line put the goods.
   place: 'frozen',
+  // MAKE-STOCK-1: for how many the cost of a finish was. The record's own
+  // `item` and `quantity` are read too; that record is never posted itself.
+  usedFor: 'frozen',
   // Moved only by the cores (issue, settle, void, post), never a figure.
   stateFieldId: 'free',
   field: 'free',
@@ -417,6 +420,8 @@ export const POSTING_REFERENCE_CLASS: Readonly<
   entityId: 'structural',
   entity: 'structural',
   engine: 'structural',
+  // MAKE-STOCK-1: the action whose right a finish asks beside its own.
+  addCost: 'structural',
   // UNIT-STOCK-1: the booking slot and its two hand-over operations.
   slotId: 'structural',
   out: 'structural',

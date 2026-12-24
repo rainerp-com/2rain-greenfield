@@ -117,7 +117,7 @@ export const DOCGEN_LINE_LINK_SURFACE_READER = 157;
  * that makes one line from the record itself; a runtime that would raise the
  * record without its line refuses it. Provisional, renumbered at merge.
  */
-export const DOCGEN_OWN_LINE_SURFACE_READER = 201;
+export const DOCGEN_OWN_LINE_SURFACE_READER = 202;
 
 export function declaresGenerationLineLink(
   generations: readonly DocumentGenerationDeclaration[],
