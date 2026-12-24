@@ -431,6 +431,23 @@
           "expected": "Prices that can differ"
         }
       ]
+    },
+    {
+      "name": "batch-268-price-action-by-record-type",
+      "claim": "Which action stores a kind of price is read from one declared table, never from a comparison with a word that is also a record type's name.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "  plan[PRICE_ACTIONS[kind]];",
+      "replacement": "  kind === 'item' ? plan.publishOperationId : plan[PRICE_ACTIONS[kind]];",
+      "test": {
+        "files": ["test/unit/web-surface-generic-styling-ratchet.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/web-surface-generic-styling-ratchet.test.ts",
+          "name": "VISUAL V12: styling and generic renderers name no record type, module, screen or field beyond the shrinking baseline",
+          "expected": "a new hit must be styled by kind/role instead"
+        }
+      ]
     }
   ]
 }
