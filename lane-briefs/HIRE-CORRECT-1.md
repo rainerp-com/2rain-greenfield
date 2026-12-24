@@ -45,3 +45,11 @@ Push the sum first (`fix(HIRE-CORRECT-1): round 2, code final`), then `merge(HIR
 
 ## Before CREDIT-AHEAD-1 meets yours (its reviewer, 02:05Z): the one money risk
 Your page asks a person to bill "owed again" credits by hand. Under CREDIT-AHEAD-1's rule Generate already bills them: the time would be billed twice. Your one sum leaves that sentence out where `hasBillingUnusedTimeCredit(plan)` is true (origin/packet/CREDIT-AHEAD-1). Merge CREDIT-AHEAD-1 (cc5d2df6d or later; it contains PAUSE-RENT-1) instead of PAUSE-RENT-1 alone. Test: credited for day 10, corrected to day 12: only 100.00 + 12.00, once. Its credit reads use your list WITHOUT the earlier booking's lines; keep its `creditsOfLines` (per line) beside your sums per credit note.
+
+## Ruling after code review round 3 (REVISE at 4ac8c23c0, 02:14Z): the sum is right, one page does not say it
+Full text: claude/review-HIRE-CORRECT-1.
+1. **"Change the dates" under a rule that bills by the agreed dates.** 210.00 issued; shortened to 5 days, 60.00 credited; back to 7: the sum finds 60.00 owed, `issuedWords` in booking-dates-review.ts filters it out, Generate says "Nothing new to charge": 60.00 is lost in silence. NO page filters the sum: every place that speaks about money after a correction (this review, Generate's answer, the record, the earlier-booking reminder) shows the sum's own answer. Where Generate will really bill it, it says that; where it will not, it says the amount to bill by hand. One PostgreSQL test that reads the review, Generate and the record beside each other, one control.
+2. A credit note that names no line, after a take-back: name it with its number and amount, there and in the reminder; never ask for the full 210.00 again beside it.
+3. The many-orders test also plays the dates button, a credit without a line and a second booking. If it stays under a minute, 600 orders; else fewer.
+Then your merge with CREDIT-AHEAD-1 proves: B3 with a pause, also down time entered late; credited for day 10, corrected to day 12: 100.00 + 12.00 once.
+Push `fix(HIRE-CORRECT-1): round 3, code final`. The next read covers this AND the merge, together.
