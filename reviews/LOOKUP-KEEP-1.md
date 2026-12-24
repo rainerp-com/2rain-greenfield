@@ -1,55 +1,53 @@
 Verdict: REVISE
-b15ed441bc8f9e8d3792423339ac80b798a02590
-# LOOKUP-KEEP-1: independent review (Critical), 24 December
-Read against origin/main 28e63b0b0, by reading only; nothing was run. No later commit was on the branch.
-The engine itself is sound: arithmetic, band edges, currency, company, one rounding, value and evidence from one read under the record's row lock, a saved price that never follows a later one. The defects are at its edges: a page, an approval, and what happens to the evidence when the rule changes.
+3171c08ce3509b7fbb9092be7acd67abc12c8bf2
+# LOOKUP-KEEP-1: independent review, round 2 (Critical), 24 December
+Read: the diff b15ed441b..3171c08ce against round 1 and the rulings of fc423b767. By reading only; nothing was run. No later commit was on the branch. Round 1 stands in this branch's history (5a3c37cb4).
+B1, B2 and B3 are cured, each with a test and a control. The cure of B1 brought one new defect on the same page. It is small, and it is the only thing that blocks.
 
 ## Blocking
 
-**B1. A typed price is overwritten by somebody who cannot see it (D6 meets claim 2).**
-`apps/web/src/document-editor.ts:4151` (`plan`, `editorFieldsToSave`); `module-runtime-interpreter.ts:6289` (`resolveStartingValues`).
-The line editor sends every line field of a changed saved line, with `row.values[field] ?? null`. A price that starts from an item's cost is now withheld from a person without the cost right, so it is absent from the row and goes out as `null`. `withoutWithheldFields` does not help: it asks for the hidden fields of the page's own query (the job), so the line fields stay in `lineFields`. The server reads `null` as "emptied" and looks the value up again.
-Example (the fixture's own Parts): item cost 20.00, starts at 32.00, the manager typed 41.00, quantity 1. Ben, without the cost right, opens the job, changes the quantity to 2 and saves. Stored: 32.00 and an amount of 64.00 instead of 41.00 and 82.00. "Typed over" is gone too, and nobody is told. The same press moves a price nobody typed over: with the cost now at 30.00, an old line goes from 32.00 to 48.00.
-Before this packet no field a person types on a line was withheld, except a copy made by a button.
-Fix: a saved row never sends a field its record names in `withheldFieldIds`. Do it in the editor for every guarded field, not for this rule only.
-Test: through the editor's own page and form, as Ben, both amounts above; and a control that puts the field back.
+**R1. A price typed by somebody who may not see it is thrown away, and the page says nothing.**
+`apps/web/src/document-editor.ts`: `plan` (:4129) now leaves out every field the saved line names as withheld, but the page still offers the box. `lineFieldsOf`, `control` and `valueContext` do not look at `withheldFieldIds`, and `withoutWithheldFields` takes away only what the job's own read hides, not the fields of its lines.
+Example: Ben, without the cost right, adds a part and types 45.00. That is stored (a new line). He opens the job again: the box of that line is empty. He types 50.00, changes the quantity from 1 to 2 and saves. The quantity is stored, the price is not: the line stands at 45.00 and 90.00 instead of 50.00 and 100.00, and nothing on the page says so. If he changes only the price, no step is made for the line at all. At b15ed441b the 50.00 was sent and stored; a direct call still stores it.
+Fix: do as COST-HIDDEN-1 does for a stored record: do not offer the field. On a saved line show "not shown to you" in place of the box, and leave it out of `problems()` too. If such a person should be able to type a new price, then send it when, and only when, something was typed. One of the two; not a box that is ignored.
+Test: in the page test that is already there, as Ben: the saved line has no box for the price (or: 50.00 typed is stored as 50.00). With a control.
 
-**B2. Changing the rule, or taking it off, shows the cost it used to hide (D6).**
-`packages/runtime/src/agreed-prices.ts` (`costFieldIds`, `startedValues`); `packages/customization/src/apply/declare-starting-value.ts:54` and `:156`.
-The three fields are guarded only while the live release's rule reads a cost. The stored evidence outlives the rule: taking it off keeps the fields and their values on the record page, and a changed rule writes into the same two fields.
-Example: an old line says "Cost of Item 20.00 plus 60 %", looked up 32.00. The owner changes "starts as" from the item's cost to the item's price, or takes the rule off. From that release on Ben reads 20.00 on every old line, in the page, the read and the assistant. The approver reads only "Saved records keep their values." An amount from a customer's agreed price goes the same way.
-Fix: the guard must follow what the stored evidence was made of, not today's rule: keep former guarded sources with the field in the definition, so the fields stay withheld. If that is not possible now, refuse the change or removal in words while the old source is a guarded one.
-Test: rule from cost, a line, then (a) rule off, (b) rule from the item's price; Ben reads neither 20.00, nor "plus 60", nor 32.00 of the old line. With a control.
+## The three points of round 1
 
-**B3. An approved change of an agreed record also fills in a price the approver never saw (D1).**
-`module-runtime-interpreter.ts` `fillingWhatMayChange` / `resolveStartingValues` and the `gateChangeApproval` step of `prepareMutationBody` (`:9726`).
-Where edits need an approval in a stage (`requireApproval` with "while in"), the approver decides the proposed fields. The digest that is checked is made of `request.input` alone. When the approved change is applied the gate answers `applied`, so nothing refuses the filled-in value, and there is no second try without it.
-Example: job in "Agreed", hourly price empty, 3 hours, customer at 85.00. The approver approves "Note: called back". The save stores the note and 85.00, and the labour goes from empty to 255.00. D1 says such a save does what it does today.
-Fix: no fill in a write that applies a staged change (and none that the stage would have sent for approval). A line whose job is in such a stage is the same case.
-Test: exactly this, for the job and for a line, no amount moves; with a control.
+**B1, a typed price overwritten: cured on both sides.**
+- Page: not sent. Server: `emptiedUnseen` in the operation gateway, before every execution, and `withoutUnseen` in `#executeOperation`. Page, button (`arguments`), assistant and any import that edits go through that gateway. A linked step writes the design's values, not a person's empty box. A proposal for approval is cleaned before it is stored.
+- Test: the page and a direct call, 41.00/82.00 and 32.00/64.00, and a manager's own emptying still looks up again (48.00). Controls `start-page-sends-what-is-hidden` and `start-empties-what-is-hidden`. Each reds for its own side.
+
+**B2, the old cost shown: cured.** `former-starting-values.ts` reads the rules of every release that was live and verified, and guards value and evidence by what they were made of: rule off, rule changed, and an older release live again.
+- Nothing new is granted: `north_star_runtime` could read these tables before. It is read when a release is loaded and kept with it, not once per page.
+- The evidence cannot be written while the rule is off, and is put right after an edit made meanwhile.
+- Test: all three cases on page and read. Controls `start-tells-the-old-cost` (three tests), `start-forged-while-off`, `start-stale-evidence`.
+
+**B3, an approved note fills a price: cured.** No fill in any write that applies a decided change. Lines that follow the record are re-derived and never look a price up. Test: a call and a part of an agreed job, plus a locked stage and a kept visit. Control `start-adds-to-what-was-approved`.
+
+**The rest of the ruling.** Count filtered on a hidden price: done, control. "Otherwise" link: done, 85.00 stays while the customer goes to 90.00, control. Claim 5 is now as narrow as the code. Import: claim taken out. Claim 6 has a real control. The forged evidence is read back. The two-people test compares the price with the link. D2, D4 and the evidence of an action have controls. The owner's question is out of the record. All 864 controls on files this packet touches name text that is there exactly once, the seven older ones included.
 
 ## Not blocking
-1. D6, one line, fix it in the same round: `totalsOnRead` looks at what a total adds up, not at its `filter`. "Count of Parts where Item price is above 100.00" on the job still answers 1 to a person without the cost right.
-2. D1 looks at the saved record only. A job's price that is filled in or follows a link re-derives its lines, also a line on a DRAFTED invoice without a declared lock. An issued one is refused and the save goes on without the fill. Issue refuses a draft whose record moved, so nothing wrong is posted, but the record's claim 5 is wider than the code.
-3. `moved` is also true when only the link of "otherwise" changes. Customer 85.00 at the start, 90.00 today, somebody corrects the site: the job goes to 90.00 although its customer did not change. Only the link the value came from should count. Not reachable through Customize until LINK-SET-LATER S3; settle it before that.
-4. Evidence goes stale while the rule is off or an older release is live: 85.00 changed to 70.00 then keeps "Hourly price of Customer", and stays so after the rule is back, because an unchanged value is skipped.
-5. `standsOnInvoice` counts a draft line archived by hand as live, where `requireNotInvoiced` does not. The field then stays empty: safe, but not said.
-6. "It is saved without the fill" is told to nobody; the page could say why the price is still empty.
-7. Two hand edits are not formatted (`release-verification-service.ts`, `declare-starting-value.ts`).
+1. Claim 10 still names no test ("three compiled applications have the same digests"). The ruling asked for it.
+2. A price that ever started from a cost stays hidden after the rule is off, also on new lines that never saw a cost. That is the ruling and it is the safe side, but the approver reads only "Saved records keep their values" (`starting-value-offers.ts:285`). One sentence more: "... and stay hidden from people without the cost right".
+3. When a decided change is applied, `emptiedUnseen` is asked for the person who approves. A manager proposes to empty 41.00, somebody without the cost right approves: the request counts as decided and 41.00 stays, unsaid. The author was already asked, so skip it while a staged change is applied.
+4. The guard lives in the code, not in the release: a server older than this packet serves a release without the rule and shows the old evidence. No concern before the first customer; say it under Limits.
+5. A former rule is compared by the fields it reads. If a field in between later became a calculation of a cost while the rule stood, only the first form is known. I found no change in Customize that does this today.
 
-## Controls and tests that do not prove their claim
-- `start-keeps-the-old-link` replaces a read-back with `throw new Error('left out')` and has `"kills": []`. It proves nothing about claim 6. Remove the refill instead, and name the test and 60.
-- SEVEN OLDER CONTROLS lost their text: their `original` was once in the file on main and is not there now. EXT-FIELDS-1 `ext-agreed-price-copy-shown`; G15-PRICE-DATES `g15-line-fill-resolved-price`; G15-PRICE-SELECTION `g15-resolve-create`; G16-LINKED-READS-S2 `header-write-rederives-lines`, `move-with-patch-rederives-lines`, `header-derived-before-lines`; SANDBOXED-LOGIC-2 `logic-block-target-resolved`. Re-point each with the same mutation and see it red.
-- "Nobody writes the evidence": both presses end in `.catch(() => undefined)` and the forged job is never read back. No control.
-- "Two people at once on one job" accepts 60 or 85 whatever the job's customer is at the end; compare the price with the link.
-- D1 is tested for invoices and one validation rule, not for an agreed section, a stage or an approval. No control for D2, D4, or the evidence of an action that asks for the price.
-- Claim 10 (three applications, same digests) names no test. The company B pins do hold release, prompt and approver's text.
+## For the join
+**HISTORY-1** (read at 4aac802ae). It shows only fields the person's own read of the record returns and does not name as withheld. The evidence fields are named so after the rule is off, and after a rollback the older release does not have them at all. So nothing leaks, provided `formerStarts` survives the merge of `agreed-prices.ts` and the view files. Add one joined test: rule off, Ben opens "Changes" of the old line and reads neither 20.00, 32.00 nor "plus 60 %".
+
+**READ-SCOPE-1, the owner's tick.** The engine leaves room, no change of what is stored is needed. Today price and evidence are in one set (`costFieldIds`), because `startedValues` gives the three fields as equals. The tick has to:
+- leave out the price field alone, and what is worked out from it, in BOTH sets (cost and agreed prices); the evidence, cost and mark-up stay;
+- work for a former rule too, else the price vanishes again on the day the rule is taken off;
+- be the same answer in the page, `emptiedUnseen` and the read-back, which all ask `fieldsWithheldFrom`. Then the box of R1 comes back by itself for whoever has the tick.
+- `emptiedUnseen` calls `fieldsWithheldFrom` without the companies that READ-SCOPE-1 adds; pass them, or a manager in one company who is a technician in another gets the stricter answer.
+READ-SCOPE-1 also takes shards from 356 on: pack again. Operation reader 211.
 
 ## Gates still open
-The record says "code final not declared" and "CI tier: none yet". It lists no gates, although it says "named below". Open as I read it: a full CI run (GitHub shows none for this branch); this packet's controls seen red; the seven older controls; the record's status and numbers (it says shards 356 to 359, the code has 356 to 360). Import is not run, undo is not built: the record says so itself.
-
-## Join notes
-Operation reader 211; shards 356 to 360 in package.json, ci.yml and run-matrix.sh; company-rule-pins (targets, schema, words); part-pairs.json. No migration, grant, permission, account or tax.
+- A full CI run: GitHub shows none, for the branch or the commit.
+- This packet's 26 controls and the seven older ones seen red: the record says "controls and gates are still running" and gives no result and no list.
+- The record: name the open gates, CI tier line, claim 10's test.
 
 ## Not verified
-Nothing was run: B1 to B3 are traced in the code, not seen on a screen. The digests of claim 10, the pair list's outcome and the timings are the lane's word. The owner's question (selling price without the cost right) is open, and rightly not built.
+Nothing was run. R1 is traced in the code; the control of B1 itself shows that the field is among those the page of the job works with. The pair list, the digests and the timings are the lane's word. No migration, grant, permission, account or tax in the diff.
