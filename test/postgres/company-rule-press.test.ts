@@ -16,8 +16,7 @@ import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { BILLABLE } from '../helpers/billable-fixture.js';
 import {
   cleaningRule,
-  customerBAuthored,
-  hireRelease,
+  HIRE,
   RETURNED_OP,
 } from '../helpers/company-rule-fixture.js';
 import {
@@ -189,7 +188,11 @@ test(
                 /2\. This will also make a Extra charge from this hire/u,
               );
               assert.match(shown.html, /data-step-draft="[^"]*extra_charge"/u);
-              assert.match(shown.text, /150\.00/u, 'the amount is not shown');
+              assert.match(
+                shown.text,
+                /Quantity Price Charged on Currency To bill H251 1 150 /u,
+                'the amount is not shown',
+              );
               await untouched(id, loader);
               const done = await shown.confirm();
               assert.ok(done.statusCode < 400, done.html);
@@ -349,7 +352,7 @@ test(
               assert.equal(again.statusCode, 200, again.html);
               assert.match(
                 again.text,
-                /Extra charge H-again \(Quantity 1\.00, Price 150\.00\) from an earlier press still stands\. Price is 150\.00 there and would be 175\.00 now\. No other one is made/u,
+                /Extra charge H-again \(Quantity 1, Price 150\) from an earlier press still stands\. Price is 150 there and would be 175 now\. No other one is made/u,
               );
               assert.ok((await again.confirm()).statusCode < 400);
               assert.deepEqual(await a.raised(id), [charge], 'a second charge');
@@ -385,7 +388,7 @@ test(
               const less = await press(other);
               assert.match(
                 less.text,
-                /Cleaning rule \(Hours used 215\): nothing to add\. The rule does not ask for “Raise cleaning charge” now, but Extra charge H-less \(Quantity 1\.00, Price 150\.00\) from an earlier press still stands\. Open it to remove it\./u,
+                /Cleaning rule \(Hours used 215\): nothing to add\. The rule does not ask for “Raise cleaning charge” now, but Extra charge H-less \(Quantity 1, Price 150\) from an earlier press still stands\. Open it to remove it\./u,
               );
               assert.match(
                 less.html,
@@ -529,7 +532,14 @@ test(
               );
               const b = await customer(
                 'rule-b',
-                hireRelease(customerBAuthored()),
+                customerARelease([
+                  {
+                    kind: 'addLinkedStep',
+                    entity: HIRE,
+                    action: 'Returned',
+                    operation: RAISE_OP,
+                  },
+                ]).compiled,
               );
               const own = await b.world.create('custom_hire', {
                 name: 'B1',

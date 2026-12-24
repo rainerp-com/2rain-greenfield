@@ -4877,6 +4877,12 @@ function assertClosedOperationArguments(
     )
   )
     for (const key of LINE_STOCK_PUT_BACK_KEYS) admitted.add(key);
+  // COMPANY-RULES-1: what the rules read, bound by the yes to such an action.
+  if (
+    declaresLinkedStep(definition) &&
+    ruledSteps(definition.effect.linkedSteps).length
+  )
+    admitted.add('ruleInputs');
   if (Object.keys(value).some((key) => !admitted.has(key))) {
     throw new MalformedSemanticOperationRequestError(
       'semantic operation input contains a key outside its compiled contract',

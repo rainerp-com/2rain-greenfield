@@ -61,6 +61,10 @@ function billedHires(): Patch[] {
     ) {
       (one.fields as Row[]).push({ label: 'Currency', type: 'currency' });
       const own = one.label === 'Hire' ? HIRE : CHARGE;
+      // For `hoursFromTheMeter`: customers of one database share a table.
+      if (own === HIRE)
+        for (const label of ['Hours entered', 'Hours at the end'])
+          (one.fields as Row[]).push({ label, type: 'decimal', scale: 1 });
       return [one, links(own, 'Client', BILLABLE.client)] as never[];
     }
     // A hire that has its loader by a step of its own, and one that is called
@@ -242,11 +246,6 @@ export function hoursFromTheMeter(): readonly unknown[] {
     action: 'Returned',
   };
   return [
-    ...['Hours entered', 'Hours at the end'].map((label) => ({
-      kind: 'addField',
-      entity: HIRE,
-      field: { label, type: 'decimal', scale: 1 },
-    })),
     { ...approval, argumentFields: [f('hire_hours_at_the_end')] },
     { ...approval, required: false },
     {

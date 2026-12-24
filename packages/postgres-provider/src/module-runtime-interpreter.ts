@@ -493,6 +493,7 @@ import {
 import { evaluateApprovedLogicBlock } from './logic-block-runtime.js';
 import {
   COMPANY_RULE_SENTENCES,
+  ruledSteps,
   withSteps,
   type AskedRules,
 } from '../../runtime/src/company-rules.js';
@@ -19414,7 +19415,14 @@ export function parseMutationInput(
         civilInputs,
       );
     case 'transitionStateEffect': {
-      assertAllowedKeys(input, contract.closedArgumentKeys);
+      assertAllowedKeys(input, [
+        ...contract.closedArgumentKeys,
+        // COMPANY-RULES-1: what the rules of this action read.
+        ...(definition.effect.kind === 'transitionStateEffect' &&
+        ruledSteps(definition.effect.linkedSteps).length
+          ? ['ruleInputs']
+          : []),
+      ]);
       const args =
         input.arguments === undefined
           ? {}

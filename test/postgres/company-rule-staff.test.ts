@@ -131,7 +131,7 @@ test(
           at251.text,
           /Cleaning rule \(Hours used 251\): asks for “Needs service” and “Raise cleaning charge”\./u,
         );
-        assert.match(at251.text, /150\.00/u);
+        assert.match(at251.text, /\b150\b/u);
         assert.equal(at251.charges.length, 1);
         assert.equal(await stage('custom_loader', at251.loader), 'in_service');
         const charge = await read('custom_extra_charge', at251.charges[0]!);
@@ -160,7 +160,12 @@ test(
         );
         assert.equal(total.rows[0]!.records, '1', 'the charge was not billed');
       },
-      { initial: customerARelease([cleaningRule()]) },
+      {
+        drafts: true,
+        // One browser, one server, as behind a load balancer.
+        sticky: () => true,
+        initial: customerARelease([cleaningRule()]),
+      },
     );
   },
 );
