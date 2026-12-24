@@ -234,23 +234,23 @@
     },
     {
       "name": "hire-right-lasting-stage-not-offered",
-      "claim": "A stage a unit may stay in for good is never offered for later bookings. Without the look at its ways out, lost is.",
+      "claim": "A stage without a way out is never offered for later bookings. Without the look at its ways out, written off is.",
       "file": "packages/customization/src/booking-rules.ts",
-      "original": "next.length > 0 && next.every((to) => waysOut(to).length > 0)",
-      "replacement": "next.length > 0",
+      "original": ".filter((state) => left.has(state));",
+      "replacement": ".filter((state) => left.size > 0 || state);",
       "test": {
         "files": ["test/unit/hire-right.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/hire-right.test.ts",
-          "name": "only a stage that passes by itself is offered for later: never one a unit may stay in for good",
-          "expected": "lost"
+          "name": "a stage without a way out is never offered for later; a repair is, also where it can end in one",
+          "expected": "written off was offered"
         },
         {
           "file": "test/unit/hire-right.test.ts",
           "name": "the approver reads what it allows, and the form offers it only where it may be",
-          "expected": "does not let a later booking"
+          "expected": "cannot be booked for later"
         }
       ]
     },
@@ -268,6 +268,72 @@
           "file": "test/unit/hire-right.test.ts",
           "name": "the choice adds its key and its reader; without it nothing of the application changes",
           "expected": "an older program would read it"
+        }
+      ]
+    },
+    {
+      "name": "hire-right-dates-under-the-row-lock",
+      "claim": "A changed date of a record is judged under its row lock. Without that lock an edit and a Hold at the same moment both go through, and the two part.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "givesABookingItsHours(request.view, entity.entityId, input.patch)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/hire-right.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-right.test.ts",
+          "name": "two people at once: a date is changed or the unit is held, never both",
+          "expected": "both went through"
+        },
+        {
+          "file": "test/postgres/hire-right.test.ts",
+          "name": "late hand-overs and bookings for later",
+          "expected": "subtest"
+        }
+      ]
+    },
+    {
+      "name": "hire-right-over-keeps-the-dates",
+      "claim": "A booking that is over protects the dates while Hand over is offered on it. Uncounted, the end is typed past the next customer and the late hand-over still goes through.",
+      "file": "db/migrations/0272_hire_right.sql",
+      "original": "OR (slots IS NOT NULL AND over AND north_star_internal.booking_may_go_out_late(",
+      "replacement": "OR (false AND over AND north_star_internal.booking_may_go_out_late(",
+      "test": {
+        "files": ["test/postgres/hire-right.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-right.test.ts",
+          "name": "a booking that is over keeps the dates while it can still be handed over, and no longer than that",
+          "expected": "MODULE_BOOKED_DATE_KEPT|done"
+        },
+        {
+          "file": "test/postgres/hire-right.test.ts",
+          "name": "late hand-overs and bookings for later",
+          "expected": "subtest"
+        }
+      ]
+    },
+    {
+      "name": "hire-right-left-behind-stays-closed",
+      "claim": "A booking the record booked something else after is not handed over late any more. Without that question an old one goes out beside dates that are no longer its own.",
+      "file": "db/migrations/0272_hire_right.sql",
+      "original": "IF command='start' AND prior_fact.state='noShow' AND NOT north_star_internal",
+      "replacement": "IF false AND prior_fact.state='noShow' AND NOT north_star_internal",
+      "test": {
+        "files": ["test/postgres/hire-right.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-right.test.ts",
+          "name": "a booking that is over keeps the dates while it can still be handed over, and no longer than that",
+          "expected": "left behind was handed over"
+        },
+        {
+          "file": "test/postgres/hire-right.test.ts",
+          "name": "late hand-overs and bookings for later",
+          "expected": "subtest"
         }
       ]
     }

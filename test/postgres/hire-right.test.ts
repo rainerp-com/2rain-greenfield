@@ -477,13 +477,16 @@ test(
             );
             assert.match(
               await refusal(
-                two.step('start', {
-                  bookingId: old.bookingId,
-                  bookingRevision: old.revision + 1,
-                  effectiveAt: new Date(at(day(-4))).toISOString(),
-                  reason: 'Written down later',
-                  ...again?.arguments,
-                }),
+                w.press(
+                  `${HIRE}_pump_start`,
+                  await w.onRecord(HIRE, two.id, {
+                    bookingId: old.bookingId,
+                    bookingRevision: old.revision + 1,
+                    effectiveAt: new Date(at(day(-4))).toISOString(),
+                    reason: 'Written down later',
+                    ...again?.arguments,
+                  }),
+                ),
               ),
               /booking\.closed/u,
               'a booking the record has left behind was handed over',
