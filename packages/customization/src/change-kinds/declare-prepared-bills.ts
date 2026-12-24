@@ -45,7 +45,7 @@ export const preparedBillsKind = defineChangeKind({
   apply: applyPreparedBills,
   drafter: {
     input: PreparedBillsPatch,
-    guidance: `Use declarePreparedBills when an owner wants the invoices of a price rule to be prepared by themselves on the day they are due: a fixed amount every month, every 28 days or every quarter, or time whose period has ended or whose price is reached. prepare whenDue adds it to a listed record type and its invoices get the list "Ready to check"; prepare no takes it off again. It drafts one invoice for each period, at most ${String(MOST_PERIODS)} at a time. It never issues, sends or posts anything: a person checks each draft and issues it. It covers every price rule of the record type. It adds no permission and sets no price; say that an owner still has to give the daily run their own permission before anything is prepared.`,
+    guidance: `Use declarePreparedBills when an owner wants the invoices of a price rule to be prepared by themselves on the day they are due: a fixed amount every month, every 28 days or every quarter, or time whose period has ended or whose price is reached. prepare whenDue adds it to a listed record type and its invoices get the list "Ready to check"; prepare no takes it off again. It drafts one invoice for each period; when more than ${String(MOST_PERIODS)} periods of one record are not billed yet it prepares none of them and says so. It never issues, sends or posts anything: a person checks each draft and issues it. It covers every price rule of the record type. It adds no permission and sets no price; say that an owner still has to give the daily run their own permission before anything is prepared.`,
     examples: [
       {
         kind: 'declarePreparedBills',

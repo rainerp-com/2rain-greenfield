@@ -363,14 +363,17 @@ export function billedQuantityWords(
   now: string,
   zone: string,
 ): string | null {
-  const again = days.filter(
-    (day) =>
-      (day.quantity === null || Number(day.quantity) !== Number(now)) &&
-      covers.some(
-        ([start, end]) =>
-          Date.parse(start) < Date.parse(day.end) &&
-          Date.parse(day.start) < Date.parse(end),
-      ),
+  const at = (instant: number) => new Date(instant).toISOString();
+  const again = days.flatMap((day) =>
+    day.quantity !== null && Number(day.quantity) === Number(now)
+      ? []
+      : covers.flatMap(([start, end]) => {
+          const from = Math.max(Date.parse(start), Date.parse(day.start));
+          const to = Math.min(Date.parse(end), Date.parse(day.end));
+          return from < to
+            ? [{ start: at(from), end: at(to), quantity: day.quantity }]
+            : [];
+        }),
   );
   const [first] = again;
   if (!first) return null;

@@ -46,7 +46,7 @@ test(
       'ready-to-check',
       [HIRES],
       false,
-      async ({ app, pool, world, hire, review }) => {
+      async ({ app, pool, world, hire, review, customer }) => {
         for (const [on, amounts] of [
           [await hire(HIRES, '2026-05-04T10:00', 2), PRICES],
           [await hire(UNITS, '2026-01-01T00:00', 2), ['250']],
@@ -283,6 +283,161 @@ test(
           );
 
           await t.test(
+            'two months of one record and one of another customer: one yes, three entries, the total that was read',
+            async () => {
+              const [two, other] = [
+                await hire(UNITS, '2026-01-01T00:00', 181),
+                await hire(
+                  UNITS,
+                  '2026-01-01T00:00',
+                  181,
+                  await customer('Second customer'),
+                ),
+              ];
+              await other.elapsed(since('2026-02-01'));
+              await p.run(scheduleId);
+              await two.elapsed(since('2026-03-01'));
+              const [january] = await p.standing(other.recordId);
+              await p.run(scheduleId);
+              const both = await p.standing(two.recordId);
+              assert.equal(both.length, 2);
+              const three = [both[1]!, january!, both[0]!];
+              const shown = await post({
+                checkPress: 'review',
+                ...tick(...three),
+              });
+              assert.match(words(shown.html), /CAD 3 CAD 750\.00/u);
+              const before = await journals();
+              const done = words(
+                (
+                  await post({
+                    ...controls(shown.html, 'checkKey'),
+                    checkPress: 'issue',
+                  })
+                ).html,
+              );
+              assert.match(
+                done,
+                /Issued: 3, CAD 750\.00\. You had checked 3, CAD 750\.00\./u,
+              );
+              assert.equal((done.match(/issued as HI-\d+/gu) ?? []).length, 3);
+              assert.match(done, /Second customer : issued as HI-\d+/u);
+              for (const { invoice } of three)
+                assert.equal(await issued(invoice), true);
+              assert.equal(await journals(), before + 3);
+            },
+          );
+
+          await t.test(
+            'one of two refused by the books: the other is issued, and both results are said',
+            async () => {
+              const [good, bad] = [
+                await hire(UNITS, '2026-01-01T00:00', 181),
+                await hire(
+                  UNITS,
+                  '2026-01-01T00:00',
+                  181,
+                  await customer('Third customer'),
+                ),
+              ];
+              await good.elapsed(since('2026-02-01'));
+              await p.run(scheduleId);
+              const [a1, b1] = [await invoiceOf(good), await invoiceOf(bad)];
+              await post({
+                checkPress: 'date',
+                checkDate: '2026-01-15',
+                ...tick(b1),
+              });
+              const shown = await post({
+                checkPress: 'review',
+                ...tick(a1, b1),
+              });
+              const before = await journals();
+              const done = words(
+                (
+                  await post({
+                    ...controls(shown.html, 'checkKey'),
+                    checkPress: 'issue',
+                  })
+                ).html,
+              );
+              assert.match(done, /Standard customer : issued as HI-\d+/u);
+              assert.match(
+                done,
+                /Third customer : not issued\. .*earned by the date/u,
+              );
+              assert.match(
+                done,
+                /Issued: 1, CAD 250\.00\. You had checked 2, CAD 500\.00\./u,
+              );
+              assert.deepEqual(
+                [await issued(a1.invoice), await issued(b1.invoice)],
+                [true, false],
+              );
+              assert.equal(await journals(), before + 1);
+            },
+          );
+
+          await t.test(
+            'a draft whose record changed since is said to be out of date and cannot be ticked; corrected words are no change',
+            async () => {
+              const on = await hire(UNITS, '2026-01-01T00:00', 181);
+              await on.elapsed(since('2026-02-01'));
+              await p.run(scheduleId);
+              const made = await invoiceOf(on);
+              const rowOf = async () => {
+                const row = [...(await get()).matchAll(/<tr>[\s\S]*?<\/tr>/gu)]
+                  .map((m) => m[0])
+                  .find((r) => r.includes(made.invoice));
+                assert.ok(row, 'the draft is not on the list');
+                return { row, said: words(row) };
+              };
+              const line = `${HIRE_INVOICE}_lines`;
+              const worded = await world.invoke(`${line}_update`, {
+                recordId: made.line,
+                expectedRevision: (await world.read(line, made.line)).revision,
+                patch: { [`${NS}field.${line}_item`]: 'Our own words' },
+              });
+              assert.equal(worded.outcome, 'succeeded', JSON.stringify(worded));
+              const before = await rowOf();
+              assert.match(before.row, /type="checkbox"/u);
+              assert.doesNotMatch(before.said, /changed/u);
+              // It begins in March now: January is not owed any more.
+              await on.startAt('2026-03-01T00:00');
+              const after = await rowOf();
+              assert.match(after.said, /cannot be issued as it is/u);
+              assert.doesNotMatch(
+                after.row,
+                /type="checkbox"/u,
+                'a draft that is out of date can be ticked',
+              );
+            },
+          );
+
+          await t.test(
+            'only records that could not be prepared: the page says how many, and never that nothing was due',
+            async () => {
+              const on = await hire(UNITS, '2026-01-01T00:00', 181);
+              await on.elapsed(since('2026-02-01'));
+              await p.run(scheduleId);
+              const { invoice, line } = await invoiceOf(on);
+              await books.issue({ invoice, line }, '2026-02-01', '250');
+              await books.voidInvoice(invoice);
+              const said = words(
+                (
+                  await post({
+                    checkPress: 'prepare',
+                    checkKey: crypto.randomUUID(),
+                  })
+                ).html,
+              );
+              assert.match(said, /[1-9]\d* records? could not be prepared/u);
+              assert.match(said, /was voided on .* not billed again since/u);
+              assert.doesNotMatch(said, /Nothing was due/u);
+            },
+          );
+
+          await t.test(
             'nothing ticked, a made up field, another company',
             async () => {
               assert.equal(await p.linesAs(ann, UNITS.local), 'done');
@@ -295,11 +450,11 @@ test(
                 words((await post({ checkPress: 'review' })).html),
                 /Tick the invoices to issue first/u,
               );
-              // "Go on with the next records", from after the last one.
+              // "Go on with the next records", from after the last record of the last type.
               const goOn = await post({
                 checkPress: 'prepare',
                 checkKey: crypto.randomUUID(),
-                checkAfter: '0:ffffffff-ffff-4fff-bfff-ffffffffffff',
+                checkAfter: '1:ffffffff-ffff-4fff-bfff-ffffffffffff',
               });
               assert.match(
                 words(goOn.html),

@@ -253,16 +253,19 @@ import {
   type ReadyRow,
 } from './ready-to-bill.js';
 import {
+  changedWords,
   madeByWords,
   MOST_TOGETHER,
   moneyWords,
   notYet,
   periodWords,
   PREPARE_MS,
+  preparedWords,
   READY_TO_CHECK,
   TICK,
   totalsOf,
   totalWords,
+  WAITS,
   whyNow,
   YES,
   type PreparedBillsGateway,
@@ -5643,7 +5646,7 @@ async function readyToCheck(
       );
     const { customer, day } = await route.invoiceOf(documentId);
     const later = notYet(draft, today);
-    const tick = route.mayIssue && !route.alone && !later;
+    const tick = route.mayIssue && !route.alone && !later && !draft.stale;
     if (tick) ticks += 1;
     rows.push(
       `<tr>${route.mayIssue && !route.alone ? readyCell('Issue', tick ? `<label><input type="checkbox" name="${TICK}${documentId}" value="1" aria-label="Issue the invoice of ${escapeHtml(customer)}, ${escapeHtml(totalWords(charges))}">Issue</label>` : '') : ''}` +
@@ -5666,11 +5669,7 @@ async function readyToCheck(
           escapeHtml(
             [
               whyNow(draft),
-              ...(draft.changed
-                ? [
-                    'A person changed it since: the review shows its figures as they are now, and nothing more is prepared for its record until it is issued.',
-                  ]
-                : []),
+              ...changedWords(draft),
               ...(later ? [later] : []),
             ].join(' '),
           ),
@@ -5988,9 +5987,7 @@ async function submitReadyToCheck(
         outcomes.push({ customer, said: `not issued. ${why}` });
       };
       if (records.some((record) => stopped.has(record))) {
-        refusedFor(
-          'An earlier period of the same record was not issued, so this one waits for it.',
-        );
+        refusedFor(WAITS);
         continue;
       }
       try {
@@ -6039,11 +6036,18 @@ async function submitReadyToCheck(
   const grants: string[] = [];
   const amounts: { currency: string; cents: string }[] = [];
   const refused: CheckedInvoice[] = [];
+  const waits = new Set<string>();
   for (const [key] of picked) {
     const recordId = key.slice(prefix.length);
     const { customer, day } = await route
       .invoiceOf(recordId)
       .catch(() => ({ customer: 'An invoice', day: null }));
+    const records = drafts.get(recordId)?.records ?? [];
+    if (records.some((record) => waits.has(record))) {
+      records.forEach((record) => waits.add(record));
+      refused.push({ customer, said: `cannot be issued now. ${WAITS}` });
+      continue;
+    }
     try {
       const { review, grant } =
         await gateways.operationGateway.prepareIssueConfirmation(
@@ -6068,6 +6072,7 @@ async function submitReadyToCheck(
         `<section aria-label="${escapeHtml(customer)}"><h2>${escapeHtml(customer)}: ${escapeHtml(moneyWords(currency, BigInt(amounts.at(-1)!.cents)))}</h2><p>${escapeHtml(`Dated ${day ?? 'nothing yet'}. ${review.summary}`)}</p>${review.rows.length ? reviewPairs(review.columns, review.rows) : ''}</section>`,
       );
     } catch (error) {
+      records.forEach((record) => waits.add(record));
       refused.push({
         customer,
         said: `cannot be issued now. ${issueRefusalWords(error)}`,
@@ -6177,9 +6182,7 @@ async function prepareWhatIsDue(
     }
   }
   return again(outcomes, {
-    words: prepared
-      ? `Drafts were prepared for ${String(prepared)} ${prepared === 1 ? 'record' : 'records'}. Check them below.`
-      : 'Nothing was due that is not billed already.',
+    words: preparedWords(prepared, outcomes.length),
   });
 }
 

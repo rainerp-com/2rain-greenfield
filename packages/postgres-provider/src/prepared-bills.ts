@@ -55,6 +55,7 @@ import {
   pressedOnList,
   receivableIssue,
 } from './billing-generate.js';
+import { billingPageFacts } from './billing-page-facts.js';
 import { billingPlansIn } from './billing-quote.js';
 import { chargesSoFar, storageOf } from './charge-so-far.js';
 import {
@@ -443,6 +444,8 @@ export interface PreparedDraft {
   readonly zone: string;
   /** A person changed it since: its amount is read in its own review. */
   readonly changed: boolean;
+  /** Its record changed since, so it cannot be issued as it stands. */
+  readonly stale: boolean;
 }
 export interface PreparedBillsPage {
   /** The company's own day. */
@@ -479,7 +482,8 @@ export const NOT_SIGNED =
 export const PREPARED_PAGE = 25;
 
 export function preparedBills(pool: Pool, queryGateway: SemanticQueryGateway) {
-  const work = preparedBillsWork(pool, chargesSoFar(pool, queryGateway));
+  const charges = chargesSoFar(pool, queryGateway);
+  const work = preparedBillsWork(pool, charges);
   const question = (
     view: RequestRuntimeView,
     generateOperationId: string,
@@ -548,9 +552,12 @@ export function preparedBills(pool: Pool, queryGateway: SemanticQueryGateway) {
           !(await mayRead(view, permission, resource, company))
         )
           return null;
-      const { rules, invoice } = preparedRules(view, generate);
+      const { rules, invoice, entityId, quoteQueryId } = preparedRules(
+        view,
+        generate,
+      );
       const storage = await storageOf(pool, view);
-      return withTrustedRequestRead(
+      const found = await withTrustedRequestRead(
         pool,
         trustedContextForRequestRuntimeView(view),
         async (client) => {
@@ -578,6 +585,19 @@ export function preparedBills(pool: Pool, queryGateway: SemanticQueryGateway) {
             [...new Set(rows.map((row) => row.document))],
             false,
           );
+          const facts = await billingPageFacts(
+            client,
+            view,
+            storage,
+            invoice,
+            { tenantId: view.tenantId, environmentId: view.environmentId },
+            {
+              company,
+              entityId,
+              records: [...new Set(rows.map((row) => row.service_record))],
+              zone: rules[0]!.bindings!.agreedInterval!.zone,
+            },
+          );
           const drafts = new Map<string, LineRow[]>();
           for (const row of rows) {
             const document = documents.get(row.document);
@@ -599,7 +619,13 @@ export function preparedBills(pool: Pool, queryGateway: SemanticQueryGateway) {
                 .map((line) => line.drafted_at.toISOString())
                 .sort()[0]!,
               zone: rules[0]!.bindings!.agreedInterval!.zone,
-              changed: changedByHand(documents.get(documentId)!, lines),
+              // What Generate asks: corrected words are no such change.
+              changed:
+                changedByHand(documents.get(documentId)!, lines) &&
+                lines.some(
+                  (line) => facts.get(line.service_record)?.touched != null,
+                ),
+              stale: false,
               charges: lines.map((line) => ({
                 entityId: line.service_entity,
                 recordId: line.service_record,
@@ -637,6 +663,63 @@ export function preparedBills(pool: Pool, queryGateway: SemanticQueryGateway) {
           };
         },
       );
+      const stale = await staleDrafts(
+        view,
+        company,
+        found.drafts.flatMap((draft) =>
+          draft.charges.map(({ recordId }) => recordId),
+        ),
+      );
+      return {
+        ...found,
+        drafts: found.drafts.map((draft) => ({
+          ...draft,
+          stale: stale.has(draft.documentId),
+        })),
+      };
+
+      /** The drafts whose record changed since, by the charge so far. */
+      async function staleDrafts(
+        view: RequestRuntimeView,
+        company: string,
+        records: readonly string[],
+      ): Promise<ReadonlySet<string>> {
+        const ids = [...new Set(records)];
+        if (!ids.length) return new Set();
+        const entity = storage.entities.find((e) => e.entityId === entityId)!;
+        const { rows } = await withTrustedRequestRead(
+          pool,
+          trustedContextForRequestRuntimeView(view),
+          (client) =>
+            withModuleRuntimeRole(client, () =>
+              client.query<{ recordId: string; revision: string }>(
+                `SELECT record_id::text AS "recordId", revision::text FROM ${fulfillmentTable(entity)}
+                  WHERE tenant_id=$1 AND environment_id=$2 AND ${identifier(entity.legalEntity!.column)}=$3
+                    AND record_id=ANY($4::uuid[]) AND archived_at IS NULL ORDER BY record_id`,
+                [view.tenantId, view.environmentId, company, ids],
+              ),
+            ),
+        );
+        const drafts = new Set<string>();
+        for (let k = 0; k < rows.length; k += RUNNING_CHARGE_PAGE_LIMIT) {
+          const read = await charges.read(view, {
+            quoteQueryId,
+            records: rows
+              .slice(k, k + RUNNING_CHARGE_PAGE_LIMIT)
+              .map((row) => ({
+                recordId: row.recordId,
+                revision: Number(row.revision),
+              })),
+            company,
+            due: true,
+          });
+          if (read.status === 'read')
+            for (const cell of Object.values(read.cells))
+              if (cell.status === 'charge')
+                for (const id of cell.due?.stale ?? []) drafts.add(id);
+        }
+        return drafts;
+      }
     },
   };
 

@@ -129,6 +129,54 @@ test(
           );
 
           await t.test(
+            'a person and the run on the same record at once: the second waits, finds the draft of the first and is told no error',
+            async () => {
+              const on = await agreement();
+              await on.elapsed(since('2026-02-01'));
+              await p.run(scheduleId);
+              await on.elapsed(since('2026-03-01'));
+              await p.list(scheduleId, '2026-12-04');
+              const { press } = await on.prepare();
+              // Neither writes before both have come to the record's charges.
+              const gate = await pool.connect();
+              try {
+                await gate.query('BEGIN');
+                await gate.query(
+                  'SELECT FROM platform.billing_service_coverage WHERE service_record=$1 FOR UPDATE',
+                  [on.recordId],
+                );
+                const both = Promise.all([press(), p.drain()]);
+                for (let waiting = 0, tries = 0; waiting < 2; tries += 1) {
+                  assert.ok(tries < 600, 'both must come to wait');
+                  await new Promise((later) => setTimeout(later, 100));
+                  waiting = Number(
+                    (
+                      await pool.query(
+                        "SELECT count(*) AS n FROM pg_stat_activity WHERE wait_event_type='Lock' AND datname=current_database()",
+                      )
+                    ).rows[0].n,
+                  );
+                }
+                await gate.query('COMMIT');
+                const [said] = await both;
+                assert.match(
+                  said,
+                  /Generate charges: done/u,
+                  'the second press looked before the first had written',
+                );
+              } finally {
+                gate.release();
+              }
+              assert.equal(
+                (await lastOf(on.recordId))?.state,
+                'done',
+                'the second press looked before the first had written',
+              );
+              assert.deepEqual(await cents(on.recordId), [JAN, FEB]);
+            },
+          );
+
+          await t.test(
             'the end moved between two drafts: the run renews its own drafts and leaves no second one',
             async () => {
               const on = await agreement();
@@ -205,6 +253,12 @@ test(
                 await p.standing(on.recordId),
                 [],
                 'a voided invoice is billed again by itself',
+              );
+              const said = await lastOf(on.recordId);
+              assert.match(
+                `${String(said?.state)}: ${String(said?.reason)}`,
+                /^failed: Invoice .* was voided on .*, and it was not billed again since\.$/u,
+                'the receipt of the voided invoice answers for the record',
               );
             },
           );

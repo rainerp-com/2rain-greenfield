@@ -82,6 +82,9 @@ export interface DueNow {
   readonly touched: string | null;
   /** A draft stands that was made before a correction, and nothing is due. */
   readonly outdated?: true;
+  /** The drafts that were made before a change of the record, whatever is due
+   * now: they cannot be issued as they stand. */
+  readonly stale?: readonly string[];
 }
 
 /** A page's charges: `withheld` when the viewer may not read the prices or

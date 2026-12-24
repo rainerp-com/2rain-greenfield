@@ -10,6 +10,7 @@ import {
   madeByWords,
   notYet,
   periodWords,
+  preparedWords,
   totalsOf,
   totalWords,
   whyNow,
@@ -49,6 +50,7 @@ const draft = (
   draftedAt: '2026-02-01T12:00:00.000Z',
   zone: ZONE,
   changed: false,
+  stale: false,
   ...over,
 });
 
@@ -86,6 +88,25 @@ test('a draft says which period, why now, by whom and for which rule', () => {
       draft([charge(), charge({ prepared: false })], { byRun: false }),
     ),
     /when Ann pressed “Prepare what is due”\. A person added charges to it\.$/u,
+  );
+});
+
+test('the result of preparing never says that nothing was due when something was refused', () => {
+  assert.equal(
+    preparedWords(0, 0),
+    'Nothing was due that is not billed already.',
+  );
+  assert.equal(
+    preparedWords(0, 2),
+    'Nothing was prepared. 2 records could not be prepared, and why stands below.',
+  );
+  assert.equal(
+    preparedWords(3, 1),
+    'Drafts were prepared for 3 records. Check them below. 1 record could not be prepared, and why stands below.',
+  );
+  assert.equal(
+    preparedWords(1, 0),
+    'Drafts were prepared for 1 record. Check them below.',
   );
 });
 

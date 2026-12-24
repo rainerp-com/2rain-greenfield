@@ -21,18 +21,38 @@
     },
     {
       "name": "rb1-invoiced-months-again",
-      "claim": "What was invoiced is never billed again at a new quantity (silent harm: January and February once more at three units).",
-      "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "          line.fence.quantity !== quantity,\n",
-      "replacement": "          false,\n",
+      "claim": "What was invoiced is never billed again at a new quantity (silent harm: 1,250.00 for a March of 750.00).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "      if (stretches) {\n",
+      "replacement": "      if (stretches && !stretches.length) {\n",
       "test": {
-        "files": ["test/unit/ready-to-check.test.ts"]
+        "files": ["test/unit/billed-quantity.test.ts"]
       },
       "kills": [
         {
-          "file": "test/unit/ready-to-check.test.ts",
-          "name": "preparing stops at the first period that is a person’s to decide",
-          "expected": "invoiced months are billed again at a new quantity"
+          "file": "test/unit/billed-quantity.test.ts",
+          "name": "250.00 a month for each unit: a new quantity counts from the first month not invoiced",
+          "expected": "invoiced months are billed again at the new quantity"
+        },
+        {
+          "file": "test/unit/billed-quantity.test.ts",
+          "name": "a draft is worked out again for the quantity of now; only an invoice holds one",
+          "expected": "strictly equal"
+        },
+        {
+          "file": "test/unit/billed-quantity.test.ts",
+          "name": "a voided month is billed again once, for what it was invoiced for, and never twice",
+          "expected": "deep-equal"
+        },
+        {
+          "file": "test/unit/billed-quantity.test.ts",
+          "name": "the best of day, week and month, billed every week: each period costs what it adds for one unit, times the units it was billed for",
+          "expected": "the best of day, week and month, billed every week: 2, 2, 3, 3, 3, 3"
+        },
+        {
+          "file": "test/unit/billed-quantity.test.ts",
+          "name": "one stretch from the first day, billed every week: each period costs what it adds for one unit, times the units it was billed for",
+          "expected": "one stretch from the first day, billed every week: 2, 2, 3, 3, 3, 3"
         }
       ]
     },
@@ -211,7 +231,7 @@
         },
         {
           "file": "test/postgres/prepared-bills-release.test.ts",
-          "name": "the quantity changes after January and February were invoiced: said in words, nothing billed again",
+          "name": "the quantity changes after January and February were invoiced: they stand, and March is for three",
           "expected": "February has no draft to issue"
         },
         {
@@ -257,6 +277,96 @@
           "file": "test/postgres/ready-to-check.test.ts",
           "name": "nothing ticked, a made up field, another company",
           "expected": "somebody without the prices reads the prepared drafts"
+        }
+      ]
+    },
+    {
+      "name": "rb1-fee-for-each-unit-again",
+      "claim": "A fixed fee for each unit that was invoiced keeps the units it was invoiced for (silent harm: every invoiced month again at the new quantity).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "    invoicedFor.get(occurrenceId(id, occurrence))?.[0]?.quantity ?? now;",
+      "replacement": "    invoicedFor.get(occurrenceId(id, occurrence))?.[1]?.quantity ?? now;",
+      "test": {
+        "files": ["test/unit/billed-quantity.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billed-quantity.test.ts",
+          "name": "a fixed fee for each unit: each period costs what it adds for one unit, times the units it was billed for",
+          "expected": "a fixed fee for each unit: 2, 2, 3, 3, 3, 3"
+        }
+      ]
+    },
+    {
+      "name": "rb1-voided-at-the-new-quantity",
+      "claim": "A voided period is billed again for what it was invoiced for (silent harm: February for three units).",
+      "file": "packages/canonical-model/src/billing-charge-set.ts",
+      "original": "    .filter((line) => line.issued)\n    .sort(",
+      "replacement": "    .filter((line) => line.issued && !line.released)\n    .sort(",
+      "test": {
+        "files": ["test/unit/billed-quantity.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billed-quantity.test.ts",
+          "name": "a voided month is billed again once, for what it was invoiced for, and never twice",
+          "expected": "deep-equal"
+        },
+        {
+          "file": "test/unit/billed-quantity.test.ts",
+          "name": "an invoice that did not keep its quantity is billed again for the quantity of now, and the line says so",
+          "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "rb1-coverage-lock",
+      "claim": "Two presses on one record queue: the second reads the charges after the first has written (harm: it works out the same period and ends in an error).",
+      "file": "db/migrations/0082_open_item_supplied_lines.sql",
+      "original": "      = (tenant, environment, company, entity, record, plan) FOR UPDATE; END $$;",
+      "replacement": "      = (tenant, environment, company, entity, record, plan); END $$;",
+      "test": {
+        "files": ["test/postgres/prepared-bills-safety.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/prepared-bills-safety.test.ts",
+          "name": "a person and the run on the same record at once: the second waits, finds the draft of the first and is told no error",
+          "expected": "the second press looked before the first had written"
+        }
+      ]
+    },
+    {
+      "name": "rb1-key-without-charges",
+      "claim": "The key of an item names the charges it was worked out from (silent harm: the receipt of a voided invoice answers “done” and nobody is told).",
+      "file": "packages/postgres-provider/src/prepared-bills.ts",
+      "original": "  `revision ${String(revision)}, charges ${charge.due!.coverage}, since",
+      "replacement": "  `revision ${String(revision)}, since",
+      "test": {
+        "files": ["test/postgres/prepared-bills-safety.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/prepared-bills-safety.test.ts",
+          "name": "an invoice that was voided is not billed again by itself",
+          "expected": "the receipt of the voided invoice answers for the record"
+        }
+      ]
+    },
+    {
+      "name": "rb1-stale-draft-ticked",
+      "claim": "A draft whose record changed since is not offered for a yes (harm: a person checks figures that cannot be issued).",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "!later && !draft.stale;",
+      "replacement": "!later;",
+      "test": {
+        "files": ["test/postgres/ready-to-check.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ready-to-check.test.ts",
+          "name": "a draft whose record changed since is said to be out of date and cannot be ticked; corrected words are no change",
+          "expected": "a draft that is out of date can be ticked"
         }
       ]
     }

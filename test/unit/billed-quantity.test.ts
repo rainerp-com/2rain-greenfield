@@ -289,7 +289,8 @@ test('an invoice that did not keep its quantity is billed again for the quantity
 });
 
 test('the words name the days, both quantities, and stay silent where nothing differs', () => {
-  const known = [{ start: first(2), end: first(3), quantity: '2' }];
+  // January and February were both invoiced for two; February is billed again.
+  const known = [{ start: START, end: first(3), quantity: '2' }];
   assert.equal(
     billedQuantityWords(known, [[first(2), first(3)]], '3', ZONE),
     '2026-02-01 to 2026-02-28: charged for 2, the quantity it was invoiced for before, not for 3, the quantity now.',

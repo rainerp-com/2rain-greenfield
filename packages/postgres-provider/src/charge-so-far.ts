@@ -591,6 +591,17 @@ export function chargesSoFar(
         );
         const fact = facts?.get(recordId);
         if (charge.status !== 'charge' || !fact) return charge;
+        const stale = [
+          ...new Set(
+            firsts.flatMap(({ set, coverage }) =>
+              set.status === 'draft'
+                ? coverage.lines
+                    .filter((line) => set.withdraw.includes(line.lineId))
+                    .map((line) => line.documentId)
+                : [],
+            ),
+          ),
+        ].sort();
         const billed = reviews
           .flatMap((r) => r.periods)
           .filter((period) => period.set.lines.length);
@@ -622,6 +633,7 @@ export function chargesSoFar(
               firsts.some(
                 ({ set }) => set.status === 'draft' && set.withdraw.length,
               ) && { outdated: true as const }),
+            ...(stale.length && { stale }),
           },
         };
       } catch (error) {

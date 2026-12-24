@@ -679,7 +679,7 @@ export function noDayTwiceAndNoneLost(w: World) {
     const why = `every finished day must be billed once by the ${id} rule, or refused by name`;
     assert.deepEqual(
       days.map(String),
-      days.map((_, d) => String(price(settled.world, id, d))),
+      days.map((_, d): string => String(price(settled.world, id, d))),
       why,
     );
   }

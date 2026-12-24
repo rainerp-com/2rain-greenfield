@@ -2,8 +2,9 @@
  * DAILY-STEP: the PostgreSQL side of `daily-work.ts` (migration
  * `0255_daily_items.sql`) and the host that would carry it.
  *
- * Switched off. No product code builds a `DailyWork`, calls `startDailyRun` or
- * sets `NORTH_STAR_DAILY_RUN`. Even when switched on, the host refuses to start in
+ * Switched off. One product file builds a `DailyWork` and calls `startDailyRun`:
+ * `prepared-bills.ts`, for the local demo, and only when `NORTH_STAR_PREPARE_BILLS`
+ * says so. Nothing sets `NORTH_STAR_DAILY_RUN`. The host refuses to start in
  * a store people sign in to until `NORTH_STAR_DAILY_RUN_SIGN_IN_ITEM_1` says that
  * ADR-0073's condition is closed. It is open (docs/execution/packets/DAILY-STEP.md).
  */

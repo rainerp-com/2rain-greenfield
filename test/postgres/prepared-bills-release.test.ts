@@ -2,8 +2,8 @@
 /**
  * REPEAT-BILL-1 on PostgreSQL, over releases: prices published and a period issued
  * BEFORE the change is added stay as they are, the next period is prepared after
- * it, and nothing is after it was taken off or rolled back. And a quantity changed
- * after two invoiced months stops the run in words.
+ * it, and nothing is after it was taken off or rolled back. A quantity changed
+ * after two invoiced months counts from the third.
  *
  * Units are a test case only (rule 17).
  */
@@ -106,7 +106,7 @@ test(
           );
 
           await t.test(
-            'the quantity changes after January and February were invoiced: said in words, nothing billed again',
+            'the quantity changes after January and February were invoiced: they stand, and March is for three',
             async () => {
               const [, february] = await p.standing(on.recordId);
               assert.ok(february, 'February has no draft to issue');
@@ -124,12 +124,8 @@ test(
               await p.run(scheduleId);
               assert.deepEqual(
                 await cents(),
-                [month(1, '50000'), month(2, '50000')],
+                [month(1, '50000'), month(2, '50000'), month(3, '75000')],
                 'invoiced months are billed again at the new quantity',
-              );
-              assert.match(
-                (await p.itemsOf(scheduleId, on.recordId)).at(-1)!.reason!,
-                /The quantity changed after a period was invoiced/u,
               );
             },
           );
@@ -142,7 +138,7 @@ test(
               await next.elapsed(since('2026-02-01'));
               await p.run(scheduleId);
               assert.deepEqual(await p.standing(next.recordId), []);
-              assert.equal((await cents()).length, 2, 'what stood is gone');
+              assert.equal((await cents()).length, 3, 'what stood is gone');
               const { rows } = await pool.query<{ outcome: unknown }>(
                 'SELECT outcome FROM platform.schedule_occurrences WHERE schedule_id=$1 ORDER BY occurrence_key DESC LIMIT 1',
                 [scheduleId],

@@ -201,7 +201,7 @@ const REPEATS = {
 const repeats = (unit: PriceUnit): unit is keyof typeof REPEATS =>
   Object.hasOwn(REPEATS, unit);
 export const REPEATING_PRICE_WORDS =
-  'A fixed amount that repeats counts from the start and is billed when its period has ended: the amount for January is billed on 1 February. One that starts on the 31st ends on the last day of a shorter month. A period that has started is charged whole, also when the agreement is stopped on its second day.';
+  'A fixed amount that repeats counts from the start and is billed when its period has ended: the amount for January is billed on 1 February. One that starts on the 31st ends on the last day of a shorter month. A period that has started is charged whole, also when the agreement is stopped on its second day. The amount is the same whatever the quantity; “per month” is for each unit.';
 
 export const PRICE_SCHEDULES = [
   'end',

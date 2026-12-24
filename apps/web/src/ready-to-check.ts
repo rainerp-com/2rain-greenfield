@@ -29,6 +29,10 @@ export const PREPARE_MS = 15_000;
 /** The most one review issues together. */
 export const MOST_TOGETHER = 25;
 
+/** Of one record the oldest period goes first, and nothing overtakes it. */
+export const WAITS =
+  'An earlier period of the same record was not issued, so this one waits for it.';
+
 export interface PreparedBillsGateway {
   due(
     view: RequestRuntimeView,
@@ -121,6 +125,34 @@ export function madeByWords(draft: PreparedDraft): string {
       ? ' A person added charges to it.'
       : '')
   );
+}
+
+/** What a person must know before they tick it: it changed, or its record did. */
+export const changedWords = (
+  draft: Pick<PreparedDraft, 'changed' | 'stale'>,
+): readonly string[] => [
+  ...(draft.changed
+    ? [
+        'A person changed it since: the review shows its figures as they are now, and nothing more is prepared for its record until it is issued.',
+      ]
+    : []),
+  ...(draft.stale
+    ? [
+        'What it bills changed since it was made, so it cannot be issued as it is. “Prepare what is due” makes it again when it is still owed; if nothing is owed any more, remove the draft.',
+      ]
+    : []),
+];
+
+/** How a press of "Prepare what is due" ended, in one line. */
+export function preparedWords(prepared: number, refused: number): string {
+  const records = (n: number) =>
+    `${String(n)} ${n === 1 ? 'record' : 'records'}`;
+  const left = `${records(refused)} could not be prepared, and why stands below.`;
+  return prepared
+    ? `Drafts were prepared for ${records(prepared)}. Check them below.${refused ? ` ${left}` : ''}`
+    : refused
+      ? `Nothing was prepared. ${left}`
+      : 'Nothing was due that is not billed already.';
 }
 
 /** Why it cannot be ticked yet, or null: the books take a charge only once its
