@@ -1,7 +1,7 @@
 # SIGNIN-YES-1: a person's yes inside a workflow is a real signature
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by batch 265; its first full CI had one red, cured there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51507990495
 Branch `packet/SIGNIN-YES-1` from `packet/BATCH-263` `088454c48`. Critical (permissions): full review. Migration **0276** (numbered at the join, BATCH-265). No reader (next free stays 205).
 
 **What a signed-in company can do after this merge: exactly what it can do today.** The table that opens the decision is empty. No migration, starter, release or installer command writes it, and the owner keeps automations closed (Q4, 2026-12-23). The scheduler and every automation stay off.

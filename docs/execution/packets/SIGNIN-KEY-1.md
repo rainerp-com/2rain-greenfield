@@ -1,7 +1,7 @@
 # SIGNIN-KEY-1 — The AI provider's key stays with one service, every call is counted against a company's limit, and the chat exists but is closed
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by batch 265; its first full CI had one red, cured there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51507990495
 Branch `packet/SIGNIN-KEY-1` from `packet/BATCH-263` 088454c48. Critical: migration 0279 (numbered at the join, BATCH-265). No role, permission, table grant, reader rung or dependency. EXECUTE on three new functions to `north_star_runtime`, on one to `north_star_activation_verifier`; what each may do is in the migration's header.
 
 ## Claims
