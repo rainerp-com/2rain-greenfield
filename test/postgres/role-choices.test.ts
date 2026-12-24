@@ -352,15 +352,25 @@ test('a tick on a one-company role opens exactly its own list', async (t) => {
             const text = columns.find(({ canonicalFieldId }) =>
               /party_name$|address_street$/u.test(canonicalFieldId),
             )!.physicalName;
+            const { rows: plain } = await client.query<{ name: string }>(
+              `SELECT attname AS name FROM pg_attribute
+                WHERE attrelid = to_regclass($1) AND attnum > 0 AND NOT attisdropped AND attgenerated = ''`,
+              [`north_star_module.${pg.escapeIdentifier(table)}`],
+            );
+            const written = plain.map(({ name }) => pg.escapeIdentifier(name));
             const copied = await client.query(
-              `INSERT INTO north_star_module.${pg.escapeIdentifier(table)}
-                 SELECT (jsonb_populate_record(one, jsonb_build_object('tenant_id', $1::uuid, 'record_id', gen_random_uuid()) || jsonb_build_object($2::text, $3::text))).*
-                   FROM north_star_module.${pg.escapeIdentifier(table)} one WHERE tenant_id = $4 LIMIT 1`,
+              `INSERT INTO north_star_module.${pg.escapeIdentifier(table)} (${written.join(', ')})
+                 SELECT ${written.map((name) => `(copy).${name}`).join(', ')}
+                   FROM (SELECT jsonb_populate_record(one, jsonb_build_object('tenant_id', $1::uuid, 'record_id', gen_random_uuid()) || jsonb_build_object($2::text, $3::text)) AS copy
+                           FROM north_star_module.${pg.escapeIdentifier(table)} one WHERE tenant_id = $4 LIMIT 1) copies`,
               [foreign, text, NAME, tenantId],
             );
             if (entity.endsWith('.party')) assert.equal(copied.rowCount, 1);
           }
           await client.query('COMMIT');
+        } catch (error) {
+          await client.query('ROLLBACK');
+          throw error;
         } finally {
           client.release();
         }

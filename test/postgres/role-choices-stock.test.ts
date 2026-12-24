@@ -1,4 +1,4 @@
-// postgres-suite: postgres-128 (estimate 110 s)
+// postgres-suite: postgres-355 (estimate 110 s)
 /**
  * ROLE-CHOICES-1: a person whose role takes stock without seeing its cost
  * takes parts onto a record and puts some back. The books hold the exact
@@ -22,6 +22,7 @@ import {
   registeredQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
 } from '../../packages/runtime/src/semantic-query-gateway.js';
+import { plainRefusalSentence } from '../../apps/web/src/plain-refusals.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
 import { partReturns } from '../helpers/part-return-world.js';
@@ -166,9 +167,7 @@ async function technicianOf(w: World) {
     cents,
   };
 }
-type Reviewed = Awaited<
-  ReturnType<Awaited<ReturnType<typeof technicianOf>>['review']>
->;
+type Reviewed = Awaited<ReturnType<World['review']>>;
 
 test(
   'who takes stock without seeing its cost books it to the cent and is shown none',
@@ -414,7 +413,7 @@ test(
         );
         assert.equal(told.code, 'INVENTORY_STOCK_ACCOUNTING_REFUSED');
         assert.equal(
-          told.message,
+          plainRefusalSentence(told),
           'The cost of these goods is missing or not final yet, so they cannot be taken or put back here. Ask somebody who may see costs to do it.',
         );
         assert.equal(await them.cents(id), null);

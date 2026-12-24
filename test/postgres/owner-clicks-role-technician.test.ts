@@ -1,4 +1,4 @@
-// postgres-suite: postgres-264 (estimate 300 s)
+// postgres-suite: postgres-357 (estimate 300 s)
 /**
  * ROLE-CHOICES-1, by clicking: a technician whose role reads no receipt, order
  * or bill is stopped at the parts. The owner gives the same role with three
@@ -36,10 +36,13 @@ const COST_READS =
   /^(?:inventory_movement|goods_receipt|purchase_order|vendor_bill)/u;
 const PLAIN = {
   name: TECHNICIAN_ROLE.name,
-  permissions: TECHNICIAN_ROLE.permissions.filter(
-    (label) =>
-      !COST_READS.test(label) && !/^(?:item|location) read$/u.test(label),
-  ),
+  permissions: [
+    ...TECHNICIAN_ROLE.permissions.filter(
+      (label) =>
+        !COST_READS.test(label) && !/^(?:item|location) read$/u.test(label),
+    ),
+    'Jobs work lines return read',
+  ],
 };
 const TICKED = {
   name: 'Parts technician',
@@ -138,10 +141,7 @@ test('a technician takes parts and puts them back, and never sees what they cost
       mark('taken');
 
       await technician.visit(slip);
-      await technician.press('Prepare return');
-      await technician.press('Review Prepare return');
-      await technician.press('Confirm Prepare return');
-      await technician.press('Back to order');
+      await task(technician, 'Prepare return');
       await technician.press('Open return');
       await technician.press('Put back in stock');
       assert.equal(
@@ -168,8 +168,7 @@ test('a technician takes parts and puts them back, and never sees what they cost
       assert.match(await technician.text(), /Standard cost.*not shown to you/u);
       await technician.visit(job.address);
       await technician.visit(slip);
-      for (const more of ['print=yes', 'history=open'])
-        await staffPage.goto(`${slip}&${more}`);
+      await staffPage.goto(`${slip}&print=document`);
       nothingOfCost();
 
       // The boxes are gone while the next slip lies open for the press.

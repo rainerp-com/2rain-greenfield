@@ -271,6 +271,24 @@
           "expected": "Expected values to be strictly equal"
         }
       ]
+    },
+    {
+      "name": "role-choices-missing-cost-refused",
+      "file": "packages/postgres-provider/src/document-stock-executor.ts",
+      "claim": "Who is not shown a cost is refused where one is missing: were the review shown, they would book an unknown cost without having been told.",
+      "original": "          throw costNotReady();\n        return { ...cost, unseen };",
+      "replacement": "          return { ...cost, unseen };\n        return { ...cost, unseen };",
+      "test": {
+        "files": ["test/postgres/role-choices-stock.test.ts"],
+        "namePattern": "who is not shown a cost is refused where it is missing, without a figure"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-choices-stock.test.ts",
+          "name": "who is not shown a cost is refused where it is missing, without a figure",
+          "expected": "Its cost is recorded with it"
+        }
+      ]
     }
   ]
 }
