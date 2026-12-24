@@ -58,6 +58,9 @@ export interface MoveTotals {
   readonly ownWritten?: () => Promise<void>;
   /** The totals of the header whose line this record is. */
   readonly header: () => Promise<Changes>;
+  /** JOB-RIGHT-1: the figures of a record that stays as it was agreed, compared
+   * with those before the write; absent where no such record is touched. */
+  readonly kept: (() => Promise<void>) | undefined;
 }
 
 export interface RecordMoveAfter {
@@ -200,6 +203,7 @@ export function recordMoveAfter(move: RecordMoveWritten): RecordMoveAfter {
       if (own.length) await parts.ownWritten?.();
       // Ruling 3: a line write refreshes its header's stored formulas.
       const header = await parts.header();
+      await parts.kept?.();
       return {
         withChanges: (prepared) =>
           lines.length || own.length || header.length

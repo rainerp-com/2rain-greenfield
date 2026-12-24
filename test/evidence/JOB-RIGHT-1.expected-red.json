@@ -6,8 +6,8 @@
       "name": "kept-agreed-taken-away",
       "claim": "While its job is agreed, a section is not edited, archived, restored or moved, and the agreed 10,000.00 stays.",
       "file": "packages/postgres-provider/src/kept-records.ts",
-      "original": "      if (rule.linkedStateIds.includes(now.state ?? ''))",
-      "replacement": "      if (rule.linkedStateIds.includes(now.state ?? '') && linked.size === 0)",
+      "original": "        rule.linkedStateIds.includes(now?.state ?? '')\n",
+      "replacement": "        rule.stateIds.includes(now?.state ?? '')\n",
       "test": {
         "files": ["test/postgres/kept-records.test.ts"]
       },
@@ -28,8 +28,8 @@
       "name": "kept-emptied-by-its-lines",
       "claim": "What was agreed is not emptied line by line.",
       "file": "packages/postgres-provider/src/kept-records.ts",
-      "original": "        rule.lines.some((line) => line.entityId === write.entityId),",
-      "replacement": "        rule.lines.some((line) => line.entityId === write.recordId),",
+      "original": "      : rule.lines.some((line) => line.entityId === write.entityId),",
+      "replacement": "      : Boolean(move) &&\n        rule.lines.some((line) => line.entityId === write.entityId),",
       "test": {
         "files": ["test/postgres/kept-records.test.ts"]
       },
@@ -43,6 +43,45 @@
           "file": "test/postgres/kept-records.test.ts",
           "name": "two people at once, and one press twice",
           "expected": "Somebody is working on this Jobs"
+        }
+      ]
+    },
+    {
+      "name": "kept-figures-not-compared",
+      "claim": "An action that nobody named cannot change an agreed figure: it is judged by its result.",
+      "file": "packages/postgres-provider/src/record-move-after.ts",
+      "original": "      await parts.kept?.();\n",
+      "replacement": "      void parts.kept;\n",
+      "test": {
+        "files": ["test/postgres/kept-figures.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kept-figures.test.ts",
+          "name": "no action of a line changes it, and work goes on",
+          "expected": "Drop on Paint"
+        },
+        {
+          "file": "test/postgres/kept-figures.test.ts",
+          "name": "nor does an action between two kept stages",
+          "expected": "This would change a figure"
+        }
+      ]
+    },
+    {
+      "name": "kept-named-action-refused",
+      "claim": "An action the owner names may write a value the lines read.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    { ...derived.input, rederived: true },",
+      "replacement": "    { ...derived.input },",
+      "test": {
+        "files": ["test/postgres/kept-figures.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/kept-figures.test.ts",
+          "name": "what the owner names may change it",
+          "expected": "MODULE_RECORD_KEPT"
         }
       ]
     },
@@ -101,8 +140,8 @@
       "name": "kept-other-company-told",
       "claim": "Whether another company has agreed a job is never told apart from a job that is not there.",
       "file": "packages/postgres-provider/src/kept-records.ts",
-      "original": "      if (now?.company !== company) continue;",
-      "replacement": "      if (!now) continue;",
+      "original": "      return now?.company === company &&\n",
+      "replacement": "      return now !== undefined &&\n",
       "test": {
         "files": ["test/postgres/kept-records.test.ts"]
       },

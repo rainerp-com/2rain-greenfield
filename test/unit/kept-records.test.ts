@@ -11,7 +11,10 @@ import test from 'node:test';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { PARTS_SETTLED_OPERATION_READER } from '../../packages/canonical-model/src/move-condition.js';
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
-import { unpostedEntrances } from '../../packages/canonical-model/src/posting-entrances.js';
+import {
+  unpostedEntrances,
+  unpostedMoveSentence,
+} from '../../packages/canonical-model/src/posting-entrances.js';
 import {
   declaresKeptRecords,
   keptRecordLines,
@@ -30,6 +33,11 @@ import {
   keptPatches,
   SECTIONS,
 } from '../helpers/kept-records-fixture.js';
+import {
+  FIGURES_RULE,
+  FIGURES_SETUP,
+} from '../helpers/kept-figures-fixture.js';
+import { composeSteps } from '../helpers/three-in-one-setup.js';
 import { partOf, tryParts } from '../helpers/part-pairs-run.js';
 
 type Json = Record<string, unknown>;
@@ -116,25 +124,50 @@ test('the approver reads what stays, which actions still take it out, and what i
   assert.equal(keptRecordLines(ruled, plain).length, 2);
 });
 
-test('an action between two kept stages that asks for values is named', () => {
-  const design = authored();
-  const machine = (design.stateMachines as Json[]).find(
-    (m) => (m.entity as Json).targetId === KEPT.while.entity,
-  )!;
-  const include = (machine.transitions as Json[])[0]!;
-  Object.assign(include, {
-    argumentFields: [{ targetId: `northstar.app:field.${SECTIONS}_amount` }],
-  });
-  const words = keptWhileWords(design, KEPT.while.entity, {
-    linkedEntityId: 'northstar.app:entity.custom_jobs',
-    linkedStateIds: KEPT.while.linkedStates as unknown as string[],
-    stateIds: (machine.states as Json[]).map((s) => String(s.stateId)),
-    transitionIds: [],
-  });
-  assert.match(
-    KEPT_SENTENCES.whileLinked(words),
-    /“Include” still writes the values it asks for\./u,
+test('the approver reads which actions are judged by what they change', () => {
+  const made = composeSteps([...FIGURES_SETUP]).authored;
+  const ruled = composeSteps([...FIGURES_SETUP, FIGURES_RULE]).authored;
+  assert.deepEqual(keptRecordLines(made, ruled), [
+    'While the linked Jobs is Agreed or Closed, a Sections record that is Included, Seen or Aside stays as it is: nobody can edit, archive or restore it, link it to another Jobs, or add, change or remove its lines. “Include” is refused then too. “Approve” and “Withdraw” still work, and change what is Included, Seen or Aside. “Look over”, “Look again”, “Set aside” and “Count again”, “Finish”, “Finish with an extra”, “Not finished”, “Drop” and “Take up again” on its Tasks and “Skip” and “Need again” on its Materials still work, but one is refused when it would change a figure the Sections record takes from its lines, which lines count, or what the Jobs takes from it. A new Sections record can still be made there.',
+  ]);
+});
+
+test('a refusal names an action that is possible from where the records stand', () => {
+  const { authored: design } = composeSteps([...FIGURES_SETUP]);
+  const { entity, linkedStates, states, actions } = FIGURES_RULE.draft();
+  const says = (own: string, linked: string | null) =>
+    KEPT_SENTENCES.figures(
+      keptWhileWords(
+        design,
+        entity,
+        {
+          linkedEntityId: 'northstar.app:entity.custom_jobs',
+          linkedStateIds: linkedStates,
+          stateIds: states,
+          transitionIds: actions,
+        },
+        {
+          own: `northstar.app:state.${SECTIONS}_${own}`,
+          linked: linked && `northstar.app:state.custom_jobs_${linked}`,
+        },
+      ),
+    )
+      .split('Nothing was changed. ')
+      .at(-1);
+  assert.equal(
+    says('included', 'closed'),
+    'Use “Withdraw” on the Sections record instead.',
   );
+  assert.equal(
+    says('seen', 'agreed'),
+    'To change it, first use “Back to quote” on the Jobs.',
+  );
+  assert.equal(
+    says('seen', 'closed'),
+    'No action of the Jobs leads back from where it is now.',
+  );
+  // Where the job stands is not told to who may not open it.
+  assert.equal(says('seen', null), 'Ask somebody who may open the Jobs.');
 });
 
 test('what cannot be kept is refused in words', () => {
@@ -157,7 +190,7 @@ test('what cannot be kept is refused in words', () => {
           actions: ['northstar.app:transition.custom_jobs_agree'],
         },
       ],
-      /does not lead into or out of the stages you ticked/u,
+      /does not touch the stages you ticked/u,
     ],
     [
       [{ ...KEPT.while, states: [], linkedStates: [], actions: [] }],
@@ -345,4 +378,46 @@ test('a runtime that cannot read the two new waits refuses the release', () => {
   assert.ok(
     floors([...stock, 'rule.partsBack']) >= PARTS_SETTLED_OPERATION_READER,
   );
+});
+
+test('only an action a record can make unposted is said not to post', () => {
+  const N = 'northstar.app:';
+  const move = (name: string, from: string, to: string) => ({
+    operationId: `${N}operation.${name}`,
+    lifecycle: 'active',
+    label: name,
+    effect: {
+      kind: 'transitionStateEffect',
+      entity: { targetId: `${N}entity.bill` },
+      transition: { targetId: `${N}transition.${name}` },
+      fromStateId: from,
+      toStateId: to,
+    },
+  });
+  const plain = [
+    move('ready', 'draft', 'ready'),
+    move('not_ready', 'ready', 'draft'),
+    move('issue', 'ready', 'issued'),
+    move('pay', 'issued', 'paid'),
+    move('open_again', 'paid', 'issued'),
+  ];
+  const second = [...plain, move('by_phone', 'draft', 'issued')];
+  const queries = {
+    postingRules: {
+      rules: [
+        {
+          sourceTypeId: `${N}entity.bill`,
+          post: { transitionId: `${N}transition.issue`, toStateId: 'issued' },
+        },
+      ],
+    },
+  };
+  const says = (operations: unknown[], name: string) =>
+    unpostedMoveSentence(queries, { operations }, `${N}operation.${name}`);
+  for (const name of ['issue', 'open_again', 'pay', 'ready'])
+    assert.equal(says(plain, name), null, name);
+  // Beside an action that skips the posting, the way back in skips it too.
+  for (const name of ['by_phone', 'open_again'])
+    assert.match(says(second, name) ?? '', /does not write to the books/u);
+  assert.equal(says(second, 'issue'), null);
 });

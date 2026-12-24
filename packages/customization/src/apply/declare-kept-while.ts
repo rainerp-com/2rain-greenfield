@@ -2,9 +2,9 @@ import { guardableMachineIds } from '../../../compiler/src/workflows.js';
 import {
   MAX_KEPT_WHILE,
   archiveOperationOf,
-  crossing,
   decidedAcross,
   keptWhileLinks,
+  touching,
   type KeptRecordsDefinition,
 } from '../../../canonical-model/src/kept-records.js';
 import type { SingleCustomizationPatch } from '../patch.js';
@@ -89,13 +89,13 @@ export function applyKeptWhile(
     return refuse(
       'Choose from the listed stages. The first stage of a record type is not one of them: a new record starts there and has to be filled in.',
     );
-  const across = crossing(link.transitions, patch.states);
+  const across = touching(link.transitions, patch.states);
   const stray = patch.actions.find(
     (one) => !across.some(({ id }) => id === one),
   );
   if (stray)
     return refuse(
-      `“${link.transitions.find(({ id }) => id === stray)?.label ?? stray}” does not lead into or out of the stages you ticked, so it is not stopped. Leave it unticked.`,
+      `“${link.transitions.find(({ id }) => id === stray)?.label ?? stray}” does not touch the stages you ticked, so it is not stopped. Leave it unticked.`,
     );
   const rule = {
     relationId: patch.link,
@@ -110,7 +110,7 @@ export function applyKeptWhile(
   const [decided] = decidedAcross(authored, link, rule);
   if (decided)
     return refuse(
-      `“${decided.label}” is decided by the customer on a link, so it cannot be stopped. Tick it as an action that still works, or take the customer decision away first.`,
+      `“${decided.label}” is decided by the customer on a link, so it cannot be stopped or compared. Tick it as an action that may change what is agreed, or take the customer decision away first.`,
     );
   if (mine && JSON.stringify(mine) === JSON.stringify(rule))
     return refuse(`${type} already stays as it is in these stages.`);

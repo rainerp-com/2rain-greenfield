@@ -22,6 +22,28 @@ export interface UnpostedEntrance {
 export const unpostedSentence = (move: string, post: string): string =>
   `${move} does not write to the books: only ${post} posts.`;
 
+interface Move {
+  readonly id: string;
+  readonly from: string;
+  readonly to: string;
+}
+/** Every stage a record can stand in that has not posted. One that has posted
+ * stays in the posting stage until the reverse step. */
+function unpostedStages(
+  first: readonly string[],
+  moves: readonly Move[],
+  post: Move,
+  back: Move | undefined,
+): ReadonlySet<string> {
+  const unposted = new Set(first);
+  for (const from of unposted) {
+    for (const move of moves)
+      if (move.id !== post.id && move.from === from) unposted.add(move.to);
+    if (back && post.from === from) unposted.add(back.to);
+  }
+  return unposted;
+}
+
 export function unpostedEntrances(revision: unknown): UnpostedEntrance[] {
   return rows(revision, 'postingRules').flatMap((rule) => {
     if (rule.retired === true) return [];
@@ -33,16 +55,17 @@ export function unpostedEntrances(revision: unknown): UnpostedEntrance[] {
     if (!machine || !post) return [];
     const back = moves.find((t) => t.transitionId === rule.reverseStepId);
     const stage = target(post.toState);
-    // Every stage a record can stand in that has not posted. One that has
-    // posted stays in the posting stage until the reverse step.
-    const unposted = new Set([target(machine.initialState)]);
-    for (const from of unposted) {
-      for (const move of moves)
-        if (move !== post && target(move.fromState) === from)
-          unposted.add(target(move.toState));
-      if (back && target(post.fromState) === from)
-        unposted.add(target(back.toState));
-    }
+    const asMove = (t: Json): Move => ({
+      id: String(t.transitionId),
+      from: target(t.fromState),
+      to: target(t.toState),
+    });
+    const unposted = unpostedStages(
+      [target(machine.initialState)],
+      moves.map(asMove),
+      asMove(post),
+      back && asMove(back),
+    );
     const label = (row: Json | undefined) => `“${String(row?.label)}”`;
     const type = String(
       rows(revision, 'entities').find((e) => e.entityId === rule.sourceTypeId)
@@ -80,6 +103,19 @@ export function unpostedMoveSentence(
   const move = operations.find((op) => op.operationId === operationId);
   const effect = move?.effect as Json | undefined;
   if (effect?.kind !== 'transitionStateEffect') return null;
+  const moves = operations.flatMap((op): Move[] => {
+    const one = op.effect as Json | undefined;
+    return one?.kind === 'transitionStateEffect' &&
+      target(one.entity) === target(effect.entity)
+      ? [
+          {
+            id: target(one.transition),
+            from: String(one.fromStateId),
+            to: String(one.toStateId),
+          },
+        ]
+      : [];
+  });
   const rules = rows((queryCatalog as Json | null)?.postingRules, 'rules');
   for (const rule of rules) {
     const post = rule.post as Json | undefined;
@@ -90,6 +126,30 @@ export function unpostedMoveSentence(
       post?.transitionId === target(effect.transition)
     )
       continue;
+    const posts = moves.find(({ id }) => id === post?.transitionId);
+    // The catalog does not say where a new record starts: a stage nothing leads
+    // to, or one with a way to the posting step past no posted record.
+    const starts = new Set(
+      moves
+        .map(({ from }) => from)
+        .filter((from) => !moves.some(({ to }) => to === from)),
+    );
+    if (posts) {
+      const ways = new Set([posts.from]);
+      for (const stage of ways)
+        for (const { from, to } of moves)
+          if (to === stage && from !== posts.to) ways.add(from);
+      for (const stage of ways) starts.add(stage);
+      const reverse = rule.reverse as Json | null | undefined;
+      const back = moves.find(({ id }) => id === reverse?.transitionId);
+      // Only a record that has posted already can make this move.
+      if (
+        !unpostedStages([...starts], moves, posts, back).has(
+          String(effect.fromStateId),
+        )
+      )
+        continue;
+    }
     const step = operations.find(
       (op) =>
         target((op.effect as Json | undefined)?.transition) ===

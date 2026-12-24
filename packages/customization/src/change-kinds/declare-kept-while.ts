@@ -38,7 +38,8 @@ export const KeptWhilePatch = z.strictObject({
   linkedStates: states,
   /** Stages of this record type whose records then stay as they are. */
   states,
-  /** Its actions that may still lead into or out of those stages. */
+  /** Its actions into, out of or between those stages that may change what is
+   * agreed. */
   actions: z.array(draftId).max(24),
 });
 
@@ -89,7 +90,7 @@ export const keptWhileKind = defineChangeKind({
     code: 'CUSTOMIZE_KEPT_WHILE_INVALID',
     repairable: true,
     rules: [
-      `declareKeptWhile names a listed record type you built, one of its listed links, and listed stages of both sides. The first stage of either is never listed. Choose at least one stage of each side, or none at all to take the rule off again. actions lists only listed actions that lead into or out of the chosen states. A record type has at most ${String(MAX_KEPT_WHILE)} such rules, one for each link. It is refused when it changes nothing.`,
+      `declareKeptWhile names a listed record type you built, one of its listed links, and listed stages of both sides. The first stage of either is never listed. Choose at least one stage of each side, or none at all to take the rule off again. actions lists only listed actions that lead into, out of or between the chosen states. A record type has at most ${String(MAX_KEPT_WHILE)} such rules, one for each link. It is refused when it changes nothing.`,
     ],
   },
   replayEntity: (patch) => patch.entity,
@@ -98,7 +99,7 @@ export const keptWhileKind = defineChangeKind({
   drafter: {
     input: KeptWhilePatch,
     guidance:
-      'Use declareKeptWhile when what was agreed must stay ("an agreed section cannot be removed from the job", "nobody takes a kit off a confirmed order"). While the record a listed link names is in one of linkedStates, a record of this type in one of states cannot be edited, archived, restored or linked elsewhere, and its lines cannot be added to, changed or removed. No other record of the type can be linked there, and its actions into or out of those states are refused, except the ones listed in actions: list there the action that approves an extra and the one that withdraws it, if the person wants extras; otherwise leave actions empty. It names stages and actions by their listed IDs. All three lists empty takes the rule of that link off again. Publishing adds no permissions and changes no record.',
+      'Use declareKeptWhile when what was agreed must stay ("an agreed section cannot be removed from the job", "nobody takes a kit off a confirmed order"). While the record a listed link names is in one of linkedStates, a record of this type in one of states cannot be edited, archived, restored or linked elsewhere, and its lines cannot be added to, changed or removed. No other record of the type can be linked there, and its actions into or out of those states are refused, except the ones listed in actions: list there the action that approves an extra and the one that withdraws it, if the person wants extras; otherwise leave actions empty. An action of a line, or one between two of states, goes on working and is refused only when it changes a figure the record takes from its lines, which lines count, or what the linked record takes from it; list one between two of states in actions if it may change that. It names stages and actions by their listed IDs. All three lists empty takes the rule of that link off again. Publishing adds no permissions and changes no record.',
     examples: [
       {
         kind: 'declareKeptWhile',
@@ -138,7 +139,7 @@ export const keptWhileKind = defineChangeKind({
       {
         name: 'actions',
         label:
-          'Nothing joins or leaves it meanwhile, but by these actions (for an extra that is approved later, for example)',
+          'Nothing joins it, leaves it or changes its figures meanwhile, but by these actions (for an extra that is approved later, for example)',
         control: 'checkboxes',
         options: (offer) =>
           (offer as KeptWhileOffer).actions.map((action) => ({

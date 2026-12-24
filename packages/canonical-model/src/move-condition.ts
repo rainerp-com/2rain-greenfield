@@ -51,7 +51,7 @@ export const OWN_WORK_CONDITION_OPERATION_READER = 189;
 export const RECORD_FACT_OPERATION_READER = 190;
 
 /** JOB-RIGHT-1: what was taken from stock is back, or billed. */
-export const PARTS_SETTLED_OPERATION_READER = 216;
+export const PARTS_SETTLED_OPERATION_READER = 218;
 
 // The language schemas import this file, so it declares its own ID shape.
 const id = z

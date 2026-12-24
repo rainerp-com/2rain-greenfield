@@ -4,6 +4,10 @@
  * every write of a record is prepared, under the record's own lock, with the
  * linked record held still: an Agree and an Archive at one moment cannot both
  * win.
+ *
+ * A move is judged by its result as well: the figures of the kept record are
+ * read before the write and again once every value that follows it is written.
+ * No list of actions says which ones are harmless.
  */
 import type { PoolClient, QueryResultRow } from 'pg';
 
@@ -36,9 +40,25 @@ export interface KeptWrite {
         readonly to: string;
       }
     | undefined;
-  /** The platform keeping a stored total current: no person's edit. */
-  readonly totalsOnly: boolean;
+  /** The platform keeping stored values current after the press itself was
+   * judged (a total, a line that reads its header): no person's edit. */
+  readonly follows: boolean;
 }
+/** What the rule asks of the program around it. */
+export interface KeptReads {
+  /** The figures a kept record takes from its lines, which lines count, and
+   * what the linked record takes from it, as one text; empty when none. */
+  readonly figures: (
+    entityId: string,
+    rule: CompiledKeptWhile,
+    recordId: string,
+    linkedId: string,
+  ) => Promise<string>;
+  /** Whether the person may open records of the linked type there. */
+  readonly mayOpen: (entityId: string, company: string) => Promise<boolean>;
+}
+/** Asked once every value that follows the write is written. */
+export type KeptAfter = () => Promise<void>;
 
 const q = (name: string) => `"${name.replaceAll('"', '""')}"`;
 const HERE = `tenant_id = north_star_internal.trusted_tenant_id()
@@ -82,20 +102,21 @@ export async function requireNotKept(
   /** The pinned definition's labels, for the sentence. */
   labels: unknown,
   write: KeptWrite,
+  reads: KeptReads,
   refuse: (message: string) => Error,
-): Promise<void> {
-  if (write.totalsOnly) return;
+): Promise<KeptAfter | null> {
+  if (write.follows) return null;
   const { move } = write;
   const rules = keptRules(catalog).filter(({ entityId, rule }) =>
-    move
-      ? // An action of a line is the work itself, and changes no record's stage.
-        entityId === write.entityId &&
-        rule.stateIds.includes(move.from) !== rule.stateIds.includes(move.to) &&
-        !rule.transitionIds.includes(move.transitionId)
-      : entityId === write.entityId ||
-        rule.lines.some((line) => line.entityId === write.entityId),
+    entityId === write.entityId
+      ? !move ||
+        ((rule.stateIds.includes(move.from) ||
+          rule.stateIds.includes(move.to)) &&
+          !rule.transitionIds.includes(move.transitionId))
+      : rule.lines.some((line) => line.entityId === write.entityId),
   );
-  if (!rules.length) return;
+  if (!rules.length) return null;
+  const compared: KeptAfter[] = [];
   const entityOf = (entityId: string): Entity => {
     const entity = storage.entities.find((e) => e.entityId === entityId);
     if (!entity) throw new Error(`kept record ${entityId} has no storage`);
@@ -133,6 +154,47 @@ export async function requireNotKept(
       )
     ).rows[0];
   for (const { entityId, rule } of rules) {
+    /** The linked record where the rule holds, held still; else null. */
+    const standing = async (linkedId: string, company: string | null) => {
+      const other = entityOf(rule.linkedEntityId);
+      let now: { state: string | null; company: string | null } | undefined;
+      try {
+        // Never waits: a step of the linked record's own action holds that one
+        // and waits for this one, so waiting here would be a deadlock.
+        now = await read<{ state: string | null; company: string | null }>(
+          other,
+          linkedId,
+          `${stateOf(other, rule.linkedStateFieldId)}::text AS state,
+              ${companyOf(other)}::text AS company`,
+          'FOR SHARE NOWAIT',
+        );
+      } catch (error) {
+        if ((error as { code?: unknown }).code === '55P03')
+          throw refuse(
+            KEPT_SENTENCES.busy(keptWhileWords(labels, entityId, rule)),
+          );
+        throw error;
+      }
+      // Another company's record is not told apart from one that is not there:
+      // the write's own check of the link refuses both in one way.
+      return now?.company === company &&
+        rule.linkedStateIds.includes(now?.state ?? '')
+        ? now!.state
+        : null;
+    };
+    const words = async (
+      own: string | null,
+      linked: string,
+      company: string | null,
+    ) =>
+      keptWhileWords(labels, entityId, rule, {
+        own,
+        linked:
+          company !== null &&
+          (await reads.mayOpen(rule.linkedEntityId, company))
+            ? linked
+            : null,
+      });
     // From a line up to the record it belongs to.
     let at = write.entityId;
     let id: string | null = write.recordId;
@@ -143,6 +205,7 @@ export async function requireNotKept(
     /** Taken off one record and put on another: either may be agreed. */
     const linked = new Set<string | null>();
     let kept = false;
+    let own: string | null = null;
     let company = write.company;
     if (at === entityId && creating) {
       // A new record starts in the first stage, which is never kept.
@@ -168,21 +231,45 @@ export async function requireNotKept(
       }
       // No such record: the write's own checks say that.
       if (id === null) continue;
-      const own = entityOf(entityId);
+      const type = entityOf(entityId);
       const record = await read<{
         state: string | null;
         linked: string | null;
         company: string | null;
       }>(
-        own,
+        type,
         id,
-        `${stateOf(own, rule.stateFieldId)}::text AS state,
+        `${stateOf(type, rule.stateFieldId)}::text AS state,
               ${linkOf(entityId, rule.relationId)}::text AS linked,
-              ${companyOf(own)}::text AS company`,
-        write.entityId === entityId ? 'FOR NO KEY UPDATE' : 'FOR SHARE',
+              ${companyOf(type)}::text AS company`,
+        // Of two moves of its lines the second waits, and reads the figures the
+        // first one left.
+        write.entityId === entityId || move ? 'FOR NO KEY UPDATE' : 'FOR SHARE',
       );
       if (!record) continue;
-      kept = rule.stateIds.includes(record.state ?? '');
+      own = record.state;
+      kept = rule.stateIds.includes(own ?? '');
+      if (
+        move &&
+        (write.entityId !== entityId ||
+          rule.stateIds.includes(move.from) === rule.stateIds.includes(move.to))
+      ) {
+        const { linked: linkedId, company: at } = record;
+        const recordId = id;
+        if (!kept || linkedId === null) continue;
+        const figures = () => reads.figures(entityId, rule, recordId, linkedId);
+        const before = await figures();
+        if (before)
+          compared.push(async () => {
+            if ((await figures()) === before) return;
+            const state = await standing(linkedId, at);
+            if (state !== null)
+              throw refuse(
+                KEPT_SENTENCES.figures(await words(record.state, state, at)),
+              );
+          });
+        continue;
+      }
       // One that is not agreed itself may be written; what it may not do is
       // join or leave.
       if (!kept && !move && !(relinks && !rule.open)) continue;
@@ -190,35 +277,19 @@ export async function requireNotKept(
       linked.add(record.linked);
       if (relinks) linked.add(write.linkSet!.target);
     }
-    const words = () => keptWhileWords(labels, entityId, rule);
-    const other = entityOf(rule.linkedEntityId);
     for (const linkedId of linked) {
       if (linkedId === null) continue;
-      let now: { state: string | null; company: string | null } | undefined;
-      try {
-        // Never waits: a step of the linked record's own action holds that one
-        // and waits for this one, so waiting here would be a deadlock.
-        now = await read<{ state: string | null; company: string | null }>(
-          other,
-          linkedId,
-          `${stateOf(other, rule.linkedStateFieldId)}::text AS state,
-              ${companyOf(other)}::text AS company`,
-          'FOR SHARE NOWAIT',
-        );
-      } catch (error) {
-        if ((error as { code?: unknown }).code === '55P03')
-          throw refuse(KEPT_SENTENCES.busy(words()));
-        throw error;
-      }
-      // Another company's record is not told apart from one that is not there:
-      // the write's own check of the link refuses both in one way.
-      if (now?.company !== company) continue;
-      if (rule.linkedStateIds.includes(now.state ?? ''))
-        throw refuse(
-          kept
-            ? KEPT_SENTENCES.refused(words())
-            : KEPT_SENTENCES.joins(words()),
-        );
+      const state = await standing(linkedId, company);
+      if (state === null) continue;
+      const said = await words(own, state, company);
+      throw refuse(
+        kept ? KEPT_SENTENCES.refused(said) : KEPT_SENTENCES.joins(said),
+      );
     }
   }
+  return compared.length
+    ? async () => {
+        for (const compare of compared) await compare();
+      }
+    : null;
 }

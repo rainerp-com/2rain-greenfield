@@ -10,6 +10,10 @@
  *   or leaves them either: an action into or out of those states is refused
  *   but for the ones the owner names (an extra is approved, and withdrawn),
  *   and a new record is linked there only where such an action lets it in.
+ *   Work on it goes on: an action of a line, or one between two of the named
+ *   states, is judged by its result. It is refused only when it changes a
+ *   figure the record takes from its lines, which lines count, or what the
+ *   linked record takes from it; an action the owner names may do so.
  * - `afterArchive`: links to this type that stay when a record of it is
  *   archived ("a labour type is no longer offered"). Old records keep it and
  *   can still be edited and restored; a new choice of it is refused, as of any
@@ -27,7 +31,7 @@ import {
 } from './record-fact.js';
 
 /** A lower runtime would archive what was agreed. */
-export const KEPT_RECORDS_OPERATION_READER = 215;
+export const KEPT_RECORDS_OPERATION_READER = 217;
 
 /** The writer's one refusal code for a write `whileLinked` holds back. */
 export const RECORD_KEPT = 'MODULE_RECORD_KEPT';
@@ -51,7 +55,8 @@ const declaredWhile = {
   linkedStateIds: ids(12),
   /** States of this record type. */
   stateIds: ids(12),
-  /** Transitions of this type that still lead into or out of those states. */
+  /** Transitions of this type into, out of or between those states that may
+   * change what is agreed. */
   transitionIds: z.array(id).max(24),
 };
 export const KeptWhileDefinition = z.strictObject(declaredWhile);
@@ -181,14 +186,15 @@ const decidedByCustomer = (revision: unknown): ReadonlySet<string> => {
       .map((op) => target(effectOf(op)?.transition)),
   );
 };
-/** The stopped actions of a rule that a customer decides. */
+/** The actions of a rule that a customer decides and the owner has not named:
+ * the database makes them itself and compares no figure either. */
 export const decidedAcross = (
   revision: unknown,
   link: Pick<KeptWhileLink, 'transitions'>,
   rule: Pick<KeptWhileDefinition, 'stateIds' | 'transitionIds'>,
 ) => {
   const decided = decidedByCustomer(revision);
-  return crossing(link.transitions, rule.stateIds).filter(
+  return touching(link.transitions, rule.stateIds).filter(
     ({ id }) => decided.has(id) && !rule.transitionIds.includes(id),
   );
 };
@@ -199,6 +205,14 @@ export const crossing = (
 ) =>
   transitions.filter(
     ({ from, to }) => stateIds.includes(from) !== stateIds.includes(to),
+  );
+/** Those, and the ones between two stages of the set: all an owner can name. */
+export const touching = (
+  transitions: KeptWhileLink['transitions'],
+  stateIds: readonly string[],
+) =>
+  transitions.filter(
+    ({ from, to }) => stateIds.includes(from) || stateIds.includes(to),
   );
 export function keptWhileLinks(
   revision: unknown,
@@ -344,7 +358,7 @@ export function keptRecordsProblem(
           link.linkedStateIds.includes(state),
         ) &&
         one.transitionIds.every((move) =>
-          crossing(link.transitions, one.stateIds).some(
+          touching(link.transitions, one.stateIds).some(
             ({ id }) => id === move,
           ),
         ) &&
@@ -358,7 +372,7 @@ export function keptRecordsProblem(
     )
       return {
         subject,
-        rule: 'a record is kept while a record it links to is in a stage: one link each, from a type only its own actions move, to a type with stages that the same company owns and people can read, never in the first stage of either type, and with actions only that lead into or out of the kept stages; an action a customer decides on a link is one of them',
+        rule: 'a record is kept while a record it links to is in a stage: one link each, from a type only its own actions move, to a type with stages that the same company owns and people can read, never in the first stage of either type, and with actions only that lead into, out of or between the kept stages; an action a customer decides on a link is one of them',
       };
     const ending = new Set(
       endingLinks(revision, entityId).map((r) => String(r.relationId)),
@@ -422,6 +436,9 @@ export function keptWhileWords(
     CompiledKeptWhile,
     'linkedStateIds' | 'stateIds' | 'transitionIds' | 'linkedEntityId'
   >,
+  /** Where the two records stand, for a refusal; the linked one's stage is null
+   * where the person may not open it. */
+  at?: { readonly own: string | null; readonly linked: string | null },
 ) {
   const label = (of: string) =>
     String(
@@ -440,51 +457,72 @@ export function keptWhileWords(
     to: target(t.toState),
   }));
   const across = crossing(moves, rule.stateIds);
-  const named = (allowed: boolean) => [
-    ...new Set(
-      across
-        .filter(({ id }) => rule.transitionIds.includes(id) === allowed)
-        .map((move) => move.label),
-    ),
+  const names = (of: readonly { readonly label: string }[]) => [
+    ...new Set(of.map((move) => move.label)),
   ];
+  const isNamed = ({ id }: { readonly id: string }) =>
+    rule.transitionIds.includes(id);
+  const backMoves = rows(machine(rule.linkedEntityId), 'transitions').map(
+    (t) => ({
+      label: String(t.label),
+      from: target(t.fromState),
+      to: target(t.toState),
+    }),
+  );
+  /** The stages of the linked type from which its own actions lead out. */
+  const out = new Set(
+    backMoves
+      .filter(({ to }) => !rule.linkedStateIds.includes(to))
+      .map(({ from }) => from),
+  );
+  for (const state of out)
+    for (const { from, to } of backMoves) if (to === state) out.add(from);
   return {
     type: label(entityId),
     linked: label(rule.linkedEntityId),
     states: states(entityId, rule.stateIds),
     linkedStates: states(rule.linkedEntityId, rule.linkedStateIds),
-    /** Its actions into or out of the kept stages: still possible, and not. */
-    allowed: named(true),
-    stopped: named(false),
-    open: across.some(
-      ({ id, to }) =>
-        rule.transitionIds.includes(id) && rule.stateIds.includes(to),
+    /** Its named actions, and the ones into or out of the kept stages that are
+     * not: still possible, and not. */
+    allowed: names(touching(moves, rule.stateIds).filter(isNamed)),
+    stopped: names(across.filter((move) => !isNamed(move))),
+    /** Its other actions, from one kept stage to another. */
+    between: names(
+      moves.filter(
+        (move) =>
+          !isNamed(move) &&
+          rule.stateIds.includes(move.from) &&
+          rule.stateIds.includes(move.to),
+      ),
     ),
-    /** Its actions from one kept stage to another that ask for values. */
-    asks: [
-      ...new Set(
-        rows(machine(entityId), 'transitions')
-          .filter(
-            (t) =>
-              rule.stateIds.includes(target(t.fromState)) &&
-              rule.stateIds.includes(target(t.toState)) &&
-              (rows(t, 'argumentFields').length ||
-                rows(t.approval, 'argumentFields').length),
-          )
-          .map((t) => String(t.label)),
+    /** The actions of its lines, by the line type. */
+    lines: linesOf(definition, entityId).flatMap((line) => {
+      const actions = names(
+        rows(machine(line.entityId), 'transitions').map((t) => ({
+          label: String(t.label),
+        })),
+      );
+      return actions.length ? [{ type: label(line.entityId), actions }] : [];
+    }),
+    open: across.some(
+      (move) => isNamed(move) && rule.stateIds.includes(move.to),
+    ),
+    /** Its named actions that are possible from where it stands. */
+    instead: names(
+      moves.filter((move) => isNamed(move) && move.from === at?.own),
+    ),
+    /** The linked type's actions out of its named stages; from where the
+     * record stands, the ones that lead there, at once or in the end. */
+    back: names(
+      backMoves.filter(({ from, to }) =>
+        at?.linked
+          ? from === at.linked &&
+            (!rule.linkedStateIds.includes(to) || out.has(to))
+          : rule.linkedStateIds.includes(from) &&
+            !rule.linkedStateIds.includes(to),
       ),
-    ],
-    /** The linked type's actions out of its named stages. */
-    back: [
-      ...new Set(
-        rows(machine(rule.linkedEntityId), 'transitions')
-          .filter(
-            (t) =>
-              rule.linkedStateIds.includes(target(t.fromState)) &&
-              !rule.linkedStateIds.includes(target(t.toState)),
-          )
-          .map((t) => String(t.label)),
-      ),
-    ],
+    ),
+    known: at ? at.linked !== null : true,
   };
 }
 type Words = ReturnType<typeof keptWhileWords>;
@@ -494,9 +532,21 @@ const quoted = (labels: readonly string[], word: 'and' | 'or') =>
     word,
   );
 const wayBack = (w: Words) =>
-  w.back.length
-    ? ` To change it, first use ${quoted(w.back, 'or')} on the ${w.linked}.`
-    : '';
+  !w.known
+    ? ` Ask somebody who may open the ${w.linked}.`
+    : w.back.length
+      ? ` To change it, first use ${quoted(w.back, 'or')} on the ${w.linked}.`
+      : ` No action of the ${w.linked} leads back from where it is now.`;
+
+/** The actions that are judged by what they change, and what that is. */
+const judged = (w: Words) => [
+  ...(w.between.length ? [quoted(w.between, 'and')] : []),
+  ...w.lines.map(
+    ({ type, actions }) => `${quoted(actions, 'and')} on its ${type}`,
+  ),
+];
+const JUDGED = (w: Words) =>
+  `one is refused when it would change a figure the ${w.type} record takes from its lines, which lines count, or what the ${w.linked} takes from it`;
 
 export const KEPT_SENTENCES = Object.freeze({
   /** What the owner, the assistant and the approver read. */
@@ -513,10 +563,8 @@ export const KEPT_SENTENCES = Object.freeze({
             `${quoted(w.allowed, 'and')} still ${w.allowed.length > 1 ? 'work' : 'works'}, and ${w.allowed.length > 1 ? 'change' : 'changes'} what is ${list(w.states, 'or')}.`,
           ]
         : []),
-      ...(w.asks.length
-        ? [
-            `${quoted(w.asks, 'and')} still ${w.asks.length > 1 ? 'write the values they ask for' : 'writes the values it asks for'}.`,
-          ]
+      ...(judged(w).length
+        ? [`${list(judged(w), 'and')} still work, but ${JUDGED(w)}.`]
         : []),
       w.open
         ? `A new ${w.type} record can still be made there.`
@@ -528,6 +576,13 @@ export const KEPT_SENTENCES = Object.freeze({
    * which the person may not be allowed to know. */
   refused: (w: Words) =>
     `This ${w.type} record is ${list(w.states, 'or')}. While its ${w.linked} is ${list(w.linkedStates, 'or')} it stays as it was agreed, with its lines. Nothing was changed.${wayBack(w)}`,
+  /** An action that is judged by its result. */
+  figures: (w: Words) =>
+    `This would change a figure the ${w.type} record takes from its lines, which lines count, or what the ${w.linked} takes from it. While a ${w.linked} is ${list(w.linkedStates, 'or')}, a ${w.type} record that is ${list(w.states, 'or')} stays as it was agreed. Nothing was changed.${
+      w.instead.length
+        ? ` Use ${quoted(w.instead, 'or')} on the ${w.type} record instead.`
+        : wayBack(w)
+    }`,
   joins: (w: Words) =>
     `While a ${w.linked} is ${list(w.linkedStates, 'or')}, no ${w.type} record joins it or leaves it. Nothing was changed.${wayBack(w)}`,
   busy: (w: Words) =>
