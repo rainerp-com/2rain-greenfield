@@ -6,7 +6,7 @@ Migration 0272 and reader 203 provisional; `CLASSIFIED` was 1830 there: the gene
 Its 0272 and 0273 are renumbered in order; the TIME-TOTALS-1 and LINE-HOST-1 controls and the snapshot move with them. 0273 stops with an error if another piece changed the two places in `booking_resource_window`. Keep both sides in link-set-dependents.ts and surface-runtime-seam.ts. Reader 207 provisional.
 ## COMPANY-RULES-1, slices 1 and 2 together: WAIT (round 1 of slice 2). Only with BILLED-CHARGE-1 (264 has it).
 ## MAKE-STOCK-1: ACCEPTED at 2fc0354db; its own lane merges BATCH-264, that merge is read once; then join. Readers 201 and 202 and shard 310 provisional (FORM-GAPS-1 in 266 has reader 202)
-## JOB-RIGHT-1: WAIT
+## JOB-RIGHT-1: WAIT (round 2; its own lane merges BATCH-265)
 ## PAIRS-1 (0a8c70cf6), PROOF-1 (da8335625), then PAIRS-FIX-1: all three ACCEPTED, JOIN NOW; PAIRS-FIX-1 at 29849ab90 or later
 PAIRS-1 and PROOF-1 are tests, helpers and lists. Shards 304 and 305 clash: pack again; the evidence download needs one more step in ci.yml (PROOF-1's record). Keep PAIRS-FIX-1's version of the control `pairs-lost-connection-named`. Its migration is renumbered with the two APPROVAL-FORM-2 controls. After the join run PAIRS-1's list once more on the joined tree: new parts of 265 and 266 add orders.
 
