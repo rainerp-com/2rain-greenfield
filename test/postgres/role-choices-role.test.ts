@@ -35,7 +35,7 @@ const reads = ['customer_invoice', 'sales_order'].map(
   (type) => `${ns}permission.${type}_read`,
 );
 
-test('a box on a role waits for its own yes, and gives and takes exactly what it says', async () => {
+test('a box on a role waits for its own yes, and gives and takes exactly what it says', async (t) => {
   await withStaffBrowser(
     async (f) => {
       assert.ok(f.review);
@@ -200,6 +200,19 @@ test('a box on a role waits for its own yes, and gives and takes exactly what it
 
         // One box off: one line for it, nothing about the boxes that stay.
         const taken = await send(['customers', 'items', 'openFiles']);
+        // The approver's list works the holders out once, not once for every
+        // right a holder has (it took over 17 seconds, and the page gave up).
+        const { rows: plan } = await pool.query<{ 'QUERY PLAN': string }>(
+          `EXPLAIN (ANALYZE) SELECT north_star_internal.staff_release_terms($1,$2,$3,'customize')`,
+          [tenantId, environmentId, taken.preparation],
+        );
+        const took = Number(
+          /Execution Time: ([\d.]+) ms/u.exec(
+            plan.map((row) => row['QUERY PLAN']).join('\n'),
+          )![1],
+        );
+        assert.ok(took < 2500, `the terms took ${String(took)} ms`);
+        t.diagnostic(`terms with a holder: ${String(took)} ms`);
         assert.match(
           taken.html,
           /1 person who holds this role loses:<\/p><ul><li>Reads figures in reports <code>[^<]*<\/code>: 1 person<\/li><\/ul>/u,

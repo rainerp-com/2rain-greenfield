@@ -58,7 +58,7 @@ test('a technician takes parts and puts them back, and never sees what they cost
     t,
     async (shop) => {
       const { f, o, page, mark } = shop;
-      const company = await setUpCompany(shop, ['job']);
+      const company = await setUpCompany(shop, ['job', 'jobBack']);
       const contact = await repairPeople(o, true);
       await buy(o, {
         name: 'Lot 1',
@@ -175,7 +175,18 @@ test('a technician takes parts and puts them back, and never sees what they cost
       // The boxes are gone while the next slip lies open for the press.
       await technician.visit(job.address);
       await task(technician, 'Take work lines from stock');
-      await technician.press('Open work lines slip');
+      // The job shows two slips now: the first, taken, and this one.
+      const first = new URL(slip).searchParams.get('record')!;
+      const links = staffPage.getByRole('link', {
+        name: 'Open work lines slip',
+      });
+      const next = (
+        await links.evaluateAll((all) =>
+          all.map((link) => (link as HTMLAnchorElement).href),
+        )
+      ).filter((href) => new URL(href).searchParams.get('record') !== first);
+      assert.equal(next.length, 1);
+      await technician.visit(next[0]!);
       await technician.press('Take from stock');
       await technician.preview();
       await give(PLAIN.name);

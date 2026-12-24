@@ -674,8 +674,6 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
          FROM platform.current_policy_memberships m
          JOIN platform.current_policy_roles r USING (tenant_id,environment_id,role_id)
          JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
-         CROSS JOIN (SELECT north_star_internal.staff_choice_grants(platform.document_app(t,e,r.release_id),
-           x.terms->0->'change'->'role') AS pairs) kept
         WHERE (m.tenant_id,m.environment_id)=(t,e) AND m.staff_company_assignment AND m.revoked_at IS NULL
           AND r.staff_role_version AND r.revoked_at IS NULL AND g.revoked_at IS NULL
           AND r.role_key='staff-business:'||(x.terms->0->'change'->'role'->>'roleKey')||':'||r.role_id::text
@@ -684,8 +682,10 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
             OR (g.permission_id='northstar.runtime:permission.shared_names_read'
               AND x.terms->0->'change'->'role'->'sharedNames' IS DISTINCT FROM 'true'::jsonb))
           AND NOT (x.terms->0->'change'->'role'->'applicationPermissions' ? g.permission_id)
-          -- ROLE-CHOICES-1: nor what a tick that stays still brings.
-          AND NOT kept.pairs @> jsonb_build_array(jsonb_build_array(g.permission_id,g.resource_id))))
+          -- ROLE-CHOICES-1: nor what a tick that stays still brings. Its own
+          -- SELECT, so it is worked out once and not for every right held.
+          AND NOT (SELECT north_star_internal.staff_choice_grants(platform.document_app(t,e,p.target_release_id),
+              x.terms->0->'change'->'role')) @> jsonb_build_array(jsonb_build_array(g.permission_id,g.resource_id))))
       ELSE '{}'::jsonb END
   FROM platform.release_activation_preparations p
   JOIN platform.active_release_pointers a ON (a.tenant_id,a.environment_id,a.pointer_id,a.fence)
