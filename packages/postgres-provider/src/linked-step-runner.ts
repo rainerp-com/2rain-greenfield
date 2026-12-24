@@ -1737,7 +1737,7 @@ export async function runLinkedMove(
   // STEPS-1 (d): the step stays undone. The right was asked above all the
   // same: a missing right refuses everything. A record that lets go lets go
   // also then: it goes on, and would have B for ever.
-  const lets = now.does === 'lets' || now.does === 'asked' || letsGoOfAll;
+  const lets = now.does === 'lets' || letsGoOfAll;
   const stays = async (reason: LinkedStepRefusal, message?: string) => {
     if (lets) await hold('letGo');
     return undone(reason, message);
@@ -1753,6 +1753,8 @@ export async function runLinkedMove(
   // would keep B back.
   if (lets) await hold('letGo');
   else if (now.does === 'keeps') await hold('took');
+  // COMPANY-RULES-1: only with its own move, or where that is done already.
+  if (now.does === 'asked' && !letsGoOfAll) await hold('letGo');
   let command: AcceptedMutationCommand | null = null;
   if (reviewed.expect === 'move') {
     try {
