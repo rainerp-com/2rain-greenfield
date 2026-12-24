@@ -342,6 +342,11 @@
           "file": "test/postgres/booking-commitments.test.ts",
           "name": "HIRE-CORRECT-1: a return taken back goes on with the down time it ended, and the bill follows the real return",
           "expected": "down time ended with a return"
+        },
+        {
+          "file": "test/postgres/booking-commitments.test.ts",
+          "name": "HIRE-CORRECT-1: down time follows the real return also when the hand-over was corrected in between, and stays where somebody ended it",
+          "expected": "strictly|deep-equal|down time"
         }
       ]
     },
