@@ -58,6 +58,12 @@ import {
   type ConfirmedAccount,
   type StockSetupSlot,
 } from './stock-setup-review.js';
+import {
+  TAX_CATALOG_READ_BINDING,
+  TAX_CATALOG_WRITE_BINDING,
+  TAX_REGISTRATION_READ_BINDING,
+  TAX_REGISTRATION_WRITE_BINDING,
+} from './tax-catalog.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 
 /**
@@ -502,8 +508,20 @@ const ACCOUNT_PUT: LedgerAction = Object.freeze({
     'active',
     'expectedLabel',
     'expectedActive',
+    // SALES-TAX-T1: the account is also the one for this tax (0296).
+    'taxId',
+    'taxUse',
+    'expectedTaxAccount',
   ]),
-  engineGrants: Object.freeze([LEDGER_BOOKS_CONFIGURE_GRANT]),
+  // Owner, 2026-12-24: whoever may set up the accounts may enter tax rates and
+  // the company's tax numbers.
+  engineGrants: Object.freeze([
+    LEDGER_BOOKS_CONFIGURE_GRANT,
+    TAX_CATALOG_READ_BINDING,
+    TAX_CATALOG_WRITE_BINDING,
+    TAX_REGISTRATION_READ_BINDING,
+    TAX_REGISTRATION_WRITE_BINDING,
+  ]),
   target: 'company',
 });
 
