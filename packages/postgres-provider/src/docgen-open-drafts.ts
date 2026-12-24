@@ -446,6 +446,8 @@ export interface OtherTypeClaim {
   readonly line_revision: string;
   /** The type of that bill; undefined when this application has it no more. */
   readonly binding: OpenItemIssueBinding | undefined;
+  /** EVERY-LINKED-1: it bills a share of the line, not all of it. */
+  readonly share: boolean;
   /** It is issued, or on a draft that is still there. */
   readonly live: boolean;
   /** That bill as a person knows it, and what it takes to be told. */
@@ -454,9 +456,10 @@ export interface OtherTypeClaim {
 }
 
 /**
- * MANY-MAKERS-1: which of these lines a bill of another type holds whole. The
- * database refuses to bill them again (0275); this says where they are, and
- * which of those drafts are gone. `mine` are the button's own bill lines.
+ * MANY-MAKERS-1: which of these lines a bill of another type holds, whole or
+ * (EVERY-LINKED-1) a share of it. The database refuses to bill them again
+ * (0275, 0276); this says where they are, and which of those drafts are gone.
+ * `mine` are the button's own bill lines.
  */
 export async function heldByOtherTypes(
   client: PoolClient,
@@ -474,9 +477,13 @@ export async function heldByOtherTypes(
     line_revision: string;
     item_id: string;
     issued: boolean;
+    share: boolean;
   }>(
-    `SELECT s.record_id::text AS record, s.line_id::text, s.line_revision::text, s.item_id::text, s.issued
-       FROM platform.open_item_billed_whole($1,$2::text[]) s
+    `SELECT s.record_id::text AS record, s.line_id::text, s.line_revision::text, s.item_id::text, s.issued, s.share
+       FROM (SELECT w.record_id, w.line_id, w.line_revision, w.item_id, w.issued, false AS share
+               FROM platform.open_item_billed_whole($1,$2::text[]) w
+             UNION ALL SELECT p.share_line_id, p.line_id, p.line_revision, p.item_id, p.issued, true
+               FROM platform.open_item_shares_of($1,$2::uuid[]) p) s
       WHERE s.line_id <> ALL($3::uuid[]) ORDER BY s.issued DESC, s.line_id`,
     [company, [...lineIds], [...mine]],
   );
@@ -514,6 +521,7 @@ export async function heldByOtherTypes(
       line_id: row.line_id,
       line_revision: row.line_revision,
       binding,
+      share: row.share,
       // Never taken for gone on a guess.
       live: row.issued || draft !== false,
       name: !binding

@@ -42,7 +42,7 @@ export const isBookedType = (revision: unknown, entityId: string): boolean =>
     );
   });
 
-const stateFieldIdOf = (machine: Json) =>
+export const stateFieldIdOf = (machine: Json) =>
   String(
     (machine.stateField as Json | undefined)?.fieldId ??
       String(machine.machineId).replace(':', ':derived_state_field.'),

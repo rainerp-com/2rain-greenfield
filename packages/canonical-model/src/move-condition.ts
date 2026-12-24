@@ -7,6 +7,7 @@ import {
   target,
   type Json,
 } from './record-fact.js';
+import { compiledStays, staysProblem } from './record-stays.js';
 
 export {
   isBookedType,
@@ -78,6 +79,8 @@ export const MoveConditionDefinition = z.discriminatedUnion('kind', [
     values: z.array(id).min(1).max(12),
     /** A record without any line passes; absent, it does not. */
     whenNone: z.literal('allow').optional(),
+    /** EVERY-LINKED-1: and it stays so while the record is finished. */
+    stays: z.literal(true).optional(),
     otherwise,
   }),
   z.strictObject({ kind: z.literal('partsTaken'), otherwise }),
@@ -90,6 +93,8 @@ export const MoveConditionDefinition = z.discriminatedUnion('kind', [
     stateIds: z.array(id).min(1).max(12),
     /** A record nothing links to passes; absent, it does not. */
     whenNone: z.literal('allow').optional(),
+    /** EVERY-LINKED-1: and it stays so while the record is finished. */
+    stays: z.literal(true).optional(),
     otherwise,
   }),
   z.strictObject({
@@ -101,6 +106,11 @@ export const MoveConditionDefinition = z.discriminatedUnion('kind', [
 ]);
 export type MoveConditionDefinition = z.infer<typeof MoveConditionDefinition>;
 
+/** The stages of the record in which it stays so (`record-stays.ts`). */
+const compiledStaysSchema = z.strictObject({
+  stateFieldId: id,
+  stateIds: z.array(id).min(1).max(100),
+});
 /** The compiled condition a move's catalog effect carries. */
 export const CompiledMoveCondition = z.discriminatedUnion('kind', [
   z.strictObject({
@@ -131,6 +141,7 @@ export const CompiledMoveCondition = z.discriminatedUnion('kind', [
       .min(1)
       .max(200),
     whenNone: z.literal('allow').optional(),
+    stays: compiledStaysSchema.optional(),
     /** The lines' own get: who may read it may be told a line's name. */
     readQueryId: id,
     otherwise,
@@ -149,6 +160,7 @@ export const CompiledMoveCondition = z.discriminatedUnion('kind', [
     sourceStateFieldId: id,
     stateIds: z.array(id).min(1).max(12),
     whenNone: z.literal('allow').optional(),
+    stays: compiledStaysSchema.optional(),
     /** The other type's own get: who may read it may be told its names. */
     readQueryId: id,
     otherwise,
@@ -215,6 +227,8 @@ export const declaresRecordFacts = (revision: unknown): boolean =>
 export function moveConditionProblem(
   revision: unknown,
   guardable: ReadonlySet<string>,
+  /** The record types a server writer makes; asked only for `stays`. */
+  written: () => ReadonlySet<string> = () => new Set(),
 ): { readonly subject: string; readonly rule: string } | null {
   for (const machine of rows(revision, 'stateMachines').filter(active))
     for (const transition of rows(machine, 'transitions')) {
@@ -256,6 +270,15 @@ export function moveConditionProblem(
           condition as never,
         );
         if (wrong) return problem(wrong);
+        const loose = staysProblem(
+          revision,
+          machine,
+          transition,
+          condition,
+          guardable,
+          written,
+        );
+        if (loose) return problem(loose);
       }
     }
   return null;
@@ -359,7 +382,13 @@ export function compiledMoveConditions(
       machine.entity.targetId,
       c as never,
     );
-    return compiled ? [compiled] : [];
+    return compiled
+      ? [
+          'stays' in c && c.stays
+            ? { ...compiled, stays: compiledStays(machine, transition) }
+            : compiled,
+        ]
+      : [];
   });
 }
 
@@ -531,6 +560,13 @@ export const MOVE_CONDITION_SENTENCES = Object.freeze({
   /** FACTS-1: somebody holds what the fact is about at this very moment. */
   busy: (subject: string) =>
     `Something that belongs to ${subject} is being changed by somebody else at this moment. Nothing was changed. Try again.`,
+  /** EVERY-LINKED-1: it names neither the finished record nor its stage. */
+  staysFinished: (
+    type: string,
+    parentType: string,
+    wanted: readonly string[],
+  ) =>
+    `The ${parentType} record this ${type} record belongs to is finished, and it was finished only because every one on it was ${either(wanted)}. So one that is not cannot be added or reopened there now. Nothing was changed. Somebody who may has to take the ${parentType} record back first.`,
   refused: (move: string, fact: string) =>
     `${move} is not possible now. ${fact} Nothing was changed.`,
   warned: (fact: string) => `${fact} You can still confirm.`,

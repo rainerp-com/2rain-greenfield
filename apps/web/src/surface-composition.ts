@@ -206,6 +206,8 @@ import {
   type ReturnCreditGateway,
   type SlipStockPositionGateway,
 } from './line-position.js';
+import type { UnbilledLinesGateway } from './bill-stage-words.js';
+import { offerShareBoxes, shareProblems, typedShares } from './share-boxes.js';
 import { LINE_STOCK_QUANTITIES } from '../../../packages/canonical-model/src/line-stock.js';
 import {
   duration,
@@ -5192,26 +5194,34 @@ async function submitTaskStage(
     };
     await applyTaskDefaults(view, gateways, session);
     // TAKE-QUANTITY-1: one box per line that is still owed stock.
-    const boxes = await offerTakeQuantities(
-      view,
-      gateways,
-      action,
-      scope,
-      data.record,
-      // RETURN-PART-2: the places this person may read, for goods set aside.
-      (queryId, labelFieldId) =>
-        referenceChoices(
-          view,
-          gateways,
-          scope,
-          {
-            query: { targetId: queryId },
-            labelField: { targetId: labelFieldId },
-          } as Action['inputs'][number],
-          data.record.recordId,
-        ),
-      stockNumbers,
-    );
+    const boxes =
+      (await offerShareBoxes(
+        view,
+        gateways.unbilledLines,
+        action,
+        scope,
+        data.record,
+      )) ??
+      (await offerTakeQuantities(
+        view,
+        gateways,
+        action,
+        scope,
+        data.record,
+        // RETURN-PART-2: the places this person may read, for goods set aside.
+        (queryId, labelFieldId) =>
+          referenceChoices(
+            view,
+            gateways,
+            scope,
+            {
+              query: { targetId: queryId },
+              labelField: { targetId: labelFieldId },
+            } as Action['inputs'][number],
+            data.record.recordId,
+          ),
+        stockNumbers,
+      ));
     if (boxes) {
       session.action = boxes.action;
       session.inputs = boxes.inputs;
@@ -5989,15 +5999,25 @@ async function submitTaskStage(
       else if (includedRows.length > MAXIMUM_TASK_ROWS)
         rowsError = `Enter at most ${String(MAXIMUM_TASK_ROWS)} lines at a time.`;
     }
-    for (const [inputId, problem] of await takeQuantityProblems(
-      view,
-      gateways,
-      current.action,
-      current.data.scope,
-      current.data.record,
-      collected,
-      stockNumbers,
-    ))
+    for (const [inputId, problem] of [
+      ...(await takeQuantityProblems(
+        view,
+        gateways,
+        current.action,
+        current.data.scope,
+        current.data.record,
+        collected,
+        stockNumbers,
+      )),
+      ...(await shareProblems(
+        view,
+        gateways.unbilledLines,
+        current.action,
+        current.data.scope,
+        current.data.record,
+        collected,
+      )),
+    ])
       if (!fieldErrors.has(inputId)) fieldErrors.set(inputId, problem);
     const inputs = Object.freeze(collected);
     const referenceLabels: Record<string, string> = { ...inputs };
@@ -6567,6 +6587,7 @@ async function submitTaskStage(
       const quantities = takeQuantities(current.action, values);
       if (quantities) object[LINE_STOCK_QUANTITIES] = quantities;
       Object.assign(object, putBackAnswers(current.action, values));
+      Object.assign(object, typedShares(current.action, values));
       return object;
     };
     // TASKS-SURVIVE-1: before the first step, in one statement, the plan,
@@ -7956,6 +7977,8 @@ interface NumbersOf {
 interface CompositionGateways {
   /** LINE-OWED-1: what a record's stock lines took and are still owed. */
   readonly lineStockPosition?: LineStockPositionGateway;
+  /** EVERY-LINKED-1: what is billed of a line so far, before the press. */
+  readonly unbilledLines?: UnbilledLinesGateway;
   /** LOT-SERIAL-2: how items are followed, and the numbers free at a place. */
   readonly stockNumbers?: StockNumbersGateway;
   /** RETURN-PART-2: what one confirmed slip took and is still out. */

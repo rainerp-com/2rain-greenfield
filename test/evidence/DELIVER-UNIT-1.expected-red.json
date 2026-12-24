@@ -167,17 +167,17 @@
     {
       "name": "du-trial-approves-a-press",
       "claim": "Only a review’s own trial writes the approval it needs. The mutant writes it in a confirmed list too, so stock would move without anybody’s yes for it.",
-      "file": "db/migrations/0276_reviewed_unit_steps.sql",
+      "file": "db/migrations/0277_reviewed_unit_steps.sql",
       "original": "AND m.mode='rehearsal'\n",
       "replacement": "AND m.mode IN ('rehearsal','commit')\n",
       "test": {
         "files": ["test/postgres/delivered-unit.test.ts"],
-        "namePattern": "^(?:0276: a trial approves its own movement and only then: not in an ordinary press, not for somebody else, and never kept)$"
+        "namePattern": "^(?:0277: a trial approves its own movement and only then: not in an ordinary press, not for somebody else, and never kept)$"
       },
       "kills": [
         {
           "file": "test/postgres/delivered-unit.test.ts",
-          "name": "0276: a trial approves its own movement and only then: not in an ordinary press, not for somebody else, and never kept",
+          "name": "0277: a trial approves its own movement and only then: not in an ordinary press, not for somebody else, and never kept",
           "expected": "stock was approved without a yes"
         }
       ]
@@ -185,17 +185,17 @@
     {
       "name": "du-trial-approves-the-assistant",
       "claim": "Only a person's own review on the page may write a trial's approval. The mutant writes one for the assistant's channel too.",
-      "file": "db/migrations/0276_reviewed_unit_steps.sql",
+      "file": "db/migrations/0277_reviewed_unit_steps.sql",
       "original": "IF tried ? 'custody' AND ch='UI' AND EXISTS",
       "replacement": "IF tried ? 'custody' AND EXISTS",
       "test": {
         "files": ["test/postgres/delivered-unit.test.ts"],
-        "namePattern": "^(?:0276: a trial approves its own movement and only then: not in an ordinary press, not for somebody else, and never kept)$"
+        "namePattern": "^(?:0277: a trial approves its own movement and only then: not in an ordinary press, not for somebody else, and never kept)$"
       },
       "kills": [
         {
           "file": "test/postgres/delivered-unit.test.ts",
-          "name": "0276: a trial approves its own movement and only then: not in an ordinary press, not for somebody else, and never kept",
+          "name": "0277: a trial approves its own movement and only then: not in an ordinary press, not for somebody else, and never kept",
           "expected": "a trial approved"
         }
       ]

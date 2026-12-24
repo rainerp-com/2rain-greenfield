@@ -215,6 +215,7 @@ import { guardableMachineIds } from './workflows.js';
 import { openedStagesProblem } from '../../canonical-model/src/opened-stages.js';
 import { pairWaits } from '../../canonical-model/src/record-hold.js';
 import { moveConditionProblem } from '../../canonical-model/src/move-condition.js';
+import { directlyWrittenEntityIds } from '../../canonical-model/src/filtered-aggregates.js';
 import { openedRecordsProblem } from '../../canonical-model/src/opened-record.js';
 import {
   compileLiteralFormulaRules,
@@ -1084,6 +1085,7 @@ function compileApplicationInternal(
   const conditionProblem = moveConditionProblem(
     packageRevision,
     guardableMachineIds(packageRevision),
+    () => directlyWrittenEntityIds(packageRevision as never),
   );
   if (conditionProblem)
     return failure(

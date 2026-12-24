@@ -27,9 +27,14 @@ export function recordFactSubmission(
         link: from.relationId,
         states: states.map((state) => state.label),
         ...(form.whenNone === 'allow' ? { whenNone: 'allow' as const } : {}),
+        ...(from.stays && form.stays === 'yes' ? { stays: true as const } : {}),
       }
     : null;
 }
+
+/** EVERY-LINKED-1: the same tick for linked records and for lines. */
+export const staysLabel = (type: string, linked: string) =>
+  `Keep it so: once a ${type} is finished by this action, no unfinished ${linked} record can be added or reopened on it (only when the action is refused, not when it warns)`;
 
 /** One form in words and fields; `customize-screen.ts` draws it. */
 export interface RecordFactForm {
@@ -63,6 +68,15 @@ export function recordFactForms(target: GuardMoveTarget): RecordFactForm[] {
           value: 'allow',
           label: `A ${target.label} without any ${from.label} record may still go ahead`,
         },
+        ...(from.stays
+          ? [
+              {
+                name: 'stays',
+                value: 'yes',
+                label: staysLabel(target.label, from.label),
+              },
+            ]
+          : []),
       ],
     })),
     ...(target.counts ?? []).map((count): RecordFactForm => ({

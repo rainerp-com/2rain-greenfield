@@ -4024,6 +4024,18 @@ function pricedBillWords(
   );
 }
 
+/** EVERY-LINKED-1: a button that bills its lines in shares, for the approver. */
+const shareWords = (
+  share: NonNullable<DocumentGenerationRelationLines['share']>,
+  document: string,
+  amountFieldId: string,
+  named: (id: string) => string,
+): string =>
+  `A line is billed in shares: at each press a person types up to which percent of its ${named(amountFieldId)} is billed, and the ${document} takes that much, less what the bills of the line charge already, to the cent, half a cent up. So the same press twice bills nothing more, and at 100 % the bills are exactly the ${named(amountFieldId)}. More than 100 % over all buttons and kinds of bill is refused. Each ${document} line keeps the percent and the amounts it was made from, and says them in ${named(share.describeFieldId)}. To bill a share again, void its ${document}; a credit note gives no share back.` +
+  (share.depositFieldId
+    ? ` The same part of the line's ${named(share.depositFieldId)} is kept with each bill as the deposit to take off it. It does not lower the ${document}, its tax or what it posts, and nothing is taken off by itself: a person applies that much of the customer's payment to the ${document} after it is issued, as a second step.`
+    : '');
+
 /** INVOICE-WORDS-1: what each drafted line says, for the approver. */
 function lineSays(
   words: DocumentGenerationLineWords | undefined,
@@ -4472,16 +4484,19 @@ function documentGenerationSentence(
       (lines.words ? `${draftNameWords(to, generation)} ` : '') +
       `${earned} A billed line stays on its invoice until the ${and(fence)} or the line itself changes${holds}; then press again. ` +
       pricedBillWords(to, lines, document, named) +
-      'A zero amount is skipped and named; a negative amount is refused. A line is billed once; to bill it again, void the invoice.' +
+      'A zero amount is skipped and named; a negative amount is refused. ' +
+      (lines.share
+        ? shareWords(lines.share, document, lines.amountFieldId, named)
+        : 'A line is billed once; to bill it again, void the invoice.') +
       (lines.lock === 'notIssued'
         ? ` A ${lineTable(lines.relationId)} line on an issued invoice cannot be changed or archived.`
         : lines.lock === 'notOnInvoice'
           ? ` A ${lineTable(lines.relationId)} line on an invoice cannot be changed or archived.`
-          : '') +
+          : ` A ${lineTable(lines.relationId)} line on an issued invoice cannot be archived, or changed in what was billed, until that invoice is void.`) +
       twins
         .map(
           (g) =>
-            ` ${lineTable(lines.relationId)} lines are also billed onto ${entity((g.target as { documentEntityId: string }).documentEntityId)} by “${g.label}”; a line stands on one of the two, never on both.`,
+            ` ${lineTable(lines.relationId)} lines are also billed onto ${entity((g.target as { documentEntityId: string }).documentEntityId)} by “${g.label}”; ${lines.share && g.target.kind === 'bill' && g.target.lines.kind === 'relation' && g.target.lines.share ? 'both bill shares, and together never more than 100 % of a line' : 'a line stands on one of the two, never on both'}.`,
         )
         .join('') +
       ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the record. A person confirms each press, also when the assistant proposes it.'

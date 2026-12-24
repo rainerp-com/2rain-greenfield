@@ -26,6 +26,7 @@ import {
   DOCGEN_CREDIT_SURFACE_READER,
   DOCGEN_TIME_SURFACE_READER,
   DOCGEN_WORDS_SURFACE_READER,
+  DOCGEN_SHARE_SURFACE_READER,
   DOCGEN_PER_LINE_SURFACE_READER,
   DOCGEN_PER_LINKED_SURFACE_READER,
   DOCGEN_LINE_UNIT_SURFACE_READER,
@@ -1252,6 +1253,15 @@ export function lowerBaseProjectionPayloads(
           (g) => g.target.kind === 'bill' && g.target.lines.kind === 'taken',
         )
           ? DOCGEN_TAKEN_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // EVERY-LINKED-1: a runtime without it would bill the whole line.
+        generations.some(
+          (g) =>
+            g.target.kind === 'bill' &&
+            g.target.lines.kind === 'relation' &&
+            g.target.lines.share !== undefined,
+        )
+          ? DOCGEN_SHARE_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         // HOURS-TO-BILL-1: a bill of clocked time needs its reader.
         generations.some(

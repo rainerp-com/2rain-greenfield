@@ -1,0 +1,12 @@
+{
+  "packet": "EVERY-LINKED-1",
+  "rationale": {
+    "unobserved": "EVERY-LINKED-1 adds share (with an optional deposit field) to the lines of a bill button, billed up to a percent typed at each press, and stays to the conditions linkedHereIn and linesIn, which keep a finished record finished. No first-party sample declares either. test/unit/bill-share.test.ts and test/unit/record-stays.test.ts cover the Customize members, the shared binder, the readers and the forms, test/postgres/billed-shares.test.ts, billed-shares-buttons.test.ts and billed-shares-money.test.ts the presses, their races and the books, and test/postgres/record-stays.test.ts every way onto a finished record and both races."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentGenerations[].target.lines.share.$presence",
+    "authoredLanguage:$.documentGenerations[].target.lines.share.depositFieldId.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].conditions[].stays",
+    "authoredLanguage:$.stateMachines[].transitions[].conditions[].stays.$presence"
+  ]
+}

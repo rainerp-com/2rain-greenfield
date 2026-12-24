@@ -36,6 +36,11 @@ import { z } from 'zod';
 
 import { VALIDATION_NODE_VERSION } from '../../canonical-model/src/formula-validation.js';
 import { requiredFieldOfRule } from '../../canonical-model/src/formula-validation-bindings.js';
+import {
+  keptByPeople,
+  stagesBehind,
+} from '../../canonical-model/src/record-stays.js';
+import { directlyWrittenEntityIds } from '../../canonical-model/src/filtered-aggregates.js';
 import { guardableMachineIds } from '../../compiler/src/workflows.js';
 import { settleEditLimits } from './apply/document.js';
 import {
@@ -44,6 +49,7 @@ import {
   recordFactCondition,
   recordFactOffers,
   recordFactSentence,
+  staysSentence,
   type RecordFactOffers,
 } from './record-fact-draft.js';
 import { noLongerWaitsWords, signedTermsWords } from './signed-terms.js';
@@ -97,6 +103,8 @@ export const GuardMovePatch = z.strictObject({
       answers: z.array(label).min(1).max(12),
       /** A record without any line may still move. */
       whenNone: z.literal('allow').optional(),
+      /** EVERY-LINKED-1: and it stays so while the record is finished. */
+      stays: z.literal(true).optional(),
     }),
     /** GREEN-TAG-1: everything the lines ask for was taken from stock. */
     z.strictObject({ kind: z.literal('partsTaken') }),
@@ -266,7 +274,10 @@ export interface GuardMoveTarget extends RecordFactOffers {
   /** BOOKING-EDGES-1: other records book this one, so a move can look at it. */
   readonly booked?: true;
   /** GREEN-TAG-1: line tables whose lines carry an answer. */
-  readonly lineAnswers?: readonly LineAnswers[];
+  readonly lineAnswers?: readonly (LineAnswers & {
+    /** EVERY-LINKED-1: they can be kept so on a finished record. */
+    readonly stays?: true;
+  })[];
   /** GREEN-TAG-1: its lines are taken from stock; people clock in on it. */
   readonly parts?: true;
   readonly clocks?: true;
@@ -398,11 +409,19 @@ export function guardMoveTargets(source: Source): GuardMoveTarget[] {
     const moves = movesOf(source, entityId);
     const links = moves.length ? linkedLifecycles(source, entityId) : [];
     const booked = isBookedType(source, entityId);
-    const lineAnswers = moves.length ? lineAnswersOf(source, entityId) : [];
+    const lineAnswers = (
+      moves.length ? lineAnswersOf(source, entityId) : []
+    ).map((table) =>
+      canStay(source, table.lineEntityId)
+        ? { ...table, stays: true as const }
+        : table,
+    );
     const parts = takeOperationOf(source, entityId) !== null;
     const clocks = isClockedType(source, entityId);
     const signatures = moves.length ? signaturesOf(source, entityId) : [];
-    const facts = moves.length ? recordFactOffers(source, entityId) : {};
+    const facts = moves.length
+      ? recordFactOffers(source, entityId, (type) => canStay(source, type))
+      : {};
     return moves.length &&
       (links.length ||
         booked ||
@@ -518,8 +537,16 @@ export function applyGuardMove(
   const otherwise = patch.otherwise ?? 'refuse';
   if (requires.kind !== 'linkedIn') {
     const condition = ownCondition(source, patch.entity, requires, otherwise);
-    return typeof condition === 'string'
-      ? invalid(condition)
+    if (typeof condition === 'string') return invalid(condition);
+    const loose = staysRefusal(
+      source,
+      typeLabel,
+      machine,
+      transition,
+      condition,
+    );
+    return loose
+      ? invalid(loose)
       : addMoveCondition(source, machine, transition, condition, patch.message);
   }
   const link = linkedLifecycles(source, patch.entity).find(
@@ -723,6 +750,41 @@ function applySignedMove(
   return null;
 }
 
+/** EVERY-LINKED-1: whether only people make and move records of this type. */
+const canStay = (source: Source, entityId: string): boolean => {
+  try {
+    return keptByPeople(
+      source,
+      entityId,
+      guardable(source),
+      directlyWrittenEntityIds(source as never),
+    );
+  } catch {
+    return false;
+  }
+};
+function staysRefusal(
+  source: Source,
+  type: string,
+  machine: Row,
+  transition: Row,
+  condition: MoveConditionDefinition,
+): string | null {
+  if (!('stays' in condition) || !condition.stays) return null;
+  const action = `"${String(transition.label)}" on ${type}`;
+  if (condition.otherwise !== 'refuse')
+    return `${action} only warns, so nothing can be kept so afterwards. Let it refuse, or leave that out.`;
+  if (!stagesBehind(machine, transition).length)
+    return `${action} leads to the first stage, so ${type} is not finished by it and nothing can be kept so afterwards.`;
+  const from = (source.relations ?? []).find(
+    (r) => r.relationId === condition.relationId,
+  );
+  const child = ref(from?.sourceEntity);
+  return canStay(source, child)
+    ? null
+    : `${entityLabel(source, child)} records are also made or moved by the system or by a customer, so they cannot be kept so on a finished ${type}.`;
+}
+
 /** A condition on the record itself, or why it cannot be asked of this type. */
 function ownCondition(
   source: Source,
@@ -776,6 +838,7 @@ function ownCondition(
         fieldId: choice.fieldId,
         values,
         ...(requires.whenNone ? { whenNone: requires.whenNone } : {}),
+        ...(requires.stays ? { stays: requires.stays } : {}),
         otherwise,
       };
     }
@@ -883,7 +946,7 @@ export function moveConditionSentence(
     const answers = condition.values.map(
       (value) => choice?.options.find((o) => o.id === value)?.label ?? value,
     );
-    return `${moves} on ${type} ${ends} while a line of ${table?.label ?? 'its lines'}${flag ? ` marked ${flag.label}` : ''} has no ${choice?.label ?? 'answer'}, or one other than ${stagesInWords(answers)}. The lines are named. A ${type} without any line ${condition.whenNone ? 'is not affected' : `${ends} too`}.`;
+    return `${moves} on ${type} ${ends} while a line of ${table?.label ?? 'its lines'}${flag ? ` marked ${flag.label}` : ''} has no ${choice?.label ?? 'answer'}, or one other than ${stagesInWords(answers)}. The lines are named. A ${type} without any line ${condition.whenNone ? 'is not affected' : `${ends} too`}.${condition.stays ? ` ${staysSentence(type, table?.label ?? 'its lines')}` : ''}`;
   }
   const relation = (source.relations ?? []).find(
     (r) => r.relationId === condition.relationId,
@@ -951,6 +1014,27 @@ export function moveConditionLines(from: Source, to: Source): string[] {
           }
     return found;
   };
+  /** EVERY-LINKED-1: an action into the same stage that does not look. */
+  const roundabout = (
+    source: Source,
+    one: { entityId: string; condition: MoveConditionDefinition },
+    key: string,
+  ) => {
+    if (!('stays' in one.condition) || !one.condition.stays) return '';
+    const [, end] = JSON.parse(key) as [string, string];
+    const others = (
+      (activeMachine(source, one.entityId)?.transitions ?? []) as Row[]
+    ).filter(
+      (move) =>
+        ref(move.toState) === end &&
+        !((move.conditions ?? []) as MoveConditionDefinition[]).some(
+          (c) => JSON.stringify(c) === JSON.stringify(one.condition),
+        ),
+    );
+    return others.length
+      ? ` ${others.map((move) => `“${String(move.label)}”`).join(' and ')} on ${entityLabel(source, one.entityId)} leads to the same stage and does not look, so an unfinished one can still stand there.`
+      : '';
+  };
   const before = listed(from);
   const said = (one: { actions: string[]; itself: string[] } | undefined) =>
     JSON.stringify([one?.actions, one?.itself]);
@@ -972,7 +1056,8 @@ export function moveConditionLines(from: Source, to: Source): string[] {
       ? [MUTUAL_WAIT_UNCHECKED]
       : [];
   const lines = [...listed(to)].flatMap(([key, one]) =>
-    said(before.get(key)) === said(one)
+    said(before.get(key)) === said(one) &&
+    roundabout(from, one, key) === roundabout(to, one, key)
       ? []
       : [
           moveConditionSentence(
@@ -981,7 +1066,7 @@ export function moveConditionLines(from: Source, to: Source): string[] {
             one.actions,
             one.condition,
             one.itself,
-          ),
+          ) + roundabout(to, one, key),
         ],
   );
   return [...lines, ...unchecked];

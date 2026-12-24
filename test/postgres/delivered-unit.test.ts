@@ -515,7 +515,7 @@ test('a job that is another company’s by then moves nothing of this one', asyn
   }
 });
 
-test('0276: a trial approves its own movement and only then: not in an ordinary press, not for somebody else, and never kept', async () => {
+test('0277: a trial approves its own movement and only then: not in an ordinary press, not for somebody else, and never kept', async () => {
   const s = await u.stockedUnit();
   const url = new URL(world.databaseUrl);
   const login = new pg.Pool({

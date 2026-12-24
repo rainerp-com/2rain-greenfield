@@ -26,6 +26,8 @@ export const LinkedHereRequirement = z.strictObject({
   states: z.array(label).min(1).max(12),
   /** A record nothing links to may still move. */
   whenNone: z.literal('allow').optional(),
+  /** EVERY-LINKED-1: and it stays so while the record is finished. */
+  stays: z.literal(true).optional(),
 });
 /** Nothing is left of what this count of the lines measures. */
 export const CountedRequirement = z.strictObject({
@@ -42,14 +44,20 @@ type RecordFactDefinition = Extract<
 
 /** What a record type offers; absent where it has none. */
 export interface RecordFactOffers {
-  readonly linkedHere?: readonly LinkedHere[];
+  readonly linkedHere?: readonly (LinkedHere & {
+    /** EVERY-LINKED-1: they can be kept so on a finished record. */
+    readonly stays?: true;
+  })[];
   readonly counts?: readonly LineCount[];
 }
 export function recordFactOffers(
   source: unknown,
   entityId: string,
+  canStay: (sourceEntityId: string) => boolean = () => false,
 ): RecordFactOffers {
-  const linkedHere = linkedHereOf(source, entityId);
+  const linkedHere = linkedHereOf(source, entityId).map((from) =>
+    canStay(from.sourceEntityId) ? { ...from, stays: true as const } : from,
+  );
   const counts = lineCountsOf(source, entityId);
   return {
     ...(linkedHere.length ? { linkedHere } : {}),
@@ -95,9 +103,14 @@ export function recordFactCondition(
     relationId: from.relationId,
     stateIds,
     ...(requires.whenNone ? { whenNone: requires.whenNone } : {}),
+    ...(requires.stays ? { stays: requires.stays } : {}),
     otherwise,
   };
 }
+
+/** EVERY-LINKED-1: said wherever the rule stays, for lines and linked ones. */
+export const staysSentence = (type: string, linked: string): string =>
+  `And it stays so: while a ${type} is in the stage this leads to, or in one it can only come to from there, a ${linked} record that is not can no longer be added, reopened, brought back or linked to it, by anybody. The refusal says that the ${type} is finished, also to a person who may not read it. Take the ${type} back first. One that was open before can still be corrected and finished.`;
 
 /** The sentence the form, the assistant and the approver read. */
 export function recordFactSentence(
@@ -126,7 +139,7 @@ export function recordFactSentence(
       (state) => from?.states.find((one) => one.id === state)?.label ?? state,
     ),
   );
-  return `${moves} on ${type} ${ends} while a ${linked} record that links to it is not ${wanted}. Which ones is told only to a person who may read them. A ${type} that no ${linked} record links to ${condition.whenNone ? 'is not affected' : `${ends} too`}. An archived one is not looked at.${condition.otherwise === 'refuse' ? ` With more than ${String(MAX_LINKED_HERE)} that are not archived it is refused. This is looked at when the action is made: a ${linked} record can still be added or reopened afterwards.` : ''}`;
+  return `${moves} on ${type} ${ends} while a ${linked} record that links to it is not ${wanted}. Which ones is told only to a person who may read them. A ${type} that no ${linked} record links to ${condition.whenNone ? 'is not affected' : `${ends} too`}. An archived one is not looked at.${condition.otherwise === 'refuse' ? ` With more than ${String(MAX_LINKED_HERE)} that are not archived it is refused.${condition.stays ? ` ${staysSentence(type, linked)}` : ` This is looked at when the action is made: a ${linked} record can still be added or reopened afterwards.`}` : ''}`;
 }
 
 /** What the assistant may choose, by listed IDs. */
@@ -137,6 +150,7 @@ export const DRAFTER_RECORD_FACTS = {
       link: id,
       states: z.array(id).min(1).max(12),
       whenNone: z.literal('allow').optional(),
+      stays: z.literal(true).optional(),
     })
     .optional(),
   /** Or: a listed count of its lines has nothing left. */
@@ -144,11 +158,11 @@ export const DRAFTER_RECORD_FACTS = {
 } as const;
 
 export const RECORD_FACT_GUIDANCE =
-  'For a listed record type that other record types with stages link to, linkedHereIn (link and states, both by their listed IDs) makes the action wait until every record that links to it is in one of those stages ("Close the job only when every visit is finished"); a record nothing links to is refused too unless whenNone is allow. countedInFull with a listed count makes it wait until nothing on its lines is left to count ("Close the order only when everything is delivered"). Only an action can look at either: no list filter, printed document or formula.';
+  'For a listed record type that other record types with stages link to, linkedHereIn (link and states, both by their listed IDs) makes the action wait until every record that links to it is in one of those stages ("Close the job only when every visit is finished"); a record nothing links to is refused too unless whenNone is allow. stays true, only where the list says it can stay so and never with warn, also refuses to add or reopen an unfinished one on the record once it is finished. countedInFull with a listed count makes it wait until nothing on its lines is left to count ("Close the order only when everything is delivered"). Only an action can look at either: no list filter, printed document or formula.';
 
 /** The offers of one record type, as a line of the assistant's list. */
 export const offeredRecordFacts = (target: RecordFactOffers): string =>
-  `${target.linkedHere?.length ? `. Linked here (linkedHereIn is possible) ${target.linkedHere.map((from) => `${from.relationId} from ${from.label}: stages ${from.states.map((one) => `${one.id} "${one.label}"`).join(', ')}`).join('; ')}` : ''}${target.counts?.length ? `. Counts of its lines (countedInFull is possible) ${target.counts.map((count) => `${count.measureId} "${count.linesLabel} counted by ${count.countedBy}"`).join(', ')}` : ''}`;
+  `${target.linkedHere?.length ? `. Linked here (linkedHereIn is possible) ${target.linkedHere.map((from) => `${from.relationId} from ${from.label}${from.stays ? ' (stays is possible)' : ''}: stages ${from.states.map((one) => `${one.id} "${one.label}"`).join(', ')}`).join('; ')}` : ''}${target.counts?.length ? `. Counts of its lines (countedInFull is possible) ${target.counts.map((count) => `${count.measureId} "${count.linesLabel} counted by ${count.countedBy}"`).join(', ')}` : ''}`;
 
 /** The assistant's choice as a requirement by labels; null when it asked for
  * neither fact, an error when what it chose is not on the list. */
@@ -170,7 +184,8 @@ export function draftedRecordFact(
     'message',
   ];
   const wanted = linkedHereIn as
-    { link: string; states: string[]; whenNone?: 'allow' } | undefined;
+    | { link: string; states: string[]; whenNone?: 'allow'; stays?: true }
+    | undefined;
   const from = target?.linkedHere?.find(
     (one) => one.relationId === wanted?.link,
   );
@@ -194,6 +209,7 @@ export function draftedRecordFact(
         link: wanted.link,
         states: states as string[],
         ...(wanted.whenNone ? { whenNone: wanted.whenNone } : {}),
+        ...(wanted.stays ? { stays: wanted.stays } : {}),
       }
     : { kind: 'countedInFull', count: String(countedInFull) };
 }

@@ -330,6 +330,7 @@ import {
   type RecordHolder,
 } from './record-holds.js';
 import { unmetConditions, type ConditionNames } from './move-conditions.js';
+import { notWhileFinished, outsideBefore } from './record-stays.js';
 import { ownClockOuts } from './record-finish.js';
 import { factCatalogs } from './record-facts.js';
 import { recordFactReads } from '../../canonical-model/src/record-fact.js';
@@ -10261,6 +10262,18 @@ async function executeMutationOnClient(
       : null;
   const orderedFor =
     ordering && (await lockOrderedForLine(client, storage, ordering));
+  // EVERY-LINKED-1: what was open on a finished record already is not trapped.
+  const outside =
+    definition.effect.kind === 'createRecordEffect'
+      ? []
+      : await outsideBefore(
+          client,
+          storage,
+          parsePinnedOperationCatalog(
+            request.view.projections.operation.payload,
+          ),
+          { entityId: entity.entityId, recordId: input.recordId },
+        );
   switch (definition.effect.kind) {
     case 'createRecordEffect':
       await insertRecord(
@@ -10384,6 +10397,20 @@ async function executeMutationOnClient(
     definition.effect.kind === 'setRelationEffect'
   )
     await settleReturnedLine(client, storage, entity, request, input);
+  // EVERY-LINKED-1: a created one was asked by `insertRecord`.
+  if (
+    definition.effect.kind !== 'createRecordEffect' &&
+    definition.effect.kind !== 'archiveRecordEffect'
+  )
+    await requireStays(
+      client,
+      storage,
+      request.view.projections.operation.payload,
+      entity.entityId,
+      input.recordId,
+      definition.operationId,
+      outside,
+    );
   if (definition.effect.kind !== 'createRecordEffect')
     await settleHeldLine(client, storage, entity, request, input);
   if (
@@ -10796,6 +10823,7 @@ async function insertRecord(
      VALUES (${parameters.join(', ')})`,
     values,
   );
+  await requireStays(client, storage, catalog, entity.entityId, input.recordId);
   if (entity.legalEntity) {
     // The company the row was written with, as stored by this insert.
     const slot = parameters[columns.indexOf(entity.legalEntity.column)];
@@ -10810,6 +10838,29 @@ async function insertRecord(
       );
     await recordCreations(client, entity, company, [input.recordId]);
   }
+}
+
+/** EVERY-LINKED-1: what hangs on a finished record stays as it was asked for,
+ * whichever writer comes; the refusal rolls the write back. */
+async function requireStays(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  catalog: unknown,
+  entityId: string,
+  recordId: string,
+  operationId?: string,
+  before?: Awaited<ReturnType<typeof outsideBefore>>,
+): Promise<void> {
+  const sentence = await notWhileFinished(
+    client,
+    storage,
+    parsePinnedOperationCatalog(catalog),
+    { entityId, recordId, operationId },
+    recordNames(client, storage, new Map(), new Set()),
+    before,
+  );
+  if (sentence)
+    throw failure('MODULE_TRANSITION_GUARD_REFUSED', sentence, operationId);
 }
 
 async function requireExistingParentGuards(

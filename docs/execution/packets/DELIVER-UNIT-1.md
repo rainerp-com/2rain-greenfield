@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Lane 2026-12-23, `packet/DELIVER-UNIT-1` from `packet/BATCH-263` 088454c48, with LEDGER-ENTRIES-1 merged in. Tier: Critical (stock, bookings). Reader 197, migration 0276 (0273 in its lane). No permission, grant, role, change kind or setting is added.
+Lane 2026-12-23, `packet/DELIVER-UNIT-1` from `packet/BATCH-263` 088454c48, with LEDGER-ENTRIES-1 merged in. Tier: Critical (stock, bookings). Reader 197, migration 0277 (0273 in its lane). No permission, grant, role, change kind or setting is added.
 
 ## What it does
 A driver presses "Delivered" on the delivery job. The page says which unit goes out, from which place to which, from which day and time the hire counts, how to give the real time if it was earlier, which other booked units this does NOT hand over, and how to undo it. After the yes the job is done, the unit has left stock and the hire is out: all three in one commit, or none. A pick-up job does the same the other way, and opens the return check if the booking's own Return does.
@@ -12,7 +12,7 @@ Two trades use the same part: rental (delivery and pick-up of a hire) and repair
 - One engine: what the booking's own button does after its checks is now `unit-stock-transfer.ts`, and both the button and the step (`linked-step-stock.ts`) call it. The step gives the stock kernel the connection of the action, so there is one transaction.
 - Locks (ADR-0093, ADR-0094 point 9): the stock of every unit of the list first, in one order, then the press's key, the job, the booking, the unit, the item and places. With two journal entries in one press the unit's keys stay first in the plan of LEDGER-ENTRIES-1.
 - The stock approval is given before the transaction, so a press needs no second connection.
-- A review tries the list out in a transaction that cannot commit. 0276 lets that trial write the approval row it needs itself, only there, only for the person who reviews; nothing stays.
+- A review tries the list out in a transaction that cannot commit. 0277 lets that trial write the approval row it needs itself, only there, only for the person who reviews; nothing stays.
 
 ## Claims, and where each is proven
 1. Exactly one unit moves, with its job and its hire, or nothing: `delivered-unit` (0/1 at both places, four movements after the round trip, a planted fault after the posting).
@@ -30,8 +30,8 @@ Two trades use the same part: rental (delivery and pick-up of a hire) and repair
 - A unit marked down is refused by the booking engine, as on the booking's own button. The job says so before the yes, with the stage and the record that has it, as far as the person may read that.
 - The real time is asked only where the unit is stock; other linked steps keep recording the moment of the yes.
 - The time field stays for a role with 0 late days: the engine takes an earlier time of the same day there, which is the one-day hire of the review's blocker 2. The page says how far back the role goes, and refuses more before the yes.
-- Once the hours are over the engine marks the booking a no-show by itself; its own Hand over still takes the real time from there, so this one does too. 0276 adds that booking to what the step reads. One a person marked stays closed.
-- 0276 replaces the bodies of two functions (0099, 0139) and gives nobody anything new. Next free number, without a gap.
+- Once the hours are over the engine marks the booking a no-show by itself; its own Hand over still takes the real time from there, so this one does too. 0277 adds that booking to what the step reads. One a person marked stays closed.
+- 0277 replaces the bodies of two functions (0099, 0139) and gives nobody anything new. Next free number, without a gap.
 - The refusal "Remove that linked step first" is gone from the stock setting: a role may become stock while a step uses it. The approver reads that those steps move stock from then on.
 - Kept refused: a Return that opens a record beside a step that drafts or posts, on an action that needs an approval, or on one a customer decides.
 - Controls of older packets whose text moved name the new place; their claims are the same (GREEN-TAG-1, LINKED-STEP S1 and S2, UNIT-EXCHANGE-1, UNIT-STOCK-1, X9-S1B).

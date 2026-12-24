@@ -56,7 +56,7 @@
     {
       "name": "x9-grant",
       "claim": "The kernel requires a matching durable human confirmation.",
-      "file": "db/migrations/0276_reviewed_unit_steps.sql",
+      "file": "db/migrations/0277_reviewed_unit_steps.sql",
       "original": "IF NOT FOUND THEN RAISE EXCEPTION 'inventory.documentApprovalRequired'; END IF;\n  IF NOT EXISTS",
       "replacement": "IF NOT FOUND THEN RETURN; END IF;\n  IF NOT EXISTS",
       "test": {
