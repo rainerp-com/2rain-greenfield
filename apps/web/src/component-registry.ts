@@ -127,7 +127,10 @@ import {
   type RecordMergeAsk,
   type RecordMergeStanding,
 } from './record-merge.js';
-import { labelOrName } from '../../../packages/canonical-model/src/called-by-number.js';
+import {
+  calledByNumber,
+  labelOrName,
+} from '../../../packages/canonical-model/src/called-by-number.js';
 import {
   AFTER_NEWER_WORDS,
   giveNumbersHref,
@@ -1627,7 +1630,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
           progressWithheld: data.declaredList.progressWithheld ?? null,
           supplyWithheld: data.declaredList.supplyWithheld ?? null,
           recordLabel,
-          records: totalled.records,
+          records: withStandInNames(context, totalled.records),
           // The row's record page, at the section its action names -- only a
           // section the page's composition declares (the validator refuses any
           // other), so a link never promises a place the page does not have.
@@ -5549,6 +5552,26 @@ function renderDuePanel(context: SurfaceComponentContext): string {
   const { rows, today } = data.due;
   const own = (data.composition?.record ?? data.records[0])?.recordId;
   return `<section class="panel" data-due-panel="due"><h2>Due</h2>${rows.length ? dueTable(rows, context, `Worked out for ${today}`, own) : '<p>Nothing is due again on this record.</p>'}${dueMore(data.due)}</section>`;
+}
+
+/** NUMBER-OWN-1: in the list of a type called by its number, a record without
+ * one is called, and opened, by the name it had. */
+function withStandInNames(
+  context: SurfaceComponentContext,
+  records: readonly SemanticRecordDto[],
+): readonly SemanticRecordDto[] {
+  const catalog = context.view.projections.query.payload;
+  const entityId = surfaceSourceEntityId(context.view, context.surface);
+  const called = entityId ? calledByNumber(catalog, entityId) : undefined;
+  if (!called) return records;
+  const field = called.numberFieldId;
+  return records.map((record) => {
+    const own = record.values[field] ?? null;
+    const name = labelOrName(catalog, record, field, own);
+    return name === own
+      ? record
+      : { ...record, values: { ...record.values, [field]: name } };
+  });
 }
 
 /** NUMBER-OWN-1: from a type's list to its records without a number. */

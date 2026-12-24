@@ -4,6 +4,12 @@
  * number people typed. Zones are shared by every company. Test words only: no
  * runtime code knows them.
  */
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import {
+  draftOpenedRecord,
+  openedRecordTargets,
+} from '../../packages/customization/src/index.js';
+
 const N = 'northstar.app:';
 const entity = (local: string) => `${N}entity.${local}`;
 const field = (local: string) => `${N}field.${local}`;
@@ -85,3 +91,100 @@ export const NUMBERED = {
     earlier: 'inOrder',
   }),
 } as const;
+
+export const ORDERS = 'custom_orders';
+const state = (local: string) => `${N}state.${local}`;
+type Row = Record<string, unknown>;
+const onlyRaise = (authored: Row) =>
+  (authored.documentGenerations as { operationId: string }[])[0]!.operationId;
+
+/** Every other way a job is made: from an Order, by its button, by a move that
+ * presses that button, and by a move that opens one. */
+export const WAYS_SETUP = [
+  {
+    name: 'Jobs with stages, and orders that make them',
+    draft: () => ({
+      kind: 'changeSet',
+      patches: [
+        type('Jobs', [text('Title', true)]),
+        {
+          kind: 'declareLifecycle',
+          entity: entity(JOBS),
+          initial: 'Planned',
+          states: [
+            { label: 'Planned' },
+            { label: 'Closed', role: 'success', locked: true },
+          ],
+          transitions: [{ label: 'Close', from: 'Planned', to: 'Closed' }],
+        },
+        type('Orders', [text('Name', true)]),
+        {
+          kind: 'declareLifecycle',
+          entity: entity(ORDERS),
+          initial: 'New',
+          states: [
+            { label: 'New' },
+            { label: 'Accepted', role: 'inProgress' },
+            { label: 'Inspected', role: 'success' },
+          ],
+          transitions: [
+            { label: 'Accept', from: 'New', to: 'Accepted' },
+            { label: 'Inspect', from: 'New', to: 'Inspected' },
+          ],
+        },
+        {
+          kind: 'addLink',
+          entity: entity(JOBS),
+          target: entity(ORDERS),
+          label: 'Order',
+          required: false,
+        },
+        {
+          kind: 'declareDocumentGeneration',
+          schemaVersion: 'v6',
+          label: 'Make job',
+          source: entity(ORDERS),
+          target: {
+            kind: 'create',
+            entity: entity(JOBS),
+            backLink: `${N}relation.${JOBS}_order`,
+            header: [
+              { from: field(`${ORDERS}_name`), to: field(`${JOBS}_title`) },
+            ],
+            repeat: 'eachPress',
+          },
+        },
+      ],
+    }),
+  },
+  {
+    name: 'Accepting an order makes its job',
+    draft: (authored: Row) => ({
+      kind: 'addLinkedStep',
+      entity: entity(ORDERS),
+      action: 'Accept',
+      operation: onlyRaise(authored),
+    }),
+  },
+  {
+    name: 'Inspecting an order opens a job',
+    draft: (authored: Row) => {
+      const targets = openedRecordTargets(
+        normalizeApplicationPackage(authored),
+      );
+      const target = targets.find(
+        (one) =>
+          one.entityId === entity(ORDERS) &&
+          one.opens.id === entity(JOBS) &&
+          one.action === 'Inspect',
+      )!;
+      return draftOpenedRecord(targets, target.operation, {
+        record: target.opens.id,
+        link: target.links[0]!.id,
+        copies: [{ to: field(`${JOBS}_title`), from: field(`${ORDERS}_name`) }],
+      });
+    },
+  },
+];
+export const makeJob = onlyRaise;
+export const CLOSED = state(`${JOBS}_closed`);

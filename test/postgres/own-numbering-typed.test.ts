@@ -33,6 +33,21 @@ test('a typed number goes on by itself', { timeout: 900_000 }, (t) =>
       (await w.world.read(AGREEMENTS, id)).values[NUMBER];
     const draft = (member: Record<string, unknown>) =>
       w.service.draft(member as unknown as CustomizationPatch, 'visualBuilder');
+    /** The test's clock is no table of a release: away while one goes live. */
+    const goLive = async (patchId: string) => {
+      const { rows } = await w.pool.query<{ instant: Date }>(
+        'DELETE FROM public.booking_test_clock RETURNING instant',
+      );
+      await w.pool.query('DROP TABLE public.booking_test_clock');
+      const live = await w.service.activate(patchId as never);
+      await w.pool.query(
+        'CREATE TABLE public.booking_test_clock(instant timestamptz NOT NULL)',
+      );
+      await w.pool.query('INSERT INTO public.booking_test_clock VALUES ($1)', [
+        rows[0]!.instant,
+      ]);
+      return live;
+    };
     const zone = async (name: string) => {
       const recordId = randomUUID();
       await w.press(`${ZONES}_create`, {
@@ -143,10 +158,7 @@ test('a typed number goes on by itself', { timeout: 900_000 }, (t) =>
         const change = await draft(NUMBERED.zones.draft());
         assert.ok(change.status === 'drafted', JSON.stringify(change));
         await w.service.approve(change.patchId);
-        assert.equal(
-          (await w.service.activate(change.patchId)).status,
-          'activated',
-        );
+        assert.equal((await goLive(change.patchId)).status, 'activated');
         const zoneNumber = async (id: string) =>
           (await w.world.read(ZONES, id)).values[
             field(`${ZONES}_zone_number`)
