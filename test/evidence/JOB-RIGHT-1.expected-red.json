@@ -72,8 +72,8 @@
       "name": "kept-named-action-refused",
       "claim": "An action the owner names may write a value the lines read.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "    { ...derived.input, rederived: true },",
-      "replacement": "    { ...derived.input },",
+      "original": "    rederived: true,\n",
+      "replacement": "\n",
       "test": {
         "files": ["test/postgres/kept-figures.test.ts"]
       },

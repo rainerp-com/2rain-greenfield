@@ -7752,6 +7752,7 @@ async function rederiveLine(
     patch: {},
     relations: {},
     systemInput: null,
+    rederived: true,
     ...(company ? { editCompany: company } : {}),
   };
   const derived = await deriveStoredDecimals(
@@ -7770,7 +7771,7 @@ async function rederiveLine(
     { ...request, definition: lineUpdate, input: { recordId, patch: {} } },
     storage,
     line,
-    { ...derived.input, rederived: true },
+    derived.input,
     verifying,
     new Set(),
     writeInvariants,
