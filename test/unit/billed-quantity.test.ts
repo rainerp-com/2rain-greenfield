@@ -456,6 +456,46 @@ test('added units are billed where each day costs the same whatever came before,
   assert.throws(() => started.press(days(14)), /billing\.quantityAdded/u);
 });
 
+test('LIMIT: one price per 4 weeks and no other is counted month by month, so a raise at a 28-day border stops in words', () => {
+  const four = rule(
+    [time({ fourWeek: 'four' })],
+    { four: '250' },
+    { kind: 'fixedDays', days: 28 },
+  );
+  const press = (on: ReturnType<typeof agreement>, k: number) => {
+    const cents = on.press(days(28 * k)).reduce((sum, l) => sum + l.cents, 0);
+    on.issue();
+    return cents;
+  };
+  // As before this packet: 31 days of a month are two started 4 weeks.
+  const one = agreement(four);
+  assert.deepEqual(
+    [1, 2, 3, 4].map((k) => press(one, k)),
+    [25000, 50000, 25000, 50000],
+  );
+  const on = agreement(four);
+  on.now('2');
+  assert.deepEqual([press(on, 1), press(on, 2)], [50000, 100000]);
+  on.now('3');
+  assert.throws(
+    () => press(on, 3),
+    /This record was invoiced for 2 until 25 Feb and has 3 now\./u,
+  );
+  // The same price as one stretch has no such border.
+  const stretch = agreement(
+    rule(
+      [time({ fourWeek: 'four' })],
+      { four: '250' },
+      { kind: 'fixedDays', days: 28 },
+      { pricingWindow: 'serviceTerm' },
+    ),
+  );
+  stretch.now('2');
+  assert.deepEqual([press(stretch, 1), press(stretch, 2)], [50000, 50000]);
+  stretch.now('3');
+  assert.equal(press(stretch, 3), 75000);
+});
+
 test('a service whose quantity never changed is rated by the evidence it always was', () => {
   const digests = (keep: boolean) => {
     const on = agreement(MONTHLY);
