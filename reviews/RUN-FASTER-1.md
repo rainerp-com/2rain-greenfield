@@ -28,7 +28,7 @@ None.
 ## Is the saving measured?
 Partly. The inputs are measured, the result is a simulation; no run of this branch exists yet.
 - Measured: the three runs took 43.5, 40.9 and 43.0 minutes with about 180 jobs at once. One long shard that started late set the end (shard 321: 25.9 minutes, started at minute 15).
-- I sampled 14 retagged files in the evidence of those runs. The new estimates are the medians, 0 to 6 % high. That is the safe side.
+- I sampled 12 retagged files in the evidence of those runs. The new estimates are the medians, 0 to 6 % high. That is the safe side.
 - My own simulation (real job times, 180 at once, observed noise) gives about 42 to 45 minutes before and 34 to 35 after, roll-up included. The record says 42 before and 29 to 31 after. Expect 8 to 11 minutes saved, not a promise of 30.
 - Machine time goes up a little, about 2 hours on 67, because 96 more jobs each install first.
 
