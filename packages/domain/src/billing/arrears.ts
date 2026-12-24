@@ -176,7 +176,7 @@ export function dueAdvanceCycles(
   plan: BillingPlan,
   evidence: Pick<
     BillingQuoteEvidence,
-    'zone' | 'anchor' | 'asOf' | 'serviceEnd'
+    'zone' | 'anchor' | 'asOf' | 'serviceEnd' | 'noMinimum'
   >,
 ) {
   const calendar = new BillingCalendar(instant(evidence.anchor), evidence.zone);
@@ -197,7 +197,7 @@ export function dueAdvanceCycles(
         ? owedAdvanceOccurrences(
             calendar,
             c.occurrence.cadence,
-            c.minimumTerm,
+            evidence.noMinimum ? undefined : c.minimumTerm,
             instant(evidence.asOf),
             end,
           ).owed.map((o) => ({
@@ -391,8 +391,9 @@ export function reviewArrearsCharges(
     snapshot: ServiceUseSnapshotSchema.parse(input.snapshot),
   };
   // Early return is a rule key: it is rated under calculation v4 only, so a
-  // plan that does not declare it cannot be handed one.
-  if (use?.earlyReturn && !hasBillingRules(plan))
+  // plan that does not declare it cannot be handed one. LOST-UNIT-1B: a use that
+  // ended with a loss is no early return, whatever the plan declares.
+  if (use?.earlyReturn && !evidence.noMinimum && !hasBillingRules(plan))
     throw new Error('Early return requires calculation v4');
   // Advance fees are rated on the agreed interval, so its end is kept before
   // actual use moves the service end.
@@ -402,7 +403,7 @@ export function reviewArrearsCharges(
     startService(evidence, use, options);
     // Before the service end moves: the agreed end compared is the record's.
     serviceUseRefusal(use, evidence);
-    const term = use.earlyReturn?.minimumTerm;
+    const term = evidence.noMinimum ? undefined : use.earlyReturn?.minimumTerm;
     evidence.serviceEnd = serviceUseEnd(
       use.snapshot,
       use.subjectId,

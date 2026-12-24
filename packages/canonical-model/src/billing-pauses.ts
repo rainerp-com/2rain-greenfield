@@ -24,7 +24,9 @@ export function recordsPauses(
   return rows(source, 'operations').some(
     (op) =>
       op.lifecycle !== 'retired' &&
-      (op.booking as Row | undefined)?.records !== undefined &&
+      ['pauses', 'chargeStops'].includes(
+        String((op.booking as Row | undefined)?.records),
+      ) &&
       (records === undefined || (op.booking as Row).records === records) &&
       (op.booking as Row).ownerEntity === ownerEntity,
   );

@@ -526,6 +526,28 @@ const choosesRates = (c: TimeComponent) =>
   !c.minimumDuration &&
   !c.discount &&
   c.partialTime === 'wholeStarted';
+const MINIMUMS: ReadonlySet<string> = new Set([
+  'minimumMoney',
+  'minimumDuration',
+  'minimumTerm',
+]);
+/** LOST-UNIT-1B: the parts of a rule with none of its minimums. */
+const withoutMinimum = (
+  plan: Pick<BillingPlan, 'components'>,
+): BillingPlan['components'] =>
+  plan.components.map(
+    (c) =>
+      Object.fromEntries(
+        Object.entries(c).filter(([key]) => !MINIMUMS.has(key)),
+      ) as unknown as typeof c,
+  );
+/** Whether a rule may charge more than the time there was. */
+export const statesMinimum = (plan: Pick<BillingPlan, 'components'>): boolean =>
+  plan.components.some((c) =>
+    Object.entries(c).some(
+      ([key, value]) => MINIMUMS.has(key) && value !== undefined,
+    ),
+  );
 function calculate(
   planInput: unknown,
   evidenceInput: unknown,
@@ -580,8 +602,9 @@ function calculate(
     hasBillingRules(plan) !== (algorithm === BILLING_RULES_CALCULATION)
   )
     throw new Error('Billing rate rules require calculation v4');
-  const advance = plan.components.filter(isAdvanceFee);
-  const advanceTime = plan.components.filter(isAdvanceTime);
+  const components = e.noMinimum ? withoutMinimum(plan) : plan.components;
+  const advance = components.filter(isAdvanceFee);
+  const advanceTime = components.filter(isAdvanceTime);
   const advancing = advance.length > 0 || advanceTime.length > 0;
   if (advancing && (!cycle || e.agreedEnd === undefined))
     throw new Error(
@@ -647,8 +670,8 @@ function calculate(
       e.pauses.length ||
       e.periodMeter.opening.at !== e.periodStart ||
       e.periodMeter.closing.at !== e.coverageThrough ||
-      !plan.components.some((c) => c.kind === 'meter') ||
-      plan.components.some(
+      !components.some((c) => c.kind === 'meter') ||
+      components.some(
         (c) =>
           c.kind === 'meter' &&
           (c.streamId !== e.periodMeter!.streamId ||
@@ -671,7 +694,7 @@ function calculate(
       (a, b) => order(a.streamId, b.streamId) || order(a.id, b.id),
     );
     for (const r of e.meterReadings) {
-      const meter = plan.components.find(
+      const meter = components.find(
         (c) => c.kind === 'meter' && c.streamId === r.streamId,
       );
       if (
@@ -692,7 +715,7 @@ function calculate(
   // `serviceTerm`: one window from the first charged moment, on a calendar of
   // its own that starts there. Invoice cycles stay on the service calendar.
   // Advance time charges from the agreed start whatever the use.
-  const opening = plan.components.some(isAdvanceTime)
+  const opening = components.some(isAdvanceTime)
     ? anchor
     : coverage.active[0]?.start;
   const term =
@@ -1493,7 +1516,7 @@ function calculate(
   const spare = hasBillingPriceReached(plan);
   for (const declared of advanceOnly
     ? advanceTime
-    : plan.components.filter((c) => c.kind === 'time')) {
+    : components.filter((c) => c.kind === 'time')) {
     const c = declared;
     if (e.basis === 'usageOnly')
       throw new Error('Time component requires service intervals');
@@ -1832,7 +1855,7 @@ function calculate(
   // cycle, never clipped to the review instant, together with any actual use
   // through it (an overrun past the agreed end is billed on top). An early
   // end never reduces an opened cycle (keepPaidPeriod).
-  for (const c of advanceOnly ? advance : plan.components) {
+  for (const c of advanceOnly ? advance : components) {
     if (c.kind === 'fixed') {
       const fee = c.occurrence;
       // A per-quantity fee multiplies by the service's one commercial
@@ -2091,7 +2114,7 @@ function calculate(
   // rated after them on the base's exact gross or net, rounded once. Its
   // rate is read at the base line's opening (for time, the first positive
   // pricing window, as for the enrollment minimum).
-  for (const c of plan.components) {
+  for (const c of components) {
     if (c.kind !== 'percentage') continue;
     for (const base of rated.filter(
       (r) => r.componentId === c.base.componentId,

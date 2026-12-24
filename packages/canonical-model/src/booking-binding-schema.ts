@@ -357,6 +357,8 @@ const bookingLost = z.object({
   since: z.string(),
   until: z.string(),
   exchanged: z.boolean(),
+  /** Nothing else of the record goes on: its own dates end with it too. */
+  alone: z.boolean(),
 });
 export type BookingLost = z.infer<typeof bookingLost>;
 /** UNIT-EXCHANGE-1: one booking that was exchanged, with each unit it had. A

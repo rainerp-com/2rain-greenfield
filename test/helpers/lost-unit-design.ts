@@ -8,6 +8,9 @@
 import assert from 'node:assert/strict';
 
 import {
+  bookableResourceTargets,
+  bookingOwnerTargets,
+  draftBookingSlot,
   draftLineBilling,
   draftPriceRule,
   draftSlotExchange,
@@ -261,9 +264,32 @@ export const LOST_STEPS: readonly Step[] = [
   ...lossSetup,
   ...reportLost,
 ];
+const weekly = {
+  record: order,
+  name: 'Time rates',
+  unit: 'day',
+  also: ['week'],
+  schedule: 'days7',
+  currency: 'CAD',
+  customer: relation(`${TYPES.rental}_customer`),
+  currencyField: field(`${TYPES.rental}_currency`),
+  start: field(`${TYPES.rental}_starts_at`),
+  end: field(`${TYPES.rental}_ends_at`),
+  zone: 'America/Edmonton',
+  invoice: { target: entity(TYPES.invoice) },
+} as const;
+/** And at least fourteen days of it, whenever it comes back. */
+const atLeast = (patch: CustomizationPatch): CustomizationPatch => {
+  const rule = structuredClone(patch) as unknown as Row;
+  const bind = (rule.patches as Row[]).find((p) => p.kind === 'bindRatePlan')!;
+  const { earlyReturn } = bind.source as { earlyReturn: Row };
+  earlyReturn.minimumTerm = { period: 'day', count: 14 };
+  return rule as unknown as CustomizationPatch;
+};
 /**
  * The same company where hand-overs move no stock, the time is billed every
- * seven days and charged until the agreed end, and a unit can be exchanged.
+ * seven days and charged until the agreed end and for fourteen days at least,
+ * and a unit can be exchanged.
  */
 export const LOST_BARE_STEPS: readonly Step[] = LOST_STEPS.flatMap(
   (step): readonly Step[] => {
@@ -273,22 +299,13 @@ export const LOST_BARE_STEPS: readonly Step[] = LOST_STEPS.flatMap(
         {
           name: step.name,
           draft: (authored) =>
-            draftPriceRule(authored, {
-              record: order,
-              name: 'Time rates',
-              unit: 'day',
-              also: ['week'],
-              schedule: 'days7',
-              currency: 'CAD',
-              customer: relation(`${TYPES.rental}_customer`),
-              currencyField: field(`${TYPES.rental}_currency`),
-              start: field(`${TYPES.rental}_starts_at`),
-              end: field(`${TYPES.rental}_ends_at`),
-              zone: 'America/Edmonton',
-              slot: LOST_SLOT,
-              early: 'agreedEnd',
-              invoice: { target: entity(TYPES.invoice) },
-            }),
+            atLeast(
+              draftPriceRule(authored, {
+                ...weekly,
+                slot: LOST_SLOT,
+                early: 'agreedEnd',
+              }),
+            ),
         },
       ];
     if (step.name === 'What a role books can be reported lost')
@@ -308,5 +325,38 @@ export const LOST_BARE_STEPS: readonly Step[] = LOST_STEPS.flatMap(
     return [step];
   },
 );
+/** As that one, billed by the order's own dates, and an order may book a spare
+ * unit beside the first. */
+export const LOST_DATES_STEPS: readonly Step[] = [
+  ...LOST_BARE_STEPS.map((step) =>
+    step.name === 'Time rates'
+      ? {
+          name: step.name,
+          draft: (authored: Parameters<Step['draft']>[0]) =>
+            draftPriceRule(authored, weekly),
+        }
+      : step,
+  ),
+  {
+    name: 'A rental order may book a spare unit',
+    draft: (authored) =>
+      draftBookingSlot(
+        bookableResourceTargets(authored as never),
+        bookingOwnerTargets(authored as never),
+        {
+          kind: 'declareBookingSlot',
+          bookingSlot: {
+            action: 'declare',
+            ownerEntityId: order,
+            resourceEntityId: unit,
+            role: 'spare',
+            roleLabel: 'Spare unit',
+            fulfilment: 'tracked',
+            maxBackdateDays: 31,
+          },
+        },
+      ),
+  },
+];
 export const composeLost = (steps = LOST_STEPS) => composeSteps(steps);
 export type { CustomizationPatch };

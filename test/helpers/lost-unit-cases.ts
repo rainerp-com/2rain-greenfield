@@ -154,14 +154,46 @@ export const LOST_CASES: readonly LostCase[] = [
         patch: { [`northstar.app:field.${TYPES.unit}_replacement_price`]: '0' },
       });
       const known = ids(await w.bills());
-      await w.report(rental, w.day(-3));
-      const [bill] = await w.bills(known);
+      const stock = await w.stock();
+      const entries = (await w.journal()).length;
+      const key = randomUUID();
+      const reviewed = await w.report(rental, w.day(-3), key);
+      // Asked again, it says the same and does nothing.
+      assert.equal(
+        (await w.confirm(REPORT, reviewed, key)).outcome,
+        'succeeded',
+      );
+      const [bill, ...others] = await w.bills(known);
+      assert.deepEqual(others, []);
       assert.equal(Number(bill!.total), 525);
+      assert.equal(bill!.state, 'open');
       assert.equal(await w.state(TYPES.unit, unit), 'lost');
-      // That invoice is the undo's to void, though no line of the loss is on it.
+      // That invoice is the undo's too, though no line of the loss is on it:
+      // money used on it is named, and it is made void with the rest.
+      const paid = await w.pay(bill!.id, '100');
+      await refused(
+        w,
+        UNDO,
+        rental,
+        new RegExp(
+          `Invoice ${bill!.number!} cannot be made void: ${paid.number} is used on it`,
+          'u',
+        ),
+      );
+      await paid.release();
       await w.undo(rental);
       assert.equal((await w.bills(known))[0]!.state, 'void');
       assert.equal(await w.state(TYPES.unit, unit), 'available');
+      assert.deepEqual(await w.stock(), stock);
+      const all = (await w.journal()).slice(entries).map(({ lines }) => lines);
+      assert.deepEqual(all.slice(0, 2), [
+        ['1200 C 940000', '5000 D 940000'],
+        ['1100 D 52500', '4000 C 52500'],
+      ]);
+      assert.deepEqual(all.slice(-2), [
+        ['1100 C 52500', '4000 D 52500'],
+        ['1200 D 940000', '5000 C 940000'],
+      ]);
     },
   },
   {
@@ -178,6 +210,21 @@ export const LOST_CASES: readonly LostCase[] = [
       const reviewed = await w.review(REPORT, rental, w.lostOn(w.day(-6)));
       assert.match(w.said(reviewed), /Total CAD 11425\.00/u);
       await w.report(rental, w.day(0));
+    },
+  },
+  {
+    name: 'lost today: a minute that passes between reading and the yes changes nothing',
+    async run(w) {
+      const rental = await w.out('Hire 12', await w.unit('Loader 12'), 10);
+      const known = ids(await w.bills());
+      const reviewed = await w.review(REPORT, rental, w.lostOn(w.day(0)));
+      assert.ok(reviewed.grant, w.said(reviewed));
+      const total = /Total CAD ([0-9]+[.][0-9]{2})/u.exec(w.said(reviewed))![1];
+      await w.daysBack(-70 / 86_400, async () => {
+        const done = await w.confirm(REPORT, reviewed);
+        assert.equal(done.outcome, 'succeeded');
+      });
+      assert.equal(Number((await w.bills(known))[0]!.total), Number(total));
     },
   },
   {
@@ -297,6 +344,19 @@ export const LOST_CASES: readonly LostCase[] = [
         assert.doesNotMatch(JSON.stringify(reviewed), /9400/u);
       });
       await w.report(rental, w.day(-3));
+      // Nor does the undo leave out a part that its person may not do.
+      for (const right of [
+        `${TYPES.rental}_lines_stock_return_put_back`,
+        `${TYPES.invoice}_action_void`,
+      ])
+        await w.without(right, async () => {
+          const reviewed = await w.review(UNDO, rental);
+          assert.equal(reviewed.grant, undefined, w.said(reviewed));
+          assert.match(w.said(reviewed), /^permission: /mu);
+          assert.doesNotMatch(JSON.stringify(reviewed), /9400/u);
+          assert.equal(await w.state(TYPES.rental, rental), 'lost');
+        });
+      await w.undo(rental);
     },
   },
 ];
@@ -314,6 +374,11 @@ export const LOST_BARE_CASES: readonly LostCase[] = [
       const entries = (await w.journal()).length;
       const reviewed = await w.report(rental, w.day(-3));
       assert.match(w.said(reviewed), /is not in stock, so nothing is taken/u);
+      // Fourteen days at least, by the price rule: told, and not charged.
+      assert.match(
+        w.said(reviewed),
+        /lost before a minimum of its price rule was reached, so that minimum is not charged/u,
+      );
       const [bill] = await w.bills(known);
       // Seven days, a started one and the delivery, whatever was agreed.
       assert.equal(Number(bill!.total), 700 + 400 + 100 + 25);
@@ -385,6 +450,54 @@ export const LOST_BARE_CASES: readonly LostCase[] = [
     },
   },
   {
+    name: 'rent on a draft that a person edited is billed once, and the draft stays theirs',
+    async run(w) {
+      const rental = await w.out('Hire 14', await w.unit('Loader 14'), 10);
+      const known = ids(await w.bills());
+      await w.generate(rental);
+      await w.generate(rental);
+      const drafts = await w.bills(known);
+      const week = drafts.find(({ lines }) =>
+        lines.some(({ amount }) => Number(amount) === 400),
+      )!;
+      await w.date(week.id);
+      await w.world.create(
+        `${TYPES.invoice}_lines`,
+        { line_number: '90', amount: '15' },
+        { parent: week.id },
+      );
+      await w.report(rental, w.day(-3));
+      assert.deepEqual(
+        (await w.bills(known))
+          .flatMap(({ lines }) => lines.map(({ amount }) => Number(amount)))
+          .sort((a, b) => a - b),
+        [15, 25, 100, 400, 11300],
+      );
+    },
+  },
+  {
+    name: 'an undo refuses when the press did more than the steps of today',
+    async run(w) {
+      const rental = await w.out('Hire 16', await w.unit('Loader 16'), 10);
+      const key = randomUUID();
+      await w.report(rental, w.day(-3), key);
+      // FIXTURE: as if the owner had put another step in the place of one since.
+      const client = await w.admin.connect();
+      await client.query('BEGIN');
+      await client.query('SET LOCAL session_replication_role=replica');
+      const { rowCount } = await client.query(
+        `UPDATE platform.semantic_operation_receipts SET idempotency_key=
+             CASE WHEN action_id LIKE '%_customer_invoices_generate' THEN gen_random_uuid() ELSE idempotency_key END
+          WHERE xmin=(SELECT xmin FROM platform.semantic_operation_receipts WHERE idempotency_key=$1)`,
+        [key],
+      );
+      await client.query('COMMIT');
+      client.release();
+      assert.ok(rowCount! > 5, 'the press and its steps are one commit');
+      await refused(w, UNDO, rental, /changed in Customize since it was/u);
+    },
+  },
+  {
     name: 'an exchanged unit: a day before that one went out is refused',
     async run(w) {
       const [first, second] = [
@@ -440,6 +553,97 @@ export const LOST_BARE_CASES: readonly LostCase[] = [
         new RegExp(`booked for later: ‹[^›]*${next}›, ${w.day(-2)}`, 'u'),
       );
       assert.deepEqual(await w.marked(next), [unit]);
+      // It stood there before the report and relies on nothing of it.
+      await w.undo(rental);
+      assert.equal((await w.booking(rental)).state, 'inUse');
+      assert.equal(await w.state(TYPES.unit, unit), 'available');
+      assert.deepEqual(await w.marked(next), []);
+    },
+  },
+  {
+    name: 'a booking that is over and may still be written down as gone out is named and marked',
+    async run(w) {
+      const unit = await w.unit('Loader 15');
+      const next = await w.agreedRental(w.make, 'Missed hire', at(-2), at(-1));
+      const rental = await w.out('Hire 15', unit, 10, -5, 'CAD', {
+        rental: next,
+        from: -2,
+        until: -1,
+      });
+      const reviewed = await w.report(rental, w.day(-3));
+      assert.match(
+        w.said(reviewed),
+        new RegExp(`booked for later: ‹[^›]*${next}›, ${w.day(-2)}`, 'u'),
+      );
+      assert.deepEqual(await w.marked(next), [unit]);
+      await w.undo(rental);
+    },
+  },
+];
+
+/** On `LOST_DATES_STEPS`: the time is billed by the order's own dates. */
+export const LOST_DATES_CASES: readonly LostCase[] = [
+  {
+    name: 'by the dates of the order: the time stops with the loss',
+    async run(w) {
+      const rental = await w.out('Hire 1', await w.unit('Loader 1'), 10);
+      const known = ids(await w.bills());
+      const reviewed = await w.report(rental, w.day(-3));
+      assert.doesNotMatch(w.said(reviewed), /goes on with it/u);
+      assert.deepEqual(
+        (await w.bills(known))
+          .flatMap(({ lines }) => lines.map(({ amount }) => Number(amount)))
+          .sort((a, b) => a - b),
+        [25, 100, 400, 11300],
+      );
+      const later = ids(await w.bills());
+      await w.generate(rental);
+      assert.deepEqual(await w.bills(later), []);
+    },
+  },
+  {
+    name: 'by the dates of the order: what was billed past the loss is named, and the report goes on',
+    async run(w) {
+      const rental = await w.out('Hire 2', await w.unit('Loader 2'), 10);
+      const known = ids(await w.bills());
+      await w.generate(rental);
+      await w.generate(rental);
+      const early = (await w.bills(known)).find(({ lines }) =>
+        lines.some(({ amount }) => Number(amount) === 400),
+      )!;
+      await w.date(early.id);
+      await w.post(TYPES.invoice, early.id);
+      const number = await w.numberOf(TYPES.invoice, early.id);
+      const reviewed = await w.review(REPORT, rental, w.lostOn(w.day(-8)));
+      const said = w.said(reviewed);
+      assert.ok(reviewed.grant, said);
+      assert.match(said, new RegExp(number, 'u'));
+      assert.match(said, /100\.00/u);
+      await w.confirm(REPORT, reviewed);
+      assert.deepEqual(
+        (await w.bills(known))
+          .flatMap(({ lines }) => lines.map(({ amount }) => Number(amount)))
+          .sort((a, b) => a - b),
+        [25, 400, 11300],
+      );
+    },
+  },
+  {
+    name: 'one of two units is lost: the time by the dates of the order goes on, and the page says so',
+    async run(w) {
+      const rental = await w.out('Hire 3', await w.unit('Loader 3'), 10);
+      await w.spare(rental, await w.unit('Loader 4'), 5);
+      const known = ids(await w.bills());
+      const reviewed = await w.report(rental, w.day(-8));
+      assert.match(w.said(reviewed), /goes on with it/u);
+      // The first week is whole: it is not cut at the third day.
+      assert.deepEqual(
+        (await w.bills(known))
+          .flatMap(({ lines }) => lines.map(({ amount }) => Number(amount)))
+          .sort((a, b) => a - b),
+        [25, 400, 11300],
+      );
+      await w.undo(rental);
     },
   },
 ];

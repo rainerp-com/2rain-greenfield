@@ -132,10 +132,15 @@ export async function ownerLossNotes(
   view: RequestRuntimeView,
   {
     slots,
+    lapsed,
     lost,
     zone,
   }: {
     readonly slots: ReadonlyMap<string, LiveBooking>;
+    /** Over without a hand-over, which may still be typed in. */
+    readonly lapsed?: {
+      readonly slots: ReadonlyMap<string, LiveBooking>;
+    };
     readonly lost?: readonly BookingLost[];
     readonly zone: string | null;
   },
@@ -148,9 +153,9 @@ export async function ownerLossNotes(
     lead: (role: string) => `${role} is lost:`,
     when: `was out ${during({ from: loss.since, until: loss.until }, zone)}, when it was lost`,
     after:
-      'The booking ended there. If money is held for this record, it stays held until somebody releases it.',
+      'The booking ended there. If money is held for this record, it stays held until somebody releases it. Was it reported by mistake? Take the report back here: moving the lost one by hand puts nothing back in stock.',
   }));
-  const waiting = [...slots.values()]
+  const waiting = [...slots.values(), ...(lapsed?.slots.values() ?? [])]
     .filter(({ unitLost }) => unitLost)
     .map((booking) => ({
       ...booking,

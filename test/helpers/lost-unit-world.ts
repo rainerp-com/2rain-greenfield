@@ -31,7 +31,11 @@ import { setClosedThroughAsOwner } from './ledger-closed-through-fixture.js';
 import { seedInventoryValuation } from './inventory-valuation-fixture.js';
 import { composeLost } from './lost-unit-design.js';
 import { TYPES } from './three-in-one-setup.js';
-import { LOST_BARE_STEPS, LOST_STEPS } from './lost-unit-design.js';
+import {
+  LOST_BARE_STEPS,
+  LOST_DATES_STEPS,
+  LOST_STEPS,
+} from './lost-unit-design.js';
 
 const RENTAL = TYPES.rental;
 const as = (actor: string) => ({
@@ -44,16 +48,20 @@ export { at };
 export interface LostOptions {
   /** `LOST_BARE_STEPS`, in a company that keeps no stock in its books. */
   readonly bare?: true;
+  /** With it: `LOST_DATES_STEPS`. */
+  readonly dates?: true;
   /** Without the step of the undo: the owner adds it on the page. */
   readonly undoLeft?: true;
 }
 export function lostRelease(options: LostOptions = {}) {
   const company = composeLost(
-    options.bare
-      ? LOST_BARE_STEPS
-      : options.undoLeft
-        ? LOST_STEPS.slice(0, -1)
-        : LOST_STEPS,
+    options.dates
+      ? LOST_DATES_STEPS
+      : options.bare
+        ? LOST_BARE_STEPS
+        : options.undoLeft
+          ? LOST_STEPS.slice(0, -1)
+          : LOST_STEPS,
   );
   return {
     company,
@@ -486,11 +494,33 @@ export async function lostOver(
       expectedRevision: await revision(TYPES.invoice, invoice),
       patch: { [`${NS}:field.${TYPES.invoice}_document_date`]: day(0) },
     });
+  /** A second unit booked by the order, in its role of a spare. */
+  const spare = async (rental: string, unitId: string, ends: number) => {
+    const pressed = async (verb: string, args: Record<string, unknown>) =>
+      (
+        await world.invoke(`${RENTAL}_spare_${verb}`, {
+          recordId: rental,
+          expectedRevision: await revision(RENTAL, rental),
+          arguments: args as Record<string, ImmutableJsonValue>,
+        })
+      ).capabilityResult as { bookingId: string; revision: number };
+    const held = await pressed('hold', {
+      resourceId: unitId,
+      quantity: '1',
+      interval: { kind: 'time', start: at(1), end: at(ends) },
+    });
+    await pressed('confirm', {
+      bookingId: held.bookingId,
+      bookingRevision: held.revision,
+    });
+  };
   /** Which units the live bookings of a record have that are lost. */
-  const marked = async (recordId: string) =>
-    (await live(recordId)).bookings.flatMap(({ unitLost, resourceId }) =>
-      unitLost ? [resourceId] : [],
+  const marked = async (recordId: string) => {
+    const { bookings, lapsed } = await live(recordId);
+    return [...bookings, ...(lapsed ?? [])].flatMap(
+      ({ unitLost, resourceId }) => (unitLost ? [resourceId] : []),
     );
+  };
   const live = (recordId: string) =>
     world.runtime.entry.run(as('manager'), async (view) => {
       const query = registeredSemanticQueryFromPinnedView(
@@ -663,6 +693,8 @@ export async function lostOver(
         [COMPANY, through],
       ),
     exchange,
+    daysBack,
+    spare,
     date,
     live,
     numberOf,

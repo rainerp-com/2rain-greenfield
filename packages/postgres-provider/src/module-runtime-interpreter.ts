@@ -1476,6 +1476,7 @@ export class PostgresModuleRuntimeInterpreter
       ),
       requestKey: request.requestKey,
       given: request.given,
+      ...(request.moment === undefined ? {} : { moment: request.moment }),
     });
     if (request.step.acts === 'addLine')
       letActionWriteLine(

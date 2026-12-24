@@ -195,7 +195,7 @@ test('it is offered only where the action makes such a record; the words say who
     (finishOf((off as { authored: Row }).authored).linkedSteps as Row[]).length,
     4,
   );
-  assert.equal(LINKED_STEP_LIMIT, 6);
+  assert.equal(LINKED_STEP_LIMIT, 10);
 });
 
 test('the yes binds every figure, the day and the posted record, and nothing that only the press can know', () => {

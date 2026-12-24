@@ -1159,7 +1159,9 @@ export async function reviewChargeBinding(
   const corrected =
     told?.corrected && told.booked
       ? { ...told, id: told.corrected, booked: told.booked }
-      : (await o.onClient((client) =>
+      : // LOST-UNIT-1B: the agreed dates end with the loss, as if put right.
+        first.evidence.noMinimum ||
+          (await o.onClient((client) =>
             datesCorrected(
               client,
               view,
@@ -1451,6 +1453,10 @@ export async function reviewChargeBinding(
             : undefined),
       unused: unused && { ...unused, ...back! },
       byHand: correction.said.join(' ') || undefined,
+      /** LOST-UNIT-1B: it was lost before a minimum was reached. */
+      minimum: reviewed.minimumDropped
+        ? 'It was lost before a minimum of its price rule was reached, so that minimum is not charged: only the time up to the loss is. A person can bill more by hand.'
+        : undefined,
       creditDrafts: correction.creditDrafts,
       chargedAgain: chargedAgain(set.status === 'draft' ? set.lines : []),
       /** The same of each draft that stands, for the list that shows it. */
@@ -2529,7 +2535,9 @@ function generateExecutor(
             ).get(recordId);
             if (!fact) throw unbound();
             if (fact.hold && !press?.again) refused(fact.hold);
-            if (fact.touched) refused(fact.touched);
+            // LOST-UNIT-1B: an action shows what it leaves on such a draft and
+            // what it drafts anew before the yes, as Generate on the record does.
+            if (fact.touched && !step) refused(fact.touched);
           }
           const planned: {
             readonly charge: (typeof charges)[number];
@@ -2611,8 +2619,10 @@ function generateExecutor(
               drafting.flatMap(({ set }) => set.withdraw),
             );
           const status = drafting.length ? 'draft' : 'nothingDue';
-          const told = charges.flatMap(({ overBilled, byHand }) =>
-            [overBilled, byHand].filter((words) => words !== undefined),
+          const told = charges.flatMap(({ overBilled, byHand, minimum }) =>
+            [overBilled, byHand, minimum].filter(
+              (words) => words !== undefined,
+            ),
           );
           const other = new Set(
             drafting.flatMap(({ again }) => [...again.values()]),

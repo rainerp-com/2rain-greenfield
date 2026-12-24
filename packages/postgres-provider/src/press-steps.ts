@@ -64,6 +64,8 @@ export interface LossFacts {
   readonly now: string;
   readonly loss: {
     readonly bookingId: string;
+    /** Nothing else of the record goes on. */
+    readonly alone: boolean;
     readonly bookingRevision: number;
     readonly lost: boolean;
     readonly unit: { readonly entityId: string; readonly recordId: string };
@@ -221,6 +223,8 @@ async function endLost(
   step: CompiledLinkedStep,
   recordId: string,
   given: Readonly<Record<string, ImmutableJsonValue>>,
+  /** The moment the person read. */
+  moment: string | undefined,
 ): Promise<PressStepAnswer> {
   const day = given[step.onDay!];
   if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/u.test(day))
@@ -235,7 +239,12 @@ async function endLost(
         ? 'It is reported lost already.'
         : 'It is not out: only one that was handed over and did not come back can be reported lost.',
     );
-  const { at, today } = await endOfDay(client, day, loss.zone, state.now);
+  const { at: latest, today } = await endOfDay(
+    client,
+    day,
+    loss.zone,
+    state.now,
+  );
   if (day > today)
     return stop(
       `${day} is still to come. Enter the day it was lost, today at the latest.`,
@@ -245,7 +254,19 @@ async function endLost(
     return stop(
       `It went out on ${out}, after ${day}. Enter a day from ${out} on.`,
     );
-  const later = loss.later.map(
+  // The one that was read, while it is a moment of that day the clock reached.
+  const read = moment === undefined ? NaN : Date.parse(moment);
+  const at =
+    read >= Date.parse(loss.since) &&
+    read <= Date.parse(latest) &&
+    (moment === latest || civil(moment!, loss.zone) === day)
+      ? moment!
+      : latest;
+  // One that was over by then took nothing from it.
+  const bookedLater = loss.later.filter(
+    ({ end }) => Date.parse(end) > Date.parse(at),
+  );
+  const later = bookedLater.map(
     ({ by, start, end }) =>
       `${by ? namedRecord(by) : 'A booking that is not shown to you'}, ${civil(start, loss.zone)} to ${civil(end, loss.zone)}`,
   );
@@ -264,10 +285,17 @@ async function endLost(
       day,
       booking: loss.bookingId,
       unit: loss.unit,
-      later: loss.later,
+      later: bookedLater,
+      alone: loss.alone,
     }),
+    moment: at,
     notes: [
       `${namedRecord(loss.unit)} is out since ${out}. The booking ends on ${day}, and time is charged up to and with that day.`,
+      ...(loss.alone
+        ? []
+        : [
+            'Something else of this record goes on: a price that counts by the dates of the record goes on with it. If it is less from now on, change the price or the dates.',
+          ]),
       ...(later.length
         ? [
             `It is booked for later: ${later.join('; ')}. ${later.length === 1 ? 'That booking keeps' : 'Those bookings keep'} its hours and stage and ${later.length === 1 ? 'is' : 'are'} marked as needing another one.`,
@@ -301,13 +329,15 @@ async function bookedNow(
 const revisionOf = async (
   { client, storage, scope, under }: PressStepRead,
   of: { readonly entityId: string; readonly recordId: string },
+  /** Read first and locked with the rest, in the one order of locks. */
+  lock: 'locked' | 'asItIs' = 'locked',
 ): Promise<number | null> => {
   const entity = entityOf(storage, of.entityId);
   const { rows } = await under(() =>
     client.query<{ revision: string }>(
       `SELECT ${identifier(entity.optimisticRevision.column)}::text AS revision FROM ${fulfillmentTable(entity)}
         WHERE tenant_id=$1 AND environment_id=$2 AND ${identifier(entity.recordIdentity.column)}=$3
-          AND ${identifier(entity.archive.archivedAtColumn)} IS NULL FOR UPDATE`,
+          AND ${identifier(entity.archive.archivedAtColumn)} IS NULL${lock === 'locked' ? ' FOR UPDATE' : ''}`,
       [scope.tenantId, scope.environmentId, of.recordId],
     ),
   );
@@ -644,11 +674,12 @@ export function pressStep(
     readonly requestKey: string;
     /** What the action asked, as the person typed it. */
     readonly given: Readonly<Record<string, ImmutableJsonValue>>;
+    readonly moment?: string;
   },
 ): Promise<PressStepAnswer> {
   switch (step.acts) {
     case 'endLost':
-      return endLost(read, step, at.recordId, at.given);
+      return endLost(read, step, at.recordId, at.given, at.moment);
     case 'moveBooked':
       return moveBooked(read, step, at.recordId);
     case 'addLine':
@@ -703,8 +734,12 @@ export async function takeBackPlan(
     return stop(
       'There is nothing to take back: that action was not pressed here.',
     );
-  /** The record a step's own receipt names, or null when it did nothing. */
-  const made = async (step: CompiledLinkedStep): Promise<string | null> => {
+  await refuseOtherSteps(read, press, action.operationId, steps);
+  /** The record a step's own receipt names; null when it names none, and
+   * undefined when the step did nothing. */
+  const made = async (
+    step: CompiledLinkedStep,
+  ): Promise<string | null | undefined> => {
     const { rows } = await client.query<{ made: string | null }>(
       `SELECT CASE WHEN mutation_result ? 'documentId' THEN mutation_result->>'documentId'
                 ELSE coalesce(mutation_result->>'slipId',mutation_result->>'recordId') END AS made
@@ -718,7 +753,7 @@ export async function takeBackPlan(
         stepRequestKey(press.key, step.stepId),
       ],
     );
-    return rows[0]?.made ?? null;
+    return rows[0]?.made;
   };
   const invoices: TakeBackPlan['invoices'][number][] = [];
   const slips: (TakeBackPlan['slips'][number] & {
@@ -729,8 +764,14 @@ export async function takeBackPlan(
   for (const step of steps.filter(postsItsRecord)) {
     const maker = steps.find(({ stepId }) => stepId === step.madeBy);
     // Where its maker had no line to bill, it posted the invoice of the time.
-    const recordId = (maker && (await made(maker))) ?? (await made(step));
-    if (!recordId) continue;
+    const own = await made(step);
+    const recordId = (maker && (await made(maker))) ?? own;
+    // It did not run: there was nothing to post.
+    if (own === undefined && !recordId) continue;
+    if (!recordId)
+      return stop(
+        'What was posted by that action cannot be found, so nothing is taken back here. Undo each part by hand.',
+      );
     const operation = catalog.find(
       ({ operationId }) => operationId === step.operationId,
     );
@@ -775,10 +816,11 @@ export async function takeBackPlan(
         operationId: voids.operationId,
         entityId: item.entityId,
         recordId,
-        expectedRevision: (await revisionOf(read, {
-          entityId: item.entityId,
-          recordId,
-        }))!,
+        expectedRevision: (await revisionOf(
+          read,
+          { entityId: item.entityId, recordId },
+          'asItIs',
+        ))!,
         number: cells[item.numberFieldId] ?? '',
       });
       continue;
@@ -901,7 +943,7 @@ export async function takeBackPlan(
       moves.push({
         operationId: back.operationId,
         ...unit,
-        expectedRevision: (await revisionOf(read, unit))!,
+        expectedRevision: (await revisionOf(read, unit, 'asItIs'))!,
         label: labelOf(view, 'states', done.fromStateId),
       });
     }
@@ -914,7 +956,8 @@ export async function takeBackPlan(
           effect.entity.targetId === step.targetEntityId,
       );
       const line = { entityId: step.targetEntityId, recordId: recordId ?? '' };
-      const expectedRevision = recordId && (await revisionOf(read, line));
+      const expectedRevision =
+        recordId && (await revisionOf(read, line, 'asItIs'));
       if (archive && expectedRevision)
         removes.push({
           operationId: archive.operationId,
@@ -923,8 +966,6 @@ export async function takeBackPlan(
         });
     }
   }
-  await refuseUsed(read, company, invoices);
-  await refuseCredited(read, record, company, invoices, press.at);
   const identities = slips.flatMap((slip) =>
     slip.identities.map((one) => ({
       tenantId: scope.tenantId,
@@ -954,6 +995,14 @@ export async function takeBackPlan(
       ),
     ),
   );
+  // Read before the locks: whoever was faster is seen now.
+  for (const one of [...invoices, ...moves, ...removes])
+    if ((await revisionOf(read, one)) !== one.expectedRevision)
+      return stop(
+        'Somebody changed a part of it at this moment. Nothing was undone. Try again.',
+      );
+  await refuseUsed(read, company, invoices);
+  await refuseCredited(read, record, company, invoices, press.at);
   return {
     digest: digestOf({
       press: press.key,
@@ -970,6 +1019,39 @@ export async function takeBackPlan(
     ...(loss ? { loss } : {}),
     company,
   };
+}
+
+/** The steps of today are those of the press: whatever else it did, by a step
+ * the owner took out or changed since, would stay and nobody would be told. */
+async function refuseOtherSteps(
+  { client, scope }: PressStepRead,
+  press: { readonly key: string; readonly principal: string },
+  operationId: string,
+  steps: readonly CompiledLinkedStep[],
+): Promise<void> {
+  const { rows } = await client.query<{ action: string; key: string }>(
+    `SELECT r.action_id AS action, r.idempotency_key::text AS key
+       FROM platform.semantic_operation_receipts own
+       JOIN platform.semantic_operation_receipts r USING (tenant_id,environment_id,principal_id)
+      WHERE (own.tenant_id,own.environment_id,own.principal_id,own.action_id,own.idempotency_key)=($1,$2,$3,$4,$5)
+        AND r.xmin=own.xmin AND r.idempotency_key<>own.idempotency_key`,
+    [
+      scope.tenantId,
+      scope.environmentId,
+      press.principal,
+      operationId,
+      press.key,
+    ],
+  );
+  const known = new Set(
+    steps.map(
+      (step) => `${step.operationId} ${stepRequestKey(press.key, step.stepId)}`,
+    ),
+  );
+  if (rows.some(({ action, key }) => !known.has(`${action} ${key}`)))
+    stop(
+      'The steps of that action were changed in Customize since it was pressed, so it cannot be taken back in one press. Undo each part by hand.',
+    );
 }
 
 /** The button that drafts the return of a slip that `take` made. */

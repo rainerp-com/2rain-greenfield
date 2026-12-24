@@ -286,7 +286,14 @@ DECLARE
           THEN RAISE EXCEPTION 'booking.correctionNotLast'; END IF;
         f.state:='inUse'; f.out_quantity:=f.quantity;
         f.occupied_interval:=(closing.before_fact->>'occupied_interval')::platform.booking_interval;
-        PERFORM north_star_internal.booking_check_handover(d,f,decision,false);
+        -- LOST-UNIT-1B: a loss taken back restores what stood beside the bookings of others when it was
+        -- reported; one that began since relies on nothing of it. Only what was booked or went out later is in the way.
+        IF binding->>'records' IS NOT DISTINCT FROM 'losses' THEN
+          IF EXISTS (SELECT FROM platform.booking_commitments b WHERE b.resource_key=f.resource_key AND b.booking_id<>f.booking_id AND b.parent_id IS NULL
+            AND (b.state='inUse' OR b.state IN ('hold','confirmed') AND NOT (f.occupied_interval @> decision) AND b.occupied_interval @> decision
+              AND EXISTS (SELECT FROM platform.booking_history h WHERE (h.tenant_id,h.environment_id,h.booking_id,h.revision)=(b.tenant_id,b.environment_id,b.booking_id,1)
+                AND h.recorded_at>closing.recorded_at))) THEN RAISE EXCEPTION 'booking.capacityTaken'; END IF;
+        ELSE PERFORM north_star_internal.booking_check_handover(d,f,decision,false); END IF;
         PERFORM north_star_internal.booking_check_use(f,d,ev.evidence_id,ev.effective_end,decision,f.out_quantity);
         -- Down time the return ended goes on: it was not ended by anybody.
         FOR prev_ev IN SELECT * FROM north_star_internal.booking_current_evidence(f) p WHERE evidence_kind='pause' AND NOT voided
@@ -702,13 +709,25 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $$
       AND NOT north_star_internal.booking_lost(b)
 $$;
 
+-- Whether nothing else of the record goes on, or came back as agreed: the last booking of each of its
+-- roles is lost as well. Then only does the record's own time end with the loss.
+CREATE FUNCTION north_star_internal.booking_loss_alone(f platform.booking_commitments) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT NOT EXISTS (SELECT FROM (SELECT DISTINCT ON (x.slot_id) x AS one FROM platform.booking_commitments x
+      WHERE (x.tenant_id,x.environment_id,x.owner_key)=(f.tenant_id,f.environment_id,f.owner_key) AND x.parent_id IS NULL
+        AND x.binding->>'operation' IS DISTINCT FROM 'recordOutage'
+        AND (x.state IN ('confirmed','inUse','returned') OR x.state='hold' AND x.deadline>north_star_internal.booking_now())
+      ORDER BY x.slot_id,x.state='returned',lower(x.agreed_interval) DESC,x.booking_id) last
+    WHERE (last.one).booking_id<>f.booking_id AND NOT north_star_internal.booking_lost(last.one))
+$$;
+
 -- The roles of this record whose last booking ended because its unit was lost, for its page and for
 -- what its charges ask: they stop on that day, whatever the price rule says of an early return.
 CREATE FUNCTION north_star_internal.booking_owner_losses(own platform.booking_owner_cursors,r uuid) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $$
   SELECT jsonb_agg(jsonb_build_object('slotId',b.slot_id,'bookingId',b.booking_id,'resourceId',d.record_id,
       'agreed',jsonb_build_object('start',lower(b.agreed_interval),'end',upper(b.agreed_interval)),
-      'since',u.since,'until',u.until,'exchanged',u.legs>1) ORDER BY b.slot_id)
+      'since',u.since,'until',u.until,'exchanged',u.legs>1,'alone',north_star_internal.booking_loss_alone(b)) ORDER BY b.slot_id)
     FROM jsonb_array_elements(north_star_internal.booking_projection(own.tenant_id,own.environment_id,r,'operationCatalogPayload')->'operations') op
     CROSS JOIN LATERAL (SELECT f.* FROM platform.booking_commitments f WHERE (f.tenant_id,f.environment_id,f.owner_key,f.slot_id)=
         (own.tenant_id,own.environment_id,own.owner_key,op#>>'{booking,slotId}') AND f.parent_id IS NULL AND f.state IN ('inUse','returned')
@@ -740,7 +759,8 @@ DECLARE own platform.booking_owner_cursors; bookings jsonb; exchanged jsonb; lap
   -- HIRE-RIGHT-1: the last booking of a role that ended without a hand-over, while the role
   -- still takes a hand-over that late and nothing else is booked in it.
   SELECT jsonb_agg(north_star_internal.booking_usage_terms(to_jsonb(f))||jsonb_build_object(
-      'resourceId',north_star_internal.booking_live_resource(to_jsonb(f)),'deadline',f.deadline) ORDER BY f.slot_id) INTO lapsed
+      'resourceId',north_star_internal.booking_live_resource(to_jsonb(f)),'deadline',f.deadline)
+      ||CASE WHEN f.kind='unit' AND north_star_internal.booking_unit_lost(f.resource_key) THEN '{"unitLost":true}'::jsonb ELSE '{}'::jsonb END ORDER BY f.slot_id) INTO lapsed
     FROM platform.booking_commitments f
     WHERE (f.tenant_id,f.environment_id)=(own.tenant_id,own.environment_id) AND f.owner_key=own.owner_key AND f.state='noShow'
       AND north_star_internal.booking_may_go_out_late(f,north_star_internal.booking_now());
@@ -769,7 +789,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $$
   SELECT jsonb_build_object('bookingId',f.booking_id,'bookingRevision',f.revision,'lost',north_star_internal.booking_lost(f),
       'unit',jsonb_build_object('entityId',d.entity_id,'recordId',d.record_id),'since',u.effective_start,'until',u.effective_end,
       'evidenceId',u.evidence_id,'evidenceRevision',u.revision,'zone',f.calendar->>'zone',
-      'stands',north_star_internal.booking_stock_stands(t,e,f.booking_id,f.resource_key),
+      'stands',north_star_internal.booking_stock_stands(t,e,f.booking_id,f.resource_key),'alone',north_star_internal.booking_loss_alone(f),
       'later',(SELECT coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('start',lower(n.agreed_interval),'end',upper(n.agreed_interval),
           'by',CASE WHEN EXISTS (SELECT FROM platform.current_policy_memberships m
               JOIN platform.current_policy_roles role USING (tenant_id,environment_id,role_id)
@@ -781,7 +801,9 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $$
         FROM platform.booking_commitments n JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
         WHERE (n.tenant_id,n.environment_id,n.resource_key)=(t,e,f.resource_key) AND n.booking_id<>f.booking_id AND n.parent_id IS NULL
           AND n.binding->>'operation' IS DISTINCT FROM 'recordOutage'
-          AND (n.state='confirmed' AND upper(n.agreed_interval)>north_star_internal.booking_now() OR n.state='hold' AND n.deadline>north_star_internal.booking_now())))
+          AND (n.state='confirmed' AND upper(n.agreed_interval)>north_star_internal.booking_now() OR n.state='hold' AND n.deadline>north_star_internal.booking_now()
+            -- Over already, and it may still be written down as handed over.
+            OR n.state IN ('confirmed','noShow') AND lower(n.agreed_interval)>=u.effective_start AND north_star_internal.booking_may_go_out_late(n,north_star_internal.booking_now()))))
     FROM platform.booking_commitments f JOIN platform.booking_resources d USING (tenant_id,environment_id,resource_key)
     LEFT JOIN LATERAL (SELECT * FROM north_star_internal.booking_current_evidence(f) v WHERE v.evidence_kind='use' AND NOT v.voided
       ORDER BY v.effective_start DESC LIMIT 1) u ON true
@@ -894,6 +916,7 @@ REVOKE ALL ON FUNCTION north_star_internal.booking_records_losses(uuid,uuid,uuid
   north_star_internal.booking_unit_lost(uuid),
   north_star_internal.booking_stock_stands(uuid,uuid,uuid,uuid),
   north_star_internal.booking_owner_losses(platform.booking_owner_cursors,uuid),
+  north_star_internal.booking_loss_alone(platform.booking_commitments),
   north_star_internal.booking_loss_facts(uuid,uuid,jsonb,uuid) FROM PUBLIC;
 
 -- 0293 whole: what this packet adds stays closed for a signed-in owner until a review of its own

@@ -21,6 +21,10 @@ New steps, for every design (Customize, assistant, page): end the booking of wha
 - A list's own line may be written in a stage a person cannot edit in: the guard yields to that one line, in that one press.
 - "Lost on" keeps its date after an undo. Later bookings keep unit, hours and stage and are marked on their page.
 - Where Generate charges is limited to stages, the stage of an action that generates them joins; taking the step off removes it.
+- No minimum term, time or amount of a price rule runs past a loss (settled 20); the page says so before the yes.
+- One of several booked units lost: a price by its hand-over stops; one by the dates of the record goes on until the last is lost, and the page says so.
+- Reported for today, the loss is at the moment the person read, also when they confirm later.
+- An undo refuses when the press did more than the steps of today's design.
 - A price of 0.00 bills nothing; the rent is invoiced alone. No price refuses and says where to fill it in.
 
 ## Shared code that changed, and why
@@ -42,7 +46,9 @@ New steps, for every design (Customize, assistant, page): end the booking of wha
 - The money held for a hire: the page says it stays held; no test holds money and then reports a loss.
 - Generate takes its coverage lock after the list locked its rows. Two people at once can read "try again"; nothing is half done (one race tested).
 - That a unit cannot be booked rests on the owner's stage Lost being one that blocks booking; the engine has no guard of its own beside the mark.
-- Two roles on one record that charges until its agreed end: the time ends with the last loss of either.
+- No test here has a taxed invoice: the replacement line takes the code its "bill lines" setting names, as every billed line does.
+- A second company, and a change of the told over-billing between reading and yes, are bound in the code and not tested.
+- The page names the step and the record a person may not do, and that somebody who may do every step must; it names no role.
 - Full CI, and the suites not listed under Gates.
 
 ## Gates

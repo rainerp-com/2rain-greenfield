@@ -168,8 +168,8 @@
       "name": "lu1b-undo-forgets-the-rent-alone",
       "claim": "The undo voids the invoice also when no line of the loss was billed on it.",
       "file": "packages/postgres-provider/src/press-steps.ts",
-      "original": "(maker && (await made(maker))) ?? (await made(step))",
-      "replacement": "(maker && (await made(maker))) ?? null",
+      "original": "(maker && (await made(maker))) ?? own;",
+      "replacement": "(maker && (await made(maker))) ?? null;",
       "test": {
         "files": ["test/postgres/lost-unit.test.ts"],
         "namePattern": "^(?:no replacement price is refused with what to fill in; 0\\.00 is a price)$"
@@ -178,7 +178,7 @@
         {
           "file": "test/postgres/lost-unit.test.ts",
           "name": "no replacement price is refused with what to fill in; 0.00 is a price",
-          "expected": "'void'"
+          "expected": "cannot be found"
         }
       ]
     },
@@ -204,8 +204,8 @@
       "name": "lu1b-over-billed-silent",
       "claim": "Rent billed past the loss is said before the yes, with its invoice and amount.",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "          const told = charges.flatMap(({ overBilled, byHand }) =>\n            [overBilled, byHand]",
-      "replacement": "          const told = charges.flatMap(({ byHand }) =>\n            [byHand]",
+      "original": "          const told = charges.flatMap(({ overBilled, byHand, minimum }) =>\n            [overBilled, byHand, minimum]",
+      "replacement": "          const told = charges.flatMap(({ byHand, minimum }) =>\n            [byHand, minimum]",
       "test": {
         "files": ["test/postgres/lost-unit-bare.test.ts"],
         "namePattern": "^(?:rent billed past the loss is named with its invoice and amount, never netted; its credit stops the undo)$"
@@ -240,8 +240,8 @@
       "name": "lu1b-agreed-end-billed-after-a-loss",
       "claim": "A hire charged until its agreed end is charged up to the loss, and no longer.",
       "file": "packages/postgres-provider/src/billing-quote.ts",
-      "original": "  source = await endedByLoss(\n    { view, gateway },\n    row,\n    evidence.companyId,\n    source,\n  );",
-      "replacement": "  void endedByLoss;",
+      "original": "    earlyReturn: { ...source.earlyReturn, bill: 'actualEnd' },",
+      "replacement": "    earlyReturn: { ...source.earlyReturn, bill: 'agreedEnd' },",
       "test": {
         "files": ["test/postgres/lost-unit-bare.test.ts"],
         "namePattern": "^(?:a unit that is not in stock takes none out; one that is leaves from where it is kept, without an entry)$"
@@ -276,8 +276,8 @@
       "name": "lu1b-later-booking-unmarked",
       "claim": "A later booking of a lost unit is marked as needing another one.",
       "file": "db/migrations/0294_lost_unit.sql",
-      "original": "THEN '{\"unitLost\":true}'::jsonb ELSE '{}'::jsonb END ORDER BY",
-      "replacement": "THEN '{}'::jsonb ELSE '{}'::jsonb END ORDER BY",
+      "original": "THEN '{\"unitLost\":true}'::jsonb ELSE '{}'::jsonb END ORDER BY f.slot_id,",
+      "replacement": "THEN '{}'::jsonb ELSE '{}'::jsonb END ORDER BY f.slot_id,",
       "test": {
         "files": ["test/postgres/lost-unit-bare.test.ts"],
         "namePattern": "^(?:a booking that began after the loss and before the press counts as a later one)$"
@@ -323,6 +323,222 @@
           "file": "test/unit/lost-unit-design.test.ts",
           "name": "the stage an action that bills the time leads to is billed, until the step is taken off",
           "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "lu1b-moment-taken-anew",
+      "claim": "A loss reported for today ends at the moment the person read, not at the one of the yes.",
+      "file": "packages/postgres-provider/src/press-steps.ts",
+      "original": "      ? moment!\n      : latest;",
+      "replacement": "      ? latest\n      : latest;",
+      "test": {
+        "files": ["test/postgres/lost-unit.test.ts"],
+        "namePattern": "^(?:lost today: a minute that passes between reading and the yes changes nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-unit.test.ts",
+          "name": "lost today: a minute that passes between reading and the yes changes nothing",
+          "expected": "stale"
+        }
+      ]
+    },
+    {
+      "name": "lu1b-undo-stopped-by-a-standing-booking",
+      "claim": "A booking that stood before the report does not stop its undo.",
+      "file": "db/migrations/0294_lost_unit.sql",
+      "original": "AND h.recorded_at>closing.recorded_at",
+      "replacement": "AND h.recorded_at>'-infinity'",
+      "test": {
+        "files": ["test/postgres/lost-unit-bare.test.ts"],
+        "namePattern": "^(?:a booking that began after the loss and before the press counts as a later one)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-unit-bare.test.ts",
+          "name": "a booking that began after the loss and before the press counts as a later one",
+          "expected": "booking.capacityTaken"
+        }
+      ]
+    },
+    {
+      "name": "lu1b-edited-draft-stops-the-report",
+      "claim": "Rent on a draft that a person edited is billed once and the report goes on.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "if (fact.touched && !step) refused",
+      "replacement": "if (fact.touched) refused",
+      "test": {
+        "files": ["test/postgres/lost-unit-bare.test.ts"],
+        "namePattern": "^(?:rent on a draft that a person edited is billed once, and the draft stays theirs)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-unit-bare.test.ts",
+          "name": "rent on a draft that a person edited is billed once, and the draft stays theirs",
+          "expected": "changed its draft invoice"
+        }
+      ]
+    },
+    {
+      "name": "lu1b-one-of-two-stops-both",
+      "claim": "Where one of two booked units is lost, a price by the dates of the record goes on.",
+      "file": "packages/postgres-provider/src/billing-quote.ts",
+      "original": "losses.every(({ alone }) => alone)",
+      "replacement": "losses.length > 0",
+      "test": {
+        "files": ["test/postgres/lost-unit-dates.test.ts"],
+        "namePattern": "^(?:one of two units is lost: the time by the dates of the order goes on, and the page says so)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-unit-dates.test.ts",
+          "name": "one of two units is lost: the time by the dates of the order goes on, and the page says so",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "lu1b-minimum-kept-after-a-loss",
+      "claim": "No minimum of the price rule is charged past the loss, and the page says so before the yes.",
+      "file": "packages/postgres-provider/src/billing-quote.ts",
+      "original": "  evidence.noMinimum = true;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/lost-unit-bare.test.ts"],
+        "namePattern": "^(?:a unit that is not in stock takes none out; one that is leaves from where it is kept, without an entry)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-unit-bare.test.ts",
+          "name": "a unit that is not in stock takes none out; one that is leaves from where it is kept, without an entry",
+          "expected": "lost before a minimum"
+        }
+      ]
+    },
+    {
+      "name": "lu1b-minimum-of-the-price-kept",
+      "claim": "No minimum of a price itself runs past a loss.",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "e.noMinimum ? withoutMinimum(plan) : plan.components",
+      "replacement": "plan.components",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "^(?:LOST-UNIT-1B: no minimum of a rule runs past a loss)$"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "LOST-UNIT-1B: no minimum of a rule runs past a loss",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "lu1b-dates-billed-ahead-refused",
+      "claim": "Rent by the dates of the record billed past the loss is named and the report goes on.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "        first.evidence.noMinimum ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/lost-unit-dates.test.ts"],
+        "namePattern": "^(?:by the dates of the order: what was billed past the loss is named, and the report goes on)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-unit-dates.test.ts",
+          "name": "by the dates of the order: what was billed past the loss is named, and the report goes on",
+          "expected": "The expression evaluated to a falsy value"
+        }
+      ]
+    },
+    {
+      "name": "lu1b-repeated-press-called-changed",
+      "claim": "The same request again, where no line of the loss was billed, is answered as it was.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "                    ? { before: true }\n                    : {}),\n                };",
+      "replacement": "                    ? {}\n                    : {}),\n                };",
+      "test": {
+        "files": ["test/postgres/lost-unit.test.ts"],
+        "namePattern": "^(?:no replacement price is refused with what to fill in; 0\\.00 is a price)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-unit.test.ts",
+          "name": "no replacement price is refused with what to fill in; 0.00 is a price",
+          "expected": "stale"
+        }
+      ]
+    },
+    {
+      "name": "lu1b-undo-forgets-the-invoice",
+      "claim": "An undo makes the invoice void.",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "original": "for (const invoice of plan.invoices) {",
+      "replacement": "for (const invoice of plan.invoices.slice(1)) {",
+      "test": {
+        "files": ["test/postgres/lost-unit.test.ts"],
+        "namePattern": "^(?:every figure before the yes, one invoice, cost out, a later booking named, and all of it back)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-unit.test.ts",
+          "name": "every figure before the yes, one invoice, cost out, a later booking named, and all of it back",
+          "expected": "is made void, dated today"
+        }
+      ]
+    },
+    {
+      "name": "lu1b-changed-steps-unseen",
+      "claim": "An undo is refused where the press did more than the steps of today.",
+      "file": "packages/postgres-provider/src/press-steps.ts",
+      "original": "  if (rows.some(({ action, key }) => !known",
+      "replacement": "  if (rows.length > 99 && rows.some(({ action, key }) => !known",
+      "test": {
+        "files": ["test/postgres/lost-unit-bare.test.ts"],
+        "namePattern": "^(?:an undo refuses when the press did more than the steps of today)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-unit-bare.test.ts",
+          "name": "an undo refuses when the press did more than the steps of today",
+          "expected": "The input did not match"
+        }
+      ]
+    },
+    {
+      "name": "lu1b-missed-booking-unmarked",
+      "claim": "A booking that is over and may still go out late is marked too.",
+      "file": "db/migrations/0294_lost_unit.sql",
+      "original": "THEN '{\"unitLost\":true}'::jsonb ELSE '{}'::jsonb END ORDER BY f.slot_id) INTO lapsed",
+      "replacement": "THEN '{}'::jsonb ELSE '{}'::jsonb END ORDER BY f.slot_id) INTO lapsed",
+      "test": {
+        "files": ["test/postgres/lost-unit-bare.test.ts"],
+        "namePattern": "^(?:a booking that is over and may still be written down as gone out is named and marked)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-unit-bare.test.ts",
+          "name": "a booking that is over and may still be written down as gone out is named and marked",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "lu1b-losses-read-as-pauses",
+      "claim": "A record billed by its own dates may report losses: they are no time that is not charged.",
+      "file": "packages/canonical-model/src/billing-pauses.ts",
+      "original": "['pauses', 'chargeStops']",
+      "replacement": "['pauses', 'chargeStops', 'losses']",
+      "test": {
+        "files": ["test/postgres/lost-unit-dates.test.ts"],
+        "namePattern": "^(?:by the dates of the order: the time stops with the loss)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-unit-dates.test.ts",
+          "name": "by the dates of the order: the time stops with the loss",
+          "expected": "did not work is billed by the time it was out"
         }
       ]
     }

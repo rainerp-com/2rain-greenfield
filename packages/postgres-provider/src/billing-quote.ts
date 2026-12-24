@@ -65,7 +65,11 @@ import {
   withIssuedStart,
   withWayToEdit,
 } from '../../canonical-model/src/billing-refusals.js';
-import { quoteBillingService } from '../../domain/src/billing/quote.js';
+import type { ServiceUseInput } from '../../domain/src/billing/service-use.js';
+import {
+  quoteBillingService,
+  statesMinimum,
+} from '../../domain/src/billing/quote.js';
 import {
   canonicalize,
   canonicalizeAndHash,
@@ -248,6 +252,7 @@ export type BillingServiceReview =
       readonly use: ReviewSide['use'];
       readonly period: ReviewSide['period'];
       readonly notCharged: ReviewSide['notCharged'];
+      readonly minimumDropped: ReviewSide['minimumDropped'];
       readonly owed: OwedThrough | undefined;
       readonly soFar: ReviewSide['soFar'];
       readonly owedUnpaused: OwedThrough | undefined;
@@ -503,11 +508,29 @@ async function reviewService(
     const customerId = role('customer').value,
       currency = role('currency').value,
       anchor = dated('start'),
-      // LOST-UNIT-1B: a rule by the record's own dates stops where the booked
-      // one was lost.
-      end = b.arrearsSource
-        ? dated('end')
-        : endOfLoss(dated('end'), await lossesOf(base, company));
+      byDates = !b.arrearsSource || b.arrearsSource.kind === 'agreedInterval',
+      // LOST-UNIT-1B: a rule by the record's own dates stops where the last of
+      // what it booked was lost.
+      lostAt = byDates ? endOfLosses(await lossesOf(base, company)) : undefined,
+      agreedEnd = dated('end'),
+      end =
+        lostAt !== undefined &&
+        !(
+          typeof agreedEnd === 'string' &&
+          Date.parse(agreedEnd) <= Date.parse(lostAt)
+        )
+          ? lostAt
+          : agreedEnd;
+    if (
+      lostAt !== undefined &&
+      typeof anchor === 'string' &&
+      Date.parse(lostAt) <= Date.parse(anchor)
+    )
+      throw new BillingReviewRefusal(
+        'billing.startNotAgreed',
+        'The booked one was lost before the agreed start',
+        'What it has booked was lost before the start of this record, and this price counts from that start, so there is no time to bill by it. Move the start to when it really went out, then try again.',
+      );
     // BILLING-MANY-1 fix round 1 (L5, ruled): with no agreed start there is
     // no service to bill, and the refusal says so.
     if (anchor === null)
@@ -668,6 +691,7 @@ async function reviewService(
         anchor,
         periodStart: prior?.periodStart ?? anchor,
         serviceEnd: end,
+        ...(lostAt !== undefined && { noMinimum: true as const }),
         asOf: snapshot.as_of.toISOString(),
         basis: 'agreed',
         bands: [
@@ -844,6 +868,7 @@ async function reviewService(
         use: side.use,
         period: side.period,
         notCharged: side.notCharged,
+        minimumDropped: side.minimumDropped,
         owed: side.owed,
         soFar: side.soFar,
         owedUnpaused: side.owedUnpaused,
@@ -1029,6 +1054,8 @@ export interface ReviewSide {
   /** PAUSE-RENT-1: the time of that use that is not charged, for the words
    * only; absent when there is none. */
   notCharged?: PausesOfUse;
+  /** LOST-UNIT-1B: it was lost before a minimum of the rule was reached. */
+  minimumDropped?: true | undefined;
   /** What a due review owed through earlier instants. */
   owed?: OwedThrough | undefined;
   /** `askingWhatItComesTo`: asked for, then the answer. */
@@ -1154,7 +1181,44 @@ async function readArrearsCycle(
       },
     };
   }
+  if (droppedMinimum(plan, evidence, undefined)) side.minimumDropped = true;
   return reviewArrearsCharges(plan, evidence, undefined, side);
+}
+
+/**
+ * LOST-UNIT-1B: whether a minimum of the rule would have charged more than the
+ * time until the loss costs. Both amounts are worked out by the calculation
+ * that bills; a rule without a minimum is not asked.
+ */
+function droppedMinimum(
+  plan: BillingPlan,
+  evidence: BillingQuoteEvidence,
+  use: ServiceUseInput | undefined,
+): boolean {
+  if (
+    !evidence.noMinimum ||
+    !(statesMinimum(plan) || use?.earlyReturn?.minimumTerm)
+  )
+    return false;
+  // Its use is over, so what is recorded of it holds for all time to come, also
+  // until a minimum term ends.
+  const over = use && {
+    ...use,
+    snapshot: { ...use.snapshot, asOf: '9999-01-01T00:00:00.000Z' },
+  };
+  const price = ({ noMinimum, ...of }: BillingQuoteEvidence) => {
+    const whole: { until: string; cents?: string } = { until: evidence.asOf };
+    reviewArrearsCharges(
+      plan,
+      { ...of, ...(noMinimum && { noMinimum }) },
+      structuredClone(over),
+      { whole },
+    );
+    return BigInt(whole.cents ?? '0');
+  };
+  const bound = structuredClone(evidence);
+  delete bound.noMinimum;
+  return price(bound) > price(structuredClone(evidence));
 }
 
 /** What is billed for a record under one plan, and at which prices. */
@@ -1238,20 +1302,18 @@ function startOfIssued(
     : undefined;
 }
 
-/** LOST-UNIT-1B: the earlier of an agreed end and the last loss. */
-function endOfLoss<T>(
-  end: T,
+/** LOST-UNIT-1B: when all that a record has booked is lost; undefined while
+ * something of it goes on, or came back as agreed. */
+function endOfLosses(
   losses: Awaited<ReturnType<typeof bookingLosses>>,
-): T | string {
-  const until = losses
-    .map((one) => one.until)
-    .sort()
-    .at(-1);
-  if (until === undefined) return end;
-  const lost = new Date(until).toISOString();
-  return typeof end === 'string' && Date.parse(end) <= Date.parse(lost)
-    ? end
-    : lost;
+): string | undefined {
+  const until = losses.every(({ alone }) => alone)
+    ? losses
+        .map((one) => one.until)
+        .sort()
+        .at(-1)
+    : undefined;
+  return until && new Date(until).toISOString();
 }
 
 /** LOST-UNIT-1B: a use that ended because the booked one was lost ends its
@@ -1261,6 +1323,7 @@ async function endedByLoss(
   row: SemanticRecordDto,
   company: string,
   source: BillingEvidenceQuery,
+  evidence: BillingQuoteEvidence,
 ): Promise<BillingEvidenceQuery> {
   const losses = await rowRead(`losses:${row.recordId}:${company}`, () =>
     bookingLosses(view, gateway, {
@@ -1269,9 +1332,13 @@ async function endedByLoss(
       company,
     }),
   );
-  return losses.some(({ slotId }) => slotId === source.subjectId)
-    ? { ...source, earlyReturn: { ...source.earlyReturn, bill: 'actualEnd' } }
-    : source;
+  if (!losses.some(({ slotId }) => slotId === source.subjectId)) return source;
+  // No minimum binds either (the owner's rule: rent up to that day).
+  evidence.noMinimum = true;
+  return {
+    ...source,
+    earlyReturn: { ...source.earlyReturn, bill: 'actualEnd' },
+  };
 }
 
 /** The use one rule bills by, under the caller's own read of it. */
@@ -1374,7 +1441,13 @@ async function plannedPrice(
       row,
       source,
     );
-    source = await endedByLoss(reads, row, evidence.companyId, source);
+    source = await endedByLoss(
+      reads,
+      row,
+      evidence.companyId,
+      source,
+      evidence,
+    );
     const [begun] = engagementsWithUse(snapshot, source.subjectId);
     const ends = (leg: {
       readonly start: string;
@@ -1507,25 +1580,23 @@ async function readServiceUseArrearsCycle(
     row,
     evidence.companyId,
     source,
+    evidence,
   );
   const agreedEnd = evidence.agreedEnd ?? evidence.serviceEnd;
-  const review = reviewArrearsCharges(
-    plan,
-    evidence,
-    {
-      snapshot,
-      subjectId: source.subjectId,
-      ...(source.earlyReturn && { earlyReturn: source.earlyReturn }),
-      ...(source.earlyHandOver && { earlyHandOver: source.earlyHandOver }),
-      ...(side.issuedFrom !== undefined && { issuedFrom: side.issuedFrom }),
-      owner: {
-        entityId: owner.entityId,
-        recordId: owner.recordId,
-        companyId: evidence.companyId,
-      },
+  const use = {
+    snapshot,
+    subjectId: source.subjectId,
+    ...(source.earlyReturn && { earlyReturn: source.earlyReturn }),
+    ...(source.earlyHandOver && { earlyHandOver: source.earlyHandOver }),
+    ...(side.issuedFrom !== undefined && { issuedFrom: side.issuedFrom }),
+    owner: {
+      entityId: owner.entityId,
+      recordId: owner.recordId,
+      companyId: evidence.companyId,
     },
-    side,
-  );
+  };
+  if (droppedMinimum(plan, evidence, use)) side.minimumDropped = true;
+  const review = reviewArrearsCharges(plan, evidence, use, side);
   // Read after the review accepted the use, so it holds one engagement.
   const engaged = snapshot.engagements.filter(
     (e) => e.subjectId === source.subjectId && e.legs.length,

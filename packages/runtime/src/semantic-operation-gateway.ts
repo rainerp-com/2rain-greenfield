@@ -844,6 +844,8 @@ export interface SemanticOperationExecutor {
     readonly requestKey: string;
     readonly press: { readonly key: string; readonly operationId: string };
     readonly given: Readonly<Record<string, ImmutableJsonValue>>;
+    /** The moment the person read (`PressStepAnswer.moment`). */
+    readonly moment?: string;
   }): Promise<PressStepAnswer | null>;
   /** LOST-UNIT-1B: all that the last press of an action did and that stands. */
   takeBackPlan?(request: {
@@ -1170,6 +1172,9 @@ export interface PressStepAnswer {
   readonly notes: readonly string[];
   /** After the press, without any record's name. */
   readonly done?: readonly string[];
+  /** The moment it counts to. The yes uses the one the person read, so a clock
+   * that goes on meanwhile changes nothing. */
+  readonly moment?: string;
 }
 interface TakenBack {
   readonly operationId: string;
@@ -4019,6 +4024,7 @@ export class SemanticOperationGateway {
       result: SemanticOperationResultEnvelope,
       draft: StepDraft,
       figures?: StepFigures,
+      moment?: string,
     ) => Promise<void>,
   ): Promise<SemanticOperationResultEnvelope> {
     const executor = this.executor;
@@ -4071,6 +4077,7 @@ export class SemanticOperationGateway {
             const maker = step.madeBy ? drafts.get(step.madeBy) : undefined;
             // LOST-UNIT-1B: nothing was made, so there is nothing to post.
             if (maker?.nothing) {
+              if (maker.before) return;
               if (rehearse) await rehearse(step, NOTHING_DONE, maker);
               else if (maker.digest !== told.shown)
                 throw new StepActionRefusal('stale', step);
@@ -4131,7 +4138,11 @@ export class SemanticOperationGateway {
               request.idempotencyKey,
               step.stepId,
             );
-            if (!reviewedValueStands(step, told.value))
+            // The review itself is what reads the moment.
+            if (
+              !(rehearse && step.acts === 'endLost') &&
+              !reviewedValueStands(step, told.value)
+            )
               throw new StepActionRefusal('stale', step);
             // STEPS-2: a field of the record an earlier step made. The very
             // press done before made and set it already.
@@ -4166,6 +4177,9 @@ export class SemanticOperationGateway {
                   requestKey,
                   press,
                   given,
+                  ...(typeof told.value === 'string'
+                    ? { moment: told.value }
+                    : {}),
                 }),
               );
               if (!own) return;
@@ -4226,12 +4240,18 @@ export class SemanticOperationGateway {
             } catch (error) {
               if (step.whenNothing && nothingLeft(error)) {
                 // No line to bill beside the time: that invoice is posted.
-                const nothing =
-                  chargedBefore(steps, drafts, step) ??
-                  nothingToDo(step.stepId);
+                const nothing: StepDraft = {
+                  ...(chargedBefore(steps, drafts, step) ??
+                    nothingToDo(step.stepId)),
+                  // One commit: where one step was done before, all were.
+                  ...([...drafts.values()].some(({ before }) => before)
+                    ? { before: true }
+                    : {}),
+                };
                 drafts.set(step.stepId, nothing);
                 if (rehearse) await rehearse(step, NOTHING_DONE, nothing);
-                else if (nothing.digest !== told.shown)
+                // Asked again, it is answered as it was: nothing is compared.
+                else if (!nothing.before && nothing.digest !== told.shown)
                   throw new StepActionRefusal('stale', step);
                 return;
               }
@@ -4255,9 +4275,17 @@ export class SemanticOperationGateway {
             });
             const draft: StepDraft = own
               ? { ...read, digest: own.digest }
-              : step.whenNothing && !read.before && !read.recordIds.length
-                ? { ...read, nothing: true }
-                : read;
+              : {
+                  ...read,
+                  ...(step.whenNothing && !read.before && !read.recordIds.length
+                    ? { nothing: true as const }
+                    : {}),
+                  // What is told beside the lines, such as time billed too
+                  // far, is part of what the person says yes to.
+                  ...(step.acts === 'billTime'
+                    ? { digest: toldDigest(read.digest, made) }
+                    : {}),
+                };
             if (own)
               made = {
                 ...made,
@@ -4266,7 +4294,8 @@ export class SemanticOperationGateway {
                 },
               };
             drafts.set(step.stepId, draft);
-            if (rehearse) await rehearse(step, made, draft);
+            if (rehearse)
+              await rehearse(step, made, draft, undefined, own?.moment);
             else if (!draft.before && draft.digest !== told.shown)
               throw new StepActionRefusal(
                 'stale',
@@ -4750,6 +4779,7 @@ export class SemanticOperationGateway {
     const notes = new Map<string, readonly string[]>();
     const posts = new Map<string, StepFigures>();
     const lines = new Map<string, StepDraftLines>();
+    const moments = new Map<string, string>();
     const { linkedSteps, ...told } = review;
     try {
       await this.#invokeActionList(
@@ -4768,8 +4798,9 @@ export class SemanticOperationGateway {
           schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
         },
         invocation,
-        async (step, result, draft, figures) => {
+        async (step, result, draft, figures, moment) => {
           shown.set(step.stepId, draft.digest);
+          if (moment) moments.set(step.stepId, moment);
           // STEPS-2 (c): the lines its draft was made with go with its figures.
           const drafted = step.madeBy ? lines.get(step.madeBy) : undefined;
           if (figures)
@@ -4855,6 +4886,9 @@ export class SemanticOperationGateway {
           ? ({
               ...step,
               shown: shown.get(step.stepId)!,
+              ...(moments.has(step.stepId)
+                ? { value: moments.get(step.stepId)! }
+                : {}),
               ...(posts.get(step.stepId)?.issued
                 ? { parts: issuedParts(posts.get(step.stepId)!) }
                 : {}),
@@ -7766,6 +7800,21 @@ function chargedBefore(
   const draft = charged && drafts.get(charged.stepId);
   return draft && { ...draft, stepId: step.stepId };
 }
+
+/** LOST-UNIT-1B: a digest of what a step drafted and of what it told. A record
+ * made in the review has another ID at the yes. */
+const toldDigest = (
+  drafted: string,
+  { capabilityResult }: SemanticOperationResultEnvelope,
+): string =>
+  createHash('sha256')
+    .update(
+      JSON.stringify([
+        drafted,
+        isRecord(capabilityResult) ? (capabilityResult.notes ?? []) : [],
+      ]).replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gu, 'made'),
+    )
+    .digest('hex');
 
 /** A refusal in words stops the list as the step's own rule. */
 async function inWords<T>(
