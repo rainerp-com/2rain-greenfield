@@ -300,7 +300,7 @@ export function createRecordNumberingGateway(options: {
                   input,
                   confirmationGrant:
                     update.confirmation === 'humanRequired'
-                      ? mediation.issueConfirmationGrant(
+                      ? mediation.issueOrdinaryGrant(
                           view,
                           update.operationId,
                           input,
