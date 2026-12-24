@@ -63,10 +63,9 @@ export async function readFrozenCostBook(
     },
     MODULE_RUNTIME_READ_ROLE,
   );
-  return book &&
-    (documents || Object.values(book.facts).some((cost) => cost !== null))
-    ? readableCostBook(book, history)
-    : undefined;
+  if (!documents && !Object.values(book?.facts ?? {}).some(Boolean))
+    return undefined;
+  return book && readableCostBook(book, history);
 }
 
 /** The book without any item that has a cost this person may not read. */
