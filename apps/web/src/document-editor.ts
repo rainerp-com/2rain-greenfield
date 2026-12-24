@@ -1,3 +1,4 @@
+import { NAME_NOT_SHOWN } from './withheld-names.js';
 import { startsAsNotes } from './starting-value-words.js';
 import { pricedValues } from '../../../packages/canonical-model/src/starting-value-schema.js';
 import { namesField } from '../../../packages/canonical-model/src/item-costs.js';
@@ -190,6 +191,15 @@ const editable = (
     (state) => state === record.values[definition.stateFieldId!],
   ) === true;
 const inputName = (row: DraftRow, field: string) => `draft:${row.id}:${field}`;
+/**
+ * LOOKUP-KEEP-1 (review R1): a value of a saved row the person may not see. No
+ * box stands for it: an empty one would say there is no value, and what is
+ * typed in one is never thrown away. A new row takes what they type.
+ */
+const unseenIn = (row: DraftRow, fieldId: string) =>
+  row.record?.withheldFieldIds?.includes(fieldId) === true;
+const notShown = (id: string, name: string | null) =>
+  `<span id="${h(id)}" class="draft-line__fixed" data-field-withheld${name === null ? '' : ` aria-label="${h(`${name}: ${NAME_NOT_SHOWN}`)}"`}>${NAME_NOT_SHOWN}</span>`;
 /** An exact decimal as units at its own scale, or `null`. */
 function exactDecimal(value: string): { units: bigint; scale: number } | null {
   const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(value.trim());
@@ -1968,6 +1978,7 @@ async function editorResponse(
     ) => {
       const inputs = inputsOf(surfaceId);
       for (const field of fields) {
+        if (unseenIn(draft, field.fieldId)) continue;
         const input = inputs.get(field.fieldId);
         const value = draft.values[field.fieldId];
         const label = prefix
@@ -2757,10 +2768,12 @@ async function editorResponse(
               ]
             : [
                 dependentTarget(draft, dependent),
-                renderValueControl({
-                  ...fieldContext(draft, dependent),
-                  display: await tableDisplay(dependent, draft),
-                }),
+                unseenIn(draft, dependent.fieldId)
+                  ? notShown(dependentTarget(draft, dependent), null)
+                  : renderValueControl({
+                      ...fieldContext(draft, dependent),
+                      display: await tableDisplay(dependent, draft),
+                    }),
               ],
         );
       return parts;
@@ -3069,6 +3082,28 @@ async function editorResponse(
               )
                 (line.enteredValues ??= new Set()).add(rule.fieldId);
             }
+          // Such a field was never offered: refused in words, not left out.
+          const unseen = [
+            [buffer.header, headerFields] as const,
+            ...buffer.lines
+              .filter((line) => !line.removed)
+              .map((line) => [line, lineFieldsOf(line)] as const),
+          ].flatMap(([row, fields]) =>
+            fields
+              .filter(
+                ({ fieldId }) =>
+                  unseenIn(row, fieldId) &&
+                  (submission[inputName(row, fieldId)] ?? '') !== '',
+              )
+              .map(({ label }) => label),
+          );
+          if (unseen.length) {
+            refused = true;
+            buffer.notice = `<div role="alert" class="draft-note draft-note--problem" data-editor-refused><p>${h(
+              [...new Set(unseen)].join(', '),
+            )}: ${NAME_NOT_SHOWN}, so it cannot be changed here. Nothing was saved.</p></div>`;
+            statusCode = 422;
+          }
           if (refusedLabels.length) {
             refused = true;
             buffer.notice = `<div role="alert" class="draft-note draft-note--problem" data-editor-refused><p>${h(
@@ -3569,6 +3604,8 @@ async function editorResponse(
       locked: boolean,
       accessibleName: string | null,
     ) => {
+      if (unseenIn(draft, field.fieldId))
+        return notShown(controlId(draft.id, field.fieldId), accessibleName);
       const base = valueContext(
         surfaceId,
         draft,
@@ -3663,7 +3700,7 @@ async function editorResponse(
         }${required(definition.headerFormSurfaceId, field.fieldId)}`;
         const wide =
           field.presentation?.kind === 'multiline' ? ' form-field--wide' : '';
-        return field.reference
+        return field.reference || unseenIn(buffer.header, field.fieldId)
           ? `<div class="form-field form-field--reference${wide}" role="group" aria-labelledby="${h(controlId(buffer.header.id, field.fieldId))}-label"><span class="form-field__label" id="${h(controlId(buffer.header.id, field.fieldId))}-label">${label}</span>${html}</div>`
           : // The label names only its control; a problem shown after the
             // control describes it (aria-describedby) without renaming it.
@@ -3913,6 +3950,7 @@ export function captureDraftFields(
   const refused: string[] = [];
   for (const field of fields) {
     if (field.presentation?.kind === 'derived') continue;
+    if (unseenIn(row, field.fieldId)) continue;
     const value = submission[inputName(row, field.fieldId)];
     if (value === undefined) continue;
     if (!choiceAdmits(field, row, value)) {
@@ -4128,11 +4166,10 @@ function plan(
     const values: Values = {};
     // LOOKUP-KEEP-1 (review B1): a value the person may not see is not in the
     // row, so sending it would send "empty".
-    const unseen = new Set(row.record?.withheldFieldIds);
     const written = row.removed
       ? []
       : editorFieldsToSave(fields, operation, row.record !== null).filter(
-          (field) => !unseen.has(field.fieldId),
+          (field) => !unseenIn(row, field.fieldId),
         );
     // ADR-0087 logical date-times (LINE-ROWS-1): written whole as a civil
     // entry the server resolves; a saved value whose civil time is unchanged

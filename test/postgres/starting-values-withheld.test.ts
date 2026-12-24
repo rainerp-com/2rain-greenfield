@@ -116,6 +116,7 @@ test(
         assert.deepEqual(await amounts(looked), ['32.00', '32.00']);
         await w.edit('item', item, { standard_cost_cad: '30' });
         await give({ company: null, without: ['vendor_bill_read'] });
+        let own: string = '';
 
         await t.test(
           'a clerk without the cost right changes a quantity on the page',
@@ -146,17 +147,74 @@ test(
               ]);
               const page = await context.newPage();
               page.setDefaultTimeout(20_000);
-              await page.goto(
-                `${w.app.baseUrl}/?surface=${N}surface.${JOBS}_form&record=${job}&${N}parameter.${JOBS}_get_legal_entity_scope=${COMPANY}`,
-              );
+              const open = () =>
+                page.goto(
+                  `${w.app.baseUrl}/?surface=${N}surface.${JOBS}_form&record=${job}&${N}parameter.${JOBS}_get_legal_entity_scope=${COMPANY}`,
+                );
+              const said = async () =>
+                (await page.locator('main').innerText()).replace(/\s+/gu, ' ');
+              const save = async () => {
+                await page
+                  .getByRole('button', { name: /^Save/u })
+                  .first()
+                  .click();
+                await page.waitForLoadState('load');
+              };
+              const prices = page.locator(`[name$=":${ITEM_PRICE}"]`);
               const quantities = page.getByLabel(/quantity/iu);
-              assert.equal(await quantities.count(), 2);
-              for (const place of [0, 1]) await quantities.nth(place).fill('2');
-              await page
-                .getByRole('button', { name: /^Save/u })
-                .first()
-                .click();
+              await open();
+              // What stands in place of a box says so; it is never empty.
+              assert.equal(await prices.count(), 0, 'a box for a hidden price');
+              assert.match(await said(), /not shown to you/u);
+              // On a new line the clerk may type a price.
+              await page.getByRole('button', { name: /^Add/u }).first().click();
               await page.waitForLoadState('load');
+              assert.equal(await prices.count(), 1);
+              await page.getByLabel(/^Line 3 task/iu).fill('Fit');
+              await quantities.nth(2).fill('1');
+              await prices.first().fill('45');
+              await save();
+              const { recordId } = (
+                await w.world.list(`${N}query.${PARTS}_list`, {
+                  parentScope: {
+                    recordId: job,
+                    relationId: relation(`${PARTS}_parent`),
+                  },
+                })
+              ).find(
+                ({ recordId: id }) =>
+                  ![typed, looked].some((one) => one === id),
+              )!;
+              own = recordId;
+              assert.deepEqual(await amounts(own), ['45.00', '45.00']);
+
+              await open();
+              assert.equal(await prices.count(), 0, 'a box for a hidden price');
+              // A value sent for it all the same is refused in words.
+              await page.evaluate(
+                ([name]) => {
+                  const input = document.createElement('input');
+                  input.name = name!;
+                  input.value = '50';
+                  document
+                    .querySelector<HTMLFormElement>('#draft-editor-form')!
+                    .append(input);
+                },
+                [`draft:${own}:${ITEM_PRICE}`],
+              );
+              await save();
+              assert.match(
+                await said(),
+                /Item price: not shown to you, so it cannot be changed here\. Nothing was saved/u,
+              );
+              assert.deepEqual(await amounts(own), ['45.00', '45.00']);
+
+              await open();
+              sent.length = 0;
+              assert.equal(await quantities.count(), 3);
+              for (const place of [0, 1, 2])
+                await quantities.nth(place).fill('2');
+              await save();
               assert.doesNotMatch(
                 (await page.locator('main').innerText()).replace(/\s+/gu, ' '),
                 /41\.00|32\.00|48\.00|plus 60/u,
@@ -169,6 +227,7 @@ test(
             assert.ok(!sent.includes(ITEM_PRICE), 'the page sends the price');
             assert.deepEqual(await amounts(typed), ['41.00', '82.00']);
             assert.deepEqual(await amounts(looked), ['32.00', '64.00']);
+            assert.deepEqual(await amounts(own), ['45.00', '90.00']);
           },
         );
 
@@ -195,6 +254,18 @@ test(
             assert.ok(!(ITEM_PRICE in done.readBack!.values));
             assert.deepEqual(await amounts(id), [price, amount]);
           }
+          // What is typed is stored, also by somebody who does not see it.
+          const typedByBen = await w.world.invoke(
+            `${PARTS}_update`,
+            {
+              recordId: typed,
+              expectedRevision: await w.revision(PARTS, typed),
+              patch: { [ITEM_PRICE]: '50' },
+            } as never,
+            { actor: BEN } as never,
+          );
+          assert.equal(typedByBen.outcome, 'succeeded');
+          assert.deepEqual(await amounts(typed), ['50.00', '150.00']);
           // Whoever sees it and empties it, has it looked up again: 30.00.
           await patch('manager', looked, '3');
           assert.deepEqual(await amounts(looked), ['48.00', '144.00']);

@@ -15545,6 +15545,8 @@ export function renderRecordApprovals(
     notDecidable: 'This request is no longer available to you.',
     readRequired:
       'You may not read this record, so you cannot approve this request. Someone who may read the record approves it.',
+    valueHidden:
+      'This change empties a value that is not shown to you, so you cannot approve it. Someone who may see it approves it.',
     readUnavailable: APPROVAL_READ_UNAVAILABLE_SENTENCE,
     readUndeclared: APPROVAL_READ_UNDECLARED_SENTENCE,
     linkedReadRequired: APPROVAL_STEP_READ_REQUIRED_SENTENCE,

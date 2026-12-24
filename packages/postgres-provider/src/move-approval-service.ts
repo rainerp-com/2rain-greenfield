@@ -84,6 +84,8 @@ export type MoveApprovalDecisionOutcome =
   | 'selfRefused'
   | 'alreadyDecided'
   | 'stale'
+  // LOOKUP-KEEP-1: the change empties a value this person may not see.
+  | 'valueHidden'
   // ONE-DOOR-1: the action's step changes a record this person may not read,
   // or one that could not be read just now.
   | 'linkedReadRequired'
@@ -1433,7 +1435,9 @@ export class PostgresMoveApprovalService {
               ? 'alreadyDecided'
               : code === 'MODULE_CHANGE_APPROVAL_NOT_DECIDABLE'
                 ? 'notDecidable'
-                : null;
+                : code === 'MODULE_CHANGE_APPROVAL_VALUE_HIDDEN'
+                  ? 'valueHidden'
+                  : null;
       if (outcome) return { outcome };
       throw error;
     }

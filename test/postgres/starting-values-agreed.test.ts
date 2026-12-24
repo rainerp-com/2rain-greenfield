@@ -13,6 +13,7 @@ import test from 'node:test';
 
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { rolesOf } from '../helpers/item-cost-people.js';
 import { withProofWorld } from '../helpers/proof-world.js';
 import {
   CALLS,
@@ -187,19 +188,21 @@ test('what was agreed is not filled in', { timeout: 900_000 }, (t) =>
           number(p.values[field(`${PARTS}_amount`)]),
         ];
       };
-      const manager = <T>(body: (view: never) => Promise<T>) =>
+      const as = <T>(actor: string, body: (view: never) => Promise<T>) =>
         w.app.runtime.entry.run(
-          { headers: { cookie: 'northstar-demo-actor=manager' } },
+          { headers: { cookie: `northstar-demo-actor=${actor}` } },
           body as never,
         ) as Promise<T>;
+      const manager = <T>(body: (view: never) => Promise<T>) =>
+        as('manager', body);
       const approvals = w.app.runtime.recordApprovals;
-      const approved = async (
+      const propose = async (
         type: string,
         id: string,
         patch: Record<string, ImmutableJsonValue>,
       ) => {
         const input = { ...(await w.onRecord(type, id)), patch };
-        const approvalId = await manager((view) =>
+        return manager((view) =>
           approvals.submit(
             view,
             `${N}operation.${type}_update`,
@@ -207,13 +210,13 @@ test('what was agreed is not filled in', { timeout: 900_000 }, (t) =>
             COMPANY,
           ),
         );
-        assert.equal(
-          await manager((view) =>
-            approvals.decide(view, approvalId, 'APPROVED', 'As we said'),
-          ),
-          'decided',
-        );
       };
+      const approve = (approvalId: string, actor = 'manager') =>
+        as(actor, (view) =>
+          approvals.decide(view, approvalId, 'APPROVED', 'As we said'),
+        );
+      const approved = async (...change: Parameters<typeof propose>) =>
+        assert.equal(await approve(await propose(...change)), 'decided');
 
       await t.test('an open job and its part are filled in', async () => {
         await w.edit(JOBS, open.job, { note: 'Called back' });
@@ -259,6 +262,37 @@ test('what was agreed is not filled in', { timeout: 900_000 }, (t) =>
             [field(`${CALLS}_hourly_price`)]: '80',
           });
           assert.deepEqual((await priced()).slice(1, 3), [80, 240]);
+        },
+      );
+
+      await t.test(
+        'nobody approves that a price goes which they may not see',
+        async () => {
+          const at = await as('buyer', async (view) => {
+            const { tenantId, environmentId, principalId } = view as never as {
+              tenantId: string;
+              environmentId: string;
+              principalId: string;
+            };
+            return { tenantId, environmentId, principalId };
+          });
+          const give = await rolesOf(w.pool, at, at.principalId);
+          await give({ company: null, without: ['price_list_read'] });
+          const price = async () =>
+            number(
+              (await w.world.read(CALLS, call)).values[
+                field(`${CALLS}_hourly_price`)
+              ],
+            );
+          const asked = await propose(CALLS, call, {
+            [field(`${CALLS}_hourly_price`)]: null,
+            [field(`${CALLS}_name`)]: 'Without a price',
+          });
+          assert.equal(await approve(asked, 'buyer'), 'valueHidden');
+          assert.equal(await price(), 80);
+          // It still waits, and somebody who sees the price decides it.
+          assert.equal(await approve(asked), 'decided');
+          assert.equal(await price(), null);
         },
       );
 

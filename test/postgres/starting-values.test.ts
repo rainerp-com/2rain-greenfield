@@ -96,8 +96,8 @@ test('a field that starts from a linked record', { timeout: 900_000 }, (t) =>
         // Emptied by a person: it is looked up again, as of now, and says so.
         await s.edit(JOBS, typed, { hourly_price: null });
         assert.deepEqual(await s.hourly(typed), ['90.00', '90.00', FROM]);
-        await s.priceOf(agreed, '85.00');
       });
+      await s.priceOf(agreed, '85.00');
 
       await t.test('records from before the rule', async () => {
         assert.deepEqual(await s.hourly(oldPriced), ['70.00', null, null]);

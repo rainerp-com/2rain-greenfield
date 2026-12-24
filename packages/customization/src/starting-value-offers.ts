@@ -252,6 +252,10 @@ export function startsAs(rule: StartingValueDeclaration): string {
   ].join('');
 }
 
+/** Read by the approver where a rule is taken off or changed. */
+const STAYS_HIDDEN =
+  'What it started as until now stays hidden: a person who may not see that sees neither this field nor what shows where it came from, on new records too.';
+
 /** Every starting value added, changed or taken off, in plain words. */
 export function startingValueChangeSentences(from: Row, to: Row): string[] {
   const rulesOf = (def: Row) =>
@@ -276,13 +280,13 @@ export function startingValueChangeSentences(from: Row, to: Row): string[] {
     lines.push(
       `“${field}” on ${type} ${old ? 'now starts' : 'starts'} as ${startsAs(rule)}${old ? ` (before: ${startsAs(old)})` : ''}. It is filled in when a record is saved with the field empty, also a record saved before this change. A person may type over it, and what they typed stays.`,
       `  A later change of the linked record${rule.bands ? ` or of “${rule.names.bands ?? ''}”` : ''} changes no saved record. When a record gets another link, a value nobody typed over follows it.`,
-      `  “${label(to, 'fields', rule.referenceValueFieldId)}” and “${label(to, 'fields', rule.basisFieldId)}” show what was looked up and where; only the system writes them. A person who may not see ${rule.bands || rule.atLeastFieldId || rule.otherwise?.kind === 'linked' ? 'one of the values it is made from' : `“${rule.names.source}”`} sees none of the three, nor a total or a calculation made of them.`,
+      `  “${label(to, 'fields', rule.referenceValueFieldId)}” and “${label(to, 'fields', rule.basisFieldId)}” show what was looked up and where; only the system writes them. A person who may not see ${rule.bands || rule.atLeastFieldId || rule.otherwise?.kind === 'linked' ? 'one of the values it is made from' : `“${rule.names.source}”`} sees none of the three, nor a total or a calculation made of them.${old ? ` ${STAYS_HIDDEN}` : ''}`,
     );
   }
   for (const [fieldId, rule] of before)
     if (!after.has(fieldId))
       lines.push(
-        `“${label(from, 'fields', fieldId)}” on ${label(from, 'entities', rule.entityId)} no longer starts as ${startsAs(rule)}. Saved records keep their values.`,
+        `“${label(from, 'fields', fieldId)}” on ${label(from, 'entities', rule.entityId)} no longer starts as ${startsAs(rule)}. Saved records keep their values. ${STAYS_HIDDEN}`,
       );
   return lines;
 }
