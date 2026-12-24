@@ -15,4 +15,4 @@ Order: PRICE-KIND-1, HIRE-CORRECT-1, REPEAT-BILL-1, HIRE-RIGHT-1. All WAIT until
 ## HIRE-CORRECT-1 next to PRICE-KIND-1 (review of a960900e0)
 The one sum's cost follows a price agreed half way: the difference is never called "too much" or "by hand". A hand-over made again freezes its price anew, a corrected time keeps the first. Keep both `whole` and `soFar`, and `agreed` in the fence. `comesTo` leaves out an earlier booking's lines and counts the button's credits. PRICE-KIND-1 restates none of HIRE-CORRECT-1's functions; its migration takes a number after it. One test to the cent: a price agreed from day 8, then the return corrected by two days.
 
-## JOB-RIGHT-1: WAIT (its own lane merges BATCH-265); it comes into this batch, last
+## JOB-RIGHT-1: ACCEPTED at d1f075b15; its own lane merges BATCH-265, that merge is read once: WAIT; comes last
