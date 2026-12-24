@@ -18,3 +18,12 @@ GO WITH CHANGES (line 1 of claude/review-HIRE-CORRECT-1 says REVISE only because
 - The limit of 31 days counts, for a wrong return, from that return; for a wrong hand-over, from that hand-over. Never longer than the books allow today.
 - Until CREDIT-AHEAD-1 decides whether a credit counts as billed: show the credit and the exact amount a person has to bill by hand; never bill nothing in silence.
 - Bookings that share one pair of dates move together or the correction is refused, naming them.
+
+## RULING after code review round 1 (REVISE at b130b0a4c), 24 December
+Read the whole review: origin/claude/review-HIRE-CORRECT-1.
+B1. No rent is lost in silence. What was billed and credited for one booking belongs to THAT booking; another booking on the same record is billed by Generate from its own first day: 210.00 issued, taken back, credited, booking called off, the right unit booked for 5 days: Generate makes 150.00. If the engine can not tell them apart, the page and Generate say the amount that is owed; "Nothing new to charge" is never said while something is. Look at ALL bookings of the record, not the last one.
+B2. "To be billed by hand" is only what is due up to now and not covered: one day into the second hire it says 30.00, not 210.00; with nothing due it says nothing. The note goes away, or counts down, once somebody has billed it by hand. A credit given for another reason (bad service) is never asked back.
+B3. After a corrected hand-over and a return taken back, down time follows the real return again: the example costs 210.00. PAUSE-RENT-1 restates the same two functions and was sent back; when it says round 1, code final, merge it and prove this again on the merged text.
+B4. A hand-over moved to before the record's start with an issued invoice: one true way out in one sentence, and it works when followed. Design change 6 for the issued case.
+One control for each, all four on PostgreSQL to the cent. The small points in the same round: a shorter time says a credit is needed; an old draft after a take-back is named and the page says to archive it; the stock check in the narrow case; the missing tests the review lists (old draft issued after a correction, part-paid invoice, available count, another company, refusal words).
+Push fix(HIRE-CORRECT-1): round 1, code final.
