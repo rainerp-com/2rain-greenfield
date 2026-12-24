@@ -1,6 +1,7 @@
 # RUN-FASTER-1 — A full test run that ends sooner, with nothing weaker
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+CI tier: pending full
 Critical read owed: `.github/workflows/ci.yml`, `evidence.yml`, `main-evidence.yml` and the scripts behind them.
 Branch `packet/RUN-FASTER-1` from `origin/main` 28e63b0b0. No product code, no migration, no grant, no wider token. No time limit, budget or concurrency raised; no test changed or taken out.
 
