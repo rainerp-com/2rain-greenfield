@@ -34,6 +34,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { consumeStaffConfirmation } from './staff-refund-draft.js';
 import {
   everyKindOpened,
+  mayLoosenApproval,
   openedKinds,
   reviewableWithoutStorage,
   staffReviewAdmits,
@@ -538,6 +539,7 @@ export const STAFF_REVIEW_REFUSAL_CODES = Object.freeze([
   'ANOTHER_REVIEW_PENDING',
   'ROLE_NOT_DELEGABLE',
   'POSTING_CONFLICT',
+  'OWNER_SEAT_REQUIRED',
   'INTERNAL',
 ] as const);
 export type StaffReviewRefusalCode =
@@ -626,6 +628,8 @@ const STAFF_REVIEW_REFUSAL_SENTENCES: Readonly<
     "another change's storage is waiting for a decision, and only one can be prepared at a time; send it again once that one is decided",
   ROLE_NOT_DELEGABLE: 'you can no longer give every permission this role names',
   POSTING_CONFLICT: 'its postings no longer match the application',
+  OWNER_SEAT_REQUIRED:
+    'it could get round an approval that is in use now, so only a person in the owner seat may send it; ask the owner to make this change',
   INTERNAL:
     'an internal check stopped it three times; the details are in the staff worker log',
 });
@@ -4780,6 +4784,17 @@ export class PostgresCustomizationService {
             newNamedApproverProblem(parentDefinition, candidateDefinition))
         )
           return 'KIND_NOT_ADMITTED';
+        // SIGNIN-KINDS-1: what may loosen a live approval is the owner's.
+        if (
+          mayLoosenApproval(stored, parentDefinition) &&
+          !(
+            await admin.query<{ held: boolean }>(
+              `SELECT platform.staff_has_role($1,$2,$3,'staff-owner') AS held`,
+              [context.tenantId, context.environmentId, author.principalId],
+            )
+          ).rows[0]?.held
+        )
+          return 'OWNER_SEAT_REQUIRED';
         // APPROVAL-FORM-2: an approval is exactly what the form would build
         // from the live design now: a move it offers, no entered values.
         if (

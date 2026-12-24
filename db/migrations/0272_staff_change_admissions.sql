@@ -10,7 +10,7 @@
 -- keeps closed (2026-12-23, Q4): posting rules, tax, customer links and their
 -- signatures, the rest of access, calculations, automations.
 -- COMPANY-RULES-1 slice 4: `saveLogicBlock` leaves this list there, for its
--- one shape, asked in staff_member_opened below.
+-- one shape, asked in staff_member_opened below and in the worker's.
 CREATE FUNCTION north_star_internal.staff_kind_never_opened(kind text) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT (kind=ANY(ARRAY['changeSet','saveStaffRole','saveWorkflow','saveLogicBlock',
@@ -24,10 +24,11 @@ CREATE TABLE north_star_internal.staff_change_admissions (
   environment_id uuid NOT NULL,
   -- Every opening and closing is one row; the last one for a kind counts.
   admission_no bigint GENERATED ALWAYS AS IDENTITY,
-  change_kind text NOT NULL CONSTRAINT staff_change_admission_kind CHECK (change_kind ~ '^[a-z][A-Za-z]{2,63}$'
-    AND NOT north_star_internal.staff_kind_never_opened(change_kind)),
+  change_kind text NOT NULL CONSTRAINT staff_change_admission_kind CHECK (change_kind ~ '^[a-z][A-Za-z]{2,63}$'),
   opened boolean NOT NULL,
   opened_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  -- The database login that ran the command. The ruling is typed, not verified.
+  opened_by name NOT NULL DEFAULT session_user,
   ruling text NOT NULL CONSTRAINT staff_change_admission_ruling CHECK (length(btrim(ruling)) BETWEEN 8 AND 500),
   PRIMARY KEY (tenant_id,environment_id,admission_no),
   FOREIGN KEY (tenant_id,environment_id) REFERENCES platform.staff_relying_parties
@@ -40,6 +41,16 @@ REVOKE ALL ON north_star_internal.staff_change_admissions FROM PUBLIC,north_star
   north_star_identity,north_star_activation_verifier,north_star_module_runtime,north_star_module_materializer;
 CREATE TRIGGER append_only BEFORE UPDATE OR DELETE OR TRUNCATE ON north_star_internal.staff_change_admissions
   FOR EACH STATEMENT EXECUTE FUNCTION platform.refuse_staff_audit_change();
+-- Asked when a row is written, not as a constraint: a kind closed for good by a
+-- later version must not stop an older table from being restored.
+CREATE FUNCTION north_star_internal.staff_change_admission_written() RETURNS trigger
+LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$ BEGIN
+  IF north_star_internal.staff_kind_never_opened(NEW.change_kind) THEN
+    RAISE EXCEPTION 'STAFF_KIND_STAYS_CLOSED'; END IF;
+  NEW.opened_by := session_user;
+  RETURN NEW; END $$;
+CREATE TRIGGER kind_may_open BEFORE INSERT ON north_star_internal.staff_change_admissions
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.staff_change_admission_written();
 
 -- The kinds opened for this customer now.
 CREATE FUNCTION north_star_internal.staff_open_change_kinds(t uuid,e uuid) RETURNS text[]
@@ -51,15 +62,48 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
    WHERE latest.opened
 $$;
 
--- Whether one single change is of a kind opened in the table, and not one that
--- is never opened, whatever the table says. Two shapes of open kinds stay closed
--- with the owner's Q4: a button that starts a workflow, and a signature slot.
+-- A kind is judged by what it contains, not by its name: these parts of an
+-- openable kind stay closed whatever is opened. The first group is the owner's
+-- Q4 (customer links and signatures, tax, automations) and what a reviewer of
+-- an approval is not told; the second is Q3 (money, stock, bookings) inside a
+-- kind that is not: closed until a full review of its own. The worker holds the
+-- same list (STAFF_PARTS_CLOSED); a unit test compares the two and asks for an
+-- answer to every field of every openable kind.
+CREATE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
+LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT EXISTS (SELECT FROM (VALUES
+      ('addDocumentTemplateRevision','$.**.retireCustomerLinks'),
+      ('retireDocumentTemplate','$.**.retireCustomerLinks'),
+      ('addDocumentField','$.**.type ? (@ == "signature")'),
+      ('guardMove','$.**.kind ? (@ == "signed")'),
+      ('addUploadCategory','$.**.visibility ? (@ == "customer")'),
+      ('addLink','$.**.recipientScope'),
+      ('addPopupActionRevision','$.**.kind ? (@ == "workflowStart")'),
+      ('declareDocumentGeneration','$.**.taxCode'),
+      ('bindRatePlan','$.**.taxCode'),
+      ('addRatePlanVersion','$.**.taxCode'),
+      ('requireApproval','$.**.argumentFields'),
+      ('requireApproval','$.**.changes'),
+      ('requireApproval','$.**.whileIn'),
+      -- Q3, until its own review.
+      ('addRecordType','$.**.pricedLines'),
+      ('declareLifecycle','$.**.receiveStock'),
+      ('declareLifecycle','$.**.sendStockBack'),
+      ('declareLifecycle','$.**.progress'),
+      ('extendLifecycle','$.**.stock'),
+      ('extendLifecycle','$.**.cancels'),
+      ('addLinkedStep','$.**.madeBy'),
+      ('declareLineStock','$.**.beforeApproval')
+    ) closed(kind,part) WHERE closed.kind=member->>'kind' AND jsonb_path_exists(member,closed.part::jsonpath))
+$$;
+
+-- Whether one single change is of a kind opened in the table, holds no closed
+-- part, and is not one that is never opened, whatever the table says.
 CREATE FUNCTION north_star_internal.staff_member_opened(opened text[],member jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT coalesce(member->>'kind'=ANY(opened)
     AND NOT north_star_internal.staff_kind_never_opened(member->>'kind')
-    AND member->'target'->>'kind' IS DISTINCT FROM 'workflowStart'
-    AND (member->>'kind'='addDocumentField' AND member->>'type'='signature') IS NOT TRUE, false)
+    AND NOT north_star_internal.staff_member_closed_part(member), false)
 $$;
 
 -- Whether every kind in a change was opened: never a set with one closed member.
@@ -94,39 +138,66 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
 $$;
 
 -- The wall. Alone: a staff role, a move's approval, and a field drawn on the
--- screen, as before, or an opened kind. A set: only kinds the ready forms emit
--- or opened ones, never empty, never a role. NULL is false.
+-- screen, as before, or an opened kind. A set: every member one the ready forms
+-- write, or every member opened, never some of each; never empty, never a role.
+-- NULL is false.
 CREATE FUNCTION north_star_internal.staff_change_admitted(t uuid,e uuid,channel text,change jsonb) RETURNS boolean
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT coalesce(channel IN ('visualBuilder','conversationalAi') AND CASE
     WHEN change->>'kind'='changeSet' THEN jsonb_typeof(change->'patches')='array'
       AND jsonb_array_length(change->'patches')>0
-      AND NOT EXISTS (SELECT FROM (SELECT north_star_internal.staff_open_change_kinds(t,e) AS kinds) o
-        CROSS JOIN LATERAL jsonb_array_elements(change->'patches') member
-        WHERE NOT (north_star_internal.staff_form_set_member(member)
-          OR north_star_internal.staff_member_opened(o.kinds,member)))
+      AND (NOT EXISTS (SELECT FROM jsonb_array_elements(change->'patches') member
+          WHERE NOT north_star_internal.staff_form_set_member(member))
+        OR north_star_internal.staff_change_opened(t,e,change))
     WHEN change->>'kind' IN ('saveStaffRole','requireApproval') THEN true
     WHEN change->>'kind'='addField' AND channel='visualBuilder' THEN true
     ELSE north_star_internal.staff_member_opened(north_star_internal.staff_open_change_kinds(t,e),change) END, false)
 $$;
 
--- 0235's rule for the approval of a move, asked of every such member of a set:
--- the exact shape, and for a record type that is live now, taking it off or
--- naming who approves needs an author who holds the owner seat. A type the set
--- itself creates has no approval to loosen (the booked record form may name
--- who approves on it, as before).
-CREATE FUNCTION north_star_internal.staff_set_approvals_allowed(t uuid,e uuid,live uuid,change jsonb,author uuid) RETURNS boolean
+-- Whether a change may loosen an approval that is live now without its author
+-- holding the owner seat: false says it would. Two ways round are asked:
+-- 0235's rule for every `requireApproval` of a set (taking it off, or naming who
+-- approves; the single change keeps its own clause), and `extendLifecycle`,
+-- alone or in a set, on a record type where any action needs an approval: a new
+-- action could reach the same stage without it, in one step or through a new
+-- stage, and an opened stage lets an approved record be edited. A type the set
+-- itself creates has no approval to loosen (the booked record form may name who
+-- approves on it, as before).
+CREATE FUNCTION north_star_internal.staff_approvals_kept(t uuid,e uuid,live uuid,change jsonb,author uuid) RETURNS boolean
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
-  SELECT change->>'kind' IS DISTINCT FROM 'changeSet' OR NOT EXISTS (
-    SELECT FROM jsonb_array_elements(CASE WHEN jsonb_typeof(change->'patches')='array' THEN change->'patches' ELSE '[]' END) member
-     WHERE member->>'kind'='requireApproval'
-       AND (north_star_internal.staff_reviewable_without_storage(member)
-         AND ((member->'required' IS DISTINCT FROM 'false'::jsonb AND NOT member ? 'approver')
-           OR platform.staff_has_role(t,e,author,'staff-owner')
-           OR (member->>'entity' IS NOT NULL AND NOT EXISTS (
-             SELECT FROM jsonb_array_elements(platform.document_app(t,e,live)->'entities') entity
-              WHERE entity->>'entityId'=member->>'entity')))) IS NOT TRUE)
+  SELECT NOT EXISTS (
+    SELECT FROM jsonb_array_elements(CASE WHEN change->>'kind' IS DISTINCT FROM 'changeSet' THEN jsonb_build_array(change)
+      WHEN jsonb_typeof(change->'patches')='array' THEN change->'patches' ELSE '[]' END) member
+     WHERE CASE member->>'kind'
+      WHEN 'requireApproval' THEN change->>'kind'='changeSet'
+        AND (member->'required'='false'::jsonb OR member ? 'approver')
+        AND (member->>'entity' IS NULL OR EXISTS (
+          SELECT FROM jsonb_array_elements(platform.document_app(t,e,live)->'entities') entity
+           WHERE entity->>'entityId'=member->>'entity'))
+      WHEN 'extendLifecycle' THEN EXISTS (
+        SELECT FROM jsonb_array_elements(coalesce(platform.document_app(t,e,live)->'stateMachines','[]')) machine
+         CROSS JOIN LATERAL jsonb_array_elements(coalesce(machine->'transitions','[]')) move
+         WHERE (member->>'entity' IS NULL OR machine->'entity'->>'targetId'=member->>'entity')
+           AND jsonb_typeof(move->'approval')='object')
+      ELSE false END)
+    OR platform.staff_has_role(t,e,author,'staff-owner')
 $$;
+
+-- An approval inside a set has the exact shape its reviewer is told, as alone.
+CREATE FUNCTION north_star_internal.staff_set_approvals_told(change jsonb) RETURNS boolean
+LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT NOT EXISTS (SELECT FROM jsonb_array_elements(CASE WHEN change->>'kind'='changeSet'
+      AND jsonb_typeof(change->'patches')='array' THEN change->'patches' ELSE '[]' END) member
+    WHERE member->>'kind'='requireApproval' AND NOT north_star_internal.staff_reviewable_without_storage(member))
+$$;
+
+-- The author reads the reason by name.
+ALTER TABLE platform.staff_customize_review_requests DROP CONSTRAINT staff_review_request_refusal_code;
+ALTER TABLE platform.staff_customize_review_requests ADD CONSTRAINT staff_review_request_refusal_code
+  CHECK (refusal_code IS NULL OR refusal_code IN
+    ('STALE','GRANT_LOST','SESSION_ENDED','ACCOUNT_INACTIVE','NOT_REPRODUCIBLE','KIND_NOT_ADMITTED',
+     'STORAGE_REFUSED','REPORT_INDEX_UNAVAILABLE','ANOTHER_REVIEW_PENDING','ROLE_NOT_DELEGABLE',
+     'POSTING_CONFLICT','OWNER_SEAT_REQUIRED','INTERNAL'));
 
 REVOKE ALL ON FUNCTION north_star_internal.staff_kind_never_opened(text),
   north_star_internal.staff_open_change_kinds(uuid,uuid),
@@ -134,7 +205,10 @@ REVOKE ALL ON FUNCTION north_star_internal.staff_kind_never_opened(text),
   north_star_internal.staff_change_opened(uuid,uuid,jsonb),
   north_star_internal.staff_form_set_member(jsonb),
   north_star_internal.staff_change_admitted(uuid,uuid,text,jsonb),
-  north_star_internal.staff_set_approvals_allowed(uuid,uuid,uuid,jsonb,uuid) FROM PUBLIC;
+  north_star_internal.staff_approvals_kept(uuid,uuid,uuid,jsonb,uuid),
+  north_star_internal.staff_set_approvals_told(jsonb),
+  north_star_internal.staff_member_closed_part(jsonb),
+  north_star_internal.staff_change_admission_written() FROM PUBLIC;
 
 -- The readers: kind names, nothing else. The ERP's is bound to a verified staff
 -- session, as its other review functions are; the worker's is the verifier's.
@@ -202,8 +276,10 @@ DECLARE k platform.customization_patches; live platform.active_release_pointers;
     -- SIGNIN-KINDS-1: the kind is on the list, with storage or without. Asked
     -- before any storage is staged, and again when the review is inserted.
     ELSIF NOT north_star_internal.staff_change_admitted(t,e,k.channel,convert_from(k.payload,'UTF8')::jsonb)
-      OR NOT north_star_internal.staff_set_approvals_allowed(t,e,live.release_id,convert_from(k.payload,'UTF8')::jsonb,author)
+      OR NOT north_star_internal.staff_set_approvals_told(convert_from(k.payload,'UTF8')::jsonb)
       THEN refusal := 'KIND_NOT_ADMITTED';
+    ELSIF NOT north_star_internal.staff_approvals_kept(t,e,live.release_id,convert_from(k.payload,'UTF8')::jsonb,author)
+      THEN refusal := 'OWNER_SEAT_REQUIRED';
     -- The 0195 delegation rule for a composed role, for the request's author.
     ELSIF k.patch_kind='saveStaffRole' AND NOT EXISTS (SELECT FROM (SELECT NULL::uuid AS company UNION
           SELECT m.legal_entity_id FROM platform.current_policy_memberships m
@@ -305,12 +381,13 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
             WHERE (g.tenant_id,g.environment_id,g.preparation_id)=(t,e,target))
           AND p.created_at > clock_timestamp() - interval '23 hours'))
       -- SIGNIN-KINDS-1: the kind is on the list, with storage or without,
-      -- and a set never loosens a live approval without the owner seat. Asked
+      -- and no change gets round a live approval without the owner seat. Asked
       -- at review, at signing and when applied, as everything here is.
       AND (SELECT north_star_internal.staff_change_admitted(t,e,k.channel,x.terms->0->'change')
         FROM platform.customization_patches k
         WHERE (k.tenant_id,k.environment_id,k.patch_id)=(t,e,p.staff_review_patch_id))
-      AND north_star_internal.staff_set_approvals_allowed(t,e,a.release_id,x.terms->0->'change',(x.terms->0->>'author')::uuid)
+      AND north_star_internal.staff_set_approvals_told(x.terms->0->'change')
+      AND north_star_internal.staff_approvals_kept(t,e,a.release_id,x.terms->0->'change',(x.terms->0->>'author')::uuid)
       -- APPROVAL-FORM-2: the approval of a move is shown only in its exact
       -- shape, with storage or without. Taking it off, or naming who approves,
       -- can give people more to do, so its author must hold the owner seat now:

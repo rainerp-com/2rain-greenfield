@@ -240,12 +240,31 @@ test('which changes may be sent for review is one list that only the installer w
         ],
         [{ kind: 'saveLogicBlock' }, false],
         [{ kind: 'addMetricCard' }, false],
+        // By what it holds, not by its name.
+        [{ kind: 'retireDocumentTemplate', templateId: 't' }, true],
+        [{ kind: 'retireDocumentTemplate', retireCustomerLinks: ['l'] }, false],
+        [
+          {
+            kind: 'declareDocumentGeneration',
+            sources: [{ map: [] }, { taxCode: 'gst' }],
+          },
+          false,
+        ],
+        [{ kind: 'declareLifecycle', transitions: [] }, true],
+        [{ kind: 'declareLifecycle', receiveStock: {} }, false],
       ] as const)
         assert.equal(
           await one<boolean>(
             'north_star_internal.staff_member_opened($1::text[],$2::jsonb)',
             [
-              ['addDocumentField', 'addPopupActionRevision', 'saveLogicBlock'],
+              [
+                'addDocumentField',
+                'addPopupActionRevision',
+                'declareDocumentGeneration',
+                'declareLifecycle',
+                'retireDocumentTemplate',
+                'saveLogicBlock',
+              ],
               JSON.stringify(value),
             ],
           ),
@@ -303,7 +322,7 @@ test('which changes may be sent for review is one list that only the installer w
       );
       await assert.rejects(
         pool.query(write, [...scope, 'addPostingRule', RULING]),
-        /staff_change_admission_kind/u,
+        /STAFF_KIND_STAYS_CLOSED/u,
         'a kind the owner keeps closed was opened past the command',
       );
       await assert.rejects(
@@ -419,7 +438,7 @@ test('which changes may be sent for review is one list that only the installer w
       // 4. The installer opens one kind, for this customer, by name.
       assert.match(
         await command('open-kinds', 'saveListView'),
-        /^Opened for staff review at \S+, by the ruling "test ruling: the owner's yes, Q1":\n {2}saveListView: .+\nOpen now, beside what the ready forms send: saveListView\n$/u,
+        /^Opened for staff review at \S+, by the ruling "test ruling: the owner's yes, Q1" \(typed, not verified\), database login postgres:\n {2}saveListView: .+\nOpen now, beside what the ready forms send: saveListView\n$/u,
       );
       assert.match(
         await command('open-kinds', 'saveListView'),
@@ -428,10 +447,18 @@ test('which changes may be sent for review is one list that only the installer w
       assert.deepEqual(
         (
           await pool.query(
-            'SELECT change_kind,opened,ruling FROM north_star_internal.staff_change_admissions',
+            'SELECT change_kind,opened,ruling,opened_by FROM north_star_internal.staff_change_admissions',
           )
         ).rows,
-        [{ change_kind: 'saveListView', opened: true, ruling: RULING }],
+        [
+          {
+            change_kind: 'saveListView',
+            opened: true,
+            ruling: RULING,
+            opened_by: 'postgres',
+          },
+        ],
+        'the table does not say which login opened the kind',
       );
       await assert.rejects(
         pool.query('DELETE FROM north_star_internal.staff_change_admissions'),
@@ -459,6 +486,10 @@ test('which changes may be sent for review is one list that only the installer w
         { kind: 'addMetricCard' },
         set(VIEW, { kind: 'addMetricCard' }),
         set(VIEW, role),
+        // Some of each: an opened kind beside one only the forms may write.
+        set(VIEW, { kind: 'declareCustomerLink' }),
+        set(VIEW, { kind: 'declareOpenItemPosting' }),
+        set(VIEW, NOTE),
       ])
         assert.equal(
           await termsFor(view, other),

@@ -2,10 +2,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
-import {
-  recordStaffKinds,
-  staffKindsRequest,
-} from '../../apps/api/src/staff-open-kinds.js';
+import { recordStaffKinds } from '../../apps/api/src/staff-open-kinds.js';
 import { digest } from '../../apps/api/src/staff-protocol.js';
 import type { DraftOutcome } from '../../packages/postgres-provider/src/customization-service.js';
 import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
@@ -13,7 +10,11 @@ import { readVerifiedServing } from '../../packages/postgres-provider/src/servin
 import { fillMember } from '../helpers/bom-fill-fixture.js';
 import { docgenTypes, raiseRepairOrder } from '../helpers/docgen-fixture.js';
 import { fillHostPatches } from '../helpers/line-fill-fixture.js';
-import { hostChange, lineStockMember } from '../helpers/line-stock-fixture.js';
+import {
+  ent,
+  hostChange,
+  lineStockMember,
+} from '../helpers/line-stock-fixture.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { anotherApprover } from '../helpers/staff-other-approver.js';
 import { ownerSession, sessionFor } from '../helpers/staff-preview-client.js';
@@ -45,12 +46,22 @@ const NOTE = {
   entity: ns + 'entity.location',
   field: { type: 'text', label: 'Dock note' },
 };
-const OFF = {
+/** A type of the owner's own, live with an approval on one action. */
+const SITE = { label: 'Site order' };
+const ON = {
   kind: 'requireApproval',
-  entity: ns + 'entity.purchase_order',
-  action: 'Release order',
-  required: false,
+  entity: ent('site_order'),
+  action: 'Done',
 };
+const OFF = { ...ON, required: false };
+/** One more action into the same stage, straight from the first one. */
+const round = (label: string) => ({
+  kind: 'extendLifecycle',
+  entity: ON.entity,
+  states: [],
+  transitions: [{ label, from: 'Open', to: 'Done' }],
+});
+const note = (label: string) => ({ ...NOTE, field: { type: 'text', label } });
 
 // SIGNIN-KINDS-1 (S2): a set no ready form writes is prepared only when every
 // kind in it is open for this customer, and then exactly as it was drafted.
@@ -101,16 +112,12 @@ test('a set of opened kinds is prepared as drafted and goes live after a second 
           )
         ).rows[0]!.generation_id;
       const change = (opened: boolean, kinds: readonly string[]) =>
-        recordStaffKinds(
-          pool,
-          realm,
-          opened,
-          staffKindsRequest(opened ? 'open-kinds' : 'close-kinds', [
-            '--ruling',
-            'test ruling: Q2 and Q3',
-            ...kinds,
-          ]),
-        );
+        // The command refuses the money and stock kinds until each has its own
+        // review; what they do once open is proved here, below the command.
+        recordStaffKinds(pool, realm, opened, {
+          kinds,
+          ruling: 'test ruling: Q2 and Q3',
+        });
 
       // 1. Closed, as before: the press is taken and the worker refuses it.
       const [[firstName, first], ...others] = Object.entries(SETS) as [
@@ -118,12 +125,13 @@ test('a set of opened kinds is prepared as drafted and goes live after a second 
         ...[string, ReturnType<typeof set>][],
       ];
       const saved = await drafted(first);
-      const refused = async (patch: string, why: string, actor = owner) => {
-        assert.equal(
-          (await sent(patch, actor))?.code,
-          'KIND_NOT_ADMITTED',
-          why,
-        );
+      const refused = async (
+        patch: string,
+        why: string,
+        actor = owner,
+        code = 'KIND_NOT_ADMITTED',
+      ) => {
+        assert.equal((await sent(patch, actor))?.code, code, why);
         assert.equal(await staged(patch), null, 'storage was staged: ' + why);
       };
       await refused(saved.patchId, 'nothing is open: ' + firstName);
@@ -136,6 +144,7 @@ test('a set of opened kinds is prepared as drafted and goes live after a second 
           ),
         ),
         'addField',
+        'extendLifecycle',
         'requireApproval',
       ];
       await change(true, kinds);
@@ -221,14 +230,14 @@ test('a set of opened kinds is prepared as drafted and goes live after a second 
           await pool.query<{ n: string }>(
             `SELECT count(*) AS n FROM jsonb_array_elements(platform.document_app($1,$2,$3)->'stateMachines') machine
               CROSS JOIN LATERAL jsonb_array_elements(machine->'transitions') move
-              WHERE machine->'entity'->>'targetId'=$4 AND move->>'label'='Release order' AND move->'approval' IS NOT NULL`,
+              WHERE machine->'entity'->>'targetId'=$4 AND move->>'label'='Done' AND move->'approval' IS NOT NULL`,
             [...scope, (await base()).releaseId, OFF.entity],
           )
         ).rows[0]!.n;
       assert.equal(await live(), '0');
-      const on = { kind: OFF.kind, entity: OFF.entity, action: OFF.action };
-      const put = await drafted(set(NOTE, on));
-      assert.equal((await sent(put.patchId))?.status, 'PREPARED');
+      const put = await drafted(set(hostChange(SITE), ON));
+      const putReady = await sent(put.patchId);
+      assert.equal(putReady?.status, 'PREPARED', JSON.stringify(putReady));
       const putPreparation = (
         await pool.query<{ id: string }>(
           `SELECT preparation_id AS id FROM platform.release_activation_preparations WHERE staff_review_patch_id=$1`,
@@ -238,18 +247,50 @@ test('a set of opened kinds is prepared as drafted and goes live after a second 
       await review.approve(putPreparation as never, owner.principalId);
       await review.activations();
       assert.equal(await live(), '1');
-      const again = { ...NOTE, field: { type: 'text', label: 'Gate note' } };
-      const loosening = await drafted(set(again, OFF), author);
-      await refused(
-        loosening.patchId,
-        'a set takes a live approval off without the owner seat',
-        author,
+      // The database alone, for the same changes and both authors.
+      const kept = async (value: unknown, who: string) =>
+        (
+          await pool.query<{ kept: boolean }>(
+            `SELECT north_star_internal.staff_approvals_kept($1,$2,$3,$4::jsonb,$5) AS kept`,
+            [...scope, (await base()).releaseId, JSON.stringify(value), who],
+          )
+        ).rows[0]!.kept;
+      for (const [value, why] of [
+        [round('Done now'), 'an action round a live approval'],
+        [set(note('Dock note'), round('Done now')), 'the same inside a set'],
+        [set(note('Gate note'), OFF), 'a live approval taken off in a set'],
+      ] as const) {
+        assert.equal(await kept(value, author.principalId), false, why);
+        assert.equal(await kept(value, owner.principalId), true, why);
+        await refused(
+          (await drafted(value, author)).patchId,
+          'sent without the owner seat: ' + why,
+          author,
+          'OWNER_SEAT_REQUIRED',
+        );
+      }
+      assert.equal(
+        await kept(
+          { ...round('Done now'), entity: ns + 'entity.purchase_order' },
+          author.principalId,
+        ),
+        true,
+        'a type without an approval asks for no owner seat',
       );
-      const own = await drafted(
-        set({ ...NOTE, field: { type: 'text', label: 'Yard note' } }, OFF),
-      );
-      const ownReady = await sent(own.patchId);
-      assert.equal(ownReady?.status, 'PREPARED', JSON.stringify(ownReady));
+      // The owner may: an action round it, and taking it off.
+      for (const value of [
+        round('Done at once'),
+        set(note('Yard note'), OFF),
+      ]) {
+        const own = await drafted(value);
+        const ownReady = await sent(own.patchId);
+        assert.equal(ownReady?.status, 'PREPARED', JSON.stringify(ownReady));
+        assert.equal(
+          await review.drafting.withdrawStaffReview(own.patchId, owner),
+          true,
+        );
+        await review.prepareRequested();
+      }
     },
     { drafts: true },
   );

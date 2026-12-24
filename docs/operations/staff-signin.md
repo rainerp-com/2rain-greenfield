@@ -154,7 +154,11 @@ corepack pnpm --filter @north-star/api staff open-kinds --ruling "<whose yes, wh
 corepack pnpm --filter @north-star/api staff close-kinds --ruling "<why, and when>" saveListView
 ```
 
-Run it with the realm settings and `STAFF_INSTALLER_DATABASE_URL`, outside the internet-facing account. It refuses without a ruling, refuses a kind it does not know, and refuses the kinds the owner keeps closed (posting rules, tax, customer links and their signatures, the rest of access, calculations and automations). It prints what it opened and everything that is open afterwards. Each opening and closing stays on record. Closing a kind also stops changes of that kind that are waiting for a decision, or approved and not live yet.
+Run it with the realm settings and `STAFF_INSTALLER_DATABASE_URL`, outside the internet-facing account. It refuses without a ruling, refuses a kind it does not know, refuses the kinds the owner keeps closed (posting rules, tax, customer links and their signatures, the rest of access, calculations and automations) and refuses each money, stock, booking or map kind until that kind has had a full review of its own. A kind that is open still refuses a change that holds one of those powers: ending customer links, a tax code, stock that moves, an action that posts. An action added to a record type that has an approval needs an author in the owner seat.
+
+It prints what it opened, the database login that did it, and everything that is open afterwards. **The ruling is typed, not verified:** anybody with the installer's login can type one. Each opening and closing stays on record with its login and time.
+
+Closing a kind also stops changes of that kind that are waiting for a decision, or approved and not live yet. A go-live that has already passed its check still completes. Storage that was prepared for a waiting change stays reserved, and blocks other storage reviews, until its author withdraws it or it runs out after 23 hours. Opening the kind again lets an approval that has not run out go live without a new signature.
 
 ## Customer updates
 
