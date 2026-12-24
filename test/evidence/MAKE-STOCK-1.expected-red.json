@@ -265,7 +265,7 @@
       "kills": [
         {
           "file": "test/postgres/customize-link-later-item.test.ts",
-          "name": "MAKE-STOCK-1: an item link added later to a company type goes live",
+          "name": "it goes live, and no other link is probed",
           "expected": "violates foreign key constraint"
         }
       ]
