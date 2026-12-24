@@ -195,6 +195,10 @@ import { ratePrices } from './rate-prices.js';
 import { createTaskJournal, type TaskJournalStore } from './task-journal.js';
 import { localDemoActor } from '../../runtime/src/local-demo-actor.js';
 import { TAX_CATALOG_BINDINGS } from './tax-catalog.js';
+import {
+  taxSettingsScreens,
+  type TaxSettingsScreens,
+} from './tax-settings-page.js';
 
 const compiledApplicationVersion =
   'northstar.web:compiled-application-release/v1' as const;
@@ -351,6 +355,8 @@ export interface ComposedApplicationRuntime {
   readonly linkedFigures: ReturnType<typeof recordLinkedFiguresRead>;
   /** LOT-SERIAL-2: the lot and serial switch, and the item page's note. */
   readonly stockTracking: StockTrackingScreens;
+  /** SALES-TAX-T2: the Sales tax page's reads and confirmed changes. */
+  readonly taxSettings: TaxSettingsScreens;
   readonly stockNumbers: ReturnType<typeof stockNumbersRead> & {
     readonly trace: ReturnType<typeof stockNumberTraceRead>;
   };
@@ -716,6 +722,7 @@ export async function createComposedApplicationRuntime(
         recordInvoicedRead(queryGateway, storedInvoiceLinks(runtimePool)),
       ),
       stockTracking: stockTrackingScreens(runtimePool),
+      taxSettings: taxSettingsScreens(runtimePool, policy),
       stockNumbers: {
         ...stockNumbersRead(runtimePool, queryGateway),
         trace: stockNumberTraceRead(runtimePool, queryGateway),
