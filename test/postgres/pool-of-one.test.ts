@@ -1,4 +1,4 @@
-// postgres-suite: postgres-211 (estimate 120 s)
+// postgres-suite: postgres-296 (estimate 120 s)
 /**
  * GENERATE-POOL-1: the shared stock and money actions, each pressed while the
  * runtime login has one connection. An action that asked for a second one

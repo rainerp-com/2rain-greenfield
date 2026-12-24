@@ -1,4 +1,4 @@
-// postgres-suite: postgres-234 (estimate 180 s)
+// postgres-suite: postgres-158 (estimate 180 s)
 /**
  * STEPS-2 (c): the invoice a list issues posts to the books with its tax. The
  * list dates the invoice it makes, the person reads the tax and the accounts
@@ -365,6 +365,42 @@ test('a list issues into the books, or does nothing', async (t) => {
         await close();
         server.closeAllConnections();
         server.close();
+      }
+    },
+  );
+
+  await t.test(
+    'B8: a list with one journal entry takes the turn of the number series before it touches the stock, as Issue by hand takes it before the books',
+    async () => {
+      const { id } = await newOrder('B8', [['1', '10']], parts);
+      const prepared = await finish(id);
+      assert.ok(prepared.grant, why(prepared));
+      const issuing = await s.admin.connect();
+      try {
+        await issuing.query('BEGIN');
+        await issuing.query(
+          `SELECT pg_advisory_xact_lock(hashtextextended('northstar.openitem:number:' || tenant_id || ':' || environment_id || ':' || legal_entity_id || ':' || sequence_id,0))
+             FROM platform.open_item_number_counters`,
+        );
+        const list = confirm('work_order', 'finish', prepared);
+        let waits = 0;
+        for (let at = 0; at < 400 && !waits; at += 1) {
+          await new Promise((next) => setTimeout(next, 10));
+          waits = await s.count(
+            'SELECT count(*) AS n FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid))>0',
+          );
+        }
+        assert.equal(waits, 1, 'the list never waited');
+        const free = await s.admin.query(
+          `SELECT 1 FROM ${s.table(`${NS}:entity.item`)} WHERE record_id=$1 FOR UPDATE SKIP LOCKED`,
+          [s.item],
+        );
+        assert.equal(free.rowCount, 1, 'the list has the stock and waits');
+        await issuing.query('COMMIT');
+        const done = await list;
+        assert.equal(done.outcome, 'done', done.why);
+      } finally {
+        issuing.release();
       }
     },
   );

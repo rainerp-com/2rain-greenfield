@@ -43,7 +43,7 @@ export const REQUIRED_LINK_LATER_CAPABILITY =
 export function addLinkLaterRefusal(): UnsupportedCustomization {
   return unsupported(
     ADD_LINK_LATER_CAPABILITY,
-    'A link can be added when a record type is first created, or later to a record type or line table you built, or to a company document such as a sales or purchase order (optional only, to a record type you built)',
+    'A link can be added when a record type is first created, or later to a record type or line table you built, or to a built-in document such as a sales or purchase order, or a shared built-in record such as an item or location (optional only, to a record type you built)',
   );
 }
 
@@ -75,6 +75,33 @@ export function linkableBuiltInHeader(
   return ['form', 'detail', 'list'].every((role) =>
     surfaces.has(`${namespace}:surface.${local}_${role}`),
   );
+}
+
+/**
+ * EXT-FIELDS-1: a shared built-in record (read in every company, such as an
+ * item or a location) the owner may link FROM. Admitted by shape, as above,
+ * with a declared list. Its link points only to a shared record type the owner
+ * built:
+ * a link to one company's record would show that company's record in the
+ * others.
+ */
+export function linkableSharedBuiltIn(
+  authored: Readonly<Json>,
+  entityId: string,
+): boolean {
+  if (isTenantId(entityId) || tierBoundary(entityId)) return false;
+  if (lineTableHeader(authored as Json, entityId)) return false;
+  const namespace = namespaceOf(authored as Json);
+  const local = localOf(entityId);
+  const get = list(authored as Json, 'queries').find(
+    (q) => q.queryId === `${namespace}:query.${local}_get`,
+  );
+  if (!get || get.legalEntityScope) return false;
+  const surface = (role: string) =>
+    list(authored as Json, 'surfaces').find(
+      (s) => s.surfaceId === `${namespace}:surface.${local}_${role}`,
+    );
+  return Boolean(surface('form') && surface('detail') && surface('list')?.list);
 }
 
 /** The local part every tenant-made ID on a built-in header starts with. */
@@ -178,7 +205,9 @@ export function addLink(
   const detail = surface('detail');
   const listing = surface('list')?.list as Json | undefined;
   if (
-    (builtIn && !linkableBuiltInHeader(authored, patch.entity)) ||
+    (builtIn &&
+      !linkableBuiltInHeader(authored, patch.entity) &&
+      !linkableSharedBuiltIn(authored, patch.entity)) ||
     !form ||
     !detail ||
     !listing
@@ -194,6 +223,15 @@ export function addLink(
     return unsupported(
       'this link on a built-in record type',
       `A link on ${String(source.label)} is optional and points to a record type you built.`,
+    );
+  if (
+    builtIn &&
+    !linkableBuiltInHeader(authored, patch.entity) &&
+    target.companyOwnership === 'entityOwned'
+  )
+    return unsupported(
+      'a link from a shared record to a company record',
+      `${String(source.label)} is shared by every company, so its link points to a shared record type you built. ${String(target.label)} belongs to one company.`,
     );
   if (patch.required && patch.entity === patch.target)
     return unsupported(
@@ -436,7 +474,9 @@ export function linkableLaterTypes(authored: Json): Set<string> {
       .map((entity) => String(entity.entityId))
       .filter(
         (entityId) =>
-          isTenantId(entityId) || linkableBuiltInHeader(authored, entityId),
+          isTenantId(entityId) ||
+          linkableBuiltInHeader(authored, entityId) ||
+          linkableSharedBuiltIn(authored, entityId),
       ),
   );
 }

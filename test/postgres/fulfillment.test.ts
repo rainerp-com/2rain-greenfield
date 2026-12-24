@@ -1,4 +1,4 @@
-// postgres-suite: postgres-59 (estimate 103 s)
+// postgres-suite: postgres-99 (estimate 103 s)
 import { liveAdmission } from '../helpers/posting-admission.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';

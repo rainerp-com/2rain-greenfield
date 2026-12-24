@@ -467,8 +467,8 @@
       "name": "eo18-reached-line-without-its-start",
       "claim": "A line billed at the 28-day price keeps the hand-over it was counted from beside `reached`: billing goes on after the hand-over is corrected, 7,000.00 to day 200 (without it nothing is ever billed again).",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "? { ...started, reached: true }",
-      "replacement": "? { ...read, reached: true }",
+      "original": "          ...started,\n          reached: true,",
+      "replacement": "          ...read,\n          reached: true,",
       "test": {
         "files": ["test/postgres/early-out-earlier.test.ts"]
       },

@@ -8,6 +8,8 @@ import {
   linkableAction,
   settableFields,
   stepTargetOf,
+  actionWritesEntry,
+  stepEntryPlanned,
   stepWritesEntry,
   type SettableField,
   type StepFieldValue,
@@ -114,12 +116,17 @@ export const undatedIssueWarning = (
   `No step of “${action}” dates the ${type} it issues, and the books need its ${dateLabel}: a new ${type.toLowerCase()} has none, so “${action}” would be refused. Also add the step “Set ${dateLabel} to the day the person confirms” on the ${type} that “${maker}” makes. Without it, “${action}” can issue only onto a draft that somebody dated by hand before.`;
 
 /**
- * STEPS-2: a list that takes a slip at its cost and issues an invoice of a type
- * that posts. Where the company books its stock, the journal takes only one of
- * the two in a confirmation. A warning: without stock in the books it works.
+ * LEDGER-ENTRIES-1: a list that writes two journal entries, one of them of a
+ * type the journal takes only by itself (`stepEntryPlanned`). A warning: a
+ * company that books only one of the two can do it. Parts at their cost and a
+ * customer's invoice go together and are not warned about.
  */
 export const twoEntriesWarning = (action: string): string =>
-  `“${action}” takes parts at their cost and issues an invoice. A company that keeps its stock in the books cannot do both in one confirmation: the books take one entry at a time, so there “${action}” is refused each time. For such a company put the two on different actions: one that takes the parts, another that bills and issues.`;
+  `“${action}” posts two or more documents, and one of them is a credit or a supplier’s document. The books take such a document only by itself, so in a company that books both, “${action}” is refused each time. For such a company put the two on different actions.`;
+
+/** The same where the action's own posting rule posts its record. */
+export const ownRuleEntryWarning = (action: string): string =>
+  `“${action}” also posts the record itself into the books, by its posting rule. The books take that entry only by itself, so in a company that books the parts or the invoice too, “${action}” is refused each time. For such a company put them on different actions.`;
 
 /** The same for a stored list; empty when each invoice it issues is dated. */
 function undatedIssues(
@@ -268,6 +275,29 @@ export function storedActionSentence(
   );
 }
 
+/** Two journal entries, and one of them never stands beside another. */
+function entryWarnings(
+  design: Design,
+  transition: Json,
+  steps: readonly Json[],
+): readonly string[] {
+  const action = String(transition.label);
+  const entries = steps
+    .filter((step) => step.madeBy !== undefined && !step.setField)
+    .map((step) => String(step.operationId))
+    .filter((operationId) => stepWritesEntry(design, operationId));
+  return [
+    ...(entries.length > 1 &&
+    entries.some((operationId) => !stepEntryPlanned(design, operationId))
+      ? [twoEntriesWarning(action)]
+      : []),
+    ...(entries.length &&
+    actionWritesEntry(design, String(transition.transitionId))
+      ? [ownRuleEntryWarning(action)]
+      : []),
+  ];
+}
+
 /** Each action whose list of two or more steps is new or changed. */
 export function stepListSentences(from: Design, to: Design): string[] {
   const lists = (design: Design) => {
@@ -305,14 +335,7 @@ export function stepListSentences(from: Design, to: Design): string[] {
                     }),
                   ),
                   ...undatedIssues(design, String(transition.label), steps),
-                  ...(steps.filter(
-                    (step) =>
-                      step.madeBy !== undefined &&
-                      !step.setField &&
-                      stepWritesEntry(design, String(step.operationId)),
-                  ).length > 1
-                    ? [twoEntriesWarning(String(transition.label))]
-                    : []),
+                  ...entryWarnings(design, transition, steps),
                 ].join(' '),
               ] as const,
             ];

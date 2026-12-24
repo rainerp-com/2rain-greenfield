@@ -1,4 +1,4 @@
-// postgres-suite: postgres-188 (estimate 290 s)
+// postgres-suite: postgres-171 (estimate 290 s)
 /**
  * OWNER-APPROVER-1, fix round 2: what the pages say and offer when an approval
  * no longer counts (B1), and when nobody can decide a waiting request (B2).

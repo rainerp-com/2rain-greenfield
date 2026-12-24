@@ -88,6 +88,11 @@ const HISTORY: Answers = {
     record_import_jobs staff_authentication_audit task_journal_dismissals
     task_journals trust_action_invocations work_log_entries
     work_log_records`),
+  'the locks one posting took, read only inside its own transaction': words(
+    `
+    ledger_entry_plans`,
+    'north_star_internal',
+  ),
   'files, messages and addresses stay with the record they are on': words(`
     address_geocodes communication_discussion_anchors
     communication_participants communication_record_links
@@ -144,7 +149,8 @@ const NO_RECORD = [
     module_storage_reference_counts module_storage_root_membership
     module_storage_tightening_debt schema_migrations
     semantic_aggregate_anchor_discrepancies semantic_aggregate_anchors
-    semantic_aggregate_generations staff_role_narrowings staff_store_mode
+    semantic_aggregate_generations staff_change_admissions staff_role_narrowings
+    staff_store_mode staff_workflow_decision_openings
     workflow_start_limits`,
     'north_star_internal',
   ),
@@ -155,6 +161,7 @@ const NO_RECORD = [
     ai_employee_decisions ai_employee_issuances ai_settings
     analysis_budget_counters analysis_leases analysis_reservations
     analysis_run_controls analysis_runs app_package_revisions
+    assistant_chat_openings assistant_spending_calls assistant_spending_limits
     bank_deposit_items bank_deposits bank_line_posts
     bank_outstanding_items bank_reconciliation_events
     bank_reconciliation_matches bank_reconciliations bank_statement_lines
@@ -214,7 +221,8 @@ const NO_RECORD = [
     staff_activation_settings staff_activation_waits staff_attempts
     staff_ceremonies staff_credentials staff_customize_review_requests
     staff_decision_kinds staff_decision_proofs staff_decision_receipts
-    staff_invitations staff_login_transactions staff_relying_parties
+    staff_housekeeping_jobs staff_invitations staff_login_transactions
+    staff_relying_parties
     staff_sessions staff_worker_evidence_witness standing_authorities
     standing_robots stock_accounting_companies
     stock_accounting_obligations stock_accounting_outcomes

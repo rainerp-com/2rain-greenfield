@@ -1,4 +1,4 @@
-// postgres-suite: postgres-101 (estimate 265 s)
+// postgres-suite: postgres-195 (estimate 265 s)
 /**
  * BUILTIN-LINKS-1 on PostgreSQL, through the Customize service a person
  * uses. The record types, the link on the built-in sales order and both

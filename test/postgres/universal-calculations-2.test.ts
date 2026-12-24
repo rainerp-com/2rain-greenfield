@@ -1,4 +1,4 @@
-// postgres-suite: postgres-198 (estimate 67 s)
+// postgres-suite: postgres-308 (estimate 67 s)
 /**
  * UNIVERSAL-CALCULATIONS-2 (a) on PostgreSQL: a formula reads a number of
  * the record its record links to (the client's discount percent and rebate

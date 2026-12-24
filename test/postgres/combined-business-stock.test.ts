@@ -1,4 +1,4 @@
-// postgres-suite: postgres-126 (estimate 170 s)
+// postgres-suite: postgres-147 (estimate 170 s)
 /**
  * COMBINED-BUSINESS-1, operating shard: stock and repair. The combined
  * rental, repair and distribution application (all fifteen publishable

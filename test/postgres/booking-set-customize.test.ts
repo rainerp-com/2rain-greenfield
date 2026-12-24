@@ -1,4 +1,4 @@
-// postgres-suite: postgres-40 (estimate 294 s)
+// postgres-suite: postgres-169 (estimate 294 s)
 /**
  * X17-S4b1 (docs/design-notes/X17-S4.md §2, §5, §6): a booking set built only
  * by Customize members, served through the merged X17-S3 writer and the

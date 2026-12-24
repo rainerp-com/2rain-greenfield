@@ -1,4 +1,4 @@
-// postgres-suite: postgres-277 (estimate 130 s)
+// postgres-suite: postgres-118 (estimate 130 s)
 /**
  * HAS-NOW-1 on PostgreSQL: one place says who has what now, whichever block
  * handed it over, and a record does not finish while it still has something a

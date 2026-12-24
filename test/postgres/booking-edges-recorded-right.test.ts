@@ -1,4 +1,4 @@
-// postgres-suite: postgres-288 (estimate 260 s)
+// postgres-suite: postgres-204 (estimate 260 s)
 /** BOOKING-EDGES-1, review round 9: a recorded dead end that was put right later
  * (`test/helpers/booking-edges-recorded.ts`). */
 import assert from 'node:assert/strict';

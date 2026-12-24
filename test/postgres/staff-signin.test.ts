@@ -1,4 +1,4 @@
-// postgres-suite: postgres-35 (estimate 11 s)
+// postgres-suite: postgres-283 (estimate 11 s)
 import assert from 'node:assert/strict';
 import { AsyncResource } from 'node:async_hooks';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -348,7 +348,8 @@ test('staff sessions derive one live scoped principal at entry and again at the 
       // staff_activation_waits are the fifteenth and sixteenth.
       // Batch 248: staff_customize_review_requests and
       // staff_worker_evidence_witness are the seventeenth and eighteenth.
-      assert.equal(relations.rowCount, 18);
+      // Batch 265: staff_housekeeping_jobs is the nineteenth.
+      assert.equal(relations.rowCount, 19);
       for (const { table_name } of relations.rows) {
         assert.match(table_name, /^staff_[a-z_]+$/u);
         for (const role of [runtime, identity])

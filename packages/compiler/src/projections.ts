@@ -31,6 +31,7 @@ import {
   DOCGEN_TIME_SURFACE_READER,
   DOCGEN_WORDS_SURFACE_READER,
   DOCGEN_PER_LINE_SURFACE_READER,
+  DOCGEN_PER_LINKED_SURFACE_READER,
   DOCGEN_LINE_UNIT_SURFACE_READER,
   DOCGEN_LINE_LINK_SURFACE_READER,
   declaresGenerationLineLink,
@@ -1207,6 +1208,12 @@ export function lowerBaseProjectionPayloads(
         // X5-DOCGEN-3a: a per-line Raise needs the reader that parses it.
         generations.some((g) => g.target.kind === 'create' && g.target.perLine)
           ? DOCGEN_PER_LINE_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // MANY-MAKERS-1: one record for each linked record.
+        generations.some(
+          (g) => g.target.kind === 'create' && g.target.perLinked,
+        )
+          ? DOCGEN_PER_LINKED_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         // X5-DOCGEN-3b: a Raise into a built-in type (no back link, stamps).
         generations.some(

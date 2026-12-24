@@ -280,7 +280,7 @@ test('added fields reuse one unit spelling and name a stored currency by ID', as
   assert.match(JSON.stringify(tare), /already written .{0,2}kg/u);
 });
 
-test('built-in record types and a missing currency field are named gaps; a line table takes them later', () => {
+test('a built-in line table and a missing currency field are named gaps; an owner line table takes them later', () => {
   const refused = (chain: unknown[]) => {
     const result = customization.applyCustomizationPatches(
       base,
@@ -293,11 +293,11 @@ test('built-in record types and a missing currency field are named gaps; a line 
     refused([
       {
         kind: 'addField',
-        entity: `${NS}:entity.item`,
+        entity: `${NS}:entity.sales_order_line`,
         field: { label: 'Weight', type: 'decimal', scale: 2 },
       },
     ]),
-    /built-in record types/u,
+    /CUSTOMIZE_TARGET_IN_TIER_B_DEPENDENCY_SET/u,
   );
   // LINE-ROWS-1: a field added to an existing line table, of any kind, is
   // entered in its header's editor like a field declared with the table.
@@ -436,7 +436,7 @@ test('the compiler refuses a logical field on a first-party record type', async 
       }),
       'a first-party logical field compiled',
     ),
-    /only a tenant record type can hold a longText field/u,
+    /holds a longText field only when Customize may extend it and the field is an optional one the owner added/u,
   );
 });
 

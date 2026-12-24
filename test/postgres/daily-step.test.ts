@@ -1,4 +1,4 @@
-// postgres-suite: postgres-265 (estimate 25 s)
+// postgres-suite: postgres-58 (estimate 25 s)
 /**
  * DAILY-STEP (migration 0255): "every day, for each record where X is due, do Y",
  * on real logins and tables. Built switched off: X, Y and every run here are the

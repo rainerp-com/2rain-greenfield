@@ -1,4 +1,4 @@
-// postgres-suite: postgres-270 (estimate 240 s)
+// postgres-suite: postgres-242 (estimate 240 s)
 /**
  * PART-FOR-JOB-1, review round 1: a design without ordering for a record's
  * lines would let go nothing that arrived for them, so none is entered while

@@ -59,7 +59,7 @@
     {
       "name": "builder-review-direct-alias",
       "claim": "An alias written directly through the staff proposal function makes the submitted decision unavailable.",
-      "file": "db/migrations/0240_shared_names.sql",
+      "file": "db/migrations/0277_staff_change_admissions.sql",
       "original": "jsonb_array_length(x.terms)=1\n      AND x.terms->0->>'patch'=p.staff_review_patch_id::text",
       "replacement": "true",
       "test": {
@@ -112,7 +112,7 @@
     {
       "name": "builder-review-upgrade",
       "claim": "An upgrade cannot take over an already submitted field decision.",
-      "file": "db/migrations/0240_shared_names.sql",
+      "file": "db/migrations/0277_staff_change_admissions.sql",
       "original": "u.upgrade_id IS NULL\n      AND jsonb_array_length(x.terms)=1",
       "replacement": "jsonb_array_length(x.terms)=1",
       "test": {

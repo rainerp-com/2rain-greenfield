@@ -1,4 +1,4 @@
-// postgres-suite: postgres-253 (estimate 140 s)
+// postgres-suite: postgres-275 (estimate 140 s)
 /**
  * LOT-SERIAL-2, review round 1. What fixes an item's Tracking is stock. A
  * record that only names the item, here a line an owner built and a bookable

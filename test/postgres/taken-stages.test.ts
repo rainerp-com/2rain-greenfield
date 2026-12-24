@@ -1,4 +1,4 @@
-// postgres-suite: postgres-279 (estimate 150 s)
+// postgres-suite: postgres-288 (estimate 150 s)
 /**
  * BILL-TAKEN-1 with BILL-LINES-STAGE-1: an order billed by what its slips took
  * keeps the rules of the stages it is billed in. Orders of 10 at 5.00.

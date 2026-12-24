@@ -1,4 +1,4 @@
-// postgres-suite: postgres-207 (estimate 300 s)
+// postgres-suite: postgres-153 (estimate 300 s)
 /**
  * BATCH-258, on PostgreSQL: BILL-AT-CAP-1 beside CREDIT-PART-1, RATE-START-1
  * and GENERATE-POOL-1. Once a hire has ended, "credit it" goes away when

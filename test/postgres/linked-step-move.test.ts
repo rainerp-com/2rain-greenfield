@@ -1,4 +1,4 @@
-// postgres-suite: postgres-93 (estimate 229 s)
+// postgres-suite: postgres-219 (estimate 229 s)
 /**
  * LINKED-STEP-MOVE slice 1a (docs/design-notes/LINKED-STEP-MOVE.md, Status
  * AMENDED, §10): completing a Delivery, confirmed by a person, also does Send

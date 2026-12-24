@@ -1,4 +1,4 @@
-// postgres-suite: postgres-136 (estimate 120 s)
+// postgres-suite: postgres-297 (estimate 120 s)
 /**
  * TAKE-QUANTITY-1 and LINE-OWED-1 on PostgreSQL, over the record type an
  * owner builds in Customize whose lines take stock (a repair order is a test

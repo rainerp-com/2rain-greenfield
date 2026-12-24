@@ -1,4 +1,4 @@
-// postgres-suite: postgres-236 (estimate 180 s)
+// postgres-suite: postgres-156 (estimate 180 s)
 /**
  * GREEN-TAG-1 (review round 2) on the configured company, without a browser:
  * what happens at one moment. A part asked for while its repair is released,

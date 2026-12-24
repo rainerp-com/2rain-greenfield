@@ -1,4 +1,4 @@
-// postgres-suite: postgres-289 (estimate 150 s)
+// postgres-suite: postgres-284 (estimate 150 s)
 /**
  * GREEN-TAG-1 (review round 4): after an exchange the booking is over, or the
  * record books the first unit again, and only then its own action brings the

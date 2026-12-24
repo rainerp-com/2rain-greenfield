@@ -1,4 +1,4 @@
-// postgres-suite: postgres-210 (estimate 80 s)
+// postgres-suite: postgres-84 (estimate 80 s)
 /**
  * RETURN-CREDIT-1: a price entered with its discount beside it, as a person
  * types it: 7 at 40.00 less 10 %. The line works out 252.00, "Bill lines"

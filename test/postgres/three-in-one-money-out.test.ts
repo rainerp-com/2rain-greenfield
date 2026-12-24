@@ -1,4 +1,4 @@
-// postgres-suite: postgres-285 (estimate 230 s)
+// postgres-suite: postgres-228 (estimate 230 s)
 /**
  * MONEY-TO-BANK-1, suppliers' money: the configured company receives the two
  * lots of the distribution journey (CAD 17.50 and 15.50, which stayed accrued

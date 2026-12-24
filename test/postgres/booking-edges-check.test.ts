@@ -1,4 +1,4 @@
-// postgres-suite: postgres-236 (estimate 200 s)
+// postgres-suite: postgres-180 (estimate 200 s)
 /**
  * BOOKING-EDGES-1, review round 2 (A and B). A return that sends the unit to a
  * check first is a give-back like any other, although the check stops bookings

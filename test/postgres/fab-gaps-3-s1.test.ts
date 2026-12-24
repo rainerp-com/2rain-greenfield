@@ -1,4 +1,4 @@
-// postgres-suite: postgres-112 (estimate 109 s)
+// postgres-suite: postgres-302 (estimate 109 s)
 /**
  * FAB-GAPS-3-S1 on PostgreSQL (docs/design-notes/FAB-GAPS-3.md §2-§3).
  * F2: a work order's "Done hours" counts only its visits in stage Done, by

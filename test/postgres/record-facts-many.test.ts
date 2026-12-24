@@ -1,4 +1,4 @@
-// postgres-suite: postgres-233 (estimate 170 s)
+// postgres-suite: postgres-270 (estimate 170 s)
 /**
  * FACTS-1 (review N1, N2) on the configured company: how many records link to
  * the one that moves does not decide how long everybody waits. An open one is

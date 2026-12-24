@@ -1,4 +1,4 @@
-// postgres-suite: postgres-240 (estimate 240 s)
+// postgres-suite: postgres-237 (estimate 240 s)
 /**
  * BATCH-255 (joining BILLING-FOLLOWUPS-1 with RATE-CARD-1) on PostgreSQL: a
  * time rule of several prices beside a weekly fee, the fee rule rolled back.

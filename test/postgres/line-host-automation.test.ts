@@ -1,4 +1,4 @@
-// postgres-suite: postgres-301 (estimate 200 s)
+// postgres-suite: postgres-247 (estimate 200 s)
 /**
  * LINE-HOST-1, review round 1: what the owner and the approver read about
  * automations is what happens. One on the lines' own type starts when somebody

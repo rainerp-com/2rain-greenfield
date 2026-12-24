@@ -68,6 +68,8 @@ export interface HireRule {
   readonly fee?: string;
   /** UNIT-EXCHANGE-1: the booked one can be exchanged for another. */
   readonly exchange?: true;
+  /** FEE-28-1: names of percentages of the time in the same rule. */
+  readonly percentages?: readonly string[];
   /** Its price rule goes live in a release of its own, which `remake`
    * rolls back. Never for the first type, whose rule brings the invoice. */
   readonly later?: true;
@@ -130,6 +132,8 @@ export interface HiresOptions {
   readonly onTestClock?: boolean;
   /** CREDIT-PART-1: also a credit note that takes invoice lines back. */
   readonly credits?: boolean;
+  /** BATCH-264: more changes, live with the rules above. */
+  readonly more?: readonly CustomizationPatch[];
 }
 type Database = Parameters<Parameters<typeof withEphemeralPostgres>[1]>[0];
 /** The application with these rules live; `types[0]` brings the invoice.
@@ -139,7 +143,7 @@ async function openHires(
   name: string,
   types: readonly HireRule[],
   eachPeriod: boolean,
-  { unitRates, onTestClock, credits }: HiresOptions = {},
+  { unitRates, onTestClock, credits, more = [] }: HiresOptions = {},
 ) {
   const options = {
     databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
@@ -217,6 +221,7 @@ async function openHires(
           zone: ZONE,
           slot: `${NS}slot.${type.local}_${slotOf(type)}`,
           early: type.early ?? 'actualEnd',
+          ...(type.percentages && { percentages: type.percentages }),
           ...(type.earlyStart && { earlyStart: type.earlyStart }),
           invoice:
             type === types[0]
@@ -229,6 +234,7 @@ async function openHires(
           add(
             draftPriceRule(authored, {
               ...rule,
+              percentages: [],
               name: type.fee,
               unit: 'atStart',
               also: [],
@@ -319,6 +325,7 @@ async function openHires(
             creditRole: CREDIT_INVOICE_LINES,
           }) as CustomizationPatch,
         );
+      for (const change of more) add(change);
       const first = members;
       members = [];
       for (const rule of later) add(draftPriceRule(authored, rule));

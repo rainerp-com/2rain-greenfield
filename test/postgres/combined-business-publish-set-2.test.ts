@@ -1,4 +1,4 @@
-// postgres-suite: postgres-150 (estimate 400 s)
+// postgres-suite: postgres-84 (estimate 400 s)
 /**
  * PUBLISH-SET-1, set 2 of 3: the combined rental, repair and distribution
  * application packed under the shared member cap (100) is three reviewed

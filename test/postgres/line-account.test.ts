@@ -1,4 +1,4 @@
-// postgres-suite: postgres-286 (estimate 140 s)
+// postgres-suite: postgres-270 (estimate 140 s)
 /**
  * QUANTITY-1, slice (c): the figures of today beside the one account, on
  * PostgreSQL. Generated histories of slips, returns, presses, issues, credits

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-80 (estimate 89 s)
+// postgres-suite: postgres-93 (estimate 89 s)
 /**
  * HOLD-WRITERS-1 review M1, at the provider level: a linked move re-derives
  * the lines of the record it moves exactly as the by-hand press does. A

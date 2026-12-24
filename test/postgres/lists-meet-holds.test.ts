@@ -1,4 +1,4 @@
-// postgres-suite: postgres-300 (estimate 200 s)
+// postgres-suite: postgres-248 (estimate 200 s)
 /**
  * BATCH-262, STEPS-1 with BOOKING-EDGES-1 and SERVICE-DUE-1, on PostgreSQL. A
  * rent takes a loader out and lets it go by lists of steps: where the loader's

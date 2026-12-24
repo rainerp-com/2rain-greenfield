@@ -1,4 +1,4 @@
-// postgres-suite: postgres-253 (estimate 110 s)
+// postgres-suite: postgres-300 (estimate 110 s)
 /**
  * RETURN-CREDIT-1, review round 2: one order line on two invoices that each
  * bill 5 for 100.00, and 30.00 given on the older one without a quantity. It
@@ -49,13 +49,9 @@ test('two whole invoices of a line: the rest of one is given on the other', asyn
             });
             const slip = await w.ship(order.id);
             const older = await numbered(await w.billed(order.id));
-            // Fixture state: the first bill's claim is another button's, so
-            // the same line can be billed a second time.
-            await w.tamper(
-              `UPDATE platform.open_item_supplied_lines SET supply_key = 'fixture ' || supply_key WHERE item_id=$1`,
-              [older.id],
+            const newest = await numbered(
+              await w.billedAgain(order.id, older.id),
             );
-            const newest = await numbered(await w.billed(order.id));
             const given = async (bill: typeof older, amount: string) =>
               (
                 await b.issue(
@@ -114,12 +110,7 @@ test('two whole invoices of a line: the rest of one is given on the other', asyn
         const line = order.lines[0]!;
         const slip = await w.ship(order.id);
         const older = await w.billed(order.id);
-        // Fixture state, as above.
-        await w.tamper(
-          `UPDATE platform.open_item_supplied_lines SET supply_key = 'fixture ' || supply_key WHERE item_id=$1`,
-          [older.id],
-        );
-        const newest = await w.billed(order.id);
+        const newest = await w.billedAgain(order.id, older.id);
         const numberOf = async (bill: { id: string }) =>
           (await b.header(BILL, bill.id)).number!;
         const cut = await b.issue(
@@ -147,12 +138,7 @@ test('two whole invoices of a line: the rest of one is given on the other', asyn
         const line = order.lines[0]!;
         const slip = await w.ship(order.id);
         const older = await w.billed(order.id);
-        // Fixture state, as above.
-        await w.tamper(
-          `UPDATE platform.open_item_supplied_lines SET supply_key = 'fixture ' || supply_key WHERE item_id=$1`,
-          [older.id],
-        );
-        const newest = await w.billed(order.id);
+        const newest = await w.billedAgain(order.id, older.id);
         const numberOf = async (bill: { id: string }) =>
           (await b.header(BILL, bill.id)).number!;
         const drafts = async () =>

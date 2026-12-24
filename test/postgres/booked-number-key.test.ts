@@ -1,4 +1,4 @@
-// postgres-suite: postgres-250 (estimate 15 s)
+// postgres-suite: postgres-212 (estimate 15 s)
 /**
  * BOOKED-NUMBER-1: the canonical form of a lot or serial number exists twice,
  * in TypeScript (the ledger's key) and in SQL (what a booking's unit is called).

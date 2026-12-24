@@ -1,4 +1,4 @@
-// postgres-suite: postgres-72 (estimate 268 s)
+// postgres-suite: postgres-190 (estimate 268 s)
 /**
  * LINK-SET-LATER S2 (docs/design-notes/LINK-SET-LATER.md §3.5, §4, P5, A1b;
  * migration 0140): the count of open customer links a set would stop. It is

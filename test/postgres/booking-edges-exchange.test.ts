@@ -1,4 +1,4 @@
-// postgres-suite: postgres-235 (estimate 240 s)
+// postgres-suite: postgres-238 (estimate 240 s)
 /**
  * BOOKING-EDGES-1, round 6, with UNIT-EXCHANGE-1: a hire takes a loader out by
  * its own action, and its booking exchanges it for another. From that moment

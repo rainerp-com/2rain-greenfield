@@ -20,6 +20,8 @@ import {
   signedGuardRemovedSentence,
 } from './guard-move.js';
 import { editLimitChanges, RECEIPT_NAMES } from './signed-terms.js';
+import { isCustomizableRecordType } from '../../canonical-model/src/layout.js';
+import { isTenantId } from './apply/shared.js';
 import {
   settableFields,
   type StepFieldValue,
@@ -94,6 +96,7 @@ import {
   canonicalize,
   CONTEXT_OPERAND_IDS,
   DOCGEN_PER_LINE_CAP,
+  DOCGEN_PER_LINKED_CAP,
   itemFlowsOf,
 } from '@north-star/canonical-model';
 import {
@@ -169,6 +172,7 @@ import type {
 import type { ReleaseDiffEnvelope } from '@north-star/compiler';
 import { EARLY_START_EFFECTS } from './early-start-words.js';
 import {
+  PERCENTAGES_REMADE_WORDS,
   PRICE_REACHED_WORDS,
   PRICING_WINDOW_WORDS,
 } from './pricing-window-words.js';
@@ -620,7 +624,9 @@ export function renderReleaseDiff(input: {
           .map(([period, slot]) => `${period} at “${slot}”`)
           .join(', ');
         terms =
-          (hasBillingPriceReached(plan) ? `${PRICE_REACHED_WORDS} ` : '') +
+          (hasBillingPriceReached(plan)
+            ? `${PRICE_REACHED_WORDS} ${PERCENTAGES_REMADE_WORDS} `
+            : '') +
           `Best price across ${offers} in ${plan.pricingWindow === 'serviceTerm' ? 'one continuous' : `each ${plan.pricingWindow === 'fourWeek' ? '4-week' : plan.pricingWindow}`} window. Tail policy ${c.partialTime}.` +
           (plan.pricingWindow === 'serviceTerm' ||
           (Object.keys(c.rates).length > 1 &&
@@ -645,7 +651,7 @@ export function renderReleaseDiff(input: {
                 ? ` Minimum term ${c.minimumTerm.count} ${c.minimumTerm.period} from the agreed start.`
                 : '');
       } else if (c.kind === 'percentage') {
-        terms = `Charge “${c.rate}” percent of component “${c.base.componentId}” at its ${c.base.stage} amount, before tax.`;
+        terms = `Charge “${c.rate}” percent of component “${c.base.componentId}” at its ${c.base.stage} amount, before tax.${hasBillingPriceReached(plan) ? ` It is billed on the same invoice as that charge: worked out on all of it since the start, rounded to the cent, less what is billed already.${sameIncome(plan, c) ? ' It counts as the same income as that charge.' : ''}` : ''}`;
       } else {
         const basis = c.allowanceBasis;
         const allowance =
@@ -2091,7 +2097,11 @@ export function renderReleaseDiff(input: {
     // A link added to a record type that already existed: its earlier
     // records keep the link empty and cannot be given it yet.
     const earlier = from.entities.some((entity) => entity.entityId === sourceId)
-      ? ` ${source} records created before this change keep it empty and cannot be given it yet.`
+      ? ` ${source} records created before this change keep it empty and cannot be given it yet.${
+          builtInExtension(sourceId)
+            ? ` Going live checks the whole ${source} table of every company, however many records it has; saving there waits meanwhile.`
+            : ''
+        }`
       : '';
     lines.push(
       `New ${relation.required ? 'required' : 'optional'} link "${label}" from ${source} to ${target}. Choose it when creating a record.${earlier}`,
@@ -2149,7 +2159,7 @@ export function renderReleaseDiff(input: {
     const entityId = String((field.entity as Json).targetId);
     if (newEntities.has(entityId)) continue;
     lines.push(
-      `New field on ${entityLabel(to, entityId)}: ${describeField(field, to)}.`,
+      `New field on ${entityLabel(to, entityId)}: ${describeField(field, to)}.${builtInFieldNote(field, entityId, entityLabel(to, entityId), to)}`,
     );
   }
 
@@ -2475,6 +2485,41 @@ export function renderedDiffDigest(text: string): string {
     .digest('hex');
 }
 
+const builtInExtension = (entityId: string) =>
+  isCustomizableRecordType(entityId) && !isTenantId(entityId);
+
+/**
+ * EXT-FIELDS-1 (review N3, N4): what an added field on a built-in record does
+ * to its table when it goes live, and who will see an amount.
+ */
+function builtInFieldNote(
+  field: Json,
+  entityId: string,
+  label: string,
+  to: DiffDefinition,
+): string {
+  if (!builtInExtension(entityId)) return '';
+  const logical = logicalBindingsOf(to).get(String(field.fieldId));
+  const order = /:entity\.(?:purchase|sales)_order$/u.test(entityId);
+  return [
+    logical?.logicalType === 'money' && !order
+      ? ' Only people who may read price lists see it, and what formulas and totals work out from it or a button copies onto a record of yours. Whoever may open an invoice or an order sees the prices on it, and a value that a calculation of your own writes is seen by whoever opens that record.'
+      : ` Everybody who may open a ${label} sees it${order ? '' : ', in every company'}.`,
+    ...(searchedKind(field, logical?.logicalType)
+      ? [
+          ` It is searched, so going live may rewrite the whole ${label} table of every company while nobody can use it. That is refused above 10,000 records, or when the table stays busy for 5 seconds.`,
+        ]
+      : []),
+  ].join('');
+}
+/** Text and whole numbers are searched; amounts, dates and choices are not. */
+const searchedKind = (field: Json, logicalType: string | undefined) =>
+  logicalType === 'currencyCode' ||
+  logicalType === 'longText' ||
+  ['textFieldType', 'integerFieldType'].includes(
+    String((field.fieldType as Json).kind),
+  );
+
 function describeField(field: Json, to?: DiffDefinition): string {
   const fieldType = field.fieldType as Json;
   const required = field.presence === 'required' ? ', required' : '';
@@ -2607,6 +2652,17 @@ function humanKind(kind: string): string {
   return kind
     .replace(/Definition$/u, '')
     .replace(/[A-Z]/gu, (c) => ` ${c.toLowerCase()}`);
+}
+
+/** FEE-28-1: whether a percentage is posted to the income its base is. */
+function sameIncome(
+  plan: BillingPlan,
+  { id, base }: { id: string; base: { componentId: string } },
+): boolean {
+  const drafts = plan.bindings?.drafts;
+  const role = (componentId: string) =>
+    drafts?.lines?.find((entry) => entry.componentId === componentId)?.roleId;
+  return drafts !== undefined && role(id) === role(base.componentId);
 }
 
 /**
@@ -4333,6 +4389,13 @@ function documentGenerationSentence(
                   ])}`
                 : ''
             }`;
+    const rateFieldId =
+      rate.kind === 'lookup' ? rate.valueFieldId : rate.fieldId;
+    const workedOutRate = (
+      to as unknown as {
+        derivedDecimals?: readonly { fieldId: string }[];
+      }
+    ).derivedDecimals?.some((d) => d.fieldId === rateFieldId);
     const detail = {
       entry:
         'one line per time entry, naming the person, the time, the rate and the day',
@@ -4353,7 +4416,7 @@ function documentGenerationSentence(
       : '';
     return (
       `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: the time clocked on it becomes lines on a draft ${entity(target.documentEntityId)} for its ${named(target.counterpartyRelationId)}, in ${'code' in target.currency ? target.currency.code : `its ${named(target.currency.fieldId)}`}: ${detail}, written in ${named(time.describeFieldId)}${time.role ? `, posting to ${postingRoleLabel(time.role.roleId)}` : ''}${!time.taxCode ? '' : 'code' in time.taxCode ? `, tax ${time.taxCode.code}` : `, tax code from ${named(time.taxCode.fieldId)}`}. ` +
-      `An hour is sold at ${said}, read at each press, in the record’s currency, so time clocked before a new rate is billed at the new one; a draft follows it at the next press, and an issued invoice never changes. The press reads the rate without checking that the person may open the record it is kept on; the invoice line shows it. This is a selling rate: pay rates are not read and not shown. ` +
+      `An hour is sold at ${said}, read at each press, in ${'code' in target.currency ? target.currency.code : 'the record’s currency'}, so time clocked before a new rate is billed at the new one; a draft follows it at the next press, and an issued invoice never changes. ${workedOutRate ? 'This rate is worked out when a record is saved: a record keeps the amount it shows until somebody saves it, and the press bills the amount it shows. ' : ''}The press reads the rate without checking that the person may open the record it is kept on; the invoice line shows it. This is a selling rate: pay rates are not read and not shown. ` +
       `${rounding}; each line’s amount is rounded once, to the cent. ${approved}` +
       `Each time entry is billed once; voiding the invoice frees it. Time that changes after it was invoiced is named at the next press, never billed again by itself. A drafted line stays on its invoice until the customer, currency or company changes${holds}; then press again. ` +
       'Time also typed as a charge on the record’s own lines is billed there too; use one of the two. ' +
@@ -4467,7 +4530,7 @@ function documentGenerationSentence(
       twins
         .map(
           (g) =>
-            ` ${lineTable(lines.relationId)} lines are also billed onto ${entity((g.target as { documentEntityId: string }).documentEntityId)} by “${g.label}”.`,
+            ` ${lineTable(lines.relationId)} lines are also billed onto ${entity((g.target as { documentEntityId: string }).documentEntityId)} by “${g.label}”; a line stands on one of the two, never on both.`,
         )
         .join('') +
       ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the record. A person confirms each press, also when the assistant proposes it.'
@@ -4489,6 +4552,24 @@ function documentGenerationSentence(
       ? ` through “${linkLabel(target.backLinkRelationId)}”`
       : '';
   // X5-DOCGEN-3a (design note §Stored shape, §Cap): one record per line.
+  // MANY-MAKERS-1: one record per record that names this one.
+  if (target.perLinked) {
+    const { relationId, stateIds } = target.perLinked;
+    const linked = entity(
+      String(
+        (
+          to.relations?.find((r) => r.relationId === relationId)
+            ?.sourceEntity as Json | undefined
+        )?.targetId,
+      ),
+    );
+    return (
+      `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${entity(target.entityId)} for each ${linked} that names it through “${linkLabel(relationId)}”, is ${stateIds.map((one) => stateNames([one])).join(' or ')} and has none yet, linked back to that ${linked}` +
+      (copies.length ? `, copying ${and(copies)}` : '') +
+      `. The person reads them by name first and confirms. All are made, or none when one is refused; more than ${String(DOCGEN_PER_LINKED_CAP)} is refused. Pressing again makes only the missing ones. One that was made another way counts, also by hand. A ${linked} the person may not see is counted, never named, and gets none.` +
+      ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the first one.'
+    );
+  }
   if (target.perLine)
     return (
       `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${entity(target.entityId)} for each line of ${lineTable(target.perLine.relationId)}, linked back to it` +

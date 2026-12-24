@@ -151,6 +151,7 @@ import { displayTypeForField } from '../../canonical-model/src/calculated-displa
 import { unshownTotals, type UnshownTotal } from './apply/place-field.js';
 import type { CalculatedDisplayTarget } from './calculated-display-draft.js';
 import {
+  isCustomizableRecordType,
   isNarrowableOperationId,
   type LayoutDefinition,
 } from '@north-star/canonical-model';
@@ -166,10 +167,10 @@ import type { DisplayDecimalType } from '../../canonical-model/src/calculated-di
 import { resolveValidationPath } from '../../canonical-model/src/formula-validation-path.js';
 import { VALIDATION_NODE_VERSION } from '../../canonical-model/src/formula-validation.js';
 import {
-  CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS,
   isLineEntity,
   isTenantId,
   linkableBuiltInHeader,
+  linkableSharedBuiltIn,
   linkTarget,
   listColumnId,
 } from './apply.js';
@@ -438,6 +439,13 @@ export interface CustomizationTargets {
   readonly workflowTransitionTargets?: readonly WorkflowTransitionTarget[];
   /** FAB-GAPS-3 F2: the stages a total may count by, per record type. */
   readonly childLifecycles?: readonly ChildLifecycleOffer[];
+  /** SIGNIN-PAGE-1: names only, listed by the signed-in page's drafter. */
+  readonly namedMoves?: readonly {
+    readonly entityId: string;
+    readonly label: string;
+    readonly moves: readonly string[];
+    readonly stages: readonly string[];
+  }[];
   /**
    * Per (fact, owner type) an engine binding declares, the values an
    * engineFactChanged trigger may name: the compiler's own admission rule
@@ -464,11 +472,15 @@ export interface CustomizationTargets {
   /**
    * BUILTIN-LINKS-1: built-in company documents an optional link to a record
    * type the owner built may be added to (`linkableBuiltInHeader`, the rule
-   * apply enforces). The screen form and the AI drafter both read this list.
+   * apply enforces). EXT-FIELDS-1: a shared built-in record is listed with
+   * `sharedTargetsOnly`: its link points only to a shared record type the
+   * owner built (`linkableSharedBuiltIn`). The screen form and the AI drafter
+   * both read this list.
    */
   readonly builtInLinkSources?: readonly {
     readonly entityId: string;
     readonly label: string;
+    readonly sharedTargetsOnly?: true;
   }[];
   /**
    * OWNER-APPROVER-1: the staff roles an approval may name as its approver
@@ -673,11 +685,7 @@ type RecordTypeSource = {
   readonly relations?: readonly Json[];
 };
 
-const eligible = (entityId: string) =>
-  isTenantId(entityId) ||
-  (CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS as readonly string[]).includes(
-    (entityId.split(':')[1] ?? '').split('.').slice(1).join('.'),
-  );
+const eligible = isCustomizableRecordType;
 
 /** Each line table's record type and the link to it. */
 const lineParents = (definition: RecordTypeSource) =>
@@ -1639,13 +1647,19 @@ export function customizationTargets(definition: {
     })
     .sort((left, right) => left.label.localeCompare(right.label));
   const builtInLinkSources = definition.entities
-    .filter((entity) =>
-      linkableBuiltInHeader(definition, String(entity.entityId)),
-    )
-    .map((entity) => ({
-      entityId: String(entity.entityId),
-      label: String(entity.label),
-    }))
+    .flatMap((entity) => {
+      const entityId = String(entity.entityId);
+      const shared = linkableSharedBuiltIn(definition, entityId);
+      return shared || linkableBuiltInHeader(definition, entityId)
+        ? [
+            {
+              entityId,
+              label: String(entity.label),
+              ...(shared ? { sharedTargetsOnly: true as const } : {}),
+            },
+          ]
+        : [];
+    })
     .sort((left, right) => left.label.localeCompare(right.label));
   const linkTargets = definition.entities
     .flatMap((entity) => {

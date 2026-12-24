@@ -1,4 +1,4 @@
-// postgres-suite: postgres-82 (estimate 370 s)
+// postgres-suite: postgres-103 (estimate 370 s)
 import test from 'node:test';
 import { exerciseTemplateLibrary } from '../helpers/record-template-library.js';
 import {

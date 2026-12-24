@@ -1,4 +1,4 @@
-// postgres-suite: postgres-45 (estimate 125 s)
+// postgres-suite: postgres-111 (estimate 125 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -1421,9 +1421,25 @@ test(
                 );
                 // After the backoff, the refusal still stands: held, not reported again.
                 await backoffElapsed(failingEntry);
-                await registerScheduledReversalWork(worker, (line) =>
-                  reported.push(line),
+                // This host names its ruling, so pages say it does the job.
+                const byItself = () =>
+                  pool
+                    .query<{ ruled: string }>(
+                      `SELECT ruling_date::text || '/' || ruling_answer AS ruled
+                         FROM platform.staff_housekeeping_jobs WHERE job = 'reversals'`,
+                    )
+                    .then(({ rows }) => rows);
+                assert.deepEqual(await byItself(), []);
+                await registerScheduledReversalWork(
+                  worker,
+                  (line) => reported.push(line),
+                  { date: '2026-12-23', answer: 9 },
                 ).poll();
+                assert.deepEqual(
+                  await byItself(),
+                  [{ ruled: '2026-12-23/9' }],
+                  'a host that reverses by itself did not say so',
+                );
               });
               assert.deepEqual(
                 reported,

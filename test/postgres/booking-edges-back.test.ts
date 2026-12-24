@@ -1,4 +1,4 @@
-// postgres-suite: postgres-232 (estimate 200 s)
+// postgres-suite: postgres-179 (estimate 200 s)
 /**
  * BOOKING-EDGES-1: a return and a repair that pass the unit on to a check
  * have it no longer, although an undo may follow; the undo takes the unit

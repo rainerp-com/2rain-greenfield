@@ -1,4 +1,4 @@
-// postgres-suite: postgres-58 (estimate 397 s)
+// postgres-suite: postgres-90 (estimate 397 s)
 /**
  * X5-DOCGEN slice 1, Raise, on PostgreSQL through the Customize service a
  * person uses (`docs/design-notes/X5-DOCGEN.md` §3 "Record target", N1):

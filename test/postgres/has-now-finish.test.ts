@@ -1,4 +1,4 @@
-// postgres-suite: postgres-276 (estimate 120 s)
+// postgres-suite: postgres-293 (estimate 120 s)
 /**
  * HAS-NOW-1, review round 1: whoever is told to give something back first can
  * do it, and every record can finish.

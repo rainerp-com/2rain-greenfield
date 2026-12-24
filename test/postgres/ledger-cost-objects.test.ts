@@ -1,4 +1,4 @@
-// postgres-suite: postgres-255 (estimate 88 s)
+// postgres-suite: postgres-307 (estimate 88 s)
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -220,8 +220,16 @@ test(
             () => {
               assert.equal(
                 summary,
-                'Post manual journal dated 2026-03-01, reversing automatically on 2026-03-03',
+                'Post manual journal dated 2026-03-01, to be reversed by hand on 2026-03-03',
                 'the posting review did not name the automatic reversal',
+              );
+              // SIGNIN-CARE-1: "automatically" only while it is seen to be so.
+              assert.equal(
+                manualJournalSummary(
+                  { date: '2026-03-01', reverseOn: '2026-03-03' },
+                  true,
+                ),
+                'Post manual journal dated 2026-03-01, reversing automatically on 2026-03-03',
               );
               assert.equal(
                 manualJournalSummary({ date: '2026-03-01' }),

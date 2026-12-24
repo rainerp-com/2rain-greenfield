@@ -1,4 +1,4 @@
-// postgres-suite: postgres-206 (estimate 150 s)
+// postgres-suite: postgres-288 (estimate 150 s)
 /**
  * LOT-SERIAL-2, review round 1. Take on a record an owner built: its drafted
  * slip is a stock line, so it fixes the item's Tracking; and every number at

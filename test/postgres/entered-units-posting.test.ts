@@ -1,4 +1,4 @@
-// postgres-suite: postgres-62 (estimate 308 s)
+// postgres-suite: postgres-146 (estimate 308 s)
 /**
  * INVENTORY-FOR-CUSTOM-APPS-2: entered units end to end. A priced receipt
  * drafted by the Builder form (its own "Entered unit cost" field, not a

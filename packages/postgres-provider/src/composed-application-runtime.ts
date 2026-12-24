@@ -169,6 +169,10 @@ import { chargesSoFar } from './charge-so-far.js';
 import { returnCreditRead } from './docgen-credit.js';
 import { whoHasRead } from './who-has-read.js';
 import { unbilledLinesRead } from './unbilled-lines-read.js';
+import {
+  journalReversalsRead,
+  type JournalReversals,
+} from './journal-reversals.js';
 import { documentSendReader } from './document-send.js';
 import {
   raisedFromRead,
@@ -328,6 +332,8 @@ export interface ComposedApplicationRuntime {
   readonly raisedFrom: ReturnType<typeof raisedFromRead>;
   /** BILL-LINES-STAGE-1: what a button that bills lines has not drafted. */
   readonly unbilledLines: ReturnType<typeof unbilledLinesRead>;
+  /** SIGNIN-CARE-1: a posted journal's reversal, confirmed by a person. */
+  readonly journalReversals: JournalReversals;
   /** PART-FOR-JOB-1: what was ordered for a record, and what an order is for. */
   readonly orderedFor: ReturnType<typeof orderedForRead>;
   readonly whoHas: ReturnType<typeof whoHasRead>;
@@ -689,6 +695,7 @@ export async function createComposedApplicationRuntime(
       ),
       raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(runtimePool)),
       unbilledLines: unbilledLinesRead(runtimePool, queryGateway),
+      journalReversals: journalReversalsRead(runtimePool),
       orderedFor: orderedForRead(queryGateway, runtimePool),
       whoHas: whoHasRead(runtimePool, queryGateway),
       linkedFigures: recordLinkedFiguresRead(

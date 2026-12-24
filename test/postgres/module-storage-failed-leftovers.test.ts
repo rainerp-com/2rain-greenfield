@@ -1,4 +1,4 @@
-// postgres-suite: postgres-135 (estimate 60 s)
+// postgres-suite: postgres-309 (estimate 60 s)
 // STORAGE-ON-1 step 2, on the materializer: a go-live that failed for good
 // after it added a rule (a choice check, a unique index) over a column no live
 // design names. Every live write leaves that column empty and each such rule

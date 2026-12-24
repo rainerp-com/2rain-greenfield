@@ -1,4 +1,4 @@
-// postgres-suite: postgres-298 (estimate 200 s)
+// postgres-suite: postgres-250 (estimate 200 s)
 /**
  * BATCH-262, GREEN-TAG-1 with SERVICE-DUE-1: a step would open a job for a
  * unit whose last job is still open. No second job is made, and the open one

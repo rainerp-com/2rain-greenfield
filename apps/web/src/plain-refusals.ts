@@ -48,6 +48,11 @@ import { ledgerRefusalSentence } from './ledger-refusals.js';
  * - MERGE-RECORDS-1: a write that names a record merged into another one, or
  *   the restore of one whose stock moved with it. Two fixed sentences.
  *
+ * - BILLED-CHARGE-1: a record or line that is on an invoice
+ *   (`DOCGEN_LINE_INVOICED`). docgen-invoiced-guard.ts writes it from fixed
+ *   sentences: a field's label of the record the person is writing, and the
+ *   invoice's number only to a person who may open such invoices.
+ *
  * Anything else -- a refusal named only by a key, a database message, a
  * failure with no refusal identity -- returns null and keeps the page's
  * ordinary diagnostic, so no other message text reaches the page.
@@ -147,6 +152,11 @@ export function plainRefusalSentence(error: unknown): string | null {
   if (
     error.name === 'ModuleRuntimeInterpreterError' &&
     code === 'MODULE_POSTED_VALUE_FROZEN'
+  )
+    return message;
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    code === 'DOCGEN_LINE_INVOICED'
   )
     return message;
   // PART-FOR-JOB-1: asked once, in one fixed sentence that tells no figure.

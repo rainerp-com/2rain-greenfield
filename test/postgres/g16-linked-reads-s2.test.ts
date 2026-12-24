@@ -1,4 +1,4 @@
-// postgres-suite: postgres-122 (estimate 62 s)
+// postgres-suite: postgres-308 (estimate 62 s)
 /**
  * G16-LINKED-READS-S2 on PostgreSQL: a line's stored value reads a number of
  * its own header (quantity required = quantity per x header quantity), and a

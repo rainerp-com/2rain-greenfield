@@ -1,4 +1,4 @@
-// postgres-suite: postgres-295 (estimate 150 s)
+// postgres-suite: postgres-284 (estimate 150 s)
 /**
  * GREEN-TAG-1 (review round 3, the GENERAL RULE): a company that recorded its
  * approvals and its locked stage with batch 259 goes on changing its
