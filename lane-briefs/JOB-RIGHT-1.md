@@ -24,3 +24,13 @@ Push early and often. Push the code alone as `fix(JOB-RIGHT-1): code final`; the
 4. Agreed; "Close anyway" is not offered by you.
 5. Only written down unless it is a few lines.
 Line 3 of the record says Status: IN PROGRESS, not STOP. Go on building; push fix(JOB-RIGHT-1): code final when done.
+
+## Ruling after code review round 1 (REVISE at b89fcc1b5, 02:10Z)
+Full text: claude/review-JOB-RIGHT-1. An agreed 10,000.00 still falls to 0.00 when a task's own action "Drop" moves it out of the stages the section adds up; archiving the same task is refused.
+**Do not add "Drop" to the list of ways. Ask at the RESULT, in the one place where a kept record's figures are worked out again:** while a record is agreed, a press that is not one of its named actions may not change any figure it takes from its lines, nor which lines count. If the new figures differ, the whole press is refused, with the named action to use instead. If they are the same, the press goes through (a task may go from Planned to Done).
+- The same question cures the wrong refusal: a named action such as "Approve" that writes a value its lines read goes through, because it is named.
+- Lock order stays: the line first, then its section, then the job; the figures are compared after the locks.
+- Keep the clear early refusals you have (remove, move away, copy in); this is the net under them.
+- Tests: Drop on Weld and on Paint (refused, 10,000.00 stands), Planned to Done (goes), an action that writes a price on a line, a fill, a linked step from another record, the assistant's change, two levels (task, section, job), and Approve with a value the lines read. One control that takes the net away.
+**Small, with it:** moves between two kept stages that change a figure fall under the same net; the approver reads that. The refusal on a Closed job names only an action possible from Closed, or says that there is none. "Does not write to the books" is not said on moves only posted records can make. The record: no STOP any more, the answers on MAKE 4 and 8, and apps with a second way in. Reader 215 is HIRE-RIGHT-1's: take the next free one from 217 on.
+Push `fix(JOB-RIGHT-1): round 1, code final`; only this is read again.
