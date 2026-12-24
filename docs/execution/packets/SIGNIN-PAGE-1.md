@@ -19,12 +19,12 @@ Branch `packet/SIGNIN-PAGE-1` from `origin/packet/BATCH-263` `088454c48`. Slices
 ## Review round 1 (REVISE at `b53e3945e`), what changed
 - **B1, fixed.** A change that names a type its author may not read, at any depth, is refused by the page's own draft, by the assistant's draft and for a saved change (not listed, opened or sent). The words are those of a type that does not exist; the test compares the two answers.
 - N1: a failure that is not the service's own refusal shows one plain sentence and goes to the log. N2: `shareImport` and `shareDraft` are unknown actions here. N3: a staff role stays with its own form. N4: a scoped model reads only the code of a refusal, never its words. N5: the assistant's draft is checked against the kinds it was offered.
-- N6, measured on the fixture only: two refused posts took 327 ms together. A full company was not measured.
+- N6, measured on the fixture only: two refused posts took 105 to 327 ms together. A full company was not measured.
 - Controls: the text of `customize-no-approve-answers` is its own sentence; five are new (author right, another person's token, and B1 at each of its three places).
 
 ## The list of open kinds (for SIGNIN-KINDS-1)
 - One function, `openReviewKinds` in `apps/api/src/staff-customize.ts`, asked once per request with the person. It answers today's four from the worker's own `STAFF_REVIEWABLE`: a person may draft `addField` and `requireApproval`; the assistant the last one. `saveStaffRole` stays with its own form. The fourth, `changeSet`, passes the worker only in the ready forms' shapes, which this page does not make, so no kind may be in a set here yet.
-- SIGNIN-KINDS-1 is NOT merged: its code is not final (`689550263` changed it during this round; its record says BUILDING). At the join, also use its `everyKindOpened` in `changeIsOpen` (a button that starts a workflow stays closed) and keep sets closed here: take its side in `customization-service.ts` (this lane only added the word `export` to `STAFF_REVIEWABLE`, which it moves to `staff-review-kinds.ts`), and let `openReviewKinds` read `staff_review_open_kinds` for the person. An opened kind then goes into `byPerson`, `byAssistant` and `inSet`.
+- **Take `b9cfb4fca` for batch 265 (accepted), not the tip.** The tip also holds a merge of SIGNIN-KINDS-1 `3f15f4dc0` (`b3ad5b891`), made when that lane said code final and before its review sent it back. There the page reads `staffOpenedKinds` for the person, asks `everyKindOpened` (a button that starts a workflow stays closed) and keeps sets closed. It is to be merged again at that lane's round 1, code final, and that join read again.
 - The form table is `SIGNED_IN_FORMS`: fields, list columns, saved list views, metric cards, reports. A kind opened without a row there is accepted but has no form; S4 adds the row with its two cases.
 
 ## [I] points of the design, checked
@@ -33,10 +33,17 @@ Branch `packet/SIGNIN-PAGE-1` from `origin/packet/BATCH-263` `088454c48`. Slices
 - "A draft without a person is refused rather than misattributed": not true of the service itself (demo and tools may still omit it); true of the signed-in page, which refuses any actor but the request's own.
 
 ## Controls (`test/evidence/SIGNIN-PAGE-1.expected-red.json`)
-Results pending (still running).
+All 11 run red for their own sentence and restored here:
+- Unit: `customize-draft-names-person`, `customize-off-when-absent`.
+- Signed-in server: `customize-closed-kind-refused`, `customize-no-approve-answers`, `customize-author-right`, `customize-token-is-the-persons`, `customize-unreadable-type-refused`, `customize-assistant-unreadable-type-refused`, `customize-saved-unreadable-type-closed`, `describe-names-only`, `describe-unreadable-type`.
 
 ## Gates (sandbox PostgreSQL 16 en_US.utf8, Node 22.22.2, scripted model, no real call)
-Results pending (still running).
+Accepted code (`b9cfb4fca`; its product code is `b52c4c58c` with one comment moved):
+- PostgreSQL, 46 files, 45 green: `staff-customize-page` 3/3, `owner-clicks-customize` 1/1 (deployed processes), all of section 7 (`staff-field-preview` 5, `staff-review-requests`, `staff-review-approval-change`, `staff-sole-owner-approval` 2, `staff-second-approver`, `staff-worker-wake`, 29 older `owner-clicks-*` files less the one below) and nine more that draft on Customize.
+- The one red, `owner-clicks-merge-customer`, is not this packet's: it fails the same way on the untouched base `088454c48` and passes on `044fefa81`, where batch 263 corrected the test's expected words (`invoice.called`).
+- @@UNIT@@
+- `tsc` 0 errors, eslint on touched files, `regen-shared --check`, shard packing, expected-red validate.
+Tip with SIGNIN-KINDS-1 merged: `staff-customize-page` 3/3 (now also a kind opened by the installer's command, sent, prepared, and refused once closed), `owner-clicks-customize` 1/1, `staff-open-kinds` 1/1, its unit tests, `tsc`, eslint. The older files were not run again on the tip.
 
 ## Seen, not chased
 - An approval of Sales order "Confirm order" is refused by the compiler (`COMPILER_PERMISSION_EVALUATOR_UNBOUND`); "Release order" of a purchase order works. The refusal comes from the shared draft step, so the approval form should meet it too (not run there).
@@ -57,6 +64,7 @@ Results pending (still running).
 - Edits in shared files: one block each in `staff-main.ts`, `pilot-composition-root.ts`, `app-server.ts`; a link in `component-registry.ts`; an optional scope on `draftFromRequest`; an optional kind list in `ai-draft.ts`.
 
 ## Follow-ups
+0. Review round 2: requests on changes older than the newest 50 are not shown on this page (N1). At the join with SIGNIN-KEY-1: `describe` passes the person, and its spending stop must get through `plainlyFailing` and `speakingPlainly`.
 1. No monthly spending limit yet (A0): leave `changes` off until it is there.
 2. The existing Builder shows Withdraw for a request; the new page only shows where it stands.
 3. The sentence about roles and approvals points to the Builder in words, not by a link.
