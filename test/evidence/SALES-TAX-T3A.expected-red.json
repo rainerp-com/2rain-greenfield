@@ -43,11 +43,6 @@
           "file": "test/postgres/sales-tax-credit-parts.test.ts",
           "name": "a tax given back beyond its share is not taken back again",
           "expected": "document_tax_recoverable_range"
-        },
-        {
-          "file": "test/postgres/sales-tax-credit-parts.test.ts",
-          "name": "a hundred and fifty orders of parts and voids end at the tax of the invoice",
-          "expected": "document_tax_recoverable_range"
         }
       ]
     },
@@ -65,6 +60,11 @@
           "file": "test/postgres/sales-tax-credit-parts.test.ts",
           "name": "a rate entered since, for the same day even, changes no credit",
           "expected": "a credit gave back tax at another rate than the invoice bore"
+        },
+        {
+          "file": "test/postgres/sales-tax-credit-parts.test.ts",
+          "name": "what was not taxed gives nothing back",
+          "expected": "a credit gave back a tax that was never charged"
         },
         {
           "file": "test/postgres/sales-tax-credit-parts.test.ts",
@@ -86,7 +86,7 @@
         {
           "file": "test/postgres/sales-tax-credit-parts.test.ts",
           "name": "what was not taxed gives nothing back",
-          "expected": "a credit gave back a tax that was never charged"
+          "expected": "document_tax_exempt_zero"
         }
       ]
     },

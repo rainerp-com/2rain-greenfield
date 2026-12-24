@@ -128,6 +128,10 @@ const ONE_WAY: readonly (readonly [RegExp, string])[] = [
     /^CUSTOMIZE_LINE_STOCK_INVALID: These lines already take stock/u,
     'The change must repeat what the lines do already; the form does.',
   ],
+  [
+    /Use the form “Sales tax” in Customize, which turns both on in one change\.$/u,
+    'A credit form on a taxed invoice taxes its credits itself. Where the credits stand first, tax goes on both in one change, as the form does.',
+  ],
 ];
 test('what works in one order is refused in the other only for a named reason', () => {
   const refused = new Set(RATCHET.refused.map((r) => key(r.first, r.second)));
