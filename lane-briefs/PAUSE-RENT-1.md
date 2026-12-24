@@ -29,3 +29,7 @@ B1. After an early 28-day bill a stopped charge can start again. "Already invoic
 B2. Down time entered late on hours billed by meter readings asks for the missing readings FIRST ("a reading is needed at ..."), never "change its start back". Tested through Generate, with a control.
 Small points in the same round: "Do not credit, the next bills are smaller" is not said of metered hours of a past period; a planned stop that begins while the page is open is taken back whole or the page says which minutes stay uncharged; real results where the record says GATES_HERE.
 Push fix(PAUSE-RENT-1): round 1, code final. CREDIT-AHEAD-1 stands on you and takes the repaired text.
+
+## Round 2: ACCEPTED at cf70dc058 (01:28Z). Left, then you are done
+1. The small fix the review writes out: after a pause that follows an early bill, the FIRST press of Generate on the record bills the second early bill (about day 46 of the example); it must never say "Nothing new to charge" while something is. One test. Push it as `fix(PAUSE-RENT-1): round 2, code final`.
+2. The record: real green runs in place of GATES_HERE, every control red for its named reason. Push `docs(PAUSE-RENT-1): record BUILT`.
