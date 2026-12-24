@@ -113,18 +113,18 @@
       "test": {
         "files": ["test/postgres/change-history.test.ts"]
       },
-      "kills": []
-    },
-    {
-      "name": "history-lines-have-no-list",
-      "claim": "The list cannot be put on lines, whose changes stand on their record.",
-      "file": "packages/canonical-model/src/change-history.ts",
-      "original": "    !isLine(def, entityId) &&",
-      "replacement": "    (!isLine(def, entityId) || entityId.length > 0) &&",
-      "test": {
-        "files": ["test/unit/declare-change-history-customize.test.ts"]
-      },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/change-history.test.ts",
+          "name": "an item cost is shown to who may read it, and to nobody else",
+          "expected": "withheld"
+        },
+        {
+          "file": "test/postgres/change-history.test.ts",
+          "name": "a type nobody asked it for shows nothing; reading writes nothing",
+          "expected": "withheld"
+        }
+      ]
     }
   ]
 }
