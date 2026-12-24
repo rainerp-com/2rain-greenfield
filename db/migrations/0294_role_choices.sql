@@ -724,7 +724,7 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
       -- all within one scope (ruling D3, same-company rule): environment-wide
       -- grants plus those of at most one company the author is a member of.
       -- ROLE-CHOICES-1: and hold what the role's ticks bring.
-      AND (x.terms->0->'change'->>'kind' IS DISTINCT FROM 'saveStaffRole'
+      AND (x.terms->0->'change'->'role'->'choices' IS NULL
         OR north_star_internal.staff_choices_held(t,e,(x.terms->0->>'author')::uuid,
           platform.document_app(t,e,r.release_id),x.terms->0->'change'->'role'))
       AND (x.terms->0->'change'->>'kind' IS DISTINCT FROM 'saveStaffRole'

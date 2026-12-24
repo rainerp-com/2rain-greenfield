@@ -95,8 +95,8 @@
     {
       "name": "not-enabled-tells-everyone",
       "claim": "The plain refusal is told only to a person who holds every read the action's cost needs: without that test a person missing one read learns whether the company's accounting is on.",
-      "file": "db/migrations/0230_stock_action_not_enabled.sql",
-      "original": "  IF north_star_internal.inventory_valued_route(op,c,r) IS NULL THEN RETURN false; END IF;\n",
+      "file": "db/migrations/0294_role_choices.sql",
+      "original": "  IF north_star_internal.inventory_press_route(op,c,r) IS NULL THEN RETURN false; END IF;\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/stock-action-not-enabled.test.ts"],

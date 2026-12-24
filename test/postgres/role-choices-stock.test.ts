@@ -15,7 +15,10 @@ import {
   roleChoiceGrants,
 } from '../../packages/canonical-model/src/index.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
-import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import {
+  registeredQueryFromPinnedView,
+  SEMANTIC_QUERY_REQUEST_VERSION,
+} from '../../packages/runtime/src/semantic-query-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
 import { partReturns } from '../helpers/part-return-world.js';
@@ -67,7 +70,9 @@ test(
              FROM platform.current_policy_memberships m
              JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id)
             WHERE (m.tenant_id, m.environment_id, m.principal_id) = ($1, $2, $4)
-              AND m.revoked_at IS NULL AND g.revoked_at IS NULL AND NOT (g.permission_id = ANY($5))`,
+              AND m.revoked_at IS NULL AND g.revoked_at IS NULL AND NOT (g.permission_id = ANY($5))
+              -- Nor the books, where every cost stands.
+              AND g.permission_id NOT LIKE 'northstar.ledger:%' AND g.permission_id NOT LIKE '%bookkeeping%'`,
           [
             scope.t,
             scope.e,
@@ -148,7 +153,7 @@ test(
               [record],
             )
           ).rows[0]!.minor;
-        const NO_AMOUNT = /CAD|7\.098|28\.39|2839|\bposted\b.*cost of \d/u;
+        const NO_AMOUNT = /7\.098|28\.39|2839|7\.10|"710"/u;
         const first = await slip('4');
 
         await t.test('without the ticks the take is refused', async () => {
@@ -234,16 +239,21 @@ test(
           'the posted slip tells the owner and not them',
           async () => {
             const read = (who: typeof TECHNICIAN) =>
-              runtime.entry.run(who, (view) =>
-                runtime.queryGateway.invoke(view, {
+              runtime.entry.run(who, (view) => {
+                const queryId = w.f.operation.readBack.targetId;
+                const { operand } = registeredQueryFromPinnedView(
+                  view,
+                  queryId,
+                )!.legalEntityScope!;
+                return runtime.queryGateway.invoke(view, {
                   schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-                  queryId: w.f.operation.readBack.targetId,
+                  queryId,
                   arguments: {
                     recordId: first.id,
-                    [`${ns}parameter.${w.f.name}_get_legal_entity_id`]: COMPANY,
+                    [operand.parameterId]: COMPANY,
                   },
-                }),
-              );
+                });
+              });
             const facts = async (who: typeof TECHNICIAN) =>
               (await read(who)).records[0]!.postingFacts;
             assert.match(JSON.stringify(await facts(w.manager)), /2839/u);
@@ -266,10 +276,12 @@ test(
           assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
           assert.equal(await cents(back), '710');
           assert.deepEqual(
-            (await p.journal(back)).map(({ side, amount }) => [side, amount]),
+            (await p.journal(back))
+              .map(({ side, amount }) => [side, amount])
+              .sort(),
             [
-              ['D', '710'],
               ['C', '710'],
+              ['D', '710'],
             ],
           );
         });

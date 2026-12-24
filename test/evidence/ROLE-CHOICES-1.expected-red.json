@@ -1,0 +1,276 @@
+{
+  "version": 1,
+  "packet": "ROLE-CHOICES-1",
+  "entries": [
+    {
+      "name": "role-choices-cost-not-listed",
+      "file": "packages/canonical-model/src/role-choices.ts",
+      "claim": "The standard costs are not among the fields a shared item shows: were one listed, every role with the tick would see what items cost.",
+      "original": "      'item_price_eur',\n",
+      "replacement": "      'item_price_eur',\n      'item_standard_cost_cad',\n",
+      "test": {
+        "files": ["test/postgres/role-choices.test.ts"],
+        "namePattern": "a tick on a one-company role opens exactly its own list"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-choices.test.ts",
+          "name": "a customer is whole; an item has no cost",
+          "expected": "item_standard_cost_cad"
+        }
+      ]
+    },
+    {
+      "name": "role-choices-hidden-leaves-the-query",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "claim": "A field a tick does not show leaves the query itself: were it only cut from the answer, the order of the rows would tell the cost to a person who holds the reads of a cost in another role.",
+      "original": "      ? new Set([...withheld, ...notShownFields(view, definition)])",
+      "replacement": "      ? withheld",
+      "test": {
+        "files": ["test/postgres/role-choices.test.ts"],
+        "namePattern": "a tick on a one-company role opens exactly its own list"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-choices.test.ts",
+          "name": "the person who also reads every cost source sees no cost by the tick",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "role-choices-plain-lists-only",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "claim": "A tick opens the plain list and record of a shared type, not a page of one company's figures: were the company's lists not left out, it would open stock by item.",
+      "original": "    decision.sharedRecord !== true ||\n    definition.queryType === 'aggregate' ||\n    definition.legalEntityScope !== undefined ||\n",
+      "replacement": "    decision.sharedRecord !== true ||\n    definition.queryType === 'aggregate' ||\n",
+      "test": {
+        "files": ["test/postgres/role-choices.test.ts"],
+        "namePattern": "a tick on a one-company role opens exactly its own list"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-choices.test.ts",
+          "name": "nothing of another company, and no page of one company, opens",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "role-choices-one-scope",
+      "file": "db/migrations/0294_role_choices.sql",
+      "claim": "What a role names and what its ticks bring are held by its author in ONE company: were two companies added up, a person could write a role nobody gave them the right to give.",
+      "original": "(m.legal_entity_id IS NULL OR m.legal_entity_id=scope.company)\n          AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL\n          AND g.permission_id=need.permission",
+      "replacement": "true\n          AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL\n          AND g.permission_id=need.permission",
+      "test": {
+        "files": ["test/postgres/role-choices.test.ts"],
+        "namePattern": "a tick on a one-company role opens exactly its own list"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-choices.test.ts",
+          "name": "who writes a role with ticks holds in one scope all it names and brings",
+          "expected": "two companies add up"
+        }
+      ]
+    },
+    {
+      "name": "role-choices-wait-in-sql",
+      "file": "db/migrations/0294_role_choices.sql",
+      "claim": "The database refuses a role with ticks until its own yes is recorded: were it not asked, the boxes would be open in the real sign-in before their review.",
+      "original": "('roleChoices',jsonb_path_exists(change,'$.role.choices'))",
+      "replacement": "('roleChoices',false)",
+      "test": {
+        "files": ["test/postgres/role-choices.test.ts"],
+        "namePattern": "a tick on a one-company role opens exactly its own list"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-choices.test.ts",
+          "name": "a role with ticks waits for its own yes",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "role-choices-all-rights-take-none",
+      "file": "db/migrations/0294_role_choices.sql",
+      "claim": "A role with all rights takes no tick, whatever is written on it: were it read, Admin would silently get what the owner ticks one by one.",
+      "original": "     WHERE jsonb_typeof(role->'applicationPermissions')='array' AND jsonb_typeof(role->'choices')='array'",
+      "replacement": "     WHERE jsonb_typeof(role->'choices')='array'",
+      "test": {
+        "files": ["test/postgres/role-choices.test.ts"],
+        "namePattern": "a tick on a one-company role opens exactly its own list"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-choices.test.ts",
+          "name": "the database and the form work out the same grants",
+          "expected": "takes a tick"
+        }
+      ]
+    },
+    {
+      "name": "role-choices-take-needs-its-tick",
+      "file": "db/migrations/0294_role_choices.sql",
+      "claim": "The lists alone do not let a person take stock at cost without its reads: only the tick for it does.",
+      "original": "          AND (g.permission_id,g.resource_id)=('northstar.roles:permission.stock_cost_unseen','northstar.roles:scope.stock-cost')",
+      "replacement": "          AND g.permission_id IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/role-choices-stock.test.ts"],
+        "namePattern": "who takes stock without seeing its cost"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-choices-stock.test.ts",
+          "name": "without the ticks the take is refused",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "role-choices-take-own-company",
+      "file": "db/migrations/0294_role_choices.sql",
+      "claim": "The tick counts in the company where the role is held: were the company not asked, one held elsewhere would take this company's stock.",
+      "original": "      AND (member.legal_entity_id IS NULL OR member.legal_entity_id=c) AND member.revoked_at IS NULL AND role.revoked_at IS NULL\n      AND g.revoked_at IS NULL AND ((",
+      "replacement": "      AND member.revoked_at IS NULL AND role.revoked_at IS NULL\n      AND g.revoked_at IS NULL AND ((",
+      "test": {
+        "files": ["test/postgres/role-choices-stock.test.ts"],
+        "namePattern": "who takes stock without seeing its cost"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-choices-stock.test.ts",
+          "name": "the tick held in another company, or in it alone, gives nothing",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "role-choices-review-without-cost",
+      "file": "packages/postgres-provider/src/document-stock-executor.ts",
+      "claim": "The review of a person who is not shown the cost holds no figure: were it built from the cost, the page would show it.",
+      "original": "    const valued = unseen ? undefined : costed;",
+      "replacement": "    const valued = costed;",
+      "test": {
+        "files": ["test/postgres/role-choices-stock.test.ts"],
+        "namePattern": "who takes stock without seeing its cost"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-choices-stock.test.ts",
+          "name": "the take is reviewed without an amount and booked to the cent",
+          "expected": "The input was expected to not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "role-choices-digest-tells-nothing",
+      "file": "packages/postgres-provider/src/document-stock-executor.ts",
+      "claim": "The digest in that person's page is not the one of the figures: amounts could be tried against it until one fits.",
+      "original": "                figuresDigest: unseen\n                  ? unseenFigures(costed.digest)\n                  : costed.figuresDigest,",
+      "replacement": "                figuresDigest: costed.figuresDigest,",
+      "test": {
+        "files": ["test/postgres/role-choices-stock.test.ts"],
+        "namePattern": "who takes stock without seeing its cost"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-choices-stock.test.ts",
+          "name": "the take is reviewed without an amount and booked to the cent",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "role-choices-attach-only-what-is-read",
+      "file": "packages/canonical-model/src/role-choices.ts",
+      "claim": "Files are added only on record types the same role reads.",
+      "original": "    for (const entityId of reads)\n",
+      "replacement": "    for (const entityId of active)\n",
+      "test": {
+        "files": ["test/unit/role-choices.test.ts"],
+        "namePattern": "a tick brings only its own grants"
+      },
+      "kills": [
+        {
+          "file": "test/unit/role-choices.test.ts",
+          "name": "a tick brings only its own grants, over what the same role reads",
+          "expected": "files are added on a type the role may not read"
+        }
+      ]
+    },
+    {
+      "name": "role-choices-figures-only-what-is-read",
+      "file": "packages/canonical-model/src/role-choices.ts",
+      "claim": "The figures of a report are given only for fields of types the same role reads.",
+      "original": "        (reads.has(entityId) &&",
+      "replacement": "        (active.has(entityId) &&",
+      "test": {
+        "files": ["test/unit/role-choices.test.ts"],
+        "namePattern": "a tick brings only its own grants"
+      },
+      "kills": [
+        {
+          "file": "test/unit/role-choices.test.ts",
+          "name": "a tick brings only its own grants, over what the same role reads",
+          "expected": "custom_report_field_"
+        }
+      ]
+    },
+    {
+      "name": "role-choices-one-grant-a-permission",
+      "file": "packages/canonical-model/src/role-choices.ts",
+      "claim": "Each shared type has a permission of its own: the database keeps one resource for a permission of a role, so a role with the tick could not be given to anybody.",
+      "original": "`${MARK}sees_${split(entityId)!.local}`",
+      "replacement": "`${MARK}sees_${listed(entityId)!.choice}`",
+      "test": {
+        "files": ["test/unit/role-choices.test.ts"],
+        "namePattern": "no two grants of one role"
+      },
+      "kills": [
+        {
+          "file": "test/unit/role-choices.test.ts",
+          "name": "no two grants of one role name one permission",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "role-choices-approver-reads-it",
+      "file": "packages/customization/src/render.ts",
+      "claim": "The approver reads in words who will see and do what: a role changed without the sentence would be approved unread.",
+      "original": "            ? ` Access change: ${roleChoicesOpen(to, role.choices)}`",
+      "replacement": "            ? ''",
+      "test": {
+        "files": ["test/unit/role-choices.test.ts"],
+        "namePattern": "the approver reads who will see"
+      },
+      "kills": [
+        {
+          "file": "test/unit/role-choices.test.ts",
+          "name": "the approver reads who will see and do what, and which own fields stay hidden",
+          "expected": "Access change: Sees every customer and supplier"
+        }
+      ]
+    },
+    {
+      "name": "role-choices-wait-in-the-worker",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "claim": "The worker refuses a role with ticks until its own yes is recorded, as the database does.",
+      "original": "    ...((change as { role?: { choices?: unknown } }).role?.choices !== undefined",
+      "replacement": "    ...((change as { role?: { choices?: unknown } }).role?.choices === null",
+      "test": {
+        "files": ["test/unit/role-choices.test.ts"],
+        "namePattern": "a role with ticks waits"
+      },
+      "kills": [
+        {
+          "file": "test/unit/role-choices.test.ts",
+          "name": "a role with ticks waits for its own yes where people sign in",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    }
+  ]
+}

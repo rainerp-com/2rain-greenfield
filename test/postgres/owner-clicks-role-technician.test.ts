@@ -94,7 +94,6 @@ test('a technician takes parts and puts them back, and never sees what they cost
       };
       await before('without a tick');
 
-      await boxesOpenedByName(shop);
       const change = {
         ...PLAIN,
         ticks: ['items', 'locations', 'takeStock'] as const,
@@ -103,7 +102,10 @@ test('a technician takes parts and puts them back, and never sees what they cost
           /the person confirms the quantities and is told that a cost is recorded, never how much/u,
         ],
       };
-      await tickRole(shop, change);
+      await shop.unwatched(async () => {
+        await boxesOpenedByName(shop);
+        await tickRole(shop, change);
+      });
       await before('the role is live and not given yet');
       const staffId = (
         await f.pool.query<{ id: string }>(
@@ -185,11 +187,9 @@ test('a technician takes parts and puts them back, and never sees what they cost
       await technician.press('Open work lines slip');
       await technician.press('Take from stock');
       await technician.preview();
-      await tickRole(shop, {
-        ...change,
-        ticks: ['items', 'locations'],
-        says: [],
-      });
+      await shop.unwatched(() =>
+        tickRole(shop, { ...change, ticks: ['items', 'locations'], says: [] }),
+      );
       await technician.pressRefused('Confirm Take from stock');
       assert.equal((await stockOf(o, 'Seal kit')).onHand, '10');
       nothingOfCost();

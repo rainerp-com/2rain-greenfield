@@ -1,0 +1,11 @@
+{
+  "packet": "ROLE-CHOICES-1",
+  "rationale": {
+    "unobserved": "What a company ticks on a staff role of its own (choices on a staffRoles entry). The first-party release ticks nothing; test/unit/role-choices.test.ts takes it through parse, Customize apply, normalization, the reader rung and the words, and test/postgres/role-choices.test.ts, role-choices-stock.test.ts, role-choices-files.test.ts and owner-clicks-role-technician.test.ts through review, publication and every read and press on PostgreSQL."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.staffRoles[].choices",
+    "authoredLanguage:$.staffRoles[].choices.$presence",
+    "authoredLanguage:$.staffRoles[].choices[]"
+  ]
+}

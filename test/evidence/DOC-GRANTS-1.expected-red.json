@@ -5,7 +5,7 @@
     {
       "name": "owner-documents-owner-role-only",
       "claim": "Only the owner seat receives the document and signing rights; a colleague holding the widest published role gets none (wider grant).",
-      "file": "db/migrations/0233_owner_document_grants.sql",
+      "file": "db/migrations/0294_role_choices.sql",
       "original": "     WHERE (r.tenant_id,r.environment_id)=(t,e) AND r.role_key='staff-owner' AND r.revoked_at IS NULL\n",
       "replacement": "     WHERE (r.tenant_id,r.environment_id)=(t,e) AND r.revoked_at IS NULL\n",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "owner-documents-revoked-stays-revoked",
       "claim": "A document right taken from the owner seat does not come back at the next go-live (wider grant).",
-      "file": "db/migrations/0233_owner_document_grants.sql",
+      "file": "db/migrations/0294_role_choices.sql",
       "original": "  GET DIAGNOSTICS added = ROW_COUNT;\n",
       "replacement": "  UPDATE platform.current_policy_permission_grants g SET revoked_at=NULL FROM platform.current_policy_roles r\n   WHERE (g.tenant_id,g.environment_id,g.role_id)=(r.tenant_id,r.environment_id,r.role_id)\n     AND (r.tenant_id,r.environment_id)=(t,e) AND r.role_key='staff-owner' AND g.revoked_at IS NOT NULL;\n  GET DIAGNOSTICS added = ROW_COUNT;\n",
       "test": {

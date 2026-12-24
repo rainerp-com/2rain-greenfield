@@ -90,7 +90,7 @@ export function roleChoiceOpens(
   }
   return {
     takeStock:
-      'Takes stock for a record and puts it back, with the buttons this role may press. The system works out what the stock cost and books it; the person confirms the quantities and is told that a cost is recorded, never how much.',
+      'Takes stock for a record and puts it back, with the buttons this role may press. The system works out what the stock cost and books it; the person confirms the quantities and is told that a cost is recorded, never how much. A role that may also read the books or the bills sees it there.',
     openFiles:
       'Opens and downloads the files and photos on every record of its company that this role may see. Not the files of customers, items and locations.',
     addFiles:

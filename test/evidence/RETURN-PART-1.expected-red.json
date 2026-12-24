@@ -62,7 +62,7 @@
     {
       "name": "return-part-not-a-receipt",
       "claim": "A part return is never booked as a goods receipt: through the general stock journal it would credit the clearing account.",
-      "file": "db/migrations/0258_merged_stock.sql",
+      "file": "db/migrations/0294_role_choices.sql",
       "original": "entry:=north_star_internal.stock_books_return_part(a.release_id,c,tx,cur,instant,original,'stock.shipmentPartReturn',revision);",
       "replacement": "entry:=north_star_internal.stock_books_write(a.release_id,c,tx,cur,instant,NULL,'stock.shipmentPartReturn',revision);",
       "test": {

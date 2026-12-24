@@ -231,6 +231,17 @@ test('a tick on a one-company role opens exactly its own list', async (t) => {
           const read = (await invoke('item_get', { recordId: item.recordId }))
             .records[0]!;
           assert.ok(!(field('item_standard_cost_cad') in read.values));
+          // Nor by the order of the rows.
+          await assert.rejects(
+            list('item_list', {
+              sort: [
+                {
+                  fieldId: field('item_standard_cost_cad'),
+                  direction: 'ascending',
+                },
+              ],
+            }),
+          );
           await pool.query(
             `UPDATE platform.current_policy_permission_grants SET revoked_at = now()
               WHERE tenant_id = $1 AND environment_id = $2 AND role_id = ANY($3)
@@ -257,7 +268,14 @@ test('a tick on a one-company role opens exactly its own list', async (t) => {
           record: CUSTOMER,
         });
         assert.equal(record.status, 200);
-        assert.ok(record.html.includes(summary));
+        const words = record.html
+          .replace(/<(style|script)[\s\S]*?<\/\1>/gu, '')
+          .replace(/<[^>]+>/gu, ' ')
+          .replace(/\s+/gu, ' ');
+        assert.ok(
+          record.html.includes(summary),
+          `the record page: ${words.slice(0, 1500)}`,
+        );
         const product = await page({
           surface: `${ns}:surface.item_detail`,
           record: item.recordId,
@@ -286,7 +304,16 @@ test('a tick on a one-company role opens exactly its own list', async (t) => {
               [`${ns}:parameter.item_stock_list_legal_entity_id`]: scope,
             }),
           );
-          await refused(invoke('party_credit_get', { recordId: CUSTOMER }));
+          // The page of a customer shows the record, not what they owe in the
+          // companies of the business.
+          const owing = (
+            await invoke('party_credit_get', { recordId: CUSTOMER })
+          ).records[0]!;
+          assert.deepEqual(owing.values, customer.values);
+          assert.doesNotMatch(
+            JSON.stringify([owing.values, owing.displayValues ?? {}]),
+            /metric\.customer_/u,
+          );
         },
       );
 
@@ -351,6 +378,88 @@ test('a tick on a one-company role opens exactly its own list', async (t) => {
           assert.deepEqual(all.rows[0]!.grants, [], '"all" takes a tick');
         },
       );
+
+      await t.test(
+        'who writes a role with ticks holds in one scope all it names and brings',
+        async () => {
+          const { rows } = await pool.query<{ app: unknown }>(
+            `SELECT platform.document_app($1, $2, release_id) AS app
+               FROM platform.active_release_pointers WHERE (tenant_id, environment_id) = ($1, $2)`,
+            [tenantId, environmentId],
+          );
+          const live = JSON.stringify(rows[0]!.app);
+          const named = `${ns}:permission.party_read`;
+          const held = async (choices?: readonly RoleChoice[]) =>
+            (
+              await pool.query<{ held: boolean }>(
+                'SELECT north_star_internal.staff_choices_held($1, $2, $3, $4::jsonb, $5::jsonb) AS held',
+                [
+                  tenantId,
+                  environmentId,
+                  principalId,
+                  live,
+                  JSON.stringify({
+                    roleKey: 'counter',
+                    applicationPermissions: [named],
+                    ...(choices && { choices }),
+                  }),
+                ],
+              )
+            ).rows[0]!.held;
+          const give = (roleId: string) =>
+            pool.query(
+              `INSERT INTO platform.current_policy_permission_grants
+                 (tenant_id, environment_id, role_id, permission_id, resource_id)
+               VALUES ($1, $2, $3, $4, $5)`,
+              [tenantId, environmentId, roleId, named, `${ns}:entity.party`],
+            );
+          assert.equal(await held(), true, 'a role without ticks is asked');
+          assert.equal(await held(['locations']), false);
+          // What it names in one company, what it brings in another.
+          const here = await role('author-here', scope);
+          const there = await role('author-there', other.recordId);
+          await give(here);
+          await tick(there, 'locations');
+          assert.equal(
+            await held(['locations']),
+            false,
+            'two companies add up',
+          );
+          await tick(here, 'locations');
+          assert.equal(await held(['locations']), true);
+          assert.equal(await held(['items', 'locations']), false);
+          const seat = await role('staff-owner', scope);
+          assert.ok(seat);
+          assert.equal(
+            await held(ROLE_CHOICES),
+            true,
+            'the owner may not tick',
+          );
+        },
+      );
+
+      await t.test('a role with ticks waits for its own yes', async () => {
+        const waits = async (more: object) =>
+          (
+            await pool.query<{ waits: boolean }>(
+              'SELECT north_star_internal.staff_part_waits($1, $2, $3::jsonb) AS waits',
+              [
+                tenantId,
+                environmentId,
+                JSON.stringify({
+                  kind: 'saveStaffRole',
+                  role: {
+                    roleKey: 'counter',
+                    applicationPermissions: [],
+                    ...more,
+                  },
+                }),
+              ],
+            )
+          ).rows[0]!.waits;
+        assert.equal(await waits({}), false);
+        assert.equal(await waits({ choices: ['items'] }), true);
+      });
     },
     'demo',
     0,

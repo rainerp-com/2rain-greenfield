@@ -2876,7 +2876,7 @@ function showsSharedRecord(
     decision.sharedRecord !== true ||
     definition.queryType === 'aggregate' ||
     definition.legalEntityScope !== undefined ||
-    definition.readModel !== undefined ||
+    !plainOrCustomerPage(definition) ||
     definition.tier !== 'q0' ||
     definition.lifecycle !== 'active' ||
     inspectPredicateForExecution(definition.filter).outcome !== 'accepted'
@@ -2885,6 +2885,17 @@ function showsSharedRecord(
   const shown = sharedRecordFieldIds(definition.sourceEntityId);
   return shown.size > 0 && fieldIds.every((fieldId) => shown.has(fieldId));
 }
+
+/**
+ * The page of a customer is a read of the record and, beside it, what they owe
+ * in every company. The record is shown; those figures are no field a tick
+ * shows, so they are cut from the answer like any other.
+ */
+const plainOrCustomerPage = (definition: {
+  readonly readModel?: { readonly binding: string } | undefined;
+}): boolean =>
+  definition.readModel === undefined ||
+  definition.readModel.binding === 'northstar.sales:read_model.party_credit';
 
 /** A field that the name or the tick of the person's role shows. */
 const showsFields: typeof showsNamesOnly = (decision, definition, fieldIds) =>

@@ -22,20 +22,19 @@ import { setStaffPart } from './staff-parts.js';
 import type { Shop } from './three-in-one.js';
 
 /** Before anybody opened them, the form says why the boxes are not there. */
-export async function boxesOpenedByName({ f, o, unwatched }: Shop) {
-  await unwatched(async () => {
-    await openBuilder(o);
-    await o.reveal('Staff role');
-    assert.ok((await o.text()).includes(ROLE_CHOICES_CLOSED));
-    assert.ok(!(await o.text()).includes(ROLE_CHOICE_LABELS.customers));
-    await setStaffPart(f, 'open-kinds', 'roleChoices');
-    await o.home();
-  });
+export async function boxesOpenedByName({ f, o }: Shop) {
+  await openBuilder(o);
+  await o.reveal('Staff role');
+  assert.ok((await o.text()).includes(ROLE_CHOICES_CLOSED));
+  assert.ok(!(await o.text()).includes(ROLE_CHOICE_LABELS.customers));
+  await setStaffPart(f, 'open-kinds', 'roleChoices');
+  await o.home();
 }
 
-/** One new version of a role, live; nobody holds what it adds yet. */
+/** One new version of a role, live; nobody holds what it adds yet. Its pages
+ * are the set-up's: run it inside `shop.unwatched`. */
 export async function tickRole(
-  { o, page, unwatched }: Shop,
+  { o, page }: Shop,
   role: {
     readonly name: string;
     readonly permissions: readonly string[];
@@ -44,18 +43,16 @@ export async function tickRole(
     readonly says: readonly RegExp[];
   },
 ) {
-  await unwatched(async () => {
-    const title = await clickRoleDesign(o, {
-      ...role,
-      changes: /This changes the existing role/u,
-    });
-    await openDecisionsFromCustomize(o, title);
-    const decided = await o.text();
-    for (const sentence of role.says) assert.match(decided, sentence);
-    await approveOnDecisions(page, title, true);
-    await waitUntilLive(o, title);
-    await o.home();
+  const title = await clickRoleDesign(o, {
+    ...role,
+    changes: /This changes the existing role/u,
   });
+  await openDecisionsFromCustomize(o, title);
+  const decided = await o.text();
+  for (const sentence of role.says) assert.match(decided, sentence);
+  await approveOnDecisions(page, title, true);
+  await waitUntilLive(o, title);
+  await o.home();
 }
 
 /** Every page a person was sent, whole: text, forms and hidden input. */

@@ -202,7 +202,7 @@
     {
       "name": "lcr3-unmark-terms-author-holds",
       "claim": "Owner ruling 3 in the signed terms (wider grant): the review of an unmark is not offered once its author no longer holds every permission it opens.",
-      "file": "db/migrations/0277_staff_change_admissions.sql",
+      "file": "db/migrations/0294_role_choices.sql",
       "original": "         WHERE member->>'kind'='declarePermissionByName' AND member->>'mark'='all')",
       "replacement": "         WHERE member->>'kind'='declarePermissionByName' AND member->>'mark'='all' AND false)",
       "test": {

@@ -163,7 +163,9 @@
     ["books.bill","price.day","price.prepared","booking.tracked","step.handOver","booking.stock","booking.exchange","step.return"],
     ["books.bill","price.day","price.prepared","time.job","step.clock","calc.totalTime"],
     ["booking.tracked","booking.hours","books.bill","price.day","price.prepared","view.plan"],
-    ["record.address","books.bill","price.day","price.prepared","view.map"]
+    ["record.address","books.bill","price.day","price.prepared","view.map"],
+    ["role.ticks","books.bill","raise.bill","stage.plain","record.field","record.lineField","record.billField","record.itemField","record.choice","record.moment","record.address","link.later","link.line","line.second","line.fill","line.structure","stage.more","stage.second","stage.cancels","stage.editable","stage.editableJob","stage.lines","rule.value","rule.linked","rule.linkedWarns","rule.lineAnswers","kept.while","kept.links","rule.linkedHere","approval.unit","booking.tracked","rule.notBooked"],
+    ["role.ticks","books.bill","time.job","raise.billTime","stage.locked","rule.clocksStopped","approval.order","approval.job","booking.scheduled","booking.line","booking.job","booking.stages","booking.period","booking.blocked","booking.capacity","booking.hours","booking.eligible","booking.class","stock.stage","rule.partsBack","stock.planned","count.delivered","rule.counted","time.order","time.task","time.log","raise.once","price.day","price.once","price.prepared","books.order","books.orderEnds"]
   ],
   "alone": [
     ["approval.edits","booking.stock"],

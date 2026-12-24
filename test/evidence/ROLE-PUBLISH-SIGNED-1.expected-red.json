@@ -77,7 +77,7 @@
     {
       "name": "staff-review-without-storage-any-kind",
       "claim": "Review fix S1: the database shows a reviewer a staff-reviewed change on a preparation with no storage plan and no generation only when that change is a composed staff role; any other patch kind still needs a PREPARED storage generation.",
-      "file": "db/migrations/0277_staff_change_admissions.sql",
+      "file": "db/migrations/0294_role_choices.sql",
       "original": "        OR ((north_star_internal.staff_reviewable_without_storage(x.terms->0->'change')\n            OR north_star_internal.staff_change_opened(t,e,x.terms->0->'change'))\n          AND p.transition_plan_digest IS NULL\n",
       "replacement": "        OR (p.transition_plan_digest IS NULL\n",
       "test": {
@@ -113,7 +113,7 @@
     {
       "name": "role-submitted-after-author-lost-permission",
       "claim": "Review fix C1(a): a saved role is not sent for review once its author no longer holds one of its permissions; nothing is prepared.",
-      "file": "db/migrations/0277_staff_change_admissions.sql",
+      "file": "db/migrations/0294_role_choices.sql",
       "original": "    ELSIF k.patch_kind='saveStaffRole' AND NOT EXISTS (SELECT FROM (SELECT NULL::uuid AS company UNION\n",
       "replacement": "    ELSIF false AND NOT EXISTS (SELECT FROM (SELECT NULL::uuid AS company UNION\n",
       "test": {
@@ -167,7 +167,7 @@
     {
       "name": "role-reviewable-after-author-lost-permission",
       "claim": "Review item L2: a role already sent for review stops being reviewable or approvable once its author no longer holds one of its permissions in every company.",
-      "file": "db/migrations/0277_staff_change_admissions.sql",
+      "file": "db/migrations/0294_role_choices.sql",
       "original": "      AND (x.terms->0->'change'->>'kind' IS DISTINCT FROM 'saveStaffRole'\n",
       "replacement": "      AND (true\n",
       "test": {
@@ -273,7 +273,7 @@
     {
       "name": "role-without-storage-not-reviewable",
       "claim": "Review fix S2 / ruling 3: a composed role on a release with no storage change (a company with no owner-built storage) is sent for review and reviewable on the no-storage preparation.",
-      "file": "db/migrations/0277_staff_change_admissions.sql",
+      "file": "db/migrations/0294_role_choices.sql",
       "original": "        OR ((north_star_internal.staff_reviewable_without_storage(x.terms->0->'change')\n            OR north_star_internal.staff_change_opened(t,e,x.terms->0->'change'))\n          AND p.transition_plan_digest IS NULL\n",
       "replacement": "        OR ((north_star_internal.staff_reviewable_without_storage(x.terms->0->'change')\n            OR north_star_internal.staff_change_opened(t,e,x.terms->0->'change'))\n          AND false\n",
       "test": {
