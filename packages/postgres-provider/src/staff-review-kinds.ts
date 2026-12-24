@@ -185,6 +185,21 @@ export const STAFF_PARTS_CLOSED: Readonly<
   },
 });
 
+/**
+ * BATCH-267: a part of a ready form that is not one of its base shapes. It is
+ * closed like the kinds of Q3 (owner, 2026-12-23: money, stock and bookings one
+ * by one) and opened by its own name, with the same command, table and ruling;
+ * `staff_part_waits` (migration 0285) asks the same. `finishedGoods` is the box
+ * "What it makes goes into stock" of MAKE-STOCK-1.
+ */
+export const STAFF_PARTS_OPENABLE = Object.freeze(['finishedGoods'] as const);
+const FINISHED_GOODS_FIELDS = Object.freeze(['gathers', 'ownLine'] as const);
+
+/** Whether a change holds a part that waits for a yes nobody gave here. */
+export const partWaits = (change: unknown, opened: OpenedKinds): boolean =>
+  !opened.has('finishedGoods') &&
+  FINISHED_GOODS_FIELDS.some((field) => carries(change, field));
+
 /** The kinds opened for this customer, as the database's reader returned them. */
 export type OpenedKinds = ReadonlySet<string>;
 

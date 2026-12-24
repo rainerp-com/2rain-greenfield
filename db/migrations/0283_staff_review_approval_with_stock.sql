@@ -28,22 +28,3 @@ RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS 
       AND (change#>'{patches,1,stock}') - ARRAY['lines','takeIn','beforeApproval'] = '{}'::jsonb
     ELSE false END, false)
 $$;
-
--- BATCH-267: 0277's wall with one clause more. The set above is what a ready
--- form writes, in its exact shape, so it is admitted as the other ready forms
--- are; `extendLifecycle` stays closed in every other set. 0277's owner seat
--- (staff_approvals_kept) is asked of this set too: where the record type has
--- an approval already, only the owner may send it.
-CREATE OR REPLACE FUNCTION north_star_internal.staff_change_admitted(t uuid,e uuid,channel text,change jsonb) RETURNS boolean
-LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
-  SELECT coalesce(channel IN ('visualBuilder','conversationalAi') AND CASE
-    WHEN change->>'kind'='changeSet' THEN jsonb_typeof(change->'patches')='array'
-      AND jsonb_array_length(change->'patches')>0
-      AND (NOT EXISTS (SELECT FROM jsonb_array_elements(change->'patches') member
-          WHERE NOT north_star_internal.staff_form_set_member(member))
-        OR north_star_internal.staff_change_opened(t,e,change)
-        OR north_star_internal.staff_reviewable_without_storage(change))
-    WHEN change->>'kind' IN ('saveStaffRole','requireApproval') THEN true
-    WHEN change->>'kind'='addField' AND channel='visualBuilder' THEN true
-    ELSE north_star_internal.staff_member_opened(north_star_internal.staff_open_change_kinds(t,e),change) END, false)
-$$;

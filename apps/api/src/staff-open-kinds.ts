@@ -4,6 +4,7 @@ import { changeMemberTitle } from '../../../packages/customization/src/change-me
 import {
   STAFF_KINDS_AFTER_OWN_REVIEW,
   STAFF_KINDS_OPENABLE,
+  STAFF_PARTS_OPENABLE,
 } from '../../../packages/postgres-provider/src/staff-review-kinds.js';
 import type { StaffRealm } from './staff-protocol.js';
 import { StaffServicesRefusal } from './staff-services.js';
@@ -24,6 +25,7 @@ const ALONE_TITLES: Readonly<Record<string, string>> = {
   addLayoutRevision: 'Changes the layout of a page',
   addPopupActionRevision: 'Puts an action on a list or page',
   addPresentationRevision: 'Changes how a page is shown',
+  finishedGoods: 'What a record makes goes into stock at what it cost',
 };
 export const kindTitle = (kind: string): string =>
   ALONE_TITLES[kind] ?? changeMemberTitle({ kind });
@@ -50,6 +52,8 @@ export function staffKindsRequest(
   if (new Set(kinds).size !== kinds.length)
     return refuse('A change kind is named twice. Nothing was changed.');
   for (const kind of kinds) {
+    // BATCH-267: a part of a ready form that has a name of its own.
+    if ((STAFF_PARTS_OPENABLE as readonly string[]).includes(kind)) continue;
     if (!(CUSTOMIZATION_PATCH_KINDS as readonly string[]).includes(kind))
       return refuse(
         `"${kind}" is not a change kind of this version. Nothing was changed.`,

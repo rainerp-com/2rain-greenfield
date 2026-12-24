@@ -563,6 +563,10 @@ export type StaffDocumentProposal =
   // SIGNIN-KEY-1: the company's spending limit allowed no call.
   | { status: 'noLimit' | 'limitReached' };
 
+/** BATCH-267: said in place of the form while the part is closed. */
+export const FINISHED_GOODS_CLOSED =
+  'It posts to stock and to the books, so it is not open here yet. The owner can ask whoever set this system up to open it.';
+
 // Same permission predicate as staff_propose_customization. The switch checks
 // eligibility only. On opening the Builder, match the active, verified revision
 // in the same snapshot as the record, never a revision supplied by the page.
@@ -585,6 +589,8 @@ export function staffFieldPreview(
       actor: ReturnType<typeof trustedContextForRequestRuntimeView>,
       releaseId: string,
     ) => void;
+    /** SIGNIN-KINDS-1: what was opened for this customer; absent: nothing. */
+    readonly openedKinds?: PostgresCustomizationService['staffOpenedKinds'];
     /** STARTER-INSTALL-1: ready-made apps, as data (composition root). */
     readonly starters?: readonly StarterDefinition[];
   },
@@ -861,7 +867,7 @@ export function staffFieldPreview(
       // BUILDER-EXISTING-1: what the record types the owner built do not have
       // yet: all this author can open on a plain open, the chosen one after.
       // An invoice goes to a customer type this author can read, or to none.
-      const additionOffers = distinctStaffReferences(referenceChoices)
+      let additionOffers = distinctStaffReferences(referenceChoices)
         .filter(
           (c) =>
             target.label === undefined || c.target === target.additions?.target,
@@ -873,6 +879,23 @@ export function staffFieldPreview(
           );
           return offer ? [offer] : [];
         });
+      // BATCH-267: a part that nobody opened here is not offered, in words.
+      if (
+        additionOffers.some((o) => o.finishedGoods?.state === 'offered') &&
+        !(await drafts?.openedKinds?.(context))?.has('finishedGoods')
+      )
+        additionOffers = additionOffers.map((o) =>
+          o.finishedGoods?.state === 'offered'
+            ? {
+                ...o,
+                finishedGoods: {
+                  state: 'unavailable' as const,
+                  why: FINISHED_GOODS_CLOSED,
+                  choices: [],
+                },
+              }
+            : o,
+        );
       const addable = ({ target: type, boxes }: StaffRecordAdditions) => {
         const offer = additionOffers.find((o) => o.entityId === type);
         return (
@@ -886,7 +909,9 @@ export function staffFieldPreview(
           (boxes.orderedOn === undefined ||
             !!offer.orderedOn?.choices.some(
               (c) => c.recordType === boxes.orderedOn?.recordType,
-            ))
+            )) &&
+          (boxes.finishedGoods === undefined ||
+            offer.finishedGoods?.state === 'offered')
         );
       };
       const choices = {

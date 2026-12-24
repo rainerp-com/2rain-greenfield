@@ -16,8 +16,8 @@ import {
   PLANS,
   planned,
   standardPlan,
-} from '../helpers/proof-hire-price.js';
-import { entity } from '../helpers/proof-world.js';
+} from '../helpers/proof-hire-designs.js';
+import { entity } from '../helpers/proof-names.js';
 import {
   recordType,
   tryStepsOn,

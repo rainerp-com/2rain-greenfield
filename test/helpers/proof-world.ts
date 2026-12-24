@@ -28,14 +28,10 @@ import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runt
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { outcome, previewPosting } from './billing-drafts-world.js';
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
+import { N, ZONE, field, relation, type Json } from './proof-names.js';
 import { composeSteps, type Step } from './three-in-one-setup.js';
 
-export type Json = Record<string, unknown>;
-export const N = 'northstar.app:';
-export const ZONE = 'America/Edmonton';
-export const entity = (local: string) => `${N}entity.${local}`;
-export const field = (local: string) => `${N}field.${local}`;
-export const relation = (local: string) => `${N}relation.${local}`;
+export * from './proof-names.js';
 export const HOUR = 3_600_000;
 export const DAY = 24 * HOUR;
 const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };

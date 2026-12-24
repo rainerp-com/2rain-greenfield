@@ -388,6 +388,7 @@ export async function createPilotApplication(options: {
                 // STAFF-APPROVAL-MERGE-1: the author's request status line.
                 requests: options.drafting.staffReviewRequestLines,
                 ready: options.drafting.readyToDraft,
+                openedKinds: options.drafting.staffOpenedKinds,
                 // STARTER-INSTALL-1: the ready-made apps, as data.
                 starters: STARTERS,
               }

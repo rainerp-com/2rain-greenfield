@@ -36,6 +36,7 @@ import {
   everyKindOpened,
   mayLoosenApproval,
   openedKinds,
+  partWaits,
   reviewableWithoutStorage,
   staffReviewAdmits,
   type OpenedKinds,
@@ -4788,6 +4789,8 @@ export class PostgresCustomizationService {
         record.payloadDigest
       )
         return 'NOT_REPRODUCIBLE';
+      // BATCH-267: finished goods, on whichever form they stand.
+      if (partWaits(stored, opened)) return 'KIND_NOT_ADMITTED';
       const authored = canonicalAuthoredProjection(parentDefinition);
       const candidateDefinition = parseNormalizedApplicationPackageJson(
         candidate.normalizedDefinitionBytes,
