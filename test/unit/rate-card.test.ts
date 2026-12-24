@@ -915,6 +915,26 @@ test('a cap, a ladder and time paid in advance get only the sentences that are t
   );
   says(ladder, [w.cut]);
   assert.ok(!ladder.includes('Best price'), ladder);
+  // The time left after whole months is charged by the day, for the part used:
+  // 2.5 days, and no second month.
+  const part = billedByMonth(
+    { day: 100, month: 1000 },
+    {
+      time: {
+        combination: { rule: 'ladder', capAtNextTier: false },
+        partial: { day: 'prorate' },
+      },
+    },
+    '2027-01-01T00:00',
+    '2027-02-03T12:00',
+  );
+  assert.deepEqual(part.bills, [1000, 250]);
+  assert.ok(
+    part.text.includes(
+      'A period only partly used: day charged for the part used.',
+    ),
+    `the approver reads that a month begun is charged whole: ${part.text}`,
+  );
   // A plan billed in advance needs a bound source, so its words are asked alone.
   assert.deepEqual(
     calendarMonthWords(

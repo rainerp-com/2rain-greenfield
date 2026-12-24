@@ -133,6 +133,8 @@ export function combinationWords(time: TimeTerms): {
         ? `${kept}A period only partly used: ${LONGEST_FIRST.filter(
             (period) => period in (time.rates ?? {}),
           )
+            // A ladder leaves only its shortest price a part of a period.
+            .slice(rule === 'ladder' ? -1 : 0)
             .map(
               (period) =>
                 `${period} ${chargesShare(time, period) ? 'charged for the part used' : 'charged whole'}`,
