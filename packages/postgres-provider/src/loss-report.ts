@@ -292,6 +292,7 @@ const refuse = (message: string): never => {
   throw new LossRefusal(message);
 };
 const NOTHING = 'Nothing was done.';
+const UNSEEN = 'a record you may not see';
 const CHANGED = `${NOTHING} Something changed since you read it. Read it again below and confirm again.`;
 
 /** The database's own refusals of a report, in words. */
@@ -1305,7 +1306,7 @@ export function createLossReportGateway(options: Options) {
         unit: unitLabel,
         unitId: live.unitId,
         record:
-          (await labelOf(view, ask.entityId, ask.recordId, company)) ?? '',
+          (await labelOf(view, ask.entityId, ask.recordId, company)) ?? UNSEEN,
         customer:
           (await labelOf(
             view,
@@ -1314,7 +1315,7 @@ export function createLossReportGateway(options: Options) {
             )!.targetEntityId,
             customerId,
             company,
-          )) ?? '',
+          )) ?? UNSEEN,
         currency: binding.currency,
         price,
         lines: await invoiceLines(
@@ -1345,7 +1346,7 @@ export function createLossReportGateway(options: Options) {
                     )!.targetEntityId,
                     leaves.itemId,
                     company,
-                  )) ?? '',
+                  )) ?? UNSEEN,
                 place:
                   (await labelOf(
                     view,
@@ -1354,7 +1355,7 @@ export function createLossReportGateway(options: Options) {
                     )!.targetEntityId,
                     leaves.placeId,
                     company,
-                  )) ?? '',
+                  )) ?? UNSEEN,
               }
             : null,
         later: await laterOf(view, standing.waiting),
@@ -1774,7 +1775,7 @@ export function createLossReportGateway(options: Options) {
             report.owner_entity_id,
             report.owner_record_id,
             company,
-          )) ?? '',
+          )) ?? UNSEEN,
         invoice: invoiceNumber ?? '',
         total: decimal(cents(total ?? '0')),
         currency: binding.currency,
@@ -1790,7 +1791,7 @@ export function createLossReportGateway(options: Options) {
                     )!.targetEntityId,
                     at.itemId,
                     company,
-                  )) ?? '',
+                  )) ?? UNSEEN,
                 place:
                   (await labelOf(
                     view,
@@ -1799,7 +1800,7 @@ export function createLossReportGateway(options: Options) {
                     )!.targetEntityId,
                     at.placeId,
                     company,
-                  )) ?? '',
+                  )) ?? UNSEEN,
               }
             : null,
       };

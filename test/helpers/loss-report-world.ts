@@ -379,8 +379,8 @@ export async function people(w: ProofWorld) {
     );
     await w.pool.query(
       `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id)
-       VALUES ($1,$2,gen_random_uuid(),$3,$4,$5)`,
-      [...at, second!.principalId, role, COMPANY],
+       VALUES ($1,$2,gen_random_uuid(),$3,$4,NULL)`,
+      [...at, second!.principalId, role],
     );
   };
 }

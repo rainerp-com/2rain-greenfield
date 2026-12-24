@@ -59,7 +59,16 @@ test('a loss where hand-overs move no stock, priced until the agreed end', async
       assert.equal(await s.pieces(), '3/0');
     });
     await t.test('a pump that is no stock leaves none', async () => {
-      const own = await w.create(PUMP, { name: 'Old one' });
+      const item = await w.create('item', {
+        sku: 'OLD',
+        name: 'Old one',
+        base_unit: 'EA',
+      });
+      const own = await w.create(
+        PUMP,
+        { name: 'Old one' },
+        { stock_item: item, kept_at: s.depot },
+      );
       await w.edit(PUMP, own, { replacement_price: '750' });
       const h = await handedOver(w, s, customer, own, -3, 2);
       const before = await ledger(w);

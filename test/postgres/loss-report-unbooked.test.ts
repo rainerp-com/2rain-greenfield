@@ -29,12 +29,18 @@ test('a loss in a company without stock in its books', async (t) => {
       async () => {
         const h = await handedOver(w, s, customer, s.p1, -3, 4);
         assert.equal(await s.pieces(), '2/1');
-        const read = await p.read(h.id, day(-1));
-        console.log(read.figures.stock, read.figures.total);
+        const { figures } = await p.read(h.id, day(-1));
+        assert.equal(figures.total, '2300.00');
+        assert.ok(figures.stock);
         const done = await p.report(h.id, day(-1));
-        console.log(await ledger(w), await s.pieces());
+        assert.deepEqual(await ledger(w), {
+          '1100': '2300.00',
+          '4000': '-2300.00',
+        });
+        assert.equal(await s.pieces(), '2/0');
         await p.undo(h.id, done.lossId);
-        console.log(await ledger(w), await s.pieces());
+        assert.deepEqual(await ledger(w), {});
+        assert.equal(await s.pieces(), '2/1');
       },
     );
     await t.test(
