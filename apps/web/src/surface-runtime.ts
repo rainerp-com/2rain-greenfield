@@ -3920,6 +3920,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                 ...data.fieldPreview,
                 role: {
                   choices: shown.choices,
+                  ticksOpen: shown.ticksOpen === true,
                   ...(shown.unread?.length && { unread: shown.unread }),
                   ...(shown.status === 'ready' &&
                     shown.saved && { saved: shown.saved }),

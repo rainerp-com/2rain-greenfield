@@ -13,6 +13,7 @@ import {
   type RoleChoice,
 } from '../../packages/canonical-model/src/index.js';
 import { releasePolicyBindings } from '../../packages/postgres-provider/src/serving-gateways.js';
+import { documentDeadline } from '../../packages/runtime/src/document-gateway.js';
 import { seededId } from '../agent/agent-world.js';
 import { company, withCustomerLink } from '../helpers/customer-link-fixture.js';
 
@@ -53,7 +54,7 @@ test(
       const hold = async (
         reads: readonly string[],
         choices: readonly RoleChoice[],
-        at = company,
+        at: string = company,
         alone = true,
       ) => {
         if (alone)
@@ -118,8 +119,7 @@ test(
         return bytes;
       };
       const add = (to: typeof target | null = target) => {
-        const deadline = AbortSignal.timeout(20_000);
-        const until = performance.now() + 20_000;
+        const limit = documentDeadline();
         return as((view) =>
           documents.upload(
             view,
@@ -132,11 +132,8 @@ test(
               contentType: 'image/png',
             },
             () => Promise.resolve(PIXEL),
-            deadline,
-            {
-              remainingMilliseconds: () =>
-                Math.max(1, Math.floor(until - performance.now())),
-            } as never,
+            limit.signal,
+            limit,
           ),
         );
       };
@@ -147,16 +144,17 @@ test(
         await hold([f.local], []);
         await refused(list(), 'a role without a tick lists files');
       });
-      await t.test('opening is not adding', async () => {
-        await hold([f.local], ['openFiles']);
-        assert.ok((await open()) > 0);
-        await refused(add(), 'who may open files adds one');
-      });
       await t.test('adding stores a photo that can be opened', async () => {
         await hold([f.local], ['addFiles', 'openFiles']);
         const before = (await list()).length;
         await add();
         assert.equal((await list()).length, before + 1);
+      });
+      await t.test('opening is not adding', async () => {
+        await hold([f.local], ['openFiles']);
+        assert.equal(await open(), PIXEL.length);
+        await refused(add(), 'who may open files adds one');
+        assert.equal((await list()).length, 1);
       });
       await t.test('a type the role does not read stays closed', async () => {
         await hold(['sales_order'], ['addFiles', 'openFiles']);

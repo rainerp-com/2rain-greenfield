@@ -16,10 +16,10 @@ import {
 } from '../../apps/api/src/composition-root.js';
 import {
   ReportChoicesSchema,
-  reportQueryId,
   roleChoiceGrants,
   type RoleChoice,
 } from '../../packages/canonical-model/src/index.js';
+import { reportQueryId } from '../../packages/canonical-model/src/declared-report.js';
 import { draftReport } from '../../packages/customization/src/report-revision.js';
 import type { ReportRequest } from '../../packages/runtime/src/declared-report.js';
 import { COMPANY } from '../agent/agent-world.js';
@@ -159,7 +159,7 @@ test(
               await run({ export: { resultDigest: page.resultDigest } }),
               withheld,
             );
-            await assert.rejects(run({ company: randomUUID() }));
+            assert.deepEqual(await run({ company: randomUUID() }), withheld);
           });
           await t.test('not over invoices the role may not read', async () => {
             await hold(['sales_order'], ['customers', 'reportFigures']);

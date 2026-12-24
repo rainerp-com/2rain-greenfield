@@ -5,6 +5,7 @@
  * person holds in one company, and asked through the real gateway and pages.
  */
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import test from 'node:test';
 
 import {
@@ -115,7 +116,7 @@ test('a tick on a one-company role opens exactly its own list', async (t) => {
           ].map((id) => `${ns}:permission.${id}`),
         ],
       );
-      const role = async (key: string, company: string) => {
+      const role = async (key: string, company: string | null) => {
         const { rows } = await pool.query<{ role_id: string }>(
           `INSERT INTO platform.current_policy_roles (tenant_id, environment_id, role_id, role_key)
            VALUES ($1, $2, gen_random_uuid(), $3) RETURNING role_id`,
@@ -428,8 +429,19 @@ test('a tick on a one-company role opens exactly its own list', async (t) => {
           await tick(here, 'locations');
           assert.equal(await held(['locations']), true);
           assert.equal(await held(['items', 'locations']), false);
-          const seat = await role('staff-owner', scope);
+          const seat = await role('staff-owner', null);
           assert.ok(seat);
+          assert.equal(
+            await held(ROLE_CHOICES),
+            false,
+            'a seat without a person',
+          );
+          await pool.query(
+            `INSERT INTO platform.staff_accounts
+               (tenant_id, environment_id, principal_id, user_handle, display_name, recovery_contact, status)
+             VALUES ($1, $2, $3, $4, 'Seated owner', 'Attended', 'active')`,
+            [tenantId, environmentId, principalId, randomBytes(32)],
+          );
           assert.equal(
             await held(ROLE_CHOICES),
             true,
