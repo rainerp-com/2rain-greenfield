@@ -903,6 +903,9 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
       (image->>'sourceType',image->>'sourceId',(image->>'revision')::bigint,image->>'roleOption',line->>'item',line->>'location',
        line->>'unit',(line->>'quantity')::numeric,(image->>'effectiveAt')::timestamptz,line->>'transactionLine',line->>'reversal')
       THEN RAISE EXCEPTION 'stockAccounting.incomplete'; END IF;
+    -- 0259 lets a count say that a booked unit is gone. Where that costs money its booking is settled first.
+    IF image->>'effect'<>'adjustment' THEN PERFORM north_star_internal.booking_stock_keep(
+      row_image||jsonb_build_object(cols->>'sourceType','stockDifference'),to_regclass(format('north_star_module.%I',ent->>'physicalTableName'))); END IF;
     IF (line->>'quantity')::numeric<>0 THEN
       INSERT INTO platform.inventory_movement_facts(tenant_id,environment_id,company_id,movement_id,transaction_id,operation_id,
         source_entity_id,source_record_id,source_line_entity_id,source_line_id,source_revision,effect,disposition,item_id,
@@ -978,12 +981,63 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
       FROM jsonb_each(a.reviewed->'lines') l JOIN platform.inventory_movement_facts m ON (m.tenant_id,m.environment_id,m.company_id,m.transaction_id,m.source_line_id::text)=
           (t,e,c,tx,l.value->>'record') JOIN platform.inventory_cost_components k USING (tenant_id,environment_id,company_id,movement_id)),'[]')); END $$;
 
+-- Units whose own number a count, scrap or damage took out of the books, and that lie nowhere: not to be booked.
+-- Found again, or the count reversed, they are free as before. A sold unit is not this function's to judge.
+CREATE FUNCTION north_star_internal.stock_units_gone(t uuid,e uuid,r uuid,resource text,ids uuid[]) RETURNS uuid[]
+LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
+DECLARE link jsonb; moves record; found_units uuid[]; gone uuid[]:='{}'; BEGIN
+  IF NOT EXISTS (SELECT FROM platform.stock_accounting_companies x WHERE (x.tenant_id,x.environment_id)=(t,e)) THEN RETURN gone; END IF;
+  FOR link IN SELECT value FROM jsonb_array_elements(north_star_internal.booked_stock_plan(t,e,r)->'links')
+      WHERE value->>'entity'=resource AND value->'numbers'<>'[]' LOOP
+    FOR moves IN SELECT key AS tab,value AS cols FROM jsonb_each(north_star_internal.booked_stock_plan(t,e,r)->'facts') WHERE value->>'trackingNumber' IS NOT NULL LOOP
+      EXECUTE format('SELECT array_agg(x.record_id) FROM (SELECT u.record_id FROM north_star_module.%1$I u
+          CROSS JOIN LATERAL (SELECT DISTINCT north_star_internal.stock_number_key(typed) FROM unnest(ARRAY[%3$s]) typed) k(number)
+          JOIN north_star_module.%4$I m ON (m.tenant_id,m.environment_id,m.legal_entity_id,m.%5$I::text,m.%6$I)=
+            (u.tenant_id,u.environment_id,u.legal_entity_id,u.%2$I::text,k.number) AND m.archived_at IS NULL
+          LEFT JOIN platform.inventory_movement_facts f ON (f.tenant_id,f.environment_id,f.company_id,f.movement_id)=
+            (m.tenant_id,m.environment_id,m.legal_entity_id,m.record_id) AND f.disposition=''complete''
+              AND f.effect IN (''count'',''correction'',''adjustment'') AND f.quantity_delta<0
+          WHERE (u.tenant_id,u.environment_id)=($1,$2) AND u.record_id=ANY($3) AND k.number<>''''
+          GROUP BY u.record_id HAVING sum(m.%7$I)<=0 AND count(f.movement_id)>0) x',
+        link->>'tab',link->>'item',(SELECT string_agg(format('u.%I::text',name),',') FROM jsonb_array_elements_text(link->'numbers') name),
+        moves.tab,moves.cols->>'itemId',moves.cols->>'trackingNumber',moves.cols->>'quantityDelta') INTO found_units USING t,e,ids;
+      gone:=gone||coalesce(found_units,'{}'); END LOOP; END LOOP;
+  RETURN gone; END $$;
+
+CREATE OR REPLACE FUNCTION north_star_internal.booking_resource_blocked(t uuid, e uuid, r uuid, entity text, id uuid, company uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+  SELECT id=ANY(north_star_internal.stock_units_gone(t,e,r,entity,ARRAY[id]))
+    OR north_star_internal.booking_eval_block(t,e,id,company,north_star_internal.booking_block_operand(t,e,r,entity))
+$function$;
+
+CREATE OR REPLACE FUNCTION north_star_internal.booking_blocked_members(t uuid, e uuid, r uuid, classes uuid[])
+ RETURNS uuid[]
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+  WITH members AS MATERIALIZED (SELECT d.entity_id,d.record_id,d.company_id,d.resource_key FROM platform.booking_class_members m
+    JOIN platform.booking_resources d ON d.resource_key=m.unit_key WHERE m.class_key=ANY(classes)
+    AND (d.tenant_id,d.environment_id)=(t,e)),
+  operands AS MATERIALIZED (SELECT entity_id,north_star_internal.booking_block_operand(t,e,r,entity_id) AS operand,
+      north_star_internal.stock_units_gone(t,e,r,entity_id,ids) AS gone
+    FROM (SELECT entity_id,array_agg(record_id) AS ids FROM members GROUP BY 1) types)
+  SELECT ARRAY(SELECT m.resource_key FROM members m JOIN operands USING (entity_id)
+    WHERE m.record_id=ANY(gone)
+      OR operand IS NOT NULL AND north_star_internal.booking_eval_block(t,e,m.record_id,m.company_id,operand) IS DISTINCT FROM false)
+$function$;
+
 REVOKE ALL ON FUNCTION north_star_internal.stock_difference_account(uuid),north_star_internal.stock_difference_average(uuid,uuid,uuid),
   north_star_internal.stock_difference_value(uuid,uuid,jsonb),north_star_internal.stock_difference_digest(uuid,uuid,uuid),
   north_star_internal.stock_difference_day(uuid,timestamptz),north_star_internal.stock_difference_permitted(uuid,text,text,uuid),
   north_star_internal.stock_book_difference(platform.inventory_legacy_grants,uuid),
   platform.stock_finish_difference(uuid,uuid,uuid),platform.stock_difference_preview(uuid,bigint,text,uuid,text,timestamptz,jsonb,jsonb),
-  north_star_internal.stock_difference_costs_read(uuid,uuid),platform.stock_difference_read(uuid,bigint,text,uuid,text,uuid) FROM PUBLIC;
+  north_star_internal.stock_difference_costs_read(uuid,uuid),platform.stock_difference_read(uuid,bigint,text,uuid,text,uuid),
+  north_star_internal.stock_units_gone(uuid,uuid,uuid,text,uuid[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.stock_finish_difference(uuid,uuid,uuid),
   platform.stock_difference_preview(uuid,bigint,text,uuid,text,timestamptz,jsonb,jsonb),
   platform.stock_difference_read(uuid,bigint,text,uuid,text,uuid) TO north_star_runtime;

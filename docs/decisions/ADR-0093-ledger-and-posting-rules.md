@@ -476,3 +476,19 @@ The owner answered: "Yes, add it". This opens door 2 of the 2026-12-11 amendment
   supplier credits for them. No posting rule, credit note choice or counter leg may name it.
 - **Not approved:** a difference on an ordinary supplier bill (its refusal stays word for word), any tax treatment, and
   the open question of non-recoverable tax in the variance.
+
+### 2026-12-24 amendment to §3 · The stock differences role is ratified for counts, scrap and damage
+
+The owner was asked which account takes a counted difference and scrap, with the recommendation of one new account,
+"Stock differences", among the costs, and answered yes on 2026-12-24. This opens door 2 once more, for one use only.
+
+- `northstar.ledger:role.stock_differences`, expense class, normal balance debit, no control subledger, permanent ID. No
+  starter chart has it: each company adds its own with "Put account". Without exactly one active account of the kind a
+  company with stock in its books posts no count, scrap or damage, and is told so in words.
+- It carries only the frozen cost of what is missing, scrapped or found, against `inventory_asset`, one entry for each
+  confirmed document, and the exact mirror when a count is reversed. It is an origin account: no journal, bill, credit or
+  posting rule may name it.
+- Missing: at the item's average cost, the relief a shipment takes. Found: at that same average; without one, at a cost
+  that a person who may read item costs states and confirms. Never 0.00 unless somebody says 0.
+- Booked on the day it is posted; the day it was counted stands beside it. A closed day refuses it: nothing is held.
+- **Not approved:** a difference on a supplier bill, and opening stock.

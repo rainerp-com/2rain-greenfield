@@ -18,7 +18,6 @@ import {
   countTask,
   enterCounts,
   openCount,
-  refusedTask,
   startBlindCount,
   stockRows,
 } from '../helpers/owner-clicks-count.js';

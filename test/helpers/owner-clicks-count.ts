@@ -9,12 +9,13 @@ export async function openCount(o: OwnerClicks, count = 'CNT-000001') {
 }
 
 /**
- * Its lines as shown, by product: expected, counted and difference. A count lists its products in no order a person can predict, so the
- * line number of each is read from the page too (`lineOf`).
+ * Its lines as shown, by product: expected, counted and difference. A count
+ * lists its products in no order a person can predict, so the line number of
+ * each is read from the page too (`lineOf`).
  */
 export async function countedLines(o: OwnerClicks) {
   return (await countTable(o))
-    .map((row) => row.slice(1, 5))
+    .map((row) => [row[1]!, ...row.slice(3, 6)])
     .sort((a, b) => (a[0]! < b[0]! ? -1 : 1));
 }
 
@@ -26,6 +27,7 @@ async function countTable(o: OwnerClicks) {
   assert.deepEqual(table.columns, [
     'Line',
     'Product',
+    'Lot or serial',
     'Expected',
     'Physical count',
     'Variance',
