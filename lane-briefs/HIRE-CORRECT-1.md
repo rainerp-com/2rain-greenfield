@@ -53,3 +53,11 @@ Full text: claude/review-HIRE-CORRECT-1.
 3. The many-orders test also plays the dates button, a credit without a line and a second booking. If it stays under a minute, 600 orders; else fewer.
 Then your merge with CREDIT-AHEAD-1 proves: B3 with a pause, also down time entered late; credited for day 10, corrected to day 12: 100.00 + 12.00 once.
 Push `fix(HIRE-CORRECT-1): round 3, code final`. The next read covers this AND the merge, together.
+
+## Ruling after code review round 4 (REVISE at a960900e0, 03:20Z): one blocker, then your merge of BATCH-266
+Full text: claude/review-HIRE-CORRECT-1. Round 3 and your merges are right.
+1. **Blocker, a rule that gives time back.** 1,120.00 issued for 28 days, "It never happened", 1,120.00 credited by hand as the page asks, the same booking goes out again for 10 days: Generate still counts the 1,120.00 as billed, and the one sum is switched off for such rules, so 784.00 is lost in silence. Cure: a credit on lines from before a taken-back hand-over makes them not billed, for every rule. **And the one sum is never switched off without a word:** where a rule makes it unusable, the page and Generate say the amount they can not judge and what to do by hand. One PostgreSQL test that ends at 784.00, one control. The many-orders test also runs under a rule that gives time back.
+2. A stop on day 10, a return corrected from day 5 to day 14: the review shows 420.00 and 300.00 is billed. The review asks the bill's own question: 300.00.
+3. The two wording points in the review.
+4. **Merge origin/packet/BATCH-266 yourself, in the same push.** Your 0273 takes the next free number (PRICE-KIND-1 does the same on its own branch; the joiner settles it). `booking-capability-executor.ts` and `inventory-posting-service.ts` meet DELIVER-UNIT-1: a delivery step's hand-over after a take-back uses the corrected stock path; one test. db/schema.snapshot.json last, on a cluster with --locale=en_US.utf8.
+Push `merge(HIRE-CORRECT-1): BATCH-266, code final`; only this is read, then `docs(HIRE-CORRECT-1): record BUILT`.
