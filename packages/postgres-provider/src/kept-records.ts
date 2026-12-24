@@ -26,6 +26,8 @@ export interface KeptWrite {
   readonly relations: Readonly<Record<string, string | null>>;
   readonly linkSet?:
     { readonly relationId: string; readonly target: string | null } | undefined;
+  /** The company a new record is made in. */
+  readonly company: string | null;
   /** The move it makes, if it is one. */
   readonly move?:
     | {
@@ -113,8 +115,9 @@ export async function requireNotKept(
     if (!column) throw new Error(`kept state ${fieldId} has no storage`);
     return q(column.physicalName);
   };
-  // A company-owned record is written in its own company, and the row is found
-  // by its ID, which no other company's record has.
+  // Both types belong to a company (the compiler's condition).
+  const companyOf = (entity: Entity) =>
+    entity.legalEntity ? q(entity.legalEntity.column) : 'NULL';
   const read = async <R extends QueryResultRow>(
     entity: Entity,
     recordId: string,
@@ -140,6 +143,7 @@ export async function requireNotKept(
     /** Taken off one record and put on another: either may be agreed. */
     const linked = new Set<string | null>();
     let kept = false;
+    let company = write.company;
     if (at === entityId && creating) {
       // A new record starts in the first stage, which is never kept.
       if (rule.open) continue;
@@ -168,11 +172,13 @@ export async function requireNotKept(
       const record = await read<{
         state: string | null;
         linked: string | null;
+        company: string | null;
       }>(
         own,
         id,
         `${stateOf(own, rule.stateFieldId)}::text AS state,
-              ${linkOf(entityId, rule.relationId)}::text AS linked`,
+              ${linkOf(entityId, rule.relationId)}::text AS linked,
+              ${companyOf(own)}::text AS company`,
         write.entityId === entityId ? 'FOR NO KEY UPDATE' : 'FOR SHARE',
       );
       if (!record) continue;
@@ -180,6 +186,7 @@ export async function requireNotKept(
       // One that is not agreed itself may be written; what it may not do is
       // join or leave.
       if (!kept && !move && !(relinks && !rule.open)) continue;
+      company = record.company;
       linked.add(record.linked);
       if (relinks) linked.add(write.linkSet!.target);
     }
@@ -187,14 +194,15 @@ export async function requireNotKept(
     const other = entityOf(rule.linkedEntityId);
     for (const linkedId of linked) {
       if (linkedId === null) continue;
-      let now: { state: string | null } | undefined;
+      let now: { state: string | null; company: string | null } | undefined;
       try {
         // Never waits: a step of the linked record's own action holds that one
         // and waits for this one, so waiting here would be a deadlock.
-        now = await read<{ state: string | null }>(
+        now = await read<{ state: string | null; company: string | null }>(
           other,
           linkedId,
-          `${stateOf(other, rule.linkedStateFieldId)}::text AS state`,
+          `${stateOf(other, rule.linkedStateFieldId)}::text AS state,
+              ${companyOf(other)}::text AS company`,
           'FOR SHARE NOWAIT',
         );
       } catch (error) {
@@ -202,7 +210,10 @@ export async function requireNotKept(
           throw refuse(KEPT_SENTENCES.busy(words()));
         throw error;
       }
-      if (now && rule.linkedStateIds.includes(now.state ?? ''))
+      // Another company's record is not told apart from one that is not there:
+      // the write's own check of the link refuses both in one way.
+      if (now?.company !== company) continue;
+      if (rule.linkedStateIds.includes(now.state ?? ''))
         throw refuse(
           kept
             ? KEPT_SENTENCES.refused(words())

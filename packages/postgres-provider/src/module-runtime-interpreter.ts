@@ -7941,6 +7941,7 @@ async function prepareMutationOnClient(
         recordId: prepared.input.recordId,
         relations: prepared.input.relations,
         linkSet: prepared.input.linkSet,
+        company: writerCompany(entity, prepared.input),
         ...(effect.kind === 'transitionStateEffect'
           ? {
               move: {
@@ -18860,7 +18861,10 @@ export async function loadPinnedStorageTarget(
         // GREEN-TAG-1: and of a step whose opened record is refused.
         (operation.opens !== undefined ||
           (operation.effect as { conditions?: unknown }).conditions !==
-            undefined),
+            undefined ||
+          // JOB-RIGHT-1: and of a record that stays as it was agreed.
+          (operation.effect as { keeps?: { whileLinked?: unknown } }).keeps
+            ?.whileLinked !== undefined),
     );
   const dated = validated.entities.some(
     (entity) => dateTimeChecks(entity).length,

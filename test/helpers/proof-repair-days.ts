@@ -621,11 +621,27 @@ const PART_OWED = /has 1 not taken from stock/u;
 export const cancelling: Scenario = async (shop, day) => {
   const { o } = shop;
   const job = await day.job('Cancelled', [FILTER('3')]);
-  await day.take(job);
+  const slip = await day.take(job);
   await o.visit(job);
   await o.press('Cancel');
-  assert.match(await o.text(), /Not billed yet: CAD 54\.00 before tax\./u);
-  // TODAY WRONG: expected refused until the 3 filters are put back.
+  // The review says it before the press, and the press is refused.
+  assert.match(
+    await o.text(),
+    /still has parts from stock: line 1 \(P-1\) 3 EA, CAD 54\.00\. Put them back first\./u,
+  );
+  assert.match(await o.pressRefused('Confirm Cancel'), /Put them back first/u);
+  await day.putBack(
+    slip,
+    'Oil filter',
+    ['3', '3'],
+    'No, they are no longer owed',
+  );
+  await o.visit(job);
+  await o.press('Cancel');
+  assert.doesNotMatch(
+    await o.text(),
+    /still has parts from stock|not possible now/u,
+  );
   await o.press('Confirm Cancel');
   assert.match(await o.text(), /Cancel complete\./u);
   const said = await day.refusedBill(job, 'Bill what was taken');

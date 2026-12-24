@@ -6395,6 +6395,8 @@ async function submitSurfaceRuntimeIntentInContext(
             company,
           )
         : null;
+    // Nothing else is worth saying before a press that will be refused.
+    if (stop) return stop.replace(/ Nothing was changed\.$/u, '');
     const [held, unbilled, lines] = await Promise.all([
       moveHeldMoneyWarning(
         view,
@@ -6425,7 +6427,6 @@ async function submitSurfaceRuntimeIntentInContext(
       resourceLabel(view, entityId),
     );
     const words = [
-      ...(stop ? [stop] : []),
       ...(unposted ? [unposted] : []),
       ...(opens ? [opens] : []),
       ...(looked.length

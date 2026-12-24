@@ -36,7 +36,9 @@ export const keptPatches = (): unknown[] => [
     ],
   },
   type('Kinds of work'),
-  type('Sections'),
+  type('Sections', [
+    { label: 'Amount', type: 'decimal', scale: 2, required: true },
+  ]),
   {
     kind: 'addLink',
     entity: entity(SECTIONS),
@@ -83,3 +85,42 @@ export const KEPT = {
     links: [relation(`${SECTIONS}_lines_kind`)],
   },
 } as const;
+
+/** The same as steps an owner takes one after the other. */
+export const KEPT_SETUP = [
+  {
+    name: 'Jobs, their sections and the kinds of work',
+    draft: () => ({ kind: 'changeSet', patches: keptPatches() }),
+  },
+  {
+    // So that the owner's rule alone answers an edit of an agreed section.
+    name: 'A section can be edited after it is included',
+    draft: () => ({
+      kind: 'extendLifecycle',
+      entity: entity(SECTIONS),
+      states: [],
+      transitions: [],
+      editableIn: ['Included'],
+    }),
+  },
+  {
+    name: 'What a job comes to',
+    draft: () => ({
+      kind: 'addDerivedValue',
+      schemaVersion: 'v6',
+      entity: entity(JOBS),
+      value: {
+        kind: 'total',
+        label: 'Price',
+        relationId: relation(`${SECTIONS}_job`),
+        operator: 'sum',
+        aggregandFieldId: `${N}field.${SECTIONS}_amount`,
+        stages: ['Included'],
+      },
+    }),
+  },
+] as const;
+export const KEPT_RULES = [
+  { name: 'What was agreed stays', draft: () => KEPT.while },
+  { name: 'A kind of work can end', draft: () => KEPT.links },
+] as const;
