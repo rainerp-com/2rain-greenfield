@@ -75,7 +75,8 @@
       "original": "                      ...(supply.plan.bindings?.pricedBy\n",
       "replacement": "                      ...(supply.plan.bindings?.pricedBy && !supply\n",
       "test": {
-        "files": ["test/postgres/batch-268-prepared-price.test.ts"]
+        "files": ["test/postgres/batch-268-prepared-price.test.ts"],
+        "namePattern": "^(?:a draft the run prepared is not issued once another price is agreed on its record)$"
       },
       "kills": [
         {
@@ -92,7 +93,8 @@
       "original": "                ...(r.current.agreed === undefined ? [] : [r.current.agreed]),\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/batch-268-prepared-price.test.ts"]
+        "files": ["test/postgres/batch-268-prepared-price.test.ts"],
+        "namePattern": "^(?:the next run makes that draft again, though its amount is the same)$"
       },
       "kills": [
         {
@@ -109,7 +111,8 @@
       "original": "  'customerGroup',\n  'record',\n",
       "replacement": "  'customerGroup',\n",
       "test": {
-        "files": ["test/postgres/batch-268-prepared-price.test.ts"]
+        "files": ["test/postgres/batch-268-prepared-price.test.ts"],
+        "namePattern": "^(?:ten per cent off agreed after the first invoice: the run goes on by itself, 330\\.00, 297\\.00, 162\\.00 and nothing)$"
       },
       "kills": [
         {
@@ -133,7 +136,7 @@
         {
           "file": "test/unit/staff-review-kinds.test.ts",
           "name": "the worker and SQL close the same parts, at any depth and for every one of them",
-          "expected": "declareDocumentGeneration"
+          "expected": "declarePreparedBills"
         }
       ]
     },
@@ -144,7 +147,8 @@
       "original": "    .filter((line) => line.issued && !line.undone)\n",
       "replacement": "    .filter((line) => line.issued)\n",
       "test": {
-        "files": ["test/postgres/batch-268-corrected.test.ts"]
+        "files": ["test/postgres/batch-268-corrected.test.ts"],
+        "namePattern": "^(?:an invoice for two, credited, its hand-over taken back: one unit out for 5 of the same days is 150\\.00)$"
       },
       "kills": [
         {
@@ -161,7 +165,8 @@
       "original": "              lines: stored.lines.map((line) => ({\n",
       "replacement": "              lines: stored.lines.slice(0, 0).map((line) => ({\n",
       "test": {
-        "files": ["test/postgres/batch-268-corrected.test.ts"]
+        "files": ["test/postgres/batch-268-corrected.test.ts"],
+        "namePattern": "^(?:an invoice for two, one from day 8, the return corrected from day 10 to day 9: Generate and the plan both say 480\\.00)$"
       },
       "kills": [
         {
@@ -178,12 +183,13 @@
       "original": "    return byHandOf(charge) || isDue(charge) ?",
       "replacement": "    return isDue(charge) ?",
       "test": {
-        "files": ["test/postgres/batch-268-corrected.test.ts"]
+        "files": ["test/postgres/batch-268-corrected.test.ts"],
+        "namePattern": "^(?:back earlier than was billed: the daily run bills nothing and names what a person has to credit, until it is given)$"
       },
       "kills": [
         {
           "file": "test/postgres/batch-268-corrected.test.ts",
-          "name": "back earlier than was billed: the daily run bills nothing, and names what a person has to credit",
+          "name": "back earlier than was billed: the daily run bills nothing and names what a person has to credit, until it is given",
           "expected": "passed over as settled"
         }
       ]
@@ -192,16 +198,22 @@
       "name": "batch-268-goodwill-unsaid",
       "claim": "A credit that is charged again after a hand-over was taken back is said with its amount before the yes.",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "        undone > 0n && set.status === 'draft'",
-      "replacement": "        undone > 1000000n && set.status === 'draft'",
+      "original": "    if (back <= 0n || !ofEarlierBooking(line, told?.again)) return [];\n",
+      "replacement": "    if (back > 0n || !ofEarlierBooking(line, told?.again)) return [];\n",
       "test": {
-        "files": ["test/postgres/batch-268-corrected.test.ts"]
+        "files": ["test/postgres/batch-268-corrected.test.ts"],
+        "namePattern": "^(?:a goodwill credit before the take-back: 30\\.00 is charged again, and the amount is said before the yes, once|a draft made by itself says beside its amount what was credited and is charged again)$"
       },
       "kills": [
         {
           "file": "test/postgres/batch-268-corrected.test.ts",
-          "name": "a goodwill credit before the take-back: 30.00 is charged again, and the amount is said before the yes",
-          "expected": "so that time is charged again"
+          "name": "a goodwill credit before the take-back: 30.00 is charged again, and the amount is said before the yes, once",
+          "expected": "CAD 30.00 of the CAD 210.00"
+        },
+        {
+          "file": "test/postgres/batch-268-corrected.test.ts",
+          "name": "a draft made by itself says beside its amount what was credited and is charged again",
+          "expected": "CAD 30.00 of the CAD 210.00"
         }
       ]
     },
@@ -238,6 +250,42 @@
           "file": "test/unit/staff-review-kinds.test.ts",
           "name": "the worker and SQL close the same parts, at any depth and for every one of them",
           "expected": "addBookingSlotTasks"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-given-credit-asked-again",
+      "claim": "A credit that was given is not asked for a second time (silent harm: 60.00 given twice, 90.00 kept of 150.00).",
+      "file": "packages/postgres-provider/src/prepared-bills.ts",
+      "original": "  if (charge?.status === 'charge' && !isDue(charge)) return [];\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/batch-268-corrected.test.ts"],
+        "namePattern": "^(?:back earlier than was billed: the daily run bills nothing and names what a person has to credit, until it is given)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-268-corrected.test.ts",
+          "name": "back earlier than was billed: the daily run bills nothing and names what a person has to credit, until it is given",
+          "expected": "a credit that was given is asked for again"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-goodwill-on-later-bills",
+      "claim": "What was credited and is charged again is said once, not on every later bill (silent harm: 30.00 taken off a second time).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "            one.left.some(([start, end]) => from < end && start < to),\n",
+      "replacement": "            one.left.some(([start, end]) => from < end && start < Infinity) || to > 0,\n",
+      "test": {
+        "files": ["test/postgres/batch-268-corrected.test.ts"],
+        "namePattern": "^(?:a goodwill credit before the take-back: 30\\.00 is charged again, and the amount is said before the yes, once)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-268-corrected.test.ts",
+          "name": "a goodwill credit before the take-back: 30.00 is charged again, and the amount is said before the yes, once",
+          "expected": "a credit that is charged again already is said on a later bill"
         }
       ]
     }

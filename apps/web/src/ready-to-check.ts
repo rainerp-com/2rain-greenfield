@@ -132,8 +132,9 @@ export function madeByWords(draft: PreparedDraft): string {
 
 /** What a person must know before they tick it: it changed, or its record did. */
 export const changedWords = (
-  draft: Pick<PreparedDraft, 'changed' | 'stale'>,
+  draft: Pick<PreparedDraft, 'changed' | 'stale' | 'chargedAgain'>,
 ): readonly string[] => [
+  ...(draft.chargedAgain ? [draft.chargedAgain] : []),
   ...(draft.changed
     ? [
         'A person changed it since: the review shows its figures as they are now, and nothing more is prepared for its record until it is issued.',

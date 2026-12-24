@@ -98,6 +98,9 @@ export interface DueNow {
   /** HIRE-CORRECT-1: what a person has to do that no charge does: an amount to
    * bill or a credit to give after a correction, in words. */
   readonly toDo?: readonly string[];
+  /** By draft invoice: what of it was credited for a hand-over that was taken
+   * back and is charged again there, in words. */
+  readonly chargedAgain?: Readonly<Record<string, string>>;
   /** The drafts that were made before a change of the record, whatever is due
    * now: they cannot be issued as they stand. */
   readonly stale?: readonly string[];

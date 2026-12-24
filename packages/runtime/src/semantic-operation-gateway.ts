@@ -1,3 +1,4 @@
+import { ownerDatesInput } from './booking-dates.js';
 import { sendsWhereLaterIsBooked } from '../../canonical-model/src/record-hold.js';
 import { CompiledKeptRecords } from '../../canonical-model/src/kept-records.js';
 import { readBackWithoutGuardedFields } from './agreed-prices.js';
@@ -3199,7 +3200,7 @@ export class SemanticOperationGateway {
       Object.keys(values),
     );
     if (!update) throw new NoSuchRegisteredOperationError('update', view);
-    const input = { recordId, expectedRevision, patch: { ...values } };
+    const input = ownerDatesInput(values, recordId, expectedRevision);
     const edited = await this.invoke(
       view,
       {
@@ -3580,7 +3581,7 @@ export class SemanticOperationGateway {
   }
 
   /** The record one step opens, once the step is made, in the host's
-   * transaction; null when it brought nothing back. */
+   * press; null when it brought nothing back. */
   async #openRecord(
     view: IssuedRequestRuntimeView,
     invocation: TrustedSemanticOperationInvocation,

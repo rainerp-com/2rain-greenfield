@@ -61,6 +61,7 @@ import {
 } from '../../canonical-model/src/billing-refusals.js';
 import {
   coverSpans,
+  uncovered,
   periodKind,
   runDays,
   type BillingCover,
@@ -1164,13 +1165,52 @@ export async function reviewChargeBinding(
         ? { id: recordId, booked: null, out: false, exchanged: false }
         : null;
   const correction = await afterCorrections();
-  const undone = stored.lines.reduce(
-    (sum, line) =>
-      ofEarlierBooking(line, told?.again)
-        ? sum + (credits.get(line.lineId)?.own ?? 0n)
-        : sum,
-    0n,
-  );
+  /** What was credited for a hand-over that was taken back is charged again with
+   * the one that stands. A goodwill credit among it cannot be told apart, so the
+   * amount is said, once: of days that no invoice took up again since. */
+  const undone = stored.lines.flatMap((line) => {
+    const back = credits.get(line.lineId)?.own ?? 0n;
+    if (back <= 0n || !ofEarlierBooking(line, told?.again)) return [];
+    const since = stored.lines
+      .filter(
+        (later) =>
+          later.issued &&
+          !later.released &&
+          !ofEarlierBooking(later, told?.again) &&
+          later.componentId === line.componentId &&
+          later.occurrence === line.occurrence,
+      )
+      .flatMap((later) => coverSpans(later));
+    return [
+      {
+        ...line,
+        back,
+        left: coverSpans(line).flatMap(([from, to]) =>
+          uncovered(from, to, since),
+        ),
+      },
+    ];
+  });
+  const chargedAgain = (
+    lines: readonly Pick<
+      BillingCoverageLine,
+      'componentId' | 'occurrence' | 'covers' | 'periodEnd'
+    >[],
+  ): string | undefined => {
+    const again = undone.filter((one) =>
+      lines.some(
+        (line) =>
+          line.componentId === one.componentId &&
+          line.occurrence === one.occurrence &&
+          coverSpans(line).some(([from, to]) =>
+            one.left.some(([start, end]) => from < end && start < to),
+          ),
+      ),
+    );
+    return again.length
+      ? `${money(again.reduce((sum, one) => sum + one.back, 0n))} of the ${money(sumOf(again))} billed for the hand-over that was taken back was credited, so that time is charged again. If any of it was goodwill, change the amount on the draft.`
+      : undefined;
+  };
   /** HIRE-CORRECT-1: what is left for a person to do after the corrections of
    * this record's use or of the dates it is billed by. */
   async function afterCorrections() {
@@ -1395,13 +1435,25 @@ export async function reviewChargeBinding(
             : undefined),
       unused: unused && { ...unused, ...back! },
       byHand: correction.said.join(' ') || undefined,
-      /** What was credited for a hand-over that was taken back is charged again
-       * with the one that stands; a goodwill credit among it cannot be told
-       * apart, so the amount is said before the yes. */
-      chargedAgain:
-        undone > 0n && set.status === 'draft' && set.lines.length
-          ? `${money(undone)} was credited on what was billed for the hand-over that was taken back, so that time is charged again. If any of it was goodwill, change the amount on the draft.`
-          : undefined,
+      chargedAgain: chargedAgain(set.status === 'draft' ? set.lines : []),
+      /** The same of each draft that stands, for the list that shows it. */
+      chargedAgainOn: new Map(
+        [
+          ...new Set(
+            coverage.lines.flatMap((line) =>
+              line.issued || line.released ? [] : [line.documentId],
+            ),
+          ),
+        ].flatMap((id) => {
+          const words = chargedAgain(
+            coverage.lines.filter(
+              (line) =>
+                line.documentId === id && !line.issued && !line.released,
+            ),
+          );
+          return words ? [[id, words] as const] : [];
+        }),
+      ),
       /** There is something to do that is no charge. */
       toDo: !!(correction.tooMuch ?? correction.said.length),
       /** The issued lines of an earlier booking of this record. */

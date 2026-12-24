@@ -12,9 +12,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { COMPANY } from '../agent/agent-world.js';
 import { done, put, says } from '../helpers/hire-corrections.js';
 import { hireInvoices, publishedEarlier } from '../helpers/hire-invoices.js';
-import { preparing } from '../helpers/prepared-bills.js';
+import { generateOf, preparing } from '../helpers/prepared-bills.js';
 import {
   confirm,
   MIXERS,
@@ -220,8 +221,10 @@ test(
           },
         );
 
+        const AGAIN =
+          'CAD 30.00 of the CAD 210.00 billed for the hand-over that was taken back was credited, so that time is charged again. If any of it was goodwill, change the amount on the draft.';
         await t.test(
-          'a goodwill credit before the take-back: 30.00 is charged again, and the amount is said before the yes',
+          'a goodwill credit before the take-back: 30.00 is charged again, and the amount is said before the yes, once',
           async () => {
             const { party, on, line } = await week('Goodwill', true);
             const note = await books.credit(party, line, '30', '2026-05-12');
@@ -229,14 +232,23 @@ test(
             await done((await put(on, 'never')).press());
             await done((await put(on, 'never')).press());
             await step(on, TOOLS, 'start', at(5));
-            await on.elapsed(12 * DAY);
-            await step(on, TOOLS, 'return', at(12));
-            await on.elapsed(12 * DAY + HOUR);
-            says(
+            await on.elapsed(14 * DAY + HOUR);
+            // Nine days are 270.00, and 180.00 of the invoice still stands.
+            says(await on.generate(), AGAIN);
+            assert.deepEqual((await cents(on)).sort(), ['21000', '9000']);
+            const [, bill] = await ready.standing(on);
+            await books.issue(bill!, '2026-05-19', '90');
+            await on.elapsed(21 * DAY + HOUR);
+            assert.doesNotMatch(
               await on.generate(),
-              'CAD 30.00 was credited on what was billed for the hand-over that was taken back, so that time is charged again. If any of it was goodwill, change the amount on the draft.',
+              /was credited, so that time is charged again/u,
+              'a credit that is charged again already is said on a later bill',
             );
-            assert.deepEqual((await cents(on)).sort(), ['21000', '3000']);
+            assert.deepEqual((await cents(on)).sort(), [
+              '21000',
+              '21000',
+              '9000',
+            ]);
           },
         );
 
@@ -364,17 +376,37 @@ test(
           },
         );
 
-        await t.test(
-          'back earlier than was billed: the daily run bills nothing, and names what a person has to credit',
-          async () => {
-            const { on } = await week('Not settled', true);
-            await done((await put(on, 'back', '2026-05-09T10:00')).press());
-            const p = await preparing({ app, pool });
-            try {
-              const { scheduleId } = await p.setUp(
-                await p.owner(),
-                HIRES.local,
-              );
+        /** "Ready to check", as anybody reads it, and its row of one record. */
+        const list = new URL('/', app.baseUrl);
+        list.searchParams.set(
+          'surface',
+          `${NS}surface.custom_hire_invoice_list`,
+        );
+        list.searchParams.set(
+          `${NS}parameter.custom_hire_invoice_list_legal_entity_scope`,
+          COMPANY,
+        );
+        list.searchParams.set('check', '1');
+        const row = async (id: string) => {
+          const answer = await fetch(list, {
+            headers: { cookie: 'northstar-demo-actor=manager' },
+          });
+          const html = await answer.text();
+          assert.equal(answer.status, 200, words(html).slice(-900));
+          const found = [...html.matchAll(/<tr>[\s\S]*?<\/tr>/gu)]
+            .map((m) => m[0])
+            .filter((one) => one.includes(id));
+          return found.map(words).join(' | ');
+        };
+        const p = await preparing({ app, pool });
+        try {
+          const { scheduleId } = await p.setUp(await p.owner(), HIRES.local);
+
+          await t.test(
+            'back earlier than was billed: the daily run bills nothing and names what a person has to credit, until it is given',
+            async () => {
+              const { party, on, line } = await week('Not settled', true);
+              await done((await put(on, 'back', '2026-05-09T10:00')).press());
               await p.run(scheduleId);
               const [item] = await p.itemsOf(scheduleId, on.recordId);
               assert.equal(
@@ -385,11 +417,57 @@ test(
               says(item!.reason ?? '', 'CAD 60.00');
               assert.match(item!.reason!, /give a credit/u);
               assert.deepEqual(await cents(on), ['21000']);
-            } finally {
-              await p.close();
-            }
-          },
-        );
+              says(await row(on.recordId), 'give a credit for CAD 60.00');
+              // Ann gives two thirds of it, then the rest.
+              const credit = async (amount: string) =>
+                (await books.credit(party, line, amount, '2026-05-12')).issue();
+              await credit('40');
+              const part = await row(on.recordId);
+              says(part, 'give a credit for CAD 20.00');
+              assert.doesNotMatch(part, /60\.00/u);
+              await credit('20');
+              assert.equal(
+                await row(on.recordId),
+                '',
+                'a credit that was given is asked for again',
+              );
+              const due = await p.view((view) =>
+                p.work.due.read({
+                  view,
+                  companyId: COMPANY,
+                  day: '',
+                  payload: { generateOperationId: generateOf(HIRES.local) },
+                  after: null,
+                  limit: 25,
+                }),
+              );
+              assert.ok(
+                !due.due.some((one) => one.recordId === on.recordId),
+                'whoever presses next is offered it again',
+              );
+            },
+          );
+
+          await t.test(
+            'a draft made by itself says beside its amount what was credited and is charged again',
+            async () => {
+              const { party, on, line } = await week('By itself', true);
+              await (
+                await books.credit(party, line, '30', '2026-05-12')
+              ).issue();
+              await done((await put(on, 'never')).press());
+              await done((await put(on, 'never')).press());
+              await step(on, TOOLS, 'start', at(5));
+              await on.elapsed(14 * DAY + HOUR);
+              await p.run(scheduleId);
+              assert.deepEqual((await cents(on)).sort(), ['21000', '9000']);
+              const [, draft] = await ready.standing(on);
+              says(await row(draft!.invoice), AGAIN);
+            },
+          );
+        } finally {
+          await p.close();
+        }
 
         t.diagnostic(await databaseSize(pool));
       },

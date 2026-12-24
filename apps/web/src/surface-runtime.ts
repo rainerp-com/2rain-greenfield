@@ -5835,14 +5835,17 @@ async function readyToCheck(
     );
   }
   const left: string[] = [];
+  const byHand: string[] = [];
   for (const [k, read] of reads.entries()) {
     const entityId = read?.left.length
       ? billedTypeOf(view, route.generates[k]!)
       : undefined;
-    for (const { recordId, reason, day } of (entityId && read?.left) || [])
-      left.push(
+    for (const one of (entityId && read?.left) || []) {
+      const { recordId, reason, day } = one;
+      (one.byHand ? byHand : left).push(
         `<tr>${readyCell('Record', linked(pageOf(entityId!, recordId), await nameOf(entityId!, recordId)))}${readyCell('Why', escapeHtml(reason))}${readyCell('Tried on', escapeHtml(day))}</tr>`,
       );
+    }
   }
   const total = shown.reduce((sum, read) => sum + read.total, 0);
   const section = (title: string, html: string) =>
@@ -5890,6 +5893,12 @@ async function readyToCheck(
             ]
           : []),
       ].join(' ')}</p>` +
+      (byHand.length
+        ? section(
+            'To do by hand',
+            `<p>No charge does these: a person does. A record leaves this list once it is done.</p>${readyTable(['Record', 'What to do', 'Found on'], byHand)}`,
+          )
+        : '') +
       (left.length
         ? section(
             'Could not be prepared',

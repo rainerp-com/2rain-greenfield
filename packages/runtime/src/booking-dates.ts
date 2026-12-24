@@ -1,3 +1,4 @@
+import type { ImmutableJsonValue } from './request-runtime-view.js';
 import type { RequestRuntimeView } from './request-runtime-view.js';
 
 const BOOKING_USAGE_BINDING = 'northstar.booking:protocol.owner_usage_v1';
@@ -115,3 +116,10 @@ export function ownerBookingsQuery(
     .map((q) => String(q.queryId));
   return ids.length === 1 ? ids[0]! : null;
 }
+
+/** HIRE-CORRECT-1: what that update is asked: these values on this record. */
+export const ownerDatesInput = (
+  values: Readonly<Record<string, ImmutableJsonValue>>,
+  recordId: string,
+  expectedRevision: number,
+) => ({ recordId, expectedRevision, patch: { ...values } });

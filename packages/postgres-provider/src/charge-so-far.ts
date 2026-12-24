@@ -768,6 +768,7 @@ export function chargesSoFar(
             ),
           ),
         ].sort();
+        const chargedAgain = firsts.flatMap((r) => [...r.chargedAgainOn]);
         const toDo = reviews.flatMap((r) =>
           r.toDo
             ? [r.overBilled, r.byHand].filter((said) => said !== undefined)
@@ -809,6 +810,9 @@ export function chargesSoFar(
               ) && { outdated: true as const }),
             ...(stale.length && { stale }),
             ...(toDo.length && { toDo }),
+            ...(chargedAgain.length && {
+              chargedAgain: Object.fromEntries(chargedAgain),
+            }),
           },
         };
       } catch (error) {

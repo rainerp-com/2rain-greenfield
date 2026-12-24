@@ -147,6 +147,9 @@ const isDue = (charge: ChargeSoFar): charge is Charge =>
 /** BATCH-268: nothing is due, and a person still has something to do there: a
  * hire put right after its bills is never passed over as settled. */
 class ToDoByHand extends PreparedBillsRefusal {}
+/** What such an item's reason begins with: the list shows what is left to do
+ * now, never the amount of the day it was tried. */
+const BY_HAND = 'To do by hand: ';
 const byHandOf = (charge: ChargeSoFar | undefined) =>
   charge?.status === 'charge' ? charge.due?.toDo : undefined;
 
@@ -279,7 +282,7 @@ export function preparedBillsWork(
         )[recordId];
         const byHand = byHandOf(charge);
         if (charge?.status === 'charge' && !isDue(charge)) {
-          if (byHand) throw new ToDoByHand(byHand.join(' '));
+          if (byHand) throw new ToDoByHand(BY_HAND + byHand.join(' '));
           return { nothing: 'It was billed already, or nothing is due.' };
         }
         return {
@@ -482,6 +485,8 @@ export interface PreparedDraft {
   readonly changed: boolean;
   /** Its record changed since, so it cannot be issued as it stands. */
   readonly stale: boolean;
+  /** What of it was credited before and is charged again, in words. */
+  readonly chargedAgain?: string | undefined;
 }
 export interface PreparedBillsPage {
   /** The company's own day. */
@@ -497,6 +502,8 @@ export interface PreparedBillsPage {
     readonly recordId: string;
     readonly reason: string;
     readonly day: string;
+    /** A person does it, no run and no charge. */
+    readonly byHand?: true;
   }[];
 }
 
@@ -709,29 +716,36 @@ export function preparedBills(pool: Pool, queryGateway: SemanticQueryGateway) {
           };
         },
       );
-      const stale = await staleDrafts(
-        view,
-        company,
-        found.drafts.flatMap((draft) =>
+      const now = await chargesNow([
+        ...found.drafts.flatMap((draft) =>
           draft.charges.map(({ recordId }) => recordId),
         ),
+        ...found.left.map(({ recordId }) => recordId),
+      ]);
+      const dues = [...now.values()].flatMap((charge) =>
+        charge.status === 'charge' && charge.due ? [charge.due] : [],
+      );
+      const stale = new Set(dues.flatMap((due) => due.stale ?? []));
+      const again = new Map(
+        dues.flatMap((due) => Object.entries(due.chargedAgain ?? {})),
       );
       return {
         ...found,
         drafts: found.drafts.map((draft) => ({
           ...draft,
           stale: stale.has(draft.documentId),
+          chargedAgain: again.get(draft.documentId),
         })),
+        left: found.left.flatMap((one) => stillLeft(one, now)),
       };
 
-      /** The drafts whose record changed since, by the charge so far. */
-      async function staleDrafts(
-        view: RequestRuntimeView,
-        company: string,
+      /** What each of these records comes to now, by the charge so far. */
+      async function chargesNow(
         records: readonly string[],
-      ): Promise<ReadonlySet<string>> {
+      ): Promise<ReadonlyMap<string, ChargeSoFar>> {
         const ids = [...new Set(records)];
-        if (!ids.length) return new Set();
+        const cells = new Map<string, ChargeSoFar>();
+        if (!ids.length) return cells;
         const entity = storage.entities.find((e) => e.entityId === entityId)!;
         const { rows } = await withTrustedRequestRead(
           pool,
@@ -746,7 +760,6 @@ export function preparedBills(pool: Pool, queryGateway: SemanticQueryGateway) {
               ),
             ),
         );
-        const drafts = new Set<string>();
         for (let k = 0; k < rows.length; k += RUNNING_CHARGE_PAGE_LIMIT) {
           const read = await charges.read(view, {
             quoteQueryId,
@@ -760,11 +773,10 @@ export function preparedBills(pool: Pool, queryGateway: SemanticQueryGateway) {
             due: true,
           });
           if (read.status === 'read')
-            for (const cell of Object.values(read.cells))
-              if (cell.status === 'charge')
-                for (const id of cell.due?.stale ?? []) drafts.add(id);
+            for (const [id, cell] of Object.entries(read.cells))
+              cells.set(id, cell);
         }
-        return drafts;
+        return cells;
       }
     },
   };
@@ -790,6 +802,23 @@ export function preparedBills(pool: Pool, queryGateway: SemanticQueryGateway) {
         'eligible'
     );
   }
+}
+
+/** What a record that was left out still waits for, asked anew: a credit that
+ * was given since is not asked for a second time, and a part of it lowers what
+ * is asked. One on which nothing is due and nothing is to do is settled. */
+export function stillLeft(
+  one: PreparedBillsPage['left'][number],
+  now: ReadonlyMap<string, ChargeSoFar>,
+): PreparedBillsPage['left'] {
+  const charge = now.get(one.recordId);
+  const byHand = byHandOf(charge);
+  if (byHand && charge && !isDue(charge))
+    return [{ ...one, reason: byHand.join(' '), byHand: true }];
+  if (charge?.status === 'charge' && !isDue(charge)) return [];
+  // Its amount is of the day it was tried, and something else is due now.
+  if (one.reason.startsWith(BY_HAND)) return [];
+  return [one];
 }
 
 /** Whether anything on a draft is no longer as it was drafted. */
