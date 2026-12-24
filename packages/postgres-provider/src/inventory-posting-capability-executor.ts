@@ -185,8 +185,21 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
     );
     assertDocumentSource(draft, request.recordId);
     assertDocumentLines(draft);
+    // COUNT-BOOKS-1: a release that reviews its transfers reviews an adjustment
+    // the same way; in the books that review is what the adjustment books.
+    const books =
+      draft.kind === 'adjustment'
+        ? await this.#previewed(request, this.#adjusted(draft))
+        : null;
+    if (books?.kind === 'refused')
+      throw new InventoryPostingError(
+        'INVENTORY_STOCK_ACCOUNTING_REFUSED',
+        books.message,
+        { sentence: books.message },
+      );
     return {
       input: {
+        ...books?.carries,
         recordId: request.recordId,
         expectedRevision: draft.currentRevision,
         arguments: {
@@ -208,14 +221,33 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
         l.quantity,
         l.unitId,
       ]),
+      ...(books && {
+        summary: books.summary,
+        columns: books.columns,
+        rows: books.rows,
+      }),
     };
+  }
+
+  #previewed(
+    request: Omit<TaskStepPreviewRequest, 'recordId' | 'expectedRevision'>,
+    document: DifferenceDocument,
+  ) {
+    return previewDifference(
+      this.context,
+      request,
+      document,
+      productNames(this.context, request.view, document.entityId),
+      stockHolders(this.context, request.view, document.company),
+      translateInventoryPostingError,
+    );
   }
 
   async #readDraft(
     request:
       | RegisteredCapabilityOperationAuthorizationRequest
       | IssueReviewRequest
-      | TaskStepPreviewRequest,
+      | Omit<TaskStepPreviewRequest, 'recordId' | 'expectedRevision'>,
     record: string,
     company: string,
   ) {
@@ -626,13 +658,28 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
       revision !== request.expectedRevision
     )
       return null;
-    return previewDifference(
-      this.context,
-      request,
-      document,
-      productNames(this.context, request.view, document.entityId),
-      stockHolders(this.context, request.view, document.company),
-      translateInventoryPostingError,
+    return this.#previewed(request, document);
+  }
+
+  /** COUNT-BOOKS-1: a count or an adjustment of a company with stock in its
+   * books; a transfer books nothing. A document that does not exist yet may
+   * become either, so it counts as one that does. */
+  async showsFiguresFirst(
+    request: Parameters<
+      NonNullable<RegisteredCapabilityOperationExecutor['showsFiguresFirst']>
+    >[0],
+  ): Promise<boolean> {
+    const route = postingRoute(request, this.#binding, this.#count);
+    if (route !== 'post' && route !== 'document') return false;
+    if (
+      !(await companyKeepsStockInBooks(this.context, request, request.company))
+    )
+      return false;
+    return (
+      route === 'post' ||
+      request.recordId === null ||
+      (await this.#readDraft(request, request.recordId, request.company))
+        .kind === 'adjustment'
     );
   }
 
@@ -782,6 +829,12 @@ export const INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY = Object.freeze({
       async execute(request) {
         return executorFor(request.definition).execute(request);
       },
+      async showsFiguresFirst(request) {
+        const executor = executorFor(request.definition);
+        return executor instanceof InventoryPostingCapabilityExecutor
+          ? executor.showsFiguresFirst(request)
+          : false;
+      },
       async previewTaskStep(request) {
         const executor = executorFor(request.definition);
         return executor instanceof InventoryPostingCapabilityExecutor
@@ -802,7 +855,7 @@ function postingRoute(
   request:
     | RegisteredCapabilityOperationAuthorizationRequest
     | RegisteredCapabilityOperationExecutionRequest
-    | TaskStepPreviewRequest,
+    | Pick<TaskStepPreviewRequest, 'definition' | 'readBackDefinition'>,
   binding: InventoryDraftBinding,
   count: StockCountBinding | null,
 ): 'document' | StockCountCommand {

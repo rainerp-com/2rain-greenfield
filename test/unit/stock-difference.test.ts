@@ -37,7 +37,7 @@ const document: DifferenceDocument = {
 };
 
 /** A company in the books, or not, and everything else the database answers empty. */
-const context = (books: boolean, closed = true) => {
+const context = (books: boolean) => {
   const asked: string[] = [];
   const client = {
     query: async (query: string | { text: string }) => {
@@ -71,7 +71,6 @@ const context = (books: boolean, closed = true) => {
     asked,
     context: {
       pool: { connect: async () => client },
-      ...(closed && { stockDifferences: 'closed' }),
     } as never,
   };
 };
@@ -95,35 +94,22 @@ const preview = async (at: ReturnType<typeof context>) =>
     (error) => error,
   );
 
-test('closed: a company with stock in its books is refused in words, before and after the yes', async () => {
-  const at = context(true);
-  const shown = await preview(at);
-  assert.ok(shown?.kind === 'refused');
-  assert.match(shown.message, /is not open here yet\. Nothing was changed\./u);
+test('a company without stock in its books meets nothing of this', async () => {
+  const at = context(false);
+  assert.equal(await preview(at), null);
+  assert.equal(
+    await differenceApproval(at.context, await request(), document),
+    undefined,
+  );
   await assert.rejects(
-    differenceApproval(at.context, await request(), document),
-    /is not open here yet\. Nothing was changed\./u,
+    differenceApproval(
+      at.context,
+      await request({ stockDifference: { digest: 'a'.repeat(64) } }),
+      document,
+    ),
+    /books no stock differences/u,
   );
   assert.ok(!at.asked.some((sql) => sql.includes('stock_difference_preview')));
-});
-
-test('a company without stock in its books meets nothing of this, open or closed', async () => {
-  for (const closed of [true, false]) {
-    const at = context(false, closed);
-    assert.equal(await preview(at), null);
-    assert.equal(
-      await differenceApproval(at.context, await request(), document),
-      undefined,
-    );
-    await assert.rejects(
-      differenceApproval(
-        at.context,
-        await request({ stockDifference: { digest: 'a'.repeat(64) } }),
-        document,
-      ),
-      /books no stock differences/u,
-    );
-  }
 });
 
 test('every refusal the database raises about a difference has its sentence', () => {
@@ -143,7 +129,9 @@ test('every refusal the database raises about a difference has its sentence', ()
     const said = stockDifferenceSentence(
       code === 'stockDifference.closed'
         ? 'stockDifference.closed: 2026-11-30 2026-11-30'
-        : code,
+        : code === 'stockDifference.otherCurrency'
+          ? 'stockDifference.otherCurrency: CAD'
+          : code,
     );
     assert.ok(said, code + ' reaches the page as a code');
     assert.doesNotMatch(said, /stockDifference/u);

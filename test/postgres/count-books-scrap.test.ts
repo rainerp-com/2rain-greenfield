@@ -29,6 +29,24 @@ test(
         const c = await countBooks(w, p);
         await c.account();
         const south = await c.place('SOUTH');
+        const today = (offset: number) =>
+          p.scoped(
+            async (db) =>
+              (
+                await db.query<{ day: string }>(
+                  "SELECT north_star_internal.ledger_business_day($1,now()+$2*interval '1 day')::text AS day",
+                  [COMPANY, offset],
+                )
+              ).rows[0]!.day,
+          );
+        const bookedDay = async (record: string) =>
+          (
+            await w.pool.query<{ day: string }>(
+              `SELECT DISTINCT x.accounting_date::text AS day FROM platform.ledger_entries x
+                 JOIN platform.inventory_movement_facts m ON m.transaction_id=x.record_id WHERE m.source_record_id=$1`,
+              [record],
+            )
+          ).rows[0]!.day;
         const seal = await p.newItem();
         await p.receive(seal, [['7', '2.67']]);
 
@@ -37,7 +55,7 @@ test(
           const shown = await c.post(scrap);
           assert.equal(
             shown.summary,
-            'CAD 5.34 goes from Inventory to 5200 5200.',
+            `CAD 5.34 goes from Inventory to 5200 5200. Booked on ${await today(0)}, the day this document states.`,
           );
           assert.deepEqual(await c.entry(scrap.recordId), [
             'stock.difference D stock_differences 534',
@@ -46,6 +64,25 @@ test(
           await c.agree('after scrap', 1335, 534);
           assert.deepEqual(await c.value(seal), ['5', 'CAD 13.35', '0']);
           await assert.rejects(c.confirm(scrap, shown), /already posted/u);
+          // Dated yesterday: booked yesterday, and the dialog said so.
+          const late = await p.newItem();
+          const day = 86_400_000;
+          await p.receive(
+            late,
+            [['2', '1']],
+            new Date(Date.now() - 3 * day).toISOString(),
+          );
+          const old = await c.adjustment(
+            [{ item: late, quantity: '-1' }],
+            'SCRAP',
+            new Date(Date.now() - day).toISOString(),
+          );
+          assert.match(
+            (await c.post(old)).summary,
+            new RegExp(`Booked on ${await today(-1)}, the day`, 'u'),
+          );
+          assert.equal(await bookedDay(old.recordId), await today(-1));
+          await c.post(await c.adjustment([{ item: late, quantity: '-1' }]));
           // More than there is, and opening stock: refused, nothing changed.
           await assert.rejects(
             c.confirm(
@@ -60,7 +97,7 @@ test(
             ),
             /opening stock cannot be entered/u,
           );
-          await c.agree('after two refusals', 1335, 534);
+          await c.agree('after two refusals', 1335, 734);
         });
 
         await t.test(

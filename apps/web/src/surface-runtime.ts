@@ -1000,9 +1000,9 @@ export interface SurfaceRuntimeGateways {
   readonly lineStockPosition?: LineStockPositionGateway;
   /** RETURN-PART-2: what one confirmed slip took and is still out. */
   readonly slipStockPosition?: SlipStockPositionGateway;
-  /** RETURN-CREDIT-1: whether billed goods that came back can be credited. */
   /** COUNT-BOOKS-1: what a posted count or stock document booked. */
   readonly stockDifferences?: StockDifferencesGateway;
+  /** RETURN-CREDIT-1: whether billed goods that came back can be credited. */
   readonly returnCredit?: ReturnCreditGateway;
   /** REPAIR-EDGES-1: what was invoiced from a record, beside its costs. */
   readonly recordInvoiced?: RecordInvoicedGateway;

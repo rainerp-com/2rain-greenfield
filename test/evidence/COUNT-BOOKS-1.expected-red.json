@@ -45,8 +45,8 @@
       "name": "count-books-cost-right",
       "claim": "Only a person who may read item costs states one, also past the page. The mutant does not ask when the document is posted.",
       "file": "db/migrations/0294_stock_differences.sql",
-      "original": "IF coalesce(image->'foundCosts','{}')<>'{}' AND NOT north",
-      "replacement": "IF false AND NOT north",
+      "original": "IF coalesce(image->'foundCosts','{}')<>'{}' AND NOT shown THEN",
+      "replacement": "IF false AND NOT shown THEN",
       "test": {
         "files": ["test/postgres/count-books.test.ts"]
       },
@@ -62,8 +62,8 @@
       "name": "count-books-amounts-withheld",
       "claim": "A person without the right to costs reads that amounts are not shown. The mutant shows them.",
       "file": "db/migrations/0294_stock_differences.sql",
-      "original": "SELECT coalesce((SELECT costs->'withheld'='[]'::jsonb FROM (SELECT north_star_internal.inventory_value_costs(c,released) AS costs) x),false)",
-      "replacement": "SELECT true",
+      "original": "RETURN answer||CASE WHEN shown THEN needed ELSE",
+      "replacement": "RETURN answer||CASE WHEN true THEN needed ELSE",
       "test": {
         "files": ["test/postgres/count-books.test.ts"]
       },
@@ -71,7 +71,7 @@
         {
           "file": "test/postgres/count-books.test.ts",
           "name": "costs only for a person who may read them",
-          "expected": "!waits.asks"
+          "expected": "The amounts are not shown to you"
         }
       ]
     },
@@ -205,19 +205,204 @@
       ]
     },
     {
-      "name": "count-books-closed-in-sign-in",
-      "claim": "Closed until its own review: a company with stock in its books is refused in words. The mutant opens it.",
-      "file": "packages/postgres-provider/src/stock-difference.ts",
-      "original": "  if (context.stockDifferences === 'closed') throw refusal(NOT_OPEN);\n",
-      "replacement": "",
+      "name": "count-books-closed",
+      "claim": "Closed until the installer opens it by name: the database refuses every count, whoever writes it. The mutant does not ask.",
+      "file": "db/migrations/0294_stock_differences.sql",
+      "original": "IF NOT north_star_internal.stock_differences_open(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id()) THEN",
+      "replacement": "IF false THEN",
       "test": {
-        "files": ["test/unit/stock-difference.test.ts"]
+        "files": ["test/postgres/count-books.test.ts"]
       },
       "kills": [
         {
-          "file": "test/unit/stock-difference.test.ts",
-          "name": "closed: a company with stock in its books is refused in words, before and after the yes",
-          "expected": "Human confirmation required"
+          "file": "test/postgres/count-books.test.ts",
+          "name": "closed: the database refuses, with and without an account",
+          "expected": "is not open here yet"
+        }
+      ]
+    },
+    {
+      "name": "count-books-closed-preview",
+      "claim": "While it is closed the page says so before the yes. The mutant shows figures.",
+      "file": "db/migrations/0294_stock_differences.sql",
+      "original": "IF NOT north_star_internal.stock_differences_open(t,e) THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/count-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/count-books.test.ts",
+          "name": "closed: the database refuses, with and without an account",
+          "expected": "is not open here yet"
+        }
+      ]
+    },
+    {
+      "name": "count-books-unread",
+      "claim": "A yes to figures nobody was shown books nothing. The mutant does not notice that none were sent.",
+      "file": "db/migrations/0294_stock_differences.sql",
+      "original": "IF image->>'differenceDigest' IS NULL AND EXISTS",
+      "replacement": "IF false AND EXISTS",
+      "test": {
+        "files": ["test/postgres/count-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/count-books.test.ts",
+          "name": "no yes to figures nobody read",
+          "expected": "a count was booked without its figures"
+        }
+      ]
+    },
+    {
+      "name": "count-books-assistant",
+      "claim": "The assistant shows no card for a posting whose figures it cannot show. The mutant shows it.",
+      "file": "packages/operations-agent/src/session.ts",
+      "original": "          await this.#options.runtime.operationGateway.showsFiguresFirst(",
+      "replacement": "          false && await this.#options.runtime.operationGateway.showsFiguresFirst(",
+      "test": {
+        "files": ["test/postgres/count-books-costs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/count-books-costs.test.ts",
+          "name": "the assistant sends the person to the document",
+          "expected": "open the document and press Post there"
+        }
+      ]
+    },
+    {
+      "name": "count-books-late-cost",
+      "claim": "Freight on goods that were short here and found there in one document stays on them. The mutant sends it to cost of sales.",
+      "file": "db/migrations/0294_stock_differences.sql",
+      "original": "AND f.item_id=ANY(items)\n      AND f.effect IN ('count','correction','adjustment'))",
+      "replacement": "AND f.item_id=ANY(items)\n      AND false)",
+      "test": {
+        "files": ["test/postgres/count-books-costs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/count-books-costs.test.ts",
+          "name": "300.00 on one machine that only changed place, the missing line first",
+          "expected": "freight on goods that are still here went to cost of sales"
+        },
+        {
+          "file": "test/postgres/count-books-costs.test.ts",
+          "name": "300.00 on one machine that only changed place, the found line first",
+          "expected": "freight on goods that are still here went to cost of sales"
+        },
+        {
+          "file": "test/postgres/count-books-costs.test.ts",
+          "name": "a loss carries its part, and brings it back",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "count-books-late-cost-undo",
+      "claim": "Goods that only changed place did not leave, so a later cost can be taken back. The mutant says they left.",
+      "file": "db/migrations/0294_stock_differences.sql",
+      "original": "SELECT CASE WHEN m.effect NOT IN ('count','correction','adjustment') THEN m.quantity_delta ELSE",
+      "replacement": "SELECT CASE WHEN true THEN m.quantity_delta ELSE",
+      "test": {
+        "files": ["test/postgres/count-books-costs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/count-books-costs.test.ts",
+          "name": "300.00 on one machine that only changed place, the missing line first",
+          "expected": "stockLeftSince"
+        },
+        {
+          "file": "test/postgres/count-books-costs.test.ts",
+          "name": "300.00 on one machine that only changed place, the found line first",
+          "expected": "stockLeftSince"
+        }
+      ]
+    },
+    {
+      "name": "count-books-day",
+      "claim": "A count is booked on the day of the yes. The mutant books it on the day it was counted.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "            countedAt: posting.command.effectiveAt,\n            effectiveAt: latest(recordedAt, posting.command.effectiveAt),",
+      "replacement": "            countedAt: posting.command.effectiveAt,\n            effectiveAt: posting.command.effectiveAt,",
+      "test": {
+        "files": ["test/postgres/count-books-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/count-books-together.test.ts",
+          "name": "a closed month: a count from it is booked today",
+          "expected": "closed"
+        }
+      ]
+    },
+    {
+      "name": "count-books-ledger-line",
+      "claim": "The books are checked line by line: a difference that stands on another kind of account is found. The mutant compares the amount only.",
+      "file": "db/migrations/0294_stock_differences.sql",
+      "original": "(x.role_id,x.side,x.amount)=('northstar.ledger:role.stock_differences',CASE",
+      "replacement": "(x.side,x.amount)=(CASE",
+      "test": {
+        "files": ["test/postgres/count-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/count-books.test.ts",
+          "name": "a changed line of a difference is found",
+          "expected": "a difference on another account goes unseen"
+        }
+      ]
+    },
+    {
+      "name": "count-books-other-currency",
+      "claim": "A product keeps the one currency it has. The mutant takes a cost in another.",
+      "file": "db/migrations/0294_stock_differences.sql",
+      "original": "IF EXISTS (SELECT FROM north_star_internal.stock_item_currencies(c,f.item_id,tx) x WHERE x<>other) THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/count-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/count-books.test.ts",
+          "name": "a product keeps the one currency it has",
+          "expected": "Expected"
+        }
+      ]
+    },
+    {
+      "name": "count-books-unseen-changed",
+      "claim": "A person who reads no amounts is asked again as well when they changed. The mutant does not notice.",
+      "file": "db/migrations/0294_stock_differences.sql",
+      "original": "WHERE m.transaction_id<>tx AND m.item_id IN (SELECT o.item_id FROM own o)),\n    'costs'",
+      "replacement": "WHERE false),\n    'costs'",
+      "test": {
+        "files": ["test/postgres/count-books-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/count-books-together.test.ts",
+          "name": "a cost that changed is shown again, and asked again",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "count-books-gone-reversed",
+      "claim": "A count that was reversed says nothing of its units. The mutant still calls them gone.",
+      "file": "db/migrations/0294_stock_differences.sql",
+      "original": "AND NOT EXISTS (SELECT FROM platform.inventory_movement_facts b WHERE (b.tenant_id,b.environment_id,b.company_id,b.reversal_of_movement_id)=",
+      "replacement": "AND NOT EXISTS (SELECT FROM platform.inventory_movement_facts b WHERE false AND (b.tenant_id,b.environment_id,b.company_id,b.reversal_of_movement_id)=",
+      "test": {
+        "files": ["test/postgres/count-books-units.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/count-books-units.test.ts",
+          "name": "a scrapped or missing unit cannot be booked",
+          "expected": "a reversed count still counts"
         }
       ]
     },
@@ -233,8 +418,8 @@
       "kills": [
         {
           "file": "test/unit/stock-difference.test.ts",
-          "name": "a company without stock in its books meets nothing of this, open or closed",
-          "expected": "is not open here yet"
+          "name": "a company without stock in its books meets nothing of this",
+          "expected": "null"
         }
       ]
     },

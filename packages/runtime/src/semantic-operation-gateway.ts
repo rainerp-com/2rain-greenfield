@@ -1381,6 +1381,12 @@ export interface RegisteredCapabilityOperationExecutor {
   previewTaskStep?(
     request: TaskStepPreviewRequest,
   ): Promise<TaskStepPreview | null>;
+  /** COUNT-BOOKS-1: see the gateway's own `showsFiguresFirst`. */
+  showsFiguresFirst?(
+    request: Omit<TaskStepPreviewRequest, 'recordId' | 'expectedRevision'> & {
+      readonly recordId: string | null;
+    },
+  ): Promise<boolean>;
   /** A binary publication is available only inside its issued staging call. */
   resolveStagedOperation?(
     view: IssuedRequestRuntimeView,
@@ -1727,6 +1733,8 @@ export class SemanticOperationMediationAuthority {
         (isRegisteredCapabilityOperation(definition) &&
           (definition.stockBinding !== undefined ||
             declaresDocumentStock(definition) ||
+            // COUNT-BOOKS-1: the stored yes names the confirmation it was.
+            postsStockDifference(definition) ||
             this.singleUseCapabilities.has(
               definition.effect.capability.targetId,
             )))
@@ -2934,6 +2942,40 @@ export class SemanticOperationGateway {
     )
       throw new SemanticOperationPolicyDeniedError(operationId, view);
     return executor.previewTaskStep({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definition,
+      readBackDefinition,
+      ...at,
+    });
+  }
+
+  /**
+   * COUNT-BOOKS-1: whether the operation books money whose figures a person
+   * has to read on the document's own page before they say yes. A caller that
+   * cannot show them (the assistant) sends the person there. `recordId` is
+   * null for a document that does not exist yet.
+   */
+  async showsFiguresFirst(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    at: { readonly recordId: string | null; readonly company: string },
+  ): Promise<boolean> {
+    assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    if (!definition || !isRegisteredCapabilityOperation(definition))
+      return false;
+    const executor = this.#capabilityExecutors.get(
+      definition.effect.capability.targetId,
+    );
+    const readBackDefinition = registeredQueryFromPinnedView(
+      view,
+      definition.readBackQueryId,
+    );
+    if (!executor?.showsFiguresFirst || !readBackDefinition) return false;
+    return executor.showsFiguresFirst({
       view,
       context: trustedContextForRequestRuntimeView(view),
       definition,

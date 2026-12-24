@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { recordStaffKinds } from '../../apps/api/src/staff-open-kinds.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import type { TaskStepPreview } from '../../packages/runtime/src/semantic-operation-gateway.js';
@@ -24,6 +25,39 @@ export type Step = {
   readonly expectedRevision: number;
 };
 
+/** Opened or closed by name with a ruling, as the installer's command does it. */
+export async function openStockDifferences(
+  pool: World['pool'],
+  opened = true,
+): Promise<void> {
+  const { rows } = await pool.query<{ t: string; e: string }>(
+    'SELECT tenant_id AS t,environment_id AS e FROM platform.active_release_pointers LIMIT 1',
+  );
+  const { t, e } = rows[0]!;
+  await pool.query(
+    "INSERT INTO platform.staff_relying_parties VALUES($1,$2,'localhost','https://localhost:6100','https://erp.localhost:6101') ON CONFLICT DO NOTHING",
+    [t, e],
+  );
+  await recordStaffKinds(
+    pool,
+    { tenantId: t, environmentId: e } as never,
+    opened,
+    {
+      kinds: ['stockDifferences'],
+      ruling: 'test ruling: the owner on counts in the books',
+    },
+  );
+}
+
+/** A yes to figures nobody was shown: well formed, and not theirs. */
+const GUESSED = {
+  kind: 'preview',
+  summary: '',
+  columns: [],
+  rows: [],
+  carries: { stockDifference: { digest: 'a'.repeat(64) } },
+} as const;
+
 /** COUNT-BOOKS-1: counts and stock documents posted as the page posts them:
  * the preview first, then the yes with exactly what the preview carries. */
 export async function countBooks(
@@ -31,6 +65,7 @@ export async function countBooks(
   p: Pick<Parts, 'scoped' | 'account' | 'agrees'>,
 ) {
   const { world, runtime, manager, ns, pool } = w;
+  await openStockDifferences(pool);
   const differences = randomUUID();
   const account = (active = true, id = differences, code = '5200') =>
     p.scoped((db) => p.account(db, id, code, 'stock_differences', active));
@@ -149,6 +184,8 @@ export async function countBooks(
       quantity: string;
       number?: string;
       location?: string;
+      /** The line's own id: what orders the lines of one document. */
+      id?: string;
     }[],
     reason = 'SCRAP',
     at = new Date().toISOString(),
@@ -186,6 +223,7 @@ export async function countBooks(
             : { tracking_number: line.number }),
         },
         { transaction: id },
+        line.id,
       );
     return {
       operation: 'inventory_transaction_post',
@@ -300,12 +338,12 @@ export async function countBooks(
       when,
     );
   };
-  /** Refused before the yes and again without it, in the same words. */
+  /** Refused before the yes and again past the page, in the same words. */
   const refused = async (step: Step, words: RegExp) => {
     const shown = await preview(step);
     assert.ok(shown?.kind === 'refused', JSON.stringify(shown));
     assert.match(shown.message, words);
-    await assert.rejects(confirm(step, null), words);
+    await assert.rejects(confirm(step, GUESSED), words);
   };
   const place = async (code: string) => {
     const recordId = randomUUID();
@@ -377,6 +415,7 @@ export async function countBooks(
     preview,
     said,
     confirm,
+    guess: (step: Step) => confirm(step, GUESSED),
     post,
     entry,
     balances,

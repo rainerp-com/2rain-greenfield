@@ -42,5 +42,7 @@ export type LegacyStockApproval =
   | (NonNullable<ReturnType<typeof legacyStockApproval>> & {
       /** COUNT-BOOKS-1: a count or adjustment, booked against Stock differences. */
       readonly difference?: StockDifferenceInput;
+      /** Which confirmation the stored yes of a difference was. */
+      readonly confirmationId?: string;
     })
   | undefined;

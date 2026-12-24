@@ -1984,6 +1984,23 @@ export class OperationsAgentSession {
           step.operation.documentSend?.action === 'notSent'
         )
           steps[index] = await this.#takeBackStep(view, step);
+      // COUNT-BOOKS-1: a yes to money nobody was shown is no yes, and the card
+      // has no place for these figures: the document's own page has.
+      for (const step of steps)
+        if (
+          await this.#options.runtime.operationGateway.showsFiguresFirst(
+            view,
+            step.operation.operationId,
+            {
+              recordId:
+                typeof step.recordId === 'string' ? step.recordId : null,
+              company: this.#options.companyId,
+            },
+          )
+        )
+          throw new ToolInputError(
+            'This company keeps its stock in the books, so posting this books money. A person reads what it books and says yes on the document itself: open the document and press Post there. Everything before that can still be planned here.',
+          );
       for (const [index, step] of steps.entries()) {
         if (!requiresIssueReview(view, step.operation.operationId)) continue;
         // LINKED-STEP S1 (Q10, A6): the assistant cannot confirm a move that

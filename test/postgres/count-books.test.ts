@@ -8,7 +8,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { COMPANY } from '../agent/agent-world.js';
-import { countBooks } from '../helpers/count-books-world.js';
+import {
+  countBooks,
+  openStockDifferences,
+} from '../helpers/count-books-world.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
 import { partReturns } from '../helpers/part-return-world.js';
 
@@ -34,6 +37,36 @@ test(
         const first = await c.reviewed([{ item: seal, physical: '6' }]);
 
         await t.test(
+          'closed: the database refuses, with and without an account',
+          async () => {
+            await openStockDifferences(w.pool, false);
+            await c.refused(
+              first,
+              /is not open here yet\. Nothing was changed/u,
+            );
+            await assert.rejects(
+              c.confirm(first, null),
+              /is not open here yet/u,
+            );
+            await c.account();
+            await c.refused(first, /is not open here yet/u);
+            // Every writer meets it, not only the page's.
+            await assert.rejects(
+              p.scoped((db) =>
+                db.query(
+                  "SELECT north_star_internal.stock_check_fresh($1,'count',$2)",
+                  [COMPANY, randomUUID()],
+                ),
+              ),
+              /stockDifference\.notOpen/u,
+            );
+            await c.agree('while it is closed', 1869, 0);
+            await c.account(false);
+            await openStockDifferences(w.pool);
+          },
+        );
+
+        await t.test(
           'without the account nothing posts, in words',
           async () => {
             await c.refused(first, /has no account for stock differences yet/u);
@@ -46,6 +79,15 @@ test(
             await c.account(false, second, '5201');
           },
         );
+
+        await t.test('no yes to figures nobody read', async () => {
+          await assert.rejects(
+            c.confirm(first, null),
+            /Nobody has read yet what this would book/u,
+            'a count was booked without its figures',
+          );
+          await c.agree('after a yes to nothing', 1869, 0);
+        });
 
         await t.test('7 at 2.67, counted 6: 2.67 out, 16.02 left', async () => {
           const shown = await c.post(first);
@@ -177,7 +219,7 @@ test(
               shown.message,
               /^Line 1, Part \d+, was found and has no known cost\. This waits until somebody gives it a cost/u,
             );
-            await assert.rejects(c.confirm(count, null), /no known cost/u);
+            await assert.rejects(c.guess(count), /no known cost/u);
             assert.deepEqual(await c.balances(), before);
             const { id } = shown.asks[0]!;
             for (const typed of ['', 'cheap', '-1', '1.2345678'])
@@ -247,13 +289,101 @@ test(
             );
             const shown = c.said(await c.preview(short));
             assert.match(shown.summary, /The amounts are not shown to you\./u);
-            assert.doesNotMatch(JSON.stringify(shown), /2[.]?67|CAD|digest/u);
+            const { carries, ...page } = shown;
+            assert.doesNotMatch(JSON.stringify(page), /2[.]?67|CAD/u);
+            // Bound like everybody's yes, by a text no amount is in.
+            const { digest } = carries!.stockDifference as { digest: string };
+            assert.match(digest, /^[0-9a-f]{64}$/u);
+            assert.deepEqual(Object.keys(carries!.stockDifference as object), [
+              'digest',
+            ]);
+            await assert.rejects(
+              c.confirm(short, null),
+              /Nobody has read yet/u,
+            );
             assert.equal(shown.rows[0]!.length, 3);
             assert.equal((await c.confirm(short, shown)).outcome, 'succeeded');
             const said = (await c.booked(short)).join(' ');
             assert.doesNotMatch(said, /entry \d|2[.]?67|CAD/u);
           });
           await p.agrees('after a post without the amounts');
+        });
+
+        await t.test(
+          'scrap where the design reviews every stock document',
+          async () => {
+            const item = await p.newItem();
+            await p.receive(item, [['3', '2.5']]);
+            const { recordId } = await c.adjustment([{ item, quantity: '-1' }]);
+            const post = `${w.ns}operation.inventory_transaction_post`;
+            const reviewed = await w.review(recordId, post);
+            assert.match(
+              reviewed.review.summary,
+              /^CAD 2\.50 goes from Inventory to 5200 5200\. Booked on /u,
+            );
+            const result = await w.post(
+              reviewed,
+              randomUUID(),
+              reviewed.grant,
+              post,
+            );
+            assert.equal(result.outcome, 'succeeded');
+            assert.deepEqual(await c.value(item), ['2', 'CAD 5.00', '0']);
+            await p.agrees('after a reviewed scrap');
+          },
+        );
+
+        await t.test('a product keeps the one currency it has', async () => {
+          const item = await p.newItem();
+          await p.receive(item, [['1', '4']]);
+          await p.take(item, '1');
+          const found = await c.reviewed([{ item, physical: '1' }]);
+          const asked = await c.preview(found);
+          assert.ok(asked?.kind === 'refused' && asked.asks?.length === 1);
+          const { id, label } = asked.asks[0]!;
+          assert.match(label, /what one costs in CAD$/u);
+          const other = await c.preview(found, { [id]: 'USD 3.25' });
+          assert.ok(other?.kind === 'refused');
+          assert.match(
+            other.message,
+            /^This product is kept in CAD, so what one costs has to be stated in CAD\./u,
+          );
+          await c.post(found, { [id]: '3.25' });
+          assert.deepEqual(await c.value(item), ['1', 'CAD 3.25', '0']);
+          await p.agrees('after a cost in its own currency');
+        });
+
+        await t.test('a changed line of a difference is found', async () => {
+          const db = await w.pool.connect();
+          try {
+            await db.query('BEGIN');
+            await db.query("SET LOCAL session_replication_role='replica'");
+            await db.query(
+              "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+              [w.scope.t, w.scope.e],
+            );
+            // Inventory still adds up and the entry still balances.
+            const { rows } = await db.query<{ movement: string }>(
+              `UPDATE platform.ledger_lines l SET account_id=$2,role_id='northstar.ledger:role.cost_of_sales'
+                 FROM platform.stock_accounting_outcomes o JOIN platform.inventory_movement_facts m USING (tenant_id,environment_id,company_id,transaction_id)
+                WHERE l.entry_id=o.entry_id AND l.account_id=$1 AND m.source_record_id=$3 RETURNING m.movement_id AS movement`,
+              [c.differences, p.accounts.cost, first.recordId],
+            );
+            assert.equal(rows.length, 1);
+            const found = await db.query<{ first: string | null }>(
+              'SELECT first_movement AS first FROM north_star_internal.stock_books_reconcile($1)',
+              [COMPANY],
+            );
+            assert.equal(
+              found.rows[0]!.first,
+              rows[0]!.movement,
+              'a difference on another account goes unseen',
+            );
+          } finally {
+            await db.query('ROLLBACK');
+            db.release();
+          }
+          await p.agrees('after the look');
         });
 
         await t.test('figures that changed since they were read', async () => {

@@ -27,6 +27,7 @@ import {
   openDecisionsFromCustomize,
   waitUntilLive,
 } from '../helpers/owner-clicks-designs.js';
+import { setStaffPart } from '../helpers/staff-parts.js';
 import { ownerClicks, type OwnerClicks } from '../helpers/owner-clicks.js';
 import { SUPPLY_DESIGNS } from '../helpers/owner-clicks-purchase-designs.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
@@ -141,6 +142,14 @@ test('an owner alone counts stock into the books, scraps one and takes the count
         assert.match(await countTask(o, 'Review'), /Review: done/u);
         await openCount(o, count);
         assert.deepEqual(await countedLines(o), [['Seal kit', '7', '6', '-1']]);
+        // Closed until the installer opens it, by name and with a ruling.
+        await o.inDialog('Post');
+        assert.match(
+          await o.inDialog('Review Post'),
+          /is not open here yet\. Nothing was changed\. The owner can ask whoever set this system up to open it\./u,
+        );
+        await o.press('Back to order');
+        await setStaffPart(f, 'open-kinds', 'stockDifferences');
         await o.inDialog('Post');
         assert.match(
           await o.inDialog('Review Post'),
@@ -293,7 +302,6 @@ test('an owner alone counts stock into the books, scraps one and takes the count
         blank: true,
         deployed: true,
         debts,
-        erpSettings: { STAFF_ERP_COUNT_BOOKS: 'on' },
         onErpRequest: ({ method, path }) => {
           requests.push({ method, path });
         },

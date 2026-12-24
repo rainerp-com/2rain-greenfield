@@ -2877,6 +2877,9 @@ export class PostgresInventoryPostingService {
             foundCosts: legacyApproval.difference.foundCosts,
           }),
           ...('countedAt' in parsed && { countedAt: parsed.countedAt }),
+          ...(legacyApproval.confirmationId && {
+            confirmation: legacyApproval.confirmationId,
+          }),
           ...(legacyApproval.difference?.digest && {
             differenceDigest: legacyApproval.difference.digest,
           }),

@@ -163,8 +163,6 @@ export function composeServingGateways(
     readonly writeInvariants: readonly ModuleWriteInvariantProvider[];
     readonly capabilityOperationExecutorFactories?: readonly PostgresCapabilityOperationExecutorFactory[];
     readonly approvalPool?: pg.Pool;
-    /** COUNT-BOOKS-1: see the executor context. */
-    readonly stockDifferences?: 'closed';
     readonly localDemoIdentity?: true;
     readonly monotonicMilliseconds?: () => number;
     readonly reportLimits?: Partial<Omit<ReportLimits, 'deadlineMs'>>;
@@ -382,9 +380,6 @@ export function composeServingGateways(
         verifyConfirmation:
           operationMediation.assertConfirmationGrant.bind(operationMediation),
         ...(options.approvalPool ? { approvalPool: options.approvalPool } : {}),
-        ...(options.stockDifferences
-          ? { stockDifferences: options.stockDifferences }
-          : {}),
         projection: release.projection,
         queryGateway: routed.queryGateway ?? queryGateway,
         unfilteredQueries: options.queryPolicyNarrowing === 'none',
@@ -1056,6 +1051,13 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
   ): ReturnType<SemanticOperationGateway['previewTaskStep']> {
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.previewTaskStep(...args));
+  }
+
+  override async showsFiguresFirst(
+    ...args: Parameters<SemanticOperationGateway['showsFiguresFirst']>
+  ): ReturnType<SemanticOperationGateway['showsFiguresFirst']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.showsFiguresFirst(...args));
   }
 
   override async previewTaskEligibility(

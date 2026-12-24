@@ -61,12 +61,14 @@ export interface DifferenceDocument {
   }[];
 }
 
-const NOT_OPEN =
-  'This company keeps its stock in the books. Posting counts and stock adjustments into the books is not open here yet. Nothing was changed.';
 const OPENING =
   'This company keeps its stock in the books, so opening stock cannot be entered as an adjustment. Nothing was changed.';
 
 const SENTENCES: Readonly<Record<string, string>> = {
+  'stockDifference.notOpen':
+    'This company keeps its stock in the books. Posting counts and stock adjustments into the books is not open here yet. Nothing was changed. The owner can ask whoever set this system up to open it.',
+  'stockDifference.unread':
+    'Nobody has read yet what this would book, so nothing was posted and stock did not change. Open the document and press Post there: it shows the figures first.',
   'stockDifference.noAccount':
     'This company keeps its stock in the books and has no account for stock differences yet, so nothing was posted and stock did not change. On the company page, use Put account to add one of the kind stock_differences, for example 5200 Stock differences.',
   'stockDifference.manyAccounts':
@@ -95,6 +97,11 @@ export function stockDifferenceSentence(message: string): string | null {
     /^stockDifference\.closed: (\d{4}-\d{2}-\d{2}) (\d{4}-\d{2}-\d{2})$/u.exec(
       message,
     );
+  const currency = /^stockDifference\.otherCurrency: ([A-Z or]+)$/u.exec(
+    message,
+  );
+  if (currency)
+    return `This product is kept in ${currency[1]!}, so what one costs has to be stated in ${currency[1]!}. Nothing was posted and stock did not change.`;
   if (closed)
     return `This would be booked on ${closed[1]!}, and the books are closed through ${closed[2]!}. Nothing was posted and stock did not change. Reopen the month, or count again on an open day.`;
   return SENTENCES[message] ?? null;
@@ -139,20 +146,21 @@ export async function differenceApproval(
       );
     return undefined;
   }
-  if (context.stockDifferences === 'closed') throw refusal(NOT_OPEN);
   if (document.opening) throw refusal(OPENING);
-  if (!context.approvalPool || !context.verifyConfirmation)
-    return approvalRequired();
-  // Throws unless this very input was confirmed by this person.
-  context.verifyConfirmation(
+  // Throws unless this very input was confirmed by this person. The stored yes
+  // names that confirmation. Its own key is new for each try: a count is booked
+  // at the instant of the try, so a second one is not the first one again.
+  const confirmationId = context.verifyConfirmation?.(
     request.view,
     request.definition,
     request.input,
     request.confirmationGrant ?? null,
   );
+  if (!confirmationId || !context.approvalPool) return approvalRequired();
   return {
     lineSetDigest: undefined,
     grantId: randomUUID(),
+    confirmationId,
     issuer: context.approvalPool,
     operationId: request.definition.operationId,
     fence: request.view.pointer.fence,
@@ -214,6 +222,9 @@ interface Previewed {
   readonly account: { readonly code: string; readonly name: string };
   readonly needed: readonly string[];
   readonly currency: string | null;
+  /** By line that needs a cost: the one currency its product has. */
+  readonly currencies: Readonly<Record<string, string>>;
+  readonly day: string;
   readonly mayState: boolean;
   readonly withheld?: true;
   readonly digest?: string;
@@ -245,15 +256,13 @@ function statedCost(
 /** What Post would book, for the page that asks for the yes. */
 export async function previewDifference(
   context: PostgresCapabilityOperationExecutorContext,
-  request: TaskStepPreviewRequest,
+  request: Omit<TaskStepPreviewRequest, 'recordId' | 'expectedRevision'>,
   document: DifferenceDocument,
   nameOf: (itemId: string) => Promise<string>,
   holders: (error: InventoryPostingError) => Promise<string>,
   translate: (error: unknown) => unknown,
 ): Promise<TaskStepPreview | null> {
   if (!(await inBooks(context, request, document.company))) return null;
-  if (context.stockDifferences === 'closed')
-    return { kind: 'refused', message: NOT_OPEN };
   if (document.opening) return { kind: 'refused', message: OPENING };
   const different = document.lines.filter(
     (l) => !/^-?0(?:\.0+)?$/u.test(l.quantity),
@@ -266,15 +275,10 @@ export async function previewDifference(
     (line.trackingNumber === null ? '' : ` ${line.trackingNumber}`);
   const quantity = (line: DifferenceDocument['lines'][number]) =>
     `${line.quantity.startsWith('-') ? '' : '+'}${line.quantity} ${line.unitId}`;
-  if (document.reversal)
-    return {
-      kind: 'preview',
-      summary:
-        'This takes back the entry of the count it reverses, to the cent, on the same accounts.',
-      columns: ['Line', 'Product', 'Difference'],
-      rows: different.map((l) => [l.number, label(l), quantity(l)]),
-    };
-  const ask = (stated: Readonly<Record<string, StatedStockCost>>) =>
+  const ask = (
+    stated: Readonly<Record<string, StatedStockCost>>,
+    lines = document.lines,
+  ) =>
     withTrustedRequestTransaction(
       context.pool,
       request.context,
@@ -290,7 +294,7 @@ export async function previewDifference(
               document.entityId,
               document.effectiveAt ?? context.currentInstant(),
               JSON.stringify(
-                document.lines.map((l) => ({
+                lines.map((l) => ({
                   line: l.id,
                   item: l.itemId,
                   location: l.locationId,
@@ -303,13 +307,42 @@ export async function previewDifference(
           )
         ).rows[0]!.preview,
     );
+  /** A refusal of the database in words; anything else is thrown on. */
+  const said = async (error: unknown): Promise<TaskStepPreview> => {
+    const refused = await differenceRefusal(
+      translate(error),
+      document,
+      nameOf,
+      holders,
+    );
+    if (refused instanceof InventoryPostingError && refused.details.sentence)
+      return { kind: 'refused', message: refused.details.sentence };
+    throw error;
+  };
+  if (document.reversal) {
+    // Asked with no lines: whether it is open here and has its account.
+    try {
+      if (!(await ask({}, []))) return null;
+    } catch (error) {
+      return said(error);
+    }
+    return {
+      kind: 'preview',
+      summary:
+        'This takes back the entry of the count it reverses, to the cent, on the same accounts.',
+      columns: ['Line', 'Product', 'Difference'],
+      rows: different.map((l) => [l.number, label(l), quantity(l)]),
+    };
+  }
   let preview: Previewed | null;
   const foundCosts: Record<string, StatedStockCost> = {};
   try {
     preview = await ask({});
     if (!preview) return null;
     if (preview.needed.length) {
-      const { currency } = preview;
+      const { currencies } = preview;
+      const currencyOf = (line: string) =>
+        currencies[line] ?? preview!.currency;
       const asked = document.lines.filter((l) =>
         preview!.needed.includes(l.id),
       );
@@ -320,11 +353,12 @@ export async function previewDifference(
         };
       const asks = asked.map((l) => ({
         id: l.id,
-        label: `Line ${l.number} · ${label(l)} · ${quantity(l)} found, no known cost · what one costs${currency ? ` in ${currency}` : ', with its currency, such as CAD 3.25'}`,
+        label: `Line ${l.number} · ${label(l)} · ${quantity(l)} found, no known cost · what one costs${currencyOf(l.id) ? ` in ${currencyOf(l.id)!}` : ', with its currency, such as CAD 3.25'}`,
       }));
       const missing: string[] = [];
       for (const line of asked) {
         const typed = request.answers?.[line.id]?.trim() ?? '';
+        const currency = currencyOf(line.id);
         const cost = statedCost(typed, currency);
         if (cost) foundCosts[line.id] = cost;
         else
@@ -345,15 +379,7 @@ export async function previewDifference(
       preview = (await ask(foundCosts))!;
     }
   } catch (error) {
-    const said = await differenceRefusal(
-      translate(error),
-      document,
-      nameOf,
-      holders,
-    );
-    if (said instanceof InventoryPostingError && said.details.sentence)
-      return { kind: 'refused', message: said.details.sentence };
-    throw error;
+    return said(error);
   }
   const account = `${preview.account.code} ${preview.account.name}`;
   const amounts = preview.lines ?? {};
@@ -377,8 +403,9 @@ export async function previewDifference(
         more &&
           `${sums ? sums.in : 'The cost of what was found'} goes from ${account} to Inventory.`,
         preview.withheld && 'The amounts are not shown to you.',
-        document.countedAt &&
-          `Counted ${document.countedAt.slice(0, 16).replace('T', ' ')} UTC, booked on the day you post it.`,
+        document.countedAt
+          ? `Counted ${document.countedAt.slice(0, 16).replace('T', ' ')} UTC, booked on the day you post it.`
+          : `Booked on ${preview.day}, the day this document states.`,
       ]
         .filter(Boolean)
         .join(' ');

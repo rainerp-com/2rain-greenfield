@@ -108,13 +108,32 @@ test(
             assert.notEqual(now.summary, shown.summary);
             assert.equal((await c.confirm(count, now)).outcome, 'succeeded');
             await p.agrees('after the second yes');
+            // The same for a person who reads no amounts.
+            const theirs = await c.reviewed([{ item, physical: '7' }], {
+              location: south,
+            });
+            const as = (work: () => Promise<void>) =>
+              c.without('goods_receipt_line_read', work);
+            let hidden: Awaited<ReturnType<typeof c.preview>> = null;
+            await as(async () => {
+              hidden = c.said(await c.preview(theirs));
+            });
+            await p.receive(item, [['1', '50']]);
+            await as(() =>
+              assert.rejects(
+                c.confirm(theirs, hidden),
+                /changed since you read it/u,
+              ),
+            );
+            await c.post(theirs);
+            await p.agrees('after a yes without amounts');
           },
         );
 
         await t.test(
           'one count posted by three at once: one entry',
           async () => {
-            const count = await c.reviewed([{ item, physical: '7' }], {
+            const count = await c.reviewed([{ item, physical: '6' }], {
               location: south,
             });
             const shown = await c.preview(count);
@@ -137,11 +156,15 @@ test(
 
         await t.test('two counts of one shelf at once: one wins', async () => {
           const counts = [
-            await c.reviewed([{ item, physical: '6' }], { location: south }),
-            await c.reviewed([{ item, physical: '6' }], { location: south }),
+            await c.reviewed([{ item, physical: '5' }], { location: south }),
+            await c.reviewed([{ item, physical: '5' }], { location: south }),
+          ];
+          const shown = [
+            await c.preview(counts[0]!),
+            await c.preview(counts[1]!),
           ];
           const pressed = await Promise.allSettled(
-            counts.map((count) => c.confirm(count, null)),
+            counts.map((count, i) => c.confirm(count, shown[i]!)),
           );
           assert.equal(fulfilled(pressed), 1, reasons(pressed).join('\n'));
           assert.match(reasons(pressed)[0]!, /Press Return to counting/u);
@@ -198,11 +221,11 @@ test(
               10 * 86_400_000,
               said,
             );
-            const fresh = await c.reviewed([{ item, physical: '5' }], {
+            const fresh = await c.reviewed([{ item, physical: '4' }], {
               location: south,
             });
             await c.post(fresh);
-            const posted = await c.reviewed([{ item, physical: '4' }], {
+            const posted = await c.reviewed([{ item, physical: '3' }], {
               location: south,
             });
             await close(1);

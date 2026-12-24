@@ -127,6 +127,26 @@ const CHANGED: Readonly<
       "(CASE WHEN m.effect='receipt' THEN 'goodsReceipt' WHEN m.effect IN ('issue','return','receive','mergeOut','mergeIn') THEN 'documentStock' ELSE m.effect END) COLLATE \"C\",",
       "(CASE WHEN m.effect='receipt' THEN 'goodsReceipt' WHEN m.effect IN ('count','correction') THEN 'stockCount' WHEN m.effect='adjustment' THEN 'inventoryTransaction' WHEN m.effect IN ('issue','return','receive','mergeOut','mergeIn') THEN 'documentStock' ELSE m.effect END) COLLATE \"C\",",
     ],
+    [
+      'm.movement_id,m.item_id,m.quantity_delta,m.reversal_of_movement_id,m.effect,',
+      'm.movement_id,m.item_id,coalesce(d.quantity,m.quantity_delta),coalesce(o.one,m.reversal_of_movement_id),m.effect,',
+    ],
+    [
+      "AND m.effect NOT IN ('transferIn','transferOut')",
+      "AND m.effect NOT IN ('transferIn','transferOut') AND (d.movement_id IS NULL OR (d.one=m.movement_id AND d.quantity<>0))",
+    ],
+  ],
+  stock_cost_undo_plan: [
+    [
+      "AND m.effect NOT IN ('transferIn','transferOut') AND m.reversal_of_movement_id IS NULL AND m.quantity_delta<0",
+      "AND m.effect NOT IN ('transferIn','transferOut') AND m.reversal_of_movement_id IS NULL AND north_star_internal.stock_left_with(m)<0",
+    ],
+  ],
+  stock_finish_undo_plan: [
+    [
+      "AND m.effect NOT IN ('transferIn','transferOut') AND m.reversal_of_movement_id IS NULL AND m.quantity_delta<0",
+      "AND m.effect NOT IN ('transferIn','transferOut') AND m.reversal_of_movement_id IS NULL AND north_star_internal.stock_left_with(m)<0",
+    ],
   ],
   stock_books_reconcile_movements: [
     [
@@ -137,8 +157,12 @@ const CHANGED: Readonly<
   stock_check_fresh: [],
   stock_legacy_receipt: [
     [
+      'AND (SELECT array_agg(m.movement_id ORDER BY m.movement_id) FROM platform.inventory_movement_facts m WHERE',
+      'AND ((SELECT array_agg(m.movement_id ORDER BY m.movement_id) FROM platform.inventory_movement_facts m WHERE',
+    ],
+    [
       "=(SELECT array_agg((v->>'movementId')::uuid ORDER BY (v->>'movementId')::uuid) FROM jsonb_array_elements(s.mutation_result->'movements') v))",
-      "IS NOT DISTINCT FROM (SELECT array_agg((v->>'movementId')::uuid ORDER BY (v->>'movementId')::uuid) FROM jsonb_array_elements(s.mutation_result->'movements') v",
+      "=(SELECT array_agg((v->>'movementId')::uuid ORDER BY (v->>'movementId')::uuid) FROM jsonb_array_elements(s.mutation_result->'movements') v)",
     ],
   ],
   booking_resource_blocked: [
