@@ -362,6 +362,11 @@ const customerLinkAccess = (label: string, fields: readonly string[]) =>
       : 'the company name'
   }. No other role gets this right from this change. The owner keeps it after the link is retired.`;
 
+type BookingResourceBlocksTerms = {
+  readonly fieldId: string;
+  readonly values: readonly string[];
+  readonly later?: readonly string[] | undefined;
+};
 /** HIRE-RIGHT-1: whether a rule compares a yes/no field or a yes/no. */
 function readsYesNo(
   predicate: unknown,
@@ -1028,7 +1033,8 @@ export function renderReleaseDiff(input: {
           ? [[b.memberEntity, b.memberBlocks] as const]
           : []),
       ];
-      for (const [entity, blocks] of carried) {
+      for (const [entity, declared] of carried) {
+        const blocks: BookingResourceBlocksTerms = declared;
         const { fieldId, values } = blocks;
         const field = definition.fields.find((f) => f.fieldId === fieldId);
         const machine = (

@@ -774,7 +774,7 @@ export function draftResourceBlock(
     throw new Error(
       'Choose an offered resource with the requested rule state.',
     );
-  const pred =
+  const pred: z.infer<typeof BookingResourceBlocks> | undefined =
     d.action === 'retire'
       ? t.current!.predicate
       : d.fieldId !== undefined || d.values !== undefined

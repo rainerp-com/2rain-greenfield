@@ -6614,7 +6614,9 @@ function resourceStatusForms(blocks: BookingRuleTargets['blocks']): string {
   return blocks
     .flatMap((t) =>
       t.fields.map((field) => {
-        const stands =
+        const stands:
+          | { readonly values: string[]; readonly later?: string[] | undefined }
+          | undefined =
           t.current?.predicate?.fieldId === field.fieldId
             ? t.current.predicate
             : undefined;
