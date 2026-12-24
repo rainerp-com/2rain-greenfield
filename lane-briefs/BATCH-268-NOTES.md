@@ -55,3 +55,6 @@ Push `fix(BATCH-268): join review, code final`.
 7. **B4, the picture:** make db/schema.snapshot.json anew on a cluster made with `initdb --locale=en_US.utf8`, after that merge: the overload of `attest_booking_approval` with `released uuid` stands FIRST in functions and in privileges, as on BATCH-267.
 8. The page budget once (name pattern "SPEED-1 page budget"), then the record docs/execution/packets/BATCH-268.md.
 Push `merge(BATCH-268): BATCH-267, code final`; the reviewer reads points 1 to 7 once; then `docs(BATCH-268): record BUILT`. Do not end before that commit.
+
+## One more, before your last push
+9. `test/integration/semantic-gateways.test.ts` is red on GitHub for BATCH-266 and will be for you: the two gateway files and their adapters may not contain the words db, database, sql, table, storage, source, filesystem, shell, http, compiler, handler, route, transaction, patch, purge, activation, dispatcher, dispatch, also not in a comment. In semantic-operation-gateway.ts: line 3202 `const input = { recordId, expectedRevision, patch: { ...values } };` is yours: build that input in the file beside it that calls it, never weaken the test; line 3436 "in the host's transaction" is 266's and becomes "in the host's press" with its next head. Run that file on your last tree.
