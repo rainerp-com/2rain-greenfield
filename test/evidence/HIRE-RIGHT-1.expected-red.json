@@ -37,7 +37,17 @@
         {
           "file": "test/postgres/proof-hire-stock.test.ts",
           "name": "S20 a hand-over typed after the agreed end is recorded, once",
-          "expected": "booking.staleRevision"
+          "expected": "staleRevision"
+        },
+        {
+          "file": "test/postgres/proof-hire-stock.test.ts",
+          "name": "S20 the same after another booking settled it: the page still offers it",
+          "expected": "staleRevision"
+        },
+        {
+          "file": "test/postgres/proof-hire-stock.test.ts",
+          "name": "S20 not for a time another customer had the pump, held or handed over",
+          "expected": "staleRevision"
         },
         {
           "file": "test/postgres/proof-hire-stock.test.ts",
@@ -82,6 +92,21 @@
           "file": "test/postgres/proof-hire-stock.test.ts",
           "name": "S15 which pumps cannot be booked",
           "expected": "report_lost"
+        },
+        {
+          "file": "test/postgres/proof-hire-stock.test.ts",
+          "name": "S27 and S28 exchange, then the check, then the repair, then the bill",
+          "expected": "resourceBlocked"
+        },
+        {
+          "file": "test/postgres/proof-hire-stock.test.ts",
+          "name": "S28 a check that finds the pump in order",
+          "expected": "resourceBlocked"
+        },
+        {
+          "file": "test/postgres/proof-hire-stock.test.ts",
+          "name": "S30 lost at the customer, and found again",
+          "expected": "resourceBlocked"
         },
         {
           "file": "test/postgres/proof-hire-stock.test.ts",

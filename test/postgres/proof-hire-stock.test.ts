@@ -129,6 +129,7 @@ test('hires of pumps that are stock', { timeout: 900_000 }, async (t) => {
       'S20 the same after another booking settled it: the page still offers it',
       async () => {
         const one = await bookedEarlier(late.p3, -4, -3);
+        const [inside, outside] = (await late.pieces()).split('/').map(Number);
         const other = await late.hire(cedar, day(2), day(3));
         await other.move('agree');
         await other.hold(late.p3);
@@ -141,7 +142,10 @@ test('hires of pumps that are stock', { timeout: 900_000 }, async (t) => {
           [0, 1].map(() => refusal(one.out(iso(day(-4, '15:00'))))),
         );
         assert.equal(said.filter((x) => x === 'done').length, 1, String(said));
-        assert.equal(await late.pieces(), '2/1');
+        assert.equal(
+          await late.pieces(),
+          `${String(inside! - 1)}/${String(outside! + 1)}`,
+        );
         await one.back(iso(day(-2, '15:00')));
         assert.equal(await one.generate(), 'succeeded');
         assert.deepEqual(await one.amounts(), ['180.00']);

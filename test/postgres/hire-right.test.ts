@@ -127,8 +127,8 @@ test(
           async () => {
             for (const settled of [false, true]) {
               // A pump of its own each time: no booking is made in a unit's past.
-            const pump = settled ? await y.pump('P-4') : y.p1;
-            const one = await booked(alder, pump, -4, -3);
+              const pump = settled ? await y.pump('P-4') : y.p1;
+              const one = await booked(alder, pump, -4, -3);
               if (settled) {
                 await w.pool.query('SELECT platform.booking_sweep_due(128)');
                 const { rows } = await w.pool.query<{ state: string }>(
