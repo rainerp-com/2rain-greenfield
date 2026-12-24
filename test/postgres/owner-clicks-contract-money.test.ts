@@ -1,4 +1,4 @@
-// postgres-suite: postgres-85 (estimate 400 s)
+// postgres-suite: postgres-86 (estimate 400 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { netByRole } from '../helpers/from-blank-journey.js';

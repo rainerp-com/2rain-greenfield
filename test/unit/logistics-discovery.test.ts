@@ -336,7 +336,7 @@ const STEPS: readonly Step[] = [
   // ---- 1. Customers, places and the shipment request ----------------------
   { id: 'L01 customer account terms and credit (party fields)', kind: 'addField', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'addField', entity: PARTY, field: { label: 'Billing terms', type: 'text' } }) },
-  { id: 'L02 customer credit limit as money on the built-in party', kind: 'addField', drafter: true, expect: 'unsupported', text: 'Add these fields to your own record types for now.', keep: false,
+  { id: 'L02 customer credit limit as money on the built-in party', kind: 'addField', drafter: true, expect: 'refused', text: 'CUSTOMIZE_DUPLICATE_LABEL: Party already has a field called "Credit limit".', keep: false,
     build: () => ({ kind: 'addField', entity: PARTY, field: { label: 'Credit limit', type: 'money', currency: { kind: 'fixed', code: 'CAD' } } }) },
   { id: 'L03 pickup / delivery place: customer, contact, address, dock notes', kind: 'addRecordType + addLink + addAddressField', drafter: true, expect: 'accepted', text: '',
     build: () => ({ kind: 'changeSet', patches: [

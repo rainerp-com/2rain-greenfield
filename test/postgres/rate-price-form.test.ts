@@ -1,4 +1,4 @@
-// postgres-suite: postgres-284 (estimate 130 s)
+// postgres-suite: postgres-292 (estimate 130 s)
 /**
  * RENTAL-FORMS-1 on PostgreSQL, over the web server a person uses: the price
  * form of a record a rate plan bills, and the charge preview, posted as the

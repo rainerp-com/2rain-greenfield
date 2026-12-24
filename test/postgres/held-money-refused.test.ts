@@ -1,4 +1,4 @@
-// postgres-suite: postgres-167 (estimate 190 s)
+// postgres-suite: postgres-171 (estimate 190 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-296 (estimate 95 s)
+// postgres-suite: postgres-304 (estimate 95 s)
 import assert from 'node:assert/strict';
 import { visibleText } from '../helpers/visible-text.js';
 import test from 'node:test';

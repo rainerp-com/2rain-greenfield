@@ -69,12 +69,23 @@ export function deferredReversalLine(
 export function registerScheduledReversalWork(
   pool: Pool,
   report: (line: string) => void = (line) => process.stderr.write(line),
+  // SIGNIN-CARE-1: a host whose pages show journals says that it runs the job,
+  // before it posts, so no page there tells people to reverse by hand.
+  ruling?: { readonly date: string; readonly answer: number },
 ) {
   return {
     async poll() {
       const failures: unknown[] = [];
       for (const scope of await workerScopes(pool)) {
         try {
+          if (ruling)
+            await withWorkflowTransaction(pool, scope, (client) =>
+              client.query('SELECT platform.staff_housekeeping_ran($1,$2,$3)', [
+                'reversals',
+                ruling.date,
+                ruling.answer,
+              ]),
+            );
           for (const outcome of await postDueReversals(pool, scope))
             if (outcome.state === 'held') report(heldReversalLine(outcome));
             else if (outcome.state === 'deferred')

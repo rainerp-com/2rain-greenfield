@@ -52,6 +52,8 @@ export interface AnthropicModelOptions {
   readonly maxTokens?: number;
   /** Milliseconds per request; the SDK retries 408/429/5xx twice. */
   readonly timeoutMs?: number;
+  /** SIGNIN-KEY-1: 0 where each call is counted against a limit first. */
+  readonly maxRetries?: number;
   /** Tests point the client at a local stand-in; production never sets it. */
   readonly baseURL?: string;
   /**
@@ -65,7 +67,7 @@ export interface AnthropicModelOptions {
 export function anthropicModel(options: AnthropicModelOptions): ModelAdapter {
   const client = new Anthropic({
     apiKey: options.key.reveal(),
-    maxRetries: 2,
+    maxRetries: options.maxRetries ?? 2,
     timeout: options.timeoutMs ?? 300_000,
     ...(options.baseURL ? { baseURL: options.baseURL, maxRetries: 0 } : {}),
   });

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-263 (estimate 170 s)
+// postgres-suite: postgres-269 (estimate 170 s)
 /**
  * RATE-START-1, review round 1, on PostgreSQL: once a bill of a hire is
  * issued, a corrected hand-over counts the time anew at the prices that were

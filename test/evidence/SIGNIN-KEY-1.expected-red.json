@@ -1,0 +1,334 @@
+{
+  "version": 1,
+  "packet": "SIGNIN-KEY-1",
+  "entries": [
+    {
+      "name": "sk1-key-reaches-every-service",
+      "file": "apps/api/src/staff-services.ts",
+      "claim": "The AI provider's key is in the environment of the ERP service and of no other: without the filter identity, the worker, contact and the scanner are started with it.",
+      "original": "    if (isProviderSetting(key) && service !== 'erp') continue;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/staff-provider-key.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-provider-key.test.ts",
+          "name": "the key of the AI provider is given to the ERP service and to no other",
+          "expected": "was given the wrong provider settings"
+        },
+        {
+          "file": "test/unit/staff-provider-key.test.ts",
+          "name": "the running services: only the ERP process is started with the key, and none keeps it in its environment",
+          "expected": "held provider settings at its start"
+        }
+      ]
+    },
+    {
+      "name": "sk1-no-limit-means-open",
+      "file": "db/migrations/0279_assistant_spending.sql",
+      "claim": "No limit set means no call at all, not a call without a limit.",
+      "original": "IF allowed IS NULL OR allowed = 0 THEN",
+      "replacement": "IF allowed = 0 THEN",
+      "test": {
+        "files": ["test/postgres/staff-assistant-spending.test.ts"],
+        "namePattern": "every call to the AI provider is counted against the company limit first, and a change the assistant helped to write says so"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-assistant-spending.test.ts",
+          "name": "every call to the AI provider is counted against the company limit first, and a change the assistant helped to write says so",
+          "expected": "a call was made without a limit"
+        }
+      ]
+    },
+    {
+      "name": "sk1-two-calls-at-once",
+      "file": "db/migrations/0279_assistant_spending.sql",
+      "claim": "Two calls at once cannot both take the last of a limit: they are counted one after the other.",
+      "original": "  PERFORM pg_advisory_xact_lock(hashtextextended('northstar.assistant-spending:' || t::text || ':' || e::text, 0));\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-assistant-spending.test.ts"],
+        "namePattern": "every call to the AI provider is counted against the company limit first, and a change the assistant helped to write says so"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-assistant-spending.test.ts",
+          "name": "every call to the AI provider is counted against the company limit first, and a change the assistant helped to write says so",
+          "expected": "two calls shared the last of the limit"
+        }
+      ]
+    },
+    {
+      "name": "sk1-lost-answer-is-free",
+      "file": "apps/api/src/staff-assistant.ts",
+      "claim": "A call whose answer was lost keeps counting in full, since the provider may bill it.",
+      "original": "/^AnthropicAPIError\\(4\\d\\d\\)$/u.test(error.name)",
+      "replacement": "error.name.length > 0",
+      "test": {
+        "files": ["test/postgres/staff-assistant-spending.test.ts"],
+        "namePattern": "every call to the AI provider is counted against the company limit first, and a change the assistant helped to write says so"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-assistant-spending.test.ts",
+          "name": "every call to the AI provider is counted against the company limit first, and a change the assistant helped to write says so",
+          "expected": "a lost answer was counted as free"
+        }
+      ]
+    },
+    {
+      "name": "sk1-runtime-sets-the-limit",
+      "file": "db/migrations/0279_assistant_spending.sql",
+      "claim": "No login of the running services can set, read or change the limit; only the installer can.",
+      "original": "REVOKE ALL ON platform.assistant_spending_limits, platform.assistant_spending_calls FROM PUBLIC;",
+      "replacement": "GRANT SELECT, INSERT ON platform.assistant_spending_limits TO north_star_runtime;\nCREATE POLICY everybody ON platform.assistant_spending_limits USING (true) WITH CHECK (true);",
+      "test": {
+        "files": ["test/postgres/staff-assistant-spending.test.ts"],
+        "namePattern": "every call to the AI provider is counted against the company limit first, and a change the assistant helped to write says so"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-assistant-spending.test.ts",
+          "name": "every call to the AI provider is counted against the company limit first, and a change the assistant helped to write says so",
+          "expected": "a service reached what only the installer may"
+        }
+      ]
+    },
+    {
+      "name": "sk1-reviewer-not-told",
+      "file": "packages/postgres-provider/src/release-diff-binding.ts",
+      "claim": "The text a reviewer signs says that the assistant helped to write the change.",
+      "original": "  if (!helped) return binding;\n",
+      "replacement": "  if (helped || !helped) return binding;\n",
+      "test": {
+        "files": ["test/postgres/staff-assistant-spending.test.ts"],
+        "namePattern": "every call to the AI provider is counted against the company limit first, and a change the assistant helped to write says so"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-assistant-spending.test.ts",
+          "name": "every call to the AI provider is counted against the company limit first, and a change the assistant helped to write says so",
+          "expected": "the reviewer is not told"
+        }
+      ]
+    },
+    {
+      "name": "sk1-chat-acts-without-a-press",
+      "file": "apps/api/src/assistant-endpoint.ts",
+      "claim": "In the signed-in chat every change waits for the person's press, also one that could be undone.",
+      "original": "autoApproveReversible: !options.signedIn,",
+      "replacement": "autoApproveReversible: true,",
+      "test": {
+        "files": ["test/agent/assistant-endpoint.test.ts"],
+        "namePattern": "^SIGNIN-KEY-1: a change that can be undone runs at once in the demo, and waits for the press of a signed-in person$"
+      },
+      "kills": [
+        {
+          "file": "test/agent/assistant-endpoint.test.ts",
+          "name": "SIGNIN-KEY-1: a change that can be undone runs at once in the demo, and waits for the press of a signed-in person",
+          "expected": "a change that can be undone ran without the press of the signed-in person"
+        }
+      ]
+    },
+    {
+      "name": "sk1-chat-token-not-asked",
+      "file": "apps/web/src/app-server.ts",
+      "claim": "A chat request is let in only with the page's token in its header.",
+      "original": "if (request.headers[CSRF_REQUEST_HEADER] !== transport.csrf)",
+      "replacement": "if (request.headers[CSRF_REQUEST_HEADER] === 'never')",
+      "test": {
+        "files": ["test/postgres/staff-chat.test.ts"],
+        "namePattern": "the signed-in chat: only what the person may read, a press before every change, and gone with the sign-in"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-chat.test.ts",
+          "name": "the signed-in chat: only what the person may read, a press before every change, and gone with the sign-in",
+          "expected": "no token was let in"
+        }
+      ]
+    },
+    {
+      "name": "sk1-chat-of-another-sign-in",
+      "file": "apps/api/src/assistant-endpoint.ts",
+      "claim": "A conversation belongs to the sign-in that opened it, not to every sign-in of that person.",
+      "original": "        named.signIn ===\n          (options.signedIn?.signIn(request.headers.cookie) ?? null)\n",
+      "replacement": "        named.signIn !== undefined\n",
+      "test": {
+        "files": ["test/postgres/staff-chat.test.ts"],
+        "namePattern": "the signed-in chat: only what the person may read, a press before every change, and gone with the sign-in"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-chat.test.ts",
+          "name": "the signed-in chat: only what the person may read, a press before every change, and gone with the sign-in",
+          "expected": "another sign-in read the chat"
+        }
+      ]
+    },
+    {
+      "name": "sk1-chat-outlives-sign-out",
+      "file": "apps/api/src/staff-erp-transport.ts",
+      "claim": "Sign out ends the conversation at once, and a change that waits for a press is then not made.",
+      "original": "      signedOut?.(handle, form.get('everywhere') === 'true');\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-chat.test.ts"],
+        "namePattern": "the signed-in chat: only what the person may read, a press before every change, and gone with the sign-in"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-chat.test.ts",
+          "name": "the signed-in chat: only what the person may read, a press before every change, and gone with the sign-in",
+          "expected": "the chat went on after Sign out"
+        }
+      ]
+    },
+    {
+      "name": "sk1-chat-other-calendar",
+      "file": "apps/api/src/assistant-endpoint.ts",
+      "claim": "The chat works with the calendar of the company it is in, so that today is that company's day.",
+      "original": "...(calendar ? { businessCalendar: calendar } : {}),",
+      "replacement": "...(calendar && !options.signedIn\n          ? { businessCalendar: calendar }\n          : {}),",
+      "test": {
+        "files": ["test/postgres/staff-chat.test.ts"],
+        "namePattern": "the signed-in chat: only what the person may read, a press before every change, and gone with the sign-in"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-chat.test.ts",
+          "name": "the signed-in chat: only what the person may read, a press before every change, and gone with the sign-in",
+          "expected": "not the calendar of the company"
+        }
+      ]
+    },
+    {
+      "name": "sk1-open-when-not-set",
+      "file": "apps/api/src/staff-assistant.ts",
+      "claim": "As shipped nothing changes: a setting that is absent is off, also on a server that holds a key.",
+      "original": "  return value === 'on';\n",
+      "replacement": "  return value !== 'off';\n",
+      "test": {
+        "files": ["test/postgres/staff-chat-deployed.test.ts"],
+        "namePattern": "the deployed ERP: closed as installed also with a key; opened only by both the setting and the installer’s command"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-chat-deployed.test.ts",
+          "name": "the deployed ERP: closed as installed also with a key; opened only by both the setting and the installer’s command",
+          "expected": "ask answered while the chat is off"
+        }
+      ]
+    },
+    {
+      "name": "sk1-marked-change-never-live",
+      "file": "packages/postgres-provider/src/release-approval-service.ts",
+      "claim": "A change the assistant helped to write goes live once signed: the approval builds the signed text with the sentence, from the stored mark.",
+      "original": "        marks[0]?.helped === true,\n",
+      "replacement": "        marks.length > 1,\n",
+      "test": {
+        "files": ["test/postgres/staff-assistant-spending.test.ts"],
+        "namePattern": "every call to the AI provider is counted against the company limit first, and a change the assistant helped to write says so"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-assistant-spending.test.ts",
+          "name": "every call to the AI provider is counted against the company limit first, and a change the assistant helped to write says so",
+          "expected": "reviewed text differs from the release diff rendered by the verifier"
+        }
+      ]
+    },
+    {
+      "name": "sk1-chat-opened-by-a-limit",
+      "file": "db/migrations/0279_assistant_spending.sql",
+      "claim": "No record leaves through the chat without the opening that names the company's written agreement; a setting and a limit are not enough.",
+      "original": "  IF asked_for = 'chat' AND north_star_internal",
+      "replacement": "  IF asked_for = 'never' AND north_star_internal",
+      "test": {
+        "files": ["test/postgres/staff-chat.test.ts"],
+        "namePattern": "the signed-in chat: only what the person may read, a press before every change, and gone with the sign-in"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-chat.test.ts",
+          "name": "the signed-in chat: only what the person may read, a press before every change, and gone with the sign-in",
+          "expected": "the closed chat was called"
+        }
+      ]
+    },
+    {
+      "name": "sk1-chat-for-everybody",
+      "file": "db/migrations/0279_assistant_spending.sql",
+      "claim": "The chat is there only for people who already may change the application.",
+      "original": "CASE WHEN NOT north_star_internal.staff_holds_customize_author(t, e, actor) THEN 'notHeld'",
+      "replacement": "CASE WHEN actor IS NULL THEN 'notHeld'",
+      "test": {
+        "files": ["test/postgres/staff-chat.test.ts"],
+        "namePattern": "the signed-in chat: only what the person may read, a press before every change, and gone with the sign-in"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-chat.test.ts",
+          "name": "the signed-in chat: only what the person may read, a press before every change, and gone with the sign-in",
+          "expected": "a person without the right sees the chat"
+        }
+      ]
+    },
+    {
+      "name": "sk1-limit-of-another-company",
+      "file": "db/migrations/0279_assistant_spending.sql",
+      "claim": "Another company's limit opens nothing here.",
+      "original": "WHERE (l.tenant_id, l.environment_id) = (t, e) ORDER BY l.revision DESC LIMIT 1;",
+      "replacement": "WHERE l.tenant_id = t ORDER BY l.revision DESC LIMIT 1;",
+      "test": {
+        "files": ["test/postgres/staff-assistant-spending.test.ts"],
+        "namePattern": "every call to the AI provider is counted against the company limit first, and a change the assistant helped to write says so"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-assistant-spending.test.ts",
+          "name": "every call to the AI provider is counted against the company limit first, and a change the assistant helped to write says so",
+          "expected": "another company's limit opened this one"
+        }
+      ]
+    },
+    {
+      "name": "sk1-ai-employee-in-the-chat",
+      "file": "apps/api/src/assistant-endpoint.ts",
+      "claim": "No AI employee works, or is set up, in the signed-in chat.",
+      "original": "        (action === 'employee-admin' ||\n          action === 'employees' ||\n",
+      "replacement": "        (action === 'employee-none' ||\n",
+      "test": {
+        "files": ["test/postgres/staff-chat.test.ts"],
+        "namePattern": "the signed-in chat: only what the person may read, a press before every change, and gone with the sign-in"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-chat.test.ts",
+          "name": "the signed-in chat: only what the person may read, a press before every change, and gone with the sign-in",
+          "expected": "an AI employee was let in"
+        }
+      ]
+    },
+    {
+      "name": "sk1-chat-reads-without-a-right",
+      "file": "packages/runtime/src/request-runtime-view.ts",
+      "claim": "What the person may not read is not read for them and not sent: the chat asks the same policy as every page.",
+      "original": "  const decision = await gateway.authorize(request);\n",
+      "replacement": "  const decision: CurrentPolicyDecision = {\n    ...(await gateway.authorize(request)),\n    decision: 'ALLOW',\n  };\n  delete (decision as { namesOnly?: unknown }).namesOnly;\n",
+      "test": {
+        "files": ["test/postgres/staff-chat.test.ts"],
+        "namePattern": "the signed-in chat: only what the person may read, a press before every change, and gone with the sign-in"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-chat.test.ts",
+          "name": "the signed-in chat: only what the person may read, a press before every change, and gone with the sign-in",
+          "expected": "a record this person may not read was sent"
+        }
+      ]
+    }
+  ]
+}

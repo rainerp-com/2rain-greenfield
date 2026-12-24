@@ -1,4 +1,9 @@
 import type { StaffDrafting } from './staff-drafting.js';
+import {
+  staffCustomize,
+  type OpenReviewKinds,
+  type StaffCustomizeSource,
+} from './staff-customize.js';
 import { readFileSync } from 'node:fs';
 import type { StarterDefinition } from '../../../packages/customization/src/starter.js';
 import {
@@ -24,6 +29,7 @@ import {
 import { returnCreditRead } from '../../../packages/postgres-provider/src/docgen-credit.js';
 import { chargesSoFar } from '../../../packages/postgres-provider/src/charge-so-far.js';
 import { unbilledLinesRead } from '../../../packages/postgres-provider/src/unbilled-lines-read.js';
+import { journalReversalsRead } from '../../../packages/postgres-provider/src/journal-reversals.js';
 import { documentSendReader } from '../../../packages/postgres-provider/src/document-send.js';
 import { stockNumberTraceRead } from '../../../packages/postgres-provider/src/stock-number-trace.js';
 import { stockNumbersRead } from '../../../packages/postgres-provider/src/stock-numbers-read.js';
@@ -60,7 +66,10 @@ import { hostedCardGateway } from '../../../packages/postgres-provider/src/hoste
 import { hostedCardProvider } from '../../../packages/postgres-provider/src/hosted-card-provider.js';
 import { ObservabilityMetrics } from '../../../packages/observability/src/index.js';
 import { SYSTEM_EXECUTION_PRINCIPAL } from '../../../packages/platform-runtime/src/index.js';
-import { AuthenticatedRequestEntryAdapter } from '../../../packages/runtime/src/request-context.js';
+import {
+  AuthenticatedRequestEntryAdapter,
+  type TrustedRequestContext,
+} from '../../../packages/runtime/src/request-context.js';
 import { AuthenticatedRequestRuntimeEntryAdapter } from '../../../packages/runtime/src/request-runtime-view.js';
 import {
   composeServingGateways,
@@ -90,6 +99,7 @@ import {
   type StaffRealm,
 } from './staff-protocol.js';
 import { erpTransport, sessionCookie } from './staff-erp-transport.js';
+import { staffChat } from './staff-chat.js';
 
 /**
  * STARTER-INSTALL-1: the ready-made apps, as data shipped beside the
@@ -146,6 +156,21 @@ export async function createPilotApplication(options: {
    * the signed-in Builder. Absent (the default), the Builder does not offer it.
    */
   assistantModel?: Parameters<typeof staffFieldPreview>[3];
+  /**
+   * SIGNIN-PAGE-1: the Customize page for signed-in authors, beside
+   * `drafting`. Absent (the default), `/?customize` is not served.
+   * With `describe` it also offers "Describe a change": the counted model of
+   * `openStaffAssistant('change')`, given the signed-in person per request.
+   */
+  customize?: StaffCustomizeSource & {
+    readonly describe?: Parameters<typeof staffFieldPreview>[3];
+    /** Which kinds are open; absent, `openReviewKinds`. */
+    readonly openKinds?: (
+      person: TrustedRequestContext,
+    ) => Promise<OpenReviewKinds>;
+  };
+  /** SIGNIN-KEY-1 (A2): the chat's counted model. Absent (the default), no chat. */
+  chat?: Parameters<typeof staffChat>[3];
   identityCa?: Buffer;
   contactEntry?: boolean;
   /** Pinned receipt root kids (NORTHSTAR_RECEIPT_ROOT_KIDS); none, nothing verifies. */
@@ -183,8 +208,11 @@ export async function createPilotApplication(options: {
       options.scanner.socketPath,
       options.scanner.policyRevision,
     );
-  const close = () =>
-    Promise.all([pool.end(), evidence.end(), approvalPool?.end()]);
+  let beforeClose = () => {};
+  const close = () => {
+    beforeClose();
+    return Promise.all([pool.end(), evidence.end(), approvalPool?.end()]);
+  };
   try {
     await assertPilotDatabase(pool, 'north_star_runtime', r);
     if (approvalPool)
@@ -251,6 +279,16 @@ export async function createPilotApplication(options: {
       new PostgresRequestRuntimeViewService(pool),
       policy,
     );
+    // SIGNIN-KEY-1 (A2): the chat, only where the deployment switched it on.
+    const chat =
+      options.chat &&
+      staffChat(
+        r,
+        pool,
+        { entry, operationGateway, operationMediation, queryGateway },
+        options.chat,
+      );
+    if (chat) beforeClose = () => chat.close();
     const hosted =
       options.fakeHostedCheckout &&
       hostedCardProvider(
@@ -286,6 +324,8 @@ export async function createPilotApplication(options: {
           storedInvoiceLinks(pool),
         ),
         raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(pool)),
+        // SIGNIN-CARE-1: a posted journal's reversal, confirmed by a person.
+        journalReversals: journalReversalsRead(pool),
         // BILL-LINES-STAGE-1: said before a move that ends the billing.
         unbilledLines: unbilledLinesRead(pool, queryGateway),
         // PART-FOR-JOB-1: ordered for a record, and what an order is for.
@@ -322,6 +362,8 @@ export async function createPilotApplication(options: {
         ...(options.drafting && {
           starterInvite: staffStarterInvite(pool, STARTERS),
         }),
+        ...(options.customize &&
+          options.drafting && { customizePage: true as const }),
         fieldPreview: staffFieldPreview(
           pool,
           queryGateway,
@@ -431,9 +473,27 @@ export async function createPilotApplication(options: {
         applicationExtension: COMPOSED_APPLICATION_SURFACE_RUNTIME_EXTENSION,
       },
       null,
-      undefined,
+      options.customize && options.drafting
+        ? staffCustomize(
+            pool,
+            queryGateway,
+            options.drafting,
+            options.customize,
+            {
+              key: options.rateKey,
+              failed: goLiveProbe(pool, service),
+              ...(options.customize.openKinds && {
+                openKinds: options.customize.openKinds,
+              }),
+              ...(options.customize.describe && {
+                describe: options.customize.describe,
+              }),
+            },
+          )
+        : undefined,
       {
         ...(documents ? { documents } : {}),
+        ...(chat && { assistant: chat.mount }),
         ...(options.formFill
           ? {
               formFill: formFillEndpoint(
@@ -448,6 +508,7 @@ export async function createPilotApplication(options: {
           options.rateKey,
           options.trustedIngress,
           options.identityCa,
+          chat?.signedOut,
         ),
         readSnapshot: (work, opts) => withReadSnapshot(pool, work, opts),
         requestWork: createRequestWorkProbe(),

@@ -2957,8 +2957,10 @@ export function bindLineTotals(
     const type = !temporalTypeOf(source) && decimalTypeOf(v6, source);
     if (!type)
       return `A stored value reads a number or quantity from a linked record; ${name} is not one.`;
-    if (type.currency !== null)
-      return `A stored value cannot read money from a linked record yet; ${name} is money.`;
+    // EXT-FIELDS-1: money that is in one currency on every record keeps its
+    // currency through the link; money whose record names its own does not.
+    if (storedBindingField(type.binding))
+      return `A stored value reads money from a linked record only when it is always in one currency; ${name} keeps its currency in another field.`;
     written ??= directlyWrittenEntityIds(v6);
     if (written.has(entityId))
       return `A stored value cannot read a linked record when the server writes this record itself; show ${name} as a column instead.`;

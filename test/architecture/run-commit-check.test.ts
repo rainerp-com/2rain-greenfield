@@ -77,6 +77,10 @@ const COMMITS: Listed = {
     1,
     'The identity login: a person signs in or decides.',
   ],
+  'apps/api/src/staff-open-kinds.ts': [
+    1,
+    'The installer’s own login: it opens or closes a kind of change.',
+  ],
   'apps/api/src/staged-scanner-worker.ts': [1, 'The scanner login.'],
 };
 

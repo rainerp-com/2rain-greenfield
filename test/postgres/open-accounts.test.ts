@@ -1,4 +1,4 @@
-// postgres-suite: postgres-234 (estimate 240 s)
+// postgres-suite: postgres-241 (estimate 240 s)
 // AGEING-STATEMENTS-1: who owes what, and since when, over every declared
 // open item, at a chosen day, beside the ledger's control account; and one
 // customer's or supplier's statement.

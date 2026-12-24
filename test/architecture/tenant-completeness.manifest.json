@@ -1,7 +1,7 @@
 {
   "schemaVersion": "northstar.tenant-completeness-manifest/v1",
   "tenantIndependentDefinition": "A table is tenant-independent only when its rows represent a database-wide kernel mechanism or immutable content deliberately shared across tenants; business records are never tenant-independent, and absence of a tenant column is not evidence.",
-  "expectedTableCount": 336,
+  "expectedTableCount": 342,
   "tables": [
     {
       "schema": "north_star_internal",
@@ -120,6 +120,24 @@
     {
       "schema": "north_star_internal",
       "table": "semantic_aggregate_generations",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "assistant_chat_openings",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "assistant_spending_calls",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "assistant_spending_limits",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },
@@ -663,6 +681,12 @@
       "reason": "Migrations define the engine grants each registered capability needs, for every deployment. Seat and role grants derived from it carry the tenant and environment."
     },
     {
+      "schema": "north_star_internal",
+      "table": "staff_workflow_decision_openings",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
       "schema": "platform",
       "table": "staff_decision_kinds",
       "classification": "tenant-independent",
@@ -757,6 +781,12 @@
     {
       "schema": "north_star_internal",
       "table": "staff_role_narrowings",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "north_star_internal",
+      "table": "staff_change_admissions",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },
@@ -1780,6 +1810,12 @@
     {
       "schema": "platform",
       "table": "ledger_scheduled_reversals",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "staff_housekeeping_jobs",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"
     },

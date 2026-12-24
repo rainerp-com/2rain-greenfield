@@ -1312,6 +1312,7 @@ export async function callStaffReviewFunction<R extends QueryResultRow>(
   context: TrustedRequestContext,
   call:
     | 'staff_request_customize_review'
+    | 'staff_review_open_kinds'
     | 'staff_review_request_status'
     | 'staff_withdraw_review_request'
     | 'staff_role_holder_losses',
@@ -1325,6 +1326,53 @@ export async function callStaffReviewFunction<R extends QueryResultRow>(
     [context.tenantId, context.environmentId, session.digest, ...args],
   );
   return rows;
+}
+
+/**
+ * SIGNIN-KEY-1: count one call to the AI provider before it is made (0279).
+ * Null identifies a context issued outside staff request entry.
+ */
+export async function staffAssistantReservation(
+  client: PoolClient,
+  context: TrustedRequestContext,
+  call: {
+    readonly purpose: string;
+    readonly modelId: string;
+    readonly mostMicros: number;
+  },
+) {
+  const session = staffSessions.get(context);
+  if (!session) return null;
+  const { rows } = await client.query<{
+    outcome: 'reserved' | 'chatClosed' | 'noLimit' | 'limitReached';
+    call_id: string | null;
+    limit_micros: string | null;
+  }>('SELECT * FROM platform.assistant_spending_reserve($1,$2,$3,$4,$5,$6)', [
+    context.tenantId,
+    context.environmentId,
+    session.digest,
+    call.purpose,
+    call.modelId,
+    Math.ceil(call.mostMicros),
+  ]);
+  return rows[0] ?? null;
+}
+
+/** SIGNIN-KEY-1: whether this sign-in is offered the chat (0279). */
+export async function staffChatStanding(
+  client: PoolClient,
+  context: TrustedRequestContext,
+): Promise<'open' | 'closed' | 'notHeld'> {
+  const session = staffSessions.get(context);
+  if (!session) return 'notHeld';
+  const { rows } = await client.query<{
+    standing: 'open' | 'closed' | 'notHeld';
+  }>('SELECT platform.assistant_chat_standing($1,$2,$3) AS standing', [
+    context.tenantId,
+    context.environmentId,
+    session.digest,
+  ]);
+  return rows[0]?.standing ?? 'notHeld';
 }
 
 /**

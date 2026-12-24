@@ -303,7 +303,13 @@ export async function startComposedApplication(
         [
           registerBookingDueWork,
           registerDiscussionInboxWork,
-          registerScheduledReversalWork,
+          // Reported under the ruling that allows it (SIGNIN-CARE-1), so the
+          // demo's cards say "automatically", as is true here.
+          (pool) =>
+            registerScheduledReversalWork(pool, undefined, {
+              date: '2026-12-23',
+              answer: 9,
+            }),
           registerConfirmationGrantSweep,
           (pool) => registerSearchVocabularyWork(pool),
         ],
@@ -370,6 +376,7 @@ export async function startComposedApplication(
         recordInvoiced: runtime.recordInvoiced,
         raisedFrom: runtime.raisedFrom,
         unbilledLines: runtime.unbilledLines,
+        journalReversals: runtime.journalReversals,
         linkedFigures: runtime.linkedFigures,
         orderedFor: runtime.orderedFor,
         whoHas: runtime.whoHas,

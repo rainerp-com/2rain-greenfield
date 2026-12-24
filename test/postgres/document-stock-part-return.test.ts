@@ -1,4 +1,4 @@
-// postgres-suite: postgres-297 (estimate 90 s)
+// postgres-suite: postgres-305 (estimate 90 s)
 /**
  * RETURN-PART-1: putting back part of a slip, in a company whose stock is in
  * the books. A return names lines of the original slip and a quantity each;

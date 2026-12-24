@@ -213,7 +213,7 @@ export function timeBillingAuthored(
 }
 export const BEFORE_BUTTONS = STEPS.length - 3;
 
-const releaseOf = (authored: Row) =>
+export const releaseOf = (authored: Row) =>
   nextPlatformRelease(
     readCompiledRelease('apps/web/release/app.compiled') as Row,
     authored,

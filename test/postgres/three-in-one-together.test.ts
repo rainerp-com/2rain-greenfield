@@ -1,4 +1,4 @@
-// postgres-suite: postgres-121 (estimate 345 s)
+// postgres-suite: postgres-123 (estimate 345 s)
 /**
  * THREE-IN-ONE-1, ONE company finishes all three: with one item master, one
  * stock, one invoice series and one set of books, goods are sold and paid, a

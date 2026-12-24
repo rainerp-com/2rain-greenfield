@@ -279,6 +279,10 @@ import {
   ledgerRefusalSentence,
 } from './ledger-refusals.js';
 import { plainRefusalSentence } from './plain-refusals.js';
+import type {
+  HousekeepingShown,
+  JournalReversalsGateway,
+} from './journal-reversal.js';
 import { pressNotes, pressNotesHtml } from './press-notes.js';
 import { approvalDayWords } from '../../../packages/runtime/src/approval-linked-step.js';
 import { actionKind } from '../../../packages/runtime/src/step-actions.js';
@@ -620,6 +624,8 @@ type FieldPreviewRequest = {
    * previewed them. The page shows the form and offers no Save.
    */
   proposed?: { readonly request: string };
+  /** SIGNIN-KEY-1: these choices began as the assistant's. */
+  assisted?: true;
 };
 
 /** AI-NEW-RECORD-1: the choices the assistant may fill the form with. */
@@ -636,7 +642,10 @@ type AssistantRequest = {
 };
 type AssistantAnswer =
   | (ProposedDocument & { readonly status: 'proposed' })
-  | { readonly status: 'unsupported' | 'invalid' | 'unavailable' };
+  | {
+      readonly status:
+        'unsupported' | 'invalid' | 'unavailable' | 'noLimit' | 'limitReached';
+    };
 
 /**
  * BUILDER-SUPPLIER-REOPEN-UI-1: the saved supplier settlement a plain Builder
@@ -820,6 +829,8 @@ export interface StockTrackingScreens {
   ) => Promise<string | null>;
 }
 export interface SurfaceRuntimeGateways {
+  /** SIGNIN-CARE-1: a journal's reversal still to post, and who waits for it. */
+  readonly journalReversals?: JournalReversalsGateway;
   /** LINE-OWED-1: what a record's stock lines took and are still owed. */
   readonly lineStockPosition?: LineStockPositionGateway;
   /** RETURN-PART-2: what one confirmed slip took and is still out. */
@@ -888,6 +899,7 @@ export interface SurfaceRuntimeGateways {
     readonly upgrades: 'automatic' | 'hold';
     readonly version: number;
     readonly owner: boolean;
+    readonly housekeeping?: HousekeepingShown;
   } | null>;
   // ROLE-PUBLISH-SIGNED-1: the staff role composer provider.
   readonly roleDraft?: (
@@ -935,6 +947,8 @@ export interface SurfaceRuntimeGateways {
     readonly live: number;
     readonly total: number;
   } | null>;
+  /** SIGNIN-PAGE-1: `/?customize` is served, so Customize links to it. */
+  readonly customizePage?: true;
   readonly fieldPreview?: (
     view: RuntimeViewContract.RequestRuntimeView,
     target?: {
@@ -1871,6 +1885,10 @@ async function renderSurfaceRuntimeWithDataInContext(
             now,
           ).catch(() => undefined)
         : undefined;
+    // Optional: Today opens without the notice when it cannot be read.
+    const reversals = landing
+      ? await gateways.journalReversals?.waiting(view).catch(() => undefined)
+      : undefined;
     const metrics = launcher.metrics
       ? await launcherMetrics(
           view,
@@ -1896,6 +1914,7 @@ async function renderSurfaceRuntimeWithDataInContext(
             ...(metrics ? { metrics } : {}),
             ...(digest ? { digest } : {}),
             ...(starter ? { starter } : {}),
+            ...(reversals?.total ? { reversals } : {}),
           },
           status: 'LAUNCHER_READY',
         },
@@ -2640,6 +2659,19 @@ async function renderSurfaceRuntimeWithDataInContext(
         const waitingFor =
           compositionScope ??
           (legalEntitySelection.length <= 1 ? company : undefined);
+        const journalReversal =
+          waitingFor && !url.searchParams.has('print')
+            ? await gateways.journalReversals
+                ?.ofJournal(view, waitingFor, data.records[0])
+                .catch(() => null)
+            : undefined;
+        const reversalsWaiting =
+          !url.searchParams.has('print') &&
+          data.records[0].entityId.endsWith(':entity.legal_entity')
+            ? await gateways.journalReversals
+                ?.waiting(view, data.records[0].recordId)
+                .catch(() => undefined)
+            : undefined;
         const creditsWaiting =
           waitingFor && !url.searchParams.has('print')
             ? await gateways
@@ -2650,6 +2682,8 @@ async function renderSurfaceRuntimeWithDataInContext(
           data = {
             ...data,
             ...(creditsWaiting && { creditsWaiting }),
+            ...(journalReversal && { journalReversal }),
+            ...(reversalsWaiting?.total && { reversalsWaiting }),
             openBalances:
               legalEntitySelection.length === 1
                 ? (await openBalances(
@@ -3058,6 +3092,7 @@ async function renderSurfaceRuntimeWithDataInContext(
               ...(reads.preview.document && {
                 document: reads.preview.document,
               }),
+              ...(reads.preview.assisted && { assisted: true as const }),
               ...(reads.preview.charge && { charge: reads.preview.charge }),
               ...(reads.preview.booking && { booking: reads.preview.booking }),
               ...(reads.preview.chain && { chain: reads.preview.chain }),
@@ -3384,7 +3419,11 @@ async function renderSurfaceRuntimeWithDataInContext(
             fieldPreview: {
               back: link,
               base,
+              ...(gateways.customizePage && { page: true as const }),
               entityLabel: result.entityLabel,
+              ...((proposed || asked?.assisted) && {
+                assisted: true as const,
+              }),
               ...((propose || proposed) && {
                 assistant: {
                   ...(ask && { request: ask.request }),

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-272 (estimate 157 s)
+// postgres-suite: postgres-279 (estimate 157 s)
 /**
  * CALCULATIONS-JOINT-1 on PostgreSQL: formulas through links and over line
  * totals (UNIVERSAL-CALCULATIONS-2) together with approved calculations
