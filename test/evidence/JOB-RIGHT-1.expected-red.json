@@ -130,7 +130,7 @@
         {
           "file": "test/postgres/kept-figures.test.ts",
           "name": "no action of a line changes it, and work goes on",
-          "expected": "Hours done"
+          "expected": "a price written by the action"
         }
       ]
     },
