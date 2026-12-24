@@ -10152,7 +10152,7 @@ function emailLine(email: DocumentEmailRecord): string {
         ? (EMAIL_REASONS[email.reason] ?? EMAIL_OUTCOMES.notSent)
         : `${EMAIL_OUTCOMES[email.outcome]}. ${EMAIL_REASONS[email.reason] ?? ''}`;
   const who = `${email.reminder === null ? '' : `Reminder, ${String(email.reminder)} days after it was due. `}Approved by ${recordedBy(email.approvedBy)} on ${email.approvedOn}, to ${email.said ? email.said.to : `(${NAME_NOT_SHOWN})`}, with ${email.fileName}.`;
-  return `<li data-email-outcome="${escapeHtml(email.outcome)}"><strong>${escapeHtml(outcome)}</strong> ${escapeHtml(who)}${email.said ? `<details><summary>${escapeHtml(email.said.subject)}</summary><p style="white-space:pre-wrap">${escapeHtml(email.said.words)}</p></details>` : ''}</li>`;
+  return `<li data-email-outcome="${escapeHtml(email.outcome)}"><strong>${escapeHtml(outcome)}</strong> ${escapeHtml(who)}${email.said ? `<details><summary>${escapeHtml(email.said.subject)}</summary><p class="email-words">${escapeHtml(email.said.words)}</p></details>` : ''}</li>`;
 }
 
 /** "Email" on the document's page. */
@@ -10226,7 +10226,7 @@ export function renderEmailReview(input: {
   const { draft, said } = input;
   const { toFieldId, reminder, ...rest } = said;
   const which = input.statement ? { statement: input.statement } : {};
-  return `<h1>Send this email?</h1>${noticeHtml(input.notices)}<dl data-email-review><dt>To</dt><dd data-email-to>${escapeHtml(said.to)}</dd><dd>${escapeHtml(input.source)}</dd><dt>Subject</dt><dd data-email-subject>${escapeHtml(said.subject)}</dd><dt>Words</dt><dd data-email-words style="white-space:pre-wrap">${escapeHtml(said.words)}</dd><dt>Attached</dt><dd><a href="${escapeHtml(input.fileHref)}" target="_blank" rel="noopener">${escapeHtml(input.fileName)}</a></dd></dl><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'confirm', expectedRevision: draft.expectedRevision, ...rest, ...reminderValues(reminder), toFieldId: toFieldId ?? '', confirmationGrant: input.grant, ...which })}<button class="primary-action" type="submit">Yes, send it</button></form><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'edit', ...draftValues(draft), to: said.to, subject: said.subject, words: said.words, ...which })}<button type="submit">Change it</button></form><a class="secondary-action" href="${escapeHtml(input.path)}">Back to record</a>`;
+  return `<h1>Send this email?</h1>${noticeHtml(input.notices)}<dl data-email-review><dt><strong>To</strong></dt><dd data-email-to>${escapeHtml(said.to)}</dd><dd>${escapeHtml(input.source)}</dd><dt><strong>Subject</strong></dt><dd data-email-subject>${escapeHtml(said.subject)}</dd><dt><strong>Words</strong></dt><dd data-email-words class="email-words">${escapeHtml(said.words)}</dd><dt><strong>Attached</strong></dt><dd><a href="${escapeHtml(input.fileHref)}" target="_blank" rel="noopener">${escapeHtml(input.fileName)}</a></dd></dl><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'confirm', expectedRevision: draft.expectedRevision, ...rest, ...reminderValues(reminder), toFieldId: toFieldId ?? '', confirmationGrant: input.grant, ...which })}<button class="primary-action" type="submit">Yes, send it</button></form><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'edit', ...draftValues(draft), to: said.to, subject: said.subject, words: said.words, ...which })}<button type="submit">Change it</button></form><a class="secondary-action" href="${escapeHtml(input.path)}">Back to record</a>`;
 }
 
 /** The unpaid documents due for a reminder today; each is approved by itself. */
@@ -10249,7 +10249,7 @@ export function renderReminders(input: {
     .join('');
   return `<h1>Reminders to send</h1><p>${h(input.label)} that are not fully paid. Nothing goes by itself: read each one and say yes to it.</p>${noticeHtml(input.sender.nothingLeaves ? [input.sender.nothingLeaves] : [])}${input.may ? '' : '<p>Only somebody who may issue this document can send a reminder.</p>'}${
     rows
-      ? `<div style="overflow-x:auto"><table data-email-reminders><thead><tr><th>Document</th><th>Customer</th><th>Still to pay</th><th>Due</th><th>Reminder</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>${input.total > input.rows.length ? `<p>The ${String(input.rows.length)} that are latest of ${String(input.total)}. The others follow when these are done.</p>` : ''}`
+      ? `<table data-email-reminders><thead><tr><th>Document</th><th>Customer</th><th>Still to pay</th><th>Due</th><th>Reminder</th><th></th></tr></thead><tbody>${rows}</tbody></table>${input.total > input.rows.length ? `<p>The ${String(input.rows.length)} that are latest of ${String(input.total)}. The others follow when these are done.</p>` : ''}`
       : '<p data-no-reminders>No reminder is due today.</p>'
   }<a class="secondary-action" href="${h(input.back)}">Back to the list</a>`;
 }
