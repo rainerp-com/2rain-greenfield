@@ -155,7 +155,7 @@
         {
           "file": "test/unit/price-kind.test.ts",
           "name": "with nothing billed any more, a price agreed since wins over the old pins; one taken back does not come back",
-          "expected": "'50000' !== '60000'"
+          "expected": "0 !== 1"
         },
         {
           "file": "test/unit/price-kind.test.ts",
