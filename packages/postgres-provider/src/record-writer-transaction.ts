@@ -14,6 +14,7 @@ import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 
 import {
   bindWriterChildSession,
+  readsOnHeldConnection,
   connectionOf,
   wrapsConnection,
   setTrustedIdentity,
@@ -454,6 +455,15 @@ export function withRecordRead<T>(
     ? join(writer, pool, context, (client) => run(client, null))
     : withTrustedRequestRead(pool, context, run, role);
 }
+
+/**
+ * LOST-UNIT-1A: the reads of a write that runs in several children, made on its
+ * own connection while it is one child of a host. They are no children of the
+ * host: they run one after another inside this write and leave nothing behind,
+ * as `readsOnHeldConnection` has it.
+ */
+export const readsDuringWrite: typeof readsOnHeldConnection = (...args) =>
+  held.exit(() => readsOnHeldConnection(...args));
 
 /** Whether a write is under way here: every read then joins its transaction,
  * which is no snapshot. */

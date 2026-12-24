@@ -2,16 +2,14 @@
  * LOST-UNIT-1A: the hire company of `proof-hire-stock-steps.ts` whose pumps
  * can be reported lost. What the operation needs is drafted by the functions of
  * Customize's own forms: lines that take stock at cost, a replacement price on
- * the pump, corrections of the booked role, a payment and a credit note. Hires
+ * the pump, arrivals at a price, a payment and a credit note. Hires
  * and pumps are words of this test only.
  */
 import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
 import {
-  draftSlotCorrections,
-  slotCorrectionsTargets,
-} from '../../packages/customization/src/booking-slot-corrections.js';
-import {
+  draftLinkedDocument,
   draftSettlement,
+  type LinkedDocumentChoice,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import { N, entity, field, relation } from './proof-names.js';
@@ -75,14 +73,6 @@ const extras: Step = {
       },
     ]),
 };
-const corrections: Step = {
-  name: 'A hand-over or return can be put right',
-  draft: (authored) =>
-    draftSlotCorrections(slotCorrectionsTargets(authored), {
-      action: 'allowCorrections',
-      slotId: SLOT,
-    }),
-};
 const settlement = (label: string, prefix: string, credits = false): Step => ({
   name: label,
   draft: (authored) =>
@@ -93,12 +83,54 @@ const settlement = (label: string, prefix: string, credits = false): Step => ({
       ...(credits && { creditRole: CREDIT_INVOICE_LINES }),
     }) as CustomizationPatch,
 });
+/** Pumps arrive at a price, so each has a cost: an order and its arrival. */
+export const SUPPLY = 'custom_supply_orders';
+export const ARRIVAL = 'custom_arrivals';
+const arrivals: readonly Step[] = [
+  {
+    name: 'Supply orders',
+    draft: (authored) => supplyChange(authored, 'Supply orders', {}),
+  },
+  {
+    name: 'Arrivals at a price',
+    draft: (authored) =>
+      supplyChange(authored, 'Arrivals', {
+        headerReference: { target: entity(SUPPLY), label: 'Source' },
+      }),
+  },
+];
+const supplyChange = (
+  authored: Parameters<Step['draft']>[0],
+  label: string,
+  receipt: Partial<LinkedDocumentChoice>,
+): CustomizationPatch => {
+  const drafted = draftLinkedDocument(
+    authored as never,
+    entity('location'),
+    label,
+    'exactDecimal',
+    {
+      linesLabel: 'Lines',
+      valueLabel: receipt.headerReference ? 'Arrived' : 'Requested',
+      reference: { target: entity('item'), label: 'Product' },
+      columns: receipt.headerReference
+        ? []
+        : [{ label: 'Unit', format: 'shortCode' }],
+      stock: receipt.headerReference
+        ? 'receiveAgainstSupplyWithCost'
+        : 'supply',
+      ...receipt,
+    },
+  );
+  if (!drafted) throw new Error(`not drafted: ${label}`);
+  return drafted as unknown as CustomizationPatch;
+};
 /** Everything the operation needs, and nothing of the operation itself. */
 export const FIT_STEPS: readonly Step[] = [
   ...STOCK_STEPS,
+  ...arrivals,
   price,
   extras,
-  corrections,
   settlement('Hire payment', 'HP'),
   settlement('Hire credit', 'HC', true),
 ];

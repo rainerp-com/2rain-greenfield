@@ -9,6 +9,7 @@ import type { RecordApprovalGateway } from '../../runtime/src/record-approvals.j
 import type { TimeClockGateway } from './time-clock.js';
 import type { DueAgainGateway } from './due-again-read.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
+import type { LossReportGateway } from './loss-report.js';
 import type { RecordMergeGateway } from './record-merge.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import type { RecordTemplateLibrary } from '../../runtime/src/record-template-library.js';
@@ -321,6 +322,7 @@ export interface ComposedApplicationRuntime {
   readonly dueAgain: DueAgainGateway;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
   readonly recordMerges: RecordMergeGateway;
+  readonly lossReports: LossReportGateway;
   /** WORK-LOG: the viewer's display name. */
   readonly viewer: { displayName(view: never): Promise<string | null> };
   /** STOCK-ACCOUNT-SETUP-1 and ACCOUNTING-WIRING-1 (bank Complete): the Task review steps. */
@@ -616,6 +618,7 @@ export async function createComposedApplicationRuntime(
       openAccounts,
       dueAgain,
       recordMerges,
+      lossReports,
     } = composeServingGateways(
       runtimePool,
       evidencePool,
@@ -676,6 +679,7 @@ export async function createComposedApplicationRuntime(
       openAccounts,
       dueAgain,
       recordMerges,
+      lossReports,
       taskInputReview: composedTaskInputReview(
         stockSetupTaskInputReview(runtimePool),
         bankCompletionTaskInputReview(runtimePool),

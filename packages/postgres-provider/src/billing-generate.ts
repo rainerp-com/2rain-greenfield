@@ -1,3 +1,4 @@
+import { readsDuringWrite } from './record-writer-transaction.js';
 import {
   billedPeriodWords,
   type BilledUse,
@@ -144,10 +145,7 @@ import {
   type SuppliedClaims,
   type OpenItemIssueBinding,
 } from './open-item-capability-executor.js';
-import {
-  readsOnHeldConnection,
-  withTrustedRequestTransaction,
-} from './request-context.js';
+import { withTrustedRequestTransaction } from './request-context.js';
 import { planPriceUnits } from '../../customization/src/booked-record-draft.js';
 import {
   noCloserWords,
@@ -2478,7 +2476,7 @@ function generateExecutor(
               // second one, asked for while this one is held, never comes
               // when as many people press as the pool has connections.
               charges.push(
-                await readsOnHeldConnection(ctx.pool, r.context, client, () =>
+                await readsDuringWrite(ctx.pool, r.context, client, () =>
                   reviewChargeBinding(reads, binding, held[k]!, stored[k]!),
                 ),
               );
@@ -2533,21 +2531,17 @@ function generateExecutor(
                   : []
                 : // GENERATE-POOL-1: these reviews read on this connection too.
                   (
-                    await readsOnHeldConnection(
-                      ctx.pool,
-                      r.context,
-                      client,
-                      () =>
-                        untilNothingIsDue(
-                          charge,
-                          () =>
-                            periodsLeft-- > 0
-                              ? Promise.resolve()
-                              : refused(
-                                  `More than ${String(MOST_PERIODS)} billing periods are not billed yet. Generate its charges on the record first.`,
-                                ),
-                          true,
-                        ),
+                    await readsDuringWrite(ctx.pool, r.context, client, () =>
+                      untilNothingIsDue(
+                        charge,
+                        () =>
+                          periodsLeft-- > 0
+                            ? Promise.resolve()
+                            : refused(
+                                `More than ${String(MOST_PERIODS)} billing periods are not billed yet. Generate its charges on the record first.`,
+                              ),
+                        true,
+                      ),
                     )
                   ).periods,
             });

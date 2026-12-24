@@ -15,8 +15,8 @@
 --      A booking that stands keeps its unit, dates and stage.
 --   5. The undo opens the use again with the engine's own take-back (0293). Its age is asked of the
 --      invoice and the slip, which carry the day of the press, never of the loss date.
--- No permission, role, account or table grant. EXECUTE for the runtime login on five functions: begin,
--- made and reopen, which ask the person's own rights, and two that read.
+-- No permission, role, account or table grant. EXECUTE for the runtime login on six functions: begin,
+-- made and reopen, which ask the person's own rights, and three that read.
 
 CREATE TABLE platform.loss_reports (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, loss_id uuid NOT NULL, company_id uuid NOT NULL,
@@ -27,7 +27,7 @@ CREATE TABLE platform.loss_reports (
   pressed_at timestamptz NOT NULL DEFAULT transaction_timestamp(), pressed_xact xid8 NOT NULL DEFAULT pg_current_xact_id(),
   -- What the press made: known when it is done, before the commit.
   invoice_entity_id text, invoice_id uuid, line_id uuid, slip_id uuid, stock_transaction_id uuid,
-  undo_key uuid, undone_by uuid, undone_at timestamptz, undone_xact xid8, reopened_revision integer, back_id uuid,
+  undo_key uuid, undone_by uuid, undone_at timestamptz, undone_xact xid8, reopened_revision integer,
   PRIMARY KEY (tenant_id,environment_id,loss_id),
   UNIQUE (tenant_id,environment_id,request_key),
   FOREIGN KEY (tenant_id,environment_id,booking_id) REFERENCES platform.booking_commitments (tenant_id,environment_id,booking_id),
@@ -225,16 +225,18 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
 EXCEPTION WHEN unique_violation THEN RAISE EXCEPTION 'loss.changed'; END $$;
 
 -- What the press made. Only its own transaction may say so, once.
-CREATE FUNCTION platform.loss_made(loss uuid,invoice_type text,invoice uuid,line uuid,slip uuid,stock_tx uuid) RETURNS void
+CREATE FUNCTION platform.loss_made(loss uuid,invoice_type text,invoice uuid,line uuid,slip uuid) RETURNS void
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
-  UPDATE platform.loss_reports l SET (invoice_entity_id,invoice_id,line_id,slip_id,stock_transaction_id)=(invoice_type,invoice,line,slip,stock_tx)
+  UPDATE platform.loss_reports l SET (invoice_entity_id,invoice_id,line_id,slip_id,stock_transaction_id)=(invoice_type,invoice,line,slip,
+      (SELECT m.transaction_id FROM platform.inventory_movement_facts m
+        WHERE (m.tenant_id,m.environment_id,m.company_id,m.source_record_id)=(l.tenant_id,l.environment_id,l.company_id,slip) LIMIT 1))
     WHERE (l.tenant_id,l.environment_id,l.loss_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),loss)
       AND l.pressed_xact=pg_current_xact_id() AND l.invoice_id IS NULL AND l.undone_at IS NULL;
   IF NOT FOUND THEN RAISE EXCEPTION 'loss.unavailable'; END IF; END $$;
 
 -- Undo: the use goes on as if it had not ended, by the engine's own take-back. The person needs the
 -- right to return this unit; Void and Put back ask for theirs.
-CREATE FUNCTION platform.loss_reopen(released uuid,expected_fence bigint,loss uuid,key uuid,input jsonb,actor jsonb,back uuid)
+CREATE FUNCTION platform.loss_reopen(released uuid,expected_fence bigint,loss uuid,key uuid,input jsonb,actor jsonb)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
   principal uuid:=nullif(current_setting('north_star.principal_id',true),'')::uuid; l platform.loss_reports; op jsonb; storage jsonb; bound jsonb;
@@ -283,12 +285,26 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   SELECT u.* INTO ev FROM north_star_internal.booking_current_evidence(was) u WHERE u.evidence_kind='use' AND NOT u.voided
     AND u.booking_revision=l.ended_revision AND date_trunc('milliseconds',u.effective_end)=l.ended_at;
   IF NOT FOUND OR was.state<>'returned' OR d.record_id<>l.unit_record_id THEN RAISE EXCEPTION 'loss.changed'; END IF;
-  UPDATE platform.loss_reports r SET (undo_key,undone_by,undone_at,undone_xact,reopened_revision,back_id)=
-      (key,principal,transaction_timestamp(),pg_current_xact_id(),was.revision+1,back)
+  UPDATE platform.loss_reports r SET (undo_key,undone_by,undone_at,undone_xact,reopened_revision)=
+      (key,principal,transaction_timestamp(),pg_current_xact_id(),was.revision+1)
     WHERE (r.tenant_id,r.environment_id,r.loss_id)=(t,e,loss);
   f:=north_star_internal.booking_fulfil(was,d,d,'correctActuals',jsonb_build_object('evidenceId',ev.evidence_id,'evidenceRevision',ev.revision,
       'takeBack',true,'reason',input->>'reason'),bound||'{"maxCorrectionAgeDays":100000}',decision,decision);
   RETURN north_star_internal.booking_record_change(was,f,released,actor,op->>'operationId',key,input,input->>'reason',decision,decision); END $$;
+
+-- Where the unit of a booking stands as stock: the transfer of the way out of its last unit that no way
+-- back closed (0254). Null when it left without its stock, or before its role was linked to it.
+CREATE FUNCTION platform.loss_unit_out(booking uuid) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT a.reviewed#>'{lines,0}' FROM platform.booking_commitments b
+    JOIN platform.booking_resources d ON d.resource_key=b.resource_key
+    JOIN platform.inventory_document_grants a ON a.consumed_at IS NOT NULL AND a.reviewed ? 'custody'
+      AND (a.tenant_id,a.environment_id,a.company_id,a.source_entity_id,a.source_record_id,a.reviewed#>>'{custody,bookingId}')=
+        (b.tenant_id,b.environment_id,d.company_id,d.entity_id,d.record_id,b.booking_id::text)
+    WHERE (b.tenant_id,b.environment_id,b.booking_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),booking)
+      AND NOT a.reviewed->'custody' @> '{"corrects":"time"}' AND north_star_internal.booking_stock_open(a,'')
+    ORDER BY a.attested_at DESC LIMIT 1
+$$;
 
 -- At commit a report is whole or it is not there.
 CREATE FUNCTION north_star_internal.loss_report_complete() RETURNS trigger
@@ -302,10 +318,10 @@ DECLARE l platform.loss_reports; f platform.booking_commitments; went jsonb; BEG
     IF NOT EXISTS (SELECT FROM platform.open_item_post_dispositions d WHERE (d.tenant_id,d.environment_id,d.record_id,d.reason_code)=
         (l.tenant_id,l.environment_id,l.invoice_id,'openItem.void')) THEN RAISE EXCEPTION 'loss.invoiceApart'; END IF;
     -- Each piece the slip took is back, at the cents it left at (the stock engine compares those).
-    IF l.stock_transaction_id IS NOT NULL AND (l.back_id IS NULL OR EXISTS (SELECT FROM platform.inventory_movement_facts m
+    IF l.stock_transaction_id IS NOT NULL AND EXISTS (SELECT FROM platform.inventory_movement_facts m
         WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(l.tenant_id,l.environment_id,l.company_id,l.stock_transaction_id)
           AND m.quantity_delta+coalesce((SELECT sum(b.quantity_delta) FROM platform.inventory_movement_facts b
-            WHERE (b.tenant_id,b.environment_id,b.company_id,b.reversal_of_movement_id)=(m.tenant_id,m.environment_id,m.company_id,m.movement_id)),0)<>0))
+            WHERE (b.tenant_id,b.environment_id,b.company_id,b.reversal_of_movement_id)=(m.tenant_id,m.environment_id,m.company_id,m.movement_id)),0)<>0)
       THEN RAISE EXCEPTION 'loss.stockApart'; END IF;
     RETURN NULL; END IF;
   IF (f.state,f.revision) IS DISTINCT FROM ('returned',l.ended_revision) OR NOT EXISTS (SELECT FROM platform.booking_history h
@@ -313,11 +329,8 @@ DECLARE l platform.loss_reports; f platform.booking_commitments; went jsonb; BEG
         AND north_star_internal.booking_is_return(h) AND date_trunc('milliseconds',h.effective_at)=l.ended_at) THEN RAISE EXCEPTION 'loss.bookingApart'; END IF;
   IF NOT EXISTS (SELECT FROM platform.open_item_post_dispositions d WHERE (d.tenant_id,d.environment_id,d.company_id,d.entity_id,d.record_id,d.reason_code)=
       (l.tenant_id,l.environment_id,l.company_id,l.invoice_entity_id,l.invoice_id,'openItem.issue')) THEN RAISE EXCEPTION 'loss.invoiceApart'; END IF;
-  -- The way out of this very unit that no way back closed (0254): the piece leaves from there.
-  SELECT a.reviewed#>'{lines,0}' INTO went FROM platform.inventory_document_grants a WHERE a.consumed_at IS NOT NULL AND a.reviewed ? 'custody'
-    AND (a.tenant_id,a.environment_id,a.company_id,a.source_entity_id,a.source_record_id,a.reviewed#>>'{custody,bookingId}')=
-      (l.tenant_id,l.environment_id,l.company_id,l.unit_entity_id,l.unit_record_id,l.booking_id::text)
-    AND NOT a.reviewed->'custody' ? 'corrects' AND north_star_internal.booking_stock_open(a,l.request_key::text);
+  -- The piece leaves from where the hand-over put it.
+  went:=platform.loss_unit_out(l.booking_id);
   IF went IS NOT NULL AND l.stock_transaction_id IS NULL THEN RAISE EXCEPTION 'loss.stockApart'; END IF;
   IF l.stock_transaction_id IS NOT NULL AND (SELECT count(*)<>1 OR NOT bool_and(m.effect='issue' AND m.quantity_delta=-1 AND m.source_record_id=l.slip_id
         AND (went IS NULL OR (m.item_id::text,m.location_id::text)=(went->>'itemId',went->>'toLocationId'))) FROM platform.inventory_movement_facts m
@@ -362,7 +375,7 @@ $$;
 REVOKE ALL ON FUNCTION north_star_internal.unit_is_lost(uuid,uuid,text,uuid),north_star_internal.loss_guard_booking(),north_star_internal.loss_guard_use(),
   north_star_internal.loss_event(platform.booking_history),north_star_internal.loss_declared(uuid,text,text),north_star_internal.loss_may_press(uuid,text),
   north_star_internal.loss_report_complete(),
-  platform.loss_begin(uuid,uuid,text,text,uuid,integer,date),platform.loss_made(uuid,text,uuid,uuid,uuid,uuid),
-  platform.loss_reopen(uuid,bigint,uuid,uuid,jsonb,jsonb,uuid),platform.loss_reports_of(text,uuid),platform.loss_ended(text,uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.loss_begin(uuid,uuid,text,text,uuid,integer,date),platform.loss_made(uuid,text,uuid,uuid,uuid,uuid),
-  platform.loss_reopen(uuid,bigint,uuid,uuid,jsonb,jsonb,uuid),platform.loss_reports_of(text,uuid),platform.loss_ended(text,uuid) TO north_star_runtime;
+  platform.loss_begin(uuid,uuid,text,text,uuid,integer,date),platform.loss_made(uuid,text,uuid,uuid,uuid),
+  platform.loss_reopen(uuid,bigint,uuid,uuid,jsonb,jsonb),platform.loss_unit_out(uuid),platform.loss_reports_of(text,uuid),platform.loss_ended(text,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.loss_begin(uuid,uuid,text,text,uuid,integer,date),platform.loss_made(uuid,text,uuid,uuid,uuid),
+  platform.loss_reopen(uuid,bigint,uuid,uuid,jsonb,jsonb),platform.loss_unit_out(uuid),platform.loss_reports_of(text,uuid),platform.loss_ended(text,uuid) TO north_star_runtime;

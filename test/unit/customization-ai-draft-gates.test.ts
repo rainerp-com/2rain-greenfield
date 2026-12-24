@@ -156,6 +156,7 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_STOCK_COSTS_INVALID: false,
   CUSTOMIZE_PREPARED_BILLS_INVALID: false,
   CUSTOMIZE_OPENED_STAGES_CONFLICT: false,
+  CUSTOMIZE_LOSS_REPORT_INVALID: false,
 };
 
 test('(b) a drafted outcome is accepted', () => {

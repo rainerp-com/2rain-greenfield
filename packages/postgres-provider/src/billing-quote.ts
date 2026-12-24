@@ -107,6 +107,14 @@ export function agreedQuantity(
     : undefined;
 }
 
+/** The agreed end, or the moment a loss report ended the time before it. */
+const earlierEnd = <T>(agreed: T, ended: Date | null): T | string =>
+  ended !== null &&
+  (agreed === null ||
+    (typeof agreed === 'string' && Date.parse(agreed) > ended.getTime()))
+    ? ended.toISOString()
+    : agreed;
+
 /** A quantity the evidence carries exactly (its schema's own shape). */
 const EXACT_QUANTITY = /^(0|[1-9]\d{0,17})(\.\d{1,9})?$/u;
 
@@ -493,8 +501,24 @@ async function reviewService(
     };
     const customerId = role('customer').value,
       currency = role('currency').value,
-      anchor = dated('start'),
-      end = dated('end');
+      anchor = dated('start');
+    // LOST-UNIT-1A: a loss report ended the time, whatever end was agreed.
+    const end = earlierEnd(
+      dated('end'),
+      await rowRead(`loss-ended:${view.requestId}:${row.recordId}`, () =>
+        withTrustedRequestRead(
+          pool,
+          trustedContextForRequestRuntimeView(view),
+          async (client) =>
+            (
+              await client.query<{ ended: Date | null }>(
+                'SELECT platform.loss_ended($1,$2) AS ended',
+                [row.entityId, row.recordId],
+              )
+            ).rows[0]!.ended,
+        ),
+      ),
+    );
     // BILLING-MANY-1 fix round 1 (L5, ruled): with no agreed start there is
     // no service to bill, and the refusal says so.
     if (anchor === null)

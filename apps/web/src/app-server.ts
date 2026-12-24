@@ -48,15 +48,18 @@ import {
 import { RequestRuntimeViewRefusalError } from '@north-star/runtime/request-runtime-view';
 import { trustedContextForRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import {
+  renderLossReport,
   renderRecordMerge,
   returnShown,
   withLandingNotice,
+  withLossNotices,
   withMergedNotice,
   withTaskCookieToken,
   withTimeClockIndicator,
 } from './surface-runtime.js';
 import { OPEN_ACCOUNTS_PARAMETER } from './open-accounts.js';
 import { DUE_PARAMETER } from './due-again.js';
+import { LOSS_REPORT_PARAMETER } from './loss-report.js';
 import { RECORD_MERGE_PARAMETER } from './record-merge.js';
 import type {
   AuthenticatedRequestRuntimeEntryAdapter,
@@ -1571,6 +1574,42 @@ async function handleRequest(
       );
       return;
     }
+    // LOST-UNIT-1A: enter the date, read every figure, confirm; and its undo.
+    if (
+      gateways?.lossReports &&
+      url.searchParams.has(LOSS_REPORT_PARAMETER) &&
+      !submission?.localDemoActAs
+    ) {
+      if (
+        submission &&
+        (!sameOriginRequest(request) ||
+          !submission.lossToken ||
+          !submission.lossDigest ||
+          !submission.lossKey)
+      ) {
+        writeHtml(
+          response,
+          renderApplicationDiagnostic(400, {
+            code: 'UNTRUSTED_CONTEXT_REJECTED',
+          }),
+        );
+        return;
+      }
+      const page = await entry.run({ headers: request.headers }, (view) =>
+        renderLossReport(view, url, gateways, submission),
+      );
+      writeHtml(
+        response,
+        withLocalDemoIdentity(
+          page,
+          demoActors,
+          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
+            'buyer',
+          url.pathname + url.search,
+        ),
+      );
+      return;
+    }
     if (
       gateways?.dueAgain &&
       request.method === 'GET' &&
@@ -2049,7 +2088,7 @@ async function handleRequest(
       merges && pageView && request.method === 'GET' && !submission
         ? returnShown(pageView, url)
         : null;
-    const result =
+    const merged =
       merges &&
       request.method === 'GET' &&
       url.searchParams.get('archived') === 'yes' &&
@@ -2062,6 +2101,17 @@ async function handleRequest(
               withLandingNotice(view, rendered, landing, merges!),
             )
           : rendered;
+    // LOST-UNIT-1A: what a record's page says of a lost unit.
+    const losses = gateways?.lossReports;
+    const result =
+      losses &&
+      request.method === 'GET' &&
+      !submission &&
+      url.searchParams.has('record')
+        ? await entry.run({ headers: request.headers }, (view) =>
+            withLossNotices(view, merged, url, losses),
+          )
+        : merged;
     const page = withLocalDemoIdentity(
       gateways?.timeClock && request.method === 'GET'
         ? await withTimeClockIndicator(

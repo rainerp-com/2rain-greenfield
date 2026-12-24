@@ -21,7 +21,14 @@ export async function stocked(
   {
     code = '',
     since,
-  }: { readonly code?: string; readonly since?: string } = {},
+    arrive = (item, depot) =>
+      openingStock(w.world, item, depot, '3', since),
+  }: {
+    readonly code?: string;
+    readonly since?: string;
+    /** How the three came into stock, where it is not an opening count. */
+    readonly arrive?: (item: string, depot: string) => Promise<void>;
+  } = {},
 ) {
   const item = await w.create('item', {
     sku: `PUMP${code}`,
@@ -32,7 +39,7 @@ export async function stocked(
     w.create('location', { code, name, type: `${N}option.warehouse` });
   const depot = await place(`DEPOT${code}`, `Depot${code}`);
   const out = await place(`OUT${code}`, `With customers${code}`);
-  await openingStock(w.world, item, depot, '3', since);
+  await arrive(item, depot);
   const pump = (name: string) =>
     w.create(
       PUMP,

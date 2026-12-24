@@ -1,3 +1,9 @@
+import {
+  FIT_STEPS,
+  lossReported,
+  REPORT,
+} from '../helpers/loss-report-steps.js';
+import { composeSteps } from '../helpers/three-in-one-setup.js';
 import { WORKSHOP, shopWithPlan } from '../helpers/work-plan-shop.js';
 import {
   DUE,
@@ -1730,6 +1736,20 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: EMAIL.quote,
   },
+  // LOST-UNIT-1A: a retired record type identifies it.
+  declareLossReport: (() => {
+    const source = composeSteps(FIT_STEPS).authored as Base;
+    const conflict = structuredClone(source);
+    declaration(conflict, 'entities', 'entityId', REPORT.entityId).lifecycle =
+      'retired';
+    return {
+      source,
+      conflict,
+      change: patch(lossReported.draft(source)),
+      code: 'RETIRED_TARGET',
+      subject: REPORT.entityId,
+    };
+  })(),
   // SHOP-PLAN-1: a destination whose link to the machine was retired names it.
   addWorkPlan: (() => {
     const { chain, revision } = shopWithPlan(base, WORKSHOP);

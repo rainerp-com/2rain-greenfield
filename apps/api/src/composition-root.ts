@@ -405,6 +405,8 @@ export async function startComposedApplication(
         openAccounts: runtime.openAccounts as never,
         dueAgain: runtime.dueAgain as never,
         recordMerges: runtime.recordMerges as never,
+        // LOST-UNIT-1A: the pilot root leaves it out, so it is closed there.
+        lossReports: runtime.lossReports as never,
       },
       runtime.identityMode === 'LOCAL_DEMO' ? runtime.localDemoActors : null,
       runtime.identityMode === 'LOCAL_DEMO' ? customize : undefined,

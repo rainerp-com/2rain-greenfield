@@ -46,6 +46,7 @@ import {
 } from './open-accounts.js';
 import { createDueAgainGateway } from './due-again-read.js';
 import { chargesSoFar } from './charge-so-far.js';
+import { createLossReportGateway } from './loss-report.js';
 import { createRecordMergeGateway } from './record-merge.js';
 import { workLogReadModel } from './work-log.js';
 import { progressRemainingReadModel } from './progress-remaining.js';
@@ -656,6 +657,19 @@ export function composeServingGateways(
       (await servingFor(releaseId)).storageTargetHash,
     charges: chargesSoFar(runtimePool, queryGateway),
   });
+  // LOST-UNIT-1A: one press over the engines above, and its undo.
+  const lossReports = createLossReportGateway({
+    pool: runtimePool,
+    approvalPool: options.approvalPool,
+    operationGateway,
+    mediation: operationMediation,
+    queryGateway,
+    actorIssuer,
+    release: async (releaseId) => ({
+      storage: (await servingFor(releaseId)).storageTarget,
+    }),
+    charges: chargesSoFar(runtimePool, queryGateway),
+  });
   return {
     companyCivilDays,
     policy,
@@ -664,6 +678,7 @@ export function composeServingGateways(
     openAccounts,
     dueAgain,
     recordMerges,
+    lossReports,
     operationGateway,
     queryGateway,
     recordApprovals,

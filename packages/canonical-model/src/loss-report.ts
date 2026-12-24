@@ -32,7 +32,6 @@ export interface LossReportBinding extends LossReportDefinition {
   readonly unitEntityId: string;
   readonly roleLabel: string;
   readonly returnOperationId: string;
-  readonly correctOperationId: string;
   readonly generateOperationId: string;
   readonly currency: string;
   /** The unit's own currency field, where its price is in that one. */
@@ -208,10 +207,6 @@ export function lossReportFit(
   const { unitEntityId } = role;
   const unit = label(unitEntityId);
   const back = ofSlot('return')!;
-  const correct = need(
-    ofSlot('correctActuals')?.operationId as string | undefined,
-    `${own}: let a hand-over or return of ${unit} be put right (Customize, corrections of the booked role). Undo needs it.`,
-  );
   if (
     operations.some((op) => {
       const b = booking(op);
@@ -349,7 +344,6 @@ export function lossReportFit(
       unitEntityId,
       roleLabel: unit,
       returnOperationId: String(back.operationId),
-      correctOperationId: correct!,
       generateOperationId: drafts!.generateOperationId,
       currency: String(timed.plan.currency),
       priceCurrencyFieldId: money?.fieldId ?? null,

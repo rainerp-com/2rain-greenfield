@@ -4,6 +4,7 @@ import type { RecordSupply } from '../../../packages/canonical-model/src/ordered
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
 import type { StockNumbersGateway } from './stock-numbers.js';
 import { dueAgainOf } from '../../../packages/canonical-model/src/due-again.js';
+import { lossReportsIn } from '../../../packages/canonical-model/src/loss-report.js';
 import { returnProblem } from './booking-pauses.js';
 import {
   holdInputs,
@@ -199,6 +200,12 @@ import {
   readOpenAccountsAsk,
   type OpenAccountsPageGateway,
 } from './open-accounts.js';
+import {
+  lossNoticesHtml,
+  lossReportBody,
+  readLossReportAsk,
+  type LossReportPageGateway,
+} from './loss-report.js';
 import {
   landingWords,
   readRecordMergeAsk,
@@ -1286,6 +1293,8 @@ export interface SurfaceRuntimeGateways {
   readonly dueAgain?: DuePageGateway;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
   readonly recordMerges?: RecordMergePageGateway;
+  /** LOST-UNIT-1A: absent where the operation is closed. */
+  readonly lossReports?: LossReportPageGateway;
   /** WORK-LOG: the signed-in person's display name (the viewer value). */
   readonly viewer?: ViewerPageGateway;
   readonly hostedCards?: HostedCardGateway;
@@ -15463,6 +15472,143 @@ export async function withMergedNotice(
       page.html.slice(start),
   };
 }
+
+/** LOST-UNIT-1A: `?lossReport=<record>&type=<type>`, and its confirmation. */
+export async function renderLossReport(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: SurfaceRuntimeGateways,
+  submission: Readonly<Record<string, string>> | null,
+): Promise<SurfaceRuntimeResponse> {
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  const ask = readLossReportAsk(url);
+  const reports = gateways.lossReports;
+  if (!ask || !reports)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const company = url.searchParams.get('company');
+  const given = {
+    digest: submission?.lossDigest ?? '',
+    token: submission?.lossToken ?? '',
+    requestKey: submission?.lossKey ?? '',
+  };
+  const answer =
+    'lossId' in ask
+      ? submission
+        ? {
+            of: 'pressed' as const,
+            told: await reports.confirmUndo(view as never, ask, given),
+          }
+        : {
+            of: 'undo' as const,
+            told: await reports.previewUndo(view as never, ask),
+          }
+      : ask.lostOn === null
+        ? { of: 'report' as const, told: null }
+        : submission
+          ? {
+              of: 'pressed' as const,
+              told: await reports.confirm(
+                view as never,
+                { ...ask, lostOn: ask.lostOn },
+                given,
+              ),
+            }
+          : {
+              of: 'report' as const,
+              told: await reports.preview(view as never, {
+                ...ask,
+                lostOn: ask.lostOn,
+              }),
+            };
+  const refused = answer.told?.kind === 'refused';
+  // A deposit held for this record stays, and the page says that it is there.
+  const own = selection.surfaces.find(
+    (surface) =>
+      surface.surfaceRole === 'record' &&
+      surface.lifecycle === 'active' &&
+      surfaceSourceEntityId(view, surface) === ask.entityId,
+  );
+  const held =
+    answer.of === 'report' && answer.told?.kind === 'preview' && own
+      ? await moveHeldMoneyWarning(
+          view,
+          gateways,
+          readCompiledSurfaceDataBinding(view, own),
+          selection.surfaces,
+          ask.recordId,
+          company ?? answer.told.figures.company,
+        )
+      : undefined;
+  const { title, html } = lossReportBody(
+    ask,
+    answer,
+    held,
+    mergeRecordLink(view, selection.surfaces, company),
+    lossReportsIn(view.projections.surface.payload).flatMap(
+      ({ binding }) => binding?.invoice.entityId ?? [],
+    )[0] ?? null,
+    randomUUID(),
+  );
+  return Object.freeze({
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      null,
+      `<section class="panel loss-report">${html}</section>`,
+      null,
+      false,
+      null,
+      title,
+    ),
+    statusCode: refused ? 409 : 200,
+  });
+}
+
+/** LOST-UNIT-1A: a lost unit, the booking it ended and those that need another
+ * unit say so on their pages, and a unit that is out can be reported there. */
+export async function withLossNotices(
+  view: RuntimeViewContract.RequestRuntimeView,
+  page: SurfaceRuntimeResponse,
+  url: URL,
+  reports: LossReportPageGateway,
+): Promise<SurfaceRuntimeResponse> {
+  const recordId = url.searchParams.get('record');
+  const at = page.html.search(/<main\b[^>]*>/u);
+  if (page.statusCode !== 200 || !recordId || at < 0) return page;
+  const selection = selectSurface(view, url.href);
+  if ('statusCode' in selection || selection.selected.surfaceRole !== 'record')
+    return page;
+  const entityId = surfaceSourceEntityId(view, selection.selected);
+  if (!entityId || !mayBeLost(view, entityId)) return page;
+  const told = await reports.notices(view as never, entityId, recordId);
+  if (!told) return page;
+  const query = registeredSemanticQueryFromPinnedView(
+    view,
+    selection.selected.dataSourceQueryId,
+  );
+  const company = query?.legalEntityScope
+    ? url.searchParams.get(query.legalEntityScope.operand.parameterId)
+    : null;
+  const start = page.html.indexOf('>', at) + 1;
+  return {
+    ...page,
+    html: `${page.html.slice(0, start)}${lossNoticesHtml({ entityId, recordId }, told, mergeRecordLink(view, selection.surfaces, company))}${page.html.slice(start)}`,
+  };
+}
+/** A type that books, or is booked as, a single unit: no other page asks. */
+const mayBeLost = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  entityId: string,
+): boolean =>
+  parsePinnedOperationCatalog(view.projections.operation.payload).some(
+    (op) =>
+      'booking' in op &&
+      op.booking?.operation === 'return' &&
+      op.booking.kind === 'unit' &&
+      [op.booking.ownerEntity, op.booking.resourceEntity].includes(entityId),
+  );
 
 /** The companies this person may open; none when they may not list them. */
 async function openAccountsCompanies(

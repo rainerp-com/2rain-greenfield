@@ -83,6 +83,7 @@ import {
   readMergeDocuments,
   standingMerges,
 } from './record-merge-state.js';
+import { isLossLine } from './loss-report-line.js';
 import { pricedCustomer } from '../../runtime/src/priced-customer.js';
 import { DOCGEN_LINE_CAP } from '../../canonical-model/src/document-generation.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
@@ -11571,7 +11572,10 @@ async function requireRelationTarget(
       relation.relationId,
     );
   }
-  if (relation.ownership === 'parentScopedChild') {
+  if (
+    relation.ownership === 'parentScopedChild' &&
+    !isLossLine(relation.relationId, recordId)
+  ) {
     for (const guard of parentGuards.filter(
       (candidate) => candidate.parentEntityId === target.entityId,
     )) {
