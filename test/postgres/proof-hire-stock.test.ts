@@ -1,4 +1,4 @@
-// postgres-suite: postgres-304 (estimate 300 s)
+// postgres-suite: postgres-316 (estimate 300 s)
 /**
  * PROOF-1, SCENARIOS-HIRE.md S14 to S16, S18 to S24, S26 to S30 and S44, with
  * pumps that are stock: booking, hand-over, return, exchange, check, repair,

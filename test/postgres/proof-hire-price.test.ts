@@ -1,4 +1,4 @@
-// postgres-suite: postgres-302 (estimate 285 s)
+// postgres-suite: postgres-318 (estimate 285 s)
 /**
  * PROOF-1, SCENARIOS-HIRE.md S1 to S4, S6, S8 and the money of S27: what the
  * time costs, billed at the end, along the way and by calendar month. Every
