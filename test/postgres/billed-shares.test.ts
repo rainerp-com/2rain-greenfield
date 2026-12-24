@@ -373,8 +373,11 @@ test(
                 await customer('New name'),
               ];
               const p = await project('Locks', [['Gate', '1000']], old);
-              const first = (await press(p, ['40'])).documentId!;
-              assert.equal(await issue(first, '400'), 'succeeded');
+              const still = await project('Old locks', [['Gate', '1000']], old);
+              for (const each of [p, still]) {
+                const first = (await press(each, ['40'])).documentId!;
+                assert.equal(await issue(first, '400'), 'succeeded');
+              }
               await reheaded(p.id, { client: one });
               assert.match(
                 await said(press(p, ['100'])),
@@ -387,6 +390,13 @@ test(
                 ['40000', '60000'],
                 'a merge of two customers left the rest unbilled',
               );
+              // A record that still names the old one is told whom to set.
+              assert.match(
+                await said(press(still, ['100'])),
+                /^Gate on Old locks is billed already, on FN-\d+, to the customer that the customer of this record was merged into\. Set that customer on this record, then press again\./u,
+              );
+              await reheaded(still.id, { client: one });
+              assert.equal((await press(still, ['100'])).drafted, 1);
             },
           );
 

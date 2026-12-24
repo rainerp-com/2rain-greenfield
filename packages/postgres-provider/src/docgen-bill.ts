@@ -83,6 +83,7 @@ import {
   auditFieldId,
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
+import { mergedInto } from './record-merge-state.js';
 import {
   recordSuppliedLines,
   suppliedClaims,
@@ -1617,11 +1618,30 @@ export async function executeBill(
             const other = elsewhereBilled.find(
               (row) => row.currency !== currency,
             );
+            // This record still names a customer who was merged away: the one
+            // to set is the customer of now, whom those bills belong to.
+            const now =
+              !other && party && partyTypeOf
+                ? (
+                    await mergedInto(
+                      client,
+                      storage,
+                      partyTypeOf.entityId,
+                      [party],
+                      (run) => withModuleRuntimeRole(client, run),
+                    )
+                  ).get(party)
+                : undefined;
+            const merged =
+              now !== undefined &&
+              elsewhereBilled.every((row) => row.party === now);
             refusals.push(
               ofTaken(
                 other
                   ? `${nameOf(line)} is billed in ${other.currency} already, on ${names}. The rest of a line is billed in the same currency: set the currency back, or ${undo} first.`
-                  : `${nameOf(line)} is billed to another customer already, on ${names}. The rest of a line goes to the same customer: set the customer back, or ${undo} first.`,
+                  : merged
+                    ? `${nameOf(line)} is billed already, on ${names}, to the customer that the customer of this record was merged into. Set that customer on this record, then press again.`
+                    : `${nameOf(line)} is billed to another customer already, on ${names}. The rest of a line goes to the same customer: set the customer back, or ${undo} first.`,
                 'The rest of a line goes to the same customer, in the same currency, as what is billed of it already.',
                 reads,
               ),
