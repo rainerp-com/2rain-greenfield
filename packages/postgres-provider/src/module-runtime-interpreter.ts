@@ -1521,7 +1521,11 @@ export class PostgresModuleRuntimeInterpreter
     );
   }
   takeBackRefusal(error: unknown): string | null {
-    return mirrorRefusalSentence(error);
+    const { sentence } = (error ?? {}) as { readonly sentence?: unknown };
+    return (
+      mirrorRefusalSentence(error) ??
+      (typeof sentence === 'string' ? sentence : null)
+    );
   }
 
   /** STEPS-1 (c): what an engine action of the list drafted, in its transaction. */

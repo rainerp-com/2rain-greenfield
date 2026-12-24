@@ -202,7 +202,15 @@ export const LOST_CASES: readonly LostCase[] = [
       await w.report(rental, w.day(-3));
       const [bill] = await w.bills(known);
       const paid = await w.pay(bill!.id, '100');
-      await refused(w, UNDO, rental, /payment|money|used|applied/iu);
+      await refused(
+        w,
+        UNDO,
+        rental,
+        new RegExp(
+          `Invoice ${bill!.number!} cannot be made void: ${paid.number} is used on it`,
+          'u',
+        ),
+      );
       await paid.release();
       await w.undo(rental);
     },
@@ -285,22 +293,6 @@ export const LOST_CASES: readonly LostCase[] = [
         assert.doesNotMatch(JSON.stringify(reviewed), /9400/u);
       });
       await w.report(rental, w.day(-3));
-    },
-  },
-  {
-    name: 'a booking that began after the loss and before the press counts as a later one',
-    async run(w) {
-      const unit = await w.unit('Loader 12');
-      // Agreed until five days ago, and still out.
-      const rental = await w.out('Hire 12', unit, 10, -5);
-      const next = await w.agreedRental(w.make, 'Next hire', at(-2), at(4));
-      await w.daysBack(6, () => w.book(next, unit, at(-2), at(4)));
-      const reviewed = await w.report(rental, w.day(-3));
-      assert.match(
-        w.said(reviewed),
-        new RegExp(`booked for later: ‹[^›]*${next}›, ${w.day(-2)}`, 'u'),
-      );
-      assert.deepEqual(await w.marked(next), [unit]);
     },
   },
 ];
@@ -425,6 +417,25 @@ export const LOST_BARE_CASES: readonly LostCase[] = [
         /The cost of .* in stock is not fully known .* Enter the missing cost/u,
         w.lostOn(w.day(-3)),
       );
+    },
+  },
+  {
+    name: 'a booking that began after the loss and before the press counts as a later one',
+    async run(w) {
+      const unit = await w.unit('Loader 12');
+      // Agreed until five days ago, and still out.
+      const next = await w.agreedRental(w.make, 'Next hire', at(-2), at(4));
+      const rental = await w.out('Hire 12', unit, 10, -5, 'CAD', {
+        rental: next,
+        from: -2,
+        until: 4,
+      });
+      const reviewed = await w.report(rental, w.day(-3));
+      assert.match(
+        w.said(reviewed),
+        new RegExp(`booked for later: ‹[^›]*${next}›, ${w.day(-2)}`, 'u'),
+      );
+      assert.deepEqual(await w.marked(next), [unit]);
     },
   },
 ];

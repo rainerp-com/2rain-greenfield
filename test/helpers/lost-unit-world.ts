@@ -334,6 +334,8 @@ export async function lostOver(
     daysAgo: number,
     until = 5,
     currency = 'CAD',
+    /** Another booking of the unit, made before this one went out. */
+    next?: { readonly rental: string; readonly from: number; until: number },
   ) => {
     const [starts, ends] = [at(-daysAgo), at(until)];
     const rental = await w.agreedRental(
@@ -356,8 +358,14 @@ export async function lostOver(
       starts,
       ends,
     );
-    await daysBack(daysAgo + 1, () => w.book(rental, unitId, starts, ends));
-    await moveUnit(rental, 'start', await instant(starts));
+    await daysBack(daysAgo + 1, async () => {
+      await w.book(rental, unitId, starts, ends);
+      if (next)
+        await w.book(next.rental, unitId, at(next.from), at(next.until));
+    });
+    // With another booking waiting it was written down on the day itself.
+    if (next) await daysBack(daysAgo - 0.5, () => moveUnit(rental, 'start'));
+    else await moveUnit(rental, 'start', await instant(starts));
     return rental;
   };
   const day = (days: number) => at(days).slice(0, 10);
@@ -523,6 +531,7 @@ export async function lostOver(
       arguments: { lines: [{ applicationId, target: invoice, amount }] },
     });
     return {
+      number: await numberOf(TYPES.payment, recordId),
       release: async () =>
         world.invoke('custom_customer_payment_uses_archive', {
           recordId,
@@ -639,7 +648,6 @@ export async function lostOver(
         'UPDATE platform.ledger_companies SET closed_through=$2 WHERE company_id=$1',
         [COMPANY, through],
       ),
-    daysBack,
     exchange,
     date,
     live,

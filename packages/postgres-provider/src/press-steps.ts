@@ -923,6 +923,7 @@ export async function takeBackPlan(
         });
     }
   }
+  await refuseUsed(read, company, invoices);
   await refuseCredited(read, record, company, invoices, press.at);
   const identities = slips.flatMap((slip) =>
     slip.identities.map((one) => ({
@@ -991,6 +992,101 @@ function putBackOperation(
       op.effect.moves?.some(({ entityId }) => entityId === entity) &&
       op.operationId !== take.operationId,
   )?.operationId;
+}
+
+/** Rule 6: an invoice of the press that money was used on, or that a credit
+ * takes lines of, is not made void: what relies on it is named, with the way
+ * out. The void asks once more under its own locks. */
+async function refuseUsed(
+  read: PressStepRead,
+  company: string,
+  invoices: TakeBackPlan['invoices'],
+): Promise<void> {
+  const { client, storage, view, scope, under } = read;
+  const items = catalogOf(view).flatMap((op) =>
+    'openItem' in op && op.openItem ? [op.openItem] : [],
+  );
+  const link = (entity: Entity, relationId: string) =>
+    identifier(
+      storage.relations.find(
+        (one) =>
+          one.relationId === relationId &&
+          one.sourceEntityId === entity.entityId,
+      )!.relationColumn.physicalName,
+    );
+  /** The live rows that name a record by a link. */
+  const naming = async (
+    entityId: string,
+    relationId: string,
+    recordId: string,
+    of?: string,
+  ) => {
+    const entity = entityOf(storage, entityId);
+    const { rows } = await under(() =>
+      client.query<{ id: string }>(
+        `SELECT DISTINCT ${of ? link(entity, of) : identifier(entity.recordIdentity.column)}::text AS id FROM ${fulfillmentTable(entity)}
+          WHERE tenant_id=$1 AND environment_id=$2 AND ${link(entity, relationId)}=$3 AND ${identifier(entity.archive.archivedAtColumn)} IS NULL ORDER BY 1`,
+        [scope.tenantId, scope.environmentId, recordId],
+      ),
+    );
+    return rows.map(({ id }) => id);
+  };
+  for (const invoice of invoices) {
+    const found: string[] = [];
+    const uses = new Set<string>();
+    for (const binding of items) {
+      if (
+        binding.bindingVersion !== 'openItem.apply/v1' ||
+        binding.target.entityId !== invoice.entityId ||
+        uses.has(binding.application.entityId)
+      )
+        continue;
+      const { application, source } = binding;
+      uses.add(application.entityId);
+      for (const recordId of await naming(
+        application.entityId,
+        application.targetRelationId,
+        invoice.recordId,
+        application.sourceRelationId,
+      )) {
+        const cells = await cellsOf(
+          read,
+          { entityId: source.entityId, recordId },
+          [source.numberFieldId],
+        );
+        found.push(
+          `${cells[source.numberFieldId] ?? 'a payment'} is used on it`,
+        );
+      }
+    }
+    const lines = items.flatMap((binding) =>
+      'item' in binding &&
+      binding.item.entityId === invoice.entityId &&
+      binding.item.lines
+        ? [binding.item.lines]
+        : [],
+    )[0];
+    const credits = lines
+      ? await creditLinesOn(
+          client,
+          {
+            storage,
+            operations: (
+              view.projections.operation.payload as { operations: unknown }
+            ).operations,
+            scope: { ...scope, company },
+          },
+          invoice.entityId,
+          await naming(lines.entityId, lines.relationId, invoice.recordId),
+        )
+      : [];
+    for (const number of new Set(credits.map((one) => one.number)))
+      found.push(`credit ${number} takes back lines of it`);
+    if (found.length)
+      stop(
+        `Invoice ${invoice.number} cannot be made void: ${[...new Set(found)].join('; ')}. Release what is used on it and void its credits first. Nothing was undone.`,
+      );
+  }
 }
 
 /** Rule 15: rent of this record on another invoice that was credited since the
