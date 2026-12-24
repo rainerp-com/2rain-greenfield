@@ -590,8 +590,8 @@ function workedOutFields(
   return load;
 }
 
-/** The posting service names a built-in document by the capability that posted
- * it: a goods receipt is `northstar.purchasing:record.goods_receipt`. */
+/** The posting service files a built-in document under the namespace of the
+ * capability that posted it, as a "record", not as the entity it is. */
 const POSTED_BY = [
   INVENTORY_POSTING_CAPABILITY_ID,
   RECEIVING_CAPABILITY_ID,

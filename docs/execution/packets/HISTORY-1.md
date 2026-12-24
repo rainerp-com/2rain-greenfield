@@ -58,16 +58,14 @@ Whoever may open a record will read there **which colleague** changed it, and th
 - Files, photos, bookings, clocked time and emails have records of their own and are not in the list. An export of the list, and a search over all records, are not built.
 - The page budget is unmoved, as no shipped page has the part.
 
-## Controls (each run red and restored in the lane)
-`history-unreadable-field-left-out`, `history-item-cost-withheld`, `history-lines-need-their-right`, `history-names-ask-the-right`, `history-unrecorded-change-said`, `history-amount-in-its-currency`, `history-only-where-asked`.
+## Controls (all 17 run red and restored in the lane on round 2)
+- Round 1: `history-unreadable-field-left-out`, `history-item-cost-withheld`, `history-lines-need-their-right`, `history-names-ask-the-right`, `history-unrecorded-change-said`, `history-amount-in-its-currency`, `history-only-where-asked`.
+- B1 `history-nothing-left-out-not-said`; B2 `history-posting-is-no-stage`, `history-posting-moves-its-choice`, `history-posting-is-found`; B3 `history-text-is-text`; B4 `history-typed-before-it-was-worked-out`; order `history-in-the-order-stored`; lines `history-each-line-judged`, `history-lines-in-bounded-reads`; names `history-another-company-not-named`.
 
-## Gates (PostgreSQL 16, Node 22.22.2, the machine's Chromium)
-- **Static:** typecheck 0 errors; eslint and prettier clean on touched files; `regen-shared --check` current; `check:schema` passes on 294 migrations; `expected-red validate` OK.
-- **PostgreSQL:** `change-history` 8/0 and `change-history-clicks` 1/0 on the last product code; `application-grants` 4/0, `engine-grants-explicit` 6/0, `staff-open-kinds` 1/0.
-- **Unit and integration:** the 209 files that touch Customize, the compiler's catalogs or the pages, and all of `test/integration`: 3,047 passed; one red, put right (next line). `part-pairs` 105/0 and its six shares 723/0.
-- **One hand-kept guard changed, on purpose:** `g16-linked-reads-s2`, "no reader of a change document reads its values", knows this reader now and asserts that it asks for the right before it takes a value out; 30/0 after it.
-- **Architecture,** the whole folder: red only what this sandbox cannot do, as in BATCH-268: `dependency-boundaries` 3 and `repository-hygiene` 1 (a real Docker), `test-lock-observability` 2 (user root).
-- **Not verified:** the full CI; the Customize form clicked in a browser (its form and the assistant's draft are compared in a unit test); a record with hundreds of lines, timed.
+## Gates, round 2 (PostgreSQL 16, Node 22.22.2, the machine's Chromium)
+@@GATES@@
+- **Clicked:** the Customize form too, from the choice through Approve and Activate to the list on a record made before (`change-history-form-clicks`).
+- **Not verified:** the full CI; a corrected hand-over or an exchange on PostgreSQL (the words "Hand-over or return corrected", one row for each press, only in a unit test); the plan on a large table; the design under the production database owner.
 
 ## Test it yourself
 1. In the local demo open Customize, "Changes on the page", choose an item: "list its changes on its page"; approve and publish.
