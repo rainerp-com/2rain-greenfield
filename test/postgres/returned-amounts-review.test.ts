@@ -6,6 +6,7 @@
  * prepares the review, before any storage is staged.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
@@ -49,16 +50,52 @@ test('a review of a field whose amounts were typed in another currency is not pr
       const live = await base();
       assert.notEqual(live.releaseId, before.releaseId, 'CAD is not live');
 
-      // A signed-in owner cannot go back a version yet (Q13), so the pointer
-      // is put back by hand here, as going back leaves it.
-      await pool.query(
-        `UPDATE platform.active_release_pointers SET release_id=$1, fence=fence+1
-          WHERE pointer_id=$2`,
-        [before.releaseId, before.pointerId],
-      );
+      // A signed-in owner cannot go back a version yet (Q13), so what going
+      // back leaves is written by hand: the earlier release live again, at the
+      // next fence, by a swap that was verified.
+      const fence = live.fence + 1;
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query("SET LOCAL session_replication_role='replica'");
+        const attempt = randomUUID();
+        for (const [table, id] of [
+          ['release_activation_swap_receipts', 'swap_receipt_id'],
+          [
+            'release_activation_verification_receipts',
+            'verification_receipt_id',
+          ],
+        ] as const)
+          assert.equal(
+            (
+              await client.query(
+                `INSERT INTO platform.${table}
+                 SELECT (jsonb_populate_record(row,jsonb_build_object('${id}',gen_random_uuid(),'activation_attempt_id',$1::uuid,'fence',$2::bigint))).*
+                   FROM platform.${table} row
+                  WHERE pointer_id=$3 AND activated_release_id=$4 AND fence=$5`,
+                [
+                  attempt,
+                  fence,
+                  before.pointerId,
+                  before.releaseId,
+                  before.fence,
+                ],
+              )
+            ).rowCount,
+            1,
+          );
+        await client.query(
+          'UPDATE platform.active_release_pointers SET release_id=$1, fence=$2 WHERE pointer_id=$3',
+          [before.releaseId, fence, before.pointerId],
+        );
+        await client.query('COMMIT');
+      } finally {
+        client.release();
+      }
+      assert.deepEqual(await base(), { ...before, fence });
       await review.drafting.requestStaffReview(usd, owner, {
         ...before,
-        fence: live.fence + 1,
+        fence,
       });
       assert.deepEqual(
         (await review.prepareRequested()).map((outcome) =>

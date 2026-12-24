@@ -149,7 +149,8 @@ const NO_RECORD = [
     module_storage_reference_counts module_storage_root_membership
     module_storage_tightening_debt schema_migrations
     semantic_aggregate_anchor_discrepancies semantic_aggregate_anchors
-    semantic_aggregate_generations staff_role_narrowings staff_store_mode staff_workflow_decision_openings
+    semantic_aggregate_generations staff_change_admissions staff_role_narrowings
+    staff_store_mode staff_workflow_decision_openings
     workflow_start_limits`,
     'north_star_internal',
   ),
@@ -160,6 +161,7 @@ const NO_RECORD = [
     ai_employee_decisions ai_employee_issuances ai_settings
     analysis_budget_counters analysis_leases analysis_reservations
     analysis_run_controls analysis_runs app_package_revisions
+    assistant_chat_openings assistant_spending_calls assistant_spending_limits
     bank_deposit_items bank_deposits bank_line_posts
     bank_outstanding_items bank_reconciliation_events
     bank_reconciliation_matches bank_reconciliations bank_statement_lines
