@@ -175,6 +175,11 @@ export async function createPilotApplication(options: {
       person: TrustedRequestContext,
     ) => Promise<OpenReviewKinds>;
   };
+  /**
+   * COUNT-BOOKS-1: counts, scrap and damage post into the books. Absent (every
+   * deployment today) they are refused there in words, as before.
+   */
+  stockDifferences?: 'open';
   /** SIGNIN-KEY-1 (A2): the chat's counted model. Absent (the default), no chat. */
   chat?: Parameters<typeof staffChat>[3];
   identityCa?: Buffer;
@@ -253,6 +258,9 @@ export async function createPilotApplication(options: {
       new ObservabilityMetrics(),
       {
         ...(approvalPool ? { approvalPool } : {}),
+        ...(options.stockDifferences === 'open'
+          ? {}
+          : { stockDifferences: 'closed' as const }),
         ...(options.confirmationGrantRows
           ? { confirmationGrantRows: options.confirmationGrantRows }
           : {}),

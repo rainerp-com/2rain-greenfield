@@ -94,6 +94,7 @@ import type { Pool, PoolClient } from 'pg';
 import { INVENTORY_CONTRACT_V1 } from '../../domain/src/inventory/contracts.js';
 import { stockCostSentence } from '../../canonical-model/src/stock-cost.js';
 import { lockFinishedRecord } from './document-stock-finish.js';
+import { stockDifferenceSentence } from './stock-difference.js';
 import { stockFinishSentence } from '../../canonical-model/src/stock-finish.js';
 import {
   canonicalStockTrackingNumber,
@@ -2857,6 +2858,13 @@ export class PostgresInventoryPostingService {
             : undefined;
         const review = {
           ...(costColumns ? { costColumns } : {}),
+          // COUNT-BOOKS-1: the costs stated for what was found, and the figures read.
+          ...(legacyApproval.difference?.foundCosts && {
+            foundCosts: legacyApproval.difference.foundCosts,
+          }),
+          ...(legacyApproval.difference?.digest && {
+            differenceDigest: legacyApproval.difference.digest,
+          }),
           transaction: parsed.transactionId,
           sourceId: parsed.sourceId,
           sourceType: parsed.sourceType,
@@ -3299,11 +3307,12 @@ export class PostgresInventoryPostingService {
             "SELECT set_config('north_star.creation_action',$1,true)",
             [SUPPLIER_RETURN_CAPABILITY_ID],
           );
-        await client.query('SELECT platform.stock_finish_legacy($1,$2,$3)', [
-          legacyApproval.grantId,
-          ids.invocationId,
-          parsed.transactionId,
-        ]);
+        await client.query(
+          legacyApproval.difference
+            ? 'SELECT platform.stock_finish_difference($1,$2,$3)'
+            : 'SELECT platform.stock_finish_legacy($1,$2,$3)',
+          [legacyApproval.grantId, ids.invocationId, parsed.transactionId],
+        );
         if (sendsBack)
           await client.query(
             "SELECT set_config('north_star.creation_action',$1,true)",
@@ -13450,7 +13459,9 @@ export function translateInventoryPostingError(error: unknown): unknown {
         named.startsWith('stockCost.beforeCost: ')
         ? stockCostSentence(named)
         : // MAKE-STOCK-1: the cost of finished goods, in the ledger's words.
-          (stockFinishSentence(named) ?? STOCK_BOOKS_REFUSALS[named])
+          (stockFinishSentence(named) ??
+          stockDifferenceSentence(named) ??
+          STOCK_BOOKS_REFUSALS[named])
       : undefined;
   if (booksRefusal)
     return postingError(
@@ -13460,11 +13471,13 @@ export function translateInventoryPostingError(error: unknown): unknown {
       // this refusal in its own plain words; the reason names no record.
       postgresErrorProperty(error, 'message') === 'ledger.costObjectUnavailable'
         ? { reason: 'costRecordUnavailable' }
-        : // BOOKING-TIMES-1: a stated time the booking page answers itself.
-          postgresErrorProperty(error, 'message') ===
-            'stockAccounting.beforeBooks'
-          ? { reason: 'beforeBooks' }
-          : {},
+        : named === 'stockAccounting.costOrder'
+          ? { reason: 'costOrder' }
+          : // BOOKING-TIMES-1: a stated time the booking page answers itself.
+            postgresErrorProperty(error, 'message') ===
+              'stockAccounting.beforeBooks'
+            ? { reason: 'beforeBooks' }
+            : {},
     );
   if (
     code === 'P0001' &&

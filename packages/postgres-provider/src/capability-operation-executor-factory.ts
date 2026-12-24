@@ -33,6 +33,9 @@ export interface PostgresCapabilityOperationExecutorContext {
   readonly queryGateway: SemanticQueryGateway;
   /** Only the serving ingress can affirm that no live read filters apply. */
   readonly unfilteredQueries?: boolean;
+  /** COUNT-BOOKS-1: absent, a count posts into the books; a deployment says
+   * `closed` until that is opened there. */
+  readonly stockDifferences?: 'closed';
   readonly releaseContentHash: string;
   readonly releaseId: string;
   /**

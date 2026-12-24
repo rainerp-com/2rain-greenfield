@@ -1,0 +1,278 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
+import type { TaskStepPreview } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import {
+  registeredSemanticQueryFromPinnedView,
+  SEMANTIC_QUERY_REQUEST_VERSION,
+} from '../../packages/runtime/src/semantic-query-gateway.js';
+import { COMPANY } from '../agent/agent-world.js';
+import type { withStockDocuments } from './document-stock-world.js';
+import type { partReturns } from './part-return-world.js';
+
+type World = Parameters<Parameters<typeof withStockDocuments>[1]>[0];
+type Parts = Awaited<ReturnType<typeof partReturns>>;
+export interface Counted {
+  readonly item: string;
+  readonly physical: string;
+  readonly number?: string;
+}
+export type Step = {
+  readonly operation: string;
+  readonly recordId: string;
+  readonly expectedRevision: number;
+};
+
+/** COUNT-BOOKS-1: counts and stock documents posted as the page posts them:
+ * the preview first, then the yes with exactly what the preview carries. */
+export async function countBooks(
+  w: Pick<World, 'world' | 'runtime' | 'manager' | 'ns' | 'location' | 'pool'>,
+  p: Pick<Parts, 'scoped' | 'account' | 'accounts' | 'reconcile'>,
+) {
+  const { world, runtime, manager, ns, pool } = w;
+  const differences = randomUUID();
+  const account = (active = true, id = differences, code = '5200') =>
+    p.scoped((db) => p.account(db, id, code, 'stock_differences', active));
+  const revisionOf = async (entity: string, record: string) =>
+    (await world.read(entity, record)).revision;
+  const command = async (
+    action: string,
+    recordId: string,
+    expectedRevision: number,
+  ) => {
+    const result = await world.invoke('stock_count_' + action, {
+      recordId,
+      expectedRevision,
+    });
+    assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+    return result.readBack!.revision;
+  };
+  /** A count of these items alone, reviewed. */
+  const reviewed = async (
+    lines: readonly Counted[],
+    options: { kind?: string; supersedes?: string; location?: string } = {},
+  ): Promise<Step> => {
+    const id = randomUUID();
+    await world.create(
+      'stock_count',
+      {
+        kind: `${ns}option.stock_count_kind_${options.kind ?? 'initial'}`,
+        state: `${ns}option.stock_count_state_draft`,
+        location_id: options.location ?? w.location,
+        counted_at: new Date().toISOString(),
+        reason_code: 'PHYSICAL_COUNT',
+        reason_narrative: 'Monthly count',
+        // Lists nothing by itself: only what this count names.
+        count_type: `${ns}option.stock_count_count_type_opening`,
+        counting_mode: `${ns}option.stock_count_counting_mode_open`,
+      },
+      options.supersedes ? { supersedes: options.supersedes } : {},
+      id,
+    );
+    for (const [index, line] of lines.entries())
+      await world.create(
+        'stock_count_line',
+        {
+          line_number: String(index + 1),
+          item_id: line.item,
+          unit_id: 'EA',
+          physical_quantity: line.physical,
+          expected_quantity: '0',
+          counted_quantity: '0',
+          variance_quantity: '0',
+          ...(line.number === undefined
+            ? {}
+            : { tracking_number: line.number }),
+        },
+        { session: id },
+      );
+    // A correction lists what the corrected count named by itself.
+    const counting = await command('start', id, 1);
+    return {
+      operation: 'stock_count_post',
+      recordId: id,
+      expectedRevision: await command('review', id, counting),
+    };
+  };
+  /** Undo one posted count whole, up to its review. */
+  const reversal = async (count: string): Promise<Step> => {
+    const id = randomUUID();
+    await world.create(
+      'stock_count',
+      {
+        kind: `${ns}option.stock_count_kind_reversal`,
+        state: `${ns}option.stock_count_state_counting`,
+        location_id: w.location,
+        counted_at: new Date().toISOString(),
+        reason_code: 'REVERSE',
+        reason_narrative: 'Counted in the wrong bay',
+      },
+      { supersedes: count },
+      id,
+    );
+    return {
+      operation: 'stock_count_post',
+      recordId: id,
+      expectedRevision: await command('review', id, 1),
+    };
+  };
+  /** A stock document with a reason: scrap and damage are negative. */
+  const adjustment = async (
+    lines: readonly { item: string; quantity: string; number?: string }[],
+    reason = 'SCRAP',
+    at = new Date().toISOString(),
+  ): Promise<Step> => {
+    const id = randomUUID();
+    await world.create(
+      'inventory_transaction',
+      {
+        actor_id: 'fixture',
+        effective_at: at,
+        recorded_at: at,
+        reason_code: reason,
+        reason_narrative: 'Fell off the shelf',
+        source_id: id,
+        source_type: 'inventoryTransaction',
+        state: `${ns}option.inventory_transaction_state_draft`,
+        type: `${ns}option.inventory_transaction_type_adjustment`,
+      },
+      {},
+      id,
+    );
+    for (const [index, line] of lines.entries())
+      await world.create(
+        'inventory_transaction_line',
+        {
+          item_id: line.item,
+          [line.quantity.startsWith('-')
+            ? 'from_location_id'
+            : 'to_location_id']: w.location,
+          line_number: String(index + 1),
+          quantity: line.quantity,
+          unit_id: 'EA',
+          ...(line.number === undefined
+            ? {}
+            : { tracking_number: line.number }),
+        },
+        { transaction: id },
+      );
+    return {
+      operation: 'inventory_transaction_post',
+      recordId: id,
+      expectedRevision: 1,
+    };
+  };
+  const preview = (
+    step: Step,
+    answers?: Readonly<Record<string, string>>,
+  ): Promise<TaskStepPreview | null> =>
+    runtime.entry.run(manager, (view) =>
+      runtime.operationGateway.previewTaskStep(
+        view,
+        `${ns}operation.${step.operation}`,
+        {
+          recordId: step.recordId,
+          expectedRevision: step.expectedRevision,
+          company: COMPANY,
+          ...(answers && { answers }),
+        },
+      ),
+    );
+  const said = (shown: TaskStepPreview | null) => {
+    assert.ok(shown?.kind === 'preview', JSON.stringify(shown));
+    return shown;
+  };
+  /** The yes to what `shown` said. */
+  const confirm = (
+    step: Step,
+    shown: TaskStepPreview | null,
+    key: string = randomUUID(),
+  ) =>
+    world.invoke(
+      step.operation,
+      {
+        recordId: step.recordId,
+        expectedRevision: step.expectedRevision,
+        ...(shown?.kind === 'preview'
+          ? (shown.carries as Record<string, ImmutableJsonValue>)
+          : {}),
+      },
+      { idempotencyKey: key },
+    );
+  /** Read, then post. */
+  const post = async (
+    step: Step,
+    answers?: Readonly<Record<string, string>>,
+  ) => {
+    const shown = said(await preview(step, answers));
+    const result = await confirm(step, shown);
+    assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+    return shown;
+  };
+  /** Every line of the entries a document booked. */
+  const entry = async (record: string) =>
+    (
+      await pool.query<{ line: string }>(
+        `SELECT x.reason_code||' '||l.side||' '||a.kind_role_id||' '||l.amount AS line
+           FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id,environment_id,company_id,entry_id,currency_code)
+           JOIN platform.ledger_accounts a USING (tenant_id,environment_id,company_id,account_id)
+          WHERE x.record_id IN (SELECT DISTINCT m.transaction_id FROM platform.inventory_movement_facts m WHERE m.source_record_id=$1)
+          ORDER BY x.entry_number,l.line_number`,
+        [record],
+      )
+    ).rows.map((row) => row.line.replace('northstar.ledger:role.', ''));
+  /** Cents on Inventory and on Stock differences, debits less credits. */
+  const balances = async () => {
+    const { rows } = await pool.query<{ role: string; net: string }>(
+      `SELECT a.kind_role_id AS role,sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)::text AS net
+         FROM platform.ledger_lines l JOIN platform.ledger_accounts a USING (tenant_id,environment_id,company_id,account_id)
+        WHERE l.company_id=$1 GROUP BY 1`,
+      [COMPANY],
+    );
+    const of = (role: string) =>
+      Number(
+        rows.find((r) => r.role === 'northstar.ledger:role.' + role)?.net ?? 0,
+      );
+    return {
+      stock: of('inventory_asset'),
+      differences: of('stock_differences'),
+    };
+  };
+  /** The value page's own answer for one item. */
+  const value = async (item: string) => {
+    const read = await runtime.entry.run(manager, (view) => {
+      const query = registeredSemanticQueryFromPinnedView(
+        view,
+        `${ns}query.inventory_value_get`,
+      )!;
+      return runtime.queryGateway.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: query.queryId,
+        arguments: {
+          recordId: item,
+          includeArchived: false,
+          [query.legalEntityScope!.operand.parameterId]: COMPANY,
+        },
+      });
+    });
+    return ['on_hand', 'inventory_value', 'unvalued_quantity'].map(
+      (name) => read.records[0]!.values[`${ns}metric.${name}`],
+    );
+  };
+  return {
+    differences,
+    account,
+    revisionOf,
+    command,
+    reviewed,
+    reversal,
+    adjustment,
+    preview,
+    said,
+    confirm,
+    post,
+    entry,
+    balances,
+    value,
+  };
+}

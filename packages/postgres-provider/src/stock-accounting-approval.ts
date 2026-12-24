@@ -1,4 +1,5 @@
 import type { RegisteredCapabilityOperationExecutionRequest } from '../../runtime/src/semantic-operation-gateway.js';
+import type { StockDifferenceInput } from '../../canonical-model/src/stock-difference.js';
 import type { PostgresCapabilityOperationExecutorContext } from './capability-operation-executor-factory.js';
 import { approvalRequired } from './document-stock.js';
 
@@ -37,4 +38,9 @@ export function legacyStockApproval(
     binding,
   };
 }
-export type LegacyStockApproval = ReturnType<typeof legacyStockApproval>;
+export type LegacyStockApproval =
+  | (NonNullable<ReturnType<typeof legacyStockApproval>> & {
+      /** COUNT-BOOKS-1: a count or adjustment, booked against Stock differences. */
+      readonly difference?: StockDifferenceInput;
+    })
+  | undefined;

@@ -163,6 +163,8 @@ export function composeServingGateways(
     readonly writeInvariants: readonly ModuleWriteInvariantProvider[];
     readonly capabilityOperationExecutorFactories?: readonly PostgresCapabilityOperationExecutorFactory[];
     readonly approvalPool?: pg.Pool;
+    /** COUNT-BOOKS-1: see the executor context. */
+    readonly stockDifferences?: 'closed';
     readonly localDemoIdentity?: true;
     readonly monotonicMilliseconds?: () => number;
     readonly reportLimits?: Partial<Omit<ReportLimits, 'deadlineMs'>>;
@@ -380,6 +382,9 @@ export function composeServingGateways(
         verifyConfirmation:
           operationMediation.assertConfirmationGrant.bind(operationMediation),
         ...(options.approvalPool ? { approvalPool: options.approvalPool } : {}),
+        ...(options.stockDifferences
+          ? { stockDifferences: options.stockDifferences }
+          : {}),
         projection: release.projection,
         queryGateway: routed.queryGateway ?? queryGateway,
         unfilteredQueries: options.queryPolicyNarrowing === 'none',

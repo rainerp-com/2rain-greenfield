@@ -55,6 +55,10 @@ import {
   LineStockBinding,
 } from '../../canonical-model/src/line-stock.js';
 import {
+  postsStockDifference,
+  STOCK_DIFFERENCE_INPUT,
+} from '../../canonical-model/src/stock-difference.js';
+import {
   type OrderActionBinding,
   orderActionCatalog,
 } from '../../canonical-model/src/order-action.js';
@@ -1304,10 +1308,25 @@ export interface TaskStepPreviewRequest {
    * outcome is not known. When that try did commit, the answer is null.
    */
   readonly retryOf?: string;
+  /** COUNT-BOOKS-1: what was typed for `asks`, by its id. */
+  readonly answers?: Readonly<Record<string, string>>;
 }
 export type TaskStepPreview =
-  | ({ readonly kind: 'preview' } & Omit<OperationReview, 'input'>)
-  | { readonly kind: 'refused'; readonly message: string };
+  | ({
+      readonly kind: 'preview';
+      /** COUNT-BOOKS-1: keys the confirmed input carries beside the record,
+       * so the yes is bound to what this says. */
+      readonly carries?: Readonly<Record<string, ImmutableJsonValue>>;
+    } & Omit<OperationReview, 'input'>)
+  | {
+      readonly kind: 'refused';
+      readonly message: string;
+      /** COUNT-BOOKS-1: what a person has to say before it can be worked out. */
+      readonly asks?: readonly {
+        readonly id: string;
+        readonly label: string;
+      }[];
+    };
 
 /** BOOKING-EDGES-1: the stage the unit that goes out in an exchange takes over,
  * the one into which the record's own action put the first, and the action
@@ -2892,7 +2911,7 @@ export class SemanticOperationGateway {
     operationId: string,
     at: Pick<
       TaskStepPreviewRequest,
-      'recordId' | 'expectedRevision' | 'company' | 'retryOf'
+      'recordId' | 'expectedRevision' | 'company' | 'retryOf' | 'answers'
     >,
   ): Promise<TaskStepPreview | null> {
     assertRequestRuntimeView(view);
@@ -5363,6 +5382,9 @@ function assertClosedOperationArguments(
   // name what to take per line. Its executor checks every entry.
   if ('lineStock' in definition && definition.lineStock)
     admitted.add(LINE_STOCK_QUANTITIES);
+  // COUNT-BOOKS-1: the figures read before a count or adjustment is posted,
+  // and the costs stated for goods found. Its executor checks every entry.
+  if (postsStockDifference(definition)) admitted.add(STOCK_DIFFERENCE_INPUT);
   // EVERY-LINKED-1: a Bill button may be told up to which percent each line is
   // billed. Its executor refuses the key where lines are not billed in shares.
   if (
