@@ -39,7 +39,8 @@ Branch `packet/HISTORY-1` from `origin/main` 28e63b0b0. Map part 3 (EVERYDAY-MAP
 ## Customer B's pins, both texts compared with origin/main
 B's release, the prompt and the approver's text are the same bytes. Three digests moved, by additions only: the offers gained `changeHistoryOffers`; the schemas gained the kind `declareChangeHistory`; the words gained its line, and the line of `changeSet` its name. Nothing gone, no other line changed.
 
-## Numbers for the join
+## For the integrator
+- **A line from outside the record's own versions** (CREDIT-LIMIT-2: a limit of 0.00 that became empty once). One place: `recordChangesRead` in `record-changes-read.ts`, where `documents` is made from `shownRows`. Add one `ChangeDocument` there, by its time (the list is newest first; leave it out when it is older than the last one shown and `older` is true): the customer's own ID, `changes` with the limit's field by `auditFieldId`, 0.00 to `CLEARED`, the live release's ID, `channel: 'SYSTEM'`. `changesFrom` then tells it as one row, asks the reader's right to the field, and shows no "Not recorded" row for the same step. Never add it to the finished list: there both would stand, and no right would be asked. The row says "Automatic"; to name the change that did it, give `ChangeDocument` a name for it, used in `author` and in `whoWords`. Not built here.
 - **Migration 0294** in the lane: the stream refuses a gap (0293 is the last on this base). 0297 is the one reserved for it: renumber at the join, also in the control that names the file. No function is replaced. The schema picture was made on a cluster that sorts bytes (BATCH-268's way) and differs only by the column, its sequence, the function and its EXECUTE to `north_star_runtime`.
 - **Reader** `CHANGE_HISTORY_OPERATION_READER` 219, provisional; `line-host.test.ts` lists it. **Shards** 356 and 357, five files.
 - `part-pairs.json`: the new part goes together with every other one, in both orders; no refusal.
