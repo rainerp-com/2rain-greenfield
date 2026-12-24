@@ -330,7 +330,9 @@ export async function previewDifference(
         else
           missing.push(
             typed
-              ? `Line ${line.number}, ${label(line)}: “${typed}” is not a cost.`
+              ? !currency && STATED_COST.test(typed)
+                ? `Line ${line.number}, ${label(line)}: “${typed}” needs its currency, such as CAD ${typed}.`
+                : `Line ${line.number}, ${label(line)}: “${typed}” is not a cost.`
               : `Line ${line.number}, ${label(line)}, was found and has no known cost.`,
           );
       }

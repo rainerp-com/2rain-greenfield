@@ -97,6 +97,7 @@ test('COUNT-BOOKS-1 units', { timeout: 900_000 }, async (t) =>
         { scoped, account, agrees: async () => ({}) } as never,
       );
       await c.account();
+      let priced = false;
       /** Drills found with a cost, each under its own number. */
       const drills = async (name: string, ...numbers: string[]) => {
         const item = await w.pages.item('unit', name);
@@ -108,10 +109,19 @@ test('COUNT-BOOKS-1 units', { timeout: 900_000 }, async (t) =>
           asked?.kind === 'refused' && asked.asks,
           JSON.stringify(asked),
         );
-        await c.post(
-          count,
-          Object.fromEntries(asked.asks.map(({ id }) => [id, '100'])),
-        );
+        const costs = (typed: string) =>
+          Object.fromEntries(asked.asks!.map(({ id }) => [id, typed]));
+        if (!priced) {
+          // This company has booked in no currency yet, so the cost names its own.
+          const bare = await c.preview(count, costs('100'));
+          assert.ok(bare?.kind === 'refused');
+          assert.match(
+            bare.message,
+            /“100” needs its currency, such as CAD 100\./u,
+          );
+        }
+        priced = true;
+        await c.post(count, costs('CAD 100'));
         return { item, count };
       };
       const scrap = async (item: string, number: string, location = w.yard) =>

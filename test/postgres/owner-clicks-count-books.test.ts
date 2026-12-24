@@ -114,38 +114,41 @@ test('an owner alone counts stock into the books, scraps one and takes the count
         ) => {
           assert.deepEqual(await stockRows(o, 'Inventory value'), values, when);
           const { trial } = await booksOnScreen(o, 'Seal kit');
-          const row = (code: string) =>
-            trial
+          /** Debit less credit, as the trial balance shows it. */
+          const net = (code: string) => {
+            const row = trial
               .find((table) => table.caption === 'Account balances')!
               .rows.find((cells) => cells[1] === code);
-          assert.equal(row('1200')?.[4], inventory, when + ': Inventory');
-          assert.equal(
-            row('5200')?.[4] ?? '0.00',
-            differences,
-            when + ': Stock differences',
-          );
+            return !row || row[5] === '0.00'
+              ? (row?.[4] ?? '0.00')
+              : '-' + row[5]!;
+          };
+          assert.equal(net('1200'), inventory, when + ': Inventory');
+          assert.equal(net('5200'), differences, when + ': Stock differences');
         };
 
         await startBlindCount(o);
         const count = 'CNT-000001';
+        // Made before the count and never received: on the page with nothing.
+        const clamp = ['Hose clamp', '0', '—', '0.00', '0'];
         await openCount(o, count);
         assert.deepEqual(
           await countedLines(o),
-          [['Seal kit', '—', '—', '—']],
+          [clamp, ['Seal kit', '—', '—', '—']],
           'a blind count shows what is expected',
         );
         await enterCounts(o, { 'Seal kit': '6' });
         assert.match(await countTask(o, 'Review'), /Review: done/u);
         await openCount(o, count);
         assert.deepEqual(await countedLines(o), [['Seal kit', '7', '6', '-1']]);
-        await o.press('Post');
+        await o.inDialog('Post');
         assert.match(
-          await o.text(),
+          await o.inDialog('Review Post'),
           /has no account for stock differences yet, so nothing was posted and stock did not change\. On the company page, use Put account/u,
         );
         await shows(
           'after the refusal',
-          [['Seal kit', '7', 'CAD 2.67', 'CAD 18.69', '0']],
+          [clamp, ['Seal kit', '7', 'CAD 2.67', 'CAD 18.69', '0']],
           '18.69',
           '0.00',
         );
@@ -174,7 +177,7 @@ test('an owner alone counts stock into the books, scraps one and takes the count
         );
         await shows(
           'after the count',
-          [['Seal kit', '6', 'CAD 2.67', 'CAD 16.02', '0']],
+          [clamp, ['Seal kit', '6', 'CAD 2.67', 'CAD 16.02', '0']],
           '16.02',
           '2.67',
         );
@@ -189,7 +192,7 @@ test('an owner alone counts stock into the books, scraps one and takes the count
           'Line 1 product',
           'Seal',
           'Seal kit',
-          'Seal kit PART-AX19 EA',
+          'Seal kit PART-AX19 · EA',
         );
         await o.choose(
           'Line 1 from location',
@@ -207,7 +210,7 @@ test('an owner alone counts stock into the books, scraps one and takes the count
         assert.match(await o.inDialog('Confirm Post'), /Post: done/u);
         await shows(
           'after the damage',
-          [['Seal kit', '5', 'CAD 2.67', 'CAD 13.35', '0']],
+          [clamp, ['Seal kit', '5', 'CAD 2.67', 'CAD 13.35', '0']],
           '13.35',
           '5.34',
         );
@@ -218,12 +221,12 @@ test('an owner alone counts stock into the books, scraps one and takes the count
         await o.press('New');
         await o.choose('Location', 'North', 'North depot', 'North depot NORTH');
         await o.fill('Narrative', 'Found behind the rack');
-        await o.fill('Count type', 'Opening count');
+        await o.fill('Count type', 'Opening inventory');
         await o.choose(
           'Line 1 product',
           'Hose',
           'Hose clamp',
-          'Hose clamp PART-HS20 EA',
+          'Hose clamp PART-HS20 · EA',
         );
         await o.fill('Line 1 physical count', '2');
         await o.press('Save draft');
@@ -234,9 +237,9 @@ test('an owner alone counts stock into the books, scraps one and takes the count
         assert.match(await countTask(o, 'Review'), /Review: done/u);
         const found = 'CNT-000002';
         await openCount(o, found);
-        await o.inDialog('Post', 'Review');
+        await o.inDialog('Post');
         assert.match(
-          await o.inDialog('Review'),
+          await o.inDialog('Review Post'),
           /Hose clamp, was found and has no known cost\. This waits until somebody gives it a cost/u,
         );
         await o.inDialog('Edit inputs');
@@ -245,7 +248,7 @@ test('an owner alone counts stock into the books, scraps one and takes the count
           '3.25',
         );
         assert.match(
-          await o.inDialog('Review', 'Confirm Post'),
+          await o.inDialog('Review Post', 'Confirm Post'),
           /CAD 6\.50 goes from 5200 Stock differences to Inventory\./u,
         );
         assert.match(await o.inDialog('Confirm Post'), /Post: done/u);
@@ -266,9 +269,9 @@ test('an owner alone counts stock into the books, scraps one and takes the count
         clock.mark('found');
 
         await openCount(o, count);
-        await o.inDialog('Reverse', 'Review');
+        await o.inDialog('Reverse');
         await o.fill('Reason', 'Counted in the wrong bay');
-        await o.inDialog('Review', 'Confirm Reverse');
+        await o.inDialog('Review Reverse', 'Confirm Reverse');
         assert.match(await o.inDialog('Confirm Reverse'), /Reverse: done/u);
         await shows(
           'after the reversal',
