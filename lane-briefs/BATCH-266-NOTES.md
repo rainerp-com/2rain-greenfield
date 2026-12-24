@@ -5,14 +5,15 @@ Order: as listed. A piece that is late is left out and comes later; the order of
 Its migration (0273 there) and reader 197 are provisional; the control files of DELIVER-UNIT-1 and X9-S1B-KERNEL name the file. It replaces `booking_linked_state`: if another piece restates it, join the two bodies. The unit's stock keys stay first in the lock plan of LEDGER-ENTRIES-1. Its record gets real gate results.
 ## 2. EVERY-LINKED-1: JOIN NOW at 3a7695b46 or later (ACCEPTED)
 It contains MANY-MAKERS-1 and BILLED-CHARGE-1 (264 has them, with 0274 and 0275): its own 0274 comes after 0275 and starts from 0275's text of the two functions. A line billed by a "Bill lines" button made in Customize was free to change after Issue: with this piece it is held; prove it on the joined tree.
-## 3. PAUSE-RENT-1: WAIT
+## 3. PAUSE-RENT-1: JOIN NOW at cf70dc058 or later (ACCEPTED; one small fix and its record follow: merge them when they are there)
+Its migration is renumbered after EVERY-LINKED-1's.
 ## 4. PRICE-KIND-1: WAIT
-## 5. HIRE-CORRECT-1: WAIT (restates two functions of PAUSE-RENT-1's migration: join the bodies; its blocker 3 is proven again afterwards)
+## 5. HIRE-CORRECT-1: WAIT (its own lane merges PAUSE-RENT-1 first; restates two functions of PAUSE-RENT-1's migration: join the bodies; its blocker 3 is proven again afterwards)
    Prove on the joined tree: with PAUSE-RENT-1, B3 (210.00) on the merged `booking_fulfil` and `booking_owner_live`, also for down time corrected or entered late after the return (it may stop following it), and the four new read keys kept. With CREDIT-AHEAD-1, the by-hand note and both reviews never ask for the same amount twice, hand-made credits are still said, B2 and both round-2 examples again. With both, B1 (150.00) where the booking taken back had an early bill or a bill ahead.
-## 6. CREDIT-AHEAD-1: WAIT for PAUSE-RENT-1 (accepted at bcee3090a; its last small round and that merge are read again). It takes over both "bill by hand" texts of HIRE-CORRECT-1, so that one amount is said.
+## 6. CREDIT-AHEAD-1: WAIT (its own lane merges PAUSE-RENT-1 first; then it is read once more). It takes over both "bill by hand" texts of HIRE-CORRECT-1, so that one amount is said.
 ## 7. REPEAT-BILL-1: JOIN after PRICE-KIND-1 and PAUSE-RENT-1, when its branch says `record BUILT` (ACCEPTED at 98b2b60a8)
 - FEE-28-1 (in 264): billing-generate.ts conflicts. In `chargeReasons` keep BOTH sides (quantity words and percentage words). Test a percentage with fewer and with more units.
-- PAUSE-RENT-1: same function; the pause words also come before this packet's `continue`. Test: 3 units invoiced, a pause entered later for those days, then 1 unit.
+- PAUSE-RENT-1: same function; join the quantity, early and pause words before this packet's `continue`, and keep `!paused.size` in the early way out. Its daily run shows the "reading is needed" refusal and goes on until nothing is due. Test: 3 units invoiced, a pause entered later for those days, then 1 unit.
 - PRICE-KIND-1, THE DANGEROUS ONE, git does not show it: this packet's `unitThrough` must rate a price agreed mid-hire as `pricedInside` does. Otherwise 840.00 is set against 789.00 invoiced, 51.00 a unit wrong once a unit is taken away. Test exactly that: price agreed mid-hire, 2 units, one taken away.
 - Its migration 0272 is renumbered; also booked-record-draft.ts, component-registry.ts, staff-design-screen.ts by hand.
 ## 8. FORM-GAPS-1: JOIN when its branch says `record BUILT` (ACCEPTED at c967b408d; one wording line follows)
