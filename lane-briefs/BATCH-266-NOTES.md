@@ -25,3 +25,13 @@ Reader 202 and shards 302/303 provisional; its ci.yml hand edit is replaced by t
 
 ## CLOSED (02:35Z)
 This batch stays at the pieces that are joined at d4c3587a7. PRICE-KIND-1, HIRE-CORRECT-1, REPEAT-BILL-1 and HIRE-RIGHT-1 go into BATCH-268. Go on with the long gates and the record; the join review runs.
+
+## JOIN REVIEW: ACCEPT at d4c3587a7 (02:45Z). Left before BUILT
+Full text: claude/review-BATCH-266.
+1. S1, refusal-sentences.ts:203: a unit out since 1 May is down from 5 May; "collected 4 May" is refused with "went out after that time", which is false. The sentence says that the unit is recorded as down since 5 May and that this has to be corrected first. One test.
+2. S4, one new PostgreSQL test: a linked delivery starts the rent, 3 days down, the early 28-day bill, back on day 40: 1,600.00 + 192.00; down time entered after the bill: 224.00 to credit.
+3. S2 goes into the record as a limit (a record billed in shares that also has time billed ahead: its unused time is credited by hand).
+4. Merge the newest origin/packet/BATCH-264. Then, when BATCH-265 says `record BUILT`, merge origin/packet/BATCH-265: your migrations become 0280, 0281, 0282 (15 control files and one test name follow); by hand customize-screen.ts imports, reachability-producers.ts, four test headers.
+5. **Git does not show this one:** 265's closed lists need an answer for your new fields. `share` and `kind=unusedTime` stand beside `perLinked` in STAFF_PARTS_CLOSED and in `staff_member_closed_part` (CLOSED: they need their own full review before a signed-in owner may set them up). `stays`, `textGiven`, the down-time and the charge-stop choices go into test/helpers/staff-kind-fields.json; anything that touches money, stock or bookings is closed there too.
+6. docs/execution/packets/BATCH-266.md (at most 80 lines), real results.
+Push `fix(BATCH-266): review points, code final` after 1 to 3, and `docs(BATCH-266): record BUILT` at the end. Points 1, 2 and 5 are looked at once more.
