@@ -146,7 +146,7 @@ export function slotStopTargets(source: unknown): SlotStopTarget[] {
 
 /** What the owner turns on, in full: the form and the approver read the same. */
 export const slotStopSentence = (t: SlotStopTarget): string =>
-  `A person can stop the charge of a ${t.ownerLabel} before the ${t.resourceLabel} booked for “${t.role}” is back: at once, or on a day still to come, which can be moved or taken back until it begins. Price rules that charge from the hand-over to the return charge nothing from then on, and the invoice line says so. The ${t.resourceLabel} stays out, with whoever has it, and cannot be handed to somebody else until its return is recorded. If it is used on, the charge starts again; time on an issued invoice stays as it was billed. Whoever may hand over the ${t.resourceLabel} may do this. Nobody gets a new right.`;
+  `A person can stop the charge of a ${t.ownerLabel} before the ${t.resourceLabel} booked for “${t.role}” is back: at once, or on a day still to come, which can be moved or taken back until it begins. Price rules that charge from the hand-over to the return charge nothing from then on, and the invoice line says so. The ${t.resourceLabel} stays out, with whoever has it, and cannot be handed to somebody else until its return is recorded. If it is used on, the charge starts again; an issued invoice stays as it was billed. Whoever may hand over the ${t.resourceLabel} may do this. Nobody gets a new right.`;
 export const slotStopRemovedSentence = (t: SlotStopTarget): string =>
   `The charge of a ${t.ownerLabel} can no longer stop before the ${t.resourceLabel} booked for “${t.role}” is back. A charge that is stopped now, or planned to, stays so until the return: let it go on first where it should.`;
 

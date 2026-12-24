@@ -410,6 +410,19 @@ async function openHires(
         assert.notEqual(sql, rows[0]!.sql);
         await pool.query(sql);
       }
+    if (onTestClock) {
+      // An invoice is issued at the test's moment too: the time that had passed
+      // by then is what it settled.
+      const { rows } = await pool.query<{ sql: string }>(
+        "SELECT pg_get_functiondef('platform.open_item_mark_supplied(uuid,uuid,uuid[])'::regprocedure) AS sql",
+      );
+      const sql = rows[0]!.sql.replace(
+        'issued_at = clock_timestamp()',
+        'issued_at = (SELECT instant FROM public.booking_test_clock)',
+      );
+      assert.notEqual(sql, rows[0]!.sql);
+      await pool.query(sql);
+    }
     const clock = (at: number) =>
       pool.query('UPDATE public.booking_test_clock SET instant=$1', [
         new Date(at).toISOString(),
@@ -708,9 +721,18 @@ async function openHires(
             [recordId],
           )
         ).rows[0]!.id;
-      const issue = async () => {
+      /** The invoice made ready to issue; what it returns presses Issue. */
+      const issuing = async () => {
         const id = await invoice();
-        const total = (await lines(id)).reduce((all, l) => all + +l.cents, 0);
+        // A draft made anew has taken its earlier lines off.
+        const live = (
+          await pool.query<{ line: string }>(
+            'SELECT line_id::text AS line FROM platform.open_item_supplied_lines WHERE item_id=$1 AND released_at IS NULL',
+            [id],
+          )
+        ).rows.map(({ line }) => line);
+        const standing = (await lines(id)).filter((l) => live.includes(l.line));
+        const total = standing.reduce((all, l) => all + +l.cents, 0);
         // The company's business day, never the UTC date.
         const { tenantId, environmentId } = app.runtime.identity;
         const today = (
@@ -729,11 +751,11 @@ async function openHires(
         });
         assert.equal(dated.outcome, 'succeeded', JSON.stringify(dated));
         const drafted = await Promise.all(
-          (await lines(id)).map(({ line }) =>
+          standing.map(({ line }) =>
             world.read('custom_hire_invoice_lines', line),
           ),
         );
-        const issued = await world.invoke('custom_hire_invoice_action_issue', {
+        const input = {
           recordId: id,
           expectedRevision: dated.readBack!.revision,
           arguments: {
@@ -750,9 +772,16 @@ async function openHires(
               drafted.map(({ recordId, revision }) => ({ recordId, revision })),
             ),
           },
-        });
-        assert.equal(issued.outcome, 'succeeded', JSON.stringify(issued));
+        };
+        return async () => {
+          const issued = await world.invoke(
+            'custom_hire_invoice_action_issue',
+            input,
+          );
+          assert.equal(issued.outcome, 'succeeded', JSON.stringify(issued));
+        };
       };
+      const issue = async () => (await issuing())();
       const voidInvoice = async () => {
         const id = await invoice();
         const done = await world.invoke('custom_hire_invoice_action_void', {
@@ -782,6 +811,7 @@ async function openHires(
         reasons,
         correct,
         issue,
+        issuing,
         voidInvoice,
       };
     };

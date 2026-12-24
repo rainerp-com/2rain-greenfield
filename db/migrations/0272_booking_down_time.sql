@@ -34,14 +34,16 @@ DECLARE ev platform.booking_use_revisions; BEGIN
     ev.effective_end:=greatest(effective,ev.effective_start);
     PERFORM north_star_internal.booking_write_evidence(f,ev,decision); END LOOP; END $$;
 
--- Whether an issued invoice of this record charges, or leaves out, time after `at_time`.
+-- Whether an issued invoice of this record settled time after `at_time`: time of its
+-- period that had passed when it was issued. One issued early, once its price was
+-- reached, runs to a day still to come and settles nothing of the time after its issue.
 CREATE FUNCTION north_star_internal.booking_time_invoiced(f platform.booking_commitments,at_time timestamptz)
 RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT EXISTS (SELECT FROM platform.booking_owner_cursors o
     JOIN platform.billing_charge_sets s ON (s.tenant_id,s.environment_id,s.service_entity,s.service_record)=(o.tenant_id,o.environment_id,o.entity_id,o.record_id)
     JOIN platform.billing_charge_lines l ON (l.tenant_id,l.environment_id,l.charge_set_id)=(s.tenant_id,s.environment_id,s.charge_set_id)
     JOIN platform.open_item_supplied_lines d ON (d.tenant_id,d.environment_id,d.line_id)=(l.tenant_id,l.environment_id,l.line_id)
-    WHERE o.owner_key=f.owner_key AND d.issued_at IS NOT NULL AND d.released_at IS NULL AND l.period_end>at_time)
+    WHERE o.owner_key=f.owner_key AND d.issued_at IS NOT NULL AND d.released_at IS NULL AND least(l.period_end,d.issued_at)>at_time)
 $$;
 REVOKE ALL ON FUNCTION north_star_internal.booking_planned_instant(text,timestamptz,text,integer,text),
   north_star_internal.booking_close_pause(platform.booking_commitments,text,timestamptz,timestamptz),
