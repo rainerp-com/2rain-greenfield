@@ -45,10 +45,17 @@ export const DUE_DATE = id('field', 'invoice_due_on');
  * `due`: the invoice has a due date. `costed`: each slip is posted at its cost.
  * `ways`: Take also works while the order is open; Write off, another way to Done, which does nothing else; and Settle,
  * which needs an approval, bills and issues (`settleSteps`). `untaxed`: `more` declares neither a tax nor a line's account.
+ * `late`: parts are also taken and put back while the order is Closed.
  */
 export function postingBefore(
   more: readonly Row[] = [],
-  { due = false, costed = false, ways = false, untaxed = false } = {},
+  {
+    due = false,
+    costed = false,
+    ways = false,
+    untaxed = false,
+    late = false,
+  } = {},
 ): Row {
   const base = linkedStepBase();
   const types = docgenBillTypes().patches.map((patch) => {
@@ -114,6 +121,7 @@ export function postingBefore(
     },
   };
   // With `ways`, parts can be taken by hand while the order is open.
+  const closed = late ? [id('state', 'work_order_closed')] : [];
   const early = ways ? [id('state', 'work_order_open')] : [];
   const target = bill.target as Row;
   const { role, taxCode, ...billed } = target.lines as Row;
@@ -152,12 +160,13 @@ export function postingBefore(
           ...early,
           id('state', 'work_order_taken'),
           id('state', 'work_order_done'),
+          ...closed,
         ],
       },
       costing: costed ? 'withCost' : 'quantityOnly',
       // Taken needs an approval; Done does not, and the owner says so.
       beforeApproval: {
-        take: [...early, id('state', 'work_order_done')],
+        take: [...early, id('state', 'work_order_done'), ...closed],
         hold: [],
       },
     }),

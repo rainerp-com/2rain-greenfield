@@ -132,6 +132,8 @@ export interface HiresOptions {
   readonly onTestClock?: boolean;
   /** CREDIT-PART-1: also a credit note that takes invoice lines back. */
   readonly credits?: boolean;
+  /** BATCH-264: more changes, live with the rules above. */
+  readonly more?: readonly CustomizationPatch[];
 }
 type Database = Parameters<Parameters<typeof withEphemeralPostgres>[1]>[0];
 /** The application with these rules live; `types[0]` brings the invoice.
@@ -141,7 +143,7 @@ async function openHires(
   name: string,
   types: readonly HireRule[],
   eachPeriod: boolean,
-  { unitRates, onTestClock, credits }: HiresOptions = {},
+  { unitRates, onTestClock, credits, more = [] }: HiresOptions = {},
 ) {
   const options = {
     databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
@@ -323,6 +325,7 @@ async function openHires(
             creditRole: CREDIT_INVOICE_LINES,
           }) as CustomizationPatch,
         );
+      for (const change of more) add(change);
       const first = members;
       members = [];
       for (const rule of later) add(draftPriceRule(authored, rule));
