@@ -89,7 +89,7 @@ const reason: Step = {
       },
     ]),
 };
-const ordered: Step = {
+export const ordered: Step = {
   name: 'Parts are ordered for a line of a job',
   draft: (authored) => {
     const made = draftRecordAdditions(authored, entity(JOB), {
@@ -276,6 +276,10 @@ export const otherCosts: Step = {
       offers,
       lineBillingKey(offers[0]!),
       'Bill costs',
+      {},
+      undefined,
+      // Only while the job is worked on or done: never a Draft one.
+      ['open', 'completed'].map((one) => `${N}state.${JOB}_${one}`),
     );
     // Its IDs are given beside the first button's, as Save gives them.
     const taken = new Set(
@@ -308,15 +312,16 @@ const KEPT = JOB_STEPS.filter(
       'Money given back',
     ].includes(name),
 );
+const completed = KEPT.find(({ name }) => /^A job is completed/u.test(name))!;
 const billsTime = KEPT.findIndex(({ name }) => name === 'Bill time');
 export const STOCK_JOB_STEPS: readonly Step[] = [
   ...KEPT.slice(0, billsTime),
+  completed,
   costList,
   otherCosts,
-  ...KEPT.slice(billsTime),
+  ...KEPT.slice(billsTime).filter((step) => step !== completed),
   held,
   reason,
-  ordered,
   tasks,
   outside,
   guard(JOB, 'Close anyway', {

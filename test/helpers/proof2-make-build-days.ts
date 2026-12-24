@@ -111,7 +111,11 @@ export async function cartsWithoutLabour(w: Workshop) {
   );
   assert.equal(await w.shelf(cart), NONE);
   const first = await w.finish(job.id, cart, [['1', 'CART-01']]);
-  assert.equal(await w.shelf(cart), '1 / 326.50');
+  assert.equal(
+    await w.shelf(cart),
+    '1 / 326.50',
+    'one cart does not carry half of the cost',
+  );
   assert.notEqual(
     await refused(w.finish(job.id, cart, [['1', 'CART-01']])),
     'done',
@@ -455,6 +459,7 @@ export async function hoursOfTasks(w: Workshop) {
     await refused(w.press(`${TASK}_clock_in`, { recordId: grind })),
     /timeClock\.alreadyClockedIn/u,
   );
+  await w.runsOn(30);
   const withRunning = await hours(SECTION, p);
   await w.clockOut(TASK, weld, running, 30);
   assert.equal(await hours(SECTION, p), '2.75');

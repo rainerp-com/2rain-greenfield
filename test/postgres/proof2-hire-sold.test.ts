@@ -106,11 +106,17 @@ test('S31 selling a pump of the fleet', { timeout: 1_500_000 }, async (t) => {
           await task(o, 'Take order lines from stock');
         await o.press('Open order lines slip');
         await o.press('Take from stock');
-        return o.pressRefused('Confirm Take from stock');
+        const said = await o.pressRefused('Confirm Take from stock');
+        await o.home();
+        return said;
       };
       assert.match(await refused(), NOT_FREE);
       await handOver(o, rental.address);
-      assert.match(await refused(), NOT_FREE);
+      // Out with a customer it is not at the depot at all.
+      assert.match(
+        await refused(),
+        /There is not enough of an item at its location for this quantity, so nothing was taken from stock\./u,
+      );
       assert.equal(await stock(), '1 4000.00');
 
       // Undo: Loader 2 comes back at the cost it left at, the invoice is void.
@@ -118,6 +124,7 @@ test('S31 selling a pump of the fleet', { timeout: 1_500_000 }, async (t) => {
       await task(o, 'Prepare return');
       await o.press('Open return');
       await o.press('Put back in stock');
+      console.log('RETURN', (await o.text()).slice(0, 1800));
       assert.equal(plain((await o.preview()).rows[0]!.at(-2)), '4000.00');
       await o.press('Confirm Put back in stock');
       await o.visit(bill);

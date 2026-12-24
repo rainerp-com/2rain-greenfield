@@ -23,79 +23,91 @@ import {
 } from '../helpers/three-in-one.js';
 import { threeInOneInitial } from '../helpers/three-in-one-setup.js';
 
-test('repair jobs, clicked by an owner and a technician', {
-  timeout: 1_500_000,
-}, (t) =>
-  withThreeInOne(
-    t,
-    async (shop) => {
-      const { o, page } = shop;
-      await openWorkshop(shop, [['Oil filter', '20', '7.5']]);
-      const day = repairDay(shop, o, 'Pilot owner');
-      const job = await day.job('Pump', [FILTER('3')]);
-      const other = await day.job('Second', [FILTER('1')]);
+test(
+  'repair jobs, clicked by an owner and a technician',
+  {
+    timeout: 1_500_000,
+  },
+  (t) =>
+    withThreeInOne(
+      t,
+      async (shop) => {
+        const { o, page } = shop;
+        await openWorkshop(shop, [['Oil filter', '20', '7.5']]);
+        const day = repairDay(shop, o, 'Pilot owner');
+        const job = await day.job('Pump', [FILTER('3')]);
+        const other = await day.job('Second', [FILTER('1')]);
 
-      await t.test(
-        'S1 h the review names the invoice typed by hand, before the yes',
-        async () => {
-          await day.take(job);
-          const typed = await day.typed('Pump, by hand', '54.00');
-          await o.visit(job);
-          await o.press('Bill what was taken');
-          await o.press('Review Bill what was taken');
-          const review = await o.text();
-          assert.match(
-            review,
-            new RegExp(
-              `Check ${typed.number} .*typed by hand.* of the same customer before you issue`,
-              'u',
-            ),
-          );
-          assert.match(review, /Confirm Bill what was taken/u);
-          assert.equal(await day.drafts(), 0, 'drafted before the yes');
-        },
-      );
-      await t.test(
-        'S21 a second clock is refused and says where the first one runs',
-        async () => {
-          await day.clockIn(job);
-          await o.visit(other);
-          const said = await o.text();
-          console.log('CLOCK', said.match(/.{120}[Cc]lock.{200}/gu)?.join('\n'));
-          await day.clockOut(job);
-        },
-      );
-      await t.test(
-        'S34, S36 a technician completes a job and finds no button that bills, reopens or cancels',
-        async () => {
-          await o.sidebar('Companies');
-          await o.open('DEFAULT');
-          const company = await o.heading();
-          await newParty(o, 'W-02', 'Toni Tech');
-          await o.sidebar('Customers and suppliers');
-          await o.open('Toni Tech');
-          const contact = o.record();
-          await o.taskWindow('Add role', { Role: 'Worker' });
-          const toni = await invitePerson(shop, {
-            name: 'Toni Tech',
-            role: WORKSHOP_TECHNICIAN.name,
-            company,
-            contact,
-          });
-          await toni.visit(other);
-          console.log('TONI', (await toni.text()).slice(0, 2500));
-          await move(toni, 'Complete');
-          await toni.visit(other);
-          const seen = await toni.text();
-          for (const button of ['Reopen', 'Cancel', 'Bill what', 'Bill time', 'Close completed'])
-            assert.ok(!seen.includes(button), `${button} is offered`);
-          await o.visit(other);
-          await move(o, 'Reopen');
-          assert.match(await o.text(), /Reopen complete\./u);
-        },
-      );
-      void [page, task, BILL];
-    },
-    { initial: () => threeInOneInitial(STAFFED_STEPS) },
-  ),
+        await t.test(
+          'S1 h the review names the invoice typed by hand, before the yes',
+          async () => {
+            await day.take(job);
+            const typed = await day.typed('Pump, by hand', '54.00');
+            await o.visit(job);
+            await o.press('Bill what was taken');
+            await o.press('Review Bill what was taken');
+            const review = await o.text();
+            assert.match(
+              review,
+              new RegExp(
+                `Check ${typed.number} .*typed by hand.* of the same customer before you issue`,
+                'u',
+              ),
+            );
+            assert.match(review, /Confirm Bill what was taken/u);
+            assert.equal(await day.drafts(), 0, 'drafted before the yes');
+          },
+        );
+        await t.test(
+          'S21 a second clock is refused and says where the first one runs',
+          async () => {
+            await day.clockIn(job);
+            await o.visit(other);
+            const said = await o.text();
+            console.log(
+              'CLOCK',
+              said.match(/.{120}[Cc]lock.{200}/gu)?.join('\n'),
+            );
+            await day.clockOut(job);
+          },
+        );
+        await t.test(
+          'S34, S36 a technician completes a job and finds no button that bills, reopens or cancels',
+          async () => {
+            await o.sidebar('Companies');
+            await o.open('DEFAULT');
+            const company = o.record();
+            await newParty(o, 'W-02', 'Toni Tech');
+            await o.sidebar('Customers and suppliers');
+            await o.open('Toni Tech');
+            const contact = o.record();
+            await o.taskWindow('Add role', { Role: 'Worker' });
+            const toni = await invitePerson(shop, {
+              name: 'Toni Tech',
+              role: WORKSHOP_TECHNICIAN.name,
+              company,
+              contact,
+            });
+            await toni.visit(other);
+            console.log('TONI', (await toni.text()).slice(0, 2500));
+            await move(toni, 'Complete');
+            await toni.visit(other);
+            const seen = await toni.text();
+            for (const button of [
+              'Reopen',
+              'Cancel',
+              'Bill what',
+              'Bill time',
+              'Close completed',
+            ])
+              assert.ok(!seen.includes(button), `${button} is offered`);
+            await o.visit(other);
+            await move(o, 'Reopen');
+            assert.match(await o.text(), /Reopen complete\./u);
+          },
+        );
+        void [page, task, BILL];
+      },
+      { initial: () => threeInOneInitial(STAFFED_STEPS) },
+    ),
 );

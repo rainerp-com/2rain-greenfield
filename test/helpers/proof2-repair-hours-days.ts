@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 
 import { LIST } from './proof2-repair-hours-steps.js';
 import { day, type Workshop } from './proof2-repair-shop.js';
-import { COST, TAXED } from './proof2-repair-stock-steps.js';
+import { COST, ORDER, TAXED } from './proof2-repair-stock-steps.js';
 import { BILL, CREDIT, JOB, PART_LINE } from './proof-jobs.js';
 import { N, field } from './proof-names.js';
 
@@ -319,11 +319,12 @@ export async function broken(w: W) {
   assert.equal(await w.at(hose, w.main), 14);
   assert.equal(await w.at(hose, bin), 1);
   assert.equal((await costs(w, id)).parts, '8.00');
-  // Undo: two more leave at the average of that moment, 70.00 / 14.
+  // Undo: two more leave at the average of that moment, 74.00 / 15 with the
+  // broken one in it: 9.87, not 10.00.
   await w.edit(PART_LINE, line!, { needed: '5' });
   await w.take(id);
   assert.equal(await w.at(hose, w.main), 12);
-  assert.equal(await w.shelf(hose), '13 / 64.00');
+  assert.equal(await w.shelf(hose), '13 / 64.13');
 }
 /** S30: a line whose parts are out is lowered and removed without a word. */
 export async function lineGone(w: W) {
@@ -354,6 +355,79 @@ export async function average(w: W) {
   assert.equal((await costs(w, id)).parts, '15.00');
   await w.putBack(slip, ['3']);
   assert.equal(await w.shelf(hose), '12 / 60.00');
+}
+/** How many are held for a line. */
+const held = async (w: W, line: string) =>
+  (await w.all('reservation'))
+    .filter(
+      ({ values }) =>
+        values[field('reservation_held_for_line')] === line &&
+        String(values[field('reservation_state')]).endsWith('_active'),
+    )
+    .reduce(
+      (sum, { values }) => sum + Number(values[field('reservation_quantity')]),
+      0,
+    );
+/** S32 */
+export async function bought(w: W) {
+  const part = await w.item('Part S32');
+  const a = await w.job('S32', [{ item: part, needed: '3' }]);
+  const line = a.lines[0]!;
+  const order = (forLine: string, item = part) =>
+    w.order([{ item, count: '5', cost: '7.5', forLine }]);
+  await (await order(line)).receive();
+  assert.equal(await held(w, line), 3);
+  assert.equal(await w.shelf(part), '5 / 37.50');
+  const slip = await w.take(a.id);
+  assert.equal(await held(w, line), 0);
+  assert.equal(await w.shelf(part), '2 / 15.00');
+  assert.equal((await costs(w, a.id)).parts, '22.50');
+  // Undo, but for the return to the supplier, which this company did not add.
+  await w.putBack(slip, ['3'], true);
+  assert.equal(await w.shelf(part), '5 / 37.50');
+  assert.equal((await costs(w, a.id)).parts, '0.00');
+  // Cancelled before the goods came: all of them are free.
+  const other = await w.item('Part S32 b');
+  const b = await w.job('S32 b', [{ item: other, needed: '3' }]);
+  const late = await order(b.lines[0]!, other);
+  await w.move(JOB, b.id, 'cancel');
+  await late.receive();
+  assert.equal(await w.shelf(other), '5 / 37.50');
+  assert.equal(await held(w, b.lines[0]!), 0);
+}
+/** S32, target: goods that name no job go to who waits longest. */
+export async function oldestFirst(w: W) {
+  const part = await w.item('Part S32 c');
+  const [a, b] = [
+    await w.job('S32 older', [{ item: part, needed: '2' }]),
+    await w.job('S32 later', [{ item: part, needed: '2' }]),
+  ];
+  await w.buy(part, '3', '1');
+  assert.deepEqual(
+    [await held(w, a.lines[0]!), await held(w, b.lines[0]!)],
+    [0, 0],
+  );
+}
+/** S35 */
+export async function stillToCome(w: W) {
+  const part = await w.item('Part S35');
+  const { id, lines } = await w.job('S35', [{ item: part, needed: '5' }]);
+  const line = lines[0]!;
+  const order = await w.order([
+    { item: part, count: '5', cost: '1', forLine: line },
+  ]);
+  await order.receive(['3']);
+  assert.equal(await held(w, line), 3);
+  await w.take(id, { quantities: [{ lineId: line, quantity: '1' }] });
+  assert.equal(await held(w, line), 2);
+  await w.move(JOB, id, 'close');
+  assert.equal(await held(w, line), 0);
+  assert.equal(await w.shelf(part), '2 / 2.00');
+  // TODAY WRONG: the 2 still to come stay on the order, and it says so.
+  assert.match(
+    await w.recordPage(ORDER, order.id),
+    /No longer needed there: the record is Closed\. What arrives is free stock\./u,
+  );
 }
 /** S15, and what a taxed invoice does to the books. */
 export async function tax(w: W) {

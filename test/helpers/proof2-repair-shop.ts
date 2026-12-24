@@ -5,7 +5,6 @@
  * and credits. The hours of the time clock are the test's own, and so is which
  * person a signed-in user is (a deployment's operator seats them).
  */
-import assert from 'node:assert/strict';
 
 import pg from 'pg';
 

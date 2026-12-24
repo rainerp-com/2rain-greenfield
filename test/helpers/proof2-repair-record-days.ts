@@ -497,7 +497,10 @@ export async function personTasks(w: World) {
         },
         actor,
       )
-    ).match(/\b(?:Weld|Drain|Early|Paint|Draft job's)\b/gu);
+    )
+      .match(/\b(?:Weld|Drain|Early|Paint|Draft job's)\b/gu)
+      // A row says its name twice: as its title and as its link.
+      ?.filter((name, k, names) => name !== names[k - 1]);
   assert.deepEqual(await list(), ['Early', 'Drain', 'Weld']);
   assert.deepEqual(await list('buyer'), ['Paint']);
   await w.move(TASK, drain, 'finish');

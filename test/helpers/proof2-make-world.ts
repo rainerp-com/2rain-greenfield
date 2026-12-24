@@ -541,6 +541,8 @@ export async function workshop(w: MakeWorld, code = 'MAIN') {
     clocked,
     payRate,
     timeClock,
+    /** So many minutes later on the time clock, and nobody clocks out. */
+    runsOn: (minutes: number) => timeClock(last + minutes * 60_000),
     enableAll: async () => {
       for (const [operation, cost] of [
         [`${RECEIPT}_action_receive_stock`],

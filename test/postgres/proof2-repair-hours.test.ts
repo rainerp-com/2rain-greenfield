@@ -16,6 +16,7 @@ import { withRepairWorld } from '../helpers/proof2-repair-world.js';
 test('repair jobs, hours and corrections', { timeout: 1_500_000 }, (t) =>
   withRepairWorld('proof2-repair-hours', HOURS_STEPS, async (world) => {
     const w = await workshop(world);
+    await w.payRate((await w.job('Pay rate', [])).id, '30');
     const say = (name: string, run: (shop: Workshop) => Promise<void>) =>
       t.test(name, () => run(w));
     await say(
@@ -56,6 +57,15 @@ test('repair jobs, hours and corrections', { timeout: 1_500_000 }, (t) =>
       days.lineGone,
     );
     await say('S31 the average to the cent', days.average);
+    await say('S32 bought for a job', days.bought);
+    await say(
+      'TODAY WRONG S32: goods that name no job stay free, expected 2 for the older and 1 for the later, got 0 and 0',
+      days.oldestFirst,
+    );
+    await say(
+      'S35 closing lets go; TODAY WRONG: the 2 still to come stay on the order',
+      days.stillToCome,
+    );
     await say('S37 14 days to pay', days.dueDay);
     await say(
       'TODAY WRONG S38: Void asks no reason and always bills again, expected a question',

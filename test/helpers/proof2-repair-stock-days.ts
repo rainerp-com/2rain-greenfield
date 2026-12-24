@@ -6,19 +6,12 @@
 import assert from 'node:assert/strict';
 
 import type { Workshop } from './proof2-repair-shop.js';
-import {
-  CHECK,
-  COST,
-  ORDER,
-  OUTSIDE,
-  TASK,
-} from './proof2-repair-stock-steps.js';
+import { CHECK, COST, OUTSIDE, TASK } from './proof2-repair-stock-steps.js';
 import { BILL, JOB, PART_LINE } from './proof-jobs.js';
 import { N, field } from './proof-names.js';
 
 type W = Workshop;
 const COSTS = `${JOB}_job_invoice_from_jobs_other_costs_generate`;
-const SLIP = `${PART_LINE}_stock_slip`;
 /** How many are held for a line. */
 const held = async (w: W, line: string) =>
   (await w.all('reservation'))
@@ -144,7 +137,11 @@ export async function owedAndHeld(w: W) {
     ],
     { open: false },
   );
-  console.log('C', await w.said(w.move(JOB, c.id, 'open')));
+  // So whether C's own hold may serve the second line does not come up.
+  assert.match(
+    await w.said(w.move(JOB, c.id, 'open')),
+    /Only 0 of \S+ is free at this location; line 2 needs 2\./u,
+  );
 }
 
 /** S29 */
@@ -153,7 +150,10 @@ export async function notOurs(w: W) {
     inventory_policy: `${N}option.item_inventory_policy_non_stocked`,
   });
   const { id } = await w.job('S29', [{ item: belt, needed: '1', price: '0' }]);
-  console.log('take', await w.said(w.take(id)));
+  assert.match(
+    await w.said(w.take(id)),
+    /Nothing on this record is left to take from stock\./u,
+  );
   assert.deepEqual(await margin(w, id), ['0.00', '0.00', '0.00']);
   const before = await w.shelf(belt);
   const bill = await w.outside(id, '30');
@@ -161,87 +161,6 @@ export async function notOurs(w: W) {
   assert.equal(await w.shelf(belt), before);
   assert.equal(await w.voided(OUTSIDE, bill), 'done');
   assert.deepEqual(await margin(w, id), ['0.00', '0.00', '0.00']);
-}
-
-/** S32 */
-export async function bought(w: W) {
-  const part = await w.item('Part S32');
-  const a = await w.job('S32', [{ item: part, needed: '3', price: '1' }], {
-    open: false,
-  });
-  console.log('open', await w.said(w.move(JOB, a.id, 'open')));
-  const order = await w.order([
-    { item: part, count: '5', cost: '7.5', forLine: a.lines[0]! },
-  ]);
-  const receipt = await order.receive();
-  console.log(
-    'held',
-    await held(w, a.lines[0]!),
-    await w.shelf(part),
-    await w.state(JOB, a.id),
-  );
-  console.log(
-    'open',
-    await w.said(w.move(JOB, a.id, 'open')),
-    await held(w, a.lines[0]!),
-  );
-  const slip = await w.take(a.id);
-  assert.equal(await w.shelf(part), '2 / 15.00');
-  assert.equal((await margin(w, a.id))[0], '22.50');
-  await w.putBack(slip, ['3'], true);
-  assert.equal(await w.shelf(part), '5 / 37.50');
-  console.log(receipt);
-}
-export async function cancelledBefore(w: W) {
-  const part = await w.item('Part S32b');
-  const c = await w.job('S32b', [{ item: part, needed: '3', price: '1' }], {
-    open: false,
-  });
-  const order = await w.order([
-    { item: part, count: '5', cost: '7.5', forLine: c.lines[0]! },
-  ]);
-  console.log('cancel', await w.said(w.move(JOB, c.id, 'cancel')));
-  await order.receive();
-  console.log(await w.shelf(part), await held(w, c.lines[0]!));
-}
-export async function oldestFirst(w: W) {
-  const part = await w.item('Part S32c');
-  const [a, b] = [
-    await w.job('S32 older', [{ item: part, needed: '2' }], { open: false }),
-    await w.job('S32 later', [{ item: part, needed: '2' }], { open: false }),
-  ];
-  await w.buy(part, '3', '1');
-  console.log(await held(w, a.lines[0]!), await held(w, b.lines[0]!));
-}
-/** S35 */
-export async function stillToCome(w: W) {
-  const part = await w.item('Part S35');
-  const s = await w.job('S35', [{ item: part, needed: '5' }], { open: false });
-  const order = await w.order([
-    { item: part, count: '5', cost: '1', forLine: s.lines[0]! },
-  ]);
-  await order.receive(['3']);
-  console.log(
-    'held',
-    await held(w, s.lines[0]!),
-    'open',
-    await w.said(w.move(JOB, s.id, 'open')),
-  );
-  console.log(
-    'take 1',
-    await w.said(
-      w.take(s.id, { quantities: [{ lineId: s.lines[0]!, quantity: '1' }] }),
-    ),
-    await w.shelf(part),
-    await held(w, s.lines[0]!),
-  );
-  console.log('complete', await w.said(complete(w, s.id)));
-  await w.edit(JOB, s.id, { reason: 'enough' });
-  console.log(
-    await w.said(w.move(JOB, s.id, 'close_anyway')),
-    await held(w, s.lines[0]!),
-  );
-  console.log((await w.recordPage(ORDER, order.id)).slice(1200, 4200));
 }
 
 /** S33 */
@@ -326,7 +245,7 @@ export async function atOnce(w: W) {
     );
   }
 }
-/** S36 */
+/** S36: a job on an issued invoice is cancelled without a word. */
 export async function cancelBilled(w: W) {
   const { id } = await w.job('S36', []);
   await w.create(
@@ -336,23 +255,22 @@ export async function cancelBilled(w: W) {
   );
   const bill = (await w.button(id, COSTS)).documentId!;
   await w.issue(BILL, bill);
-  console.log('cancel billed', await w.said(w.move(JOB, id, 'cancel')));
+  assert.equal(await w.said(w.move(JOB, id, 'cancel')), 'done');
+  assert.equal(await w.state(BILL, bill), 'issued');
+  assert.match(await w.said(w.button(id, COSTS)), /Cancelled/u);
+  // A new job with nothing on it can be archived.
   const empty = await w.job('S36 empty', [], { open: false });
   assert.equal(await w.archive(JOB, empty.id), 'succeeded');
 }
-/** S26 */
+/** S26: a part added to an open job is not held. */
 export async function asksForAPart(w: W) {
   const filter = await w.item('Filter S26');
   await w.buy(filter, '20', '7.5');
   const { id } = await w.job('S26', []);
-  console.log(
-    'add',
-    await w.said(w.line(id, 1, { item: filter, needed: '2' })),
-  );
-  for (const { recordId } of await w.linesOf(PART_LINE, id))
-    console.log('held', await held(w, recordId));
-  console.log(
-    'no part',
+  const line = await w.line(id, 1, { item: filter, needed: '2' });
+  assert.equal(await held(w, line), 0);
+  // And a part nobody has in the catalogue cannot be asked for.
+  assert.match(
     await w.said(
       w.create(
         PART_LINE,
@@ -366,9 +284,13 @@ export async function asksForAPart(w: W) {
         { parent: id },
       ),
     ),
+    /MODULE_REQUIRED_RELATION_MISSING/u,
   );
+  // Undo: she removes the line.
+  assert.equal(await w.archive(PART_LINE, line), 'succeeded');
+  assert.equal(await w.shelf(filter), '20 / 150.00');
 }
-/** S37 */
+/** S37, S7: a Draft job is not billed; one for ourselves only when pressed. */
 export async function draftBill(w: W) {
   const { id } = await w.job('S37', [], { open: false });
   await w.create(
@@ -376,10 +298,34 @@ export async function draftBill(w: W) {
     { line_number: '1', cost: 'Look', paid: '0', sold_at: '50' },
     { parent: id },
   );
-  console.log(
-    'draft',
-    await w.said(w.button(id, COSTS)),
-    await w.said(w.button(id, w.TAKEN)),
-  );
+  assert.match(await w.said(w.button(id, COSTS)), /Draft/u);
+  assert.match(await w.said(w.button(id, w.TAKEN)), /Nothing new to bill/u);
 }
-void SLIP;
+
+/** S41: what the other company has, before and after all of this. */
+export async function southfield(w: W) {
+  const filter = await w.item('Filter of Southfield');
+  await w.buy(filter, '20', '7.5');
+  const { id } = await w.job('Southfield', [
+    { item: filter, needed: '3', price: '18' },
+  ]);
+  const bill = await w.create(
+    BILL,
+    { name: 'Southfield', currency: 'CAD' },
+    { customer: w.customer },
+  );
+  await w.create(
+    `${BILL}_lines`,
+    { line_number: '1', item: 'Work', amount: '100' },
+    { parent: bill },
+  );
+  await w.issue(BILL, bill);
+  return async () => ({
+    shelf: await w.shelf(filter),
+    books: await w.ledger(),
+    jobs: await w.all(JOB),
+    invoices: await w.all(BILL),
+    held: (await w.all('reservation')).length,
+    page: await w.recordPage(JOB, id),
+  });
+}

@@ -23,16 +23,30 @@ test(
     withMakeWorld('proof2-make-build', BUILD_STEPS, async (company) => {
       const w = await workshop(company);
       await w.enableAll();
-      await t.test('26 parts cost what they really cost', async () => {
-        const shown = await days.costAndMargin(w);
-        // 28: 600.00 less 212.50 is 387.50; the page shows two other figures.
-        assert.equal(shown, '473.00');
-      });
+      let margin: string | undefined;
+      await t.test(
+        '26 parts cost what they really cost, 28 and a section 212.50 with labour and outside work',
+        async () => {
+          margin = await days.costAndMargin(w);
+        },
+      );
+      await t.test(
+        'TODAY WRONG 28: 600.00 billed is shown less 127.00, 473.00, with the labour apart, expected a margin of 387.50',
+        () => {
+          assert.equal(margin, '473.00');
+        },
+      );
+      let fleet: string | undefined;
       await t.test(
         '2 two carts without labour, 326.50 each, out on hire, and everything back; 41 numbers',
         async () => {
-          // 2: a cart in the fleet is still stock, not an asset of its own.
-          assert.equal(await days.cartsWithoutLabour(w), '2 / 653.00');
+          fleet = await days.cartsWithoutLabour(w);
+        },
+      );
+      await t.test(
+        'TODAY WRONG 2: a cart in the fleet is still stock, 2 / 653.00, expected an asset and 1 in stock',
+        () => {
+          assert.equal(fleet, '2 / 653.00');
         },
       );
       await t.test(
@@ -64,11 +78,18 @@ test(
           assert.doesNotMatch(ordered, /102/u);
         },
       );
+      let opened: string | undefined;
       await t.test(
-        '23 a missing part is ordered and kept; TODAY WRONG: the 2 on the shelf are not held while 3 are missing',
+        '23 a missing part is ordered and kept for the work order',
         async () => {
+          opened = await days.missingParts(w);
+        },
+      );
+      await t.test(
+        'TODAY WRONG 23: with 2 of 5 on the shelf nothing is held, expected the 2',
+        () => {
           assert.match(
-            await days.missingParts(w),
+            String(opened),
             /Only 2 of VALVE\S* is free at this location; line 1 needs 5\. Nothing was held\./u,
           );
         },
@@ -88,10 +109,14 @@ test(
       await t.test('38 what stops a work order from being cancelled', () =>
         days.cancelling(w),
       );
+      let running: string | undefined;
+      await t.test('22, 12 hours by task and by section', async () => {
+        running = await days.hoursOfTasks(w);
+      });
       await t.test(
-        '22, 12 hours by task and section; TODAY WRONG: a running clock is not counted, 2.25 and not 2.75',
-        async () => {
-          assert.equal(await days.hoursOfTasks(w), '2.25');
+        'TODAY WRONG 22: a clock that has run for 0.50 h is not counted, 2.25, expected 2.75',
+        () => {
+          assert.equal(running, '2.25');
         },
       );
     }),

@@ -29,7 +29,7 @@ import {
   withTax,
 } from './proof2-repair-stock-steps.js';
 import { JOB_STEPS } from './proof-jobs.js';
-import { N, entity, field, relation, type Json } from './proof-names.js';
+import { entity, field, relation, type Json } from './proof-names.js';
 import { rule } from './proof-hire-stock-steps.js';
 import {
   composeSteps,

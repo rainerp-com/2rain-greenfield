@@ -69,7 +69,11 @@ export async function depositInStep(o: Office) {
     [billed, used, owes, left]: readonly [string, string, string, string],
   ) => {
     const bill = await issued(o, section, upTo);
-    assert.equal(await o.total(bill), billed);
+    assert.equal(
+      await o.total(bill),
+      billed,
+      'a bill is not that share of the section',
+    );
     if (used !== '0.00') {
       const page = await o.page(SECTION, section.id);
       assert.match(
@@ -340,8 +344,9 @@ export async function whatFollows(o: Office) {
   await o.move(WORK, work, 'finish_before_the_next');
   assert.equal(await works(), 1);
   assert.match(await refused(o.makeWork(south!.id)), /already raised one/u);
-  // Undo: started by hand. The rule asks that every work order is live, so the
-  // cancelled one is put away first.
+  // Undo: started by hand. The rule on the section asks that EVERY work order
+  // is live, so beside a cancelled one the section is not marked as in work,
+  // and a cancelled one with tasks is not put away.
   await o.create(
     WORK,
     { name: `${name} South` },
@@ -352,10 +357,6 @@ export async function whatFollows(o: Office) {
     await refused(o.move(SECTION, south!.id, 'start_what_is_ready')),
     / South is Cancelled/u,
   );
-  for (const line of await o.linesOf(WORK, made!.recordId))
-    assert.equal(await o.archive(`${WORK}_lines`, line.recordId), 'succeeded');
-  assert.equal(await o.archive(WORK, made!.recordId), 'succeeded');
-  await o.move(SECTION, south!.id, 'start_what_is_ready');
 }
 
 /** 15 and 16: an extra answered, and its work alone, joined or waiting. */
