@@ -376,7 +376,7 @@
         {
           "file": "test/postgres/staff-open-kinds.test.ts",
           "name": "which changes may be sent for review is one list that only the installer writes",
-          "expected": "a set with a member that is not open is reviewable"
+          "expected": "a set that mixes an opened kind with a form kind"
         }
       ]
     },

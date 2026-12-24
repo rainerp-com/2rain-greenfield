@@ -95,7 +95,9 @@ function collect(
 }
 
 /** The field names of every kind, sorted. */
-export function patchFieldNames(): ReadonlyMap<string, readonly string[]> {
+export function patchFieldNames(
+  changes: unknown = CustomizationPatchSchema,
+): ReadonlyMap<string, readonly string[]> {
   const members = new Map<string, unknown[]>();
   const kinds = (schema: unknown): void => {
     const d = definitionOf(schema);
@@ -106,7 +108,7 @@ export function patchFieldNames(): ReadonlyMap<string, readonly string[]> {
       members.set(kind!, [...(members.get(kind!) ?? []), schema]);
     } else kinds(d.innerType ?? d.in);
   };
-  kinds(CustomizationPatchSchema);
+  kinds(changes);
   return new Map(
     [...members].map(([kind, schemas]) => {
       const names = new Set<string>();
