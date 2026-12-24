@@ -16,6 +16,11 @@
           "file": "test/postgres/charges-together.test.ts",
           "name": "edited or archived after Issue: the line and the charge are refused, the charge by the number of its invoice; a note is not",
           "expected": "billed at another amount than the record has"
+        },
+        {
+          "file": "test/postgres/charges-together.test.ts",
+          "name": "another customer, no eco fee, the charge on an invoice of its own: 1,120.00, 325.50 and 150.00 are 1,595.50; voided, corrected and billed again 1,267.50",
+          "expected": "what an issued invoice says was changed"
         }
       ]
     }
