@@ -219,7 +219,9 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // data-changing command owed an anchor (listed by BATCH-248).
     // MERGE-RECORDS-1: + Search for the record that stays, and the one Merge.
     '<button type="submit" class="secondary-action">': 2,
-    '<button type="submit" class="primary-action">': 1,
+    // NUMBER-OWN-1: + Give numbers, on its own page from a type's list; no
+    // step of a declared Task.
+    '<button type="submit" class="primary-action">': 2,
     '<button type="button" data-documents-more hidden>': 1,
     '<button type="button">': 1,
     '<button>': 5,
