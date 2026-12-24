@@ -166,7 +166,7 @@ export function slotPeriodTargets(source: unknown): SlotPeriodTarget[] {
 
 /** The sentence the form shows: what the owner turns on, in full. */
 export const slotPeriodSentence = (t: SlotPeriodTarget): string =>
-  `Hold for “${t.role}” starts from the two dates of the ${t.ownerLabel}. The person may choose other hours; the review then shows both. When the dates of the ${t.ownerLabel} change after it was booked, its page says so and shows both. A booking is never moved by itself.`;
+  `Hold for “${t.role}” starts from the two dates of the ${t.ownerLabel}. The person may choose other hours; the review then shows both. While it is booked those two dates belong to the booking: neither changes to another time until the booking is cancelled or over. If other hours were chosen, its page says so and shows both. A booking is never moved by itself.`;
 
 /** The member for a listed role. Anything not listed is refused here. */
 export function draftSlotPeriod(

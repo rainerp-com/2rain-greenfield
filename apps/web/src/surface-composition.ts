@@ -4614,6 +4614,19 @@ async function submitTaskStage(
   // BOOKING-EDGES-1 (N7): why a record offered to be booked is not free.
   let displayTaken: ReadonlyMap<string, string> | null = null;
   // The hours a Hold is for: those typed or reviewed, else the record's own.
+  const statusWords =
+    (entityId: string) =>
+    (value: string, fieldId: string): string | null => {
+      const options = (
+        presentedField(view, fieldId) as {
+          options?: readonly { optionId: string; label: string }[];
+        } | null
+      )?.options;
+      return (
+        options?.find((option) => option.optionId === value)?.label ??
+        (value.includes(':state.') ? stateLabelFromId(value, entityId) : null)
+      );
+    };
   const freeFor = (
     current: TaskSession,
     data: CompositionData,
@@ -4631,19 +4644,7 @@ async function submitTaskStage(
       view,
       hold.slotId,
       choices.map((choice) => choice.recordId),
-      (value, fieldId) => {
-        const options = (
-          presentedField(view, fieldId) as {
-            options?: readonly { optionId: string; label: string }[];
-          } | null
-        )?.options;
-        return (
-          options?.find((option) => option.optionId === value)?.label ??
-          (value.includes(':state.')
-            ? stateLabelFromId(value, choices[0]!.entityId)
-            : null)
-        );
-      },
+      statusWords(choices[0]!.entityId),
       intervalInstants(interval, zone) ??
         (from
           ? recordPeriod(from, (id) => recordValue(data.record, id), zone)
@@ -7134,6 +7135,40 @@ async function submitTaskStage(
         current.next === 0 && firstOperation?.booking?.operation === 'swap'
           ? moveRefusalOf(failure)
           : undefined;
+      // HIRE-RIGHT-1: why a hand-over is refused: the status its unit is in, or
+      // who has had it since, as far as this person may read either.
+      const refusedUnit =
+        slot &&
+        firstOperation?.booking?.operation === 'start' &&
+        (code === 'booking.resourceBlocked' ||
+          code === 'booking.capacityTaken') &&
+        current.data.bookings?.status === 'ready'
+          ? current.data.bookings.slots.get(slot)?.resourceId
+          : null;
+      const since = Date.parse(
+        current.prepared?.when?.instant ?? new Date().toISOString(),
+      );
+      const because = refusedUnit
+        ? ((
+            await notAvailable(
+              view,
+              slot!,
+              [refusedUnit],
+              statusWords(slotBinding(view, slot!)!.resourceEntity),
+              {
+                start: new Date(
+                  Math.min(since, Date.now() - 60_000),
+                ).toISOString(),
+                end: new Date().toISOString(),
+              },
+              current.data.scope,
+              gateways.queryGateway.invoke.bind(gateways.queryGateway),
+              (fieldId) =>
+                presentedField(view, fieldId)?.kind === 'textFieldType',
+              (entityId) => resourceLabel(view, entityId),
+            )
+          )?.get(refusedUnit) ?? null)
+        : null;
       const refusal =
         (moveRefused && {
           sentence: moveRefused.message,
@@ -7163,6 +7198,7 @@ async function submitTaskStage(
                 handedOverAt: bookingHandedOverAt(failure),
                 states: limit?.words ?? null,
                 stated: Boolean(current.prepared?.when?.instant),
+                because: because === 'not free then' ? null : because,
               },
               Date.now(),
             )

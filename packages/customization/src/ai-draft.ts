@@ -588,6 +588,9 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               fields: block.fields,
               current: block.current?.predicate,
               ...(block.steps.length ? { steps: block.steps } : {}),
+              ...(block.laterValues.length
+                ? { laterValues: block.laterValues }
+                : {}),
               ...(block.canPlan
                 ? {
                     capacityFields: block.capacityFields,

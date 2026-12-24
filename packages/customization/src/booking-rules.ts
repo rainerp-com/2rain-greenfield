@@ -165,6 +165,34 @@ function revision(
   return targetId.split(':')[0] + ':revision.booking_rule_' + digest;
 }
 
+/** Why a status is not offered for later bookings. */
+export const LATER_NOT_OFFERED = (resource: string, status: string) =>
+  `“${status}” does not let a later booking of ${resource} be made: only a stage that ends by itself does, one with a way out and with no action that ends the ${resource} for good.`;
+
+/**
+ * HIRE-RIGHT-1: the stages that pass by themselves. A stage without a way out
+ * ("written off"), or with an action straight into one ("lost"), may keep the
+ * unit for ever, so nothing is booked on it for later. A choice field has no
+ * ways out to look at, so it offers none.
+ */
+function passingStates(source: Catalog, resourceEntity: string): string[] {
+  return (source.stateMachines ?? [])
+    .filter((m) => active(m) && target(m.entity) === resourceEntity)
+    .flatMap((m) => {
+      const moves = ((m.transitions ?? []) as Row[]).filter(active);
+      const waysOut = (state: string) =>
+        moves
+          .filter((move) => target(move.fromState) === state)
+          .map((move) => target(move.toState));
+      return (m.states as Row[])
+        .map((state) => String(state.stateId))
+        .filter((state) => {
+          const next = waysOut(state);
+          return next.length > 0 && next.every((to) => waysOut(to).length > 0);
+        });
+    });
+}
+
 /** The materialized state field of a lifecycle (apply/lifecycle.ts). */
 export function lifecycleStateField(machineId: string) {
   const [namespace, local] = machineId.split(':');
@@ -448,8 +476,10 @@ export function bookingRuleTargets(source: Catalog) {
             b.operation === 'hold' &&
             b.kind === 'unit',
         ),
-        // HIRE-RIGHT-1: every booking of it names the one booked.
-        canBookLater: ops.every(({ b }) => b.kind === 'unit'),
+        // HIRE-RIGHT-1: only where every booking names the one it takes.
+        laterValues: ops.every(({ b }) => b.kind === 'unit')
+          ? passingStates(source, resourceEntity)
+          : [],
         capacityFields: source.fields
           .filter(
             (f) =>
@@ -515,7 +545,7 @@ export function bookingRuleTargets(source: Catalog) {
           // A class member carries no plan (named resources only).
           planAnchor: undefined as string | undefined,
           canPlan: false,
-          canBookLater: false,
+          laterValues: [] as string[],
           capacityFields: [] as { fieldId: string; label: string }[],
           timeOffSources: [] as ReturnType<typeof timeOffSources>,
           current:
@@ -778,10 +808,15 @@ export function draftResourceBlock(
     throw new Error(
       `${optional.label} can be left empty, so it cannot decide whether ${t.label} is down. Make it required, or use ${t.label}'s status.`,
     );
-  if (pred?.later && !t.canBookLater)
-    throw new Error(
-      `${t.label} is not booked by name, so a status cannot let a later booking of it be made.`,
-    );
+  if (pred?.later && d.action === 'declare') {
+    const lasting = pred.later.find((v) => !t.laterValues.includes(v));
+    if (lasting !== undefined) {
+      const name =
+        t.fields.flatMap((f) => f.values).find((v) => v.valueId === lasting)
+          ?.label ?? 'That';
+      throw new Error(LATER_NOT_OFFERED(t.label, name));
+    }
+  }
   if (problem)
     throw new Error(
       'Choose an offered field and its choice value IDs. Unavailable ID: ' +

@@ -151,6 +151,15 @@ export interface LinkedStepState {
     readonly returnedBy: string | null;
     readonly returnedByName?: string | null;
   } | null;
+  /** HIRE-RIGHT-1: for Hand over with nothing live, the bookings of the role
+   * that ended without one; read for a hand-over typed late, never chosen by
+   * a linked step. */
+  readonly lapsed?: readonly {
+    readonly bookingId: string;
+    readonly state: 'noShow';
+    readonly revision: number;
+    readonly resourceId: string | null;
+  }[];
   readonly live: {
     readonly bookingId: string;
     readonly state: 'hold' | 'confirmed' | 'inUse';

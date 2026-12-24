@@ -4,7 +4,13 @@ import type { RecordSupply } from '../../../packages/canonical-model/src/ordered
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
 import type { StockNumbersGateway } from './stock-numbers.js';
 import { dueAgainOf } from '../../../packages/canonical-model/src/due-again.js';
-import { slotBinding, type LiveBookings } from './booking-task.js';
+import {
+  holdInputs,
+  loadLiveBookings,
+  slotBinding,
+  usesBookingValues,
+  type LiveBookings,
+} from './booking-task.js';
 import {
   bookingEndDay,
   DUE_SHOWS,
@@ -1438,12 +1444,18 @@ async function renderSurfaceRuntimeWithDataInContext(
   const selection =
     'statusCode' in chosen
       ? chosen
-      : await withoutWithheldFields(
+      : await withoutBookedDates(
           view,
-          gateways.queryGateway,
-          chosen,
-          new URL(requestUrl, 'http://surface-runtime.local').searchParams.has(
-            'record',
+          requestUrl,
+          gateways,
+          await withoutWithheldFields(
+            view,
+            gateways.queryGateway,
+            chosen,
+            new URL(
+              requestUrl,
+              'http://surface-runtime.local',
+            ).searchParams.has('record'),
           ),
         );
   // BATCH-249D: a record page's unfinished Tasks, first in its snapshot.
@@ -5683,14 +5695,19 @@ async function submitSurfaceRuntimeIntentInContext(
   assertRequestRuntimeView(view);
   const chosen = selectSurface(view, requestUrl);
   if ('statusCode' in chosen) return chosen;
-  const selection = await withoutWithheldFields(
+  const selection = await withoutBookedDates(
     view,
-    gateways.queryGateway,
-    chosen,
-    submission.expectedRevision !== undefined ||
-      new URL(requestUrl, 'http://surface-runtime.local').searchParams.has(
-        'record',
-      ),
+    requestUrl,
+    gateways,
+    await withoutWithheldFields(
+      view,
+      gateways.queryGateway,
+      chosen,
+      submission.expectedRevision !== undefined ||
+        new URL(requestUrl, 'http://surface-runtime.local').searchParams.has(
+          'record',
+        ),
+    ),
   );
   if (selection.selected.archetype === 'builder')
     return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
@@ -8011,7 +8028,7 @@ function renderSelectedSurface(
     data.status === 'READY' && data.readyToBill
       ? `<p><a class="secondary-action" href="${escapeHtml(data.readyToBill)}">Ready to bill</a></p>`
       : '';
-  const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}${withheldFieldsNote(view, selected)}${billing}
+  const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}${withheldFieldsNote(view, selected)}${bookedDatesNote(view, selected)}${billing}
     <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}" data-surface-id="${escapeHtml(selected.surfaceId)}">
       ${renderedSlots.map((result, index) => result.html + (selected.slots[index]?.slot === 'commandBar' ? fillActions + (data.status === 'READY' ? (data.documentSent ?? '') + (data.openBalances ?? '') + (data.chargeSoFar ?? '') + (data.ratePrices ?? '') + (data.hostedCardActions ?? '') + (data.bookingSetActions ?? '') + (data.linkedStepRuns ?? '') : '') : '')).join('')}
     </div>`;
@@ -8085,6 +8102,76 @@ async function withoutWithheldFields(
   if (!hidden?.size) return selection;
   const shown = surfaceWithoutFields(selected, hidden);
   return { ...selection, selected: shownInsteadOf(selected, shown) };
+}
+
+/**
+ * HIRE-RIGHT-1: a stored record's form without the dates a live booking has
+ * (`periodFrom`): they change with the booking, never beside it. Advisory, for
+ * a person who may read the bookings; the state writer refuses for everybody.
+ */
+async function withoutBookedDates(
+  view: RuntimeViewContract.RequestRuntimeView,
+  requestUrl: string,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+): Promise<SelectedSurface> {
+  const { selected } = selection;
+  const url = new URL(requestUrl, 'http://surface-runtime.local');
+  const recordId = url.searchParams.get('record');
+  if (selected.surfaceRole !== 'form' || !recordId) return selection;
+  const entityId = surfaceSourceEntityId(view, selected);
+  const periods = new Map<string, readonly string[]>();
+  const pages = selection.surfaces.filter(
+    (page) =>
+      page.composition && surfaceSourceEntityId(view, page) === entityId,
+  );
+  for (const page of pages)
+    for (const action of page.composition!.actions) {
+      const from = action.inputs.find((input) => input.periodFrom)?.periodFrom;
+      const slotId = from && holdInputs(view, action)?.slotId;
+      if (slotId) periods.set(slotId, [from.start, from.end]);
+    }
+  const page = pages.find(({ composition }) => usesBookingValues(composition!));
+  if (!periods.size || !page?.composition) return selection;
+  const bookings = await loadLiveBookings(
+    view,
+    page.composition,
+    recordId,
+    legalEntitySelectionForSurface(
+      readCompiledSurfaceDataBinding(view, selected),
+      url,
+    )[0] ?? null,
+    (v, request) => gateways.queryGateway.invoke(v, request),
+    () => false,
+  );
+  if (bookings.status !== 'ready') return selection;
+  const kept = new Set(
+    [...bookings.slots.keys()].flatMap((slotId) => periods.get(slotId) ?? []),
+  );
+  if (!kept.size) return selection;
+  const { withheldFieldIds, ...shown } = surfaceWithoutFields(selected, kept);
+  return {
+    ...selection,
+    selected: shownInsteadOf(selected, {
+      ...shown,
+      ...(selected.withheldFieldIds && {
+        withheldFieldIds: selected.withheldFieldIds,
+      }),
+      bookedDateFieldIds: withheldFieldIds ?? [],
+    }),
+  };
+}
+
+/** Says why the two dates are not on the form, and what to do instead. */
+function bookedDatesNote(
+  view: RuntimeViewContract.RequestRuntimeView,
+  { bookedDateFieldIds }: CompiledSurfaceDefinition,
+): string {
+  return bookedDateFieldIds?.length
+    ? `<p role="note" data-booked-dates>${escapeHtml(
+        `${bookedDateFieldIds.map(pageFieldLabels(view)).join(' and ')} cannot be changed here while this record is booked: they are the hours of its booking. To book other hours, cancel the booking, change them and hold again.`,
+      )}</p>`
+    : '';
 }
 
 /** COST-HIDDEN-1: said once for the page, naming what is left out. */

@@ -1,3 +1,4 @@
+import { sendsWhereLaterIsBooked } from '../../canonical-model/src/record-hold.js';
 import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
 import { standingAuthorityOf } from '@north-star/runtime';
 import { bookedDateRefusal, recordHours } from './booked-dates.js';
@@ -2318,7 +2319,11 @@ export class PostgresModuleRuntimeInterpreter
             });
         }
         const warnings: string[] = [];
-        for (const { definition, recordId } of looked) {
+        const operations = parsePinnedOperationCatalog(
+          request.view.projections.operation.payload,
+        );
+        for (const { definition: declared, recordId } of looked) {
+          const definition = saysWhoWaits(operations, declared);
           const conditions = conditionsOf(definition, 'warn');
           if (!conditions.length) continue;
           const granted = await readable(namingReads(request.view, definition));
@@ -11306,6 +11311,26 @@ const conditionsOf = (
       ).filter((condition) => condition.otherwise === otherwise)
     : [];
 
+/** HIRE-RIGHT-1: a move into a status that lets later bookings stand warns of
+ * them, as if the owner had asked for it on the action. */
+const saysWhoWaits = (
+  operations: readonly unknown[],
+  definition: MoveDefinition,
+): MoveDefinition =>
+  sendsWhereLaterIsBooked(operations, definition.effect)
+    ? ({
+        ...definition,
+        effect: {
+          ...definition.effect,
+          conditions: [
+            ...((definition.effect as { conditions?: readonly unknown[] })
+              .conditions ?? []),
+            { kind: 'notBooked', otherwise: 'warn' },
+          ],
+        },
+      } as MoveDefinition)
+    : definition;
+
 /**
  * BOOKING-EDGES-1: the get that decides, for each other record type a move's
  * sentence may name, whether this person may be told the name.
@@ -18836,7 +18861,8 @@ export async function loadPinnedStorageTarget(
         // GREEN-TAG-1: and of a step whose opened record is refused.
         (operation.opens !== undefined ||
           (operation.effect as { conditions?: unknown }).conditions !==
-            undefined),
+            undefined ||
+          sendsWhereLaterIsBooked(catalog, operation.effect)),
     );
   const dated = validated.entities.some(
     (entity) => dateTimeChecks(entity).length,

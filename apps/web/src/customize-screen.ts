@@ -250,6 +250,7 @@ import { acceptedContentTypes } from '../../../packages/customization/src/field-
 import {
   fieldComparisonValidationDraft,
   literalValidationDraft,
+  UNANSWERED_COUNTS_AS_NO,
   VALIDATION_COMPARISONS,
   type LiteralValidationTarget,
 } from '../../../packages/customization/src/validation-draft.js';
@@ -3357,7 +3358,7 @@ function validationForm(
     .join('');
   const comparison =
     target.fields.length > 1 || related
-      ? `<form method="post" data-customize-form="compareValidationFields">${subject}<input type="hidden" name="check" value="compareFields"><fieldset class="panel"><legend>Compare fields</legend><label>Field to check <select name="fieldId" required>${fields}</select></label><label>Comparison <select name="operator" required>${comparisons}</select></label><label>Other field <select name="otherField" required><option value="">Choose a field</option><optgroup label="This record">${fields}</optgroup>${related ? `<optgroup label="Related record">${related}</optgroup>` : ''}</select></label>${related ? '<p class="hint">A comparison with a related record is checked only when the link is set: a record with no related record passes.</p>' : ''}<label>Message when the comparison fails <input name="message" maxlength="240" required></label><p><button class="primary-action">Draft field comparison</button></p></fieldset></form>`
+      ? `<form method="post" data-customize-form="compareValidationFields">${subject}<input type="hidden" name="check" value="compareFields"><fieldset class="panel"><legend>Compare fields</legend><label>Field to check <select name="fieldId" required>${fields}</select></label><label>Comparison <select name="operator" required>${comparisons}</select></label><label>Other field <select name="otherField" required><option value="">Choose a field</option><optgroup label="This record">${fields}</optgroup>${related ? `<optgroup label="Related record">${related}</optgroup>` : ''}</select></label>${related ? '<p class="hint">A comparison with a related record is checked only when the link is set: a record with no related record passes.</p>' : ''}${target.fields.some((f) => f.valueType.kind === 'boolean') ? `<p class="hint">${escapeHtml(UNANSWERED_COUNTS_AS_NO)}</p>` : ''}<label>Message when the comparison fails <input name="message" maxlength="240" required></label><p><button class="primary-action">Draft field comparison</button></p></fieldset></form>`
       : '';
   return `${pageHeading('Add validation for ' + target.label)}${literal}${comparison}${backLink()}`;
 }
@@ -6619,8 +6620,11 @@ function resourceStatusForms(blocks: BookingRuleTargets['blocks']): string {
             : undefined;
         const current = stands?.values ?? [];
         // HIRE-RIGHT-1: only where a booking names the one it takes.
-        const later = t.canBookLater
-          ? `<p>Which of these pass by themselves? Then a booking for later can be made meanwhile. Whoever books is told, and nothing is handed over until it has passed.</p>${field.values.map((v) => `<label><input type="checkbox" name="later:${escapeHtml(v.valueId)}"${stands?.later?.includes(v.valueId) ? ' checked' : ''}> ${escapeHtml(v.label)}: can be booked for later</label>`).join(' ')}`
+        const passing = field.values.filter((v) =>
+          t.laterValues.includes(v.valueId),
+        );
+        const later = passing.length
+          ? `<p>Which of these pass by themselves? A booking that begins later can then be made meanwhile. Whoever books is told, and nothing is handed over until it has passed.</p>${passing.map((v) => `<label><input type="checkbox" name="later:${escapeHtml(v.valueId)}"${stands?.later?.includes(v.valueId) ? ' checked' : ''}> ${escapeHtml(v.label)}: can be booked for later</label>`).join(' ')}`
           : '';
         return `<form method="post" data-resource-status="${escapeHtml(t.resourceEntity)}"><fieldset class="panel"><legend>When can ${escapeHtml(t.label)} not be booked?</legend><p>While its ${escapeHtml(field.label)} is one of these, it takes no new booking. Bookings it has stay.${t.current?.predicate && !current.length ? ' This replaces the status that stops bookings now.' : ''}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareResourceBlock"><input type="hidden" name="resourceEntity" value="${escapeHtml(t.resourceEntity)}"><input type="hidden" name="statusField" value="${escapeHtml(field.fieldId)}">${field.values.map((v) => `<label><input type="checkbox" name="status:${escapeHtml(v.valueId)}"${current.includes(v.valueId) ? ' checked' : ''}> ${escapeHtml(v.label)}</label>`).join(' ')}${later}<button>Review when it cannot be booked</button></fieldset></form>`;
       }),

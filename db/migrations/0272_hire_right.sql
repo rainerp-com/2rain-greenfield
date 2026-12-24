@@ -1,4 +1,4 @@
--- HIRE-RIGHT-1. No table, and no right for any person. Five functions are replaced whole and two are
+-- HIRE-RIGHT-1. No table, and no right for any person. Six functions are replaced whole and two are
 -- new; each body is its newest earlier text with the lines marked HIRE-RIGHT-1.
 -- 1. A hand-over typed after the agreed end. booking_apply settles what is due on the unit
 --    first, so the very press that records it made its own booking "no show", one revision on,
@@ -535,6 +535,100 @@ DECLARE own platform.booking_owner_cursors; bookings jsonb; exchanged jsonb; lap
     'zone',zone,'bookings',bookings)
     ||CASE WHEN exchanged IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('exchanged',exchanged) END
     ||CASE WHEN lapsed IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('lapsed',lapsed) END; END $$;
+
+-- 0139's body.
+CREATE OR REPLACE FUNCTION north_star_internal.booking_linked_state(r uuid,operation_id text,owner_id uuid)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$
+DECLARE
+  t uuid := north_star_internal.trusted_tenant_id();
+  e uuid := north_star_internal.trusted_environment_id();
+  principal uuid := nullif(current_setting('north_star.principal_id',true),'')::uuid;
+  op jsonb; role_binding jsonb; storage jsonb; owner_company uuid; owner_table text; owner_revision bigint;
+  live_id uuid; live_state text; live_kind text; live_revision integer; live_start timestamptz; live_end timestamptz;
+  live_resource uuid; latest text; latest_id uuid; latest_revision integer; latest_resource uuid;
+  returned_at timestamptz; returned_by uuid; returned_name text;
+  started_at timestamptz; started_by uuid; may boolean := true; answer jsonb;
+  started_name text; viewer_name text; BEGIN
+  IF principal IS NULL OR owner_id IS NULL THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END IF;
+  SELECT value INTO STRICT op FROM jsonb_array_elements(north_star_internal.booking_projection(t,e,r,'operationCatalogPayload')->'operations')
+    WHERE value->>'operationId'=operation_id AND value->>'lifecycle'='active' AND
+      value->'effect'->'capability'->>'targetId'='northstar.booking:capability.commitments';
+  role_binding := op->'booking';
+  -- S1 Hand over, S2 Return: on a unit or pool fulfilment role, confirmed by a person.
+  IF role_binding->>'bindingVersion' IS DISTINCT FROM 'booking.fulfilment/v1' OR role_binding->>'operation' NOT IN ('start','return')
+    OR role_binding->>'operation' IS NULL
+    OR role_binding->>'kind' NOT IN ('unit','pool') OR op->>'confirmation' IS DISTINCT FROM 'humanRequired'
+    THEN RAISE EXCEPTION 'booking.unsupportedBinding'; END IF;
+  storage := north_star_internal.booking_projection(t,e,r,'storageTargetPayload');
+  owner_company := north_star_internal.booking_endpoint(t,e,storage,role_binding->>'ownerEntity',owner_id,false);
+  -- The read itself needs the owner read permission, as booking_apply does.
+  PERFORM north_star_internal.booking_require_permission(t,e,principal,owner_company,role_binding->>'ownerReadPermission',role_binding->>'ownerEntity');
+  SELECT value->>'physicalTableName' INTO STRICT owner_table FROM jsonb_array_elements(storage->'entities') WHERE value->>'entityId'=role_binding->>'ownerEntity';
+  EXECUTE format('SELECT revision FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND archived_at IS NULL',owner_table)
+    INTO STRICT owner_revision USING t,e,owner_id;
+  -- mayHandOver: the step operation's permission, by the engine's own predicate
+  -- (booking_apply, 0126), caught. For a Return role it is the Return permission.
+  may := true; BEGIN
+    PERFORM north_star_internal.booking_require_permission(t,e,principal,owner_company,op->>'permissionId',role_binding->>'ownerEntity',coalesce(op->'excludedRoleKeys','[]'));
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM='booking.endpointUnavailable' THEN may := false; ELSE RAISE; END IF; END;
+  SELECT f.booking_id,f.state,f.kind,f.revision,lower(f.agreed_interval::tstzrange),upper(f.agreed_interval::tstzrange),d.record_id
+    INTO live_id,live_state,live_kind,live_revision,live_start,live_end,live_resource FROM platform.booking_commitments f
+    JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
+    JOIN platform.booking_resources d ON (d.tenant_id,d.environment_id,d.resource_key)=(f.tenant_id,f.environment_id,f.resource_key)
+    WHERE (f.tenant_id,f.environment_id)=(t,e) AND o.entity_id=role_binding->>'ownerEntity' AND o.record_id=owner_id
+      AND f.slot_id=role_binding->>'slotId' AND f.parent_id IS NULL AND f.state IN ('hold','confirmed','inUse');
+  IF live_state='inUse' THEN
+    SELECT h.effective_at,b.actor_id INTO started_at,started_by FROM platform.booking_history h
+      JOIN platform.booking_receipts b ON (b.tenant_id,b.environment_id,b.receipt_id)=(h.tenant_id,h.environment_id,h.receipt_id)
+      WHERE (h.tenant_id,h.environment_id,h.booking_id)=(t,e,live_id) AND north_star_internal.booking_is_handover(h)
+      ORDER BY h.revision DESC LIMIT 1;
+    -- Names for the page only (a staff account's display name), never authority.
+    SELECT a.display_name INTO started_name FROM platform.staff_accounts a
+      WHERE (a.tenant_id,a.environment_id,a.principal_id)=(t,e,started_by); END IF;
+  SELECT a.display_name INTO viewer_name FROM platform.staff_accounts a
+    WHERE (a.tenant_id,a.environment_id,a.principal_id)=(t,e,principal);
+  IF live_id IS NULL THEN
+    SELECT f.state,f.booking_id,f.revision,d.record_id INTO latest,latest_id,latest_revision,latest_resource
+      FROM platform.booking_commitments f
+      JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
+      JOIN platform.booking_resources d ON (d.tenant_id,d.environment_id,d.resource_key)=(f.tenant_id,f.environment_id,f.resource_key)
+      WHERE (f.tenant_id,f.environment_id)=(t,e) AND o.entity_id=role_binding->>'ownerEntity' AND o.record_id=owner_id
+        AND f.slot_id=role_binding->>'slotId' AND f.parent_id IS NULL
+      -- By state before start (fix round 1): a booking that went out and came back
+      -- wins over one that never went out, so a cancelled or no-show booking with a
+      -- later start never shadows a real return.
+      ORDER BY (f.state='returned') DESC,lower(f.agreed_interval::tstzrange) DESC,f.booking_id DESC LIMIT 1;
+    -- S2: who returned it and when, from its own return row (a Return role only).
+    IF latest='returned' AND role_binding->>'operation'='return' THEN
+      SELECT h.effective_at,b.actor_id INTO returned_at,returned_by FROM platform.booking_history h
+        JOIN platform.booking_receipts b ON (b.tenant_id,b.environment_id,b.receipt_id)=(h.tenant_id,h.environment_id,h.receipt_id)
+        WHERE (h.tenant_id,h.environment_id,h.booking_id)=(t,e,latest_id) AND north_star_internal.booking_is_return(h)
+        ORDER BY h.revision DESC LIMIT 1;
+      SELECT a.display_name INTO returned_name FROM platform.staff_accounts a
+        WHERE (a.tenant_id,a.environment_id,a.principal_id)=(t,e,returned_by); END IF; END IF;
+  answer := jsonb_build_object('ownerCompany',owner_company,'ownerRevision',owner_revision,'mayHandOver',may,'viewerName',viewer_name,
+    'operation',role_binding->>'operation','now',north_star_internal.booking_now(),'latestState',latest,
+    'latest',CASE WHEN latest_id IS NULL OR role_binding->>'operation'<>'return' THEN NULL ELSE jsonb_build_object('bookingId',latest_id,
+      'state',latest,'revision',latest_revision,'resourceId',latest_resource,
+      'returnedAt',returned_at,'returnedBy',returned_by,'returnedByName',returned_name) END,
+    'live',CASE WHEN live_id IS NULL THEN NULL ELSE jsonb_build_object('bookingId',live_id,'state',live_state,
+      'kind',live_kind,'revision',live_revision,'resourceId',live_resource,
+      'agreed',jsonb_build_object('start',live_start,'end',live_end),
+      'handedOverAt',started_at,'handedOverBy',started_by,'handedOverByName',started_name) END);
+  -- HIRE-RIGHT-1: for a hand-over, the bookings of this role that ended without one, so that its
+  -- unit and stock are read for one that is typed late.
+  IF role_binding->>'operation'='start' AND latest IS NOT NULL THEN
+    answer:=answer||coalesce((SELECT jsonb_build_object('lapsed',jsonb_agg(jsonb_build_object('bookingId',x.booking_id,'state',x.state,
+        'revision',x.revision,'resourceId',x.record_id))) FROM (
+      SELECT f.booking_id,f.state,f.revision,d.record_id FROM platform.booking_commitments f
+        JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
+        JOIN platform.booking_resources d ON (d.tenant_id,d.environment_id,d.resource_key)=(f.tenant_id,f.environment_id,f.resource_key)
+        WHERE (f.tenant_id,f.environment_id)=(t,e) AND o.entity_id=role_binding->>'ownerEntity' AND o.record_id=owner_id
+          AND f.slot_id=role_binding->>'slotId' AND f.parent_id IS NULL AND f.state='noShow'
+        ORDER BY lower(f.agreed_interval) DESC,f.booking_id LIMIT 20) x HAVING count(*)>0),'{}'::jsonb); END IF;
+  RETURN answer;
+EXCEPTION WHEN no_data_found OR too_many_rows THEN RAISE EXCEPTION 'booking.endpointUnavailable'; END $$;
 
 CREATE FUNCTION north_star_internal.booking_record_hours(owner_entity text,owner_id uuid,slots text[])
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET timezone='UTC' AS $$

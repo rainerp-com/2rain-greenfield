@@ -136,7 +136,7 @@ export async function bookedDateRefusal(
           fieldId,
           sentence: `“${labelOf(fieldId)}” is also the ${side} of this record's booking (${name}), so it does not change by itself. Nothing was saved. ${
             hours.state === 'inUse'
-              ? `${name} is handed over: the booking keeps its hours, and what counts is when it really comes back. Record that with Return.`
+              ? `${name} is handed over already, so what counts now is when it really comes back: record that with Return.`
               : `To book other hours, cancel the booking, change the dates here and hold ${name} again.`
           }`,
         };

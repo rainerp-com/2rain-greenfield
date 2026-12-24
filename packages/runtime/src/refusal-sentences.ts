@@ -44,6 +44,9 @@ export interface BookingRefusalWords {
   readonly states?: string | null;
   /** BOOKING-TIMES-1: the person stated when it happened. */
   readonly stated?: boolean;
+  /** HIRE-RIGHT-1: what the page could read of the reason: a status, or who
+   * has the unit, each by the person's own reads. */
+  readonly because?: string | null;
 }
 const sentenceCase = (words: string) =>
   words.slice(0, 1).toUpperCase() + words.slice(1);
@@ -124,7 +127,11 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
       returnsToEntry: true,
     },
     'booking.resourceBlocked': {
-      sentence: (w) => `${w.unit} is marked unavailable and cannot be booked.`,
+      // HIRE-RIGHT-1: booked for later, and not ready when its day came.
+      sentence: (w) =>
+        w.verb === 'hand over'
+          ? `${w.unit} is ${w.because ?? 'marked unavailable now'}, so it is not handed over. Nothing was changed. Hand it over once that has passed.`
+          : `${w.unit} is marked unavailable and cannot be booked.`,
       returnsToEntry: true,
     },
     'booking.resourceIneligible': {
@@ -178,8 +185,12 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
       ofStatedTime: true,
     },
     'booking.capacityTaken': {
+      // HIRE-RIGHT-1: a hand-over typed late meets who had it since; the page
+      // adds what this person may read of it.
       sentence: (w) =>
-        `${w.unit} is still out on another booking, so it cannot be handed over yet.`,
+        w.because || w.stated
+          ? `${w.unit} was with another booking, or kept for one, since that time${w.because ? ` (${w.because})` : ''}. Nothing was changed.`
+          : `${w.unit} is still out on another booking, so it cannot be handed over yet.`,
       returnsToEntry: false,
     },
     'booking.effectiveTimeOutsideBound': {

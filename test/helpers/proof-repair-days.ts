@@ -259,10 +259,6 @@ export const chargeOnce: Scenario = async (shop, day) => {
   await nothing('After the restore');
 };
 
-/** What a refused void says today, whatever the reason was. */
-const NO_REASON =
-  'SOMETHING WENT WRONG Save unavailable The semantic operation could not be completed safely. Check the record, then ask for this operation again. Reference: OPERATION_UNAVAILABLE';
-
 /** S2's job: 5 hoses at 4.00 sold at 11.00, and three hours: 247.00. */
 async function tractor(shop: Shop, day: Day, name: string) {
   const job = await day.job(name, [
@@ -301,11 +297,14 @@ export const hoseBack: Scenario = async (shop, day) => {
   assert.equal(await owed(), '236.00');
   assert.equal((await day.costs(job)).parts, '16.00');
   assert.equal(await day.creditAgain(job), 0);
-  // Undo: the credit away, 247.00 again. TODAY WRONG: a credit that is used
-  // on its invoice must be released first, and nothing says so.
+  // Undo: the credit away, 247.00 again. It is used on its invoice, so it is
+  // released first, and the refusal says so (HIRE-RIGHT-1).
   await o.visit(credit.address);
   await o.press('Void');
-  assert.equal(await o.pressRefused('Confirm Void'), NO_REASON);
+  assert.match(
+    await o.pressRefused('Confirm Void'),
+    /CAD 11\.00 of it is applied to other records, so it cannot be voided\. Release that first: open “Show applied amounts” here and press Release, then void it\. Nothing was changed\./u,
+  );
   await o.visit(credit.address);
   await o.press('Show applied amounts');
   await o.press('Release');
@@ -368,7 +367,10 @@ export const paidInvoice: Scenario = async (shop, day) => {
   assert.equal(await owed(), '0.00');
   await o.visit(invoice.address);
   await o.press('Void');
-  assert.equal(await o.pressRefused('Confirm Void'), NO_REASON);
+  assert.match(
+    await o.pressRefused('Confirm Void'),
+    /A payment or credit of CAD 247\.00 is applied to it, so it cannot be voided\. Release that first: open the payment or credit, “Show applied amounts”, and press Release\. Then void this one\. Nothing was changed\./u,
+  );
   await o.home();
   assert.equal(await owed(), '0.00');
   await day.putBack(

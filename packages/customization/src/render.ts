@@ -1,3 +1,4 @@
+import { UNANSWERED_COUNTS_AS_NO } from './validation-draft.js';
 import { orderedOnSentence } from './ordered-on-words.js';
 import { PART_RETURNS_SENTENCE } from '../../canonical-model/src/line-stock.js';
 import { billStageChanges } from './bill-stage-words.js';
@@ -360,6 +361,29 @@ const customerLinkAccess = (label: string, fields: readonly string[]) =>
       ? `the company name and exactly these fields: ${fields.join(', ')}`
       : 'the company name'
   }. No other role gets this right from this change. The owner keeps it after the link is retired.`;
+
+/** HIRE-RIGHT-1: whether a rule compares a yes/no field or a yes/no. */
+function readsYesNo(
+  predicate: unknown,
+  fields: DiffDefinition['fields'],
+): boolean {
+  const term = predicate as Json;
+  if (Array.isArray(term.terms))
+    return term.terms.some((one) => readsYesNo(one, fields));
+  if (term.kind === 'not') return readsYesNo(term.term, fields);
+  return (
+    term.kind === 'comparison' &&
+    [term.left, term.right].some((side) => {
+      const operand = side as Json;
+      return operand.kind === 'literal'
+        ? (operand.scalar as Json).kind === 'boolean'
+        : (
+            fields.find((f) => f.fieldId === operand.fieldId)?.fieldType as
+              Json | undefined
+          )?.kind === 'booleanFieldType';
+    })
+  );
+}
 
 export function renderReleaseDiff(input: {
   readonly diff: ReleaseDiffEnvelope;
@@ -1935,15 +1959,18 @@ export function renderReleaseDiff(input: {
       to as unknown as Parameters<typeof guardMoveRuleSentence>[0],
       rule as unknown as Parameters<typeof guardMoveRuleSentence>[1],
     );
+    const yesNo = readsYesNo((rule as unknown as Json).predicate, to.fields)
+      ? ` ${UNANSWERED_COUNTS_AS_NO}`
+      : '';
     lines.push(
-      guard ??
+      (guard ??
         `Checks ${entityLabel(to, rule.targetId)} on save. The form shows “${rule.message}” when the check fails. Existing records keep their values.${
           // BUILTIN-LINKS-2 (review low 4): a check through a link reads
           // nothing when the link is empty, and that record passes.
           JSON.stringify(rule).includes('"relationIds":[')
             ? ' A record with no linked record passes this check.'
             : ''
-        }`,
+        }`) + yesNo,
     );
   }
   for (const rule of from.formulaRules ?? []) {

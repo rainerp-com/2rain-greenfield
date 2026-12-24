@@ -24,6 +24,10 @@ import {
   draftSlotExchange,
   slotExchangeTargets,
 } from '../../packages/customization/src/booking-slot-exchange.js';
+import {
+  draftSlotPeriod,
+  slotPeriodTargets,
+} from '../../packages/customization/src/booking-slot-period.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { openingStock } from '../agent/arrange.js';
 import {
@@ -221,9 +225,22 @@ const blocked: Step = {
           'written_off',
           'on_its_way',
         ].map((state) => `${N}state.${PUMP}_${state}`),
+        // HIRE-RIGHT-1: a repair ends; what is lost may stay lost.
+        later: [`${N}state.${PUMP}_in_repair`],
       },
     });
   },
+};
+/** HIRE-RIGHT-1: the hire's two dates are the hours it books. */
+const itsDates: Step = {
+  name: 'Hold takes its hours from the dates of the hire',
+  draft: (authored) =>
+    draftSlotPeriod(slotPeriodTargets(authored), {
+      action: 'takePeriod',
+      slotId: SLOT,
+      start: field(`${HIRE}_starts_at`),
+      end: field(`${HIRE}_ends_at`),
+    }),
 };
 const onlyAgreed: Step = {
   name: 'Only an agreed hire books',
@@ -497,8 +514,7 @@ const rules: readonly Step[] = [
     'This customer is on hold.',
     both(required(field(`${HIRE}_name`)), {
       schemaVersion: V,
-      // True only: a customer whose box is still empty is refused as well, so
-      // the box is answered for every customer first (the list says so).
+      // HIRE-RIGHT-1: a box nobody answered counts as no.
       kind: 'comparison',
       operator: 'equal',
       left: onHold,
@@ -549,6 +565,7 @@ export const STOCK_STEPS: readonly Step[] = [
   pumps,
   hires,
   booking,
+  itsDates,
   stock,
   exchange,
   blocked,

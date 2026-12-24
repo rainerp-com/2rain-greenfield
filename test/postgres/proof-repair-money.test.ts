@@ -46,14 +46,14 @@ test('repair jobs, corrections', { timeout: 1_500_000 }, (t) =>
         days.oneDraft(shop, day),
       );
       await t.test(
-        'S2 a one hose came back: credited once; TODAY WRONG a used credit is refused a void without a reason',
+        'S2 a one hose came back: credited once; a used credit is refused a void, and it says why',
         () => days.hoseBack(shop, day),
       );
       await t.test('S2 b one hose was forgotten', () =>
         days.hoseForgotten(shop, day),
       );
       await t.test(
-        'S2 f TODAY WRONG a paid invoice is refused a void without a reason',
+        'S2 f a paid invoice is refused a void, and it says why',
         () => days.paidInvoice(shop, day),
       );
       await t.test('S30 parts come back at the cost they left at', () =>

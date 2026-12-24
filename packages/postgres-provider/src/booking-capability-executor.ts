@@ -1511,7 +1511,7 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     readonly revision: number;
   } | null> {
     try {
-      const { live, latest } = await withTrustedRequestRead(
+      const { live, latest, lapsed } = await withTrustedRequestRead(
         this.service.pool,
         request.context,
         async (client) =>
@@ -1522,7 +1522,9 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
             )
           ).rows[0]!.state,
       );
-      const booked = [live, latest].find((b) => b?.bookingId === bookingId);
+      const booked = [live, latest, ...(lapsed ?? [])].find(
+        (b) => b?.bookingId === bookingId,
+      );
       return booked?.resourceId
         ? {
             unitId: booked.resourceId,
