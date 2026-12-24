@@ -965,7 +965,7 @@ export const BUILD_CASES: readonly BuildCase[] = [
       outcome: 'buyingOrders',
       entity: BUYING.entity,
       parts: {
-        order: BUYING.order,
+        ordering: BUYING.ordering,
         supplier: BUYING.supplier,
         price: BUYING.price,
         amount: BUYING.amount,

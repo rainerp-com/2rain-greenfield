@@ -40,7 +40,7 @@ The kind is on the list "after its own review", like `declareItemFlow`; nothing 
 Customer B's release bytes, prompt and approver's text are the same. New, additions only: `targets` has `buyingOrdersOffers: []`; `schema` has `declareBuyingOrders`; `words` has its description and its name in the two lists of kinds. No line went or changed.
 
 ## Controls (`test/evidence/BUY-FROM-LIST-1.expected-red.json`, 11)
-@@CONTROLS@@
+All 11 run red and restored here: `bfl-drafts-ordered-again`, `bfl-on-order-ordered-again`, `bfl-amount-cut-off`, `bfl-second-kind-of-order`, `bfl-second-press-not-told`, `bfl-no-key-taken`, `bfl-part-of-a-press`, `bfl-shown-without-right`, `bfl-other-currency`, `bfl-other-company`, `bfl-old-quantity-kept`. `bfl-shown-without-right` first survived, for the list itself refuses such a person; it now has a case of its own.
 
 ## Gates (Node 22.22.2, PostgreSQL 16 in the sandbox)
 @@GATES@@

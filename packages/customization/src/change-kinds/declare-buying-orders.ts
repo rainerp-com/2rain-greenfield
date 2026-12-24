@@ -22,7 +22,7 @@ export interface BuyingOrdersOffer {
 export const BuyingOrdersPatch = z.strictObject({
   kind: z.literal('declareBuyingOrders'),
   entity: draftId,
-  order: z.enum(['fromList', 'no']),
+  ordering: z.enum(['fromList', 'no']),
   supplier: draftId.optional(),
   price: draftId.optional(),
   amount: draftId.optional(),
@@ -70,12 +70,12 @@ export const buyingOrdersKind = defineChangeKind({
   drafter: {
     input: BuyingOrdersPatch,
     guidance:
-      'Use declareBuyingOrders when an owner wants to make purchase orders from the list of what must be bought: tick items, read one draft order for each supplier, change it and confirm. order fromList adds it for a listed record type; order no takes it off again. supplier is the link of the order to who sells; price is the price of one on the lines, amount the line total in money, expected a date of the order or its lines: name them when the listed record type has them. What is on order or stands on a draft is never proposed again. It makes drafts only when a person confirms; it sends, receives and posts nothing and adds no permission. The lines of the record type must count as on order first (declareItemFlow, direction supply).',
+      'Use declareBuyingOrders when an owner wants to make purchase orders from the list of what must be bought: tick items, read one draft order for each supplier, change it and confirm. ordering fromList adds it for a listed record type; ordering no takes it off again. supplier is the link of the order to who sells; price is the price of one on the lines, amount the line total in money, expected a date of the order or its lines: name them when the listed record type has them. What is on order or stands on a draft is never proposed again. It makes drafts only when a person confirms; it sends, receives and posts nothing and adds no permission. The lines of the record type must count as on order first (declareItemFlow, direction supply).',
     examples: [
       {
         kind: 'declareBuyingOrders',
         entity: 'northstar.app:entity.custom_example',
-        order: 'fromList',
+        ordering: 'fromList',
         supplier: 'northstar.app:relation.custom_example_supplier',
         price: 'northstar.app:field.custom_example_lines_price',
       },
@@ -85,7 +85,7 @@ export const buyingOrdersKind = defineChangeKind({
     reviewLabel: (label) => `“${label}” from the buying list`,
     fields: [
       {
-        name: 'order',
+        name: 'ordering',
         label: 'From the Buying worklist',
         control: 'select',
         required: true,

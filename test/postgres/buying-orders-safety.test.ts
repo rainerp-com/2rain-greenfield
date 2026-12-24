@@ -279,7 +279,7 @@ test(
             await w.publish({
               kind: BUYING.kind,
               entity: BUYING.entity,
-              order: 'no',
+              ordering: 'no',
             });
             assert.doesNotMatch((await p.list()).text, /Order from this list/u);
             assert.equal((await p.open()).status, 404);

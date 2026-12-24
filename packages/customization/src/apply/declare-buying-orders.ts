@@ -153,7 +153,7 @@ export function applyBuyingOrders(
     });
     return null;
   };
-  if (patch.order === 'no')
+  if (patch.ordering === 'no')
     return host.ordering
       ? write(undefined)
       : fail(

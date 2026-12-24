@@ -123,7 +123,7 @@ test('one key on the Buying worklist, and nothing without it', () => {
   const off = changed(ordering, {
     kind: BUYING.kind,
     entity: BUYING.entity,
-    order: 'no',
+    ordering: 'no',
   });
   assert.deepEqual(off, dated);
 });
@@ -170,7 +170,7 @@ test('what it refuses, each in words', () => {
     /“Unit rate”, “Amount” must be filled in and nothing on the list gives it/u,
   );
   assert.match(
-    refused(plain, { ...BUYING, order: 'no' }),
+    refused(plain, { ...BUYING, ordering: 'no' }),
     /nothing to take off/u,
   );
   assert.match(
@@ -199,7 +199,7 @@ test('what it refuses, each in words', () => {
     refused(second, {
       kind: BUYING.kind,
       entity: entity('custom_other_orders'),
-      order: 'fromList',
+      ordering: 'fromList',
       supplier: relation('custom_other_orders_supplier'),
     }),
     /orders into Orders already\. Take that off first/u,

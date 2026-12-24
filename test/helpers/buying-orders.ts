@@ -18,7 +18,7 @@ import {
 export const BUYING = Object.freeze({
   kind: 'declareBuyingOrders' as const,
   entity: entity(ORDER),
-  order: 'fromList' as const,
+  ordering: 'fromList' as const,
   supplier: relation(`${ORDER}_supplier`),
   price: field(`${ORDER}_lines_unit_rate`),
   amount: field(`${ORDER}_lines_amount`),
