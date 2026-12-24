@@ -146,7 +146,9 @@ test(
           const address = (local: string, recordId: string) =>
             `${app.baseUrl}/?${new URLSearchParams({ surface: `${NS}:surface.${local}_detail`, record: recordId, [SCOPE(local)]: COMPANY }).toString()}`;
           const [onJob, onDay] = [address(JOB, job), address(DAY, day)];
-          const at = (time: string) => w.clock(`2031-05-06T${time}:00Z`);
+          // The company's calendar is six hours behind UTC in May.
+          const at = (time: string) =>
+            w.clock(new Date(`2031-05-06T${time}:00-06:00`).toISOString());
           const press = async (where: string, label: string) => {
             await o.visit(where);
             await task(o, label);
@@ -228,11 +230,14 @@ test(
           const again = await nameFor(w, w.ana, [JOB]);
           await o.visit(onJob);
           await o.press('Add time');
-          await page
-            .getByLabel('Person', { exact: true })
-            .selectOption(w.ana.worker);
-          await page.getByLabel('From').fill('2031-05-06T14:45');
-          await page.getByLabel('To', { exact: true }).fill('2031-05-06T15:15');
+          const box = (name: string) =>
+            page.locator(`[name="${NS}:input.${JOB}_add_time_${name}"]`);
+          const ana = box('person')
+            .locator('option')
+            .filter({ hasText: 'Ana Ruiz' });
+          await box('person').selectOption((await ana.getAttribute('value'))!);
+          await box('from').fill('2031-05-06T14:45');
+          await box('to').fill('2031-05-06T15:15');
           await o.fill('Reason', 'Swept the yard');
           await o.press('Review Add time');
           const adding = await text();
