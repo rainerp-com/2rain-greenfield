@@ -379,6 +379,13 @@ export interface CurrentPolicyDecision {
    */
   readonly namesOnly?: true;
   /**
+   * ROLE-CHOICES-1: carried by a DENY only, as `namesOnly` is. One live role
+   * of the person sees records of this shared type whole, but for the fields
+   * `sharedRecordFieldIds` does not list. Only a reader that leaves those out
+   * may act on it.
+   */
+  readonly sharedRecord?: true;
+  /**
    * COST-HIDDEN-1: carried by a DENY only, and only for a question about what
    * items cost (`ITEM_COST_POLICY_INPUT_KIND`), which names no company: the
    * companies in which the person holds this one read.
@@ -756,6 +763,10 @@ export async function authorizeCurrentPolicy(
   if (decision.namesOnly !== undefined && decision.decision !== 'DENY')
     throw new RequestRuntimeViewIntegrityError(
       'only a refusal can say that a name may be seen',
+    );
+  if (decision.sharedRecord !== undefined && decision.decision !== 'DENY')
+    throw new RequestRuntimeViewIntegrityError(
+      'only a refusal can say that a shared record may be seen',
     );
   if (decision.heldLegalEntityIds !== undefined && decision.decision !== 'DENY')
     throw new RequestRuntimeViewIntegrityError(

@@ -52,6 +52,7 @@ import {
 } from './declared-report.js';
 import { requestDeadline } from './request-deadline.js';
 import {
+  reportBodyFields,
   reportCollection,
   reportDependencies,
 } from './report-authorization.js';
@@ -65,6 +66,7 @@ import {
   QueryReadModelSchema,
   type QueryReadModel,
   sharedNameFieldIds,
+  sharedRecordFieldIds,
   namesField,
 } from '../../canonical-model/src/index.js';
 import {
@@ -726,9 +728,9 @@ export class SemanticQueryGateway {
       if (
         decision.decision !== 'ALLOW' &&
         !(
-          fieldIds &&
           permissionId === definition.permissionId &&
-          showsNamesOnly(decision, definition, fieldIds)
+          (showsSharedRecord(decision, definition, fieldIds ?? []) ||
+            (fieldIds && showsNamesOnly(decision, definition, fieldIds)))
         )
       )
         return 'ineligible';
@@ -763,7 +765,11 @@ export class SemanticQueryGateway {
         schemaVersion: QUERY_POLICY_INPUT_VERSION,
       }),
     );
-    return showsNamesOnly(decision, definition, []) ? names : null;
+    // ROLE-CHOICES-1: who sees the record whole does not see only its name.
+    return !showsSharedRecord(decision, definition, []) &&
+      showsNamesOnly(decision, definition, [])
+      ? names
+      : null;
   }
 
   async invoke(
@@ -1031,6 +1037,7 @@ export class SemanticQueryGateway {
       target: RegisteredQueryDefinition;
       dimension: Extract<ReportDimension, { kind: 'link' }> | undefined;
       hidden: boolean;
+      via: string;
     }[] = [];
     for (const [i, link] of (report.links ?? []).entries()) {
       const target = registeredQueryFromPinnedView(view, link.queryId);
@@ -1047,6 +1054,7 @@ export class SemanticQueryGateway {
         target,
         dimension: dependencies.groupOnly[i],
         hidden: false,
+        via: link.via.join('>'),
       });
     }
     if (
@@ -1054,6 +1062,29 @@ export class SemanticQueryGateway {
       !report.revision.body.outputs.some((o) => o.kind === 'csv')
     )
       return null;
+    // ROLE-CHOICES-1: a linked customer, item or location that a tick shows, for
+    // the fields it shows; every such link of the report.
+    const linkShown = (
+      decision: CurrentPolicyDecision,
+      permissionId: string,
+    ): boolean => {
+      if (permissionId === list.permissionId) return false;
+      const through = linkLists.filter(
+        ({ target }) => target.permissionId === permissionId,
+      );
+      return (
+        through.length > 0 &&
+        through.every(({ target, via }) =>
+          showsSharedRecord(
+            decision,
+            target,
+            reportBodyFields(report)
+              .filter((field) => (field.via ?? []).join('>') === via)
+              .map((field) => field.fieldId),
+          ),
+        )
+      );
+    };
     for (const permissionId of dependencies.required) {
       const decision = await authorizeCurrentPolicy(
         this.currentPolicy,
@@ -1071,7 +1102,7 @@ export class SemanticQueryGateway {
         },
       );
       if (
-        decision.decision !== 'ALLOW' ||
+        (decision.decision !== 'ALLOW' && !linkShown(decision, permissionId)) ||
         decision.policyVersion !== view.entryPolicyVersion
       )
         return null;
@@ -1103,7 +1134,11 @@ export class SemanticQueryGateway {
           },
         );
         if (
-          decision.decision !== 'ALLOW' ||
+          (decision.decision !== 'ALLOW' &&
+            !(
+              permissionId === link.target.permissionId &&
+              showsSharedRecord(decision, link.target, [link.dimension.fieldId])
+            )) ||
           (decision.companyListLegalEntityIds &&
             !decision.companyListLegalEntityIds.includes(company))
         ) {
@@ -1690,12 +1725,19 @@ export class SemanticQueryGateway {
     // from a definition that holds nothing else, so a hidden field cannot be
     // read, searched, sorted or narrowed by anywhere below. `namesOnly` hides
     // it once more on the way out.
+    // ROLE-CHOICES-1: a shared record shown whole by a tick. The fields it does
+    // not show leave the query below, where an item's costs do.
+    const sharedRecord =
+      executionContext.legalEntityReadScope === undefined &&
+      showsSharedRecord(queryDecision, definition, []) &&
+      asksForSharedRecord(definition, request.arguments);
     const namesOnly =
+      !sharedRecord &&
       executionContext.acceptNamesOnly === true &&
       executionContext.legalEntityReadScope === undefined &&
       showsNamesOnly(queryDecision, definition, []) &&
       asksForNamesOnly(definition, request.arguments);
-    if (queryDecision.decision === 'DENY' && !namesOnly) {
+    if (queryDecision.decision === 'DENY' && !namesOnly && !sharedRecord) {
       await this.#recordDenied(
         view,
         request.queryId,
@@ -1709,12 +1751,15 @@ export class SemanticQueryGateway {
     // person who may not read what items cost, the standard costs leave the
     // query itself, so nothing below can read, search, sort, filter, match or
     // add them up; the answer names them as withheld.
-    const hidden = await this.#withheldFields(
+    const withheld = await this.#withheldFields(
       view,
       definition,
       request.arguments,
       executionContext.itemCostStartsPriceOf,
     );
+    const hidden = sharedRecord
+      ? new Set([...withheld, ...notShownFields(view, definition)])
+      : withheld;
     const withheldFields = answeredFields(view, definition, hidden);
     if (hidden.size) {
       const shown = queryWithoutFields(definition, hidden);
@@ -2308,6 +2353,8 @@ export class SemanticQueryGateway {
       return namesOnlyResult(result, sharedNamesOf(definition));
     if (withheldFields.size && result.kind === 'semanticQueryResult')
       result = resultWithoutFields(result, withheldFields);
+    if (sharedRecord && result.kind === 'semanticQueryResult')
+      result = sharedRecordResult(result, definition.sourceEntityId);
     if (
       result.kind === 'semanticQueryResult' &&
       queryDecision.companyListLegalEntityIds !== undefined
@@ -2376,7 +2423,37 @@ export class SemanticQueryGateway {
     return answeredFields(
       view,
       definition,
-      await this.#withheldFields(view, definition, null),
+      new Set([
+        ...(await this.#withheldFields(view, definition, null)),
+        ...((await this.#seesSharedRecord(view, definition))
+          ? notShownFields(view, definition)
+          : []),
+      ]),
+    );
+  }
+
+  /** ROLE-CHOICES-1: whether only a tick lets the person read this query. */
+  async #seesSharedRecord(
+    view: IssuedRequestRuntimeView,
+    definition: RegisteredSemanticQueryDefinition,
+  ): Promise<boolean> {
+    if (sharedRecordFieldIds(definition.sourceEntityId).size === 0)
+      return false;
+    return showsSharedRecord(
+      await authorizeCurrentPolicy(
+        this.currentPolicy,
+        view,
+        definition.permissionId,
+        Object.freeze({
+          arguments: Object.freeze({}),
+          kind: 'registeredSemanticQueryPolicyInput',
+          queryId: definition.queryId,
+          requestId: view.requestId,
+          schemaVersion: QUERY_POLICY_INPUT_VERSION,
+        }),
+      ),
+      definition,
+      [],
     );
   }
 
@@ -2782,6 +2859,85 @@ function showsNamesOnly(
   if (decision.decision !== 'DENY' || decision.namesOnly !== true) return false;
   const names = sharedNamesOf(definition);
   return names.size > 0 && fieldIds.every((fieldId) => names.has(fieldId));
+}
+
+/**
+ * ROLE-CHOICES-1: whether a refusal still lets `fieldIds` be shown, because a
+ * tick of the person's role shows this shared type and each is a field it
+ * shows. Only for a plain query of the whole type.
+ */
+function showsSharedRecord(
+  decision: CurrentPolicyDecision,
+  definition: RegisteredSemanticQueryDefinition,
+  fieldIds: readonly string[],
+): boolean {
+  if (
+    decision.decision !== 'DENY' ||
+    decision.sharedRecord !== true ||
+    definition.queryType === 'aggregate' ||
+    definition.legalEntityScope !== undefined ||
+    definition.readModel !== undefined ||
+    definition.tier !== 'q0' ||
+    definition.lifecycle !== 'active' ||
+    inspectPredicateForExecution(definition.filter).outcome !== 'accepted'
+  )
+    return false;
+  const shown = sharedRecordFieldIds(definition.sourceEntityId);
+  return shown.size > 0 && fieldIds.every((fieldId) => shown.has(fieldId));
+}
+
+/** A field that the name or the tick of the person's role shows. */
+const showsFields: typeof showsNamesOnly = (decision, definition, fieldIds) =>
+  showsNamesOnly(decision, definition, fieldIds) ||
+  showsSharedRecord(decision, definition, fieldIds);
+
+/** Whether a request asks for records only: no map, timeline or diary. */
+function asksForSharedRecord(
+  definition: RegisteredSemanticQueryDefinition,
+  argumentsValue: ImmutableJsonValue,
+): boolean {
+  if (!isRecord(argumentsValue)) return false;
+  const allowed =
+    definition.queryType === 'get'
+      ? ['recordId', 'includeArchived', 'legalEntityId', 'relationTargets']
+      : definition.queryType === 'list'
+        ? ['list', 'includeArchived', 'limit', 'afterRecordId']
+        : ['text', 'matchMode', 'limit', 'includeArchived'];
+  return Object.keys(argumentsValue).every((key) => allowed.includes(key));
+}
+
+/** Everything this query could answer that the tick does not show. */
+function notShownFields(
+  view: IssuedRequestRuntimeView,
+  definition: RegisteredSemanticQueryDefinition,
+): readonly string[] {
+  if (definition.queryType === 'aggregate') return [];
+  const shown = sharedRecordFieldIds(definition.sourceEntityId);
+  return [
+    ...definition.selections.map((selection) => selection.fieldId),
+    ...(definition.rollups ?? []).map((total) => total.fieldId),
+    ...(definition.derivedTotals ?? []).map((total) => total.fieldId),
+    ...calculatedDisplaysForQuery(view, definition.queryId).map(
+      ({ declaration }) => declaration.fieldId,
+    ),
+  ].filter((fieldId) => !shown.has(fieldId));
+}
+
+/** The answer once more without whatever the tick does not show. */
+function sharedRecordResult(
+  result: SemanticQueryResultEnvelope,
+  entityId: string,
+): SemanticQueryResultEnvelope {
+  const shown = sharedRecordFieldIds(entityId);
+  const extra = new Set(
+    result.records.flatMap((record) =>
+      [
+        ...Object.keys(record.values),
+        ...Object.keys(record.displayValues ?? {}),
+      ].filter((fieldId) => !shown.has(fieldId)),
+    ),
+  );
+  return extra.size ? resultWithoutFields(result, extra) : result;
 }
 
 /**
@@ -3328,7 +3484,7 @@ async function authorizeSharedListProjection(
     );
     if (
       decision.decision === 'DENY' &&
-      !showsNamesOnly(decision, targetDefinition, [relation.fieldId])
+      !showsFields(decision, targetDefinition, [relation.fieldId])
     ) {
       await recordDenied(targetDefinition.queryId, decision.policyVersion);
       throw new SemanticQueryPolicyDeniedError(targetDefinition.queryId, view);
@@ -3384,7 +3540,7 @@ async function authorizeSharedListProjection(
     );
     if (
       decision.decision === 'DENY' &&
-      !showsNamesOnly(decision, targetDefinition, [reference.fieldId])
+      !showsFields(decision, targetDefinition, [reference.fieldId])
     ) {
       await recordDenied(targetDefinition.queryId, decision.policyVersion);
       throw new SemanticQueryPolicyDeniedError(targetDefinition.queryId, view);
@@ -3443,7 +3599,14 @@ async function authorizeSharedListProjection(
         schemaVersion: QUERY_POLICY_INPUT_VERSION,
       }),
     );
-    if (decision.decision === 'DENY') {
+    if (
+      decision.decision === 'DENY' &&
+      !showsSharedRecord(
+        decision,
+        relatedDefinition,
+        related.fieldFilters.map((filter) => filter.fieldId),
+      )
+    ) {
       await recordDenied(relatedDefinition.queryId, decision.policyVersion);
       throw new SemanticQueryPolicyDeniedError(relatedDefinition.queryId, view);
     }
@@ -3501,7 +3664,7 @@ async function authorizeSharedListProjection(
     );
     if (
       decision.decision === 'DENY' &&
-      !showsNamesOnly(decision, childDefinition, [child.fieldId])
+      !showsFields(decision, childDefinition, [child.fieldId])
     ) {
       await recordDenied(childDefinition.queryId, decision.policyVersion);
       throw new SemanticQueryPolicyDeniedError(childDefinition.queryId, view);

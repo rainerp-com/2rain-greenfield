@@ -3866,6 +3866,9 @@ async function renderSurfaceRuntimeWithDataInContext(
                   (shown.role.sharedNames?.on === true) !==
                     (roleRequest.sharedNames === true) ||
                   JSON.stringify(
+                    (shown.role.ticks ?? []).map(({ tick }) => tick).sort(),
+                  ) !== JSON.stringify([...(roleRequest.ticks ?? [])].sort()) ||
+                  JSON.stringify(
                     shown.role.permissions.map((p) => p.permissionId),
                   ) !== JSON.stringify([...roleRequest.permissionIds].sort())))
             )
@@ -3898,6 +3901,7 @@ async function renderSurfaceRuntimeWithDataInContext(
                 role: {
                   choices: shown.choices,
                   ...(shown.unread?.length && { unread: shown.unread }),
+                  ticksOpen: shown.ticksOpen === true,
                   request: roleRequest,
                   ...(shown.status === 'preview' && { terms: shown.role }),
                   ...(roleDraft &&

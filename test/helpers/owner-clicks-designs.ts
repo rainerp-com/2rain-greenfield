@@ -1,4 +1,8 @@
-import { SHARED_NAMES_LABEL } from '../../packages/customization/src/index.js';
+import {
+  ROLE_CHOICE_LABELS,
+  SHARED_NAMES_LABEL,
+} from '../../packages/customization/src/index.js';
+import type { RoleChoice } from '../../packages/canonical-model/src/index.js';
 import assert from 'node:assert/strict';
 import type { Page } from '@playwright/test';
 import type pg from 'pg';
@@ -253,6 +257,9 @@ export async function clickRoleDesign(
     readonly permissions: readonly string[];
     /** SHARED-NAMES-1: tick the box; what the preview must then say. */
     readonly names?: RegExp;
+    /** ROLE-CHOICES-1: the boxes to tick, and what the preview then says. */
+    readonly ticks?: readonly RoleChoice[];
+    readonly says?: readonly RegExp[];
     /** Set when the name is an existing role's: what the preview must say. */
     readonly changes?: RegExp;
   },
@@ -263,6 +270,8 @@ export async function clickRoleDesign(
   await o.fill('Role name', role.name, form());
   for (const permission of role.permissions) await o.tick(permission, form());
   if (role.names) await o.tick(SHARED_NAMES_LABEL, form());
+  for (const tick of role.ticks ?? [])
+    await o.tick(ROLE_CHOICE_LABELS[tick], form());
   await o.press('Preview role');
   const shown = await o.text();
   assert.match(
@@ -271,6 +280,7 @@ export async function clickRoleDesign(
     'the role preview does not say who holds it: ' + shown,
   );
   if (role.names) assert.match(shown, role.names, 'the names it opens');
+  for (const sentence of role.says ?? []) assert.match(shown, sentence);
   const title = 'Staff role ' + role.name;
   return saveAndSend(
     o,

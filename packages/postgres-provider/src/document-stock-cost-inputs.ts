@@ -89,6 +89,8 @@ async function readCostBook(
   company: string,
   first: CostMovement,
   releaseId: string,
+  /** ROLE-CHOICES-1: a press may be worked out for who is not shown the cost. */
+  source: 'inventory_book_history' | 'inventory_press_history',
 ) {
   const ns = dependencies.operationId.split(':')[0] + ':';
   const parts = Object.entries(inputs.sources).map(([name, source]) => {
@@ -128,7 +130,7 @@ async function readCostBook(
   const {
     rows: [snapshot],
   } = await client.query<Snapshot>(
-    `SELECT (book->>'stockJournal')::boolean AS "stockJournal",book->'facts' AS facts,book->'minorUnits' AS "minorUnits",book->'additions' AS additions,${parts.join(',')} FROM north_star_internal.inventory_book_history($4,$3,$5) book WHERE book IS NOT NULL`,
+    `SELECT (book->>'stockJournal')::boolean AS "stockJournal",book->'facts' AS facts,book->'minorUnits' AS "minorUnits",book->'additions' AS additions,${parts.join(',')} FROM north_star_internal.${source}($4,$3,$5) book WHERE book IS NOT NULL`,
     [
       ctx.tenantId,
       ctx.environmentId,
@@ -325,6 +327,7 @@ export async function readMergeCosts(
     company,
     proposed[0]!,
     releaseId,
+    'inventory_book_history',
   );
   return boundCosts(
     snapshot,
@@ -335,6 +338,20 @@ export async function readMergeCosts(
       snapshot.stockJournal === true,
     ),
   );
+}
+
+/** ROLE-CHOICES-1: the cost is worked out for this person and not shown. */
+export async function stockCostUnseen(
+  client: PoolClient,
+  operationId: string,
+  company: string,
+  releaseId: string,
+): Promise<boolean> {
+  const { rows } = await client.query<{ unseen: boolean }>(
+    'SELECT north_star_internal.stock_cost_unseen($1,$2,$3) AS unseen',
+    [operationId, company, releaseId],
+  );
+  return rows[0]?.unseen !== false;
 }
 
 export async function readStockCosts(
@@ -359,6 +376,7 @@ export async function readStockCosts(
     company,
     proposed[0]!,
     releaseId,
+    'inventory_press_history',
   );
   const gathered = b.gathered
     ? await readGatheredCost(

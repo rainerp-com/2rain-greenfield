@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   finishMoney,
   finishSentence,
@@ -6,7 +7,10 @@ import {
 import { itemMergedSentence } from './inventory-posting-error.js';
 import { stockInBooks } from './record-merge-carry.js';
 import { mergedInto } from './record-merge-state.js';
-import { readStockCosts } from './document-stock-cost-inputs.js';
+import {
+  readStockCosts,
+  stockCostUnseen,
+} from './document-stock-cost-inputs.js';
 import { display, fraction } from './inventory-valuation.js';
 import { billsAsOrdered } from '../../canonical-model/src/line-stock.js';
 import { frozenLineStockBindings } from './line-stock-guard.js';
@@ -60,6 +64,13 @@ const withSentence = (text: string, more: string) =>
 const uuid = (v: unknown): v is string =>
   typeof v === 'string' &&
   /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/iu.test(v);
+/** ROLE-CHOICES-1: said in place of every figure. */
+const UNSEEN_COST =
+  '. Its cost is recorded with it; the amount is not shown to you.';
+/** Stands for the figures in the page of who is not shown them. It is made of
+ * the review's own digest alone, so no amount can be tried against it. */
+const unseenFigures = (costDigest: string) =>
+  createHash('sha256').update(`unseen:${costDigest}`).digest('hex');
 type ReadRequest = Pick<
   Preparation,
   'context' | 'definition' | 'readBackDefinition' | 'view'
@@ -75,6 +86,8 @@ export class DocumentStockExecutor {
       company: string;
       record: string;
       revision: number;
+      /** The digest of the figures the person's yes stands for. */
+      figures: unknown;
     }
   >();
   constructor(
@@ -231,6 +244,69 @@ export class DocumentStockExecutor {
       return leads;
     });
   }
+  /** What the goods cost, worked out as the kernel will, and whether the
+   * person may be shown it. */
+  async #costOf(
+    request: Pick<Preparation, 'context' | 'view'>,
+    binding: DocumentStockBinding,
+    company: string,
+    recordId: string,
+    image: DocumentStockImage,
+  ) {
+    const route = this.storage.documentStock;
+    if (!route || !('members' in route)) return unavailable();
+    const transactionField = route.members.transaction.field;
+    const entity = this.storage.entities.find((e) =>
+      e.columns.some((c) => c.canonicalFieldId === transactionField),
+    );
+    if (!entity) return unavailable();
+    const sourceId = documentStockCompanionId(
+      binding,
+      entity.entityId,
+      recordId,
+    );
+    const recordedAt = this.service.currentInstant();
+    const proposed = image.lines.map((l) => ({
+      id: l.id,
+      item: l.itemId,
+      unit: l.unitId,
+      quantity:
+        binding.block.effect === 'issue' || binding.block.effect === 'sendBack'
+          ? '-' + l.quantity
+          : l.quantity,
+      effectiveAt: image.effectiveAt,
+      recordedAt,
+      sourceType: 'documentStock',
+      sourceId,
+      sourceLine: l.id,
+      role: binding.block.effect,
+      reversal: l.originalMovementId ?? null,
+    }));
+    const releaseId = request.view.release.releaseId;
+    return withRecordWrite(this.service.pool, request.context, (client) =>
+      withModuleRuntimeRole(client, async () => ({
+        ...(await readStockCosts(
+          client,
+          this.storage,
+          request.context,
+          binding,
+          company,
+          proposed,
+          releaseId,
+          image.lines,
+          image.part?.positions,
+          image.original?.transaction,
+          recordId,
+        )),
+        unseen: await stockCostUnseen(
+          client,
+          binding.dependencies.operationId,
+          company,
+          releaseId,
+        ),
+      })),
+    );
+  }
   async prepareIssueReview(
     request: IssueReviewRequest,
   ): Promise<OperationReview> {
@@ -247,59 +323,23 @@ export class DocumentStockExecutor {
       found,
       await this.#leads(request.context, binding, request.company, found),
     );
-    const reviewCost = async () => {
-      const route = this.storage.documentStock;
-      if (!route || !('members' in route)) return unavailable();
-      const transactionField = route.members.transaction.field;
-      const entity = this.storage.entities.find((e) =>
-        e.columns.some((c) => c.canonicalFieldId === transactionField),
-      );
-      if (!entity) return unavailable();
-      const sourceId = documentStockCompanionId(
-        binding,
-        entity.entityId,
-        request.recordId,
-      );
-      const recordedAt = this.service.currentInstant();
-      const proposed = image.lines.map((l) => ({
-        id: l.id,
-        item: l.itemId,
-        unit: l.unitId,
-        quantity:
-          binding.block.effect === 'issue' ||
-          binding.block.effect === 'sendBack'
-            ? '-' + l.quantity
-            : l.quantity,
-        effectiveAt: image.effectiveAt,
-        recordedAt,
-        sourceType: 'documentStock',
-        sourceId,
-        sourceLine: l.id,
-        role: binding.block.effect,
-        reversal: l.originalMovementId ?? null,
-      }));
-      return withRecordWrite(this.service.pool, request.context, (client) =>
-        withModuleRuntimeRole(client, () =>
-          readStockCosts(
-            client,
-            this.storage,
-            request.context,
+    const costed =
+      binding.block.costing !== 'quantityOnly'
+        ? await this.#costOf(
+            request,
             binding,
             request.company,
-            proposed,
-            request.view.release.releaseId,
-            image.lines,
-            image.part?.positions,
-            image.original?.transaction,
             request.recordId,
-          ),
-        ),
-      );
-    };
-    const valued =
-      binding.block.costing !== 'quantityOnly' ? await reviewCost() : undefined;
+            image,
+          )
+        : undefined;
+    // ROLE-CHOICES-1: worked out and booked, and nothing of it leaves here:
+    // no amount, no "zero", no coverage, no digest of the figures.
+    const unseen = costed?.unseen === true;
+    const valued = unseen ? undefined : costed;
     const gathered = valued?.gathered;
     const journalSummary = () => {
+      if (unseen) return UNSEEN_COST;
       if (!valued?.stockJournal) return '';
       const hold = ' Closed books or inactive accounts hold the journal.';
       if (binding.price) {
@@ -417,6 +457,7 @@ export class DocumentStockExecutor {
               )
               .join('; ')}.`
           : '';
+      if (unseen) return `. ${verb} ${quantity}${UNSEEN_COST}`;
       if (!valued?.stockJournal)
         return `. ${verb} ${quantity}${stays && '.' + stays}`;
       const cents = new Map<string, { minor: bigint; scale: number }>();
@@ -500,11 +541,13 @@ export class DocumentStockExecutor {
         arguments: {
           company: request.company,
           lineSetDigest: image.digest,
-          ...(valued
+          ...(costed
             ? {
-                costDigest: valued.digest,
-                figuresDigest: valued.figuresDigest,
-                ...(valued.stockJournal ? { stockJournal: true } : {}),
+                costDigest: costed.digest,
+                figuresDigest: unseen
+                  ? unseenFigures(costed.digest)
+                  : costed.figuresDigest,
+                ...(costed.stockJournal ? { stockJournal: true } : {}),
                 ...(gathered ? { gatheredDigest: gathered.digest } : {}),
               }
             : {}),
@@ -561,7 +604,9 @@ export class DocumentStockExecutor {
           ? ['Value']
           : valued
             ? ['Coverage', 'Frozen value', 'Uncovered quantity']
-            : []),
+            : unseen
+              ? ['Cost']
+              : []),
       ],
       rows: image.lines.map((l) => [
         items.get(l.itemId)!,
@@ -598,7 +643,9 @@ export class DocumentStockExecutor {
                   c.unvaluedQuantityDelta.n + '/' + c.unvaluedQuantityDelta.d,
                 ];
               })()
-            : []),
+            : unseen
+              ? ['Recorded, not shown to you']
+              : []),
       ]),
     };
   }
@@ -654,6 +701,25 @@ export class DocumentStockExecutor {
     if (image.digest !== v.arguments.lineSetDigest) return stale();
     if (typeof v.arguments.costDigest === 'string')
       image.costDigest = v.arguments.costDigest;
+    // ROLE-CHOICES-1: who is not shown the cost confirms a digest that tells
+    // nothing; the figures it stands for are worked out again here, and must be
+    // the ones reviewed. A retry of a posted document keeps its first review.
+    let figures = v.arguments.figuresDigest;
+    if (
+      typeof v.arguments.costDigest === 'string' &&
+      figures === unseenFigures(v.arguments.costDigest) &&
+      image.state === binding.block.state.from
+    ) {
+      const again = await this.#costOf(
+        request,
+        binding,
+        company,
+        record,
+        image,
+      );
+      if (again.digest !== v.arguments.costDigest) return stale();
+      figures = again.figuresDigest;
+    }
     const authorization = {
       decisionInput: { legalEntityId: company },
       legalEntityReadScopeIds: [company],
@@ -670,6 +736,7 @@ export class DocumentStockExecutor {
       company,
       record,
       revision,
+      figures,
     });
     return authorization;
   }
@@ -744,7 +811,7 @@ export class DocumentStockExecutor {
           object(request.input.arguments)
             ? {
                 costDigest: p.image.costDigest,
-                figuresDigest: request.input.arguments.figuresDigest,
+                figuresDigest: p.figures,
                 ...(p.binding.gathered && {
                   gathered: request.input.arguments.gatheredDigest,
                 }),

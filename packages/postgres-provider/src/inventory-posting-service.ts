@@ -83,7 +83,14 @@ import {
   itemMergedSentence,
 } from './inventory-posting-error.js';
 
-import { canonicalize, canonicalizeAndHash } from '@north-star/canonical-model';
+import {
+  canonicalize,
+  canonicalizeAndHash,
+  isStockCostSource,
+  sharedRecordPermissionId,
+  STOCK_COST_UNSEEN_PERMISSION_ID,
+  STOCK_COST_UNSEEN_RESOURCE_ID,
+} from '@north-star/canonical-model';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import {
   assertTrustedRequestContext,
@@ -2207,6 +2214,7 @@ export class PostgresInventoryPostingService {
           context,
           r.company,
           posting.binding.dependencies.reads,
+          posting.binding.block.effect,
         );
         await assumeModuleRole(client);
         documentImage = await readDocumentStock(
@@ -2267,6 +2275,7 @@ export class PostgresInventoryPostingService {
           context,
           u.subject.company,
           posting.custody.reads,
+          'transfer',
         );
         await assumeModuleRole(client);
         // The unit's row is held by booking_apply's own lock now.
@@ -2304,7 +2313,7 @@ export class PostgresInventoryPostingService {
           m.authorization.policyVersion,
         );
         await assertActiveRelease(client, context, this.registration);
-        await requireDocumentReads(client, context, m.company, m.reads);
+        await requireDocumentReads(client, context, m.company, m.reads, null);
       }
       // The accounting binding selects which effect it can attest. The signed
       // lines bind every effect of the operation, including a retry under its key.
@@ -3552,6 +3561,36 @@ const latest = (instant: string, other: string | undefined) =>
   other !== undefined && other > instant ? other : instant;
 
 /** The person's own live grants on every record type the posting reads. */
+/** The tick of a role that stands in for one read of a stock action. */
+function withTick(
+  read: {
+    readonly permissionId: string | null;
+    readonly resourceId: string | null;
+  },
+  effect: string | null,
+) {
+  const { permissionId, resourceId } = read;
+  const shared = resourceId && sharedRecordPermissionId(resourceId);
+  const unseen =
+    (effect === 'issue' || effect === 'return') &&
+    resourceId !== null &&
+    isStockCostSource(resourceId);
+  return {
+    permissionId,
+    resourceId,
+    ...(permissionId !== null &&
+      effect !== null &&
+      (shared
+        ? { tickId: shared, tickOn: resourceId }
+        : unseen
+          ? {
+              tickId: STOCK_COST_UNSEEN_PERMISSION_ID,
+              tickOn: STOCK_COST_UNSEEN_RESOURCE_ID,
+            }
+          : {})),
+  };
+}
+
 async function requireDocumentReads(
   client: PoolClient,
   context: TrustedRequestContext,
@@ -3560,22 +3599,26 @@ async function requireDocumentReads(
     readonly permissionId: string | null;
     readonly resourceId: string | null;
   }[],
+  /** The stock effect; null: no tick stands in for a read. */
+  effect: string | null,
 ) {
+  // ROLE-CHOICES-1: 0294's `stock_read_held` asks the same of the database.
   const missing = await client.query(
-    `SELECT 1 FROM jsonb_to_recordset($5::jsonb) AS need("permissionId" text,"resourceId" text)
+    `SELECT 1 FROM jsonb_to_recordset($5::jsonb) AS need("permissionId" text,"resourceId" text,"tickId" text,"tickOn" text)
            WHERE NOT EXISTS (SELECT FROM platform.current_policy_memberships member
              JOIN platform.current_policy_roles role USING (tenant_id,environment_id,role_id)
              JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id)
              WHERE (member.tenant_id,member.environment_id,member.principal_id)=($1,$2,$3)
                AND (member.legal_entity_id IS NULL OR member.legal_entity_id=$4)
                AND member.revoked_at IS NULL AND role.revoked_at IS NULL AND g.revoked_at IS NULL
-               AND (g.permission_id,g.resource_id)=(need."permissionId",need."resourceId")) LIMIT 1`,
+               AND ((g.permission_id,g.resource_id)=(need."permissionId",need."resourceId")
+                 OR (g.permission_id,g.resource_id)=(need."tickId",need."tickOn"))) LIMIT 1`,
     [
       context.tenantId,
       context.environmentId,
       context.principalId,
       company,
-      JSON.stringify(reads),
+      JSON.stringify(reads.map((read) => withTick(read, effect))),
     ],
   );
   if (missing.rowCount) return unavailable();

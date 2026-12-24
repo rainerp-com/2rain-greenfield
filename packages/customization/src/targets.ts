@@ -4,7 +4,10 @@ import {
   timeBillingTargets,
   type TimeBillingTarget,
 } from './time-billing-draft.js';
-import { POSTING_RULE_ROLES } from '@north-star/canonical-model';
+import {
+  POSTING_RULE_ROLES,
+  type RoleChoice,
+} from '@north-star/canonical-model';
 import {
   bookingStatesTargets,
   type BookingStatesTarget,
@@ -523,6 +526,8 @@ export interface CustomizationTargets {
     readonly permissions: 'all' | readonly string[];
     /** SHARED-NAMES-1: the role sees the names every company shares. */
     readonly sharedNames?: true;
+    /** ROLE-CHOICES-1: what the company ticked for the role. */
+    readonly choices?: readonly RoleChoice[];
   }[];
   /**
    * APPROVAL-FORM-1: the moves that need an approval now, with the settings
@@ -1931,6 +1936,9 @@ export function customizationTargets(definition: {
                   ? ('all' as const)
                   : (role.applicationPermissions as readonly string[]),
               ...(role.sharedNames === true && { sharedNames: true as const }),
+              ...(Array.isArray(role.choices) && {
+                choices: role.choices as RoleChoice[],
+              }),
             }),
           ),
         }

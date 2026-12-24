@@ -1,5 +1,7 @@
 import {
+  RoleChoicesSchema,
   VersionedNormalizedApplicationPackageSchema,
+  type RoleChoice,
   type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
 import { compareCodeUnits } from '../../canonical-model/src/diagnostics.js';
@@ -7,6 +9,7 @@ import {
   sharedNamesOpens,
   sharedReadsWithoutNames,
 } from './shared-name-words.js';
+import { ROLE_CHOICE_ORDER, roleChoiceOpens } from './role-choice-words.js';
 import { clockPermissionWords } from './time-clock.js';
 
 /**
@@ -160,6 +163,8 @@ export interface StaffRoleRequest {
   readonly permissionIds: readonly string[];
   /** SHARED-NAMES-1: sees the names every company shares; off unless true. */
   readonly sharedNames?: boolean;
+  /** ROLE-CHOICES-1: the boxes ticked, in any order; none: absent or []. */
+  readonly ticks?: readonly RoleChoice[];
 }
 
 export interface StaffRolePermissionChoice {
@@ -176,6 +181,11 @@ export interface StaffRoleTerms {
    * marked and names shared reads, that those have no effect.
    */
   readonly sharedNames?: { readonly on: boolean; readonly sentence: string };
+  /** ROLE-CHOICES-1: each tick with the sentence the approver reads too. */
+  readonly ticks?: readonly {
+    readonly tick: RoleChoice;
+    readonly sentence: string;
+  }[];
   /** Present when the name selects an existing role: what changes. */
   readonly revises?: {
     /** The existing role's current name: this changes that role. */
@@ -184,6 +194,10 @@ export interface StaffRoleTerms {
     readonly removed: readonly StaffRolePermissionChoice[];
     /** SHARED-NAMES-1: the mark, when this change gives or takes it. */
     readonly sharedNames?: 'added' | 'removed';
+    readonly ticks?: {
+      readonly added: readonly RoleChoice[];
+      readonly removed: readonly RoleChoice[];
+    };
   };
 }
 
@@ -197,6 +211,7 @@ export type StaffRoleComposition =
           readonly label: string;
           readonly applicationPermissions: readonly string[];
           readonly sharedNames?: true;
+          readonly choices?: readonly RoleChoice[];
         };
       };
       readonly terms: StaffRoleTerms;
@@ -422,6 +437,9 @@ export function composeStaffRole(
   const choice = (id: string) =>
     Object.freeze({ permissionId: id, label: words.get(id) ?? id });
   const sharedNames = request.sharedNames === true;
+  const choices = [...(request.ticks ?? [])].sort(compareCodeUnits);
+  if (choices.length > 0 && !RoleChoicesSchema.safeParse(choices).success)
+    return no({ reason: 'role.invalid', issues: ['staffRoles.choices'] });
   const without = sharedNames
     ? null
     : sharedReadsWithoutNames(definition, applicationPermissions);
@@ -432,6 +450,7 @@ export function composeStaffRole(
     if (
       prior.label === label &&
       saw === sharedNames &&
+      JSON.stringify(prior.choices ?? []) === JSON.stringify(choices) &&
       JSON.stringify(before) === JSON.stringify(applicationPermissions)
     )
       return no({ reason: 'role.unchanged' });
@@ -444,6 +463,14 @@ export function composeStaffRole(
       ...(saw !== sharedNames && {
         sharedNames: sharedNames ? ('added' as const) : ('removed' as const),
       }),
+      ...(JSON.stringify(prior.choices ?? []) !== JSON.stringify(choices) && {
+        ticks: {
+          added: choices.filter((tick) => !prior.choices?.includes(tick)),
+          removed: (prior.choices ?? []).filter(
+            (tick) => !choices.includes(tick),
+          ),
+        },
+      }),
     });
   }
   return Object.freeze({
@@ -455,6 +482,7 @@ export function composeStaffRole(
         label,
         applicationPermissions: Object.freeze(applicationPermissions),
         ...(sharedNames && { sharedNames: true as const }),
+        ...(choices.length > 0 && { choices: Object.freeze(choices) }),
       }),
     }),
     terms: Object.freeze({
@@ -469,6 +497,11 @@ export function composeStaffRole(
             },
           }
         : without && { sharedNames: { on: false, sentence: without } }),
+      ...(choices.length > 0 && {
+        ticks: ROLE_CHOICE_ORDER.filter((tick) => choices.includes(tick)).map(
+          (tick) => ({ tick, sentence: roleChoiceOpens(definition, tick) }),
+        ),
+      }),
       ...(revises && { revises }),
     }),
   });

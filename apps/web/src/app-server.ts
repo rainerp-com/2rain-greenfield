@@ -14,7 +14,11 @@ import {
   STOCK_NUMBER_PARAMETER,
 } from './stock-number-page.js';
 import { MAX_BOOKING_BACKDATE_DAYS } from '../../../packages/canonical-model/src/booking-binding-schema.js';
-import { CanonicalIdSchema, mapCentre } from '@north-star/canonical-model';
+import {
+  CanonicalIdSchema,
+  mapCentre,
+  RoleChoicesSchema,
+} from '@north-star/canonical-model';
 import {
   previewApproval,
   STAFF_APPROVAL_CONTROLS,
@@ -1127,7 +1131,7 @@ async function handleRequest(
             : 0) +
           (refund ? 3 : 0) +
           (form.previewRefundHeldFor === undefined ? 0 : 1) +
-          (role ? (role.sharedNames ? 2 : 1) : 0) +
+          (role ? (role.sharedNames ? 2 : 1) + (role.ticks ? 1 : 0) : 0) +
           STAFF_APPROVAL_CONTROLS.filter((name) => Object.hasOwn(form, name))
             .length +
           // An unticked box sends nothing.
@@ -2307,6 +2311,7 @@ const lineControlNames = [
   'previewRolePermission',
   'previewRoleReview',
   'previewRoleSharedNames',
+  'previewRoleChoice',
   'previewApprovalReview',
   ...STAFF_APPROVAL_CONTROLS,
 ];
@@ -2700,13 +2705,17 @@ function previewRole(form: Readonly<Record<string, string>>) {
   const selected = form.previewRolePermission;
   if (selected === undefined) {
     return form.previewRoleReview === undefined &&
-      form.previewRoleSharedNames === undefined
+      form.previewRoleSharedNames === undefined &&
+      form.previewRoleChoice === undefined
       ? undefined
       : null;
   }
   // SHARED-NAMES-1: one box, sent only when ticked.
   const names = form.previewRoleSharedNames;
   if (names !== undefined && names !== 'yes') return null;
+  // ROLE-CHOICES-1: the boxes ticked, each once.
+  const ticks = form.previewRoleChoice?.split('\n').sort();
+  if (ticks && !RoleChoicesSchema.safeParse(ticks).success) return null;
   const label = form.previewLabel?.trim();
   const permissionIds = selected.split('\n');
   if (
@@ -2721,7 +2730,12 @@ function previewRole(form: Readonly<Record<string, string>>) {
     )
   )
     return null;
-  return { label, permissionIds, ...(names && { sharedNames: true }) };
+  return {
+    label,
+    permissionIds,
+    ...(names && { sharedNames: true }),
+    ...(ticks && { ticks: RoleChoicesSchema.parse(ticks) }),
+  };
 }
 
 function previewColumns(
@@ -2943,21 +2957,20 @@ async function readFormSubmission(
           'previewSave',
           'previewReview',
         ].includes(key) ||
-        (key === 'previewRolePermission'
+        (key === 'previewRolePermission' || key === 'previewRoleChoice'
           ? values.getAll(key).length > 64
           : values.getAll(key).length !== 1),
     )
   )
     throw new Error('Invalid preview form.');
-  // ROLE-PUBLISH-SIGNED-1: the role selection is the one repeated control.
+  // ROLE-PUBLISH-SIGNED-1: the role's permissions and (ROLE-CHOICES-1) its
+  // boxes are the only repeated controls.
+  const repeated = ['previewRolePermission', 'previewRoleChoice'];
   const entries = [...values.entries()].filter(
-    ([key]) => !Object.hasOwn({}, key) && key !== 'previewRolePermission',
+    ([key]) => !Object.hasOwn({}, key) && !repeated.includes(key),
   );
-  if (values.has('previewRolePermission'))
-    entries.push([
-      'previewRolePermission',
-      values.getAll('previewRolePermission').join('\n'),
-    ]);
+  for (const key of repeated)
+    if (values.has(key)) entries.push([key, values.getAll(key).join('\n')]);
   return Object.freeze(Object.fromEntries(entries));
 }
 

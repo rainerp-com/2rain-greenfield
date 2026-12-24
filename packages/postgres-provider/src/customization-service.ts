@@ -3610,6 +3610,22 @@ export class PostgresCustomizationService {
               change.role.sharedNames === true,
             );
             if (missing !== null) throw roleNotDelegable(missing);
+            // ROLE-CHOICES-1: nor give by a tick what the author does not hold.
+            if (
+              change.role.choices &&
+              !(
+                await client.query<{ held: boolean }>(
+                  'SELECT platform.staff_role_choices_held($1,$2,$3,$4::jsonb) AS held',
+                  [
+                    context.tenantId,
+                    context.environmentId,
+                    context.principalId,
+                    JSON.stringify(change.role),
+                  ],
+                )
+              ).rows[0]?.held
+            )
+              throw roleNotDelegable(change.role.choices.join(', '));
           }
           // LABOUR-COST-1 (owner ruling 3): only a person who holds the
           // permissions an unmark opens may author it (the signed terms

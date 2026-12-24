@@ -211,6 +211,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
  * and BATCH-268, money, asked by the same function (migration 0293):
  *   pricedBy       prices that differ by the record, its type or the customer
  *   fillGaps       a price that was left out comes from the price for everyone
+ * and ROLE-CHOICES-1, rights (migration 0294):
+ *   roleChoices    what a company ticks for a role of its own
  */
 export const STAFF_PARTS_OPENABLE = Object.freeze([
   'finishedGoods',
@@ -218,6 +220,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'approvalStock',
   'pricedBy',
   'fillGaps',
+  'roleChoices',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 
@@ -239,6 +242,9 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
       : []),
     ...(carries(change, 'pricedBy') ? ['pricedBy' as const] : []),
     ...(carries(change, 'gaps') ? ['fillGaps' as const] : []),
+    ...((change as { role?: { choices?: unknown } }).role?.choices !== undefined
+      ? ['roleChoices' as const]
+      : []),
   ];
 };
 

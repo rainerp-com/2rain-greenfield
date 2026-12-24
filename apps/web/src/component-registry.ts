@@ -326,6 +326,10 @@ import {
   LINE_CREDIT_LEFT_OUT,
   OWNER_BUILT_BESIDE_BOX,
   SHARED_NAMES_LABEL,
+  ROLE_CHOICES_BESIDE,
+  ROLE_CHOICES_CLOSED,
+  ROLE_CHOICE_LABELS,
+  ROLE_CHOICE_ORDER,
 } from '@north-star/customization';
 import {
   STAFF_APPROVAL_STAGES,
@@ -3631,6 +3635,21 @@ export function unreadRoles(role: StaffRoleScreen): string {
     .join('');
 }
 
+/** ROLE-CHOICES-1: the boxes, or the reason why they are not here yet. */
+function roleTicks(role: StaffRoleScreen): string {
+  const ticked = (role.request ?? role.saved)?.ticks ?? [];
+  return (
+    '<fieldset><legend>What this role may see and do beside its permissions</legend>' +
+    (role.ticksOpen
+      ? ROLE_CHOICE_ORDER.map(
+          (tick) =>
+            `<label><input type="checkbox" name="previewRoleChoice" value="${tick}"${ticked.includes(tick) ? ' checked' : ''}> ${escapeHtml(ROLE_CHOICE_LABELS[tick])}</label>`,
+        ).join('') + `<p>${escapeHtml(ROLE_CHOICES_BESIDE)}</p>`
+      : `<p>${escapeHtml(ROLE_CHOICES_CLOSED)}</p>`) +
+    '</fieldset>'
+  );
+}
+
 function roleForm(base: string, role: StaffRoleScreen): string {
   const filled = role.request ?? role.saved;
   const chosen = new Set(filled?.permissionIds ?? []);
@@ -3647,6 +3666,7 @@ function roleForm(base: string, role: StaffRoleScreen): string {
     '</fieldset>' +
     `<label><input type="checkbox" name="previewRoleSharedNames" value="yes"${filled?.sharedNames ? ' checked' : ''}> ${escapeHtml(SHARED_NAMES_LABEL)}</label>` +
     `<p>Only names, codes and units, of the record types whose read permission you also tick: items and their other codes, contacts, locations, tax codes and price lists. ${escapeHtml(OWNER_BUILT_BESIDE_BOX)} The same goes for their lines. Untick it to take the names away.</p>` +
+    roleTicks(role) +
     '<p>Use the name of an existing role to change its permissions.</p>' +
     unreadRoles(role) +
     '<button type="submit">Preview role</button></form>'
@@ -3682,6 +3702,12 @@ export function roleTerms(role: StaffRoleScreen): string {
     (terms.sharedNames
       ? `<p role="note" data-role-shared-names="${terms.sharedNames.on ? 'on' : 'off'}">${terms.sharedNames.on ? '<strong>Access change:</strong> ' : ''}${escapeHtml(terms.sharedNames.sentence)}</p>`
       : '') +
+    (terms.ticks ?? [])
+      .map(
+        ({ tick, sentence }) =>
+          `<p role="note" data-role-choice="${tick}"><strong>Access change: ${escapeHtml(ROLE_CHOICE_LABELS[tick])}.</strong> ${escapeHtml(sentence)}</p>`,
+      )
+      .join('') +
     (terms.revises
       ? (terms.revises.added.length
           ? `<p>Added to the current role:</p>${list(terms.revises.added)}`
@@ -3691,6 +3717,16 @@ export function roleTerms(role: StaffRoleScreen): string {
           : '') +
         (terms.revises.sharedNames
           ? `<p>${terms.revises.sharedNames === 'added' ? 'Added to' : 'Removed from'} the current role: the names every company shares.</p>`
+          : '') +
+        (terms.revises.ticks
+          ? (['added', 'removed'] as const)
+              .flatMap((how) =>
+                terms.revises!.ticks![how].map(
+                  (tick) =>
+                    `<p>${how === 'added' ? 'Added to' : 'Removed from'} the current role: ${escapeHtml(ROLE_CHOICE_LABELS[tick])}.</p>`,
+                ),
+              )
+              .join('')
           : '') +
         // Review fix S1 / ruling 2: "nobody loses" only for a counted zero;
         // a count that was not read is said to be unavailable.
@@ -3726,7 +3762,13 @@ function renderRoleSlot(
       .join('') +
     (request.sharedNames
       ? '<input type="hidden" name="previewRoleSharedNames" value="yes">'
-      : '');
+      : '') +
+    (request.ticks ?? [])
+      .map(
+        (tick) =>
+          `<input type="hidden" name="previewRoleChoice" value="${tick}">`,
+      )
+      .join('');
   switch (slot) {
     case 'selection':
       return role.terms

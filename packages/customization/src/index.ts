@@ -39,6 +39,14 @@ export {
   SHARED_NAMES_LABEL,
 } from './shared-name-words.js';
 export {
+  ROLE_CHOICES_BESIDE,
+  ROLE_CHOICES_CLOSED,
+  ROLE_CHOICE_LABELS,
+  ROLE_CHOICE_ORDER,
+  roleChoiceOpens,
+  roleChoicesOpen,
+} from './role-choice-words.js';
+export {
   composeMoveApproval,
   draftMoveApproval,
   matchesMoveApproval,

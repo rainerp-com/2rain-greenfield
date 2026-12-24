@@ -1,0 +1,292 @@
+// postgres-suite: postgres-128 (estimate 110 s)
+/**
+ * ROLE-CHOICES-1: a person whose role takes stock without seeing its cost
+ * takes parts onto a record and puts some back. The books hold the exact
+ * cents; nothing the person is sent holds an amount, a coverage or a digest an
+ * amount could be tried against.
+ */
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import {
+  STOCK_COST_UNSEEN_PERMISSION_ID,
+  STOCK_COST_UNSEEN_RESOURCE_ID,
+  roleChoiceGrants,
+} from '../../packages/canonical-model/src/index.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import { COMPANY } from '../agent/agent-world.js';
+import { withStockDocuments } from '../helpers/document-stock-world.js';
+import { partReturns } from '../helpers/part-return-world.js';
+
+const COST_SOURCES = [
+  'inventory_movement',
+  'goods_receipt',
+  'goods_receipt_line',
+  'vendor_bill',
+  'vendor_bill_line',
+  'purchase_order',
+  'purchase_order_line',
+];
+const SHARED = ['item', 'item_alias', 'location'];
+
+test(
+  'who takes stock without seeing its cost books it to the cent and is shown none',
+  { timeout: 600_000 },
+  async (t) =>
+    withStockDocuments(
+      'part',
+      async (w) => {
+        const p = await partReturns(w, true);
+        const { pool, runtime, scope, ns } = w;
+        const TECHNICIAN = {
+          headers: { cookie: 'northstar-demo-actor=buyer' },
+        };
+        const person = await runtime.entry.run(TECHNICIAN, (view) =>
+          Promise.resolve(view.principalId),
+        );
+        const boss = await runtime.entry.run(w.manager, (view) =>
+          Promise.resolve(view.principalId),
+        );
+        // One role, in this company, with everything the owner may do but the
+        // sources of a cost and the shared lists: those only by a tick.
+        await pool.query(
+          `UPDATE platform.current_policy_memberships SET revoked_at = now()
+            WHERE (tenant_id, environment_id, principal_id) = ($1, $2, $3) AND revoked_at IS NULL`,
+          [scope.t, scope.e, person],
+        );
+        const role = randomUUID();
+        await pool.query(
+          'INSERT INTO platform.current_policy_roles (tenant_id, environment_id, role_id, role_key) VALUES ($1, $2, $3, $4)',
+          [scope.t, scope.e, role, 'technician'],
+        );
+        await pool.query(
+          `INSERT INTO platform.current_policy_permission_grants (tenant_id, environment_id, role_id, permission_id, resource_id)
+           SELECT DISTINCT $1::uuid, $2::uuid, $3::uuid, g.permission_id, g.resource_id
+             FROM platform.current_policy_memberships m
+             JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id)
+            WHERE (m.tenant_id, m.environment_id, m.principal_id) = ($1, $2, $4)
+              AND m.revoked_at IS NULL AND g.revoked_at IS NULL AND NOT (g.permission_id = ANY($5))`,
+          [
+            scope.t,
+            scope.e,
+            role,
+            boss,
+            [...COST_SOURCES, ...SHARED].map(
+              (type) => `${ns}permission.${type}_read`,
+            ),
+          ],
+        );
+        const membership = (company: string, roleId = role) =>
+          pool.query(
+            `INSERT INTO platform.current_policy_memberships (tenant_id, environment_id, membership_id, principal_id, role_id, legal_entity_id)
+             VALUES ($1, $2, gen_random_uuid(), $3, $4, $5)`,
+            [scope.t, scope.e, person, roleId, company],
+          );
+        await membership(COMPANY);
+        const grant = (permission: string, resource: string, to = role) =>
+          pool.query(
+            'INSERT INTO platform.current_policy_permission_grants (tenant_id, environment_id, role_id, permission_id, resource_id) VALUES ($1, $2, $3, $4, $5)',
+            [scope.t, scope.e, to, permission, resource],
+          );
+        const review = (record: string, operationId?: string) =>
+          runtime.entry.run(TECHNICIAN, (view) =>
+            runtime.operationGateway.prepareIssueConfirmation(
+              view,
+              operationId ?? w.f.operation.operationId,
+              record,
+              COMPANY,
+            ),
+          );
+        type Reviewed = Awaited<ReturnType<typeof review>>;
+        const post = (
+          reviewed: Reviewed,
+          operationId = w.f.operation.operationId,
+          key = randomUUID(),
+        ) =>
+          runtime.entry.run(TECHNICIAN, (view) =>
+            runtime.operationGateway.invoke(
+              view,
+              {
+                schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                operationId,
+                input: reviewed.review.input,
+                confirmationGrant: reviewed.grant,
+                idempotencyKey: key,
+              },
+              runtime.operationMediation.issueInvocation(view, 'UI'),
+            ),
+          );
+        const unavailable = (work: Promise<unknown>, message: string) =>
+          assert.rejects(
+            work,
+            (error: unknown) => {
+              assert.equal(
+                (error as { code?: string }).code,
+                'INVENTORY_DOCUMENT_UNAVAILABLE',
+                String(error),
+              );
+              return true;
+            },
+            message,
+          );
+        // 7 at 5.37 and 3 at 11.13: 70.98 for 10, 7.098 each.
+        const item = await p.newItem();
+        await p.receive(item, [
+          ['7', '5.37'],
+          ['3', '11.13'],
+        ]);
+        const slip = async (quantity: string) =>
+          w.draft(quantity, undefined, false, item);
+        const cents = async (record: string) =>
+          (
+            await pool.query<{ minor: string }>(
+              `SELECT sum(k.minor_delta)::text AS minor FROM platform.inventory_movement_facts m
+                 JOIN platform.inventory_cost_components k ON k.movement_id = m.movement_id
+                WHERE m.source_record_id = $1`,
+              [record],
+            )
+          ).rows[0]!.minor;
+        const NO_AMOUNT = /CAD|7\.098|28\.39|2839|\bposted\b.*cost of \d/u;
+        const first = await slip('4');
+
+        await t.test('without the ticks the take is refused', async () => {
+          await unavailable(review(first.id), 'no tick at all');
+          for (const [permission, resource] of roleChoiceGrants(
+            {
+              entities: SHARED.map((type) => ({
+                entityId: `${ns}entity.${type}`,
+              })),
+            },
+            { applicationPermissions: [], choices: ['items', 'locations'] },
+          ))
+            await grant(permission, resource);
+          await unavailable(review(first.id), 'the lists alone');
+        });
+
+        await t.test(
+          'the tick held in another company, or in it alone, gives nothing',
+          async () => {
+            const elsewhere = randomUUID();
+            await pool.query(
+              'INSERT INTO platform.current_policy_roles (tenant_id, environment_id, role_id, role_key) VALUES ($1, $2, $3, $4)',
+              [scope.t, scope.e, elsewhere, 'elsewhere'],
+            );
+            await grant(
+              STOCK_COST_UNSEEN_PERMISSION_ID,
+              STOCK_COST_UNSEEN_RESOURCE_ID,
+              elsewhere,
+            );
+            await membership(randomUUID(), elsewhere);
+            await unavailable(review(first.id), 'ticked in another company');
+          },
+        );
+        await grant(
+          STOCK_COST_UNSEEN_PERMISSION_ID,
+          STOCK_COST_UNSEEN_RESOURCE_ID,
+        );
+
+        let taken: Reviewed | undefined;
+        await t.test(
+          'the take is reviewed without an amount and booked to the cent',
+          async () => {
+            const theirs = (taken = await review(first.id));
+            const owners = await w.review(first.id);
+            assert.match(JSON.stringify(owners.review.rows), /28\.39/u);
+            assert.doesNotMatch(JSON.stringify(theirs.review), NO_AMOUNT);
+            assert.match(theirs.review.summary, /not shown to you/u);
+            assert.equal(theirs.review.columns.at(-1), 'Cost');
+            assert.equal(
+              theirs.review.rows[0]!.at(-1),
+              'Recorded, not shown to you',
+            );
+            const digests = (reviewed: Reviewed) =>
+              (
+                reviewed.review.input as {
+                  arguments: { costDigest: string; figuresDigest: string };
+                }
+              ).arguments;
+            assert.equal(
+              digests(theirs).figuresDigest,
+              createHash('sha256')
+                .update('unseen:' + digests(theirs).costDigest)
+                .digest('hex'),
+            );
+            assert.notEqual(
+              digests(theirs).figuresDigest,
+              digests(owners).figuresDigest,
+              'the figures can be guessed from their digest',
+            );
+            const key = randomUUID();
+            const done = await post(theirs, undefined, key);
+            assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+            assert.doesNotMatch(JSON.stringify(done), NO_AMOUNT);
+            assert.equal(await cents(first.id), '-2839');
+            const again = await post(theirs, undefined, key);
+            assert.equal(again.outcome, 'succeeded', 'the retry');
+            assert.equal(await cents(first.id), '-2839', 'booked once');
+          },
+        );
+        assert.ok(taken);
+
+        await t.test(
+          'the posted slip tells the owner and not them',
+          async () => {
+            const read = (who: typeof TECHNICIAN) =>
+              runtime.entry.run(who, (view) =>
+                runtime.queryGateway.invoke(view, {
+                  schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+                  queryId: w.f.operation.readBack.targetId,
+                  arguments: {
+                    recordId: first.id,
+                    [`${ns}parameter.${w.f.name}_get_legal_entity_id`]: COMPANY,
+                  },
+                }),
+              );
+            const facts = async (who: typeof TECHNICIAN) =>
+              (await read(who)).records[0]!.postingFacts;
+            assert.match(JSON.stringify(await facts(w.manager)), /2839/u);
+            assert.equal(await facts(TECHNICIAN), undefined);
+          },
+        );
+
+        await t.test('and a part is put back, at its own cents', async () => {
+          const returnOp = w.f.fullReturn!.operation.operationId;
+          const back = await w.createReturn(first.id, undefined, [
+            { line: first.line, quantity: '1' },
+          ]);
+          const reviewed = await review(back, returnOp);
+          assert.doesNotMatch(JSON.stringify(reviewed.review), NO_AMOUNT);
+          assert.match(
+            reviewed.review.summary,
+            /Restore 1 of 4\. Its cost is recorded with it; the amount is not shown to you\./u,
+          );
+          const done = await post(reviewed, returnOp);
+          assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+          assert.equal(await cents(back), '710');
+          assert.deepEqual(
+            (await p.journal(back)).map(({ side, amount }) => [side, amount]),
+            [
+              ['D', '710'],
+              ['C', '710'],
+            ],
+          );
+        });
+
+        await t.test('the tick taken away stops the next press', async () => {
+          const second = await slip('1');
+          const waiting = await review(second.id);
+          await pool.query(
+            `UPDATE platform.current_policy_permission_grants SET revoked_at = now()
+              WHERE (tenant_id, environment_id, role_id, permission_id) = ($1, $2, $3, $4)`,
+            [scope.t, scope.e, role, STOCK_COST_UNSEEN_PERMISSION_ID],
+          );
+          await assert.rejects(post(waiting));
+          assert.equal(await cents(second.id), null, 'nothing moved');
+        });
+      },
+      true,
+      'enrol',
+    ),
+);

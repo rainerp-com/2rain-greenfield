@@ -95,6 +95,7 @@ import type {
 } from '../../canonical-model/src/line-totals-schema.js';
 import {
   pricingBehind,
+  type RoleChoice,
   type VersionedNormalizedApplicationPackage,
 } from '@north-star/canonical-model';
 import type {
@@ -199,6 +200,7 @@ import {
   PRICING_WINDOW_WORDS,
 } from './pricing-window-words.js';
 import { sharedNamesOpens } from './shared-name-words.js';
+import { ROLE_CHOICE_LABELS, roleChoicesOpen } from './role-choice-words.js';
 import { workflowStartWords } from './workflow-start-words.js';
 
 /**
@@ -363,6 +365,7 @@ export interface DiffDefinition extends LayoutDefinition {
         readonly label: string;
         readonly manageStaff?: boolean;
         readonly sharedNames?: true | undefined;
+        readonly choices?: readonly RoleChoice[] | undefined;
         readonly applicationPermissions: 'all' | readonly string[];
       }[]
     | undefined;
@@ -4978,6 +4981,10 @@ function staffRoleLines(from: DiffDefinition, to: DiffDefinition): string[] {
           role.sharedNames && nextList
             ? ` Access change: ${sharedNamesOpens(to, nextList)}`
             : ''
+        }${
+          role.choices
+            ? ` Access change: ${roleChoicesOpen(to, role.choices)}`
+            : ''
         }`,
       );
       continue;
@@ -4988,6 +4995,8 @@ function staffRoleLines(from: DiffDefinition, to: DiffDefinition): string[] {
       old.label === role.label &&
       Boolean(old.manageStaff) === Boolean(role.manageStaff) &&
       Boolean(old.sharedNames) === Boolean(role.sharedNames) &&
+      JSON.stringify(old.choices ?? []) ===
+        JSON.stringify(role.choices ?? []) &&
       JSON.stringify(prior) === JSON.stringify(next);
     if (same) continue;
     const parts: string[] = [];
@@ -5017,10 +5026,21 @@ function staffRoleLines(from: DiffDefinition, to: DiffDefinition): string[] {
           ? 'adds the names every company shares'
           : 'removes the names every company shares',
       );
+    for (const [verb, one, other] of [
+      ['adds', role.choices, old.choices],
+      ['removes', old.choices, role.choices],
+    ] as const)
+      for (const choice of one ?? [])
+        if (!other?.includes(choice))
+          parts.push(`${verb} “${ROLE_CHOICE_LABELS[choice]}”`);
     lines.push(
       `Changes the staff role “${role.label}”: ${parts.join('; ')}. People who hold it lose what it removes when this goes live; nobody gains what it adds until an owner assigns this version.${
         role.sharedNames && nextList
           ? ` Access change: ${sharedNamesOpens(to, nextList)}`
+          : ''
+      }${
+        role.choices
+          ? ` Access change: ${roleChoicesOpen(to, role.choices)}`
           : ''
       }`,
     );

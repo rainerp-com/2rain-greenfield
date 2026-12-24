@@ -6,12 +6,16 @@
  * its save token.
  */
 
+import type { RoleChoice } from '@north-star/canonical-model';
+
 /** The choices a staff member submits. Never a change, grant or actor. */
 export interface StaffRoleChoice {
   readonly label: string;
   readonly permissionIds: readonly string[];
   /** SHARED-NAMES-1: sees the names every company shares. */
   readonly sharedNames?: boolean;
+  /** ROLE-CHOICES-1: the boxes ticked. */
+  readonly ticks?: readonly RoleChoice[];
 }
 
 /** A declared permission the author holds and may put in a role. */
@@ -27,12 +31,20 @@ export interface StaffRoleTerms {
   readonly permissions: readonly StaffRolePermission[];
   /** SHARED-NAMES-1: what the box opens, or that it is off and matters. */
   readonly sharedNames?: { readonly on: boolean; readonly sentence: string };
+  readonly ticks?: readonly {
+    readonly tick: RoleChoice;
+    readonly sentence: string;
+  }[];
   readonly revises?: {
     /** The existing role this changes, by its current name. */
     readonly priorLabel: string;
     readonly added: readonly StaffRolePermission[];
     readonly removed: readonly StaffRolePermission[];
     readonly sharedNames?: 'added' | 'removed';
+    readonly ticks?: {
+      readonly added: readonly RoleChoice[];
+      readonly removed: readonly RoleChoice[];
+    };
   };
   /**
    * Narrowing ruling: who loses what when this version goes live. Present for
@@ -55,6 +67,7 @@ export type StaffRoleResult =
       /** A saved role (Builder or AI drafter) the form reopens with. */
       readonly saved?: StaffRoleChoice;
       readonly unread?: readonly StaffRoleUnread[];
+      readonly ticksOpen?: boolean;
     }
   | {
       readonly status: 'preview';
@@ -62,6 +75,7 @@ export type StaffRoleResult =
       readonly choices: readonly StaffRolePermission[];
       readonly role: StaffRoleTerms;
       readonly unread?: readonly StaffRoleUnread[];
+      readonly ticksOpen?: boolean;
       readonly draft?: {
         readonly token: string;
         save(token: string): Promise<
@@ -98,6 +112,8 @@ export interface StaffRoleScreen {
   readonly offer?: string;
   /** BATCH-250A fix: existing roles that may write a record but not view it. */
   readonly unread?: readonly StaffRoleUnread[];
+  /** ROLE-CHOICES-1: whether the boxes were opened here. */
+  readonly ticksOpen?: boolean;
 }
 
 /** An existing role that may add or change a record it cannot view. */
