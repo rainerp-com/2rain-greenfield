@@ -1,4 +1,4 @@
-// postgres-suite: postgres-342 (estimate 200 s)
+// postgres-suite: postgres-410 (estimate 251 s)
 /**
  * HIRE-CORRECT-1, slice 2: what a hand-over or return put right on the page does
  * to the bill. Worked out by hand at 30.00 for each started day: 7 days are

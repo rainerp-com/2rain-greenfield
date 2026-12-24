@@ -1,4 +1,4 @@
-// postgres-suite: postgres-56 (estimate 457 s)
+// postgres-suite: postgres-134 (estimate 432 s)
 /**
  * X12-DERIVED-CHAINS on PostgreSQL, through Customize: the chain drafted,
  * approved and activated, and a stored computation refused over committed

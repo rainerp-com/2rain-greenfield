@@ -1,4 +1,4 @@
-// postgres-suite: postgres-335 (estimate 200 s)
+// postgres-suite: postgres-354 (estimate 200 s)
 /**
  * JOB-RIGHT-1 clicked in a real browser: the owner opens Customize, says that
  * what was agreed stays and that a kind of work can end, reads what the

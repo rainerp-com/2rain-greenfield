@@ -1,4 +1,4 @@
-// postgres-suite: postgres-198 (estimate 6 s)
+// postgres-suite: postgres-127 (estimate 8 s)
 /**
  * SCHED-2a (docs/design-notes/SCHEDULER-SHARED.md §3, §5; design read amendments
  * 13, 16, 23, 25; migration 0143): the schedule store. One migrated database;

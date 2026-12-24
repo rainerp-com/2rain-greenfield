@@ -1,4 +1,4 @@
-// postgres-suite: postgres-283 (estimate 150 s)
+// postgres-suite: postgres-378 (estimate 210 s)
 /**
  * BATCH-265 (EXT-FIELDS-1, B2) on PostgreSQL, in the real sign-in: a change
  * drafted while its field was new, and sent for review after that field was

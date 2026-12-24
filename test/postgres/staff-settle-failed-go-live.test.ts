@@ -1,4 +1,4 @@
-// postgres-suite: postgres-48 (estimate 500 s)
+// postgres-suite: postgres-77 (estimate 529 s)
 // BATCH-250C (STORAGE-RETIRE-2 review, blocking item 3, J2, J3, item 6).
 // A storage review that was approved and whose go-live then failed for good
 // left its generation from the live release for ever: every later storage

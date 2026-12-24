@@ -1,4 +1,4 @@
-// postgres-suite: postgres-310 (estimate 60 s)
+// postgres-suite: postgres-142 (estimate 54 s)
 // STORAGE-RETIRE-2: an approver says No, the author changes the design and
 // sends it again. Each ordinary form of that goes live over what the refused
 // change left behind, and the check stays exact.

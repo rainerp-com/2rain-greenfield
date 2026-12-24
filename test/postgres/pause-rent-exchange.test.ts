@@ -1,4 +1,4 @@
-// postgres-suite: postgres-155 (estimate 90 s)
+// postgres-suite: postgres-325 (estimate 183 s)
 /**
  * PAUSE-RENT-1, design read, change 5: a machine breaks down, another one is
  * brought, and the rent of the new one runs. The mark "down" never swallows the

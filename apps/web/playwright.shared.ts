@@ -28,6 +28,14 @@ export const inventoryBrowserSpecs =
   /(?:inventory|item-stock)[^/]*\.spec\.ts$/u;
 
 /**
+ * RUN-FASTER-1: the inventory job took 16 to 18 of its 20 minutes. Replenishment,
+ * valuation, warehouse mode and item stock, about half of that time, run in a
+ * job of their own; every one also matches the inventory rule above.
+ */
+export const stockBrowserSpecs =
+  /(?:^|\/)(?:inventory-(?:replenishment|valuation|warehouse-mode)|item-stock)[^/]*\.spec\.ts$/u;
+
+/**
  * CI-BROWSER-SPLIT: the slowest Sales and platform specs, moved out of the
  * default job when it ran 16.5-19.5 minutes against its 20-minute bound. None
  * of them matches the operations rule. The default job ignores them.

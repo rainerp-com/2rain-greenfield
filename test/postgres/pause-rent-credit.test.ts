@@ -1,4 +1,4 @@
-// postgres-suite: postgres-155 (estimate 110 s)
+// postgres-suite: postgres-431 (estimate 238 s)
 /**
  * PAUSE-RENT-1, design read, changes 1 and 2: time that is not charged is given
  * back once. While the hire goes on the next bill gives it back and nobody is

@@ -7,7 +7,7 @@ nothing. The token is read-only: nothing is committed for you.
 
 | Label | What runs |
 |---|---|
-| `run-controls` | `bash scripts/check-expected-red.sh --run <name>`, one control per job, four at a time, 45 minutes per job. **Which controls:** every `test/evidence/*.expected-red.json` entry the pull request adds or changes against its base. **Override:** a line `controls: name1 name2` in the pull request body runs exactly those names. |
+| `run-controls` | `bash scripts/check-expected-red.sh --run <name>`, one control per job, in two matrices of eight at a time (up to 512 controls), 45 minutes per job. The job `Every selected control ran` is red unless the controls run are exactly the ones selected. **Which controls:** every `test/evidence/*.expected-red.json` entry the pull request adds or changes against its base. **Override:** a line `controls: name1 name2` in the pull request body runs exactly those names. |
 | `regen-snapshot` | `node --import tsx test/helpers/generate-fresh-tenant-full-replay-schema.ts` on a clean checkout of the head. Uploads the artifact `full-replay-schema-snapshot-<head sha>` (kept 7 days) and says whether it differs from the committed file. |
 
 ## Asking for a run
@@ -220,6 +220,11 @@ schema step checks them. Until the workflow is on `main`, dispatch it from the b
 carries it. The `ref` should already contain the migration or release change, so
 push first.
 
+## Running named test files
+
+`gh workflow run evidence.yml --ref <branch> -f mode=files -f ref=<full sha> -f files="test/postgres/a.test.ts ..."` runs up to
+20 named Node tests or browser specs, one job each, and uploads each full output as `files-output-<full sha>-<path>`.
+
 ## PostgreSQL shard time budget (CI-9)
 
 Each `test/postgres` file's first line names its suite and its estimated CI time
@@ -238,3 +243,8 @@ from the tags: it closes number gaps, moves the fewest files out of an over-limi
 seconds with `--seconds <file.json>`; `--check` reds when a tag would move and says whether `--repack` helps.
 BATCH-248 (review L5): measured seconds should be a median. A single run (`{ "file": 412 }`) may only raise an
 estimate; lowering needs three or more runs (`{ "file": [400, 380, 395] }`, the median is used). Unknown arguments are refused.
+RUN-FASTER-1: `node scripts/ci-times.mjs seconds <run-dir>... --out s.json` writes that file from finished runs, one directory each
+(`gh run download <run-id> -p 'reachability-*' -D <run-dir>`); three green runs give medians. `node scripts/ci-times.mjs near-limit
+--evidence <run-dir> --jobs <jobs.json>` exits 1 and names every job over 60 % of its time limit and every test over 75 % of its own;
+each full run's summary names them too, as a warning. Split what it names by files; never raise the limit. One matrix holds at most 250
+shards, so there is room for 500 in the two; one evidence download holds at most 32 files, which 601 shards would still keep.

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-69 (estimate 420 s)
+// postgres-suite: postgres-21 (estimate 721 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assertDebts, DebtLedger } from '../helpers/from-blank-debts.js';

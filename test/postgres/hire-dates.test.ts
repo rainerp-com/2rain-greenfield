@@ -1,4 +1,4 @@
-// postgres-suite: postgres-308 (estimate 90 s)
+// postgres-suite: postgres-292 (estimate 310 s)
 /**
  * HIRE-CORRECT-1, slice 1: "Change dates" on the record that carries the
  * booking. Prices worked out by hand: a day is 100.00 and each order has one

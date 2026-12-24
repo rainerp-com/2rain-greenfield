@@ -31,6 +31,13 @@ export const INVENTORY_GENERAL_FILES = Object.freeze([
   'test/postgres/inventory-valuation.test.ts',
   'test/postgres/staff-books-start.test.ts',
   'test/postgres/composed-application-reversal.test.ts',
+  // RUN-FASTER-1: moved out of the named inventory suites.
+  'test/postgres/inventory-documents.test.ts',
+  'test/postgres/inventory-stock-count.test.ts',
+  'test/postgres/inventory-stock-counts-posted.test.ts',
+  'test/postgres/replenishment.test.ts',
+  'test/postgres/stock-tracking.test.ts',
+  'test/postgres/stock-tracking-upgrade.test.ts',
 ]);
 
 /**

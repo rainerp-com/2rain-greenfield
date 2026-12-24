@@ -1,4 +1,4 @@
-// postgres-suite: postgres-66 (estimate 50 s)
+// postgres-suite: postgres-450 (estimate 78 s)
 /**
  * TOTALS-SHOWN-1 with COST-HIDDEN-1: a figure an owner works out from what an
  * item costs, on the Items page and list, read by the demo buyer with every

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-300 (estimate 110 s)
+// postgres-suite: postgres-268 (estimate 325 s)
 /**
  * RETURN-PART-2 on PostgreSQL, over a record type an owner builds in Customize
  * whose lines take stock (a repair order is a test case only).

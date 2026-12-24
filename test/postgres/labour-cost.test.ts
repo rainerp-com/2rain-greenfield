@@ -1,4 +1,4 @@
-// postgres-suite: postgres-241 (estimate 240 s)
+// postgres-suite: postgres-346 (estimate 197 s)
 /**
  * LABOUR-COST-2 on PostgreSQL: pay rates on a Customize-built Repair order
  * (a cost object with time entries), people being the parties their sign-ins

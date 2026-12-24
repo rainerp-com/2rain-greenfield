@@ -1,4 +1,4 @@
-// postgres-suite: postgres-289 (estimate 150 s)
+// postgres-suite: postgres-359 (estimate 276 s)
 /**
  * UNIT-STOCK-2 through Customize on a running application: the booking that
  * moves stock is drafted, approved and activated, and one unit goes out and

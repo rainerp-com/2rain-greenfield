@@ -1,4 +1,4 @@
-// postgres-suite: postgres-342 (estimate 260 s)
+// postgres-suite: postgres-75 (estimate 529 s)
 /**
  * BATCH-268 on PostgreSQL: what HIRE-CORRECT-1 puts right beside a changed
  * quantity (REPEAT-BILL-1), a price agreed on the record (PRICE-KIND-1), a late

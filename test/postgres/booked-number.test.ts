@@ -1,4 +1,4 @@
-// postgres-suite: postgres-139 (estimate 320 s)
+// postgres-suite: postgres-122 (estimate 444 s)
 /**
  * BOOKED-NUMBER-1: with D-1 and D-2 in the yard and D-2 booked, D-1 may leave
  * and D-2 may not, by every way stock leaves; a stock count, and the booking's

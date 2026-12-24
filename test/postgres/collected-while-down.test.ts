@@ -1,4 +1,4 @@
-// postgres-suite: postgres-306 (estimate 90 s)
+// postgres-suite: postgres-170 (estimate 398 s)
 /**
  * BATCH-266: DELIVER-UNIT-1 beside PAUSE-RENT-1. A unit went out, was marked as
  * down later, and the driver enters a pick-up from before that. The booking

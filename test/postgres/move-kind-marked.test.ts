@@ -1,4 +1,4 @@
-// postgres-suite: postgres-204 (estimate 220 s)
+// postgres-suite: postgres-113 (estimate 455 s)
 /**
  * MOVE-KIND-1 on PostgreSQL, part 2 of 2 (part 1: move-kind): once the owner
  * has marked Withdraw as cancelling the record (the same reviewed change as

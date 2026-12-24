@@ -1,4 +1,4 @@
-// postgres-suite: postgres-306 (estimate 90 s)
+// postgres-suite: postgres-335 (estimate 188 s)
 /**
  * RETURN-CREDIT-1 with MERGE-RECORDS-1: 7 at 5.00 are billed and paid, 2 come
  * back and the order is closed. Its customer is owed 10.00, and once it is

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-297 (estimate 120 s)
+// postgres-suite: postgres-268 (estimate 146 s)
 /**
  * STAFF-PICKERS-1. A signed-in owner of a blank company links a sign-in to a
  * contact and gives a company role in a real browser, choosing person, contact

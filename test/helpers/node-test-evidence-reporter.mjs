@@ -28,6 +28,10 @@ export default async function* nodeTestEvidenceReporter(source) {
 
   const counts = new Map();
   const durations = new Map();
+  // RUN-FASTER-1: each test's own time, read by scripts/ci-times.mjs. It earns
+  // no credit and check:reachability does not read it.
+  const tests = new Map();
+  let suiteDurationMs;
   // One authority with the expected-red reporter. The ledger decides
   // creditability from the event stream — a file that reported zero executed
   // tests cannot then contribute a synthetic pass — rather than from the shape
@@ -37,12 +41,19 @@ export default async function* nodeTestEvidenceReporter(source) {
   for await (const event of source) {
     executed.observe(event);
     if (event.type === 'test:summary') {
-      if (event.data.file === undefined) suiteSucceeded = event.data.success;
-      else durations.set(resolve(event.data.file), event.data.duration_ms);
+      if (event.data.file === undefined) {
+        suiteSucceeded = event.data.success;
+        suiteDurationMs = event.data.duration_ms;
+      } else durations.set(resolve(event.data.file), event.data.duration_ms);
     }
   }
-  for (const { file } of executed.credited()) {
+  for (const { event, file } of executed.credited()) {
     counts.set(file, (counts.get(file) ?? 0) + 1);
+    if (!tests.has(file)) tests.set(file, []);
+    tests.get(file).push({
+      name: event.data.name,
+      durationMs: event.data.details.duration_ms,
+    });
   }
 
   const evidence = {
@@ -52,11 +63,13 @@ export default async function* nodeTestEvidenceReporter(source) {
     argv,
     runner: 'node:test',
     suiteSucceeded: suiteSucceeded === true,
+    suiteDurationMs,
     files: [...counts]
       .map(([path, realResultCount]) => ({
         path,
         realResultCount,
         durationMs: durations.get(path),
+        tests: tests.get(path),
       }))
       .sort((left, right) => left.path.localeCompare(right.path)),
   };

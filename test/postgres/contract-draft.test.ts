@@ -1,4 +1,4 @@
-// postgres-suite: postgres-240 (estimate 240 s)
+// postgres-suite: postgres-191 (estimate 381 s)
 /**
  * CONTRACT-DRAFT-1: a record type with a booked period and an amount, its
  * contract and the move that waits for the signature go live in one change,

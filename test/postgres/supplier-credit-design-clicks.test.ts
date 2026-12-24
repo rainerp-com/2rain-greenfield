@@ -1,4 +1,4 @@
-// postgres-suite: postgres-301 (estimate 110 s)
+// postgres-suite: postgres-280 (estimate 161 s)
 /**
  * SUPPLIER-CREDIT-1: on the shipped starter the owner clicks "Goods can go back to
  * the supplier" on Customize, reads what it does and who will hold the new

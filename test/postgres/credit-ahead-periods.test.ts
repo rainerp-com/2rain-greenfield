@@ -1,4 +1,4 @@
-// postgres-suite: postgres-320 (estimate 200 s)
+// postgres-suite: postgres-253 (estimate 332 s)
 /**
  * CREDIT-AHEAD-1 on PostgreSQL: two issued invoices in one press, and a unit
  * that was exchanged for another. 100.00 a day, 400.00 a week or 1,000.00 for

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-234 (estimate 241 s)
+// postgres-suite: postgres-403 (estimate 255 s)
 /**
  * PARTS-FROM-STOCK slice 1 on PostgreSQL (`docs/design-notes/PARTS-FROM-STOCK.md`),
  * through the Customize service a person uses: a repair order built in

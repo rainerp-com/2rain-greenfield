@@ -1,4 +1,4 @@
-// postgres-suite: postgres-337 (estimate 150 s)
+// postgres-suite: postgres-228 (estimate 353 s)
 /**
  * PAIRS-1: pairs whose design reads differently by which part came first,
  * pressed on PostgreSQL. Two of them behave the same. The third was silent: a

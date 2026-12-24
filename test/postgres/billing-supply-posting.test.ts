@@ -1,4 +1,4 @@
-// postgres-suite: postgres-146 (estimate 172 s)
+// postgres-suite: postgres-305 (estimate 174 s)
 /**
  * BILLING-SUPPLY-SEAM on PostgreSQL, a posting fee note with a line role
  * field: Generate drafts the rent (time) as revenue and the damage waiver as

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-275 (estimate 170 s)
+// postgres-suite: postgres-199 (estimate 376 s)
 /**
  * UNIT-LINK-LATER-1: a record type already in use, with records and with links
  * that may be empty, becomes stock through the Customize screen of a running

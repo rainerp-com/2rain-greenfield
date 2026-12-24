@@ -1,4 +1,4 @@
-// postgres-suite: postgres-128 (estimate 110 s)
+// postgres-suite: postgres-318 (estimate 179 s)
 /**
  * RETURN-PART-1: putting back part of a slip, in a company whose stock is in
  * the books: what is refused, retried, raced, held and released, and what the

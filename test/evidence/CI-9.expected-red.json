@@ -132,8 +132,8 @@
       "name": "ci9-shard-estimate-table-drift",
       "claim": "Every estimate is a tag on a file a shard runs, so a postgres test retagged to a shard CI does not run cannot hide (HOT-FILES-1: the estimate table moved into the // postgres-suite: tags; CI-SPEED-1: the producers follow the tags, so the guard is that the ci.yml matrix lists exactly the tagged shards).",
       "file": "test/postgres/application-grants.test.ts",
-      "original": "// postgres-suite: postgres-280 (estimate 13 s)",
-      "replacement": "// postgres-suite: postgres-999999 (estimate 13 s)",
+      "original": "// postgres-suite: postgres-124 (estimate 20 s)",
+      "replacement": "// postgres-suite: postgres-999999 (estimate 20 s)",
       "test": {
         "files": ["test/architecture/test-reachability.test.ts"],
         "namePattern": "declared unfiltered producers are wired to CI"

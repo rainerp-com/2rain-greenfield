@@ -1,4 +1,4 @@
-// postgres-suite: postgres-165 (estimate 300 s)
+// postgres-suite: postgres-364 (estimate 274 s)
 /**
  * PUBLISH-RETRY-1 on PostgreSQL, item 3 (split from verification-retry, which
  * ran over 5 minutes alone): an abandoned draft's leftovers (another release

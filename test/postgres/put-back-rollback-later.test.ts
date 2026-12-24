@@ -1,4 +1,4 @@
-// postgres-suite: postgres-166 (estimate 170 s)
+// postgres-suite: postgres-265 (estimate 326 s)
 /**
  * RETURN-PART-2, review round 1: a change made after part returns were used is
  * rolled back as ever and keeps the setting. And the hold of a record follows
