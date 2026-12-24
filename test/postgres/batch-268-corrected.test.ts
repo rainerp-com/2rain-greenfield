@@ -12,7 +12,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { slotPeriodRevision } from '../../packages/customization/src/booking-slot-period.js';
 import { done, put, says } from '../helpers/hire-corrections.js';
 import { hireInvoices, publishedEarlier } from '../helpers/hire-invoices.js';
 import { preparing } from '../helpers/prepared-bills.js';
@@ -46,20 +45,8 @@ const HIRES = {
   units: ['day'],
   prices: ['30'],
   corrections: true,
+  hours: true,
 } as const satisfies HireRule;
-const SLOT = `northstar.app:slot.${HIRES.local}_tools`;
-const HOURS = {
-  period: {
-    start: `northstar.app:field.${HIRES.local}_starts_at`,
-    end: `northstar.app:field.${HIRES.local}_ends_at`,
-  },
-};
-const PERIOD = {
-  kind: 'addBookingSlotTasks',
-  slotId: SLOT,
-  revision: slotPeriodRevision(SLOT, HOURS),
-  choices: HOURS,
-} as const;
 const KINDS = { ...MIXERS, corrections: true } as const satisfies HireRule;
 const AGREED = '2026-05-04T10:00';
 const at = (days: number) =>
@@ -410,8 +397,6 @@ test(
         onTestClock: true,
         credits: true,
         prepared: [HIRES.local],
-        // Hold takes its hours from the two dates of the hire.
-        more: [PERIOD],
       },
     );
   },

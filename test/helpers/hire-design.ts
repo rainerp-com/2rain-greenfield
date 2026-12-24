@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
+import { slotPeriodRevision } from '../../packages/customization/src/booking-slot-period.js';
 import { slotPauseMember } from '../../packages/customization/src/booking-slot-pause.js';
 import { slotStopMember } from '../../packages/customization/src/booking-slot-stop.js';
 import {
@@ -62,6 +63,8 @@ export interface HireRule {
   readonly ahead?: { readonly keeps?: true; readonly minimumDays?: number };
   /** PAUSE-RENT-1: it is recorded when the booked one does not work. */
   readonly downTime?: true;
+  /** HIRE-RIGHT-1: Hold takes its hours from the two dates of the record. */
+  readonly hours?: true;
   /** PAUSE-RENT-1: and its charge can stop before the return. */
   readonly chargeStop?: true;
   /** FEE-28-1: names of percentages of the time in the same rule. */
@@ -82,6 +85,22 @@ export const UNITS = { local: 'custom_unit_orders', tools: '' } as const;
 export const VISITS = { local: 'custom_visits', tools: '' } as const;
 export type HireType = HireRule | typeof UNITS | typeof VISITS;
 export const slotOf = (type: HireType) => type.tools.toLowerCase();
+
+/** Hold of this role takes its hours from the record's own two dates. */
+function slotHoursMember(slotId: string, local: string) {
+  const choices = {
+    period: {
+      start: `${NS}field.${local}_starts_at`,
+      end: `${NS}field.${local}_ends_at`,
+    },
+  };
+  return {
+    kind: 'addBookingSlotTasks' as const,
+    slotId,
+    revision: slotPeriodRevision(slotId, choices),
+    choices,
+  };
+}
 
 /** What the design has besides the hires. */
 export interface DesignOptions {
@@ -142,6 +161,7 @@ export function composeHires(
       patches: [
         ...booked.patches,
         ...(type.downTime ? [slotPauseMember(slot, true)] : []),
+        ...(type.hours ? [slotHoursMember(slot, type.local)] : []),
         ...(type.chargeStop ? [slotStopMember(slot, true)] : []),
       ],
     });

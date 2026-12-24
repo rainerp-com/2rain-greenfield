@@ -136,6 +136,110 @@
           "expected": "declareDocumentGeneration"
         }
       ]
+    },
+    {
+      "name": "batch-268-units-never-out",
+      "claim": "Days of a hand-over that was taken back are never charged for the units it was invoiced for (silent harm: twice the rent for days one unit was out).",
+      "file": "packages/canonical-model/src/billing-charge-set.ts",
+      "original": "    .filter((line) => line.issued && !line.undone)\n",
+      "replacement": "    .filter((line) => line.issued)\n",
+      "test": {
+        "files": ["test/postgres/batch-268-corrected.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-268-corrected.test.ts",
+          "name": "an invoice for two, credited, its hand-over taken back: one unit out for 5 of the same days is 150.00",
+          "expected": "days are charged for the units of a hand-over that never was"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-plan-at-units-of-now",
+      "claim": "The one sum after a correction reckons invoiced days at the units they were invoiced for, as the bill does (silent harm: a person credits 150.00 that is owed).",
+      "file": "packages/postgres-provider/src/billing-quote.ts",
+      "original": "              lines: stored.lines.map((line) => ({\n",
+      "replacement": "              lines: stored.lines.slice(0, 0).map((line) => ({\n",
+      "test": {
+        "files": ["test/postgres/batch-268-corrected.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-268-corrected.test.ts",
+          "name": "an invoice for two, one from day 8, the return corrected from day 10 to day 9: Generate and the plan both say 480.00",
+          "expected": "the plan charges the invoiced days for the units of now"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-passed-over-as-settled",
+      "claim": "A hire on which a person still has something to do is never passed over by the daily run as settled.",
+      "file": "packages/postgres-provider/src/prepared-bills.ts",
+      "original": "    return byHandOf(charge) || isDue(charge) ?",
+      "replacement": "    return isDue(charge) ?",
+      "test": {
+        "files": ["test/postgres/batch-268-corrected.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-268-corrected.test.ts",
+          "name": "back earlier than was billed: the daily run bills nothing, and names what a person has to credit",
+          "expected": "passed over as settled"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-goodwill-unsaid",
+      "claim": "A credit that is charged again after a hand-over was taken back is said with its amount before the yes.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "        undone > 0n && set.status === 'draft'",
+      "replacement": "        undone > 1000000n && set.status === 'draft'",
+      "test": {
+        "files": ["test/postgres/batch-268-corrected.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-268-corrected.test.ts",
+          "name": "a goodwill credit before the take-back: 30.00 is charged again, and the amount is said before the yes",
+          "expected": "so that time is charged again"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-corrections-by-ready-form",
+      "claim": "The worker takes no correction and no change of dates from a signed-in owner’s ready form (a wider right that the database refuses).",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "      return object(choices.exchange) || object(choices.stock);\n",
+      "replacement": "      return object(choices);\n",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"],
+        "namePattern": "^a ready form writes the same kinds in the worker and in SQL, and never a part that waits for its review$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "a ready form writes the same kinds in the worker and in SQL, and never a part that waits for its review",
+          "expected": "corrections are taken"
+        }
+      ]
+    },
+    {
+      "name": "batch-268-corrections-closed-for-staff",
+      "claim": "A signed-in owner cannot open the correction of hand-overs before its own review (a wider right over stock and money).",
+      "file": "db/migrations/0287_booking_corrections.sql",
+      "original": "      ('addBookingSlotTasks','$.**.corrections'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"],
+        "namePattern": "^the worker and SQL close the same parts, at any depth and for every one of them$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "the worker and SQL close the same parts, at any depth and for every one of them",
+          "expected": "addBookingSlotTasks"
+        }
+      ]
     }
   ]
 }
