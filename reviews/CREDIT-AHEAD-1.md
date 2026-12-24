@@ -1,31 +1,48 @@
 Verdict: ACCEPT
-bcee3090a8543b232cd9222fbbf4a912d63d6140
+cc5d2df6dbddea06295aaa6e6e65733e2d44eaf0
 
-Code review, round 2, by reading only (nothing was run). Read: only this packet's own changes since 64aa296b3 (85a303c01, bcee3090a). Both blockers are closed. The new check at Issue also refuses some drafts that are right. It does so openly and no money goes wrong, but fix points 1 to 3 before the join. The later merge of PAUSE-RENT-1's repair is not covered here.
+Code review, round 3, by reading only (nothing was run). Read: the packet's own changes since bcee3090a (392eaceb6, b80cd39aa, 831aec1dc) and the hand-made part of the merge cc5d2df6d. Rounds 1 and 2 stand in this file's history. No blocker.
 
-## The blockers
-- **B1, closed.** `unusedTimeProblem` works out what is due again at the review and inside `#issue`, under the lock of the invoice, which every other line credit takes too. 300.00 by hand after the draft: refused, "at most CAD 36.00 is still due". Once that credit is voided, the same draft can be issued. A typed credit note used since: refused. Two at the same moment: the draft stands only when it was first.
-- **B2, closed.** 336.00 or 400.00 by hand on the rent line leaves nothing; 310.00 leaves 26.00; the whole amount is named, and what counts for another line is said. By hand: 336.00 on the rent line, then corrected to day 5 (600.00 + 72.00 too much): 336.00 more, right.
-- **Several drafts of one press:** either can be issued first; the second stays right (day 10, two invoices: 1,000.00 + 120.00 and 300.00 + 36.00).
+## The three small fixes: done
+1. **Goodwill.** Asked per invoice: 20.00 on the first invoice no longer stops the draft of the second, at the press or at Issue. On its own invoice it still stops the draft, and the advice is now "credit by hand what is still due", no longer "press again".
+2. **Rights.** Who may not read the quote is told that the amount could not be worked out, that the draft may be right, and to ask someone who may read the charges. Never "nothing is due", never "remove".
+3. **Words.** A refusal names a credit note only to a person who may read it. The rights are read before the transaction opens, so one request holds one connection.
+Each has a test on PostgreSQL; the typed note at Issue has its control. 19 controls, each text there once, each named test exists.
 
-## Does the check refuse anything that is right?
-| Case | Answer |
+## The merge
+- **The loop in `arrears.ts`** stops only when the rule gives time back AND the period takes something back. A period that costs nothing more is passed. Same meaning as the line in the review of PAUSE-RENT-1.
+- **`billing-generate.ts`** keeps `endedStillTooMuch` and `!ahead` in `standing`, both needed.
+- No control of either packet lost its text through the merge.
+
+| Replayed by hand, rule on, 100/400/1,000 and 12 % | Result |
 |---|---|
-| credit by hand on a line of another record, or on another charge that is not billed too much | not refused, not counted: right |
-| credit by hand on the same rent line for another reason (100.00 for damage) | refused with the rest that is due; pressed again it drafts the rest and says so: as ruled |
-| the person's own extra line on the draft | not touched |
-| goodwill note without lines, for another reason, used on the invoice after the draft | **refused, whatever its amount** (point 1) |
-| the same, used on the record's OTHER invoice | **refused as well** (point 1) |
-| the person who issues may not read the rule's quote | **refused, with untrue words** (point 2) |
+| stopped 18, on from 20, back 40 = 38 days, 1,000.00 billed | 700.00 + 84.00 more: 1,700.00 + 204.00 |
+| the same, 2,000.00 billed ahead | 300.00 + 36.00 back: 1,700.00 + 204.00 |
+| 200.00 + 24.00 credited before (net 800.00 + 96.00), then on again | 900.00 + 108.00 more: 1,700.00 + 204.00 |
+| still out on day 19, stopped | nothing given back |
 
-## Before the join
-1. **Goodwill.** 20.00 for a late delivery stops a right draft of 336.00. That follows the design read (nobody can say what it was for), and by hand is the way out. But the text ends "Remove this draft and press again", and pressing again drafts nothing: leave that sentence out there. `now.typed` also looks at every invoice of the record: a note used on the first invoice stops the draft for the second, and "used on this invoice already" is not true of it. Ask only about the invoice this credit names.
-2. **Rights.** The quote has a permission of its own, and the check reads it as the person who issues. Without it `planUnusedTime` answers with no amounts, and Issue says "By now nothing is due any more. ... you do not have permission to read its quote. Remove this draft": a right draft would be thrown away. When the amount could not be worked out, say only that, and who can issue it; never "nothing is due", never "remove". Say in the record that issuing such a draft needs this right.
-3. **Words for who may not read.** The refusal uses `typed.text` and `notes[0].text`: number and amount of a credit note the person may not be allowed to read. Use `plain` there, as the press (`saidOf`) and `#creditWarnings` do.
+| Replayed, a rule without this block, hours by meter | Result |
+|---|---|
+| 210.00 + 400.00 billed, the hours are worth 350.00 | 50.00 is named as a credit |
+| the 50.00 credited | nothing more is named, no "credited beside"; 150.00 and 300.00 are billed |
 
-One test each for 1 (the other invoice) and 2, and a control for the typed note at Issue (`if (now.typed)`): it has a test but no control.
+In Customize a pause cannot stand beside time billed ahead, so the first table is held by unit tests only. None of them walks the passing itself: add the case with 1,700.00 + 204.00 billed already (nothing due, nothing back). Not blocking.
 
-## The small points of round 1
-Swap and two invoices in one press: tested on PostgreSQL, amounts right. Lock order: record, then invoices, for this press, its Issue and the credit for goods. The approver's sentence names the day of the press. Controls: 18, each text there exactly once, each named test exists. **Still open:** the record (results, 18 controls, PAUSE-RENT-1, the lock order, the day of the credit).
+**Does this merge need 6cc1a1d93?** Not for its own rule: that fix acts only on early 28-day billing, which is refused beside time billed ahead. The batch does need it. It merges without a conflict; take packet/PAUSE-RENT-1 at b8bfccf5b, which also has the two controls.
 
-No migration, right, account, tax rule or change to the income date in this round.
+## Before the join, not code
+The record "BUILT" with finished runs (19 controls, lock order, the day of the credit, PAUSE-RENT-1 merged). Without green runs it does not join.
+
+## What the join must know
+**HIRE-CORRECT-1 (c4936be68), the one place where money can go wrong:**
+- It counts the credits that a correction asked for and says how much of them is "owed again", for a person to bill BY HAND. Under this packet's rule Generate bills that by itself, because the button's own credit counts as not billed. Together the same time would be billed twice. Credited 300.00 + 36.00 for day 10, corrected to day 12: Generate drafts 100.00 + 12.00, and nothing may ask for 112.00 by hand. So leave its "owed again" and its billing by hand out where `hasBillingUnusedTimeCredit(plan)`. Test exactly this case.
+- It leaves the lines of an earlier booking out of the review. `aheadCredits`, `unusedTimeOf` (also its quantity check) and `aheadLines` must read that same filtered list, or a new booking gives back money of the old one.
+- Both rewrote `billing-credited.ts`. Its sums are per credit NOTE, this packet needs them per credit LINE: keep `creditsOfLines`.
+- A hand-over taken back: Generate refuses with "credit it", so the button gives nothing and an open draft of it cannot be issued. By hand only; that is right, say so in the record.
+
+**REPEAT-BILL-1 (2920e70c4):**
+- Conflicts in `quote.ts` and `billing-generate.ts`: keep the block `used` / `ended` and `settled = unused !== undefined || ...`, or the daily run meets `billing.negativeDifference` on every unit that came back early.
+- The daily run only bills. Time billed ahead and not used is shown as a reason, never as something to bill, and it presses no credit.
+- A draft for time ahead cannot be issued before that time has passed: the run must list it so, not as a failure.
+
+**All:** migration 0272 is used by PAUSE-RENT-1, HIRE-CORRECT-1 and REPEAT-BILL-1; this packet has none. Readers 195, 196, 200, 204, 205 do not clash. Then shards and generated files anew.
