@@ -25,7 +25,7 @@ name: Evidence on demand
 # job regen-snapshot stays pull-request only.
 #
 # EVIDENCE-FILES-1: `-f mode=files -f ref=<full sha> -f files="test/postgres/a.test.ts [b ...]"`
-# runs named Node tests or apps/web/test/browser specs (at most 5, one job each) with the
+# runs named Node tests or apps/web/test/browser specs (at most 20, one job each) with the
 # repo's own runner and environment, prints the full node:test output (every
 # failing assertion, actual vs expected, stack) and uploads it as the artifact
 # files-output-<full sha>-<n>. An unsupported test path or a file absent at
@@ -45,7 +45,7 @@ on:
         required: false
         default: ''
       files:
-        description: mode=files only. Up to 5 space-separated paths under test/ or specs under apps/web/test/browser/
+        description: mode=files only. Up to 20 space-separated paths under test/ or specs under apps/web/test/browser/
         type: string
         required: false
         default: ''
@@ -333,8 +333,8 @@ jobs:
           if [ "${#list[@]}" -eq 0 ]; then
             echo "::error::mode=files needs space-separated test paths in the files input."; exit 1
           fi
-          if [ "${#list[@]}" -gt 5 ]; then
-            echo "::error::mode=files runs at most 5 files; got ${#list[@]}."; exit 1
+          if [ "${#list[@]}" -gt 20 ]; then
+            echo "::error::mode=files runs at most 20 files; got ${#list[@]}."; exit 1
           fi
           for f in "${list[@]}"; do
             if ! [[ "$f" =~ ^test/[A-Za-z0-9._/-]+\.ts$ || "$f" =~ ^apps/web/test/browser/[A-Za-z0-9_-]+(\.composed-application)?\.spec\.ts$ ]] || [[ "$f" == *..* ]]; then

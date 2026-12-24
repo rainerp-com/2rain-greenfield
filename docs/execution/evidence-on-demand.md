@@ -220,6 +220,11 @@ schema step checks them. Until the workflow is on `main`, dispatch it from the b
 carries it. The `ref` should already contain the migration or release change, so
 push first.
 
+## Running named test files
+
+`gh workflow run evidence.yml --ref <branch> -f mode=files -f ref=<full sha> -f files="test/postgres/a.test.ts ..."` runs up to
+20 named Node tests or browser specs, one job each, and uploads each full output as `files-output-<full sha>-<path>`.
+
 ## PostgreSQL shard time budget (CI-9)
 
 Each `test/postgres` file's first line names its suite and its estimated CI time

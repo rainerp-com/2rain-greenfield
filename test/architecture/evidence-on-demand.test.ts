@@ -271,6 +271,58 @@ test('the evidence workflow is label-gated, read-only and pinned', () => {
   );
 });
 
+test('mode=files takes 20 named files, and refuses a 21st, an unknown or an escaping path', () => {
+  const step = workflowJob(readFileSync(workflowPath, 'utf8'), 'select-files');
+  const block = /^ {8}run: \|\n((?: {10}.*\n?|\n)+)/mu.exec(
+    step.slice(step.indexOf('- name: Refuse unrecognized')),
+  )?.[1];
+  assert.ok(block, 'the validation step has no run block');
+  const sandbox = createSandbox();
+  try {
+    const names = Array.from(
+      { length: 21 },
+      (_, index) => `test/postgres/f${String(index + 1)}.test.ts`,
+    );
+    const head = sandbox.commit(
+      'head',
+      Object.fromEntries(names.map((name) => [name, 'export {};\n'])),
+    );
+    const validate = (files: readonly string[]) => {
+      const output = join(sandbox.root, 'github-output');
+      rmSync(output, { force: true });
+      const result = spawnSync('bash', ['-c', block], {
+        cwd: sandbox.root,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          FILES: files.join(' '),
+          GITHUB_OUTPUT: output,
+        },
+      });
+      return { ...result, output };
+    };
+    const accepted = validate(names.slice(0, 20));
+    assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
+    assert.equal(
+      readFileSync(accepted.output, 'utf8'),
+      `head_sha=${head}\nfiles=${JSON.stringify(names.slice(0, 20))}\n`,
+    );
+    for (const [files, refusal] of [
+      [names, /at most 20 files; got 21/u],
+      [[], /needs space-separated test paths/u],
+      [['test/../secret.ts'], /Refused/u],
+      [['test/postgres/absent.test.ts'], /no such file/u],
+      [['scripts/x.ts'], /Refused/u],
+    ] as const) {
+      const refused = validate(files);
+      assert.equal(refused.status, 1, files.join(' '));
+      assert.match(refused.stdout, refusal);
+    }
+  } finally {
+    sandbox.remove();
+  }
+});
+
 test('controls are the entries the head adds or changes since the merge base', () => {
   const sandbox = createSandbox();
   try {
