@@ -255,11 +255,7 @@ export function mayLoosenApproval(
       readonly states?: readonly { readonly stateId: string }[];
       readonly transitions: readonly { readonly approval?: unknown }[];
     }[];
-    readonly operations?: readonly {
-      readonly changeApproval?:
-        | { readonly whileIn: readonly { readonly targetId: string }[] }
-        | undefined;
-    }[];
+    readonly operations?: readonly object[];
   },
 ): boolean {
   return (change.kind === 'changeSet' ? change.patches : [change]).some(
@@ -270,8 +266,16 @@ export function mayLoosenApproval(
               entity.targetId === member.entity &&
               (transitions.some(({ approval }) => !!approval) ||
                 // An edit that needs an approval in a stage of this type.
-                (live.operations ?? []).some(({ changeApproval }) =>
-                  changeApproval?.whileIn.some(({ targetId }) =>
+                (live.operations ?? []).some((operation) =>
+                  (
+                    operation as {
+                      readonly changeApproval?: {
+                        readonly whileIn: readonly {
+                          readonly targetId: string;
+                        }[];
+                      };
+                    }
+                  ).changeApproval?.whileIn.some(({ targetId }) =>
                     states?.some(({ stateId }) => stateId === targetId),
                   ),
                 )),

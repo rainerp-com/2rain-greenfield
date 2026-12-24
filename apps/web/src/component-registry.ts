@@ -589,12 +589,19 @@ export type SurfaceDataRenderState =
       readonly fieldPreview?: {
         /** SIGNIN-PAGE-1: the whole Customize page is served here. */
         readonly page?: true;
+        /** SIGNIN-KEY-1: these choices began as the assistant's. */
+        readonly assisted?: true;
         /** AI-NEW-RECORD-1: present where the assistant can be asked. */
         readonly assistant?: {
           readonly request?: string;
           /** The form below holds its choices; nobody has previewed them. */
           readonly proposed?: true;
-          readonly refusal?: 'unsupported' | 'invalid' | 'unavailable';
+          readonly refusal?:
+            | 'unsupported'
+            | 'invalid'
+            | 'unavailable'
+            | 'noLimit'
+            | 'limitReached';
         };
         readonly stockAvailable?: true;
         readonly stockCostAvailable?: true;
@@ -3656,6 +3663,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     approval,
     design,
     assistant,
+    assisted,
     starter,
     starterRequest,
     starterRefusal,
@@ -4253,6 +4261,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         return `${notices}<section class="panel" role="status" data-assistant-proposal><h2>The assistant filled in the form</h2><p>Nothing is saved. Check each choice, change what you want, then press Preview record. You can save only what you have previewed yourself.</p></section>`;
       return (
         notices +
+        (assisted
+          ? '<p class="panel" role="note" data-assistant-helped>The assistant helped to write this. If you save it, the people who review it are told so.</p>'
+          : '') +
         '<p class="panel" role="status">Preview only. Nothing is saved or published.</p>'
       );
     }
@@ -4521,9 +4532,12 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
         `<label>Field name<input name="previewLabel" maxlength="80" required value="${name}"></label>` +
         `<label>Field type<select name="previewType">${options(STAFF_FIELD_TYPES)}</select></label>` +
         '<button type="submit">Preview</button></form>';
+      const helped = assisted
+        ? '<input type="hidden" name="previewAssisted" value="yes">'
+        : '';
       const documentForm =
         `<p>Create a record type for your company. Each record needs a name and a link to ${target}. Each line needs a description.</p>` +
-        `<form method="post">${previewBase}` +
+        `<form method="post">${previewBase}${helped}` +
         `<label>Record type name<input name="previewLabel" maxlength="80" required value="${document ? name : ''}"></label>` +
         referenceControls('header', referenceChoices, headerReference) +
         `<label>Line table name<input name="previewLines" maxlength="80" required value="${lines}"></label>` +
@@ -4646,6 +4660,10 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                     'The assistant did not find choices this form accepts. Nothing was saved. Say it another way, or fill in the form yourself.',
                   unavailable:
                     'The assistant is not available right now. Nothing was saved. You can fill in the form yourself.',
+                  noLimit:
+                    'The assistant is not open for this company: no monthly spending limit is set. Nothing was saved. You can fill in the form yourself.',
+                  limitReached:
+                    'This company has reached its monthly spending limit for the assistant, or what is left is too little for this request. Nothing was saved. You can fill in the form yourself.',
                 }[assistant.refusal]
               }</p>`
             : '') +
@@ -4886,12 +4904,12 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               : '')
           : '') +
         (offer && (!standalone || standaloneTerms)
-          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(offer.label)}">${reviewedType}<input type="hidden" name="previewSave" value="${escapeHtml(offer.token)}"><p>Save the preview for ${summary}.</p>${documentTerms}${standaloneTerms}<button type="submit">Save draft</button></form>`
+          ? `<form method="post">${previewBase}${helped}<input type="hidden" name="previewLabel" value="${escapeHtml(offer.label)}">${reviewedType}<input type="hidden" name="previewSave" value="${escapeHtml(offer.token)}"><p>Save the preview for ${summary}.</p>${documentTerms}${standaloneTerms}<button type="submit">Save draft</button></form>`
           : '') +
         (reviewOffer &&
         (!standalone || standaloneTerms) &&
         (outcome === 'saved' || outcome === 'reused')
-          ? `<form method="post">${previewBase}<input type="hidden" name="previewLabel" value="${escapeHtml(reviewOffer.label)}">${reviewedType}<input type="hidden" name="previewReview" value="${escapeHtml(reviewOffer.token)}"><p>Ask another person to review ${summary}.</p>${documentTerms}${standaloneTerms}<button type="submit">Send for review</button></form>`
+          ? `<form method="post">${previewBase}${helped}<input type="hidden" name="previewLabel" value="${escapeHtml(reviewOffer.label)}">${reviewedType}<input type="hidden" name="previewReview" value="${escapeHtml(reviewOffer.token)}"><p>Ask another person to review ${summary}.</p>${documentTerms}${standaloneTerms}<button type="submit">Send for review</button></form>`
           : '') +
         '</aside>' +
         (document || standalone

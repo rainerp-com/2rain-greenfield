@@ -2,6 +2,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openReviewKinds } from '../../apps/api/src/staff-customize.js';
+import {
+  assistantModelFrom,
+  limitedModel,
+  type StaffAssistant,
+} from '../../apps/api/src/staff-assistant.js';
+import { assistantSpending } from '../../packages/postgres-provider/src/assistant-spending.js';
+import { ASSISTANT_HELPED_SENTENCE } from '../../packages/postgres-provider/src/release-diff-binding.js';
+import { PLAIN_PRICES, setLimit, spent } from '../helpers/staff-chat-client.js';
 import { runStaffKindsCommand } from '../../apps/api/src/staff-open-kinds.js';
 import { csrf } from '../../apps/api/src/staff-protocol.js';
 import type { DraftingModel } from '../../packages/customization/src/index.js';
@@ -381,6 +389,7 @@ test('"Describe a change" sends names only, keeps to the open kinds, and only th
     action: 'Release order',
   };
   let model = describing([approval], turns);
+  let counted: ReturnType<StaffAssistant['draftingModel']> | undefined;
   let open = openReviewKinds();
   await withStaffBrowser(
     async (f) => {
@@ -438,6 +447,15 @@ test('"Describe a change" sends names only, keeps to the open kinds, and only th
       assert.deepEqual(await requested(f), [
         { patch: row!.patch, status: 'PREPARED' },
       ]);
+      // Its reviewer reads who helped (SIGNIN-KEY-1).
+      const { rows: reviewed } = await f.pool.query<{ diff: string }>(
+        'SELECT reviewed_diff AS diff FROM platform.release_activation_preparations WHERE staff_review_patch_id=$1',
+        [row!.patch],
+      );
+      assert.ok(
+        reviewed[0]!.diff.startsWith(ASSISTANT_HELPED_SENTENCE),
+        'the reviewer is not told that the assistant wrote it',
+      );
 
       // A model that proposes a closed kind anyway saves nothing.
       model = describing(
@@ -603,11 +621,72 @@ test('"Describe a change" sends names only, keeps to the open kinds, and only th
       assert.doesNotMatch(sentLate.html, /Location|Dock code/u);
       assert.equal((await requested(f)).length, 1);
       assert.deepEqual(await saved(f), rowsBefore);
+
+      // SIGNIN-KEY-1: each call is the signed-in person's, counted against the
+      // company's limit first. Without one, or with 0, none is made, and the
+      // page says why.
+      let calls = 0;
+      counted = assistantModelFrom((actor) =>
+        limitedModel(
+          {
+            modelId: 'made-up',
+            next: () => {
+              calls += 1;
+              return Promise.resolve({
+                text: 'I cannot.',
+                toolCalls: [],
+                stop: 'end',
+                usage: {
+                  inputTokens: 30,
+                  outputTokens: 12,
+                  cacheReadTokens: 0,
+                  cacheWriteTokens: 0,
+                },
+              });
+            },
+          },
+          PLAIN_PRICES,
+          100,
+          assistantSpending(f.review!.runtime),
+        )(actor, 'change'),
+      );
+      for (const limit of [undefined, 0]) {
+        if (limit !== undefined) await setLimit(f, limit);
+        const closed = await ask('Releasing an order needs an approval');
+        assert.match(
+          closed.html,
+          /no monthly spending limit is set, so nothing was sent/u,
+          'the page does not say why the assistant is closed',
+        );
+        assert.doesNotMatch(closed.html, /not available right now/u);
+        assert.equal(calls, 0, 'a call was made without a limit');
+      }
+      await setLimit(f, 50_000_000);
+      await ask('Releasing an order needs an approval');
+      assert.ok(calls > 0);
+      const { principal_id: owns } = (
+        await f.pool.query<{ principal_id: string }>(
+          'SELECT DISTINCT authored_by AS principal_id FROM platform.customization_patches WHERE patch_id=$1',
+          [row!.patch],
+        )
+      ).rows[0]!;
+      assert.deepEqual(
+        [
+          ...new Set(
+            (await spent(f)).map((c) => [c.purpose, c.principal_id].join()),
+          ),
+        ],
+        ['change,' + owns],
+        'a call was not counted as this person’s',
+      );
+      assert.equal((await spent(f)).length, calls);
     },
     {
       drafts: true,
-      assistantModel: () => Promise.resolve(model),
-      customize: { describes: true, openKinds: () => Promise.resolve(open) },
+      customize: {
+        describe: (actor) => counted?.(actor) ?? Promise.resolve(model),
+        openKinds: () => Promise.resolve(open),
+      },
     },
   );
 });

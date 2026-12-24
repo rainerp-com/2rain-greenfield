@@ -185,7 +185,7 @@ export interface SurfaceRuntimeServerOptions {
     request: IncomingMessage,
     response: ServerResponse,
   ) => Promise<StaffTransport | null>;
-  /** The assistant panel (AGENT-3, local demo only); absent, no panel. */
+  /** The assistant panel (AGENT-3; SIGNIN-KEY-1 in the ERP, off); absent, no panel. */
   readonly assistant?: AssistantMount;
   /** FILL-FROM-FILE-2: absent, no form draws the button. */
   readonly formFill?: FormFillEndpoint;
@@ -358,7 +358,16 @@ export function createSurfaceRuntimeServer(
           if ([...url.searchParams.keys()].some(forbidden)) throw new Error();
           if (
             request.method === 'POST' &&
-            ((documents && url.pathname === '/documents') || fills(url))
+            ((documents && url.pathname === '/documents') ||
+              fills(url) ||
+              // SIGNIN-KEY-1: the chat's JSON, on this one route only.
+              (gateways &&
+                options.assistant &&
+                url.pathname === '/' &&
+                url.searchParams.has('assistant') &&
+                (request.headers['content-type'] ?? '').startsWith(
+                  'application/json',
+                )))
           ) {
             if (request.headers[CSRF_REQUEST_HEADER] !== transport.csrf)
               throw new Error();
@@ -1060,6 +1069,8 @@ async function handleRequest(
         'previewPartReturns',
         'previewRecordCost',
         'previewTimeEntries',
+        // SIGNIN-KEY-1: the assistant filled this form in; it decides nothing.
+        'previewAssisted',
       ].some(
         (box) => form[box] !== undefined && (form[box] !== 'yes' || !document),
       ) ||
@@ -1097,6 +1108,7 @@ async function handleRequest(
           (form.previewPartReturns === undefined ? 0 : 1) +
           (form.previewRecordCost === undefined ? 0 : 1) +
           (form.previewTimeEntries === undefined ? 0 : 1) +
+          (form.previewAssisted === undefined ? 0 : 1) +
           extra.invoiceFields +
           (charge ? (charge.product ? 3 : 2) : 0) +
           (form.chargePrefix === undefined ? 0 : 1) +
@@ -1154,6 +1166,7 @@ async function handleRequest(
       base: form.previewBase,
       label: form.previewLabel,
       ...(document && { document }),
+      ...(form.previewAssisted === 'yes' && { assisted: true as const }),
       ...(charge && { charge }),
       ...(chain && { chain }),
       ...(booking && { booking }),
@@ -2084,10 +2097,13 @@ async function handleRequest(
         : page;
     writeHtml(
       response,
-      assistant
+      assistant &&
+        (!assistant.offered ||
+          (await assistant.offered(request.headers.cookie)))
         ? withAssistantPanel(
             toured,
             workflowApprovals && WORKFLOW_APPROVALS_HREF,
+            assistant.notice,
           )
         : toured,
     );
@@ -2266,6 +2282,7 @@ const lineControlNames = [
   'previewPartReturns',
   'previewRecordCost',
   'previewTimeEntries',
+  'previewAssisted',
   'previewInvoice',
   'previewInvoiceAmount',
   'previewInvoicePrice',

@@ -435,6 +435,7 @@ export const reachabilityProducers = [
     'test/unit/staff-review-kinds.test.ts',
     'test/unit/staff-housekeeping.test.ts',
     'test/unit/staff-customize.test.ts',
+    'test/unit/staff-provider-key.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

@@ -29,6 +29,7 @@ import {
   STAFF_REVIEWABLE,
   type OpenedKinds,
 } from '../../../packages/postgres-provider/src/staff-review-kinds.js';
+import { AssistantSpendingStop } from '../../../packages/postgres-provider/src/assistant-spending.js';
 import { recordReadQuery } from '../../../packages/canonical-model/src/record-read-query.js';
 import { PINNED_STAFF_DEFINITION_SQL } from '../../../packages/postgres-provider/src/staff-field-preview.js';
 import type { goLiveProbe } from '../../../packages/postgres-provider/src/go-live-probe.js';
@@ -297,7 +298,8 @@ const MADE_ELSEWHERE =
 
 /**
  * A provider's failure reads as one plain sentence; its own words, which may
- * carry anything, never reach the page.
+ * carry anything, never reach the page. A call the company's spending limit
+ * does not allow was never sent, and says so.
  */
 export function plainlyFailing(model: DraftingModel): DraftingModel {
   return {
@@ -305,7 +307,12 @@ export function plainlyFailing(model: DraftingModel): DraftingModel {
     next: async (turn) => {
       try {
         return await model.next(turn);
-      } catch {
+      } catch (error) {
+        // SIGNIN-KEY-1: the company's limit allowed no call; its own sentence.
+        if (error instanceof AssistantSpendingStop)
+          throw Object.assign(new Error(error.message), {
+            code: 'CUSTOMIZE_ASSISTANT_LIMIT',
+          });
         console.error('STAFF_ASSISTANT_UNAVAILABLE');
         throw Object.assign(
           new Error(
@@ -347,7 +354,9 @@ export function staffCustomize(
   options: {
     readonly key: Buffer;
     /** Absent, "Describe a change" is not offered and nothing is sent. */
-    readonly describe?: () => Promise<DraftingModel>;
+    readonly describe?: (
+      person: TrustedRequestContext,
+    ) => Promise<DraftingModel>;
     /** Writes the real reason to the log; true while the app is updated. */
     readonly failed?: ReturnType<typeof goLiveProbe>;
     /** Absent, `openReviewKinds`. Asked once per request, for its person. */
@@ -625,7 +634,7 @@ export function staffCustomize(
                 author,
                 undefined,
                 {
-                  model: async () => plainlyFailing(await describe()),
+                  model: async () => plainlyFailing(await describe(author)),
                   kinds: describable,
                   targets: (listed) =>
                     describedNames(

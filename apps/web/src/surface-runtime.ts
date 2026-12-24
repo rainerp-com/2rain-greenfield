@@ -624,6 +624,8 @@ type FieldPreviewRequest = {
    * previewed them. The page shows the form and offers no Save.
    */
   proposed?: { readonly request: string };
+  /** SIGNIN-KEY-1: these choices began as the assistant's. */
+  assisted?: true;
 };
 
 /** AI-NEW-RECORD-1: the choices the assistant may fill the form with. */
@@ -640,7 +642,10 @@ type AssistantRequest = {
 };
 type AssistantAnswer =
   | (ProposedDocument & { readonly status: 'proposed' })
-  | { readonly status: 'unsupported' | 'invalid' | 'unavailable' };
+  | {
+      readonly status:
+        'unsupported' | 'invalid' | 'unavailable' | 'noLimit' | 'limitReached';
+    };
 
 /**
  * BUILDER-SUPPLIER-REOPEN-UI-1: the saved supplier settlement a plain Builder
@@ -3087,6 +3092,7 @@ async function renderSurfaceRuntimeWithDataInContext(
               ...(reads.preview.document && {
                 document: reads.preview.document,
               }),
+              ...(reads.preview.assisted && { assisted: true as const }),
               ...(reads.preview.charge && { charge: reads.preview.charge }),
               ...(reads.preview.booking && { booking: reads.preview.booking }),
               ...(reads.preview.chain && { chain: reads.preview.chain }),
@@ -3415,6 +3421,9 @@ async function renderSurfaceRuntimeWithDataInContext(
               base,
               ...(gateways.customizePage && { page: true as const }),
               entityLabel: result.entityLabel,
+              ...((proposed || asked?.assisted) && {
+                assisted: true as const,
+              }),
               ...((propose || proposed) && {
                 assistant: {
                   ...(ask && { request: ask.request }),

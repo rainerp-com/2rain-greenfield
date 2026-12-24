@@ -1329,6 +1329,53 @@ export async function callStaffReviewFunction<R extends QueryResultRow>(
 }
 
 /**
+ * SIGNIN-KEY-1: count one call to the AI provider before it is made (0279).
+ * Null identifies a context issued outside staff request entry.
+ */
+export async function staffAssistantReservation(
+  client: PoolClient,
+  context: TrustedRequestContext,
+  call: {
+    readonly purpose: string;
+    readonly modelId: string;
+    readonly mostMicros: number;
+  },
+) {
+  const session = staffSessions.get(context);
+  if (!session) return null;
+  const { rows } = await client.query<{
+    outcome: 'reserved' | 'chatClosed' | 'noLimit' | 'limitReached';
+    call_id: string | null;
+    limit_micros: string | null;
+  }>('SELECT * FROM platform.assistant_spending_reserve($1,$2,$3,$4,$5,$6)', [
+    context.tenantId,
+    context.environmentId,
+    session.digest,
+    call.purpose,
+    call.modelId,
+    Math.ceil(call.mostMicros),
+  ]);
+  return rows[0] ?? null;
+}
+
+/** SIGNIN-KEY-1: whether this sign-in is offered the chat (0279). */
+export async function staffChatStanding(
+  client: PoolClient,
+  context: TrustedRequestContext,
+): Promise<'open' | 'closed' | 'notHeld'> {
+  const session = staffSessions.get(context);
+  if (!session) return 'notHeld';
+  const { rows } = await client.query<{
+    standing: 'open' | 'closed' | 'notHeld';
+  }>('SELECT platform.assistant_chat_standing($1,$2,$3) AS standing', [
+    context.tenantId,
+    context.environmentId,
+    session.digest,
+  ]);
+  return rows[0]?.standing ?? 'notHeld';
+}
+
+/**
  * TASKS-SURVIVE-2: write a rendered confirmation grant row (0213). `issuer`
  * must be the approval issuer pool: only that login may execute the issue
  * function. The staff session digest stays private to this module; the

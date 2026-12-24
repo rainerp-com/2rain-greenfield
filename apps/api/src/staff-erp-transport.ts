@@ -88,6 +88,8 @@ export function erpTransport(
   rateKey: Buffer,
   trustedIngress: readonly string[] = [],
   ca?: Buffer,
+  /** SIGNIN-KEY-1: told once a sign-in ended here, so its chat goes too. */
+  signedOut?: (handle: string, everywhere: boolean) => void,
 ) {
   validateRealm(r);
   check(rateKey.length >= 32);
@@ -223,6 +225,7 @@ export function erpTransport(
         { session: handle, everywhere: form.get('everywhere') === 'true' },
         ca,
       );
+      signedOut?.(handle, form.get('everywhere') === 'true');
       res.setHeader('set-cookie', cookie(sessionCookie, '', 0));
       res.writeHead(303, { location: '/auth/signin' });
       res.end();
