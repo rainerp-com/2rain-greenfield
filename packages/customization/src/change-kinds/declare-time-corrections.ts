@@ -1,4 +1,3 @@
-import { z } from 'zod';
 import {
   applyTimeCorrections,
   correctionHosts,
@@ -6,7 +5,7 @@ import {
   hasTimeCorrections,
 } from '../apply/declare-time-corrections.js';
 import { defineChangeKind } from './descriptor.js';
-import { draftId } from './draft-ids.js';
+import { TimeCorrectionsPatch } from '../clock-patches.js';
 
 /** A record type with time entries, and whether they can be corrected yet. */
 export interface TimeCorrectionsOffer {
@@ -17,14 +16,6 @@ export interface TimeCorrectionsOffer {
    * onto, without a button for it yet. */
   readonly credits: readonly { readonly id: string; readonly label: string }[];
 }
-
-/** CLOCK-FIX-1. The persisted member, and the drafter input as it is. */
-export const TimeCorrectionsPatch = z.strictObject({
-  kind: z.literal('declareTimeCorrections'),
-  entity: draftId,
-  /** Where the credit for time corrected after it was invoiced is drafted. */
-  credit: draftId.optional(),
-});
 
 export function timeCorrectionsOffers(
   definition: Readonly<Record<string, unknown>>,
@@ -58,7 +49,8 @@ export const timeCorrectionsKind = defineChangeKind({
   },
   replayEntity: (patch) => patch.entity,
   targets: { key: 'timeCorrectionsOffers', offers: timeCorrectionsOffers },
-  apply: (authored, patch) => applyTimeCorrections(authored, patch),
+  apply: (authored, patch, { correctedTimeCredit }) =>
+    applyTimeCorrections(authored, patch, correctedTimeCredit),
   drafter: {
     input: TimeCorrectionsPatch,
     guidance:

@@ -5,6 +5,7 @@ import type {
   Json,
   Outcome,
 } from '../apply/shared.js';
+import type { declareCorrectedTimeCredit } from '../apply/document-generation.js';
 import type { BoardApplyProblem, BoardCheck } from '../board-revision.js';
 import type { CustomizationTargets } from '../targets.js';
 
@@ -35,6 +36,9 @@ export interface ChangeKindApplyContext {
   readonly identityOnly: boolean;
   /** The members of the same change set applied before this one. */
   readonly changeSetBefore: readonly SingleCustomizationPatch[];
+  /** CLOCK-FIX-1: the button writer of `apply/document-generation.ts`. Handed
+   * in, because that module needs every kind loaded before it. */
+  readonly correctedTimeCredit?: typeof declareCorrectedTimeCredit;
 }
 
 /** What the drafter hands a kind when it converts a drafted member. */

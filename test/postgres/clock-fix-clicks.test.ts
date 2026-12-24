@@ -237,7 +237,10 @@ test(
         } catch (error) {
           // What the person saw, for whoever reads a red run.
           (error as Error).message +=
-            '\n' + o.trace().slice(-8).join('\n') + '\n' + (await o.text().catch(() => 'no page'));
+            '\n' +
+            o.trace().slice(-8).join('\n') +
+            '\n' +
+            (await o.text().catch(() => 'no page'));
           throw error;
         } finally {
           await close();

@@ -114,8 +114,8 @@
       "name": "clock-fix-compiler-by-name",
       "claim": "A design in which a role with every permission could correct time does not compile.",
       "file": "packages/canonical-model/src/time-clock.ts",
-      "original": "        (p as { byNameOnly?: unknown }).byNameOnly === true,\n    ) &&\n    !pkg.operations.some(\n      (other) =>\n        other.operationId !== op.operationId &&",
-      "replacement": "        (p as { byNameOnly?: unknown }).byNameOnly !== false,\n    ) &&\n    !pkg.operations.some(\n      (other) =>\n        other.operationId !== op.operationId &&",
+      "original": "        (p as { byNameOnly?: unknown }).byNameOnly === true &&\n        p.permissionId === own,",
+      "replacement": "        (p as { byNameOnly?: unknown }).byNameOnly !== false &&\n        p.permissionId === own,",
       "test": {
         "files": ["test/unit/time-corrections.test.ts"],
         "namePattern": "^the compiler refuses the right without its marks$"

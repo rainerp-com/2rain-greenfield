@@ -1,3 +1,4 @@
+import { OWNER_SEAT_ROLE } from '../../canonical-model/src/time-clock.js';
 import { isCompanyRule } from '../../canonical-model/src/logic-block.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import {
@@ -3112,9 +3113,23 @@ export class PostgresCustomizationService {
       !definition.operationRoleNarrowings
     )
       return;
+    // CLOCK-FIX-1: "Correct time" leaves the owner's seat out whether or not
+    // this workspace has one; nobody chose that role, so it needs no holder.
+    const byItself = new Set(
+      definition.operations.flatMap((operation) =>
+        'timeClock' in operation && operation.timeClock?.operation === 'correct'
+          ? [operation.operationId]
+          : [],
+      ),
+    );
     const roleKeys = [
       ...new Set(
-        definition.operationRoleNarrowings.map(({ roleKey }) => roleKey),
+        definition.operationRoleNarrowings.flatMap(
+          ({ operationId, roleKey }) =>
+            roleKey === OWNER_SEAT_ROLE && byItself.has(operationId)
+              ? []
+              : [roleKey],
+        ),
       ),
     ];
     const active = await admin.query<{ role_key: string }>(

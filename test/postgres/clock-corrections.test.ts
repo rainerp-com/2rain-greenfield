@@ -65,6 +65,22 @@ const shop = () =>
     return s;
   })());
 
+/** The books closed through a day, as closing a month leaves them (closing is
+ * only through its own audited action, which this test does not need). */
+async function closeBooks(w: TimeWorld, through: string | null) {
+  const client = await w.admin.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query("SET LOCAL session_replication_role='replica'");
+    await client.query(
+      'UPDATE platform.ledger_companies SET closed_through=$3 WHERE (tenant_id,company_id)=($1,$2)',
+      [w.tenant, COMPANY, through],
+    );
+    await client.query('COMMIT');
+  } finally {
+    client.release();
+  }
+}
 const RIGHT = (local: string) => [CORRECT_PERMISSION(local), local] as const;
 
 interface Asked {
@@ -549,10 +565,7 @@ test('what cannot be recorded is refused, and writes nothing', async () => {
     }),
     'worker.notLinkedAt',
   );
-  await w.admin.query(
-    "UPDATE platform.ledger_companies SET closed_through='2027-01-31' WHERE (tenant_id,company_id)=($1,$2)",
-    [w.tenant, COMPANY],
-  );
+  await closeBooks(w, '2027-01-31');
   assert.equal(
     await ask('add', {
       workerRecordId: w.ben.worker,
@@ -599,10 +612,7 @@ test('what cannot be recorded is refused, and writes nothing', async () => {
     await ask('remove', { entryId, entryRevision: 3 }),
     'timeClock.entryRemoved',
   );
-  await w.admin.query(
-    'UPDATE platform.ledger_companies SET closed_through=NULL WHERE (tenant_id,company_id)=($1,$2)',
-    [w.tenant, COMPANY],
-  );
+  await closeBooks(w, null);
   await drop();
 });
 

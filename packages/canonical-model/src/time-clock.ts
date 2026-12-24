@@ -495,8 +495,8 @@ function correctionHolds(
   return (
     pkg.permissions.some(
       (p) =>
-        p.permissionId === own &&
-        (p as { byNameOnly?: unknown }).byNameOnly === true,
+        (p as { byNameOnly?: unknown }).byNameOnly === true &&
+        p.permissionId === own,
     ) &&
     !pkg.operations.some(
       (other) =>

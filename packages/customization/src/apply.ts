@@ -85,6 +85,7 @@ import { addWorkLog } from './apply/work-log.js';
 import {
   billedOntoAnotherType,
   declareDocumentGeneration,
+  declareCorrectedTimeCredit,
 } from './apply/document-generation.js';
 import { addRecordTemplateBindingRevision } from './apply/record-template.js';
 import { addRecordType } from './apply/record-type.js';
@@ -502,6 +503,7 @@ export function applyOne(
       board,
       identityOnly,
       changeSetBefore,
+      correctedTimeCredit: declareCorrectedTimeCredit,
     });
   switch (patch.kind) {
     case 'addDateTimeField':

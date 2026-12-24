@@ -15,7 +15,7 @@ import {
 import type { SingleCustomizationPatch } from '../patch.js';
 import { labourCostPeople } from './declare-labour-cost.js';
 import { catalogDefinition } from '../catalog-definition.js';
-import { declareCorrectedTimeCredit } from './document-generation.js';
+import type { declareCorrectedTimeCredit } from './document-generation.js';
 import { linkTarget, recordComposition } from './editor.js';
 import {
   type Json,
@@ -139,6 +139,7 @@ const ref = (kind: string, targetId: string) => ({
 export function applyTimeCorrections(
   authored: Json,
   patch: Extract<SingleCustomizationPatch, { kind: 'declareTimeCorrections' }>,
+  draftCredit?: typeof declareCorrectedTimeCredit,
 ): Outcome | null {
   const refuse = (sentence: string) =>
     refusal('CUSTOMIZE_TIME_CORRECTIONS_INVALID', sentence);
@@ -158,9 +159,11 @@ export function applyTimeCorrections(
     return refuse(
       `Choose a credit note whose lines take back lines of the invoice the time of ${Type} is billed onto, and that has no such button yet (${patch.credit}).`,
     );
+  if (credit && !draftCredit)
+    throw new Error('Correct time: nothing here can write its credit button');
   const addCredit = () =>
-    credit
-      ? declareCorrectedTimeCredit(authored, {
+    credit && draftCredit
+      ? draftCredit(authored, {
           source: patch.entity,
           document: credit.entityId,
           describe: credit.describe,

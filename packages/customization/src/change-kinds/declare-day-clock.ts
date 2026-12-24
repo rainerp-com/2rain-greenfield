@@ -1,19 +1,12 @@
-import { z } from 'zod';
 import { applyDayClock, dayClockHosts } from '../apply/declare-day-clock.js';
 import { defineChangeKind } from './descriptor.js';
-import { draftId } from './draft-ids.js';
+import { DayClockPatch } from '../clock-patches.js';
 
 /** A record type that could carry the clock of a person's whole day. */
 export interface DayClockOffer {
   readonly entityId: string;
   readonly label: string;
 }
-
-/** CLOCK-FIX-1. The persisted member, and the drafter input as it is. */
-export const DayClockPatch = z.strictObject({
-  kind: z.literal('declareDayClock'),
-  entity: draftId,
-});
 
 export function dayClockOffers(
   definition: Readonly<Record<string, unknown>>,

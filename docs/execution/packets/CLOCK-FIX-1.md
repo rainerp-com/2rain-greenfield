@@ -1,43 +1,60 @@
-# CLOCK-FIX-1 — correct clocked time, and where a clock may start
+# CLOCK-FIX-1 — correct clocked time, where a clock may start, and a clock for the whole day
 
-Status: STOP (slice 1 needs a right that does not exist: who may correct another person's time; slices 2 and 3 go on)
-Branch `packet/CLOCK-FIX-1` from `origin/main` `28e63b0b0`. Critical: hours are billed and costed. Released from the hold by the owner on 2026-12-23, for exactly this gap.
+Status: BUILDING
+Branch `packet/CLOCK-FIX-1` from `origin/main` `28e63b0b0`. Critical: hours are billed and costed.
 Trades that use it: repair shops, fabrication, service calls, deliveries. No trade word is in the code.
 
-## THE QUESTION FOR THE OWNER (slice 1)
-**Who may correct, add or remove a time entry?** Looked for: every right a record type with time entries has.
+## The owner's answer (notes a76b0fcd5 and 47bc51cef on this branch), and how it is built
+The question was who may correct another person's time. **Yes to option A, by name.**
+1. One new right per record type, "Correct Jobs time". It comes only with the change "Correct time"; the approver reads it by name and who will hold it.
+2. Only people the owner names get it. It is marked "by name only", so no role with every right receives it. The owner's seat holds every permission row, so the operation leaves that role out as well, in the release, the gateway and the database; the compiler refuses a design without either mark. The owner names themselves by a role that names it. In the local demo, the owner's stand-in does not have it either.
+3. It allows correct, add and remove on that record type, in the companies it is held in, with a reason. No pay rates, costs, invoices or approval.
+4. Ending one's own forgotten clock without the right (option C) is not built.
+5. Taken away, it stops at the next press, also on an open page.
+6. All three changes stay closed in the real sign-in until their own full review (`STAFF_KINDS_AFTER_OWN_REVIEW`).
 
-| Right that exists | Why it does not fit |
-|---|---|
-| Clock in on Jobs | every technician has it: each could rewrite anybody's hours, which are billed and costed |
-| See Job time | it only reads |
-| Edit, archive, restore Jobs | given for the job's own fields; whoever has it today would silently also get the hours |
-| Add a pay rate (by name only) | it is about pay, and needs pay rates to exist |
-
-- The design (TIME-CLOCK.md §5.1) names a separate right, "Correct ... time", and the stored change keeps an empty place for it (`permissions.correct: null`). It was never made. The brief says not to invent it, so nothing of slice 1 is built.
-- **A (recommended).** One new right per record type, "Correct Job time". It comes only when the owner adds "Correct time" to that record type; the approver reads it by name. To decide with it: do roles with every right get it by themselves (as every right added in Customize does today), or only people given it by name (as pay rates)? By name is the safer one.
-- **B.** Use "Clock in on Jobs". Nothing new, but every technician can change every colleague's hours.
-- **C.** A, and also: a person may set the end of their OWN forgotten clock, with a reason, under "Clock in".
-
-## Slice 1, ready to build when answered
-One operation in `time_apply` (correct, add, remove), with a reason. Each is a new revision; no row is changed or erased, and the note is carried forward. Times are marked as stated by a person, never in the future, never over another entry of the same person. A person's lock and the entry's revision: two people at once, one wins and the other reads who changed it.
-- **Cost and hours** read the current revision, so they follow by themselves; a removed entry counts nowhere.
-- **Draft bill:** its lines keep their entries (`sources`). Issue compares them under the lock and refuses with "out of date"; the next press makes the line again.
-- **Issued invoice:** not touched. The difference is offered once, as a draft credit or on the next bill.
-- **By hand, at 64.00 an hour:** 2:00 is 128.00; corrected to 1:30 it is 96.00; issued at 128.00, the credit offered is 32.00, once.
+## Slice 1: correct, add, remove
+- **An entry is never rewritten.** Each correction is a new version with a reason and who made it; the page lists every version. A removed entry counts nowhere. A running clock can be ended by correcting it.
+- **Refused in words:** no reason; a time that does not exist or comes twice that night; To before From; a time still to come; over other time of the same person, a running clock too; a day whose books are closed, the day it leaves and the day it comes to; an entry somebody changed since; an assistant.
+- **At 64.00 an hour:** 2:00 is 128.00. Corrected to 1:30, the draft cannot be issued until the button is pressed again: 96.00. Issued at 128.00, the invoice stays, the page says 32.00 was billed too much, and "Draft a credit for corrected time" drafts 32.00 once. Then 1:45: 16.00 on the next bill, once. Then removed: 112.00 back.
+- What somebody credited by hand lessens what is given back (20.00 by hand, 12.00 by the button) and is never billed again. Rate and rounding are those the line was billed at. A person issues the credit; a credit whose time changed again cannot be issued.
+- Where time is billed only once approved, corrected hours wait for a new approval. The page says at which stage the record is before the yes.
 
 ## Slice 2: at which stages a clock may start
-- Today a clock starts at every stage, also on a closed or cancelled job. Only an archived record refuses. FACTS-1 only marks a clock left running on such a record.
-- New change kind `limitClockStages` for a record type with time entries: the owner ticks stages. For a clock on lines, the stages are those of their record. Stages from which nothing goes on, and stages reached only by a cancelling move, are not offered. Taken off again, every stage is allowed as before.
-- Stored as `stages` in the binding of Clock in alone, so an app without it keeps its bytes. Reader 209: an older program refuses the release instead of ignoring the rule.
-- `time_apply` (migration 0296) checks it on the record it has locked, after the receipt: a stale page, the assistant and a direct call are refused too, and a repeated press still gets its first answer. The page says why instead of offering the button.
-- **Clock out never asks**, wherever the record is.
+- The owner ticks stages of the record, or of the record whose line it is. A stage where the work is over is not offered and does not compile: nothing leads on and it is not marked in progress, or only a cancelling action leads there.
+- The database asks under the record's lock, after the receipt: a stale page, an action's step and a direct call are refused alike, and a repeated press gets its first answer. The page says why instead of offering the button. **Clocking out never asks.**
 
 ## Slice 3: a day clock beside the job clock
-- The day is a time block like any other, on a record type the owner chooses ("Work day"), marked `day`. It uses the two rights every time block already makes; no new kind of right.
-- One person: one open day and one open job at most. Two days or two jobs at once stay refused. Only entries of the same sort meet.
-- The day never counts as a job's hours: it cannot be billed as time, carry pay rates or give hours to another record. My time shows, for each day: the day, the time on jobs inside it, and the time on no job.
-- **By hand:** day 08:00 to 16:30 is 8:30; jobs 08:15 to 10:15 and 11:00 to 14:30 are 5:30; on no job 3:00.
+- "Clock the whole day" puts Start the day, End the day and a Time list on a record type of the owner's own ("Work day"). One day and one job may run at once; two days or two jobs never.
+- A day is not offered on a bill, for pay rates or in a total, and none of those compile. It uses the two rights every time block makes; its approver text says so.
+- My time shows each day, its time on jobs and its time on no job. 08:00 to 16:30 is 8:30; jobs 08:15 to 10:15 and 11:00 to 14:30 are 5:30; on no job 3:00. A night shift stays one day. If an entry inside the day is withheld from the viewer or too old to be looked at, the page says "Not worked out", never a wrong number.
 
-## Harms, each with a control
-A clock started at a stage that is not allowed; a clock-out refused; a stage read before the lock; an older program that drops the rule; two jobs at once let through by the day; the day in a job's hours, cost or bill; the day of another person or company on the page; the same press twice.
+## Numbers and shared files
+- **Migration 0294** (reserved: 0296; numbers must follow each other on a branch, so the join renumbers). It restates `time_apply` (last 0271), `time_entries_for_record` and `time_my_open_entries` (last 0228) whole. The runtime may call two new functions: `time_corrections_for_record` (gate of the Time list) and `time_entries_moved` (entries of the caller's company that are no longer as billed). No new table.
+- Reader 209, operation and page. No new ledger account, no tax, nothing posts or sends by itself.
+- 28 controls of TIME-CLOCK-1, TIME-NOTES-1, HAPPENED-1 and BATCH-263 point at the restated functions in 0294; three carry a line more of text, none asserts less. `time-billing` held a line that asked to be changed when corrections arrive; it is.
+- **Nothing shared changes:** the shipped application, customers A and B of `company-rule`, and two apps that already clock, cost and bill time (`time-billing-fixture`, `line-host-fixture`) compile to the same bytes on `origin/main` and here. `company-rule-pins.json`: both texts printed and compared; new are only three empty offers, the three kinds and their names.
+
+## Controls
+@@CONTROLS@@
+
+## Gates
+@@GATES@@
+
+## Not verified
+@@NOT@@
+
+## Limits
+- Time can be added only for days on which the person's sign-in was already linked to their worker.
+- A wall-clock hour that comes twice (clocks going back) cannot be typed; choose a time beside it.
+- An invoice line drafted before this packet keeps no rate; a correction of its time is named, and settled by hand.
+- The note on the page names what was billed too much before credits given by hand; the button counts them.
+- If the credit button is chosen later, it is added by the same form.
+
+## Test it yourself
+1. Customize, "Correct time", choose Jobs, and the credit note if you have one. Approve, make it live. Nobody can correct yet, you neither.
+2. On the Staff page, make a role that names "Correct Jobs time" and give it to a person (or yourself).
+3. As that person open a job, "Correct" beside an entry, change To, give a reason, read old and new, confirm. The old entry stays under the list.
+4. Issue an invoice, correct the time to less, press the billing button: it says how much too much. Press "Draft a credit for corrected time" twice: one credit.
+5. Customize, "Where a clock may start": tick Open. Close a job: no Clock in, and the page says why. A clock still running there can be stopped.
+6. Add a record type "Work day", then "Clock the whole day". Start the day, clock in on a job, clock out, end the day. My time shows the three figures.
