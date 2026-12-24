@@ -2057,6 +2057,99 @@ test('booking commitment writer', async (t) => {
         },
       );
       await t.test(
+        'HIRE-CORRECT-1: down time follows the real return also when the hand-over was corrected in between, and stays where somebody ended it',
+        async () => {
+          // As above, 210.00; and before the return is taken back or timed
+          // anew, the hand-over is put right by an hour, which ends no day.
+          const day = (n: number, at = '17:00') =>
+            `2030-02-${String(11 + n)}T${at}Z`;
+          const corrected = async (
+            [ownerNumber, unitNumber]: readonly [number, number],
+            resumed: boolean,
+          ) => {
+            await time(day(0, '15:00'));
+            const held = await call(
+              left,
+              'holdTracked',
+              hold(ownerNumber, unitNumber, {
+                kind: 'time',
+                start: '2030-02-11T10:00',
+                end: '2030-02-25T10:00',
+              }),
+            );
+            const at = (b: Result) => terms(ownerNumber, b);
+            const agreed = await call(left, 'confirm', at(held));
+            await time(day(0));
+            let now = await call(left, 'start', at(agreed));
+            await time(day(7));
+            now = await call(left, 'pause', {
+              ...at(now),
+              pauseReason: 'serviceInterrupted',
+            });
+            await time(day(9));
+            // Ended by hand in the minute of the return is no end by it.
+            if (resumed) now = await call(left, 'resume', at(now));
+            now = await call(left, 'return', at(now));
+            const kept = async (kind: string) => {
+              const { rows } = await admin.query<{
+                id: string;
+                revision: number;
+                from: Date;
+                until: Date | null;
+              }>(
+                `SELECT * FROM (SELECT DISTINCT ON (evidence_id) evidence_id AS id,revision,evidence_kind AS kind,
+                    effective_start AS "from",effective_end AS until,voided
+                   FROM platform.booking_use_revisions WHERE booking_id=$1 ORDER BY evidence_id,revision DESC) u
+                  WHERE NOT voided AND kind=$2`,
+                [held.bookingId, kind],
+              );
+              assert.equal(rows.length, 1, kind);
+              return rows[0]!;
+            };
+            const put = async (what: object) => {
+              const use = await kept('use');
+              now = await call(left, 'correctActuals', {
+                ...at(now),
+                evidenceId: use.id,
+                evidenceRevision: use.revision,
+                reason: 'Recorded wrongly',
+                ...what,
+              });
+              assert.ok(now.state, JSON.stringify(now));
+            };
+            const cents = async () => {
+              const [use, down] = [await kept('use'), await kept('pause')];
+              const length = (e: typeof use) =>
+                e.until!.valueOf() - e.from.valueOf();
+              return Math.round((length(use) - length(down)) / 86_400_000) * 30;
+            };
+            await put({ start: day(0, '16:00') });
+            if (resumed) {
+              await put({ takeBack: true });
+              assert.equal(
+                (await kept('pause')).until?.toISOString(),
+                new Date(day(9)).toISOString(),
+                'down time somebody ended goes on again',
+              );
+              return;
+            }
+            await time(day(10));
+            // Another time of the return first: a day earlier, a day later.
+            await put({ end: day(8) });
+            assert.equal(await cents(), 210);
+            await put({ end: day(9) });
+            await put({ start: day(0) });
+            await put({ takeBack: true });
+            assert.equal((await kept('pause')).until, null);
+            await time(day(12));
+            now = await call(left, 'return', at(now));
+            assert.equal(await cents(), 210);
+          };
+          await corrected([87, 73], false);
+          await corrected([82, 71], true);
+        },
+      );
+      await t.test(
         'HIRE-CORRECT-1: a return is as old as the return and a hand-over as old as the hand-over, whatever came before or after',
         async () => {
           await time('2030-02-11T15:00Z');

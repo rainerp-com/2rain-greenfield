@@ -132,6 +132,8 @@ export interface HiresOptions {
   readonly onTestClock?: boolean;
   /** CREDIT-PART-1: also a credit note that takes invoice lines back. */
   readonly credits?: boolean;
+  /** HIRE-CORRECT-1: also what a customer pays on an invoice. */
+  readonly payments?: boolean;
 }
 type Database = Parameters<Parameters<typeof withEphemeralPostgres>[1]>[0];
 /** The application with these rules live; `types[0]` brings the invoice.
@@ -141,7 +143,7 @@ async function openHires(
   name: string,
   types: readonly HireRule[],
   eachPeriod: boolean,
-  { unitRates, onTestClock, credits }: HiresOptions = {},
+  { unitRates, onTestClock, credits, payments }: HiresOptions = {},
 ) {
   const options = {
     databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
@@ -320,6 +322,14 @@ async function openHires(
             applicationLabel: 'Use hire credit',
             prefix: 'HC',
             creditRole: CREDIT_INVOICE_LINES,
+          }) as CustomizationPatch,
+        );
+      if (payments)
+        add(
+          draftSettlement(authored, 'Hire payment', {
+            target: NS + 'entity.custom_hire_invoice',
+            applicationLabel: 'Use hire payment',
+            prefix: 'HP',
           }) as CustomizationPatch,
         );
       const first = members;

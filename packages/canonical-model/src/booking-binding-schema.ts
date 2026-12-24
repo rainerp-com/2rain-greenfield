@@ -343,8 +343,6 @@ const bookingRecorded = z.object({
   pressed: z.string().nullable(),
   /** How often it was down in that use; such time goes or moves with it. */
   paused: z.number(),
-  /** A hand-over or return of it was put right before. */
-  changed: z.boolean(),
   /** Who else had the same one while a correction can still reach; `by` only
    * for a person who may read that record. */
   others: z.array(
@@ -357,6 +355,25 @@ const bookingRecorded = z.object({
   agreed: z.object({ start: z.string(), end: z.string() }),
 });
 export type BookingRecorded = z.infer<typeof bookingRecorded>;
+/** HIRE-CORRECT-1: `since` is the change of the record from which on the use of
+ * a role belongs to the booking that stands; what was billed before was for a
+ * booking whose every hand-over was taken back. */
+const bookingCorrected = z.object({
+  slotId: z.string(),
+  since: z.string().optional(),
+  /** What each correction left, in the order they were made. */
+  states: z.array(
+    z.object({
+      /** The change of the record that made it, and when. */
+      cursor: z.string(),
+      at: z.string(),
+      start: z.string(),
+      end: z.string().nullable(),
+      never: z.boolean(),
+    }),
+  ),
+});
+export type BookingCorrected = z.infer<typeof bookingCorrected>;
 /** HIRE-CORRECT-1: what stock says of a booking's unit, in the order it counts,
  * and what the booking says of its use. */
 const bookingUnitStock = z.object({
@@ -404,6 +421,8 @@ export const BookingOwnerLiveSchema = z.object({
   stock: z.array(bookingUnitStock).optional(),
   /** The roles whose every hand-over was taken back. */
   undone: z.array(z.string()).optional(),
+  /** What its charges ask of the corrections of a role's use. */
+  corrected: z.array(bookingCorrected).optional(),
 });
 
 /** BOOKING-SLOT-UI T1: the interval value a Task input binds whole. */

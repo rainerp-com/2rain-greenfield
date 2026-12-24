@@ -6,6 +6,7 @@
  * the buttons off, and the unit still comes back with its stock.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import pg from 'pg';
@@ -15,6 +16,7 @@ import {
   draftSlotCorrections,
   draftStockedBooking,
 } from '../../packages/customization/src/index.js';
+import { personFacingRefusal } from '../../packages/runtime/src/refusal-sentences.js';
 import { withAgentWorlds, type AgentWorld } from '../agent/agent-world.js';
 import { corrector } from '../helpers/hire-correct-world.js';
 import { unitStockWorld } from '../helpers/unit-stock-world.js';
@@ -83,6 +85,13 @@ test('made live through Customize, used, and rolled back while the unit is out: 
       const again = await last(v.visit);
       assert.deepEqual([again.state, await u.sides(s)], ['inUse', [0, 1]]);
 
+      // Another one is taken back while the choice is live, and not out again.
+      const s2 = await u.stockedUnit();
+      const v2 = await u.confirmedVisit(s2.unit);
+      const { bookingId } = await v2.handOver();
+      await correct(v2.visit, { takeBack: true });
+      assert.deepEqual(await u.sides(s2), [1, 0]);
+
       assert.equal((await service.rollback()).status, 'rolledBack');
       assert.equal(
         (await service.targets()).bookingSlotCorrections?.[0]?.allowed,
@@ -91,6 +100,20 @@ test('made live through Customize, used, and rolled back while the unit is out: 
       const back = await v.giveBack(again.revision);
       assert.equal(back.state, 'returned');
       assert.deepEqual(await u.sides(s), [1, 0]);
+      // Without the choice nothing tells the second hand-over of the first: it
+      // is refused in words, whole, and never counted twice.
+      const { revision } = await u.booked(bookingId);
+      await assert.rejects(v2.handOver(randomUUID(), revision), (error) => {
+        assert.match(
+          personFacingRefusal(error)?.sentence ?? '',
+          /was handed over on this booking before, and that was taken back\. .* Cancel this booking and book it again\./u,
+        );
+        return true;
+      });
+      assert.deepEqual(
+        [(await u.booked(bookingId)).state, await u.sides(s2)],
+        ['confirmed', [1, 0]],
+      );
     } finally {
       await opened.close();
       await admin.end();

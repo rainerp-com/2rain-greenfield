@@ -42,6 +42,7 @@ import {
   type BillingQuoteEvidence,
 } from '../../canonical-model/src/billing-evidence.js';
 import {
+  ofEarlierBooking,
   pricesOfBilled,
   type BilledStart,
   type BillingCoverage,
@@ -296,6 +297,9 @@ export interface PlannedDates {
   readonly booked: { readonly start: string; readonly end: string } | null;
   /** The last use as a correction would leave it; null when none is left. */
   readonly use?: PlannedUse | null;
+  /** What was billed before this change of the record was for a booking whose
+   * every hand-over was taken back (`ofEarlierBooking`). */
+  readonly since?: string | undefined;
 }
 export async function billingPlannedPrice(
   pool: Pool,
@@ -305,10 +309,7 @@ export async function billingPlannedPrice(
   readonly currency: string;
   readonly cents: string;
   /** Its lines that stand on issued invoices. */
-  readonly issued: readonly {
-    readonly lineId: string;
-    readonly cents: string;
-  }[];
+  readonly issued: readonly PlannedLine[];
 }> {
   const answer: PlannedAnswer = { issued: [] };
   await reviewService(pool, request, undefined, undefined, {
@@ -323,10 +324,13 @@ export async function billingPlannedPrice(
     issued: answer.issued,
   };
 }
+type PlannedLine = BillingCoverage['lines'][number] & {
+  readonly counterpartyId: string;
+};
 interface PlannedAnswer {
   cents?: string;
   currency?: string;
-  issued: readonly { readonly lineId: string; readonly cents: string }[];
+  issued: readonly PlannedLine[];
 }
 
 async function reviewService(
@@ -582,12 +586,16 @@ async function reviewService(
           hasBillingServiceTerm(plan) && { pricedAt: prices.pricedAt }),
       });
     if (planned) {
-      const billed = await billedCoverageOf(pool, view, [
+      const stored = await billedCoverageOf(pool, view, [
         company,
         row.entityId,
         row.recordId,
         p.id,
       ]);
+      const billed = {
+        ...stored,
+        lines: stored.lines.filter((l) => !ofEarlierBooking(l, planned.since)),
+      };
       const { cents } = await plannedPrice(
         { view, gateway },
         plan,
@@ -602,6 +610,7 @@ async function reviewService(
         billingEvidenceQuery(b.arrearsSource) ?? null,
         planned,
         pricesOfBilled(billed, customerId),
+        startOfIssued(billed.lines),
       );
       planned.answer.issued = billed.lines.filter(
         (line) => line.issued && !line.released,
@@ -955,7 +964,7 @@ async function billedCoverageOf(
         await client.query<{
           pins_customer: string | null;
           term_pins: BillingCoverage['termPins'];
-          state: Pick<BillingCoverage, 'lines'>;
+          state: { readonly lines: readonly PlannedLine[] };
         }>('SELECT * FROM platform.billing_charges_page($1,$2,$3,$4)', [
           company,
           entityId,
@@ -996,7 +1005,16 @@ async function issuedStartOf(
         ])
       ).rows[0]!.state,
   );
-  const starts = state.lines
+  return startOfIssued(state.lines);
+}
+function startOfIssued(
+  lines: readonly {
+    readonly periodStart: string;
+    readonly issued: boolean;
+    readonly released: boolean;
+  }[],
+) {
+  const starts = lines
     .filter((line) => line.issued && !line.released)
     .map((line) => Date.parse(line.periodStart));
   return starts.length
@@ -1075,6 +1093,7 @@ async function plannedPrice(
   source: BillingEvidenceQuery | null,
   { booked, use: corrected }: Pick<PlannedDates, 'booked' | 'use'>,
   billed: ReturnType<typeof pricesOfBilled>,
+  issuedFrom: string | undefined,
 ): Promise<{ readonly cents: string }> {
   // It never was out: nothing of a rule that bills by use is owed.
   if (source && corrected === null) return { cents: '0' };
@@ -1123,7 +1142,18 @@ async function plannedPrice(
                   .map((leg) => ({ ...leg, end: ends(leg) })),
                 pauses: e.pauses
                   .map(moved)
-                  .map((p) => ({ ...p, end: ends(p) })),
+                  .map((p) => ({ ...p, end: ends(p) }))
+                  .flatMap((p) => {
+                    // Down time of the use as it is priced, and no other.
+                    if (!corrected) return [p];
+                    const start =
+                      p.start > corrected.start ? p.start : corrected.start;
+                    const end =
+                      corrected.end && corrected.end < p.end
+                        ? corrected.end
+                        : p.end;
+                    return start < end ? [{ ...p, start, end }] : [];
+                  }),
               }
             : e,
         )
@@ -1152,6 +1182,8 @@ async function plannedPrice(
       subjectId: source.subjectId,
       ...(source.earlyReturn && { earlyReturn: source.earlyReturn }),
       ...(source.earlyHandOver && { earlyHandOver: source.earlyHandOver }),
+      // With charges issued, the way out of a refusal is another one.
+      ...(issuedFrom !== undefined && { issuedFrom }),
       owner: {
         entityId: owner.entityId,
         recordId: owner.recordId,

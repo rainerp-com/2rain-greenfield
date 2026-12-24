@@ -5,9 +5,10 @@
  * the old and for the new dates, worked out by the calculation that bills.
  * The booking engine decides again, under its locks, when it is confirmed.
  */
-import type {
-  DatesPrice,
-  DatesPriceRequest,
+import {
+  centsAmount,
+  type DatesPrice,
+  type DatesPriceRequest,
 } from '../../../packages/canonical-model/src/billing-running-charge.js';
 import {
   BookingFreeAnswer,
@@ -118,6 +119,25 @@ export interface DatesReview {
   readonly record: Readonly<Record<string, string>>;
 }
 
+const cents = (amount: string) => BigInt(amount.replace('.', ''));
+/** What happens to what is invoiced already when it costs `then`. */
+function issuedWords(
+  { currency, billed }: Extract<DatesPrice, { status: 'price' }>,
+  then: string,
+): string {
+  if (billed === 'withheld')
+    return 'An invoice that was issued does not change; ask somebody who may see it whether a credit is needed.';
+  const over = billed
+    ? cents(billed.issued) +
+      cents(billed.byHand) -
+      cents(billed.credited) -
+      cents(then)
+    : 0n;
+  return over > 0n
+    ? `An invoice that was issued does not change. ${currency} ${centsAmount(over)} more is invoiced than that: a credit for ${currency} ${centsAmount(over)} is needed.`
+    : 'An invoice that was issued does not change; the next charge settles the difference.';
+}
+
 /** The price before and after, in words; the amounts are the engine's. */
 export function datesPriceWords(price: DatesPrice, back: string): string {
   switch (price.status) {
@@ -130,7 +150,7 @@ export function datesPriceWords(price: DatesPrice, back: string): string {
     case 'price': {
       const [now, then] = price.amounts as [string, string];
       const amount = (cents: string) => `${price.currency} ${cents}`;
-      return `${price.byUse ? `Price if it comes back on ${back}` : 'Price for the new dates'}: ${amount(then)} before tax. ${now === then ? 'That is the same as for the dates now.' : `For the dates now: ${amount(now)}.`}${price.byUse ? ' It is billed by when it really goes out and comes back.' : ''} An invoice that was issued does not change; the next charge settles the difference.`;
+      return `${price.byUse ? `Price if it comes back on ${back}` : 'Price for the new dates'}: ${amount(then)} before tax. ${now === then ? 'That is the same as for the dates now.' : `For the dates now: ${amount(now)}.`}${price.byUse ? ' It is billed by when it really goes out and comes back.' : ''} ${issuedWords(price, then)}`;
     }
   }
 }
@@ -232,6 +252,7 @@ export async function datesReview(
           { record: {}, booked: isoPeriod(now) },
           { record: written, booked: isoPeriod(next) },
         ],
+        billed: true,
       })
       .catch((): DatesPrice => ({
         status: 'refused',

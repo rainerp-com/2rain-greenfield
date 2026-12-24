@@ -134,14 +134,20 @@ test('any order of hand-overs, returns, other times and take-backs ends with sto
 });
 
 test('the bill, to the cent: what is too much is credited, what was credited and is owed again is billed by hand', () => {
-  const say = (now: string, then: string, issued: string, credited = '0.00') =>
+  const say = (
+    now: string,
+    then: string,
+    issued: string,
+    credited = '0.00',
+    [asked, byHand] = [credited, '0.00'],
+  ) =>
     correctionPriceWords(
       {
         status: 'price',
         currency: 'CAD',
         amounts: [now, then],
         byUse: true,
-        billed: { issued, credited },
+        billed: { issued, credited, asked: asked!, byHand: byHand! },
       },
       null,
     ).join(' ');
@@ -173,4 +179,18 @@ test('the bill, to the cent: what is too much is credited, what was credited and
     /The next charge bills the difference\./u,
   );
   assert.doesNotMatch(say('210.00', '300.00', '0.00'), /invoiced/u);
+  // 50.00 given for another reason is never asked back, alone or beside 60.00
+  // that a correction asked for; what was billed by hand is not billed again.
+  assert.match(
+    say('210.00', '210.00', '210.00', '50.00', ['0.00', '0.00']),
+    /Nothing more is owed/u,
+  );
+  assert.match(
+    say('150.00', '210.00', '210.00', '110.00', ['60.00', '0.00']),
+    /bill CAD 60\.00 by hand\.$/u,
+  );
+  assert.match(
+    say('0.00', '150.00', '210.00', '210.00', ['210.00', '150.00']),
+    /Nothing more is owed/u,
+  );
 });

@@ -222,8 +222,8 @@
       "name": "hc1-too-much-not-net",
       "claim": "What a person is told to credit is what is still too much after the credits given.",
       "file": "apps/web/src/booking-correction-review.ts",
-      "original": "const stands = cents(issued) - cents(credited);",
-      "replacement": "const stands = cents(issued);",
+      "original": "const stands = cents(issued) + byHand - cents(credited);",
+      "replacement": "const stands = cents(issued) + byHand;",
       "test": {
         "files": ["test/unit/hire-correct-stock.test.ts"],
         "namePattern": "^(?:the bill, to the cent: what is too much is credited, what was credited and is owed again is billed by hand)$"
@@ -240,8 +240,8 @@
       "name": "hc1-credit-forgotten",
       "claim": "What was credited and is owed again is said with its amount and never left out.",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "back > 0n && again > 0n",
-      "replacement": "back > 0n && again < 0n",
+      "original": "if (again > 0n)",
+      "replacement": "if (again < 0n)",
       "test": {
         "files": ["test/postgres/hire-corrections-bills.test.ts"],
         "namePattern": "^(?:the bill of a hire whose hand-over or return is put right|issued, taken back, credited, and out again later: what is owed again is said to the cent, never billed nothing in silence)$"
@@ -344,6 +344,100 @@
           "file": "test/postgres/booking-commitments.test.ts",
           "name": "HIRE-CORRECT-1: a return is as old as the return and a hand-over as old as the hand-over, whatever came before or after",
           "expected": "effectiveTimeOutsideBound"
+        }
+      ]
+    },
+    {
+      "name": "hc1-charge-of-another-booking",
+      "claim": "What was billed and credited for a booking whose hand-over was taken back takes nothing off the next one.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "const stored: StoredCoverage = earlier.length\n",
+      "replacement": "const stored: StoredCoverage = earlier.length < 0\n",
+      "test": {
+        "files": ["test/postgres/hire-corrections-owed.test.ts"],
+        "namePattern": "^(?:what was billed belongs to its booking, and what of a credit is owed again is said by the day|the credited charge of a booking that was called off takes nothing off the next one: 150\\.00 is drafted|what of that charge is not credited yet is said beside the next one, and never taken off it)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-corrections-owed.test.ts",
+          "name": "the credited charge of a booking that was called off takes nothing off the next one: 150.00 is drafted",
+          "expected": "15000|Nothing new to charge|preparedId|credit"
+        },
+        {
+          "file": "test/postgres/hire-corrections-owed.test.ts",
+          "name": "what of that charge is not credited yet is said beside the next one, and never taken off it",
+          "expected": "15000|earlier booking|credit"
+        }
+      ]
+    },
+    {
+      "name": "hc1-whole-credit-owed",
+      "claim": "Of a credit only what the use costs by now is to be billed by hand.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "given - hand - (billed > owed ? billed - owed : 0n)",
+      "replacement": "given - hand - (billed < owed ? billed - owed : 0n)",
+      "test": {
+        "files": ["test/postgres/hire-corrections-owed.test.ts"],
+        "namePattern": "^(?:what was billed belongs to its booking, and what of a credit is owed again is said by the day|credited, and out again: one day in 30\\.00 is to be billed by hand, 150\\.00 at its end, and what was billed counts down)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-corrections-owed.test.ts",
+          "name": "credited, and out again: one day in 30.00 is to be billed by hand, 150.00 at its end, and what was billed counts down",
+          "expected": "bill CAD 30.00 by hand|by hand"
+        }
+      ]
+    },
+    {
+      "name": "hc1-other-credit-asked-back",
+      "claim": "A credit beyond what a correction made too much was for another reason and is never asked back.",
+      "file": "packages/postgres-provider/src/billing-corrected.ts",
+      "original": "given += now < over ? now : over",
+      "replacement": "given += now > over ? now : over",
+      "test": {
+        "files": ["test/postgres/hire-corrections-owed.test.ts"],
+        "namePattern": "^(?:what was billed belongs to its booking, and what of a credit is owed again is said by the day|a credit for another reason is never asked back, before a correction or beyond what it made too much)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-corrections-owed.test.ts",
+          "name": "a credit for another reason is never asked back, before a correction or beyond what it made too much",
+          "expected": "bill CAD 60.00 by hand"
+        }
+      ]
+    },
+    {
+      "name": "hc1-way-out-of-issued",
+      "claim": "Before the yes a person reads the way out that holds with an invoice issued.",
+      "file": "packages/postgres-provider/src/billing-quote.ts",
+      "original": "        startOfIssued(billed.lines),\n",
+      "replacement": "        undefined && startOfIssued(billed.lines),\n",
+      "test": {
+        "files": ["test/postgres/hire-corrections-owed.test.ts"],
+        "namePattern": "^(?:what was billed belongs to its booking, and what of a credit is owed again is said by the day|issued, and the hand-over was before the record begins: one way out is said, and followed it bills 240\\.00)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-corrections-owed.test.ts",
+          "name": "issued, and the hand-over was before the record begins: one way out is said, and followed it bills 240.00",
+          "expected": "Void those charges, change its start"
+        }
+      ]
+    },
+    {
+      "name": "hc1-down-time-by-revision",
+      "claim": "Down time is found by the event that ended it with the use, also after the hand-over was corrected.",
+      "file": "db/migrations/0272_booking_corrections.sql",
+      "original": "AND effective_end=ev.effective_end AND north_star_internal.booking_ended_with_use(p) LOOP",
+      "replacement": "AND effective_end=ev.effective_end AND booking_revision=ev.booking_revision LOOP",
+      "test": {
+        "files": ["test/postgres/booking-commitments.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/booking-commitments.test.ts",
+          "name": "HIRE-CORRECT-1: down time follows the real return also when the hand-over was corrected in between, and stays where somebody ended it",
+          "expected": "strictly equal"
         }
       ]
     }

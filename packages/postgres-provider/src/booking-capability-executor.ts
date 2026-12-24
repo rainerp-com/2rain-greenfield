@@ -1134,12 +1134,18 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
         return { binding, inUse, moves, ...(correction && { stretches }) };
       }
     }
-    if (booking!.operation === 'start')
+    if (booking!.operation === 'start') {
+      // It went out and came back on this booking, so that hand-over was taken
+      // back; nothing tells this one from it where the choice is gone, or this
+      // person may not read the bookings.
+      if (revision === booked.revision && (await lastOut())?.back)
+        return refused('booking.handedOverBefore');
       return {
         binding,
         inUse,
         moves: [await move('out', unitId, null, stockArgs)],
       };
+    }
     // UNIT-EXCHANGE-1: a press names the revision it saw. When the booking has
     // moved on since, the engine alone answers: its stored result for a retry,
     // or a refusal.

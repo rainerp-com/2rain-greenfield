@@ -102,6 +102,17 @@ export interface BillingCoverageLine {
   readonly fence: BillingSourceFence;
 }
 
+/** HIRE-CORRECT-1: whether an issued line billed a booking that was taken back since, and not
+ * the one that stands: the record's use has counted on past it. */
+export const ofEarlierBooking = (
+  line: Pick<BillingCoverageLine, 'issued' | 'released' | 'fence'>,
+  since: string | undefined,
+): boolean =>
+  since !== undefined &&
+  line.issued &&
+  !line.released &&
+  BigInt(line.fence.cursor) < BigInt(since);
+
 export interface BillingCoverage {
   /** Bumped by every Generate that writes; compared under the row lock. */
   readonly revision: number;

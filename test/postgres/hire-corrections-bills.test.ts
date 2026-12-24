@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { done, put, says } from '../helpers/hire-corrections.js';
 import { hireInvoices, publishedEarlier } from '../helpers/hire-invoices.js';
 import {
   controls,
@@ -19,7 +20,6 @@ import {
 } from '../helpers/rate-hires.js';
 import { readyPages } from '../helpers/ready-to-bill.js';
 
-const NS = 'northstar.app:';
 const HIRES = {
   local: 'custom_hires',
   label: 'Hires',
@@ -32,56 +32,6 @@ const HIRES = {
 } as const satisfies HireRule;
 const AGREED = '2026-05-04T10:00';
 type Hire = Awaited<ReturnType<Hires['hire']>>;
-const TASK = {
-  handOver: 'correct_hand_over',
-  back: 'correct_return',
-  never: 'never_happened',
-} as const;
-
-/** One of the three buttons, as a person presses it. */
-async function put(
-  on: Hire,
-  task: keyof typeof TASK,
-  when?: string,
-): Promise<{ shown: string; press: () => Promise<string> }> {
-  const action = {
-    compositionAction: `${NS}action.custom_hires_tools_${TASK[task]}`,
-  };
-  const form = await on.post(action);
-  const taskToken = /name="taskToken" value="([^"]+)"/u.exec(form.html)?.[1];
-  assert.ok(taskToken, words(form.html).slice(-900));
-  const review = await on.post({
-    ...action,
-    taskToken,
-    taskStage: 'prepare',
-    [`${NS}input.custom_hires_tools_${TASK[task]}_reason`]: 'Recorded wrongly',
-    ...(when && { bookingWhen: when }),
-  });
-  const preparedId = /name="preparedId" value="([^"]+)"/u.exec(
-    review.html,
-  )?.[1];
-  return {
-    shown: words(review.html),
-    press: async () => {
-      assert.ok(preparedId, words(review.html).slice(-1500));
-      return words(
-        (
-          await on.post({
-            ...action,
-            taskToken,
-            preparedId,
-            taskStage: 'confirm',
-          })
-        ).html,
-      );
-    },
-  };
-}
-const says = (text: string, ...all: readonly string[]) => {
-  for (const one of all) assert.ok(text.includes(one), `${one}\n${text}`);
-};
-const done = async (press: Promise<string>) =>
-  assert.match(await press, /: done|Recorded|is done/u);
 
 test(
   'the bill of a hire whose hand-over or return is put right',

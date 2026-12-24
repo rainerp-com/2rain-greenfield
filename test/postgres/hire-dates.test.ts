@@ -116,7 +116,7 @@ test('once handed over only the end changes, also when the start was a moment an
   const w = await shared();
   const make = await w.setting('H3');
   const unit = await w.stocked(make, 'Loader H3');
-  const [starts, ends] = [at(0, '00:00'), at(3)];
+  const [starts, ends] = [at(-1, '00:00'), at(3)];
   const rental = await w.agreedRental(make, 'Rental H3', starts, ends);
   const held = await w.press(rental, 'hold', {
     resourceId: unit,

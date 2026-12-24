@@ -134,7 +134,16 @@ export type DatesPrice =
       /** Issued so far, and what credit notes took back of that; `withheld`
        * from a person who may not read the invoices. */
       readonly billed?:
-        { readonly issued: string; readonly credited: string } | 'withheld';
+        | {
+            readonly issued: string;
+            readonly credited: string;
+            /** What of the credits corrections asked for: owed again as far as
+             * the use costs it. The rest was given for another reason. */
+            readonly asked: string;
+            /** What of that a person billed by hand since. */
+            readonly byHand: string;
+          }
+        | 'withheld';
     }
   | { readonly status: 'none' | 'withheld' }
   | { readonly status: 'refused'; readonly reason: string };

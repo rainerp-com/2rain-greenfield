@@ -123,23 +123,42 @@ export function correctionPriceWords(
         );
       else if (price.billed && cents(price.billed.issued) > 0n) {
         const { issued, credited } = price.billed;
-        const stands = cents(issued) - cents(credited);
+        const byHand = cents(price.billed.byHand);
+        const stands = cents(issued) + byHand - cents(credited);
         const over = stands - cents(then);
+        const next = cents(then) - cents(issued);
+        // Whether a credit counts as billed is not decided yet, so the charges
+        // take no part of one that a correction asked for: a person does.
+        const again =
+          cents(price.billed.asked) - byHand + (next < 0n ? next : 0n);
         const credit =
           cents(credited) > 0n
             ? `, of which ${money(credited)} was credited`
             : '';
         lines.push(
-          `${money(issued)} is invoiced already${credit}, and that invoice does not change. ${
+          `${money(amountOf(cents(issued) + byHand))} is invoiced already${credit}, and that invoice does not change. ${
             over > 0n
-              ? `That is ${money(amountOf(over))} too much: give a credit for ${money(amountOf(over))}.`
-              : cents(credited) > 0n && over < 0n
-                ? // Whether a credit counts as billed is not decided yet, so
-                  // the charges take no part of it: a person does.
-                  `A credit is not billed again by itself: bill ${money(amountOf(cents(issued) < cents(then) ? cents(credited) : -over))} by hand.${cents(issued) < cents(then) ? ` The next charge bills the other ${money(amountOf(cents(then) - cents(issued)))}.` : ''}`
-                : over < 0n
-                  ? 'The next charge bills the difference.'
-                  : 'Nothing more is owed.'
+              ? `That is ${money(amountOf(over))} too much${back ? ' if it comes back then' : ''}: give a credit for ${money(amountOf(over))}.`
+              : over === 0n || (again <= 0n && next <= 0n)
+                ? 'Nothing more is owed.'
+                : [
+                    ...(again <= 0n
+                      ? []
+                      : back
+                        ? [
+                            'A credit is not billed again by itself: what of it is owed is said on this record as time passes, and a person bills it by hand.',
+                          ]
+                        : [
+                            `A credit is not billed again by itself: bill ${money(amountOf(again))} by hand.`,
+                          ]),
+                    ...(next <= 0n
+                      ? []
+                      : [
+                          again > 0n
+                            ? `The next charge bills the other ${money(amountOf(next))}.`
+                            : 'The next charge bills the difference.',
+                        ]),
+                  ].join(' ')
           }`,
         );
       }

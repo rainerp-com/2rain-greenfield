@@ -82,6 +82,12 @@ const same = (a: Authored, b: Authored, but: readonly string[] = []) => {
   for (const key of Object.keys(b))
     if (!but.includes(key)) assert.deepEqual(a[key], b[key], key);
 };
+interface CompiledManifest {
+  readonly projections: readonly {
+    readonly familyId: string;
+    readonly requiredRuntimeCapability: { readonly minimumVersion: number };
+  }[];
+}
 /** What the operations' own part of the release asks of a program; the page's
  * part asks for its own and is not read here. */
 const minimum = (app: Authored) => {
@@ -91,8 +97,8 @@ const minimum = (app: Authored) => {
     authored as never,
     customPermissionBindings(authored as never),
   );
-  return release.applications.flatMap(({ releaseManifest }) =>
-    releaseManifest.projections
+  return release.applications.flatMap((application) =>
+    (application.releaseManifest as CompiledManifest).projections
       .filter((p) => p.familyId === PROJECTION_FAMILY_IDS.operationCatalog)
       .map((p) => p.requiredRuntimeCapability.minimumVersion),
   );

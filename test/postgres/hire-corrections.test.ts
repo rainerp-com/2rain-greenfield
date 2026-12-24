@@ -44,7 +44,7 @@ async function outSince(code: string, out: number) {
   const w = await shared();
   const make = await w.setting(code);
   const unit = await w.stocked(make, `Loader ${code}`, ago(160));
-  const [starts, ends] = [at(0, '00:00'), at(6)];
+  const [starts, ends] = [at(-1, '00:00'), at(6)];
   const rental = await w.agreedRental(make, `Rental ${code}`, starts, ends);
   const held = await w.press(rental, 'hold', {
     resourceId: unit,
@@ -228,7 +228,7 @@ test('another order that had the unit since is named, and the return stays', asy
   const { w, make, unit, rental, away } = await outSince('C6', 48);
   await w.moveUnit(rental, 'return', ago(30));
   const ends = at(2);
-  const other = await w.agreedRental(make, 'Other C6', at(0, '00:00'), ends);
+  const other = await w.agreedRental(make, 'Other C6', at(-1, '00:00'), ends);
   const held = await w.press(other, 'hold', {
     resourceId: unit,
     quantity: '1',

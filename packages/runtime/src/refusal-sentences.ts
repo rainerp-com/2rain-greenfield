@@ -348,6 +348,11 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
       returnsToEntry: false,
       ofStatedTime: true,
     },
+    'booking.handedOverBefore': {
+      sentence: (w) =>
+        `${w.unit} was handed over on this booking before, and that was taken back. It cannot be handed over on this booking a second time here. Nothing was changed. Cancel this booking and book it again.`,
+      returnsToEntry: false,
+    },
     'booking.correctionNotLast': {
       sentence: (w) =>
         `Only the last thing recorded of ${w.unit} on this booking can be put right, and something was recorded after this one, or the unit was exchanged. Nothing was changed. Put the later one right first.`,
