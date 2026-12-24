@@ -279,6 +279,11 @@
         },
         {
           "file": "test/postgres/charge-stop-early.test.ts",
+          "name": "still out: the first press on day 46 bills the second 1,000.00 and 120.00, once",
+          "expected": "booking\\.stopInvoiced"
+        },
+        {
+          "file": "test/postgres/charge-stop-early.test.ts",
           "name": "started again on the day it stopped: all 40 days, 1,800.00 and 216.00",
           "expected": "booking\\.stopInvoiced"
         },
@@ -318,6 +323,11 @@
           "file": "test/postgres/charge-stop-early.test.ts",
           "name": "billed on day 17, stopped on day 18, kept from day 20, back on day 40: 38 days, 1,700.00 and 204.00",
           "expected": "1120"
+        },
+        {
+          "file": "test/postgres/charge-stop-early.test.ts",
+          "name": "still out: the first press on day 46 bills the second 1,000.00 and 120.00, once",
+          "expected": "Nothing new to charge"
         },
         {
           "file": "test/postgres/charge-stop-early.test.ts",
