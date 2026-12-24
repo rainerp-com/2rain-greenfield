@@ -63,7 +63,11 @@ Whoever may open a record will read there **which colleague** changed it, and th
 - B1 `history-nothing-left-out-not-said`; B2 `history-posting-is-no-stage`, `history-posting-moves-its-choice`, `history-posting-is-found`; B3 `history-text-is-text`; B4 `history-typed-before-it-was-worked-out`; order `history-in-the-order-stored`; lines `history-each-line-judged`, `history-lines-in-bounded-reads`; names `history-another-company-not-named`.
 
 ## Gates, round 2 (PostgreSQL 16, Node 22.22.2, the machine's Chromium)
-@@GATES@@
+- **Static:** typecheck 0 errors; eslint and prettier clean on touched files; `regen-shared --check`, shard packing and `expected-red validate` current; the schema picture was regenerated from 294 migrations.
+- **PostgreSQL, this packet:** `change-history` 8/0, `-postings` 6/0, `-later` 6/0, `-clicks` 1/0, `-form-clicks` 1/0. Only a comment changed in the product after them.
+- **PostgreSQL, neighbours of the new column and the function:** `application-grants` 4/0, `engine-grants-explicit` 6/0, `staff-open-kinds` 1/0, `bill-taken-credits` 12/0, `billed-shares` 14/0, `ai-employee` 11/0, `g16-linked-reads-s2` 13/0, `verification-retry-2` 3/0, `verification-retry-3` 2/0, `verification-cleanup-order` 2/0, `catalog-runtime` 2/0.
+- **Unit:** the six files that name this packet's parts 227/0; `company-rule` (customer B's pins, unmoved in this round) with `part-pairs` and its six shares 846/0. The wide unit run of round 1 was not repeated.
+- **Architecture,** the whole folder: red only what this sandbox cannot do: `dependency-boundaries` 3 and `repository-hygiene` 1 (a real Docker), `test-lock-observability` 2 (user root). It found one real fault, a module's name in a comment; `module-press-law` is 75/0 after it.
 - **Clicked:** the Customize form too, from the choice through Approve and Activate to the list on a record made before (`change-history-form-clicks`).
 - **Not verified:** the full CI; a corrected hand-over or an exchange on PostgreSQL (the words "Hand-over or return corrected", one row for each press, only in a unit test); the plan on a large table; the design under the production database owner.
 
