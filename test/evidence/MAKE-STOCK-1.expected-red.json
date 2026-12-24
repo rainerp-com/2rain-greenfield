@@ -182,7 +182,7 @@
     },
     {
       "name": "finish-undo-stock-left",
-      "claim": "A finish is not undone after stock that took a part of its cost left.",
+      "claim": "A finish is not undone after stock that took a part of its cost left, in its own words; the older guard of an added cost stands behind it.",
       "file": "db/migrations/0272_stock_finish.sql",
       "original": "      RAISE EXCEPTION 'stockFinish.stockLeft'; END IF;",
       "replacement": "      NULL; END IF;",
