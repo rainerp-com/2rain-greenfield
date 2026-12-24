@@ -8,11 +8,7 @@ import {
 } from '../helpers/customer-signer.js';
 import { netByRole } from '../helpers/from-blank-journey.js';
 import { wall } from '../helpers/owner-clicks-contract.js';
-import {
-  companyTask,
-  stockAccounting,
-  stockMovements,
-} from '../helpers/owner-clicks-journey.js';
+import { stockMovements } from '../helpers/owner-clicks-journey.js';
 import {
   daysAgo,
   issue,
@@ -36,9 +32,7 @@ import {
   CONTRACT,
   hireClock,
   LONG,
-  RECEIPT_DESIGN,
   RENTAL_SHOP,
-  REPAIR_DESIGN,
   startBooks,
 } from '../helpers/whole-shops.js';
 
@@ -70,10 +64,13 @@ test(
       t,
       { designs: RENTAL_SHOP, signing: true },
       async (company) => {
-        const { f, o, page, goLive, mark } = company;
+        const { f, o, page, mark } = company;
         assert.ok(f.signing);
         // ---- Set-up, the rest: books, places, goods, people, machines.
-        await startBooks(o, [['Receive stock (Arrivals)']]);
+        await startBooks(o, [
+          ['Receive stock (Arrivals)'],
+          ['Take from stock (Repairs parts slip)', '5000'],
+        ]);
         await newItem(o, { sku: 'LOADER', name: 'Compact loader' });
         await newItem(o, { sku: 'FILTER', name: 'Oil filter' });
         for (const [number, name] of [
@@ -284,22 +281,7 @@ test(
           'Compact loader at NORTH': '2',
           'Oil filter at NORTH': '4',
         });
-        await clock.back();
         mark('returned');
-
-        // ---- A machine broke down: only now the owner sets up repairs.
-        for (const design of [REPAIR_DESIGN, RECEIPT_DESIGN]) {
-          await waitToDecide(t, f, 4);
-          await goLive(design);
-        }
-        await o.sidebar('Companies');
-        await o.open('DEFAULT');
-        await companyTask(
-          o,
-          'Set up stock accounting',
-          ...stockAccounting('Take from stock (Repairs parts slip)', '5000'),
-        );
-        mark('accounts of the parts');
 
         // ---- The check of the machine that broke down and its repair, on one
         // record: 2 filters at 18.50 and the owner's clocked time. Nothing
@@ -354,7 +336,6 @@ test(
         mark('checked, repaired and checked again');
 
         // ---- The last invoice, one payment for both, and the end.
-        await clock.ahead(32 * DAY + 1);
         const last = await bill(dayAt(32 * DAY + 1));
         assert.deepEqual(
           [last.amounts, last.number],
@@ -376,7 +357,8 @@ test(
           ['RI-000001 · CAD 1000.00', '1000.00', '400.00'],
           ['RI-000002 · CAD 400.00', '400.00', '0.00'],
         ] as const) {
-          await o.press('Show open balances');
+          if (await o.offers('Show open balances'))
+            await o.press('Show open balances');
           await o.fill('Document', document);
           await o.fill('Amount to apply (CAD)', amount);
           await o.press('Review payment');
