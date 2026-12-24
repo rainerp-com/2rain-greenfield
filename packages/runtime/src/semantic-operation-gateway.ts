@@ -3521,7 +3521,7 @@ export class SemanticOperationGateway {
   }
 
   /** The record one step opens, once the step is made, in the host's
-   * transaction; null when it brought nothing back. */
+   * press; null when it brought nothing back. */
   async #openRecord(
     view: IssuedRequestRuntimeView,
     invocation: TrustedSemanticOperationInvocation,
