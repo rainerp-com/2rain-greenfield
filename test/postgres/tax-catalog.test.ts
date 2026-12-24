@@ -1370,6 +1370,16 @@ async function world(t: TestContext) {
           /tax\.invalidRegistration/u,
           'an infinite registration end was accepted',
         );
+        // The table would refuse infinity as well; a word for a day only the
+        // format check refuses.
+        await assert.rejects(
+          change(writer, 'putRegistration', {
+            registrationId: created.registrationId,
+            effectiveTo: 'tomorrow',
+          }),
+          /tax\.invalidRegistration/u,
+          'a registration end that is no calendar date was accepted',
+        );
       });
       await t.test(
         'storage refuses an infinite registration date',
