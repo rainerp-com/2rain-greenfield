@@ -2,6 +2,7 @@ import { confirmedFactEntities } from '../../canonical-model/src/custody.js';
 import {
   LANGUAGE_VERSION,
   canonicalizeAndHash,
+  isCustomizableRecordType,
   languageHasMaterializedStateFields,
   type NormalizedApplicationPackage,
   type VersionedNormalizedApplicationPackage,
@@ -1135,6 +1136,16 @@ export function resolveLegalEntityRelationSemantics(
     packageId,
     source.entityId,
   );
+  // EXT-FIELDS-1: a built-in record Customize may extend may link to a shared
+  // record type the owner built: every company reads that one. Never a posting
+  // record; as lines of that type the canonical model refuses it (two modules).
+  if (
+    isTenantRecordFamily(target.entityId) &&
+    declaredTenantOwnership(target) === 'tenantShared' &&
+    isCustomizableRecordType(source.entityId) &&
+    sourceFamily.status === 'classified'
+  )
+    return 'crossEntityAllowed';
   const targetFamily = resolvePinnedLegalEntityFamily(
     packageId,
     target.entityId,

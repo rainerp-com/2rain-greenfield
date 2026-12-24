@@ -35,6 +35,40 @@
           "expected": "the reviewer is not told that the assistant wrote it"
         }
       ]
+    },
+    {
+      "name": "batch-265-hours-come-back-as-money",
+      "claim": "Wrong amount: a quantity taken away never comes back as money, nor as a quantity in another unit.",
+      "file": "packages/customization/src/label-key.ts",
+      "original": "if (field.fieldType.kind === 'quantityFieldType')",
+      "replacement": "if (field.fieldType.kind === ('none' as never))",
+      "test": {
+        "files": ["test/unit/label-key.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/label-key.test.ts",
+          "name": "EXT-FIELDS-1: an amount never comes back as another currency, wherever the owner added it",
+          "expected": "hours come back as money"
+        }
+      ]
+    },
+    {
+      "name": "batch-265-old-currency-prepared",
+      "claim": "The staff worker asks which currency the field held before it prepares a review.",
+      "file": "packages/postgres-provider/src/customization-service.ts",
+      "original": "      if (await this.#returnedAmounts(context, parent, candidate))\n        return 'STALE';\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/returned-amounts-review.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/returned-amounts-review.test.ts",
+          "name": "a review of a field whose amounts were typed in another currency is not prepared",
+          "expected": "a review was prepared that brings CAD amounts back as USD"
+        }
+      ]
     }
   ]
 }

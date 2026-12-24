@@ -1,0 +1,114 @@
+// postgres-suite: postgres-303 (estimate 150 s)
+/**
+ * EXT-FIELDS-1 (review round 1, B2) on PostgreSQL, through the Customize
+ * service: an amount typed in CAD under a field that is rolled back never
+ * comes back as USD, neither for a new change nor for one drafted before the
+ * field was live. In CAD it comes back as it was typed.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import {
+  openComposedApplicationRuntime,
+  openCustomizeService,
+} from '../../apps/api/src/composition-root.js';
+import { NS, worldOver } from '../agent/agent-world.js';
+import { OWN_RATE, OWN_RATE_FIELD } from '../helpers/customer-rate-fixture.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
+
+const rate = (code: string) => ({
+  ...OWN_RATE_FIELD,
+  field: { ...OWN_RATE_FIELD.field, currency: { kind: 'fixed', code } },
+});
+const REFUSED =
+  '"Own hourly rate" held amounts in CAD before it was taken away, and they would come back as amounts in USD. Choose another name.';
+
+test('a rate typed in CAD never comes back in USD', async () => {
+  await withEphemeralPostgres(
+    'returned-amounts',
+    async ({ connection, pool }) => {
+      const database = String(connection.database);
+      const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${database}`;
+      const options = { databaseUrl, tenantSlug: 'returned-amounts' };
+      const runtime = await openComposedApplicationRuntime(options);
+      const world = worldOver(
+        runtime,
+        database,
+        databaseUrl,
+        options.tenantSlug,
+      );
+      const { service, close } = await openCustomizeService(options);
+      try {
+        const drafted = async (code: string) => {
+          const draft = await service.draft(rate(code), 'visualBuilder');
+          assert.ok(draft.status === 'drafted', JSON.stringify(draft));
+          return draft.patchId;
+        };
+        const publish = async (patchId: string) => {
+          await service.approve(patchId);
+          const live = await service.activate(patchId);
+          assert.equal(live.status, 'activated', JSON.stringify(live));
+        };
+        const customer = randomUUID();
+        const held = async () =>
+          (await world.read('party', customer)).values[OWN_RATE];
+
+        const early = await drafted('USD');
+        const cad = await drafted('CAD');
+        await publish(cad);
+        const made = await world.invoke('party_create', {
+          recordId: customer,
+          values: {
+            [`${NS}:field.party_number`]: 'C-85',
+            [`${NS}:field.party_name`]: 'Account A',
+            [OWN_RATE]: '85',
+          },
+          relations: {},
+        } as never);
+        assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+        assert.equal(Number(await held()), 85);
+        await service.rollback();
+        assert.equal(await held(), undefined);
+
+        // Drafted before the field was live: refused where it is approved.
+        await assert.rejects(
+          service.approve(early),
+          (error: Error) => {
+            assert.equal(error.message, REFUSED);
+            return true;
+          },
+          'a change drafted earlier brings the CAD amounts back in USD',
+        );
+        const again = await service.draft(rate('USD'), 'visualBuilder');
+        assert.equal(
+          again.status === 'refused' ? again.message : again.status,
+          REFUSED,
+          'the CAD amounts come back in USD',
+        );
+        // Another name is a new field; the same currency is the same field.
+        const other = await service.draft(
+          {
+            ...rate('USD'),
+            field: { ...rate('USD').field, label: 'Own rate (US)' },
+          },
+          'visualBuilder',
+        );
+        assert.equal(other.status, 'drafted', JSON.stringify(other));
+        await publish(await drafted('CAD'));
+        assert.equal(Number(await held()), 85);
+        const { rows } = await pool.query<{ mb: number }>(
+          'SELECT (pg_database_size(current_database())/1048576)::int mb',
+        );
+        console.log(`# database size ${String(rows[0]!.mb)} MB`);
+      } finally {
+        await close();
+        await runtime.close();
+      }
+    },
+    LINEAGE_INSTALL_VOLUME,
+  );
+});

@@ -121,6 +121,8 @@ import {
   type GuideAudience,
   staffLineReferenceTargets,
   draftedRoleMissingRead,
+  addedMeasuredFieldIds,
+  returnedAmountProblem,
 } from '@north-star/customization';
 import {
   PROJECTION_FAMILY_IDS,
@@ -274,6 +276,7 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_LINEAGE_NOT_REPRODUCIBLE'
   | 'CUSTOMIZE_CHANGE_NOT_FOUND'
   | 'CUSTOMIZE_DRAFT_STALE'
+  | 'CUSTOMIZE_DUPLICATE_LABEL'
   | 'CUSTOMIZE_COMPUTED_VALUE_ON_RECORDS'
   // UNIT-STOCK-2: a unit is out whose way back into stock the change removes.
   | 'CUSTOMIZE_STOCK_UNITS_OUT'
@@ -3435,6 +3438,19 @@ export class PostgresCustomizationService {
     }
     const { workflowReview, change, provisional, step, candidate, normalized } =
       prepared;
+    // EXT-FIELDS-1: asked after the label keys are chosen, of the identity
+    // that is recorded.
+    const returned = await this.#returnedAmounts(
+      context,
+      prepared.live,
+      candidate,
+    );
+    if (returned)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_DUPLICATE_LABEL',
+        message: returned,
+      };
     // LABOUR-COST-1: compared with the live release after the label keys are
     // chosen, so it reads the change that is recorded.
     const opened = openedByName(
@@ -4747,6 +4763,9 @@ export class PostgresCustomizationService {
         active,
         record,
       );
+      // EXT-FIELDS-1: drafted again, the author reads the sentence.
+      if (await this.#returnedAmounts(context, parent, candidate))
+        return 'STALE';
       // Review R2: the stored bytes re-admitted as the author would have
       // drafted them: the stored kind is the parsed kind, the bytes are the
       // canonical form, recording and pinning them again changes nothing,
@@ -5474,6 +5493,16 @@ export class PostgresCustomizationService {
             await this.#patch(context, patchId),
           );
       await this.#assertUpgradeBase(context, upgrade);
+      // EXT-FIELDS-1: asked again: the name may have been live, in another
+      // currency, and rolled back since this change was drafted.
+      const returned = upgrade
+        ? null
+        : await this.#returnedAmounts(context, parent, candidate);
+      if (returned)
+        throw new CustomizationServiceRefusal(
+          'CUSTOMIZE_DUPLICATE_LABEL',
+          returned,
+        );
       // ADR-0094 gaps b and c (X12): a stored computation never lands on a
       // record type that already holds rows. PUBLISH-RETRY-1: this release's
       // own probe leftovers (a killed check of it) are not such rows; its
@@ -6935,6 +6964,57 @@ export class PostgresCustomizationService {
         );
         return new Uint8Array(result.rows[0]!.desired_state);
       },
+    );
+  }
+
+  /**
+   * EXT-FIELDS-1: whether a decimal or money field the change adds was live
+   * before with another currency (`returnedAmountProblem`): the releases of
+   * this company whose activation was verified, and only those that name the
+   * field. Asked of the database only when the change adds such a field.
+   */
+  async #returnedAmounts(
+    context: TrustedRequestContext,
+    live: { readonly normalizedDefinitionBytes: Uint8Array },
+    candidate: { readonly normalizedDefinitionBytes: Uint8Array },
+  ): Promise<string | null> {
+    const from = parseNormalizedApplicationPackageJson(
+      live.normalizedDefinitionBytes,
+    );
+    const to = parseNormalizedApplicationPackageJson(
+      candidate.normalizedDefinitionBytes,
+    );
+    const added = addedMeasuredFieldIds(from, to);
+    if (added.length === 0) return null;
+    const { rows } = await withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) =>
+        client.query<{ desired_state: Uint8Array }>(
+          `SELECT revision.desired_state
+             FROM platform.app_package_revisions AS revision
+            WHERE revision.tenant_id=$1
+              AND EXISTS (
+                SELECT 1 FROM ${verifiedGenerationsSql} AS swap
+                  JOIN platform.tenant_releases AS release
+                    ON release.tenant_id=swap.tenant_id AND release.environment_id=swap.environment_id
+                   AND release.release_id=swap.activated_release_id
+                 WHERE swap.tenant_id=$1 AND swap.environment_id=$2
+                   AND release.app_package_revision_id=revision.revision_id)
+              AND EXISTS (
+                SELECT 1 FROM unnest($3::text[]) AS added(field_id)
+                 WHERE position(convert_to('"' || added.field_id || '"', 'UTF8') IN revision.desired_state) > 0)`,
+          [context.tenantId, context.environmentId, added],
+        ),
+    );
+    return returnedAmountProblem(
+      from,
+      to,
+      rows.map((row) =>
+        parseNormalizedApplicationPackageJson(
+          new Uint8Array(row.desired_state),
+        ),
+      ),
     );
   }
 

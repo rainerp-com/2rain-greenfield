@@ -892,9 +892,10 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
     ),
     ...(targets.builtInLinkSources?.length
       ? [
-          'Built-in company documents that may take a later addLink (entity), optional only, whose target is a record type you built (custom_):',
+          'Built-in records that may take a later addLink (entity), optional only, whose target is a record type you built (custom_); a shared one links only to a target that is not company owned:',
           ...targets.builtInLinkSources.map(
-            (source) => `- ${source.entityId} — ${source.label}`,
+            (source) =>
+              `- ${source.entityId} — ${source.label}${source.sharedTargetsOnly ? ' (shared)' : ''}`,
           ),
         ]
       : []),

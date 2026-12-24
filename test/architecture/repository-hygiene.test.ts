@@ -47,6 +47,7 @@ const suiteDefinitions = [
     expectedFiles: [
       'test/unit/acct-doc-baseline.test.ts',
       'test/unit/address-connector.test.ts',
+      'test/unit/agreed-prices.test.ts',
       'test/unit/ai-builder-parity.test.ts',
       'test/unit/ai-coverage-reachability.test.ts',
       'test/unit/ai-import-corpus.test.ts',
@@ -174,6 +175,7 @@ const suiteDefinitions = [
       'test/unit/early-out-sums.test.ts',
       'test/unit/early-out.test.ts',
       'test/unit/entered-units.test.ts',
+      'test/unit/ext-fields.test.ts',
       'test/unit/fab-gaps-2.test.ts',
       'test/unit/fab-gaps-3-s1.test.ts',
       'test/unit/field-validation.test.ts',

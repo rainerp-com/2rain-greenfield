@@ -1,5 +1,5 @@
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
-import { itemCostFieldIds } from '../../../packages/runtime/src/item-costs.js';
+import { guardedFieldIds } from '../../../packages/runtime/src/agreed-prices.js';
 import { resolveTypedEntry } from '../../../packages/canonical-model/src/date-time-field.js';
 import { billStopSentences } from './bill-stage-words.js';
 import { isGenerateCharges } from '../../../packages/canonical-model/src/charge-stages.js';
@@ -703,7 +703,7 @@ async function present(
     if (record.withheldFieldIds?.includes(column.field)) {
       // A total withheld here is named in the list with the same words.
       cells[column.columnId] =
-        itemCostFieldIds(view).has(column.field) || isTotal(view, column.field)
+        guardedFieldIds(view).has(column.field) || isTotal(view, column.field)
           ? NAME_NOT_SHOWN
           : 'Unavailable';
       continue;
