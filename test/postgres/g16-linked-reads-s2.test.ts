@@ -1,4 +1,4 @@
-// postgres-suite: postgres-122 (estimate 62 s)
+// postgres-suite: postgres-283 (estimate 62 s)
 /**
  * G16-LINKED-READS-S2 on PostgreSQL: a line's stored value reads a number of
  * its own header (quantity required = quantity per x header quantity), and a
@@ -20,7 +20,7 @@ import { h, l, NS, rentalApplication } from '../helpers/line-totals-fixture.js';
 import {
   CONTRACT,
   LINES,
-  linkedReadsWithApprovedChanges,
+  linkedReadsWithWriters,
   PARENT,
   PLANNED_REQUIRED,
   QUANTITY,
@@ -46,8 +46,7 @@ test(
       'g16-linked-reads-s2',
       async ({ connection, pool }) => {
         const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
-        const { authored, permissionBindings } =
-          linkedReadsWithApprovedChanges();
+        const { authored, permissionBindings } = linkedReadsWithWriters();
         const runtime = await startRuntime(databaseUrl, 'g16-linked-reads-s2', {
           compiledApplication: rentalApplication(authored, permissionBindings),
         });
@@ -486,68 +485,59 @@ test(
             },
           );
 
+          // BATCH-262: an approved change never writes a header with lines. The
+          // compiler refuses that shape with its sentence ("What was approved,
+          // posted, signed or decided is never edited afterwards, so ..."), and
+          // no owner gets there another way (unit test, BATCH-262). So a header
+          // is edited in its first stage, and no longer after it.
           await t.test(
-            'fix round 2, item 4: an approved change of the header, applied, re-derives every live line in the same commit',
+            'fix round 2, item 4: a header edit in its first stage re-derives every live line in the same commit; after it neither moves',
             async () => {
               const target = await header('2');
               const changed = [
                 await addLine(target.recordId, '1'),
                 await addLine(target.recordId, '3'),
               ];
-              await releaseWith(target.recordId, '2');
-              const operationId = `${NS}:operation.custom_rental_contract_update`;
-              const current = await world.read(
-                'custom_rental_contract',
-                target.recordId,
-              );
-              // In Released, a direct edit is refused: only the approved
-              // change writes the header.
-              const direct = await outcomeOf(() =>
-                editHeader(target.recordId, { [QUANTITY]: '9' }),
-              );
-              assert.notEqual(
-                (direct as { outcome?: string }).outcome,
-                'succeeded',
-                JSON.stringify(direct),
-              );
-              const approvalId = await asManager(async (view) =>
-                approvals.proposeChange(view, await contextOf(view), {
-                  operationId,
-                  input: {
-                    recordId: target.recordId,
-                    expectedRevision: current.revision,
-                    patch: { [QUANTITY]: '5' },
-                  },
-                }),
-              );
-              const applied = await asManager(async (view) =>
-                approvals.applyChange(
-                  view,
-                  await contextOf(view),
-                  { operationId, recordId: target.recordId, approvalId },
-                  (id, input, key) =>
-                    world.invoke(id.split(':operation.')[1]!, input, {
-                      idempotencyKey: key,
-                    }),
+              const now = async () => ({
+                header: canonical(
+                  (await world.read('custom_rental_contract', target.recordId))
+                    .values[QUANTITY],
                 ),
-              );
-              assert.equal(applied.outcome, 'decided', JSON.stringify(applied));
-              const stored = await world.read(
-                'custom_rental_contract',
-                target.recordId,
-              );
-              assert.equal(canonical(stored.values[QUANTITY]), '5');
-              assert.deepEqual(
-                (
+                lines: (
                   await Promise.all(
                     changed.map((entry) => lineRow(entry.recordId)),
                   )
                 ).map(({ required, planned }) => [required, planned]),
-                [
+              });
+              const edited = {
+                header: '5',
+                lines: [
                   ['5', '10'],
                   ['15', '30'],
                 ],
-                'an approved change of the header left its lines stale',
+              };
+              const direct = await editHeader(target.recordId, {
+                [QUANTITY]: '5',
+              });
+              assert.equal(direct.outcome, 'succeeded', JSON.stringify(direct));
+              assert.deepEqual(
+                await now(),
+                edited,
+                'an edit of the header in its first stage left its lines stale',
+              );
+              await releaseWith(target.recordId, '5');
+              const later = await outcomeOf(() =>
+                editHeader(target.recordId, { [QUANTITY]: '9' }),
+              );
+              assert.notEqual(
+                (later as { outcome?: string }).outcome,
+                'succeeded',
+                JSON.stringify(later),
+              );
+              assert.deepEqual(
+                await now(),
+                edited,
+                'a released header was edited',
               );
             },
           );

@@ -32,8 +32,10 @@ import {
 } from './linked-step.js';
 import { draftLineStock } from './line-stock-draft.js';
 import { draftRatePlanBinding } from './billing-binding-draft.js';
+import { withUnusedTimeCredit } from './unused-time-draft.js';
 import {
   draftDocumentGenerationFromInput,
+  billingOffers,
   lineBillingKey,
 } from './document-generation-draft.js';
 import {
@@ -525,7 +527,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               signatures,
               ...facts
             }) =>
-              `- ${entityId} — ${label}${booked ? ' (booked by other records: notBooked is possible)' : ''}${parts ? ' (its lines are taken from stock: partsTaken is possible)' : ''}${clocks ? ' (people clock in on it: clocksStopped is possible)' : ''}${lineAnswers?.length ? `. Lines with answers ${lineAnswers.map((t) => `${t.relationId} "${t.label}": yes/no ${t.flags.map((f) => `${f.fieldId} "${f.label}"`).join(', ') || 'none'}; choices ${t.choices.map((c) => `${c.fieldId} "${c.label}" (${c.options.map((o) => o.label).join(', ')})`).join(', ')}`).join('; ')}` : ''}${offeredRecordFacts(facts)}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}${signatures?.length ? `. Signature slots ${signatures.map((s) => `${s.field} "${s.label}" (signed by ${s.signerLabel})`).join(', ')}` : ''}`,
+              `- ${entityId} — ${label}${booked ? ' (booked by other records: notBooked is possible)' : ''}${parts ? ' (its lines are taken from stock: partsTaken is possible)' : ''}${clocks ? ' (people clock in on it: clocksStopped is possible)' : ''}${lineAnswers?.length ? `. Lines with answers ${lineAnswers.map((t) => `${t.relationId} "${t.label}"${t.stays ? ' (stays is possible)' : ''}: yes/no ${t.flags.map((f) => `${f.fieldId} "${f.label}"`).join(', ') || 'none'}; choices ${t.choices.map((c) => `${c.fieldId} "${c.label}" (${c.options.map((o) => o.label).join(', ')})`).join(', ')}`).join('; ')}` : ''}${offeredRecordFacts(facts)}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}${signatures?.length ? `. Signature slots ${signatures.map((s) => `${s.field} "${s.label}" (signed by ${s.signerLabel})`).join(', ')}` : ''}`,
           ),
         ]
       : []),
@@ -706,15 +708,15 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       : []),
     ...(targets.documentGenerations?.length
       ? [
-          'Buttons that create one record from another (declareDocumentGeneration): the record type pressed on (source), the type created (entity), its links back, the states the button may be limited to, and the header and line copies (to, required, from IDs):',
+          'Buttons that create one record from another (declareDocumentGeneration): the record type pressed on (source), the type created (entity), its links back, the states the button may be limited to, and the header and line copies (to, required, from IDs). One listed with beside has a first button already: give this one its own name and copyLines from a listed line table. One listed with forEach makes one for each record that names the pressed one: add forEachLinked {link, states: listed forEach states} and no copyLines:',
           ...targets.documentGenerations.map((o) => JSON.stringify(o)),
         ]
       : []),
     // AI-BUILDER-PARITY-1: the Customize screen's billing button choices.
-    ...(targets.lineBilling?.length
+    ...(billingOffers(targets).length
       ? [
           "Billing buttons that draft a separate invoice from a record's lines (declareDocumentGeneration with label and billMapping; whenStates optionally lists the stages it is billed in, from stages; billWords lists what each line can say, the suggestion is used when it is left out):",
-          ...targets.lineBilling.map((t) =>
+          ...billingOffers(targets).map((t) =>
             JSON.stringify({
               billMapping: lineBillingKey(t),
               description: t.description,
@@ -2093,6 +2095,7 @@ function guardMoveMember(
           field: string;
           answers: string[];
           whenNone?: 'allow';
+          stays?: true;
         }
       | undefined;
     return {
@@ -2390,7 +2393,7 @@ function convertMember(
           ? [draftSlotPeriod(local().bookingSlotPeriods ?? [], setting)]
           : draftSlotStock(local().bookingSlotStock ?? [], setting);
     }
-    case 'bindRatePlan':
+    case 'bindRatePlan': {
       // FEE-28-1: a plan of the same change that is refused is not listed; its
       // own reason is the answer, not that there is no such plan.
       for (const plan of prior.filter(
@@ -2400,16 +2403,15 @@ function convertMember(
         if (parsed.status === 'invalid')
           throw new Error(parsed.issues.join('; '));
       }
+      const targets = local().ratePlanBindings ?? {
+        plans: [],
+        billedTypes: [],
+        invoices: [],
+      };
       return [
-        draftRatePlanBinding(
-          local().ratePlanBindings ?? {
-            plans: [],
-            billedTypes: [],
-            invoices: [],
-          },
-          input,
-        ),
+        ...withUnusedTimeCredit(targets, draftRatePlanBinding(targets, input)),
       ];
+    }
     case 'addDocumentTemplateRevision':
       return [
         draftDocumentTemplate(local().documentTemplateTargets ?? [], input),

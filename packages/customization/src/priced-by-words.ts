@@ -60,6 +60,14 @@ export const agreedInsideWords = (plan: {
       ? ['The least amount for the whole time stays what it was.']
       : []),
   ].join(' ');
+const centsOf = (amount: string) => BigInt(amount.replace('.', ''));
+const amountOf = (cents: bigint) => {
+  const digits = cents.toString().padStart(3, '0');
+  return `${digits.slice(0, -2)}.${digits.slice(-2)}`;
+};
+/** Time given back, or billed ahead and not used. */
+const overBilled = (now: { readonly total: string; readonly billed: string }) =>
+  centsOf(now.billed) - centsOf(now.total);
 /** What it comes to, before anybody says yes. */
 export const agreedAmountWords = (
   currency: string,
@@ -74,7 +82,7 @@ export const agreedAmountWords = (
     /[1-9]/u.test(now.next) || !/[1-9]/u.test(now.billed)
       ? ''
       : ' So nothing more is charged for it.'
-  }${without === null || without === now.total ? '' : ` Without this it is ${currency} ${without}.`}`;
+  }${overBilled(now) > 0n ? ` ${currency} ${amountOf(overBilled(now))} more is billed than that.` : ''}${without === null || without === now.total ? '' : ` Without this it is ${currency} ${without}.`}`;
 export const AGREED_AMOUNT_UNKNOWN =
   'What the record comes to with this cannot be shown to you here.';
 export const DRAFT_REMADE_WORDS =

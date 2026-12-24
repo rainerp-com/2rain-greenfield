@@ -245,7 +245,7 @@
     {
       "name": "pk1-kind-of-today",
       "claim": "A unit moved to another kind in mid-hire is charged as the kind it was handed over as (silent harm: 330.00 instead of 600.00 a week).",
-      "file": "db/migrations/0273_priced_by.sql",
+      "file": "db/migrations/0279_priced_by.sql",
       "original": "  IF at IS NULL THEN RETURN found; END IF;",
       "replacement": "  RETURN found;",
       "test": {
@@ -279,7 +279,7 @@
     {
       "name": "pk1-price-for-billed-time",
       "claim": "A price agreed while somebody else bills is never published for time that is billed (silent harm: a price that is shown and never used).",
-      "file": "db/migrations/0273_priced_by.sql",
+      "file": "db/migrations/0279_priced_by.sql",
       "original": "(l->>'periodEnd')::timestamptz>(body->>'effectiveFrom')::timestamptz)",
       "replacement": "false)",
       "test": {
@@ -296,7 +296,7 @@
     {
       "name": "pk1-foreign-kind-priced",
       "claim": "The database takes a price only for a record of this company that the rule prices by.",
-      "file": "db/migrations/0273_priced_by.sql",
+      "file": "db/migrations/0279_priced_by.sql",
       "original": "  IF body ? 'selector' AND NOT north_star_internal.billing_selector_fits(",
       "replacement": "  IF body ? 'never' AND NOT north_star_internal.billing_selector_fits(",
       "test": {
@@ -487,7 +487,7 @@
     {
       "name": "pk1-old-draft-issued",
       "claim": "A draft made before the last agreement is never issued (silent harm: it goes out at the price before).",
-      "file": "db/migrations/0273_priced_by.sql",
+      "file": "db/migrations/0279_priced_by.sql",
       "original": "  RETURN coalesce(newest,'')=version; END $$;",
       "replacement": "  RETURN true; END $$;",
       "test": {
@@ -549,6 +549,23 @@
           "file": "test/unit/price-kind.test.ts",
           "name": "billed early, a pause that ends after the review: the price of the period is not reached by it",
           "expected": "billed early for time that is not charged"
+        }
+      ]
+    },
+    {
+      "name": "pk1-page-asks-the-hand-over",
+      "claim": "Under a rule that charges from the agreed start the page and a percentage off use the prices of that start, not of an earlier hand-over (silent harm: 297.00 agreed where 315.00 is meant).",
+      "file": "packages/postgres-provider/src/rate-prices.ts",
+      "original": "          ? Math.max(anchor, out)\n",
+      "replacement": "          ? out\n",
+      "test": {
+        "files": ["test/postgres/price-kind-agreed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-kind-agreed.test.ts",
+          "name": "collected the day before the agreed start, dearer from that start: the page, the bill and ten per cent off are of the start",
+          "expected": "the page asks about the hand-over, the bill about the start"
         }
       ]
     }

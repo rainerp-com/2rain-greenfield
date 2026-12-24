@@ -1,4 +1,4 @@
-// postgres-suite: postgres-291 (estimate 130 s)
+// postgres-suite: postgres-285 (estimate 130 s)
 /**
  * RETURN-CREDIT-1 on PostgreSQL: 7 are shipped and billed at 40.00 less 10%,
  * so 36.00 each and 252.00 for the line. 36.00 is credited by hand without saying how

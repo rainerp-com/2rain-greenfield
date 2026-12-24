@@ -23,6 +23,12 @@ import {
 import { stepRequestKey } from '../../runtime/src/step-actions.js';
 import { fulfillmentTable, quoteFulfillmentIdentifier } from './fulfillment.js';
 import {
+  linkedStepKeys,
+  readLinkedRecord,
+  readLinkedState,
+} from './linked-step-runner.js';
+import { stepStockOperation } from './linked-step-stock.js';
+import {
   lineStockMachines,
   LineStockStorage,
   slipLineBackSql,
@@ -46,7 +52,9 @@ export async function readStepPostings(
     if (
       effect.kind === 'transitionStateEffect' &&
       effect.entity.targetId === record.entityId &&
-      effect.linkedSteps?.some(postsItsRecord)
+      effect.linkedSteps?.some(
+        (step) => postsItsRecord(step) || stepStockOperation(view, step),
+      )
     )
       lists.set(operationId, effect.linkedSteps);
   if (!lists.size) return [];
@@ -91,6 +99,25 @@ export async function readStepPostings(
       return rows[0]?.made ?? null;
     };
     const done: StepPosting['posted'][number][] = [];
+    // DELIVER-UNIT-1: a unit this very press handed over or took back with its
+    // stock, while that is still how its booking stands.
+    for (const step of steps.filter((one) => stepStockOperation(view, one))) {
+      const linked = (
+        await withModuleRole(() =>
+          readLinkedRecord(
+            client,
+            storage,
+            record.entityId,
+            step,
+            record.recordId,
+          ),
+        )
+      )?.target;
+      const kind =
+        linked && (await unitMoved(client, view, step, record, press, linked));
+      if (kind)
+        done.push({ kind, entityId: step.targetEntityId, recordId: linked });
+    }
     for (const step of steps.filter(postsItsRecord)) {
       const maker = steps.find(({ stepId }) => stepId === step.madeBy);
       const recordId = maker ? await madeBy(maker) : null;
@@ -113,6 +140,59 @@ export async function readStepPostings(
     if (done.length) postings.push({ operationId: press.action, posted: done });
   }
   return postings;
+}
+
+/**
+ * What this press did to the unit of the linked record's booking, by the step's
+ * own line there, or null when it did nothing or the booking stands otherwise
+ * by now. Both are read by the booking engine under the reader's own right to
+ * that record; who has none is told nothing.
+ */
+async function unitMoved(
+  client: PoolClient,
+  view: RequestRuntimeView,
+  step: CompiledLinkedStep,
+  record: { readonly recordId: string },
+  press: { readonly action: string; readonly key: string },
+  linkedId: string,
+): Promise<'handedOver' | 'returned' | null> {
+  const { requestKey } = linkedStepKeys(press.key, press.key, step.stepId);
+  await client.query('SAVEPOINT step_booking');
+  try {
+    const { rows } = await client.query<{
+      runs: readonly {
+        readonly aOperation: string;
+        readonly aRecord: string;
+        readonly bookingRequestKey: string | null;
+        readonly outcome: string;
+      }[];
+    }>('SELECT platform.linked_step_runs_for($1,$2,$3) AS runs', [
+      view.release.releaseId,
+      step.operationId,
+      linkedId,
+    ]);
+    const kind = rows[0]?.runs.find(
+      (run) =>
+        run.aRecord === record.recordId &&
+        run.aOperation === press.action &&
+        run.bookingRequestKey === requestKey,
+    )?.outcome;
+    const state = await readLinkedState(
+      client,
+      view.release.releaseId,
+      step,
+      linkedId,
+    );
+    if (kind === 'handedOver')
+      return state.live?.state === 'inUse' ? kind : null;
+    if (kind === 'returned')
+      return !state.live && state.latest?.state === 'returned' ? kind : null;
+    return null;
+  } catch {
+    return null;
+  } finally {
+    await client.query('ROLLBACK TO SAVEPOINT step_booking');
+  }
 }
 
 /** Issued and not void: there is something left to undo. */

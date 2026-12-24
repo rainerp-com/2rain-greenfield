@@ -1,5 +1,6 @@
 import {
   hasBillingPriceReached,
+  hasBillingUnusedTimeCredit,
   hasBillingRules,
   hasBillingTiming,
   type BillingPeriod,
@@ -414,7 +415,7 @@ export function reviewArrearsCharges(
   const said = wordsFor(evidence, use, options?.billedFrom !== undefined);
   if (options?.soFar === 'asked')
     options.soFar = timeSoFar(plan, structuredClone(evidence), use);
-  const paused = isPaused(use);
+  const paused = isPaused(use) && !hasBillingUnusedTimeCredit(plan);
   if (!hasBillingPriceReached(plan) && !paused)
     return reviewCharges(plan, evidence, use, options, said);
   // Before the review, which moves the evidence to the period it rates.
@@ -646,6 +647,9 @@ function reviewCharges(
   // that still has another charge to make is billed first.
   const periodsOf = early?.periodsOf ?? scheduled(plan, evidence);
   while (cycle && isPaused(use) && !addsToBills(quote)) {
+    // CREDIT-AHEAD-1: such a rule says itself what it gives back, and when;
+    // time that costs nothing more is passed there too.
+    if (hasBillingUnusedTimeCredit(plan) && takesBack(quote)) break;
     const from = instant(cycle.end);
     const end = evidence.serviceEnd && instant(evidence.serviceEnd);
     const later = periodsOf(

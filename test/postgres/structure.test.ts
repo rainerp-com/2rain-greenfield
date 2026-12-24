@@ -1,4 +1,4 @@
-// postgres-suite: postgres-94 (estimate 266 s)
+// postgres-suite: postgres-189 (estimate 266 s)
 /**
  * BOM-3a on PostgreSQL (`docs/design-notes/BOM-PLANNING.md` §4; design read
  * amendments 8-10): a parts list built through Customize, its lines able to

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-146 (estimate 260 s)
+// postgres-suite: postgres-199 (estimate 260 s)
 /**
  * BOOKING-EDGES-1, round 8. A rent takes a trailer out by its own action, its
  * booking exchanges it for another, and the booking is returned or cancelled
@@ -620,7 +620,11 @@ test('an approved action whose step cannot be done as approved is refused in wor
       undefined,
       'an approved action left the loader where it was not approved to stay',
     );
-    assert.equal(reviewed.review.needsApproval, undefined);
+    assert.equal(
+      reviewed.review.needsApproval,
+      undefined,
+      'a yes is asked for a step that cannot be done as approved',
+    );
     assert.equal(reviewed.review.moveLines?.[0]?.outcome, 'notAsApproved');
     return linkedStepSummary(
       reviewed.review,

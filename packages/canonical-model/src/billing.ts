@@ -97,6 +97,11 @@ export const BILLING_PRICED_BY_SURFACE_READER = 206;
  * reader admits only the time price and would refuse the release unnamed.
  * Provisional: renumbered at merge. */
 export const BILLING_REACHED_PERCENTAGE_SURFACE_READER = 196;
+/** CREDIT-AHEAD-1: time billed in advance whose unused part is given back
+ * after an early end (`earlyEnd: 'prorateAndRefund'`), and the button that
+ * drafts that credit. An older reader refuses the value unnamed. Provisional:
+ * renumbered at merge. */
+export const BILLING_UNUSED_TIME_SURFACE_READER = 200;
 /** The longest reason written on a line; its field holds at least this. */
 export const BILLING_LINE_WORDS_LIMIT = 240;
 /** The Generate charges operation's capability (s3b). */
@@ -147,7 +152,9 @@ const common = { id, taxClassification: id };
 // B2. Absent means arrears, so v2-v4 bytes replay unchanged; a plan that
 // states timing on any component states it on every time and recurring fixed
 // component. earlyEnd absent means keepPaidPeriod: no opened cycle is
-// refunded. prorateAndRefund waits for customer credit balances.
+// refunded. prorateAndRefund (CREDIT-AHEAD-1, time only): once the service has
+// ended, an opened cycle is no floor any more, and the part of it that is
+// billed and not used is given back by a credit note a person issues.
 const timing = z
   .strictObject({
     when: z.enum(['advance', 'arrears']),
@@ -641,8 +648,18 @@ export const BillingPlanSchema = z
           );
           continue;
         }
-        if (t.earlyEnd === 'prorateAndRefund')
-          issue('prorateAndRefund requires customer credit balances');
+        if (t.earlyEnd === 'prorateAndRefund' && c.kind !== 'time')
+          issue(
+            'Only a time price can give back what was not used: a fee names no cheaper price for fewer days',
+          );
+        if (
+          t.earlyEnd === 'prorateAndRefund' &&
+          arrears?.kind === 'evidenceQuery' &&
+          arrears.earlyReturn?.bill === 'agreedEnd'
+        )
+          issue(
+            'A rule that charges an early return to the agreed end has nothing to give back',
+          );
         if (t.when !== 'advance') {
           // keepPaidPeriod governs an opened advance cycle; arrears never
           // opens one, so the rule would be declared and never read.
@@ -957,6 +974,18 @@ export function hasBillingAdvanceTime(plan: unknown): boolean {
   );
 }
 
+/** Whether a plan gives back time billed in advance and not used (the
+ * unused-time reader). It reads the stored JSON shape. */
+export function hasBillingUnusedTimeCredit(plan: unknown): boolean {
+  if (!isRecord(plan) || !Array.isArray(plan.components)) return false;
+  return plan.components.some(
+    (c) =>
+      isRecord(c) &&
+      isRecord(c.timing) &&
+      c.timing.earlyEnd === 'prorateAndRefund',
+  );
+}
+
 /** Whether a plan declares an amount discount (the advance-time reader, which
  * s3a-ii-c's slice f shares). It reads the stored JSON shape. */
 export function hasBillingAmountDiscount(plan: unknown): boolean {
@@ -1129,6 +1158,9 @@ export function billingReleaseTerms(
         ? BILLING_EARLY_START_SURFACE_READER
         : 0,
       list.some(hasBillingLineWords) ? BILLING_LINE_WORDS_SURFACE_READER : 0,
+      list.some(hasBillingUnusedTimeCredit)
+        ? BILLING_UNUSED_TIME_SURFACE_READER
+        : 0,
       list.some(hasBillingDraftLines)
         ? BILLING_DRAFT_LINES_READER
         : list.some(hasBillingDrafts)
@@ -1226,6 +1258,7 @@ export function billingReleaseMismatch(
         BILLING_EARLY_START_SURFACE_READER,
         BILLING_PRICED_BY_SURFACE_READER,
         BILLING_REACHED_PERCENTAGE_SURFACE_READER,
+        BILLING_UNUSED_TIME_SURFACE_READER,
       ].includes(surfaceFloor))
   );
 }

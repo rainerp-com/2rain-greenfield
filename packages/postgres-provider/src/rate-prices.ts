@@ -1,6 +1,7 @@
 import type { Pool } from 'pg';
 import {
   billingEvidenceQuery,
+  hasBillingAdvanceTime,
   BillingListAssignmentSchema,
   BillingRateTableSchema,
   type AuthoredBillingPlan,
@@ -1137,17 +1138,21 @@ export function ratePrices(pool: Pool) {
         )),
         customer: billedName,
       };
-      // A record priced by what it has is asked about from its own first moment:
-      // its hand-over, or before that its agreed start.
-      const opens = own
-        ? (own.handed_over?.getTime() ?? Date.parse(startsAt))
-        : Date.now();
-      const anchor = Math.min(
-        Date.parse(startsAt),
+      // A record priced by what it has is asked about from the moment its bill
+      // opens at. Its time counts from the agreed start, or from an earlier
+      // hand-over when the rule charges from that. One stretch opens at the
+      // first moment that is charged, so at a later hand-over; a period, and
+      // time billed ahead, open with the count.
+      const out = own?.handed_over?.getTime() ?? Date.parse(startsAt);
+      const anchor =
         billingEvidenceQuery(b.arrearsSource)?.earlyHandOver === 'handOver'
-          ? opens
-          : Infinity,
-      );
+          ? Math.min(Date.parse(startsAt), out)
+          : Date.parse(startsAt);
+      const opens = !own
+        ? Date.now()
+        : plan.pricingWindow === 'serviceTerm' && !hasBillingAdvanceTime(plan)
+          ? Math.max(anchor, out)
+          : anchor;
       const begun =
         plan.pricingWindow === 'serviceTerm' &&
         (b.pricedBy?.item?.source.kind === 'booked'

@@ -1,4 +1,7 @@
-import type { StepFieldValue } from '../../canonical-model/src/linked-step.js';
+import {
+  linkableBooking,
+  type StepFieldValue,
+} from '../../canonical-model/src/linked-step.js';
 import type { RegisteredOperationDefinition } from './semantic-operation-gateway.js';
 import { issuedWords, type StepFigures } from './step-actions.js';
 
@@ -61,6 +64,14 @@ export const APPROVAL_STEP_READ_UNDECLARED_SENTENCE =
 export const approvalDayWords = (day: string): string =>
   `It holds only for ${day}, the day it was asked in the company: an action confirmed on a later day needs a new approval.`;
 
+/** STEPS-2: said when the approver sees no lines of what is issued. */
+const missingLines = ({ lines }: StepFigures): string =>
+  !lines
+    ? 'Its lines could not be shown here.'
+    : lines.tables.length
+      ? ''
+      : 'Its lines are not shown here: the page of that record has no table of them.';
+
 /** Why Approve is not offered, or null when the steps do not stand in the way. */
 export function approvalStepRefusal(
   steps: readonly Pick<ApprovalLinkedStep, 'access' | 'posts'>[] | undefined,
@@ -111,7 +122,7 @@ export function approvalStepSentence(
   const target = words.target;
   if (step.posts)
     return step.access === 'read'
-      ? `This action also does ${does} on the ${target} it makes: ${step.figures ? [step.figures.summary, issuedWords(step.figures), step.figures.issued && !step.figures.lines ? 'Its lines could not be shown here.' : ''].filter(Boolean).join(' ') : 'its figures could not be shown.'} Your approval covers exactly these figures. If one of them changes before the action is confirmed, nothing is posted and an approval is asked for again.${step.figures?.day ? ` ${approvalDayWords(step.figures.day)}` : ''}`
+      ? `This action also does ${does} on the ${target} it makes: ${step.figures ? [step.figures.summary, issuedWords(step.figures), step.figures.issued ? missingLines(step.figures) : ''].filter(Boolean).join(' ') : 'its figures could not be shown.'} Your approval covers exactly these figures. If one of them changes before the action is confirmed, nothing is posted and an approval is asked for again.${step.figures?.day ? ` ${approvalDayWords(step.figures.day)}` : ''}`
       : `This action also does ${does} on the ${target} it makes, whose figures ${step.access === 'policy' ? 'you may not read' : 'could not be read just now'}. Your approval would cover them too.`;
   if (step.access === 'empty')
     return `This action also does ${does} on the ${target} it links to. It is linked to none now, so the action stops until it is, and then needs a new approval.`;
@@ -138,5 +149,10 @@ export function approvalStepSentence(
       : step.does === 'lets'
         ? ` After it this record no longer has ${linked}.`
         : ` After it this record ${step.does === 'takes' ? 'has' : 'still has'} ${linked}, and nobody can book it until it is let go.`;
-  return `This action also does ${does} on ${linked}${from}${step.whenRefused ? `${words.listed ? ':' : ', in the same confirmation:'} if the ${target}'s own rules refuse it then, the action goes on without it` : together}.${has} Your approval covers this step. A later change of the ${target} does not end your approval; the ${target}'s own checks run when the action is confirmed.`;
+  // DELIVER-UNIT-1: the approver is told that stock moves with it.
+  const stock =
+    operation && linkableBooking(operation)?.stockOperationId
+      ? ' Stock moves with it: one unit, between the place it is kept at and the place it is out at.'
+      : '';
+  return `This action also does ${does} on ${linked}${from}${step.whenRefused ? `${words.listed ? ':' : ', in the same confirmation:'} if the ${target}'s own rules refuse it then, the action goes on without it` : together}.${stock}${has} Your approval covers this step. A later change of the ${target} does not end your approval; the ${target}'s own checks run when the action is confirmed.`;
 }

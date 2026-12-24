@@ -1,4 +1,4 @@
-// postgres-suite: postgres-296 (estimate 170 s)
+// postgres-suite: postgres-266 (estimate 170 s)
 /**
  * GREEN-TAG-1 (review round 3) with UNIT-EXCHANGE-1: the unit that comes back
  * in an exchange gets its check in the same transaction, about that unit and
@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
 
 import { NS } from '../agent/agent-world.js';
-import { booked, holds } from '../helpers/booking-edges-exchange.js';
+import { bookedOut, booked, holds } from '../helpers/booking-edges-exchange.js';
 import {
   BOOKS,
   HIRES,
@@ -21,6 +21,7 @@ import { edgesRelease, edgesWorld } from '../helpers/booking-edges-world.js';
 import { onPoolOfOne } from '../helpers/pool-of-one.js';
 import {
   CHECKS,
+  checksAbout,
   LABELS,
   withChecks,
 } from '../helpers/returned-unit-exchange.js';
@@ -82,6 +83,12 @@ for (const type of HIRES)
       [await now(first), await now(second)],
       [[check], [hire.id]],
     );
+    // One hire has it in two ways, by the exchange and by the hand-over; the
+    // one that came back is nobody's by a booking.
+    assert.deepEqual(
+      [await bookedOut(w, first), await bookedOut(w, second)],
+      [[], [hire.id]],
+    );
     assert.match(
       (await said(w.move(UNIT, first, 'checked'))) ?? 'free',
       new RegExp(`${LABELS[type]} Hire ${code} still holds it`, 'u'),
@@ -100,6 +107,15 @@ for (const type of HIRES)
     const last = (await w.confirm(type, 'end', reviewed)).opened!.recordId;
     assert.equal(await w.state(UNIT, second), 'awaiting_check');
     assert.deepEqual(await now(second), [last]);
+    // Each unit that came back has one check in the database, not two.
+    assert.deepEqual(
+      [
+        await checksAbout(w, CHECK, first),
+        await checksAbout(w, CHECK, second),
+        await checksAbout(w, CHECK, third),
+      ],
+      [[check], [last], []],
+    );
     // It counts only while the check's own link names that very unit.
     assert.match(
       (await said(w.move(UNIT, second, 'checked'))) ?? 'free',

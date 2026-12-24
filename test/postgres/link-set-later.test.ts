@@ -1,4 +1,4 @@
-// postgres-suite: postgres-131 (estimate 234 s)
+// postgres-suite: postgres-223 (estimate 234 s)
 /**
  * LINK-SET-LATER S1 (docs/design-notes/LINK-SET-LATER.md §2, §3, §6; ADR-0052
  * §4 amended 2026-12-06; confirm2 B1-B4): a link is set, changed or cleared

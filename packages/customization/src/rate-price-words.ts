@@ -12,6 +12,7 @@ import {
   BillingRoleBindingsSchema,
   runtimeBillingRoles,
 } from '../../canonical-model/src/billing-role-sources.js';
+import { UNUSED_TIME_LABEL } from './unused-time-draft.js';
 import { zoneOffsetSeconds } from '../../canonical-model/src/date-time-field.js';
 import { bindingWords } from './billing-binding.js';
 import {
@@ -249,6 +250,20 @@ export function overBilledWords(
   return over.goesOn
     ? `Billed ${amount} more than the time costs so far; it is taken off the next bills, or credit it. After a credit, bill that part by hand: the next bills still take it off.`
     : `Billed ${amount} more than the time costs; no later bill can take it off, so credit it.`;
+}
+/** CREDIT-AHEAD-1: time billed ahead that a rule gives back when it is not used. */
+export function unusedTimeWords(over: {
+  readonly cents: string;
+  readonly ended: boolean;
+  readonly sameQuantity: boolean;
+}): string {
+  const amount = centsWords(BigInt(over.cents));
+  const billed = `Billed ${amount} ahead for time that is not used`;
+  return !over.ended
+    ? `${billed}, as the dates stand now. It can be credited once the time has ended.`
+    : over.sameQuantity
+      ? `${billed}. “${UNUSED_TIME_LABEL}” makes the credit note as a draft; nothing is credited until a person issues it.`
+      : `${billed}, by the quantity this record has now, which is not the one that was billed. Credit it by hand after checking since when the quantity changed.`;
 }
 /** The same for a person who may not see the amounts. */
 export const OVER_BILLED_UNSEEN =

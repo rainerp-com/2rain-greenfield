@@ -122,12 +122,11 @@ function percentageAgrees(
     plan.slots.some((slot) => {
       const was = before[slot.id],
         is = t.values[slot.id];
-      return was === undefined || is === undefined
-        ? was !== is
-        : slot.kind !== 'money' ||
-            decimal(lessPercent(was, percentOff, slot.scale)).compare(
-              decimal(is),
-            ) !== 0;
+      if (was === undefined || is === undefined) return was !== is;
+      // It is off the prices; the rate of a fee stays what it was.
+      const agreed =
+        slot.kind === 'money' ? lessPercent(was, percentOff, slot.scale) : was;
+      return decimal(agreed).compare(decimal(is)) !== 0;
     })
   )
     throw new Error('The agreed percentage does not give these prices');

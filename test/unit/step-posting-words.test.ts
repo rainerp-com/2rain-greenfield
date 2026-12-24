@@ -72,7 +72,7 @@ const targetOf = (authored: Row) =>
 const UNDATED =
   /No step of “Finish” dates the Invoice it issues, and the books need its Document date/u;
 const TWO =
-  /the books take one entry at a time, so there “Finish” is refused each time/u;
+  /The books take such a document only by itself, so in a company that books both, “Finish” is refused each time/u;
 
 test('a list that issues without a date step: the owner reads which step is missing, is offered it, and the approver reads the same', () => {
   const made = design([orderStep('Finish', { operation: BILL })]);
@@ -142,29 +142,62 @@ test('a list that issues without a date step: the owner reads which step is miss
   );
 });
 
-test('taking parts at their cost and issuing into the books in one list: the owner and the approver read what such a company cannot do', () => {
+test('parts at their cost and a customer’s invoice go into the books in one list, and nobody is warned; with a credit or a supplier’s bill the owner and the approver read that it cannot be done', () => {
   const costed = postingBefore([tax!, posting!], { costed: true });
   const steps = [...postingSteps(costed), dateInvoice(costed)];
-  assert.match(
-    stepListSentences(costed as never, design(steps, costed) as never).join(
-      ' ',
-    ),
-    TWO,
-  );
+  const all = design(steps, costed);
   const without = design(
     steps.filter((one) => (one as unknown as Row).operation !== ISSUE),
     costed,
   );
-  const target = targetOf(without);
-  const move = target.moves.find(({ action }) => action === 'Finish')!;
-  assert.match(
+  /** What both of them read when Issue is of an open item that is `other`. */
+  const said = (other: Row) => {
+    const as = (authored: Row): Row => ({
+      ...authored,
+      openItems: (authored.openItems as Row[]).map((item) => ({
+        ...item,
+        ...other,
+      })),
+    });
+    const target = targetOf(as(without));
+    return [
+      stepListSentences(costed as never, as(all) as never).join(' '),
+      linkedStepSentence(
+        target,
+        target.moves.find(({ action }) => action === 'Finish')!,
+        target.posts!.find(({ operation }) => operation === ISSUE)!,
+      ),
+    ];
+  };
+  for (const words of said({})) assert.doesNotMatch(words, TWO);
+  for (const other of [
+    { direction: 'payable', side: 'credit' },
+    { side: 'credit' },
+    { credits: {} },
+  ])
+    for (const words of said(other))
+      assert.match(words, TWO, JSON.stringify(other));
+  // The action's own posting rule posts the record too: one more entry.
+  const finish = (all.stateMachines as Row[])
+    .flatMap(({ transitions }) => transitions as Row[])
+    .find(({ label }) => label === 'Finish')!;
+  const ruled = (authored: Row): Row => ({
+    ...authored,
+    postingRules: [{ postStepId: finish.transitionId }],
+  });
+  const target = targetOf(ruled(without));
+  for (const words of [
+    stepListSentences(costed as never, ruled(all) as never).join(' '),
     linkedStepSentence(
       target,
-      move,
+      target.moves.find(({ action }) => action === 'Finish')!,
       target.posts!.find(({ operation }) => operation === ISSUE)!,
     ),
-    TWO,
-  );
+  ])
+    assert.match(
+      words,
+      /“Finish” also posts the record itself into the books, by its posting rule\..*“Finish” is refused each time/u,
+    );
   // Quantities only: one entry, nothing to warn of.
   assert.doesNotMatch(
     stepListSentences(
@@ -347,7 +380,7 @@ test('each refusal of Issue inside a list says what to do, and none opens a reco
       'ledger.unmappedRole: northstar.ledger:role.revenue ',
       /No account is set up for this posting/u,
     ],
-    ['ledger.oneEntryPerTransaction', /one entry at a time/u],
+    ['ledger.oneEntryPerTransaction', /these two only one at a time/u],
     ['openItem.lineTaxCodeMissing', /has no tax code/u],
     ['openItem.somethingElse', /do the steps one by one: “Bill work order”/u],
   ] as const) {
@@ -382,7 +415,7 @@ test('nothing to take, or nothing to bill: the form says it when the step is add
   const refused = (
     kind: 'makeSlip' | 'billLines',
     error: Error,
-    instead: readonly string[],
+    instead: readonly { label: string; leaves?: 'bill' | 'take' }[],
   ) =>
     stepActionRefusal(error, {
       kind,
@@ -395,15 +428,58 @@ test('nothing to take, or nothing to bill: the form says it when the step is add
     { name: 'LineStockDraftRefusal' },
   );
   assert.match(
-    refused('makeSlip', take, ['Write off']),
-    /“Finish” also takes parts, so nothing of it was done: .* put that slip back and press “Finish” again\. Or press “Write off”, which leads to the same stage without it\./u,
+    refused('makeSlip', take, [{ label: 'Write off', leaves: 'bill' }]),
+    /“Finish” also takes parts, so nothing of it was done: .* put that slip back and press “Finish” again\. Or press “Write off”, which leads to the same stage without it; it does not bill either\./u,
   );
   const bill = Object.assign(new Error('Nothing new to bill on J-1.'), {
     code: 'SEMANTIC_OPERATION_INPUT_INVALID',
   });
   assert.match(
     refused('billLines', bill, []),
-    /“Finish” also bills, .* No other action leads to the stage of “Finish”: ask whoever may change the application/u,
+    /“Finish” also bills, .* No other action that you may press leads to the stage of “Finish”: ask whoever may change the application/u,
+  );
+});
+
+test('a job whose lines are all free has a way on, and an approver who sees no lines is told why', () => {
+  const free = Object.assign(
+    new Error('Every line on J-1 is 0.00 or blank; nothing was billed.'),
+    { code: 'SEMANTIC_OPERATION_INPUT_INVALID' },
+  );
+  assert.match(
+    stepActionRefusal(free, {
+      kind: 'billLines',
+      step: 'Bill work order',
+      typeLabel: 'Work order',
+      press: {
+        action: 'Finish',
+        record: 'work order',
+        instead: [{ label: 'Write off', leaves: 'take' }],
+      },
+    }),
+    /give its line an amount and press “Finish” again\. Or press “Write off”, which leads to the same stage without it; it takes no parts either\./u,
+  );
+  const said = (lines: StepFigures['lines']) =>
+    approvalStepSentence(
+      {
+        operationId: ISSUE,
+        targetEntityId: 'i',
+        posts: true,
+        access: 'read',
+        figures: { ...figures, ...(lines ? { lines } : {}) },
+      },
+      [{ operationId: ISSUE, label: 'Issue' }] as never,
+      { target: 'Invoice', state: String },
+    );
+  assert.match(
+    said({ tables: [], queryIds: [] }),
+    /Its lines are not shown here: the page of that record has no table of them/u,
+  );
+  assert.doesNotMatch(
+    said({
+      tables: [{ title: 'Lines', columns: ['Item'], rows: [['A']] }],
+      queryIds: [],
+    }),
+    /Its lines/u,
   );
 });
 

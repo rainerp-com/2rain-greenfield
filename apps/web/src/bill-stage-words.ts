@@ -1,3 +1,4 @@
+import type { LineShares } from '../../../packages/postgres-provider/src/billed-shares-read.js';
 import {
   BY_HAND,
   billButtonsOf,
@@ -25,6 +26,13 @@ export interface UnbilledLinesGateway {
     button: DocumentGenerationDeclaration,
     recordId: string,
   ): Promise<UnbilledLines>;
+  /** EVERY-LINKED-1: per line billed in shares; null when it may not be told. */
+  shares?(
+    view: RequestRuntimeView,
+    company: string,
+    button: DocumentGenerationDeclaration,
+    recordId: string,
+  ): Promise<readonly LineShares[] | null>;
   drafts(
     view: RequestRuntimeView,
     company: string,
@@ -402,4 +410,38 @@ export function stoppedSources(
         : []),
     ].join(' ') || undefined
   );
+}
+
+/**
+ * EVERY-LINKED-1: "billed so far" of a record whose lines a button bills in
+ * shares, once for each table of lines; null in the place of one that this
+ * person may not be told. Empty for every other record.
+ */
+export async function billedSharesTold(
+  view: RequestRuntimeView,
+  gateway: UnbilledLinesGateway | undefined,
+  record: Pick<SemanticRecordDto, 'entityId' | 'recordId'>,
+  company: string,
+): Promise<readonly (readonly LineShares[] | null)[]> {
+  const told = new Map<string, readonly LineShares[] | null>();
+  for (const button of billButtonsOf(view, record.entityId)) {
+    const { target } = button;
+    if (target.kind !== 'bill' || target.lines.kind !== 'relation') continue;
+    const { relationId, amountFieldId, share } = target.lines;
+    if (!share) continue;
+    // Every bill of a line is told once, whichever button made it.
+    const key = JSON.stringify([
+      relationId,
+      amountFieldId,
+      share.depositFieldId,
+    ]);
+    if (!told.has(key))
+      told.set(
+        key,
+        (await gateway
+          ?.shares?.(view, company, button, record.recordId)
+          .catch(() => null)) ?? null,
+      );
+  }
+  return [...told.values()];
 }

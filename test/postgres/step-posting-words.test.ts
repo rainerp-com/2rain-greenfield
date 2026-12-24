@@ -1,4 +1,4 @@
-// postgres-suite: postgres-204 (estimate 230 s)
+// postgres-suite: postgres-219 (estimate 230 s)
 /**
  * STEPS-2, review round 1: a list that issues an invoice tells for whom, dated
  * when and due when, to the person and to the approver, and says of each
@@ -145,7 +145,7 @@ test('for whom, dated when and due when; and each refusal says what to do', asyn
     'W4: nothing new to bill: taken off the draft, or voided when issued, the lines are billed by the press and the job is Done',
     async () => {
       const said =
-        /Nothing new to bill .*“Finish” also bills, so nothing of it was done: a work order that was already billed by hand cannot be moved by it\. To have it billed here, take its lines off the draft they are on, or void the issued one, and press “Finish” again\. Or press “Write off”, which leads to the same stage without it\./u;
+        /Nothing new to bill .*“Finish” also bills, so nothing of it was done: a work order that was already billed by hand cannot be moved by it\. To have it billed here, take its lines off the draft they are on, or void the issued one, and press “Finish” again\. Or press “Write off”, which leads to the same stage without it; it takes no parts either\./u;
       const drafted = await newOrder('W4a', [['1', '20']], parts);
       const draft = await billByHand('W4a', drafted.id, {});
       assert.match((await s.page(drafted.id)).text, said);
@@ -178,13 +178,20 @@ test('for whom, dated when and due when; and each refusal says what to do', asyn
     'W8: nothing to take: a job whose parts were taken by hand is Done once that slip is back, one without parts by the button the sentence names',
     async () => {
       const said =
-        /left to take from stock\. “Finish” also takes parts, so nothing of it was done: a work order without parts, or whose parts were all taken by hand, cannot be moved by it\. .*put that slip back and press “Finish” again\. Or press “Write off”, which leads to the same stage without it\./u;
+        /left to take from stock\. “Finish” also takes parts, so nothing of it was done: a work order without parts, or whose parts were all taken by hand, cannot be moved by it\. .*put that slip back and press “Finish” again\. Or press “Write off”, which leads to the same stage without it; it does not bill either\./u;
       const { id } = await partlyBilled('W8a');
       await s.takeByHand(id);
       assert.match((await s.page(id)).text, said);
       await s.putBack(id);
       await (await s.page(id)).confirm();
       assert.equal((await left('W8a', id)).stage, 'done');
+      const free = await newOrder('W8c', [['1', '0']], parts);
+      assert.match(
+        (await s.page(free.id)).text,
+        /0\.00 or blank; nothing was billed\. “Finish” also bills, .*Or press “Write off”/u,
+      );
+      await s.press('work_order', 'action_write_off', free.id);
+      assert.equal((await left('W8c', free.id)).stage, 'done');
       const none = await newOrder('W8b', [], parts);
       assert.match((await s.page(none.id)).text, said);
       await s.press('work_order', 'action_write_off', none.id);
@@ -382,6 +389,25 @@ test('for whom, dated when and due when; and each refusal says what to do', asyn
       assert.deepEqual(
         (await s.invoices('W6')).map((row) => row.slice(1)),
         [['157.5', 'open']],
+      );
+    },
+  );
+
+  await t.test(
+    'BATCH-263: a button the person may not press is left out of the refusal, which says whom to ask instead',
+    async () => {
+      const none = await newOrder('W9', [], parts);
+      assert.match((await s.page(none.id)).text, /Or press “Write off”/u);
+      await s.revoke('custom_work_order_action_write_off');
+      const { text } = await s.page(none.id);
+      assert.doesNotMatch(
+        text,
+        /press “Write off”/u,
+        'a button this person may not press is named',
+      );
+      assert.match(
+        text,
+        /left to take from stock\. .*No other action that you may press leads to the stage of “Finish”: ask whoever may change the application/u,
       );
     },
   );

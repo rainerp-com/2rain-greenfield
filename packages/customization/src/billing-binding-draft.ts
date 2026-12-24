@@ -137,6 +137,8 @@ export interface RatePlanBindingTargets {
     readonly version: string;
     readonly serviceUnit: string;
     readonly components: readonly string[];
+    /** CREDIT-AHEAD-1: what each part charges for, when not all is time. */
+    readonly kinds?: Readonly<Record<string, 'time' | 'fee' | 'other'>>;
     /** BILLING-MANY-1: what it would bill and in which currency, listed once
      * a record type is billed: no two bindings rate the same time or meter. */
     readonly bills?: BilledWork;
@@ -184,7 +186,36 @@ export interface RatePlanBindingTargets {
     /** Plain text fields of its lines, one of which may take the reason for
      * each amount; absent when they have none. */
     readonly lineTexts?: readonly BindingChoice[];
+    /** CREDIT-AHEAD-1: the credit note whose lines take its lines back, a text
+     * of those lines, and the record types whose button drafts it for time
+     * not used already. Absent when there is none. */
+    readonly credit?: {
+      readonly entityId: string;
+      readonly describe?: string;
+      readonly unusedFor: readonly string[];
+    };
   }[];
+}
+
+/** Which parts of a plan take a billing time: its time and recurring fees. */
+function partKinds(
+  plan: Row,
+): Pick<RatePlanBindingTargets['plans'][number], 'kinds'> {
+  const parts = rows(plan, 'components');
+  if (parts.every((c) => c.kind === 'time')) return {};
+  return {
+    kinds: Object.fromEntries(
+      parts.map((c) => [
+        String(c.id),
+        c.kind === 'time'
+          ? 'time'
+          : c.kind === 'fixed' &&
+              (c.occurrence as Row | undefined)?.kind === 'recurring'
+            ? 'fee'
+            : 'other',
+      ]),
+    ),
+  };
 }
 
 /** The drafted choice: the member without `schemaVersion` and `ids`. */
@@ -352,6 +383,30 @@ export function ratePlanBindingTargets(
   let invoices: RatePlanBindingTargets['invoices'] = [];
   try {
     const bound = bindOpenItems(catalogDefinition(source));
+    const creditOf = (invoiceId: string) => {
+      if (bound.status !== 'bound') return undefined;
+      const item = [...bound.binding.operations.values()]
+        .flatMap((b) => (isOpenItemIssue(b) ? [b.item] : []))
+        .filter((i) => i.credits?.invoice.entityId === invoiceId && i.lines)
+        .sort((a, b) => a.entityId.localeCompare(b.entityId))[0];
+      if (!item) return undefined;
+      const describe = `${item.lines!.entityId.replace(':entity.', ':field.')}_item`;
+      return {
+        entityId: item.entityId,
+        ...(fields.some(
+          (f) =>
+            f.fieldId === describe &&
+            (f.fieldType as Row | undefined)?.kind === 'textFieldType',
+        ) && { describe }),
+        unusedFor: rows(source, 'documentGenerations').flatMap((g) => {
+          const target = g.target as Row;
+          return target.kind === 'unusedTime' &&
+            target.documentEntityId === item.entityId
+            ? [String(g.sourceEntityId)]
+            : [];
+        }),
+      };
+    };
     if (bound.status === 'bound')
       invoices = [...bound.binding.operations.values()]
         .flatMap((binding) => {
@@ -399,6 +454,9 @@ export function ratePlanBindingTargets(
                   : [],
               taxed: binding.tax?.lineTaxCodeFieldId !== undefined,
               ...(lineTexts.length && { lineTexts }),
+              ...(creditOf(item.entityId) && {
+                credit: creditOf(item.entityId)!,
+              }),
             },
           ];
         })
@@ -419,6 +477,7 @@ export function ratePlanBindingTargets(
         version: String(p.version),
         serviceUnit: String(p.serviceUnit),
         components: rows(p, 'components').map((c) => String(c.id)),
+        ...partKinds(p),
         ...(billed.size && {
           bills: billedWork(p),
           currency: String(p.currency),

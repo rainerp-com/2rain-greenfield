@@ -1,4 +1,4 @@
-// postgres-suite: postgres-289 (estimate 150 s)
+// postgres-suite: postgres-277 (estimate 150 s)
 /**
  * GREEN-TAG-1 (review round 4): after an exchange the booking is over, or the
  * record books the first unit again, and only then its own action brings the
@@ -6,6 +6,7 @@
  * press, in the warning, on the check's own link and in who has the unit.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test, { after } from 'node:test';
 import pg from 'pg';
 
@@ -14,6 +15,7 @@ import { BOOKS, HIRES, loaders } from '../helpers/booking-edges-hires.js';
 import { edgesRelease, edgesWorld } from '../helpers/booking-edges-world.js';
 import {
   CHECKS,
+  checksAbout,
   LABELS,
   linkOf,
   withChecks,
@@ -106,7 +108,24 @@ for (const [code, type, why, over] of [
       `The ${LABELS[type]} record it opens then has ${kind} Loader ${code}2, and this record no longer has it.`,
     ]);
     const reviewed = await w.review(type, rent.id, 'end');
-    const check = (await w.confirm(type, 'end', reviewed)).opened!.recordId;
+    // The confirmation arrives twice: one unit back, one check of it.
+    const key = randomUUID();
+    const check = (await w.confirm(type, 'end', reviewed, key)).opened!
+      .recordId;
+    const again = await w.confirm(type, 'end', reviewed, key).then(
+      ({ opened: made }) => made?.recordId ?? 'no check',
+      (error: unknown) => String(error),
+    );
+    assert.deepEqual(
+      await checksAbout(w, CHECK, second),
+      [check],
+      'one unit came back and has two checks',
+    );
+    assert.equal(again, check, 'the second arrival is not the first one again');
+    assert.deepEqual(
+      await checksAbout(w, CHECK, first),
+      checked ? [checked] : [],
+    );
     assert.equal(await w.state(UNIT, second), 'awaiting_check');
     const names = await linkOf(w, CHECK, check, 'loader');
     assert.deepEqual(

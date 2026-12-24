@@ -88,6 +88,11 @@ const HISTORY: Answers = {
     record_import_jobs staff_authentication_audit task_journal_dismissals
     task_journals trust_action_invocations work_log_entries
     work_log_records`),
+  'the locks one posting took, read only inside its own transaction': words(
+    `
+    ledger_entry_plans`,
+    'north_star_internal',
+  ),
   'files, messages and addresses stay with the record they are on': words(`
     address_geocodes communication_discussion_anchors
     communication_participants communication_record_links
@@ -392,6 +397,8 @@ const BLOCKS: Record<
   'button bill': 'what the button would still bill',
   'button create': 'makes a record that is asked like any other',
   'button credit': 'drafts a credit note, which is asked while it is open',
+  'button unusedTime':
+    'asked: the charge so far says what is billed ahead and not used, and its draft like any credit note',
   'bills relation': 'each line until an issued invoice holds it',
   'bills time': 'each entry until an issued invoice holds it',
   'bills taken': 'each slip line with goods out until an issued bill holds it',

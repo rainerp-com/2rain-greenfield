@@ -62,7 +62,7 @@ None made or widened (the reader agreed). Entries run under the role's Hand over
 `pr1-advance-time-not-seen`, `-dated-rule-not-seen`, `-stop-beside-agreed-end`, `-older-runtime-reads-it`, `-correction-lost-between-bills`, `-meter-hours-dropped`, `-settled-named-twice`, `-pause-still-charged`, `-late-entry-without-right`, `-exchange-leaves-it-open`, `-credit-counted-nowhere`, `-wait-refused`, `-return-refused-by-plan`, `-go-on-inside-a-bill`, `-undo-reaches-a-stop`; new: `-early-bill-blocks`, `-costless-period-hides-the-next`, `-second-early-bill-hidden`, `-late-readings-asked-last`, `-ended-hours-left-to-the-next-bill`.
 
 ## For the join
-- Migration 0272 is the next free number here (the brief said 0278): renumber it with the 18 older controls that name it. It restates `booking_fulfil` (0088), `booking_apply` and `booking_owner_live` (0254) whole, and swaps one check constraint so that only a stop may start later than it is recorded.
+- Migration 0278 (0272 in its lane, renumbered by BATCH-266 with the 18 older controls that name it). It restates `booking_fulfil` (0088), `booking_apply` and `booking_owner_live` (0254) whole, and swaps one check constraint so that only a stop may start later than it is recorded.
 - Reader rung 195. `test/unit/line-host.test.ts` lists it. CREDIT-AHEAD-1 merges next: three small conflicts; how is in the review of round 2, as for HIRE-CORRECT-1 and REPEAT-BILL-1.
 
 ## Not built, and what the owner may change

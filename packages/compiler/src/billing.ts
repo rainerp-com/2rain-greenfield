@@ -5,12 +5,17 @@ import {
   BILLING_TERMS_CAPABILITY,
   billingEvidenceQuery,
   type AuthoredBillingPlan,
+  hasBillingUnusedTimeCredit,
 } from '../../canonical-model/src/billing.js';
 import {
   isOpenItemIssue,
   bindOpenItems,
   draftLinesProblem,
 } from '../../canonical-model/src/open-item.js';
+import {
+  documentGenerationsOf,
+  UNUSED_TIME_NEEDS_BUTTON,
+} from '../../canonical-model/src/document-generation.js';
 import { bindProgress } from '../../canonical-model/src/progress.js';
 import { resolveEngineRoleSource } from '../../canonical-model/src/engine-role-source.js';
 import {
@@ -297,6 +302,17 @@ export function billingBindingProblem(
         billingDraftProblem(def, p, boundGenerates);
       if (problem) return problem;
     }
+    // CREDIT-AHEAD-1: money is promised back only where a button of the same
+    // record can draft it, so no approved rule promises what nobody can give.
+    if (
+      hasBillingUnusedTimeCredit(p) &&
+      !documentGenerationsOf(def).some(
+        (g) =>
+          g.target.kind === 'unusedTime' &&
+          g.sourceEntityId === source?.sourceEntity.targetId,
+      )
+    )
+      return `BILLING_DRAFT_TARGET_INVALID: ${UNUSED_TIME_NEEDS_BUTTON}`;
   }
   for (const op of def.operations)
     if (

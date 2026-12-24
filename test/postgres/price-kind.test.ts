@@ -1,4 +1,4 @@
-// postgres-suite: postgres-307 (estimate 260 s)
+// postgres-suite: postgres-316 (estimate 260 s)
 /**
  * PRICE-KIND-1 on PostgreSQL: a rule whose prices go by the booked one and its
  * kind. The two sets of the brief, typed on the record's own page, billed for

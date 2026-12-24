@@ -4,7 +4,28 @@ import type { RecordSupply } from '../../../packages/canonical-model/src/ordered
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
 import type { StockNumbersGateway } from './stock-numbers.js';
 import { dueAgainOf } from '../../../packages/canonical-model/src/due-again.js';
-import { slotBinding, type LiveBookings } from './booking-task.js';
+import {
+  recordTitle,
+  resolveWhen,
+  slotBinding,
+  WHEN_AT,
+  WHEN_OFFSET,
+  type LiveBookings,
+} from './booking-task.js';
+import {
+  isTextField,
+  keptWords,
+  renderWhenInput,
+} from './surface-composition.js';
+import { LATE_RECORD_NOTE } from '../../../packages/runtime/src/refusal-sentences.js';
+import {
+  linkableBooking,
+  ReviewedLinkedSteps,
+} from '../../../packages/canonical-model/src/linked-step.js';
+import type {
+  StatedMoment,
+  UnitStockRecord,
+} from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   bookingEndDay,
   DUE_SHOWS,
@@ -12,8 +33,10 @@ import {
   readDueAsk,
   type DuePageGateway,
 } from './due-again.js';
+import { billedSoFar } from '../../../packages/canonical-model/src/bill-share.js';
 import type { CreditsWaiting } from '../../../packages/canonical-model/src/credits-waiting.js';
 import {
+  billedSharesTold,
   moveBillStopWarning,
   stoppedSources,
   type UnbilledLinesGateway,
@@ -114,6 +137,7 @@ import {
 } from '../../../packages/canonical-model/src/record-template-content.js';
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  linkedStepEngineRefusal,
   linkedStepRefusalMessage,
   linkedStepRefusalReason,
   linkedStepRunLine,
@@ -2719,6 +2743,12 @@ async function renderSurfaceRuntimeWithDataInContext(
                     selection.selected.surfaceId,
                     selection.surfaces,
                     url.searchParams.get('openBalances'),
+                  )) +
+                  (await billedSharesPanel(
+                    view,
+                    gateways.unbilledLines,
+                    data.records[0],
+                    company,
                   )) +
                   (await heldMoneyDetails(
                     view,
@@ -6809,6 +6839,21 @@ async function submitSurfaceRuntimeIntentInContext(
           statusCode: 422,
           html: plainRefusalPage(`${operation.label}: not done`, plainSentence),
         };
+      // LEDGER-ENTRIES-1: this person had the review and said yes; in between
+      // somebody else issued it (an action that bills and issues, say).
+      if (
+        changed &&
+        error instanceof Error &&
+        error.message === 'openItem.unavailable'
+      )
+        return {
+          statusCode: 422,
+          html: plainRefusalPage(
+            `${operation.label}: not done`,
+            'This changed while you confirmed it, so nothing was done here. Somebody else may have issued it just now. Open it again to see how it stands; if it is still a draft, try again.',
+            backHere(requestUrl),
+          ),
+        };
       return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
     }
   };
@@ -6923,6 +6968,10 @@ async function submitSurfaceRuntimeIntentInContext(
     moveArguments?: Readonly<
       Record<string, RuntimeViewContract.ImmutableJsonValue>
     >,
+    /** DELIVER-UNIT-1: which step the booking or its stock refused. */
+    refusedAt?: ReturnType<typeof linkedStepEngineRefusal>,
+    /** When its units really left or came back: already read, or as typed. */
+    stated?: StatedMoment,
   ) => {
     const company = legalEntitySelectionForSurface(
       binding,
@@ -6939,8 +6988,8 @@ async function submitSurfaceRuntimeIntentInContext(
       company ?? '',
       targetLabel,
     );
-    try {
-      const prepared = await gateways.operationGateway.prepareMoveReview(
+    const reviewAt = (at: StatedMoment | undefined) =>
+      gateways.operationGateway.prepareMoveReview(
         view,
         gateways.operationMediation.issueInvocation(view, 'UI'),
         operation.operationId,
@@ -6948,7 +6997,42 @@ async function submitSurfaceRuntimeIntentInContext(
         company ?? '',
         moveArguments,
         drafts.describe,
+        at,
       );
+    try {
+      let prepared = await reviewAt(stated);
+      // DELIVER-UNIT-1: a typed time is read in the calendar the review names.
+      const timed = prepared.review.lines.find(({ moment }) => moment);
+      const when = timed && {
+        operation:
+          timed.operation === 'return'
+            ? ('return' as const)
+            : ('start' as const),
+        zone: timed.moment!.zone,
+        at: (submission[WHEN_AT] ?? '').trim(),
+        offset: (submission[WHEN_OFFSET] ?? '').trim(),
+        note: (submission[WHEN_NOTE] ?? '').trim(),
+        lateDays: timed.moment!.lateDays,
+        problem: '',
+      };
+      if (when && !when.at && when.note)
+        when.problem =
+          'The note goes with an earlier time. Enter that time too, or empty the note.';
+      if (when?.at && !stated) {
+        const read = resolveWhen(when.at, when.offset, when.zone);
+        if (read.kind === 'problem') when.problem = read.problem;
+        else if (read.kind === 'value') {
+          const at = new Date(read.instant).toISOString();
+          if (!when.note && Date.parse(at) < Date.parse(timed!.moment!.now))
+            when.problem = LATE_RECORD_NOTE;
+          else prepared = await reviewAt({ at, reason: when.note || null });
+        }
+      }
+      // A role that takes no earlier time is not asked for one.
+      const asked = when && when.lateDays !== null ? when : undefined;
+      const whenForm = asked
+        ? statedTimeForm(submission, requestUrl, asked)
+        : '';
       // STEPS-1 (c): the action's own rule refused in the rehearsal: its words.
       if (prepared.review.stopped) {
         const words =
@@ -6978,7 +7062,63 @@ async function submitSurfaceRuntimeIntentInContext(
             own?.effect.kind === 'transitionStateEffect'
               ? own.effect.entity.targetId
               : null;
+          // DELIVER-UNIT-1: the item and both places by name, each under the
+          // person's own read of it, as the booking's own button shows them.
+          const nameOf = async (of: UnitStockRecord) => {
+            const get = registeredSemanticQueryFromPinnedView(view, of.queryId);
+            return get
+              ? await recordTitle(
+                  view,
+                  get,
+                  of.recordId,
+                  company ?? null,
+                  gateways.queryGateway.invoke.bind(gateways.queryGateway),
+                  (fieldId) => isTextField(view, fieldId),
+                ).catch(() => null)
+              : null;
+          };
+          const stock = line.stock && {
+            item: await nameOf(line.stock.item),
+            from: await nameOf(line.stock.from),
+            to: await nameOf(line.stock.to),
+          };
+          const kept = line.kept && {
+            state: keptWords(view, line.kept),
+            heldBy: await Promise.all(
+              line.kept.heldBy.map(async ({ entityId, recordId }) => {
+                const name =
+                  recordId &&
+                  (await recordDisplayName(
+                    view,
+                    selection.surfaces,
+                    gateways,
+                    entityId,
+                    recordId,
+                    company ?? '',
+                  ));
+                return name ? `${targetLabel(entityId)} ${name}` : null;
+              }),
+            ),
+          };
+          const leaves = await Promise.all(
+            (line.leaves ?? []).map(({ entityId, recordId }) =>
+              recordDisplayName(
+                view,
+                selection.surfaces,
+                gateways,
+                entityId,
+                recordId,
+                company ?? '',
+              ),
+            ),
+          );
           return {
+            ...(leaves.length ? { leaves } : {}),
+            ...(line.opening
+              ? { opens: resourceLabel(view, line.opening.entityId) }
+              : {}),
+            ...(stock ? { stock } : {}),
+            ...(kept ? { kept } : {}),
             unitRole:
               typeof resource === 'string'
                 ? targetLabel(resource)
@@ -7019,6 +7159,33 @@ async function submitSurfaceRuntimeIntentInContext(
           };
         }),
       );
+      // DELIVER-UNIT-1: a refusal of the booking or its stock, with the names.
+      const saidBy = (at: number, code: string): string | null => {
+        const line = prepared.review.lines[at]!;
+        const step = catalog.find((op) => op.operationId === line.operationId);
+        const own = names[at]!;
+        return step && linkableBooking(step as never)?.stockOperationId
+          ? (bookingRefusal(
+              code,
+              line.operation ?? 'start',
+              {
+                unit: own.unitName ?? 'The unit',
+                owner: own.target.toLowerCase(),
+                role: own.unitRole,
+                zone: null,
+                pinnedDeadline: null,
+                verb: line.operation === 'return' ? 'return' : 'hand over',
+                states: null,
+              },
+              Date.now(),
+            )?.sentence ?? null)
+          : null;
+      };
+      const refusedLine = prepared.review.lines.findIndex(
+        ({ stepId }) => stepId === refusedAt?.stepId,
+      );
+      if (refusedAt && refusedLine >= 0)
+        note = saidBy(refusedLine, refusedAt.engineCode) ?? note;
       // LINKED-STEP-MOVE: a move step's line names B, its move and states.
       const moveNames = await Promise.all(
         (prepared.review.moveLines ?? []).map(async (line) => {
@@ -7069,25 +7236,27 @@ async function submitSurfaceRuntimeIntentInContext(
       const stepNameOf = (operationId: string) =>
         catalog.find((op) => op.operationId === operationId)?.label ??
         'This step';
+      const kindOf = (line: (typeof actionLines)[number]) =>
+        actionKind(
+          {
+            ...line,
+            operationKind: 'action',
+            time: 'confirmation',
+            whenLinkEmpty: 'stop',
+          },
+          catalog,
+          (
+            view.projections.surface.payload as {
+              readonly documentGenerations?: unknown;
+            }
+          ).documentGenerations,
+        );
       const actionTexts = await Promise.all(
         actionLines.map(async (line) => {
           const step = catalog.find(
             (op) => op.operationId === line.operationId,
           );
-          const kind = actionKind(
-            {
-              ...line,
-              operationKind: 'action',
-              time: 'confirmation',
-              whenLinkEmpty: 'stop',
-            },
-            catalog,
-            (
-              view.projections.surface.payload as {
-                readonly documentGenerations?: unknown;
-              }
-            ).documentGenerations,
-          );
+          const kind = kindOf(line);
           const typeLabel = targetLabel(line.targetEntityId);
           const own =
             ownEntity?.kind === 'transitionStateEffect' &&
@@ -7127,11 +7296,24 @@ async function submitSurfaceRuntimeIntentInContext(
                     record: targetLabel(
                       ownEntity.entity.targetId,
                     ).toLowerCase(),
-                    instead: actionsWithout(
-                      catalog,
-                      operation.operationId,
-                      line.operationId,
-                    ),
+                    // Asked only where a refusal may name them.
+                    instead:
+                      line.outcome === 'run'
+                        ? []
+                        : await actionsWithout(
+                            view,
+                            gateways,
+                            company ?? '',
+                            catalog,
+                            operation.operationId,
+                            line.operationId,
+                            actionLines.flatMap((one) => {
+                              const leaves = LEFT_UNDONE[kindOf(one) ?? ''];
+                              return leaves
+                                ? [{ operationId: one.operationId, leaves }]
+                                : [];
+                            }),
+                          ),
                   },
                 }
               : {}),
@@ -7157,11 +7339,23 @@ async function submitSurfaceRuntimeIntentInContext(
       );
       const summary = linkedStepSummary(
         prepared.review,
-        (line) => names[prepared.review.lines.indexOf(line)]!,
+        (line) => {
+          const at = prepared.review.lines.indexOf(line);
+          const refused = line.engineCode && saidBy(at, line.engineCode);
+          return { ...names[at]!, ...(refused ? { refused } : {}) };
+        },
         (line) => moveNames[(prepared.review.moveLines ?? []).indexOf(line)]!,
         (line) => actionTexts[actionLines.indexOf(line)]!,
       );
-      const text = `${note ? `${note} ` : ''}${summary.text}`;
+      // DELIVER-UNIT-1: a Return done here may open a record, as by hand.
+      const opens = opensSentence(
+        view,
+        prepared.review.lines.flatMap(({ outcome, operationId }) =>
+          outcome === 'return' ? [operationId] : [],
+        ),
+        (entityId) => resourceLabel(view, entityId),
+      );
+      const text = `${note ? `${note} ` : ''}${summary.text}${opens && summary.confirmable ? ` ${opens}` : ''}`;
       // ONE-DOOR-1: the action itself needs an approval and none covers the
       // record and its step as they are: asked for here, never confirmed.
       // STEPS-2: whoever asks for an approval of figures, or uses one, reads
@@ -7187,12 +7381,20 @@ async function submitSurfaceRuntimeIntentInContext(
       if (!prepared.grant || !summary.confirmable)
         return {
           statusCode: 422,
-          html: `<main role="alert" data-linked-step="refused"><h1>${escapeHtml(operation.label)} unavailable</h1><p>${escapeHtml(text)}</p></main>`,
+          html: `<main role="alert" data-linked-step="refused"><h1>${escapeHtml(operation.label)} unavailable</h1><p>${escapeHtml(text)}</p>${whenForm}</main>`,
+        };
+      // A time that cannot be used is put right before there is a yes.
+      if (when?.problem)
+        return {
+          statusCode: 422,
+          html: `<main data-linked-step="time"><h1>${escapeHtml(operation.label)}</h1>${whenForm}</main>`,
         };
       return renderConfirmationTransition(
         selection.selected,
         operation,
         {
+          // One form with the time: what the page posted goes along with it.
+          ...(asked ? withoutStatedTime(submission) : {}),
           operationId: operation.operationId,
           recordId: submission.recordId ?? '',
           idempotencyKey: note
@@ -7205,6 +7407,7 @@ async function submitSurfaceRuntimeIntentInContext(
         false,
         await heldWarning(operation.operationId),
         drafts.html() + stepFiguresHtml(actionLines, stepNameOf, reviewPairs),
+        asked ? statedTimeFields(asked) : '',
       );
     } catch {
       return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
@@ -7274,6 +7477,16 @@ async function submitSurfaceRuntimeIntentInContext(
         );
       return operationDiagnostic('OPERATION_CONFIRMATION_REQUIRED', 422);
     }
+    // DELIVER-UNIT-1: a time that is typed is never dropped: Confirm does what
+    // was reviewed only when that is what the page still says.
+    const asked = linked && unreviewedTime(submission, input.linkedSteps);
+    if (asked)
+      return showMoveReview(
+        asked === 'typed'
+          ? 'Nothing was confirmed yet: the time you entered had not been checked. It is used below; check it and confirm again.'
+          : undefined,
+        moveArgumentsOf(input),
+      );
   } else {
     try {
       input = operationInput(
@@ -7432,13 +7645,9 @@ async function submitSurfaceRuntimeIntentInContext(
             : stepRefusal === 'rule'
               ? (linkedStepRefusalMessage(error) ?? undefined)
               : undefined,
-        typeof input.arguments === 'object' &&
-          input.arguments !== null &&
-          !Array.isArray(input.arguments)
-          ? (input.arguments as Readonly<
-              Record<string, RuntimeViewContract.ImmutableJsonValue>
-            >)
-          : undefined,
+        moveArgumentsOf(input),
+        linkedStepEngineRefusal(error),
+        statedIn(input.linkedSteps),
       );
     if (
       issue &&
@@ -12449,6 +12658,8 @@ function renderConfirmationTransition(
   warning?: string,
   /** STEPS-1 (c): the drafts the action also makes, already rendered. */
   drafts = '',
+  /** DELIVER-UNIT-1: what is asked before the yes, sent along with it. */
+  fields = '',
 ): SurfaceRuntimeResponse {
   const requestLocation = new URL(requestUrl, 'http://surface-runtime.local');
   const action = `${requestLocation.pathname}${requestLocation.search}`;
@@ -12466,7 +12677,7 @@ function renderConfirmationTransition(
     ? `${changed ? '<p role="alert">The issue details changed. Review the updated figures and confirm again.</p>' : ''}<p>${escapeHtml(review.summary)}</p>${review.rows.length ? reviewPairs(review.columns, review.rows) : ''}${drafts}`
     : '';
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${warning ? `<p role="alert" data-held-money>${escapeHtml(warning)}</p>` : ''}${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability"><strong>Predicted effects</strong><p>The registered capability <code>${escapeHtml(operation.capabilityId)}</code> will validate this draft and append its declared business facts. The screen will wait for the committed result.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}"><button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">${review || warning ? 'Back to record' : 'Cancel'}</a></form></main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${warning ? `<p role="alert" data-held-money>${escapeHtml(warning)}</p>` : ''}${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability"><strong>Predicted effects</strong><p>The registered capability <code>${escapeHtml(operation.capabilityId)}</code> will validate this draft and append its declared business facts. The screen will wait for the committed result.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}">${fields}<button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">${review || warning ? 'Back to record' : 'Cancel'}</a></form></main></body></html>`,
     statusCode: 200,
   });
 }
@@ -14666,35 +14877,169 @@ export function linkedMoveArguments(
   return Object.keys(picked).length ? Object.freeze(picked) : undefined;
 }
 
+/** The note a late hand-over or return needs, beside its time. */
+const WHEN_NOTE = 'bookingWhenNote';
+/** DELIVER-UNIT-1: the time a refused confirmation carried, to read it again. */
+function statedIn(steps: unknown): StatedMoment | undefined {
+  return ReviewedLinkedSteps.safeParse(steps).data?.flatMap((step) =>
+    'stated' in step && step.stated ? [step.stated] : [],
+  )[0];
+}
+/** The zone the time was asked in, and the button that only reads it. */
+const WHEN_ZONE = 'bookingWhenZone';
+const WHEN_USE = 'bookingWhenUse';
+const STATED_TIME = [WHEN_AT, WHEN_OFFSET, WHEN_NOTE, WHEN_ZONE, WHEN_USE];
+interface AskedTime {
+  readonly operation: 'start' | 'return';
+  readonly zone: string | null;
+  readonly at: string;
+  readonly offset: string;
+  readonly note: string;
+  readonly lateDays: number | null;
+  readonly problem: string;
+}
+
+/** What the page posted, without the time, a confirmation or an approval. */
+const withoutStatedTime = (submission: SurfaceRuntimeSubmission) =>
+  Object.fromEntries(
+    Object.entries(submission).filter(
+      ([key]) =>
+        ![
+          'confirmationGrant',
+          'confirmed',
+          ASK_APPROVAL_FIELD,
+          ...STATED_TIME,
+        ].includes(key),
+    ),
+  );
+
+const moveArgumentsOf = (input: SurfaceOperationInput) =>
+  typeof input.arguments === 'object' &&
+  input.arguments !== null &&
+  !Array.isArray(input.arguments)
+    ? (input.arguments as Readonly<
+        Record<string, RuntimeViewContract.ImmutableJsonValue>
+      >)
+    : undefined;
+
+/**
+ * DELIVER-UNIT-1: whether the time on the page is not the one this yes was
+ * read with: `typed`, or `asked` when the person only wants it read. Null:
+ * confirm what was reviewed.
+ */
+function unreviewedTime(
+  submission: SurfaceRuntimeSubmission,
+  steps: unknown,
+): 'typed' | 'asked' | null {
+  if (submission[WHEN_USE] !== undefined) return 'asked';
+  if (submission[WHEN_AT] === undefined) return null;
+  const stated = statedIn(steps);
+  const note = (submission[WHEN_NOTE] ?? '').trim();
+  const read = resolveWhen(
+    submission[WHEN_AT].trim(),
+    (submission[WHEN_OFFSET] ?? '').trim(),
+    submission[WHEN_ZONE] || null,
+  );
+  const same =
+    read.kind === 'empty'
+      ? !stated && !note
+      : read.kind === 'value' &&
+        stated !== undefined &&
+        Date.parse(stated.at) === Date.parse(read.instant) &&
+        (stated.reason ?? '') === note;
+  return same ? null : 'typed';
+}
+
+/**
+ * The real time of the units an action hands over or takes back, asked as on
+ * the booking's own button. Its own button only reads the review again.
+ */
+function statedTimeFields(when: AskedTime): string {
+  const back =
+    when.lateDays === 0
+      ? 'An earlier time of today can be recorded, no earlier day.'
+      : `A time up to ${String(when.lateDays)} ${when.lateDays === 1 ? 'day' : 'days'} back can be recorded.`;
+  return `<div data-stated-time>${renderWhenInput(when.operation, when, when.zone, when.problem, when.problem !== '')}<small class="form-hint">${escapeHtml(back)}</small><label class="field">Note<input type="text" name="${WHEN_NOTE}" maxlength="1000" value="${escapeHtml(when.note)}"></label><input type="hidden" name="${WHEN_ZONE}" value="${escapeHtml(when.zone ?? '')}"><button class="secondary-action" type="submit" name="${WHEN_USE}" value="yes">Use this time</button></div>`;
+}
+
+/** The same alone, where there is nothing to confirm yet. */
+function statedTimeForm(
+  submission: SurfaceRuntimeSubmission,
+  requestUrl: string,
+  when: AskedTime,
+): string {
+  const { pathname, search } = new URL(
+    requestUrl,
+    'http://surface-runtime.local',
+  );
+  const kept = Object.entries(withoutStatedTime(submission))
+    .map(
+      ([key, value]) =>
+        `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
+    )
+    .join('');
+  return `<form method="post" action="${escapeHtml(pathname + search)}">${kept}${statedTimeFields(when)}</form>`;
+}
+
 /** B's block: a titled list, or nothing when no run names this record. */
 export function renderLinkedStepRuns(lines: readonly string[]): string {
   if (lines.length === 0) return '';
   return `<section class="linked-step-runs" data-linked-step-runs aria-label="Linked steps"><h2>Linked steps</h2><ul>${lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul></section>`;
 }
 
-/** STEPS-2: the other actions a person confirms from the same stage to the same
- * one that do not do this step, by their labels. */
-function actionsWithout(
+const LEFT_UNDONE: Readonly<Record<string, 'bill' | 'take' | undefined>> = {
+  billLines: 'bill',
+  makeSlip: 'take',
+};
+
+/** STEPS-2: the other actions from the same stage to the same one that do not do
+ * this step and that this person may press, with what else they leave undone. */
+async function actionsWithout(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: Pick<SurfaceRuntimeGateways, 'operationGateway'>,
+  company: string,
   catalog: readonly RegisteredOperationDefinition[],
   pressed: string,
   step: string,
-): readonly string[] {
+  /** The pressed action's own steps that bill, or that make a slip. */
+  others: readonly {
+    readonly operationId: string;
+    readonly leaves: 'bill' | 'take';
+  }[],
+): Promise<
+  readonly { readonly label: string; readonly leaves?: 'bill' | 'take' }[]
+> {
   const own = catalog.find(({ operationId }) => operationId === pressed);
   if (own?.effect.kind !== 'transitionStateEffect') return [];
   const { entity, fromStateId, toStateId } = own.effect;
-  return catalog.flatMap((op) =>
-    op.operationId !== pressed &&
-    op.lifecycle === 'active' &&
-    op.confirmation === 'humanRequired' &&
-    op.effect.kind === 'transitionStateEffect' &&
-    op.effect.entity.targetId === entity.targetId &&
-    op.effect.fromStateId === fromStateId &&
-    op.effect.toStateId === toStateId &&
-    !op.effect.linkedSteps?.some(({ operationId }) => operationId === step) &&
-    op.label
-      ? [op.label]
-      : [],
-  );
+  const found = [];
+  for (const op of catalog) {
+    if (
+      op.operationId === pressed ||
+      op.lifecycle !== 'active' ||
+      op.confirmation !== 'humanRequired' ||
+      op.effect.kind !== 'transitionStateEffect' ||
+      op.effect.entity.targetId !== entity.targetId ||
+      op.effect.fromStateId !== fromStateId ||
+      op.effect.toStateId !== toStateId ||
+      !op.label
+    )
+      continue;
+    const does = new Set(
+      op.effect.linkedSteps?.map(({ operationId }) => operationId),
+    );
+    const may =
+      !does.has(step) &&
+      (await gateways.operationGateway
+        .previewTaskEligibility(view, [op.operationId], company)
+        .catch(() => null)) === 'eligible';
+    if (!may) continue;
+    const left = others.find(
+      ({ operationId }) => operationId !== step && !does.has(operationId),
+    );
+    found.push({ label: op.label, ...(left ? { leaves: left.leaves } : {}) });
+  }
+  return found;
 }
 
 /** The number of an issued record, through the reader's own right, or null. */
@@ -15611,6 +15956,30 @@ function guideChanges(document: GuideDocument): string {
     body,
   );
 }
+
+/** EVERY-LINKED-1: what the bills of a record's lines charge so far. */
+export const billedSharesPanel = async (
+  ...asked: Parameters<typeof billedSharesTold>
+): Promise<string> =>
+  (await billedSharesTold(...asked))
+    .map((lines) => {
+      const body = !lines
+        ? '<p>Not shown to you.</p>'
+        : lines.length
+          ? `<ul>${lines
+              .map(
+                (line) =>
+                  `<li><strong>${escapeHtml(line.name)}</strong> ${billedSoFar(
+                    line,
+                  )
+                    .map((one) => `<p>${escapeHtml(one)}</p>`)
+                    .join('')}</li>`,
+              )
+              .join('')}</ul>`
+          : '<p>There is no line yet.</p>';
+      return `<section class="panel" aria-label="Billed so far"><h2>Billed so far</h2>${body}</section>`;
+    })
+    .join('');
 
 function guidePlaces(document: GuideDocument): string {
   if (!document.places.length)

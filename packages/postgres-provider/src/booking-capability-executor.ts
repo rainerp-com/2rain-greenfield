@@ -45,19 +45,21 @@ import {
   custodyBinding,
   CustodyBookingRefused,
   CustodyImageChanged,
-  lastStockedLeg,
   readCustodyImage,
   type CustodyImage,
   type CustodyPhase,
   type CustodySubject,
 } from './document-stock-custody.js';
+import type { UnitTransferRequest } from './inventory-posting-service.js';
 import {
-  INVENTORY_POSTING_CAPABILITY_ID,
-  INVENTORY_POSTING_CAPABILITY_VERSION,
-  PostgresInventoryPostingService,
-  unitTransferCompanionId,
-  type UnitTransferRequest,
-} from './inventory-posting-service.js';
+  attestUnitStock,
+  stockTransactionEntity,
+  unitStockKernel,
+  unitStockLeg,
+  unitStockRefusal,
+  unitStockSubject,
+  unitTransferRequest,
+} from './unit-stock-transfer.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
 import { reservedUnitRefusal } from './reserved-unit-refusal.js';
 import {
@@ -903,9 +905,7 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       .payload as StorageTargetPayloadV1;
     const booking = request.definition.booking;
     const operationId = movesStock(booking);
-    const transaction = storage.entities.find((e) =>
-      e.entityId.endsWith(':entity.inventory_transaction'),
-    );
+    const transaction = stockTransactionEntity(storage);
     if (!operationId || !transaction) return refused();
     const binding = custodyBinding(storage, operationId);
     const exchange = booking!.operation === 'swap';
@@ -919,29 +919,20 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     if (!booked) return null;
     const { unitId, inUse } = booked;
     const revision = Number(press.revision ?? booked.revision);
-    const of = (phase: CustodyPhase, leg: number | null) =>
-      unitTransferCompanionId(
-        binding,
-        transaction.entityId,
-        bookingId,
-        phase,
-        leg,
-      );
     const move = async (
       phase: CustodyPhase,
       unit: string,
       leg: number | null,
       confirmed: UnitMove['confirmed'],
     ): Promise<UnitMove> => {
-      const subject: CustodySubject = {
+      const subject = unitStockSubject(binding, transaction, {
         company,
         unitId: unit,
         bookingId,
         phase,
         effectiveAt,
         leg,
-        transactions: { out: of('out', leg), back: of('back', leg) },
-      };
+      });
       return {
         subject,
         image: await this.#readUnitImage(request, binding, subject),
@@ -961,14 +952,21 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     if (exchange && !inUse) return { binding, inUse, moves: [] };
     // The unit went out at its hand-over (no leg) or at an exchange: the last
     // of those, up to the revision named, that moved stock.
-    const leg = await this.#lastLeg(
-      request,
-      binding,
-      company,
-      [null, ...Array.from({ length: revision }, (_, i) => i + 1)].map((l) => ({
-        leg: l,
-        out: of('out', l),
-      })),
+    const leg = await withTrustedRequestTransaction(
+      this.service.pool,
+      request.context,
+      (client) =>
+        withModuleRuntimeRole(client, () =>
+          unitStockLeg(
+            client,
+            request.context,
+            binding,
+            transaction,
+            company,
+            bookingId,
+            revision,
+          ),
+        ),
     );
     const back =
       exchange && leg === undefined
@@ -1071,22 +1069,6 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     }
   }
 
-  #lastLeg(
-    request: Pick<Execution, 'context'>,
-    binding: UnitStock['binding'],
-    company: string,
-    legs: Parameters<typeof lastStockedLeg>[4],
-  ) {
-    return withTrustedRequestTransaction(
-      this.service.pool,
-      request.context,
-      (client) =>
-        withModuleRuntimeRole(client, () =>
-          lastStockedLeg(client, request.context, binding, company, legs),
-        ),
-    );
-  }
-
   #readUnitImage(
     request: Pick<Execution, 'context'>,
     binding: UnitStock['binding'],
@@ -1139,87 +1121,55 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     const projection = this.service.projection(
       PROJECTION_FAMILY_IDS.storageTarget,
     );
-    const storage = projection.payload as StorageTargetPayloadV1;
-    const kernel = new PostgresInventoryPostingService(
-      this.service.pool,
-      {
-        custody: binding,
-        capabilityId: INVENTORY_POSTING_CAPABILITY_ID,
-        capabilityVersion: INVENTORY_POSTING_CAPABILITY_VERSION,
-        dependencySetRoot: storage.documentStock!.dependencySetRoot,
-        releaseContentHash: this.service.releaseContentHash,
-        releaseId: this.service.releaseId,
-        storageTarget: storage,
-        storageTargetContentHash: projection.contentHash,
-      },
-      { currentInstant: this.service.currentInstant },
-    );
+    const release = {
+      pool: this.service.pool,
+      approvalPool: approvals,
+      releaseId: this.service.releaseId,
+      releaseContentHash: this.service.releaseContentHash,
+      storage: projection.payload as StorageTargetPayloadV1,
+      storageTargetContentHash: projection.contentHash,
+      currentInstant: this.service.currentInstant,
+    };
+    const kernel = unitStockKernel(release, binding);
     const slotId = request.definition.booking!.slotId;
     const exchange = request.definition.booking!.operation === 'swap';
-    const prepared = async ({
-      subject,
-      image: read,
-    }: UnitMove): Promise<UnitTransferRequest> => {
-      const image = read!;
-      const grantId = uuidV5(
-        verifiedGrantId,
-        `${request.idempotencyKey}\u0000${binding.operationId}\u0000${image.digest}`,
-      );
-      await approvals.query(
-        'SELECT platform.inventory_attest_document($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb)',
-        [
-          grantId,
-          context.tenantId,
-          context.environmentId,
-          context.principalId,
-          human,
-          view.release.releaseId,
-          view.pointer.fence,
-          binding.operationId,
-          subject.company,
-          binding.header.entityId,
-          subject.unitId,
-          image.revision,
-          image.digest,
-          request.channel,
-          JSON.stringify({
-            custody: {
-              bookingId: subject.bookingId,
-              phase: subject.phase,
-              requestKey: request.idempotencyKey,
-              ...(subject.leg !== null && { leg: subject.leg }),
-            },
-            effectiveAt: subject.effectiveAt,
-            lineEntity: binding.header.entityId,
-            lines: [image.line],
-          }),
-        ],
-      );
-      return {
-        ...view.pointer,
-        authorization: {
-          decision: 'ALLOW',
-          evaluatorVersion: request.policyEvaluatorVersion,
-          policyVersion: request.policyVersion,
-        },
+    const prepared = async ({ subject, image }: UnitMove) => {
+      const move = { subject, image: image! };
+      const press = {
+        context,
+        view,
+        channel: request.channel,
+        human,
+        grantId: uuidV5(
+          verifiedGrantId,
+          `${request.idempotencyKey}\u0000${binding.operationId}\u0000${move.image.digest}`,
+        ),
+        requestKey: request.idempotencyKey,
+      };
+      await attestUnitStock(release, binding, move, press);
+      return unitTransferRequest(move, {
+        ...press,
+        // The unit that comes back in an exchange has a receipt of its own.
+        ...(exchange && subject.phase === 'back'
+          ? {
+              idempotencyKey: uuidV5(
+                request.idempotencyKey,
+                'exchange\u0000back',
+              ),
+            }
+          : {}),
         booking: {
           operationId: request.definition.operationId,
           command,
           actor: bookingActor,
           ...(exchange && { exchanges: slotId }),
         },
-        channel: request.channel,
-        grantId,
-        humanId: human,
-        // The unit that comes back in an exchange has a receipt of its own.
-        idempotencyKey:
-          exchange && subject.phase === 'back'
-            ? uuidV5(request.idempotencyKey, 'exchange\u0000back')
-            : request.idempotencyKey,
-        image,
-        releaseId: view.release.releaseId,
-        subject,
-      };
+        authorization: {
+          decision: 'ALLOW',
+          evaluatorVersion: request.policyEvaluatorVersion,
+          policyVersion: request.policyVersion,
+        },
+      });
     };
     const post = async (moves: readonly UnitMove[]) => {
       const halves: UnitTransferRequest[] = [];
@@ -1258,39 +1208,20 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       )) as unknown as AppliedBooking;
     } catch (error) {
       if (error instanceof ExchangeMoveRefused) throw error.cause;
-      if (error instanceof CustodyBookingRefused) return refused(error.reason);
+      // BOOKED-STOCK-1: which order's reservation stands in the way.
       if (
-        error instanceof CustodyImageChanged ||
-        (error instanceof InventoryPostingError &&
-          (error.code === 'INVENTORY_POSTING_LOCK_TIMEOUT' ||
-            error.details.sqlstate === '40P01' ||
-            // booking.endpointChanged: the unit's booking moved under us.
-            error.details.sqlstate === '40001'))
+        error instanceof InventoryPostingError &&
+        error.code === 'FULFILLMENT_RESERVATION_SHORTAGE'
       )
-        return refused('booking.tryAgain');
-      // BOOKING-TIMES-1: stock refuses the time itself. The booking engine has
-      // the same words for a time that is still to come.
-      if (error instanceof InventoryPostingError) {
-        if (error.code === 'INVENTORY_PERIOD_CLOSED')
-          return refused('booking.stockPeriodClosed');
-        // BOOKED-STOCK-1: which order's reservation stands in the way.
-        if (error.code === 'FULFILLMENT_RESERVATION_SHORTAGE')
-          throw await reservedUnitRefusal(
-            this.service.queryGateway,
-            view,
-            // An order's hold stands in the way of the unit that goes out.
-            unitStock.moves.at(-1)!.subject,
-            error,
-          );
-        if (subject.effectiveAt !== null) {
-          if (error.code === 'INVENTORY_FORWARD_DATE_REFUSED')
-            return refused('booking.effectiveTimeOutsideBound');
-          if (error.code === 'INVENTORY_STOCK_NEGATIVE')
-            return refused('booking.stockShortThen');
-          if (error.details.reason === 'beforeBooks')
-            return refused('booking.beforeBooksStart');
-        }
-      }
+        throw await reservedUnitRefusal(
+          this.service.queryGateway,
+          view,
+          // An order's hold stands in the way of the unit that goes out.
+          unitStock.moves.at(-1)!.subject,
+          error,
+        );
+      const reason = unitStockRefusal(error, subject.effectiveAt !== null);
+      if (reason) return refused(reason);
       throw error;
     }
   }

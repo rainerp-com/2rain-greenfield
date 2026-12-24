@@ -1,0 +1,330 @@
+{
+  "version": 1,
+  "packet": "MANY-MAKERS-1",
+  "entries": [
+    {
+      "name": "mm-line-on-two-types",
+      "claim": "A line billed whole stands on one bill, whatever type of invoice: the database refuses the second when two buttons have both read that nobody bills it. The mutant asks for no other bill.",
+      "file": "db/migrations/0276_supplied_shares.sql",
+      "original": "      WHERE t.line_id = ANY(n.made)) THEN\n",
+      "replacement": "      WHERE false AND t.line_id = ANY(n.made)) THEN\n",
+      "test": {
+        "files": ["test/postgres/many-makers.test.ts"],
+        "namePattern": "both types at once: the database lets one of them have the line"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/many-makers.test.ts",
+          "name": "both types at once: the database lets one of them have the line",
+          "expected": "one line was billed on two types of invoice"
+        }
+      ]
+    },
+    {
+      "name": "mm-other-button-lines-withdrawn",
+      "claim": "A press adds and takes off only its own table's rows on the draft two buttons share. The mutant reads every row of the record type as its own, so the second press takes the first one's lines off.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "            billKeyPrefix(generation, bill, sourceId),\n          ],\n        )\n      ).rows.filter((row) => !row.released);",
+      "replacement": "            `${JSON.stringify([generation.sourceEntityId]).slice(0, -1)},`,\n          ],\n        )\n      ).rows.filter((row) => !row.released);",
+      "test": {
+        "files": ["test/postgres/many-makers.test.ts"],
+        "namePattern": "either order puts all on one draft, once"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/many-makers.test.ts",
+          "name": "either order puts all on one draft, once",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "mm-two-drafts",
+      "claim": "Two billing buttons pressed together share one draft: they wait for one key before they look for it. The mutant takes a key of its own for each button.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "        bill.documentEntityId,\n        sourceId,\n      );\n      // 2. The source",
+      "replacement": "        bill.documentEntityId + bill.lines.relationId,\n        sourceId,\n      );\n      // 2. The source",
+      "test": {
+        "files": ["test/postgres/many-makers.test.ts"],
+        "namePattern": "two buttons pressed together share one draft"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/many-makers.test.ts",
+          "name": "two buttons pressed together share one draft",
+          "expected": "the presses do not wait for one another at northstar.docgen.draft"
+        }
+      ]
+    },
+    {
+      "name": "mm-linked-made-twice",
+      "claim": "A record one press made for a whole linked record stands for every button of that record. The mutant lets the phase's own button, which copies a line table, make a second job.",
+      "file": "db/migrations/0274_docgen_raised_apart.sql",
+      "original": "coalesce(two.source_table, '')) THEN true\n",
+      "replacement": "coalesce(two.source_table, '')) THEN false\n",
+      "test": {
+        "files": ["test/postgres/many-makers-linked.test.ts"],
+        "namePattern": "the phase’s own button and the project’s press: one job, either way"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/many-makers-linked.test.ts",
+          "name": "the phase’s own button and the project’s press: one job, either way",
+          "expected": "accepted"
+        }
+      ]
+    },
+    {
+      "name": "mm-older-row-forgotten",
+      "claim": "A record raised before the store kept the table stands for the button that made it. The mutant forgets it, so the first button raises again.",
+      "file": "db/migrations/0274_docgen_raised_apart.sql",
+      "original": "      WHEN one.operation_id = two.operation_id THEN true\n",
+      "replacement": "      WHEN one.operation_id = two.operation_id THEN false\n",
+      "test": {
+        "files": ["test/postgres/many-makers.test.ts"],
+        "namePattern": "a record raised before the table was kept counts for its own button"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/many-makers.test.ts",
+          "name": "a record raised before the table was kept counts for its own button",
+          "expected": "accepted"
+        }
+      ]
+    },
+    {
+      "name": "mm-lost-button-doubt",
+      "claim": "Such a row whose button is gone stands for every button: a doubt refuses. The mutant looks for nothing.",
+      "file": "db/migrations/0274_docgen_raised_apart.sql",
+      "original": "        WHERE unknown.source_table IS NULL AND NOT EXISTS (SELECT\n",
+      "replacement": "        WHERE false AND unknown.source_table IS NULL AND NOT EXISTS (SELECT\n",
+      "test": {
+        "files": ["test/postgres/many-makers.test.ts"],
+        "namePattern": "a record raised before the table was kept counts for its own button"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/many-makers.test.ts",
+          "name": "a record raised before the table was kept counts for its own button",
+          "expected": "accepted"
+        }
+      ]
+    },
+    {
+      "name": "mm-stage-left-meanwhile",
+      "claim": "The linked records are read again under their keys and held: one that left its stage since the press read it stops the whole press. The mutant trusts the first reading.",
+      "file": "packages/postgres-provider/src/docgen-per-linked.ts",
+      "original": "  return planned.every(({ id, revision }) => {\n",
+      "replacement": "  return now.size >= 0 || planned.every(({ id, revision }) => {\n",
+      "test": {
+        "files": ["test/postgres/many-makers-linked.test.ts"],
+        "namePattern": "a phase that leaves the stage at that moment stops the press, or is made whole"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/many-makers-linked.test.ts",
+          "name": "a phase that leaves the stage at that moment stops the press, or is made whole",
+          "expected": "a job was made for a phase that left its stage"
+        }
+      ]
+    },
+    {
+      "name": "mm-other-company-made",
+      "claim": "The read itself tells a linked record of another company from the pressed record's own; the person's right to read it is asked besides. The mutant takes every one for its own.",
+      "file": "packages/postgres-provider/src/docgen-per-linked.ts",
+      "original": "              l.${identifier(entity.legalEntity!.column)} = $4::uuid AS own,\n",
+      "replacement": "              ($4::uuid IS NOT NULL) AS own,\n",
+      "test": {
+        "files": ["test/postgres/many-makers-linked.test.ts"],
+        "namePattern": "one of another company is counted, never named, and gets none"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/many-makers-linked.test.ts",
+          "name": "one of another company is counted, never named, and gets none",
+          "expected": "a record of another company was taken for one of this company"
+        }
+      ]
+    },
+    {
+      "name": "mm-unseen-made",
+      "claim": "A linked record the person may not read gets nothing and is said. The mutant keeps the ones without a readable name.",
+      "file": "packages/postgres-provider/src/docgen-per-linked.ts",
+      "original": "    .filter(({ label }) => label !== UNOPENABLE_RECORD)\n",
+      "replacement": "    .filter(({ label }) => label !== '')\n",
+      "test": {
+        "files": ["test/postgres/many-makers-linked.test.ts"],
+        "namePattern": "who may not read phases is told how many, and makes none"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/many-makers-linked.test.ts",
+          "name": "who may not read phases is told how many, and makes none",
+          "expected": "accepted"
+        }
+      ]
+    },
+    {
+      "name": "mm-over-the-cap",
+      "claim": "More than fifty refuses the whole press. The mutant looks at the reading limit only.",
+      "file": "packages/postgres-provider/src/docgen-per-linked.ts",
+      "original": "  return planned.length > DOCGEN_PER_LINKED_CAP\n",
+      "replacement": "  return planned.length > DOCGEN_PER_LINKED_READ_CAP\n",
+      "test": {
+        "files": ["test/postgres/many-makers-linked.test.ts"],
+        "namePattern": "fifty are made in one press, fifty-one are refused"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/many-makers-linked.test.ts",
+          "name": "fifty are made in one press, fifty-one are refused",
+          "expected": "accepted"
+        }
+      ]
+    },
+    {
+      "name": "mm-older-runtime-ignores",
+      "claim": "A release with a button for each linked record asks for the reader that knows it: an older runtime refuses it, and never makes one record for the pressed one instead.",
+      "file": "packages/compiler/src/projections.ts",
+      "original": "          ? DOCGEN_PER_LINKED_SURFACE_READER\n",
+      "replacement": "          ? DOCGEN_SURFACE_READER\n",
+      "test": {
+        "files": ["test/unit/many-makers.test.ts"],
+        "namePattern": "one for each linked record: every accepted one compiles, at its own reader"
+      },
+      "kills": [
+        {
+          "file": "test/unit/many-makers.test.ts",
+          "name": "(b) one for each linked record: every accepted one compiles, at its own reader",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "mm-by-hand-meanwhile",
+      "claim": "One made by hand after the press read its phases stops the press. The mutant trusts the first reading.",
+      "file": "packages/postgres-provider/src/docgen-per-linked.ts",
+      "original": "  return planned.every(({ id, revision }) => {\n",
+      "replacement": "  return now.size >= 0 || planned.every(({ id, revision }) => {\n",
+      "test": {
+        "files": ["test/postgres/many-makers-linked.test.ts"],
+        "namePattern": "one made by hand meanwhile stops the press"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/many-makers-linked.test.ts",
+          "name": "one made by hand meanwhile stops the press",
+          "expected": "a second job was made beside the one made by hand"
+        }
+      ]
+    },
+    {
+      "name": "mm-restored-beside",
+      "claim": "A job taken away cannot come back beside the one made since, whichever button made it. The mutant's restore looks for nothing.",
+      "file": "db/migrations/0274_docgen_raised_apart.sql",
+      "original": "      AND d.released_at IS NULL AND north_star_internal.docgen_raised_repeats(claim, d) LOOP\n",
+      "replacement": "      AND false AND north_star_internal.docgen_raised_repeats(claim, d) LOOP\n",
+      "test": {
+        "files": ["test/postgres/many-makers-linked.test.ts"],
+        "namePattern": "taken away, it is made once more; the first cannot come back beside it"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/many-makers-linked.test.ts",
+          "name": "taken away, it is made once more; the first cannot come back beside it",
+          "expected": "accepted"
+        }
+      ]
+    },
+    {
+      "name": "mm-press-again",
+      "claim": "The same press sent again names what it made, by its own key, also after a phase left its stage. The mutant finds nothing under the key.",
+      "file": "db/migrations/0274_docgen_raised_apart.sql",
+      "original": "        north_star_internal.trusted_environment_id(), press) AND d.legal_entity_id = company\n",
+      "replacement": "        north_star_internal.trusted_environment_id(), press) AND d.legal_entity_id = company AND false\n",
+      "test": {
+        "files": ["test/postgres/many-makers-linked.test.ts"],
+        "namePattern": "the same press again answers with what it made"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/many-makers-linked.test.ts",
+          "name": "the same press again answers with what it made",
+          "expected": "semantic operation execution failed"
+        }
+      ]
+    },
+    {
+      "name": "mm-some-of-them",
+      "claim": "All or none: when one is refused, none is made. The mutant makes the first and leaves the others out.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          for (const extra of raised?.further ?? []) {\n",
+      "replacement": "          for (const extra of raised?.further?.slice(0, 0) ?? []) {\n",
+      "test": {
+        "files": ["test/postgres/many-makers-linked.test.ts"],
+        "namePattern": "one refused, none made"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/many-makers-linked.test.ts",
+          "name": "one refused, none made",
+          "expected": "a press that could not make all of them did not say so"
+        }
+      ]
+    },
+    {
+      "name": "mm-lines-declared-later",
+      "claim": "A button that copied no lines raised the whole record: with lines, under the same ID, it raises nothing more. The mutant tells the two apart.",
+      "file": "db/migrations/0274_docgen_raised_apart.sql",
+      "original": " OR '' IN (one.source_table, two.source_table)\n",
+      "replacement": "\n",
+      "test": {
+        "files": ["test/postgres/many-makers.test.ts"],
+        "namePattern": "a button that copied no lines, declared again with lines, raises nothing more"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/many-makers.test.ts",
+          "name": "a button that copied no lines, declared again with lines, raises nothing more",
+          "expected": "a record was raised once more from the same one"
+        }
+      ]
+    },
+    {
+      "name": "mm-two-old-drafts",
+      "claim": "Of two drafts of one line from before 0275, only the first is issued. The mutant asks nothing at issue.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "    if (!drafted.length) return [];\n",
+      "replacement": "    if (drafted.length >= 0) return [];\n",
+      "test": {
+        "files": ["test/postgres/many-makers.test.ts"],
+        "namePattern": "of two drafts of one line from before, the first is issued and the second is not"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/many-makers.test.ts",
+          "name": "of two drafts of one line from before, the first is issued and the second is not",
+          "expected": "accepted"
+        }
+      ]
+    },
+    {
+      "name": "mm-some-unsaid",
+      "claim": "Over five hundred linked records refuse the press, counted as they were read. The mutant looks at what is left of the first five hundred.",
+      "file": "packages/postgres-provider/src/docgen-per-linked.ts",
+      "original": "  rows.length > DOCGEN_PER_LINKED_READ_CAP\n    ? tooMany(",
+      "replacement": "  rows.length > 2 * DOCGEN_PER_LINKED_READ_CAP\n    ? tooMany(",
+      "test": {
+        "files": ["test/postgres/many-makers-linked.test.ts"],
+        "namePattern": "over five hundred linked records are refused, none left out unsaid"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/many-makers-linked.test.ts",
+          "name": "over five hundred linked records are refused, none left out unsaid",
+          "expected": "accepted"
+        }
+      ]
+    }
+  ]
+}

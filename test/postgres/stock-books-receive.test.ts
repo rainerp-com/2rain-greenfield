@@ -1,4 +1,4 @@
-// postgres-suite: postgres-248 (estimate 66 s)
+// postgres-suite: postgres-300 (estimate 66 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -564,11 +564,18 @@ test(
                 })),
                 COMPANY,
               );
-              await assert.rejects(
-                books.submit(early),
-                { code: REFUSED, message: /Release the original receipt/u },
-                'a held receipt was reversed before its release',
-              );
+              // Kept until the hold is released: a red here must leave nothing
+              // held for the tests after it, which work on the same item.
+              const heldFirst = await assert
+                .rejects(
+                  books.submit(early),
+                  { code: REFUSED, message: /Release the original receipt/u },
+                  'a held receipt was reversed before its release',
+                )
+                .then(
+                  () => null,
+                  (error: unknown) => error,
+                );
               // No journal dated before the goods arrived.
               await assert.rejects(
                 release(
@@ -579,6 +586,7 @@ test(
                 'a release was dated before the receipt',
               );
               await release(decided!.transaction_id);
+              if (heldFirst) throw heldFirst;
               await assert.rejects(
                 release(decided!.transaction_id),
                 /stockAccounting\.notHeld/u,
@@ -869,13 +877,11 @@ test(
                 )
               ).rows[0]!;
               assert.equal(held.disposition, 'held');
-              assert.equal(
-                await count(
-                  'SELECT count(*) AS n FROM platform.stock_clearing_retirements WHERE movement_id=$1',
-                  [original[0]!.movement_id],
-                ),
-                1,
-                'a mirror did not retire the entitlement',
+              // Asked now, judged after the release: a red here must leave
+              // nothing held for the test after it, on the same item.
+              const retired = await count(
+                'SELECT count(*) AS n FROM platform.stock_clearing_retirements WHERE movement_id=$1',
+                [original[0]!.movement_id],
               );
               const bill = await pool.connect();
               let waited = false;
@@ -908,6 +914,11 @@ test(
                 await bill.query('ROLLBACK').catch(() => undefined);
                 bill.release();
               }
+              assert.equal(
+                retired,
+                1,
+                'a mirror did not retire the entitlement',
+              );
               assert.ok(
                 waited,
                 'releasing a held mirror did not wait for the entitlement a bill holds',

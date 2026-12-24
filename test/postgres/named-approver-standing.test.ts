@@ -1,4 +1,4 @@
-// postgres-suite: postgres-215 (estimate 300 s)
+// postgres-suite: postgres-154 (estimate 300 s)
 /**
  * APPROVAL-FORM-2, review finding S1: the owner approves alone only while
  * nobody else stands in the role that approves, whatever version of the role

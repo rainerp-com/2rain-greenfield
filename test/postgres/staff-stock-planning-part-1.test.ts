@@ -1,4 +1,4 @@
-// postgres-suite: postgres-7 (estimate 768 s)
+// postgres-suite: postgres-5 (estimate 768 s)
 /**
  * CI-SPEED-1: part 1 of 2 of staff-stock-planning.test.ts, split by top-level
  * test with no test changed; the shared world is ../helpers/staff-stock-planning-suite.ts.

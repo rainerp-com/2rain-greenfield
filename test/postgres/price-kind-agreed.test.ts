@@ -1,4 +1,4 @@
-// postgres-suite: postgres-302 (estimate 200 s)
+// postgres-suite: postgres-316 (estimate 200 s)
 /**
  * PRICE-KIND-1, review round 1, on PostgreSQL: a price agreed on a record in
  * the middle of it. The time stays one stretch: what is still to be charged is
@@ -26,6 +26,7 @@ import {
   databaseSize,
   DAY,
   HOUR,
+  type HireRule,
   withHires,
   words,
 } from '../helpers/rate-hires.js';
@@ -43,6 +44,16 @@ const SAWS = {
   units: ['day'],
   prices: [],
 } as const;
+/** Collected before the agreed start it is charged from that start. */
+const OVENS = {
+  ...MIXERS,
+  local: 'custom_oven_hires',
+  label: 'Oven hires',
+  tools: 'Ovens',
+  kinds: 'Widths',
+  rule: 'Oven rates',
+  earlyStart: 'agreedStart',
+} as const satisfies HireRule;
 /** Billed as soon as 28 days cannot cost more. */
 const LIFTS = {
   ...PUMPS,
@@ -60,13 +71,14 @@ test(
   async (t) => {
     await withHires(
       'price-kind-agreed',
-      [MIXERS, SAWS, LIFTS],
+      [MIXERS, SAWS, LIFTS, OVENS],
       false,
       async (world) => {
         const { hire, pool } = world;
         const kinds = {
           mixer: await named(world, 'sizes', 'Small'),
           medium: await named(world, 'sizes', 'Medium'),
+          oven: await named(world, 'widths', 'Wide'),
           saw: await named(world, 'models', 'Small'),
           lift: await named(world, 'heights', 'Low'),
           high: await named(world, 'heights', 'High'),
@@ -390,6 +402,41 @@ test(
               words(await on.get(true)),
               /billed through 2026-05-10, .* keeps it too, until another agreed price counts\. From 2026-05-17 on, this record is charged CAD 81\.00 per day/u,
             );
+          },
+        );
+
+        await t.test(
+          'collected the day before the agreed start, dearer from that start: the page, the bill and ten per cent off are of the start',
+          async () => {
+            const early = async () => {
+              const on = await hire(OVENS, '2026-01-01T09:00', 70);
+              on.next.kind = kinds.oven;
+              on.next.booking = await on.book(70, -17 * HOUR);
+              return on;
+            };
+            const one = await early();
+            const two = await early();
+            for (const [week, from] of [
+              ['330.00', '2025-11-01'],
+              ['350.00', '2026-01-01'],
+            ] as const)
+              await publish(one, 'group', ['90.00', week, '840.00'], {
+                priceFrom: from,
+              });
+            for (const on of [one, two]) await on.out(null, 70, -17 * HOUR);
+            await one.elapsed(DAY);
+            assert.match(
+              words(await one.get(true)),
+              /this record is charged CAD 90\.00 per day, CAD 350\.00 per week/u,
+              'the page asks about the hand-over, the bill about the start',
+            );
+            assert.match(
+              await confirm(two, await percentOff(two, '10')),
+              /10% off, which is CAD 81\.00 per day, CAD 315\.00 per week/u,
+            );
+            for (const on of [one, two]) await billed(on, 1);
+            assert.deepEqual(await cents(one), ['35000']);
+            assert.deepEqual(await cents(two), ['31500']);
           },
         );
 

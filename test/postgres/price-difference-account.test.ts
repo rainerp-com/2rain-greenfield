@@ -1,4 +1,4 @@
-// postgres-suite: postgres-219 (estimate 12 s)
+// postgres-suite: postgres-206 (estimate 12 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -67,7 +67,8 @@ test('SUPPLIER-CREDIT-1: the Price difference account is in the newest starter o
           )
         ).rows,
         [
-          { proname: 'open_item_post_plan' },
+          // 0262 wraps it: the plan's own body stands under this name since.
+          { proname: 'open_item_post_credit_plan' },
           { proname: 'supplier_credit_complete' },
         ],
         'another database function posts to Price difference',

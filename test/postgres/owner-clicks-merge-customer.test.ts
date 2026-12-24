@@ -1,4 +1,4 @@
-// postgres-suite: postgres-215 (estimate 180 s)
+// postgres-suite: postgres-152 (estimate 180 s)
 /**
  * MERGE-RECORDS-1, clicked: one customer was entered twice. While the
  * duplicate has an open order, an unpaid invoice or unused money, the merge is
@@ -70,7 +70,7 @@ test('a customer is merged only when nothing is owed or open under it', async (t
     const unused = await look();
     assert.match(unused, /Customer payments: /u);
     await o.visit(paymentPage);
-    await applyTo(o, `${invoice.number} · CAD 35.00`, '35.00');
+    await applyTo(o, `${invoice.called} · CAD 35.00`, '35.00');
     await o.visit(order);
     await move(o, 'Close');
     mark('paid and closed');

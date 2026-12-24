@@ -241,7 +241,7 @@ test('every refusal that carries a sentence is known to the opened record, to th
       .filter((file) => file.endsWith('.ts'))
       .flatMap((file) => [
         ...readFileSync(at + file, 'utf8').matchAll(
-          /'((?:MODULE|LINE_STOCK|INVENTORY|ORDERED)_[A-Z_]+)'/gu,
+          /'((?:MODULE|LINE_STOCK|INVENTORY|ORDERED|DOCGEN)_[A-Z_]+)'/gu,
         ),
       ])
       .map((found) => found[1]!),

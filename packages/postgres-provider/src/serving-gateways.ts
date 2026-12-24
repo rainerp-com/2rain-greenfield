@@ -98,6 +98,7 @@ import {
   SemanticOperationGateway,
   SEMANTIC_OPERATION_REQUEST_VERSION,
   parsePinnedOperationCatalog,
+  recordsPostByStep,
   type SemanticOperationMediationAuthority,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import {
@@ -251,6 +252,13 @@ export function composeServingGateways(
             reviewedInput:
               operationMediation.reviewedInput.bind(operationMediation),
             approvalPool: options.approvalPool,
+            stockRelease: async (releaseId) => {
+              const release = await servingFor(releaseId);
+              return {
+                storage: release.storageTarget,
+                storageTargetContentHash: release.storageTargetHash,
+              };
+            },
           },
         }),
       },
@@ -403,6 +411,8 @@ export function composeServingGateways(
         }),
       storageTargetHash: release.projection(PROJECTION_FAMILY_IDS.storageTarget)
         .contentHash,
+      storageTarget: release.projection(PROJECTION_FAMILY_IDS.storageTarget)
+        .payload as unknown as StorageTargetPayloadV1,
       documentFields: documentOptions
         ? new Map(
             parseNormalizedApplicationPackageJson(
@@ -677,6 +687,8 @@ interface ReleaseServing {
   readonly storage: StorageTargetPayloadV1 | null;
   readonly openItems: () => OpenAccountsRelease;
   readonly storageTargetHash: string;
+  /** DELIVER-UNIT-1: the plan as stored, which the stock kernel compares. */
+  readonly storageTarget: StorageTargetPayloadV1;
   readonly operationGateway: SemanticOperationGateway;
   readonly policy: PostgresCurrentPolicyGateway;
   readonly queryGateway: SemanticQueryGateway;
@@ -984,6 +996,8 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
   override async readStepPostings(
     ...args: Parameters<SemanticOperationGateway['readStepPostings']>
   ) {
+    // The page's snapshot ends only where there can be something to read.
+    if (!recordsPostByStep(args[0], args[1])) return [];
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.readStepPostings(...args));
   }

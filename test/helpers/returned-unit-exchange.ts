@@ -4,6 +4,7 @@
  * (`returned-unit-exchange*.test.ts`).
  */
 import assert from 'node:assert/strict';
+import pg from 'pg';
 
 import {
   applyCustomizationPatches,
@@ -158,3 +159,27 @@ export const linkOf = (
     });
     return records[0]?.relationLabels?.[relationId]?.recordId ?? null;
   });
+
+/** Every check about this unit, from the database's own log of what was made:
+ * a second one counts although no page shows it. */
+export async function checksAbout(
+  w: Awaited<ReturnType<typeof edgesWorld>>,
+  type: string,
+  unit: string,
+): Promise<string[]> {
+  const admin = new pg.Client({ connectionString: w.world.databaseUrl });
+  await admin.connect();
+  try {
+    const { rows } = await admin.query<{ id: string }>(
+      `SELECT DISTINCT record_id::text AS id FROM platform.record_creation_occurrences
+        WHERE kind='created' AND record_type=$1`,
+      [entity(type)],
+    );
+    const about: string[] = [];
+    for (const { id } of rows)
+      if ((await linkOf(w, type, id, 'loader')) === unit) about.push(id);
+    return about.sort();
+  } finally {
+    await admin.end();
+  }
+}

@@ -888,6 +888,16 @@ test('a percentage agreed later follows its new rate from its day', () => {
   const free = agreedFrom(rule, 7, { ...SMALL, fee: '0' } as Values, 7.5);
   assert.equal(fee([kind], 28), '10080');
   assert.equal(fee([kind, free], 28), '3960', '12% of the billed 330.00 only');
+  // Ten per cent off is off the prices: the rate stays 12, or is refused.
+  const off = (rate: string) =>
+    agreedFrom(rule, 7, { ...TENTH, fee: rate } as Values, 7.5, {
+      agreed: { percentOff: '10', before: { ...SMALL, fee: '12' } },
+    });
+  assert.equal(fee([kind, off('12')], 28), '9468', '12% of 789.00');
+  assert.throws(
+    () => fee([kind, off('10.8')], 28),
+    /The agreed percentage does not give these prices/u,
+  );
   // 12% of 330.00 and 5% of 756.00 less 297.00.
   const less = agreedFrom(rule, 7, { ...TENTH, fee: '5' } as Values, 7.5);
   assert.equal(fee([kind, less], 28), '6255');

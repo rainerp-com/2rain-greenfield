@@ -1,7 +1,7 @@
 # FACTS-1 — What one block knows about a record, the rules of every action may ask
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by batch 262; full CI green there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51456582213
 Branch `packet/FACTS-1` from `packet/GREEN-TAG-1` (88d578bd1) with `packet/BATCH-258` (ac148fb0c) merged in. Critical: rights to read, locks, one migration (0267). No table, permission, role, grant, dependency or AI exception added.
 
 ## What it does

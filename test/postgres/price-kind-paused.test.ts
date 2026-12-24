@@ -1,4 +1,4 @@
-// postgres-suite: postgres-305 (estimate 130 s)
+// postgres-suite: postgres-315 (estimate 130 s)
 /**
  * PRICE-KIND-1 beside PAUSE-RENT-1 and FEE-28-1 on PostgreSQL: a price agreed
  * on a record in the middle of it, with time that is not charged and with a
@@ -10,6 +10,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { AHEAD_PLAN } from '../helpers/credit-ahead-plan.js';
 import { publishedEarlier } from '../helpers/hire-invoices.js';
 import { pauseSteps } from '../helpers/pause-steps.js';
 import {
@@ -35,7 +36,11 @@ import {
 const START = '2026-05-04T09:00';
 const at = (days: number) =>
   new Date(Date.parse('2026-05-04T15:00:00.000Z') + days * DAY).toISOString();
-const DRILLS = { ...MIXERS, downTime: true } as const satisfies HireRule;
+const DRILLS = {
+  ...MIXERS,
+  downTime: true,
+  chargeStop: true,
+} as const satisfies HireRule;
 const LIFTS = {
   ...PUMPS,
   local: 'custom_lift_hires',
@@ -46,6 +51,16 @@ const LIFTS = {
   rule: 'Lift rates',
   percentages: ['Waiver'],
 } as const satisfies HireRule;
+/** 28 days billed ahead; what is not used after an early return comes back. */
+const RIGS = {
+  ...PUMPS,
+  local: 'custom_rig_hires',
+  label: 'Rig hires',
+  tools: 'Rigs',
+  kinds: 'Makes',
+  rule: AHEAD_PLAN,
+  ahead: {},
+} as const satisfies HireRule;
 
 test(
   'PRICE-KIND-1: a price agreed in mid-hire beside time that is not charged and a percentage, to the cent',
@@ -53,16 +68,19 @@ test(
   async (t) => {
     await withHires(
       'price-kind-paused',
-      [DRILLS, LIFTS],
+      [DRILLS, LIFTS, RIGS],
       false,
       async (world) => {
         const { hire, pool } = world;
         const steps = pauseSteps(world, DRILLS);
         const small = await named(world, 'sizes', 'Small');
         const low = await named(world, 'heights', 'Low');
-        const booked = async (type: typeof DRILLS | typeof LIFTS) => {
+        const heavy = await named(world, 'makes', 'Heavy');
+        const booked = async (
+          type: typeof DRILLS | typeof LIFTS | typeof RIGS,
+        ) => {
           const on = await hire(type as typeof MIXERS, START, 70);
-          on.next.kind = type === DRILLS ? small : low;
+          on.next.kind = type === DRILLS ? small : type === LIFTS ? low : heavy;
           on.next.booking = await on.book();
           return on;
         };
@@ -86,6 +104,13 @@ test(
         };
         await publish(await booked(DRILLS), 'group', SMALL);
         await publish(await booked(LIFTS), 'group', [...SMALL, '12']);
+        // Its own form lists its amounts by name: day, 4 weeks, waiver, week.
+        await publish(await booked(RIGS), 'group', [
+          '100',
+          '1000',
+          '12',
+          '400',
+        ]);
         await publishedEarlier({ pool });
         /** Prices are published at the server's clock; the hires run on the
          * test's, before it. */
@@ -173,9 +198,93 @@ test(
           },
         );
 
+        await t.test(
+          '12 % and ten per cent off after the first 28 days: the second ones, billed early, are 756.00 and 90.72',
+          async () => {
+            const on = await booked(LIFTS);
+            await on.out(null);
+            await on.elapsed(16 * DAY);
+            await on.generate();
+            await on.issue();
+            await agreed(confirm(on, await percentOff(on, '10')));
+            await on.elapsed(43 * DAY);
+            assert.match(await on.generate(), /are not due yet/u);
+            await on.elapsed(44 * DAY);
+            await on.generate();
+            assert.deepEqual((await standing(on)).sort(), [
+              '10080',
+              '75600',
+              '84000',
+              '9072',
+            ]);
+          },
+        );
+
+        await t.test(
+          'billed ahead, a price agreed, then back early: what is not used is named to the cent',
+          async () => {
+            const on = await booked(RIGS);
+            await on.out(null);
+            await on.elapsed(HOUR);
+            await on.generate();
+            assert.deepEqual((await standing(on)).sort(), ['100000', '12000']);
+            await on.issue();
+            await on.elapsed(10 * DAY);
+            await agreed(confirm(on, await percentOff(on, '10')));
+            await on.elapsed(30 * DAY);
+            await on.generate();
+            // The next 28 days: 1,800 less 900, and 12 %.
+            assert.deepEqual((await standing(on)).sort(), [
+              '100000',
+              '10800',
+              '12000',
+              '90000',
+            ]);
+            await on.issue();
+            await pauseSteps(world, RIGS).step(on, 'return', {
+              effectiveAt: at(30),
+            });
+            await on.elapsed(30 * DAY + HOUR);
+            // Two days at 90.00 are 180.00 of the 900.00: 720.00 and 12 %.
+            assert.match(
+              await on.generate(),
+              /Billed 806\.40 ahead for time that is not used/u,
+            );
+          },
+        );
+
+        await t.test(
+          'down time, down time taken off and a stopped charge leave the prices of the hand-over',
+          async () => {
+            const on = await booked(DRILLS);
+            await on.out(null);
+            await on.elapsed(DAY);
+            const other = await booked(DRILLS);
+            await on.elapsed(DAY);
+            await agreed(
+              publish(other, 'group', ['95.00', '400.00', '900.00']),
+            );
+            await on.elapsed(4 * DAY);
+            await steps.down(on, at(2), at(3));
+            await steps.undo(on);
+            await steps.stop(on, at(3));
+            assert.match(
+              words(await on.get(true)),
+              /this record is charged CAD 90\.00 per day, CAD 330\.00 per week/u,
+            );
+            await on.elapsed(7 * DAY + HOUR);
+            await on.generate();
+            assert.deepEqual(
+              await standing(on),
+              ['27000'],
+              'the price found at the hand-over moved',
+            );
+          },
+        );
+
         t.diagnostic(await databaseSize(pool));
       },
-      { onTestClock: true },
+      { onTestClock: true, credits: true },
     );
   },
 );
