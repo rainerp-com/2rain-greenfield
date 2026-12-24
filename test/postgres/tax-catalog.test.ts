@@ -580,7 +580,11 @@ async function world(t: TestContext) {
             },
           });
           const before = await catalogDigest();
-          assert.equal(await provision(), 0);
+          assert.equal(
+            await provision(),
+            0,
+            'the starter was entered over a code the customer has',
+          );
           assert.equal(await catalogDigest(), before);
         },
       );

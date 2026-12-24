@@ -32,7 +32,7 @@
         {
           "file": "test/postgres/tax-catalog.test.ts",
           "name": "re-applying the starter changes nothing and never overwrites an edited code",
-          "expected": "tax\\.versionNotAfterLatest"
+          "expected": "the starter was entered over a code the customer has"
         }
       ]
     },
