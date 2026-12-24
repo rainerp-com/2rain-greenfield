@@ -221,9 +221,9 @@
     {
       "name": "ue1-late-exchange-now",
       "claim": "Stock moves both units at the time the person stated. Without it the movement carries the moment of the confirmation while the booking says another.",
-      "file": "packages/postgres-provider/src/booking-capability-executor.ts",
-      "original": "            effectiveAt: subject.effectiveAt,\n            lineEntity",
-      "replacement": "            effectiveAt: null,\n            lineEntity",
+      "file": "packages/postgres-provider/src/unit-stock-transfer.ts",
+      "original": "    effectiveAt: subject.effectiveAt,\n",
+      "replacement": "    effectiveAt: null,\n",
       "test": {
         "files": ["test/postgres/unit-exchange.test.ts"],
         "namePattern": "^(?:a\\ late\\ exchange\\ is\\ recorded\\ at\\ the\\ time\\ it\\ happened\\,\\ in\\ the\\ booking\\ and\\ in\\ the\\ stock\\ of\\ both\\ units)$"

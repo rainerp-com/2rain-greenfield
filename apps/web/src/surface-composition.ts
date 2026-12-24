@@ -7403,8 +7403,26 @@ function referenceOptions(
   return `${free.map(option).join('')}${rest.length ? `<optgroup label="Not available for these hours">${rest.map(option).join('')}</optgroup>` : ''}`;
 }
 
+export const isTextField = (
+  view: RequestRuntimeView,
+  fieldId: string,
+): boolean => presentedField(view, fieldId)?.kind === 'textFieldType';
+
+/** DELIVER-UNIT-1: the stage or state a unit is in, by the owner's label. */
+export function keptWords(
+  view: RequestRuntimeView,
+  { fieldId, value }: { readonly fieldId: string; readonly value: string },
+): string {
+  const field = presentedField(view, fieldId);
+  return (
+    (field?.kind === 'enumFieldType'
+      ? field.options.find(({ optionId }) => optionId === value)?.label
+      : undefined) ?? 'marked unavailable'
+  );
+}
+
 /** BOOKING-TIMES-1: one optional time, the zone named under it. */
-function renderWhenInput(
+export function renderWhenInput(
   operation: 'start' | 'return' | 'swap',
   typed: { readonly at: string; readonly offset: string },
   zone: string | null,
@@ -8961,7 +8979,7 @@ export function stepUndoHtml(
     readonly action: string;
     /** In the order they were posted, each named as this person may see it. */
     readonly posted: readonly {
-      readonly kind: 'taken' | 'issued';
+      readonly kind: 'taken' | 'issued' | 'handedOver' | 'returned';
       readonly type: string;
       readonly name: string | null;
     }[];
@@ -8973,6 +8991,11 @@ export function stepUndoHtml(
       const what = name
         ? `${type} ${name}`
         : `${type.toLowerCase()} you cannot see`;
+      // DELIVER-UNIT-1: a booking is undone on the booking, and its stock with it.
+      if (kind === 'handedOver')
+        return `Press Return on the ${what}: the unit comes back into stock where it left from, and its use ends there, which may be charged and may open a record. This record stays as it is.`;
+      if (kind === 'returned')
+        return `Book it again on the ${what}, or on a new one, and hand it over: a return is not taken back.`;
       return kind === 'issued'
         ? `Void the ${what}, on its own page, or credit it.`
         : `Put the parts back that are still out, from the ${what}.`;
