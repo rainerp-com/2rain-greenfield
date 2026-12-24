@@ -1,4 +1,4 @@
-// postgres-suite: postgres-302 (estimate 260 s)
+// postgres-suite: postgres-303 (estimate 330 s)
 /**
  * COMPANY-RULES-1 slice 2 on PostgreSQL: the owner's example, pressed. A loader
  * that comes back with more than 250 hours goes to service, a stage in which it

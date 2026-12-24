@@ -45,7 +45,7 @@ import {
   entriesOfList,
   ruledSteps,
 } from '../../runtime/src/company-rules.js';
-import { raisedStanding } from './company-rule-press.js';
+import { raisedStanding } from './company-rule-raised.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import { buildBookingCommand } from './booking-capability-executor.js';
 import { linkedMoveBypassesRule } from './posting-rule-step.js';
