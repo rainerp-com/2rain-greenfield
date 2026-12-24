@@ -58,7 +58,10 @@ export const DocumentEmailBindingSchema = z.strictObject({
   stateFieldId: canonicalId,
   /** Every stage it may be sent in. */
   stateIds: z.array(canonicalId).min(1).max(32),
-  /** Issued: it cannot change afterwards, so a payment does not stop it. */
+  /**
+   * Issued: it cannot change afterwards, so a payment stops only an email whose
+   * words name what is still to pay.
+   */
   issued: z.boolean(),
   /** The field behind each name the words may use. */
   names: z.strictObject({
@@ -432,12 +435,12 @@ export const DocumentEmailArguments = z.strictObject({
   earlier: z.int().min(0).max(1_000_000),
   /** The send that stood on it then ("Mark as sent"); 0: none. */
   standingSend: z.int().min(0).max(1_000_000),
-  /** A reminder: which one, and what was still to pay when it was read. */
-  reminder: z
-    .strictObject({
-      days: z.int().min(1).max(365),
-      owed: z.string().regex(/^\d{1,18}(\.\d{1,18})?$/u),
-    })
+  /** A reminder: which one. */
+  reminder: z.strictObject({ days: z.int().min(1).max(365) }).nullable(),
+  /** What the starting words said is still to pay; null: they do not say it. */
+  owed: z
+    .string()
+    .regex(/^\d{1,18}(\.\d{1,18})?$/u)
     .nullable(),
   /** Which sender the person was told of. */
   sender: z.string().regex(/^[a-zA-Z]{1,40}$/u),
@@ -532,6 +535,8 @@ export const DOCUMENT_EMAIL_REFUSALS: Readonly<Record<string, string>> =
       'Another email of this document was approved, or it was marked as sent, after you opened this page. Open the document to see it before you send again.',
     'openItem.emailReminder':
       'This reminder is no longer due: the document was paid, reminded or changed. Open the list again.',
+    'openItem.emailAmount':
+      'This email says what is still to pay. That amount changed after you opened this page, or it is not shown to you. Open the document again and start from there.',
     'openItem.emailWaiting':
       'An email of this document is still on its way. Open the document to see what becomes of it before you send another.',
     'openItem.emailPerson':

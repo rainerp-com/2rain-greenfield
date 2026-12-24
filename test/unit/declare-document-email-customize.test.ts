@@ -5,7 +5,7 @@
  * the scripted AI drafter propose the same change.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { globSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 
@@ -280,6 +280,7 @@ test('one address, one subject line, and values that are not read as names', () 
     earlier: 0,
     standingSend: 0,
     reminder: null,
+    owed: null,
     sender: 'noMailService',
   };
   assert.ok(DocumentEmailArguments.safeParse(said).success);
@@ -393,4 +394,36 @@ test('the resolved entry names what the database reads', () => {
   });
   assert.equal(entry!.currencyFieldId, note('currency'));
   assert.equal(entry!.issued, true);
+});
+
+test('no product code can choose another sender than the one that sends nothing', () => {
+  const sources = globSync('{apps,packages}/*/src/**/*.ts').map(
+    (file) => [file, readFileSync(file, 'utf8')] as const,
+  );
+  const found = (pattern: RegExp) =>
+    sources.flatMap(([file, text]) =>
+      [...text.matchAll(pattern)].map(
+        ([, what]) => `${file.replaceAll('\\', '/')}: ${what!.trim()}`,
+      ),
+    );
+  // The one sender there is, and it answers "not sent" whatever it gets.
+  assert.deepEqual(found(/(\w+): MailSender = /gu), [
+    'packages/runtime/src/mail-sender.ts: NO_MAIL_SERVICE',
+  ]);
+  assert.deepEqual(found(/(implements MailSender|as MailSender)/gu), []);
+  assert.deepEqual(found(/(?<!readonly )outcome: ('sent')/gu), []);
+  // Each place that names a sender names that one, in code.
+  assert.deepEqual(
+    found(/registerDocumentEmailWork\(\s*([^)\n]*)/gu)
+      .filter((at) => !at.startsWith('packages/postgres-provider/'))
+      .sort(),
+    [
+      'apps/api/src/composition-root.ts: NO_MAIL_SERVICE',
+      'apps/api/src/staff-sweeps.ts: NO_MAIL_SERVICE',
+    ],
+  );
+  assert.deepEqual(found(/\bsender: ([A-Z_]{4,}|\w+\()/gu).sort(), [
+    'apps/api/src/composition-root.ts: NO_MAIL_SERVICE',
+    'apps/api/src/pilot-composition-root.ts: NO_MAIL_SERVICE',
+  ]);
 });

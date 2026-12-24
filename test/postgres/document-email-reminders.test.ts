@@ -72,6 +72,9 @@ test(
                   previousRevisionId: null,
                 },
                 noteEmail({
+                  // An ordinary email that names what is still to pay.
+                  words:
+                    'Hello {customer},\n\n{owed} of {number} is still to pay.',
                   remindDays: '7, 14, 30',
                   remindSubject: 'Reminder: {number}',
                   remindWords:
@@ -221,7 +224,7 @@ test(
             async () => {
               assert.match(
                 (await w.page(listAt())).html,
-                /Reminders to send \(2\)/u,
+                /Reminders to send: some are due</u,
               );
               assert.deepEqual((await due()).rows, [
                 ['Month', '75.00 CAD', '31', '30'],
@@ -287,6 +290,223 @@ test(
                     : early;
                 assert.equal(answer.status, 422, String(day));
                 assert.match(answer.html, /no longer due/u);
+              }
+            },
+          );
+
+          await t.test(
+            'a reminder that surely sent nothing is due again and says why; one that may have gone is not',
+            async () => {
+              const { id } = await late('Tried', 12, '60');
+              const at = w.path('fee_note', id);
+              const listed = async () =>
+                (await due()).rows.some(([name]) => name === 'Tried');
+              const yes = async () => {
+                const review = await remind(id, 7);
+                assert.equal(review.status, 200, review.html);
+                return w.page(at, w.formOf(review.html, 'confirm'));
+              };
+              // Refused by the mail service: it surely did not go.
+              assert.equal((await yes()).status, 303);
+              assert.equal(await listed(), false, 'it waits and is due');
+              await w.work(
+                testSender(() => ({
+                  outcome: 'notSent',
+                  reason: 'refusedByService',
+                })).sender,
+              );
+              assert.ok(
+                await listed(),
+                'a reminder that never went used up its day',
+              );
+              assert.match(
+                (await due()).html,
+                /did not go\. The mail service refused it\./u,
+              );
+              // Never signed: an hour later it is due again.
+              const mode = (value: string) =>
+                pool.query(
+                  'UPDATE north_star_internal.staff_store_mode SET mode=$1',
+                  [value],
+                );
+              await pool.query(
+                "INSERT INTO north_star_internal.staff_store_mode(mode) VALUES('pilot') ON CONFLICT DO NOTHING",
+              );
+              await mode('pilot');
+              try {
+                assert.equal((await yes()).status, 303);
+                assert.equal(await listed(), false, 'it can still be signed');
+                await pool.query(
+                  'ALTER TABLE platform.document_emails DISABLE TRIGGER document_emails_immutable',
+                );
+                await pool.query(
+                  "UPDATE platform.document_emails SET approved_at = approved_at - interval '61 minutes' WHERE record_id=$1",
+                  [id],
+                );
+                await pool.query(
+                  'ALTER TABLE platform.document_emails ENABLE TRIGGER document_emails_immutable',
+                );
+                assert.ok(await listed(), 'not signed in time, and not due');
+                assert.match(
+                  (await due()).html,
+                  /did not go\. Not signed in time, nothing was sent/u,
+                );
+              } finally {
+                await mode('demo');
+              }
+              // Handed over and never answered: it may have gone.
+              assert.equal((await yes()).status, 303);
+              await w.work(
+                testSender(() => {
+                  throw new Error('gone');
+                }).sender,
+                1,
+              );
+              await new Promise((resolve) => setTimeout(resolve, 1200));
+              const { sender, handed } = testSender();
+              await w.work(sender);
+              assert.deepEqual(handed, []);
+              assert.equal(
+                await listed(),
+                false,
+                'a reminder that may have gone is offered again',
+              );
+              assert.match((await w.page(at)).html, /Unknown, check/u);
+              const again = await yes();
+              assert.equal(again.status, 422);
+              assert.match(again.html, /no longer due/u);
+              assert.deepEqual(
+                (await w.outbox(id)).map(({ events }) => events),
+                [
+                  ['handing', 'notSent:refusedByService'],
+                  [],
+                  ['handing', 'unknown:interrupted'],
+                ],
+              );
+            },
+          );
+
+          await t.test(
+            'an ordinary email that names what is still to pay never goes with an amount that was paid',
+            async () => {
+              const { id, own } = await late('Named', 2, '500');
+              const at = w.path('fee_note', id);
+              const review = await w.review(at);
+              assert.match(review.html, /500\.00 CAD of/u);
+              const confirm = w.formOf(review.html, 'confirm');
+              // The amount left out: the words still name one.
+              const { owed, ...without } = confirm;
+              assert.equal(owed, '500.00');
+              assert.equal((await w.page(at, without)).status, 422);
+              assert.equal((await w.send(at)).status, 303);
+              await pay(own, id, '500');
+              const { sender, handed } = testSender();
+              await w.work(sender);
+              assert.equal(
+                handed.length,
+                0,
+                'a customer who paid 500.00 was asked for 500.00',
+              );
+              assert.deepEqual((await w.outbox(id))[0]!.events, [
+                'stopped:amountChanged',
+              ]);
+              assert.match(
+                (await w.page(at)).html,
+                /What is still to pay changed first/u,
+              );
+              // Part paid: it goes with the amount of now.
+              const part = await late('Part', 2, '90');
+              await pay(part.own, part.id, '30');
+              assert.equal(
+                (await w.send(w.path('fee_note', part.id))).status,
+                303,
+              );
+              await w.work(sender);
+              assert.match(handed[0]!.words, /^Hello Part,\n\n60\.00 CAD of/u);
+            },
+          );
+
+          await t.test(
+            'one message that raises an error is put off; the others go on, and no text of it is logged',
+            async () => {
+              const bad = await late('Bad', 2, '11');
+              const good = await late('Good', 2, '12');
+              for (const { id } of [bad, good])
+                assert.equal(
+                  (await w.send(w.path('fee_note', id))).status,
+                  303,
+                );
+              const [stuck] = await w.outbox(bad.id);
+              await pool.query(
+                `CREATE FUNCTION public.fail_one() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+                   IF NEW.message_id = '${stuck!.id}' THEN RAISE EXCEPTION 'bad@late.test'; END IF; RETURN NEW; END $$`,
+              );
+              await pool.query(
+                'CREATE TRIGGER fail_one BEFORE INSERT ON platform.document_email_events FOR EACH ROW EXECUTE FUNCTION public.fail_one()',
+              );
+              const { sender, handed } = testSender();
+              const from = w.logs.length;
+              try {
+                await w.work(sender);
+              } finally {
+                await pool.query(
+                  'DROP TRIGGER fail_one ON platform.document_email_events',
+                );
+              }
+              assert.deepEqual(
+                handed.map(({ to }) => to),
+                ['good@late.test'],
+                'one message that fails holds up the outbox',
+              );
+              assert.deepEqual(w.logs.slice(from), [
+                `DOCUMENT_EMAIL_FAILED email=${stuck!.id} reason=P0001\n`,
+              ]);
+              assert.deepEqual((await w.outbox(bad.id))[0]!.events, []);
+              await pool.query(
+                'UPDATE platform.document_email_queue SET due_at=clock_timestamp() WHERE message_id=$1',
+                [stuck!.id],
+              );
+              await w.work(sender);
+              assert.deepEqual(
+                handed.map(({ to }) => to),
+                ['good@late.test', 'bad@late.test'],
+              );
+            },
+          );
+
+          await t.test(
+            'no page has a bare button for it: a draft, an issued and a voided document, the customer and the account',
+            async () => {
+              const { recordId: draft } = await w.draftNote(eight.own);
+              for (const [what, at, panel] of [
+                ['a draft', w.path('fee_note', draft), false],
+                ['an issued document', w.path('fee_note', eight.id), true],
+                ['a voided document', w.path('fee_note', voided.id), false],
+                ['the customer', w.path('account', eight.own), false],
+                [
+                  'the account',
+                  `/?${new URLSearchParams({
+                    surface: balanceSurface,
+                    account: eight.own,
+                    currency: 'CAD',
+                    collectionCompany: COMPANY,
+                  }).toString()}`,
+                  null,
+                ],
+              ] as const) {
+                const { status, html } = await w.page(at);
+                assert.equal(status, 200, what);
+                assert.doesNotMatch(
+                  html,
+                  /<form class="capability-command"[^>]*(?:open_item_email|send_email)/u,
+                  `${what} has a bare Send by email button`,
+                );
+                if (panel !== null)
+                  assert.equal(
+                    /<button type="submit">Send by email</u.test(html),
+                    panel,
+                    what,
+                  );
               }
             },
           );

@@ -13,10 +13,12 @@
 -- message keeps the sender the person was told of. What the fake kept is
 -- never handed to a real mail service later.
 --
--- PERSONAL DATA. Address, subject and words stand in this table and nowhere
--- else for good: the confirmation (0076) keeps their digest, and the page's
--- own grant (0213) is deleted a day after it expires. They are kept as long as
--- the document is.
+-- PERSONAL DATA. Address, subject and words stand in this table as long as the
+-- document is kept. Where people sign in, the passkey decision (0092) keeps
+-- them too, in the terms the person signed; and once a document with an Issue
+-- was accepted, 0243 keeps the address it went to. The confirmation (0076)
+-- keeps only their digest, and the page's own grant (0213) is deleted a day
+-- after it expires.
 CREATE TABLE platform.document_emails (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL,
   message_id uuid NOT NULL,
@@ -36,9 +38,11 @@ CREATE TABLE platform.document_emails (
   sender text NOT NULL CHECK (sender ~ '^[a-zA-Z]{1,40}$'),
   -- An accepted email of a document with an Issue also marks it as sent (0243).
   marks_sent boolean NOT NULL,
-  -- A reminder: how many days after it was due, and what the words say is owed.
-  reminder_days integer CHECK (reminder_days BETWEEN 1 AND 365), reminder_owed numeric,
-  CHECK ((reminder_days IS NULL) = (reminder_owed IS NULL)),
+  -- A reminder: how many days after it was due.
+  reminder_days integer CHECK (reminder_days BETWEEN 1 AND 365),
+  -- What the words say is still to pay; null: they do not say it.
+  owed numeric,
+  CHECK (reminder_days IS NULL OR owed IS NOT NULL),
   principal_id uuid NOT NULL, approved_by uuid NOT NULL, approved_by_name text,
   approved_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   -- The company's own day, or without its calendar the UTC day.
@@ -170,7 +174,7 @@ DECLARE catalog jsonb; storage jsonb; email jsonb; op jsonb; spec jsonb; party j
     'table',spec->>'physicalTableName','company',spec->'legalEntity'->>'column',
     'state',(SELECT c->>'physicalName' FROM jsonb_array_elements(spec->'columns') c WHERE c->>'canonicalFieldId' = email->>'stateFieldId'),
     'due',(SELECT c->>'physicalName' FROM jsonb_array_elements(spec->'columns') c WHERE c->>'canonicalFieldId' = email->'reminders'->>'dueDateFieldId'),
-    'owed',(SELECT c->>'physicalName' FROM jsonb_array_elements(spec->'columns') c WHERE c->>'canonicalFieldId' = email->'reminders'->>'balanceFieldId'),
+    'owed',(SELECT c->>'physicalName' FROM jsonb_array_elements(spec->'columns') c WHERE c->>'canonicalFieldId' = email->'names'->>'owed'),
     'link',(SELECT r->'relationColumn'->>'physicalName' FROM jsonb_array_elements(storage->'relations') r
       WHERE r->>'relationId' = email->>'customerRelationId' AND r->>'sourceEntityId' = email->>'entityId')); END $$;
 
@@ -224,15 +228,6 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     WHERE (s.tenant_id,s.environment_id,s.entity_id,s.record_id)=(t,e,entity,record)
       AND NOT EXISTS (SELECT FROM platform.open_item_send_withdrawals w
         WHERE (w.tenant_id,w.environment_id,w.entity_id,w.record_id,w.send_no)=(t,e,entity,record,s.send_no)) $$;
-
--- The latest reminder of a document that was not stopped, in days after it was
--- due; 0: none. An unpaid document that was reminded at 7 waits for 14.
-CREATE FUNCTION north_star_internal.document_reminded(t uuid,e uuid,entity text,record uuid) RETURNS integer
-LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
-  SELECT coalesce(max(m.reminder_days),0) FROM platform.document_emails m
-    WHERE (m.tenant_id,m.environment_id,m.entity_id,m.record_id)=(t,e,entity,record)
-      AND NOT EXISTS (SELECT FROM platform.document_email_events v
-        WHERE (v.tenant_id,v.environment_id,v.message_id,v.state)=(m.tenant_id,m.environment_id,m.message_id,'stopped')) $$;
 
 -- THE writer: the yes and the outbox are one commit. It reads the grant that
 -- open_item_consume_grant (0076) spent in THIS transaction, so it can write
@@ -306,16 +301,21 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
        NOT coalesce(email->'reminders'->'days' @> (args->'reminder'->'days'),false)
        OR NOT email->'reminders'->'stateIds' ? doc.state
        OR (doc.due + (args->'reminder'->>'days')::integer <= coalesce(company_day,(clock_timestamp() AT TIME ZONE 'UTC')::date)) IS NOT TRUE
-       OR doc.owed IS DISTINCT FROM (args->'reminder'->>'owed')::numeric OR doc.owed <= 0
+       OR doc.owed IS DISTINCT FROM (args->>'owed')::numeric OR doc.owed <= 0
        OR north_star_internal.document_reminded(t,e,entity,record) >= (args->'reminder'->>'days')::integer) THEN
     RAISE EXCEPTION 'openItem.emailReminder'; END IF;
+  -- Any email that says what is still to pay says the amount of now, and an
+  -- app whose starting words name it always says which amount was read.
+  IF doc.owed IS DISTINCT FROM (args->>'owed')::numeric
+     AND (args->>'owed' IS NOT NULL OR strpos(concat(email->>'subject',email->>'words'),'{owed}') > 0) THEN
+    RAISE EXCEPTION 'openItem.emailAmount'; END IF;
   INSERT INTO platform.document_emails (tenant_id,environment_id,message_id,entity_id,record_id,email_no,company_id,operation_id,
-      record_revision,counterparty_entity_id,counterparty_id,to_address,to_field_id,subject,words,version_id,digest,file_name,sender,marks_sent,reminder_days,reminder_owed,
+      record_revision,counterparty_entity_id,counterparty_id,to_address,to_field_id,subject,words,version_id,digest,file_name,sender,marks_sent,reminder_days,owed,
       principal_id,approved_by,approved_by_name,approved_on,own_day,invocation_id)
     VALUES (t,e,message,entity,record,sent_before+1,doc.company,g.operation_id,
       doc.revision,email->>'counterpartyEntityId',doc.customer,said->>'to',args->>'toFieldId',said->>'subject',said->>'words',
       version.version_id,version.digest,version.file_name,args->>'sender',(email->>'issued')::boolean AND NOT statement,
-      (args->'reminder'->>'days')::integer,(args->'reminder'->>'owed')::numeric,
+      (args->'reminder'->>'days')::integer,(args->>'owed')::numeric,
       g.principal_id,g.human_id,person,coalesce(company_day,(clock_timestamp() AT TIME ZONE 'UTC')::date),company_day IS NOT NULL,g.invocation_id);
   -- Signed first, where people sign in (document_email_consume).
   IF NOT north_star_internal.email_needs_signature() THEN
@@ -333,6 +333,22 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     AND NOT EXISTS (SELECT FROM platform.document_emails n
       WHERE (n.tenant_id,n.environment_id,n.entity_id,n.record_id)=(m.tenant_id,m.environment_id,m.entity_id,m.record_id)
         AND n.email_no > m.email_no) $$;
+
+-- The latest reminder that used up its day, in days after it was due; 0: none.
+-- It counts when it went, may have gone or still can go: handed over, sent,
+-- unknown, waiting for the worker or for its passkey. One that surely sent
+-- nothing (stopped, refused by the mail service, not signed in time) does not,
+-- so that document is due again. An unknown one is never sent again by itself.
+CREATE FUNCTION north_star_internal.document_reminded(t uuid,e uuid,entity text,record uuid) RETURNS integer
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT coalesce(max(m.reminder_days),0) FROM platform.document_emails m
+    LEFT JOIN LATERAL (SELECT x.state FROM platform.document_email_events x
+      WHERE (x.tenant_id,x.environment_id,x.message_id)=(m.tenant_id,m.environment_id,m.message_id)
+      ORDER BY x.event_no DESC LIMIT 1) v ON true
+    WHERE (m.tenant_id,m.environment_id,m.entity_id,m.record_id)=(t,e,entity,record) AND m.reminder_days IS NOT NULL
+      AND CASE WHEN v.state IS NOT NULL THEN v.state IN ('handing','sent','unknown')
+        ELSE north_star_internal.document_email_signable(m) OR EXISTS (SELECT FROM platform.document_email_queue q
+          WHERE (q.tenant_id,q.environment_id,q.message_id)=(m.tenant_id,m.environment_id,m.message_id)) END $$;
 
 -- The passkey decision (0092): only the person who said yes on the page, who
 -- may still send this document, signs exactly this address, these words and
@@ -356,8 +372,17 @@ DECLARE m platform.document_emails; BEGIN
   RETURN jsonb_build_object('label','Send '||m.file_name||' to '||m.to_address,'to',m.to_address,'subject',m.subject,'words',m.words,
     'file',m.file_name,'fileDigest',m.digest,'email',m.message_id,'document',m.record_id,'mailService',m.sender); END $$;
 CREATE FUNCTION north_star_internal.document_email_consume(proof platform.staff_decision_proofs,facts jsonb) RETURNS text
-LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE m platform.document_emails; live uuid; BEGIN
   IF proof.outcome IS DISTINCT FROM 'send' THEN RAISE EXCEPTION 'decision scope refused'; END IF;
+  -- Behind the document's lock, as a new yes is: either the new one sees that
+  -- this one waits for the worker, or this one sees that it was replaced.
+  SELECT * INTO STRICT m FROM platform.document_emails x
+    WHERE (x.tenant_id,x.environment_id,x.message_id)=(proof.tenant_id,proof.environment_id,proof.target_ids[1]);
+  SELECT p.release_id INTO live FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=(m.tenant_id,m.environment_id);
+  PERFORM FROM north_star_internal.document_email_document(m.tenant_id,m.environment_id,
+    north_star_internal.document_email_target(m.tenant_id,m.environment_id,live,regexp_replace(m.operation_id,'\.send_email$','')),m.record_id);
+  IF NOT north_star_internal.document_email_signable(m) THEN RAISE EXCEPTION 'decision scope refused'; END IF;
   INSERT INTO platform.document_email_signatures (tenant_id,environment_id,message_id,proof_id)
     VALUES (proof.tenant_id,proof.environment_id,proof.target_ids[1],proof.proof_id);
   INSERT INTO platform.document_email_queue VALUES (proof.tenant_id,proof.environment_id,proof.target_ids[1],clock_timestamp());
@@ -386,16 +411,10 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 -- answered for in time becomes unknown here, and is never returned again.
 -- `with_sender` is the sender that asks: a message approved for another one
 -- is stopped, so nothing leaves through a service the person was not told of.
-CREATE FUNCTION platform.document_email_next(with_sender text,answer_seconds integer) RETURNS jsonb
-LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  due uuid; m platform.document_emails; live uuid; target jsonb; doc record; party record; standing record; blob platform.document_blobs;
+CREATE FUNCTION north_star_internal.document_email_hand_over(t uuid,e uuid,due uuid,with_sender text,answer_seconds integer) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE m platform.document_emails; live uuid; target jsonb; doc record; party record; standing record; blob platform.document_blobs;
   why text; holder uuid := gen_random_uuid(); before text := coalesce(current_setting('north_star.principal_id',true),''); BEGIN
-  IF answer_seconds IS NULL OR answer_seconds NOT BETWEEN 1 AND 3600 THEN RAISE EXCEPTION 'email.answerSeconds'; END IF;
-  SELECT q.message_id INTO due FROM platform.document_email_queue q
-    WHERE (q.tenant_id,q.environment_id)=(t,e) AND q.due_at <= clock_timestamp()
-    ORDER BY q.due_at,q.message_id LIMIT 1 FOR UPDATE SKIP LOCKED;
-  IF due IS NULL THEN RETURN NULL; END IF;
   SELECT * INTO STRICT m FROM platform.document_emails x WHERE (x.tenant_id,x.environment_id,x.message_id)=(t,e,due) FOR UPDATE;
   IF EXISTS (SELECT FROM platform.document_email_events v
       WHERE (v.tenant_id,v.environment_id,v.message_id,v.event_no)=(t,e,due,1)) THEN
@@ -419,8 +438,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     why := CASE
       WHEN doc.company IS DISTINCT FROM m.company_id OR doc.archived THEN 'documentArchived'
       WHEN doc.state = 'replaced' THEN 'statementReplaced'
-      -- A reminder names an amount: paid, credited or part paid, it is untrue.
-      WHEN m.reminder_days IS NOT NULL AND doc.owed IS DISTINCT FROM m.reminder_owed THEN 'amountChanged'
+      -- Words that name what is still to pay are untrue once it was paid,
+      -- credited or part paid, in a reminder and in any other email.
+      WHEN m.owed IS NOT NULL AND doc.owed IS DISTINCT FROM m.owed THEN 'amountChanged'
       WHEN NOT target->'email'->'stateIds' ? coalesce(doc.state,'') THEN 'documentStage'
       -- Somebody recorded that it went another way after this yes.
       WHEN standing.recorded_at > m.approved_at THEN 'markedSent'
@@ -450,6 +470,23 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   RETURN jsonb_build_object('messageId',due,'state','handing','ticket',holder,'companyId',m.company_id,'to',m.to_address,'subject',m.subject,
     'words',m.words,'fileName',m.file_name,'contentType',blob.content_type,'digest',m.digest,
     'bytes',translate(encode(blob.bytes,'base64'),E'\n','')); END $$;
+
+-- The one that is due first. Where its step raises an error, nothing of the
+-- step stands, and it is looked at again in five minutes: the others go on.
+CREATE FUNCTION platform.document_email_next(with_sender text,answer_seconds integer) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); due uuid; BEGIN
+  IF answer_seconds IS NULL OR answer_seconds NOT BETWEEN 1 AND 3600 THEN RAISE EXCEPTION 'email.answerSeconds'; END IF;
+  SELECT q.message_id INTO due FROM platform.document_email_queue q
+    WHERE (q.tenant_id,q.environment_id)=(t,e) AND q.due_at <= clock_timestamp()
+    ORDER BY q.due_at,q.message_id LIMIT 1 FOR UPDATE SKIP LOCKED;
+  IF due IS NULL THEN RETURN NULL; ELSE BEGIN
+    RETURN north_star_internal.document_email_hand_over(t,e,due,with_sender,answer_seconds);
+  EXCEPTION WHEN OTHERS THEN
+    UPDATE platform.document_email_queue q SET due_at = clock_timestamp() + interval '5 minutes'
+      WHERE (q.tenant_id,q.environment_id,q.message_id)=(t,e,due);
+    -- The code alone: a message may quote a value.
+    RETURN jsonb_build_object('messageId',due,'state','failed','reason',SQLSTATE); END; END IF; END $$;
 
 -- What the sender answered, once, from the holder of the one handing over; also
 -- after it was called unknown. Only an acceptance makes the document "sent":
@@ -494,7 +531,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 -- paid or voided one is not there, and nothing is stored or sent by itself.
 -- The caller reads each document under the viewer's own rights.
 CREATE FUNCTION platform.document_email_reminders(operation text,company uuid,most integer)
-RETURNS TABLE (record_id uuid,days integer,late integer,total bigint)
+RETURNS TABLE (record_id uuid,days integer,late integer)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   live uuid; target jsonb; today date; BEGIN
@@ -502,7 +539,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   target := north_star_internal.document_email_target(t,e,live,operation);
   IF target->>'due' IS NULL OR target->>'owed' IS NULL THEN RETURN; END IF;
   today := coalesce(north_star_internal.open_item_send_today(t,e,company),(clock_timestamp() AT TIME ZONE 'UTC')::date);
-  RETURN QUERY EXECUTE format('SELECT x.record_id,x.days,x.late,count(*) OVER () FROM (
+  RETURN QUERY EXECUTE format('SELECT x.record_id,x.days,x.late FROM (
       SELECT d.record_id,$4 - d.%1$I::date AS late,
         (SELECT max(n.day::integer) FROM jsonb_array_elements_text($5) n(day) WHERE d.%1$I::date + n.day::integer <= $4) AS days
       FROM north_star_module.%2$I d
@@ -558,6 +595,7 @@ REVOKE ALL ON FUNCTION platform.document_email_offered(uuid,uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION platform.document_email_reminders(text,uuid,integer) FROM PUBLIC;
 REVOKE ALL ON FUNCTION platform.document_email_apply(uuid,uuid,jsonb) FROM PUBLIC;
 REVOKE ALL ON FUNCTION platform.document_email_next(text,integer) FROM PUBLIC;
+REVOKE ALL ON FUNCTION north_star_internal.document_email_hand_over(uuid,uuid,uuid,text,integer) FROM PUBLIC;
 REVOKE ALL ON FUNCTION platform.document_email_answer(uuid,uuid,text,text,text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION platform.document_email_statement(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION platform.document_emails_of(text,uuid[],uuid[]) FROM PUBLIC;

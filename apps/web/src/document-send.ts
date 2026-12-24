@@ -197,7 +197,11 @@ export interface ListSending {
   readonly notSent: number | null;
   readonly active: boolean;
   /** SEND-MAIL-1: where the reminders are, on a type that has them. */
-  readonly reminders?: { readonly href: string; readonly count: number | null };
+  readonly reminders?: {
+    readonly href: string;
+    /** Of those this person may read; null: it could not be read. */
+    readonly due: boolean | null;
+  };
   /** The document's state field: the column follows it, where it is shown. */
   readonly after: string;
 }
@@ -305,7 +309,7 @@ export function renderSendingFilter(
 ): string {
   if (!sending) return '';
   const reminders = sending.reminders
-    ? `<p><a class="secondary-action" data-reminders href="${escapeHtml(sending.reminders.href)}">Reminders to send${sending.reminders.count === null ? '' : ` (${String(sending.reminders.count)})`}</a></p>`
+    ? `<p><a class="secondary-action" data-reminders href="${escapeHtml(sending.reminders.href)}">Reminders to send${sending.reminders.due === null ? '' : sending.reminders.due ? ': some are due' : ': none today'}</a></p>`
     : '';
   if (sending.active)
     return `<p data-list-sending="notSent"><strong>Issued, not sent${sending.notSent === null ? '' : ` (${String(sending.notSent)})`}</strong> <a href="${escapeHtml(href({ page: 1, sending: undefined }))}">Show all</a></p>`;

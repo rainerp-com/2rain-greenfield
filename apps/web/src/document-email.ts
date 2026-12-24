@@ -5,6 +5,8 @@
  */
 import {
   DocumentEmailArguments,
+  EMAIL_OUTCOMES,
+  EMAIL_REASONS,
   type DocumentEmailBinding,
   type DocumentEmailRecord,
 } from '../../../packages/canonical-model/src/document-email.js';
@@ -27,14 +29,13 @@ export interface DocumentEmailGateway {
     email: Pick<DocumentEmailBinding, 'operationId'>,
     company: string,
     most: number,
-  ) => Promise<{
-    readonly due: readonly {
+  ) => Promise<
+    readonly {
       readonly recordId: string;
       readonly days: number;
       readonly late: number;
-    }[];
-    readonly total: number;
-  }>;
+    }[]
+  >;
   readonly sender: Pick<MailSender, 'id' | 'nothingLeaves'>;
 }
 
@@ -50,6 +51,7 @@ export interface EmailDraft {
   readonly earlier: number;
   readonly standingSend: number;
   readonly reminder: DocumentEmailArguments['reminder'];
+  readonly owed: DocumentEmailArguments['owed'];
 }
 export type EmailForm =
   | {
@@ -93,8 +95,8 @@ export function readEmailForm(
   const remind = submission.remind ? Number(submission.remind) : null;
   if (action === 'prepare')
     return only() ? { action, expectedRevision: revision, remind } : null;
-  const reminder =
-    remind === null ? null : { days: remind, owed: submission.owed ?? '' };
+  const reminder = remind === null ? null : { days: remind };
+  const owed = submission.owed || null;
   const fields = [
     'to',
     'subject',
@@ -103,7 +105,7 @@ export function readEmailForm(
     'digest',
     'earlier',
     'standingSend',
-    ...(reminder ? ['owed'] : []),
+    'owed',
   ];
   const { to, subject, versionId, digest, earlier, standingSend } = submission;
   // A browser sends the line breaks of a text box as CRLF.
@@ -129,6 +131,7 @@ export function readEmailForm(
       earlier: Number(earlier),
       standingSend: Number(standingSend),
       reminder,
+      owed,
       sender: submission.sender,
     });
     return said.success
@@ -162,12 +165,18 @@ export function readEmailForm(
       earlier: Number(earlier),
       standingSend: Number(standingSend),
       reminder,
+      owed,
     },
   };
 }
 
-export const reminderValues = (reminder: EmailDraft['reminder']) =>
-  reminder ? { remind: reminder.days, owed: reminder.owed } : {};
+export const reminderValues = ({
+  reminder,
+  owed,
+}: Pick<EmailDraft, 'reminder' | 'owed'>) => ({
+  ...(reminder && { remind: reminder.days }),
+  ...(owed !== null && { owed }),
+});
 export const draftValues = (draft: EmailDraft) => ({
   expectedRevision: draft.expectedRevision,
   linkId: draft.linkId,
@@ -175,7 +184,7 @@ export const draftValues = (draft: EmailDraft) => ({
   digest: draft.digest,
   earlier: draft.earlier,
   standingSend: draft.standingSend,
-  ...reminderValues(draft.reminder),
+  ...reminderValues(draft),
 });
 
 /** What the person has to know before the yes, on both pages. */
@@ -208,6 +217,27 @@ export const addressSource = (
     ? `From “${field}” of ${customer}.`
     : `Typed by you, not the address of ${customer}.`;
 
+/** What became of an email, in one or two sentences. */
+export const emailOutcome = ({
+  outcome,
+  reason,
+}: Pick<DocumentEmailRecord, 'outcome' | 'reason'>): string =>
+  outcome === 'sent' || outcome === 'waiting' || !reason
+    ? EMAIL_OUTCOMES[outcome]
+    : outcome === 'notSent'
+      ? (EMAIL_REASONS[reason] ?? EMAIL_OUTCOMES.notSent)
+      : `${EMAIL_OUTCOMES[outcome]}. ${EMAIL_REASONS[reason] ?? ''}`;
+
+/** The last reminder of a document, where it surely sent nothing. */
+export function lastReminder(
+  emails: readonly DocumentEmailRecord[],
+): string | null {
+  const last = emails.find(({ reminder }) => reminder !== null);
+  return last && ['stopped', 'notSent', 'lapsed'].includes(last.outcome)
+    ? `The one approved on ${last.approvedOn} did not go. ${emailOutcome(last)}`
+    : null;
+}
+
 /** One document on the list of reminders. */
 export interface ReminderRow {
   readonly name: string;
@@ -221,6 +251,8 @@ export interface ReminderRow {
   readonly revision: number;
   /** Why nothing can be filled in as its address; null: there is one. */
   readonly noAddress: string | null;
+  /** What became of the last reminder, when it surely sent nothing. */
+  readonly last: string | null;
 }
 
 export const remindersHref = (

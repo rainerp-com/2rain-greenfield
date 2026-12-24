@@ -220,6 +220,11 @@ test(
                 hidden(formWith(approved.html, 'value="activate"')),
               );
               assert.ok(activated.status < 400, activated.html.slice(-3000));
+              assert.doesNotMatch(
+                (await w.page(at)).html,
+                /<form class="capability-command"[^>]*open_item_email/u,
+                'the quote has a bare Send by email button',
+              );
               assert.ok(
                 (await w.page(at)).html.includes('data-document-email'),
                 'the published change does not show on the quote',

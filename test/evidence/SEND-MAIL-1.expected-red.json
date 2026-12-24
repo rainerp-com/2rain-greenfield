@@ -220,7 +220,7 @@
       "name": "reminder-of-an-old-amount",
       "claim": "A reminder whose amount was paid or part paid after the yes is not sent.",
       "file": "db/migrations/0272_document_emails.sql",
-      "original": "doc.owed IS DISTINCT FROM m.reminder_owed THEN",
+      "original": "doc.owed IS DISTINCT FROM m.owed THEN",
       "replacement": "false THEN",
       "test": {
         "files": ["test/postgres/document-email-reminders.test.ts"]
@@ -230,6 +230,11 @@
           "file": "test/postgres/document-email-reminders.test.ts",
           "name": "part paid between the page, the yes and the handing over: the old amount never goes",
           "expected": "a reminder of 50.00 went out when 40.00 was still to pay"
+        },
+        {
+          "file": "test/postgres/document-email-reminders.test.ts",
+          "name": "an ordinary email that names what is still to pay never goes with an amount that was paid",
+          "expected": "a customer who paid 500.00 was asked for 500.00"
         }
       ]
     },
@@ -286,6 +291,57 @@
           "file": "test/unit/declare-document-email-customize.test.ts",
           "name": "one address, one subject line, and values that are not read as names",
           "expected": "accepted as one address"
+        }
+      ]
+    },
+    {
+      "name": "reminder-used-up-by-nothing",
+      "claim": "A reminder that surely sent nothing does not use up its day.",
+      "file": "db/migrations/0272_document_emails.sql",
+      "original": "v.state IN ('handing','sent','unknown')",
+      "replacement": "v.state <> 'stopped'",
+      "test": {
+        "files": ["test/postgres/document-email-reminders.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-email-reminders.test.ts",
+          "name": "a reminder that surely sent nothing is due again and says why; one that may have gone is not",
+          "expected": "a reminder that never went used up its day"
+        }
+      ]
+    },
+    {
+      "name": "email-bare-button",
+      "claim": "There is one way to send by email; no record page has a second, bare button.",
+      "file": "apps/web/src/surface-contract.ts",
+      "original": "    if (operation.capabilityId === DOCUMENT_EMAIL_CAPABILITY) continue;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/document-email-reminders.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-email-reminders.test.ts",
+          "name": "no page has a bare button for it: a draft, an issued and a voided document, the customer and the account",
+          "expected": "has a bare Send by email button"
+        }
+      ]
+    },
+    {
+      "name": "email-of-a-paid-amount",
+      "claim": "An ordinary email that names what is still to pay is stopped once that amount changed.",
+      "file": "db/migrations/0272_document_emails.sql",
+      "original": "WHEN m.owed IS NOT NULL AND doc.owed",
+      "replacement": "WHEN m.reminder_days IS NOT NULL AND doc.owed",
+      "test": {
+        "files": ["test/postgres/document-email-reminders.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-email-reminders.test.ts",
+          "name": "an ordinary email that names what is still to pay never goes with an amount that was paid",
+          "expected": "a customer who paid 500.00 was asked for 500.00"
         }
       ]
     }

@@ -190,10 +190,7 @@ export type DocumentReminderReader = (
   email: Pick<DocumentEmailBinding, 'operationId'>,
   company: string,
   most: number,
-) => Promise<{
-  readonly due: readonly DueReminder[];
-  readonly total: number;
-}>;
+) => Promise<readonly DueReminder[]>;
 
 /** The caller reads each document under the viewer's own rights. */
 export function documentReminderReader(pool: Pool): DocumentReminderReader {
@@ -206,20 +203,16 @@ export function documentReminderReader(pool: Pool): DocumentReminderReader {
           record_id: string;
           days: number;
           late: number;
-          total: string;
         }>('SELECT * FROM platform.document_email_reminders($1,$2,$3)', [
           email.operationId,
           company,
           most,
         ]);
-        return {
-          due: rows.map(({ record_id, days, late }) => ({
-            recordId: record_id,
-            days,
-            late,
-          })),
-          total: Number(rows[0]?.total ?? 0),
-        };
+        return rows.map(({ record_id, days, late }) => ({
+          recordId: record_id,
+          days,
+          late,
+        }));
       },
     );
 }
@@ -227,7 +220,8 @@ export function documentReminderReader(pool: Pool): DocumentReminderReader {
 type Next =
   | {
       readonly messageId: string;
-      readonly state: 'stopped' | 'unknown';
+      /** Failed: an error, by its code; it is looked at again later. */
+      readonly state: 'stopped' | 'unknown' | 'failed';
       readonly reason: string;
     }
   | {
@@ -314,6 +308,8 @@ export function registerDocumentEmailWork(
               );
               continue;
             }
+            // An answer that cannot be written leaves this one unknown; the
+            // others go on.
             await withWorkflowTransaction(pool, scope, (client) =>
               client.query(
                 'SELECT platform.document_email_answer($1,$2,$3,$4,$5)',
@@ -325,7 +321,7 @@ export function registerDocumentEmailWork(
                   answer.reference ?? null,
                 ],
               ),
-            );
+            ).catch((error: unknown) => failures.push(error));
           }
         } catch (error) {
           failures.push(error);
