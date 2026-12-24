@@ -50,7 +50,12 @@ Whoever may open a record will read there **which colleague** changed it. The ap
 `history-unreadable-field-left-out`, `history-item-cost-withheld`, `history-lines-need-their-right`, `history-names-ask-the-right`, `history-unrecorded-change-said`, `history-amount-in-its-currency`, `history-only-where-asked`.
 
 ## Gates (PostgreSQL 16, Node 22.22.2, the machine's Chromium)
-@@GATES@@
+- **Static:** typecheck 0 errors; eslint and prettier clean on touched files; `regen-shared --check` current; `check:schema` passes on 294 migrations; `expected-red validate` OK.
+- **PostgreSQL:** `change-history` 8/0 and `change-history-clicks` 1/0 on the last product code; `application-grants` 4/0, `engine-grants-explicit` 6/0, `staff-open-kinds` 1/0.
+- **Unit and integration:** the 209 files that touch Customize, the compiler's catalogs or the pages, and all of `test/integration`: 3,047 passed; one red, put right (next line). `part-pairs` 105/0 and its six shares 723/0.
+- **One hand-kept guard changed, on purpose:** `g16-linked-reads-s2`, "no reader of a change document reads its values", knows this reader now and asserts that it asks for the right before it takes a value out; 30/0 after it.
+- **Architecture,** the whole folder: red only what this sandbox cannot do, as in BATCH-268: `dependency-boundaries` 3 and `repository-hygiene` 1 (a real Docker), `test-lock-observability` 2 (user root).
+- **Not verified:** the full CI; the Customize form clicked in a browser (its form and the assistant's draft are compared in a unit test); a record with hundreds of lines, timed.
 
 ## Test it yourself
 1. In the local demo open Customize, "Changes on the page", choose an item: "list its changes on its page"; approve and publish.
