@@ -1120,12 +1120,13 @@ export async function lockRow(
   r: Reading<CreditBooks>,
   entityId: string,
   id: string,
+  mode: 'NO KEY UPDATE' | 'SHARE' = 'NO KEY UPDATE',
 ) {
   const entity = r.storage.entity(entityId);
   await r.client.query(
     `SELECT 1 FROM ${r.storage.table(entity)}
       WHERE tenant_id=$1 AND environment_id=$2 AND ${r.storage.company(entity)}=$3::uuid
-        AND ${r.storage.id(entity)}=$4::uuid FOR NO KEY UPDATE`,
+        AND ${r.storage.id(entity)}=$4::uuid FOR ${mode}`,
     [...r.scope, r.company, id],
   );
 }

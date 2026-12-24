@@ -36,18 +36,21 @@ const above0 = (value: bigint) => (value > 0n ? value : 0n);
 
 /**
  * Per charge, what is billed too much less what other credits gave already,
- * from the newest line back, never more than a line has left.
+ * from the newest line back, never more than a line has left. A credit by hand
+ * counts whole: what it gave above the excess of its own charge lowers what the
+ * other charges still give back, for nobody gives the same time back twice.
  */
 export function unusedTimeCredits(
   over: readonly OverOfOccurrence[],
   lines: readonly AheadLine[],
 ): {
   readonly credits: readonly UnusedTimeCredit[];
-  /** What of `over` other credits had given back. */
+  /** What other credits gave on these charges' lines, whole. */
   readonly given: bigint;
+  /** What of it was more than its own charge was billed too much. */
+  readonly beyond: bigint;
 } {
-  let given = 0n;
-  const credits = over.flatMap((one) => {
+  const charges = over.map((one) => {
     const billed = lines
       .filter(
         (line) =>
@@ -59,12 +62,21 @@ export function unusedTimeCredits(
           Date.parse(b.periodStart) - Date.parse(a.periodStart) ||
           (a.lineId < b.lineId ? 1 : -1),
       );
-    const before = min(
-      above0(one.cents),
-      billed.reduce((sum, line) => sum + line.otherCredits, 0n),
-    );
-    given += before;
-    let left = above0(one.cents) - before;
+    const given = billed.reduce((sum, line) => sum + line.otherCredits, 0n);
+    return {
+      billed,
+      given,
+      due: above0(one.cents - given),
+      beyond: above0(given - above0(one.cents)),
+    };
+  });
+  const total = (of: 'given' | 'beyond') =>
+    charges.reduce((sum, charge) => sum + charge[of], 0n);
+  let rest = total('beyond');
+  const credits = charges.flatMap(({ billed, due }) => {
+    const settled = min(rest, due);
+    rest -= settled;
+    let left = due - settled;
     return billed.flatMap((line) => {
       const cents = min(
         left,
@@ -83,5 +95,5 @@ export function unusedTimeCredits(
         : [];
     });
   });
-  return { credits, given };
+  return { credits, given: total('given'), beyond: total('beyond') };
 }

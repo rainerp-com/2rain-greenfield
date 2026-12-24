@@ -451,20 +451,23 @@ async function openHires(
         end?: number;
         /** Only the first hand-over: an exchange after it stays where it was. */
         first?: true;
+        /** Only the one that is out last: an exchange before it stays. */
+        last?: true;
       }) => {
         await clock(Date.now());
         await pool.query(
           `DO $$ DECLARE prior platform.booking_commitments; fact platform.booking_commitments;
-             ev platform.booking_use_revisions; seen platform.booking_receipts; i platform.trust_action_invocations; at_time timestamptz := now(); earliest timestamptz; BEGIN
+             ev platform.booking_use_revisions; seen platform.booking_receipts; i platform.trust_action_invocations; at_time timestamptz := now(); earliest timestamptz; latest timestamptz; BEGIN
              SELECT f.* INTO STRICT prior FROM platform.booking_commitments f
                JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key) WHERE o.record_id='${recordId}';
              SELECT b.* INTO STRICT seen FROM platform.booking_receipts b JOIN platform.booking_history h USING (tenant_id,environment_id,receipt_id)
                WHERE h.booking_id=prior.booking_id AND h.revision=prior.revision;
              SELECT * INTO STRICT i FROM platform.trust_action_invocations v WHERE v.invocation_id=seen.receipt_id;
              UPDATE platform.booking_commitments SET revision=revision+1 WHERE booking_id=prior.booking_id RETURNING * INTO STRICT fact;
-             SELECT min(effective_start) INTO earliest FROM north_star_internal.booking_current_evidence(prior) WHERE evidence_kind='use';
+             SELECT min(effective_start), max(effective_start) INTO earliest, latest FROM north_star_internal.booking_current_evidence(prior) WHERE evidence_kind='use';
              FOR ev IN SELECT * FROM north_star_internal.booking_current_evidence(prior) WHERE evidence_kind IN ('use','assignment')
-               AND (${String(!moved.first)} OR effective_start=earliest) LOOP
+               AND (${String(!moved.first)} OR effective_start=earliest)
+               AND (${String(!moved.last)} OR effective_start=latest) LOOP
                ev.effective_start := ev.effective_start + interval '${String(moved.start ?? 0)} milliseconds';
                ev.effective_end := ev.effective_end + interval '${String(moved.end ?? 0)} milliseconds';
                PERFORM north_star_internal.booking_write_evidence(fact,ev,at_time); END LOOP;

@@ -165,64 +165,125 @@ function aheadSteps({ pool, world, hire, customer }: Hires, books: Books) {
         ],
       },
     });
-  /** Issue of the newest draft, used on its invoice as far as that owes
-   * anything: the two operations its page confirms in one press. */
-  const issueCredit = async (on: Hire & { readonly invoice: string }) => {
+  /** Issue of one draft of the button: the newest, or the one of `invoice`. */
+  const issueOnly = async (on: Hire, invoiceLines?: readonly string[]) => {
     const lines = await drafted(on);
-    const credit = lines.at(-1)!.credit;
+    const credit = (
+      invoiceLines
+        ? lines.find((line) => invoiceLines.includes(line.invoiceLine))
+        : lines.at(-1)
+    )!.credit;
     const own = lines.filter((line) => line.credit === credit);
+    const total = own.reduce((sum, line) => sum + line.cents, 0) / 100;
     await books.issueAll(
       credit,
       own.map((line) => line.line),
       null,
-      String(own.reduce((sum, line) => sum + line.cents, 0) / 100),
+      String(total),
       CREDIT,
     );
-    const total = own.reduce((sum, line) => sum + line.cents, 0) / 100;
-    const owed = await balance('custom_hire_invoice', on.invoice);
-    if (owed) await useOn(CREDIT, credit, on.invoice, Math.min(total, owed));
+    return { credit, total };
+  };
+  /** The same, used on its invoice as far as that owes anything: the two
+   * operations its page confirms in one press. */
+  const issueUsed = async (
+    on: Hire,
+    invoice: string,
+    invoiceLines?: readonly string[],
+  ) => {
+    const { credit, total } = await issueOnly(on, invoiceLines);
+    const owed = await balance('custom_hire_invoice', invoice);
+    if (owed) await useOn(CREDIT, credit, invoice, Math.min(total, owed));
     return credit;
   };
+  type Billed = Hire & Pick<Awaited<ReturnType<Hires['hire']>>, 'lines'>;
+  const issueCredit = (on: Hire & { readonly invoice: string }) =>
+    issueUsed(on, on.invoice);
   return {
     seen,
     review,
     drafted,
     amounts,
     issueCredit,
+    issueOnly,
+    /** The draft of one of the hire's invoices, issued and used on it. */
+    issueFor: async (on: Billed, invoice: string) =>
+      issueUsed(
+        on,
+        invoice,
+        (await on.lines(invoice)).map(({ line }) => line),
+      ),
+    /** The invoices the button's credits name, each once. */
+    creditedInvoices: async (on: Billed) => {
+      const billed = await on.lines();
+      return [
+        ...new Set(
+          (await drafted(on)).map(
+            ({ invoiceLine }) =>
+              billed.find(({ line }) => line === invoiceLine)!.invoice,
+          ),
+        ),
+      ].sort();
+    },
     balance,
-    /** Billed ahead, its invoice issued once the 28 days had passed, and only
+    /** Billed ahead, each invoice issued once its 28 days had passed, and only
      * then said to have come back after `back` days. */
-    late: async (type: HireRule, back: number, party?: string) => {
+    late: async (
+      type: HireRule,
+      back: number,
+      party?: string,
+      {
+        periods = 1,
+        swapped,
+      }: {
+        readonly periods?: number;
+        /** The day another one went out for the first. */
+        readonly swapped?: number;
+      } = {},
+    ) => {
       const customerId =
         party ?? (await customer(`Hire customer ${String(++parties)}`));
       const on = await hire(type, AGREED, 90, customerId);
       const returned = await on.out(null);
-      await on.elapsed(HOUR);
-      await on.generate();
+      if (swapped !== undefined) await returned.exchange(swapped * DAY);
+      const invoices: string[] = [];
+      for (let period = 0; period < periods; period += 1) {
+        const from = Math.max(period * 28, swapped ?? 0) * DAY;
+        await on.elapsed(from + 2 * HOUR);
+        await on.generate();
+        const lines = (await on.lines()).filter(
+          ({ invoice }) => !invoices.includes(invoice),
+        );
+        const { invoice } = lines[0]!;
+        invoices.push(invoice);
+        await on.elapsed((period + 1) * 28 * DAY + HOUR);
+        const total = lines.reduce((sum, line) => sum + Number(line.cents), 0);
+        await books.issueAll(
+          invoice,
+          lines.map((line) => line.line),
+          ['2026-06-01', '2026-06-29'][period]!,
+          String(total / 100),
+        );
+      }
       const lines = await on.lines();
-      await on.elapsed(28 * DAY + HOUR);
-      const { invoice } = lines[0]!;
-      const total = lines.reduce((sum, line) => sum + Number(line.cents), 0);
-      await books.issueAll(
-        invoice,
-        lines.map((line) => line.line),
-        '2026-06-01',
-        String(total / 100),
-      );
-      await returned(29 * DAY);
-      const moved = { at: 29 };
+      const moved = { at: periods * 28 + 1 };
+      await returned(moved.at * DAY);
       /** The recorded return, corrected to so many days after the hand-over. */
       const correct = async (days: number) => {
-        await on.correct({ end: (days - moved.at) * DAY });
+        await on.correct({
+          end: (days - moved.at) * DAY,
+          ...(swapped !== undefined && { last: true as const }),
+        });
         moved.at = days;
-        await on.elapsed(40 * DAY);
+        await on.elapsed((periods * 28 + 12) * DAY);
       };
       await correct(back);
       const line = (cents: string) => lines.find((l) => l.cents === cents)!;
       return {
         ...on,
         customerId,
-        invoice,
+        invoice: invoices[0]!,
+        invoices,
         time: line('100000'),
         fee: line('12000'),
         correct,
@@ -241,6 +302,13 @@ function aheadSteps({ pool, world, hire, customer }: Hires, books: Books) {
           expectedRevision: await books.revision(type, id),
         });
     },
+    /** Voids a credit that is used nowhere. */
+    voidUnused: async (credit: string) =>
+      books.invoke(CREDIT + '_action_void', {
+        recordId: credit,
+        expectedRevision: await books.revision(CREDIT, credit),
+        arguments: {},
+      }),
     /** Takes a credit off its invoice again, then voids it. */
     voidCredit: async (credit: string) => {
       const link = `${NS}relation.custom_use_hire_credit_credit`;

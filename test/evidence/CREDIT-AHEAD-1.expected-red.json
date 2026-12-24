@@ -78,8 +78,8 @@
       "name": "credit-ahead-hand-credit-twice",
       "file": "packages/canonical-model/src/unused-time.ts",
       "claim": "What a credit by hand gave back is never given again.",
-      "original": "let left = above0(one.cents) - before;",
-      "replacement": "let left = above0(one.cents);",
+      "original": "due: above0(one.cents - given),",
+      "replacement": "due: above0(one.cents),",
       "test": {
         "files": ["test/unit/credit-ahead.test.ts"],
         "namePattern": "^a credit is laid onto the newest line first, never above what a line has left$"
@@ -296,7 +296,43 @@
         {
           "file": "test/postgres/credit-ahead-press.test.ts",
           "name": "an invoice of another company is never credited from here",
-          "expected": "an invoice of another company was offered"
+          "expected": "an invoice of another company was planned"
+        }
+      ]
+    },
+    {
+      "name": "credit-ahead-hand-credit-whole",
+      "file": "packages/canonical-model/src/unused-time.ts",
+      "claim": "A credit by hand above its own charge lowers the other charges, so the same time is not given back twice.",
+      "original": "let rest = total('beyond');",
+      "replacement": "let rest = 0n;",
+      "test": {
+        "files": ["test/unit/credit-ahead.test.ts"],
+        "namePattern": "^a credit by hand counts whole, also what is more than its own charge had too much$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/credit-ahead.test.ts",
+          "name": "a credit by hand counts whole, also what is more than its own charge had too much",
+          "expected": "the same time was given back twice"
+        }
+      ]
+    },
+    {
+      "name": "credit-ahead-issued-after-hand-credit",
+      "file": "packages/postgres-provider/src/unused-time-plan.ts",
+      "claim": "A draft made before a credit by hand is never issued after it for the same time.",
+      "original": "if (lines.every((line, k) => line.cents <= due[k]!)) return null;",
+      "replacement": "if (lines.every((_, k) => due[k] !== -1n)) return null;",
+      "test": {
+        "files": ["test/postgres/credit-ahead-by-hand.test.ts"],
+        "namePattern": "^time not used is given back once, by the button and by hand together$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-ahead-by-hand.test.ts",
+          "name": "a credit by hand after the draft: the draft is refused, until that credit is voided",
+          "expected": "the same time was given back twice"
         }
       ]
     }

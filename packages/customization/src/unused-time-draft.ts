@@ -15,7 +15,7 @@ export const UNUSED_TIME_LABEL = 'Draft a credit for time not used';
 
 /** What the button does, the same to the author, the approver and the page. */
 export const UNUSED_TIME_SENTENCE =
-  'Once the time has ended, it works out what the time costs by the same calculation as Generate charges and drafts one credit note per invoice concerned, for what was billed above that. Credits already issued for those invoice lines count, and an invoice line never gives back more than it billed. A person reads the draft and issues it. Nothing is issued, refunded or used by itself. If the dates change afterwards, the draft can no longer be issued, and a time that turns out longer is billed again by Generate charges.';
+  'Once the time has ended, it works out what the time costs by the same calculation as Generate charges and drafts one credit note per invoice concerned, for what was billed above that. Credits already issued for those invoice lines count, and an invoice line never gives back more than it billed. A person reads the draft and issues it, dated on the day of the press or later; if somebody credited the same time meanwhile, it is refused. Nothing is issued, refunded or used by itself. If the dates change afterwards, the draft can no longer be issued, and a time that turns out longer is billed again by Generate charges.';
 
 /** The bind member and, when it gives time back, its button. */
 export function withUnusedTimeCredit(

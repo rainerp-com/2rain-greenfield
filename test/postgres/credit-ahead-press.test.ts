@@ -123,7 +123,11 @@ test(
           const on = await w.late(AHEAD, 10);
           const { confirm } = await w.review(on);
           await w.toOtherCompany(on.invoice);
-          await confirm();
+          assert.match(
+            await confirm(),
+            /There is nothing left to credit/u,
+            'an invoice of another company was planned',
+          );
           assert.deepEqual(await w.amounts(on), []);
           assert.equal(
             (await w.seen(on)).preparedId,

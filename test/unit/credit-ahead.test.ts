@@ -375,7 +375,7 @@ test('a credit is laid onto the newest line first, never above what a line has l
   );
   assert.deepEqual(
     laid(30_000n, [line('a', 0, 100_000n, { otherCredits: 40_000n }), two[1]!]),
-    [[], 30_000n],
+    [[], 40_000n],
   );
   // The button's own credits are in `over` already and only leave less room.
   assert.deepEqual(
@@ -428,5 +428,40 @@ test('time not charged is given back once, with the time not used, and by no oth
     // The words of a rule billed afterwards would ask for a credit by hand.
     assert.equal('overBilled' in seen.result, false);
     assert.equal('waits' in seen.result, false);
+  }
+});
+
+test('a credit by hand counts whole, also what is more than its own charge had too much', () => {
+  const line = (componentId: string, cents: bigint, otherCredits: bigint) => ({
+    lineId: componentId,
+    documentId: 'invoice',
+    componentId,
+    occurrence: 't',
+    periodStart: at(0),
+    cents,
+    ownCredits: 0n,
+    otherCredits,
+  });
+  // 300.00 and 36.00 too much; so much by hand on the rent line, on the waiver.
+  for (const [rent, waiver, left, given, beyond] of [
+    [30_000n, 0n, [3_600n], 30_000n, 0n],
+    [31_000n, 0n, [2_600n], 31_000n, 1_000n],
+    [33_600n, 0n, [], 33_600n, 3_600n],
+    [40_000n, 0n, [], 40_000n, 10_000n],
+    [0n, 10_000n, [23_600n], 10_000n, 6_400n],
+  ] as const) {
+    const found = unusedTimeCredits(
+      [
+        { componentId: 'time', occurrence: 't', cents: 30_000n },
+        { componentId: 'waiver', occurrence: 't', cents: 3_600n },
+      ],
+      [line('time', 100_000n, rent), line('waiver', 12_000n, waiver)],
+    );
+    assert.deepEqual(
+      found.credits.map(({ cents }) => cents),
+      left,
+      'the same time was given back twice',
+    );
+    assert.deepEqual([found.given, found.beyond], [given, beyond]);
   }
 });

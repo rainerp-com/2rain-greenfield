@@ -9,6 +9,7 @@ import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type { PoolClient } from 'pg';
 
 import {
+  DOCGEN_CAPABILITY,
   documentGenerationSchemas,
   unusedTimeCreditOf,
   unusedTimeInvoices,
@@ -138,6 +139,13 @@ export interface UnusedTimePlan extends ReturnCreditPlan {
   };
   /** Per invoice line: the number of the button's next credit of it. */
   readonly counts: ReadonlyMap<string, number>;
+  /** What each invoice line still gives back, whatever is drafted already. */
+  readonly due: ReadonlyMap<string, bigint>;
+  readonly currency: string | undefined;
+  /** What other credits gave back of these charges, in cents. */
+  readonly given: bigint;
+  /** Credits without lines that were used on these invoices, in words. */
+  readonly typed: PressSentence | undefined;
   /** Credit lines of the button on drafts that were removed since. */
   readonly withdrawn: readonly string[];
 }
@@ -163,7 +171,7 @@ export interface UnusedTimeRequest {
   readonly company: string;
   readonly recordId: string;
   /** The press: the record's charges are locked, as Generate locks them, then
-   * these invoices, then the record, in the order an Issue takes them. */
+   * the record, then these invoices, the order of a credit for goods. */
   readonly lock?: readonly string[];
 }
 
@@ -213,9 +221,9 @@ export async function planUnusedTime(
   )?.stateFieldId;
   const head = await withModuleRuntimeRole(client, async () => {
     if (request.lock) {
+      await lockRow(r, source, recordId);
       for (const id of [...request.lock].sort())
         await lockRow(r, invoice.entityId, id);
-      await lockRow(r, source, recordId);
     }
     return (
       await r.rows(
@@ -238,6 +246,10 @@ export async function planUnusedTime(
     notes: [],
     fence: NO_FENCE,
     counts: new Map(),
+    due: new Map(),
+    currency: undefined,
+    given: 0n,
+    typed: undefined,
     withdrawn: [],
   };
   if (!head) return nothing;
@@ -390,25 +402,26 @@ export async function planUnusedTime(
     );
     const notes: PressSentence[] = [];
     const given = unused.reduce((sum, one) => sum + one.given, 0n);
+    const beyond = unused.reduce((sum, one) => sum + one.beyond, 0n);
     const currency = reviews[0]!.plan.currency;
     if (given > 0n)
       notes.push(
         said(
           [...about, credit.entityId, credit.lines.entityId],
-          `${currency} ${centsText(given)} was credited on these invoice lines by hand already and is taken off. Generate charges never bills it again: if the time turns out longer, or the credit was for something else, settle that by hand.`,
+          `${currency} ${centsText(given)} was credited on these invoice lines by hand already and is taken off.${beyond > 0n ? ` ${currency} ${centsText(beyond)} of it is more than its own line was billed too much, so that counts for the other lines of this time.` : ''} Generate charges never bills it again: if the time turns out longer, or the credit was for something else, settle that by hand.`,
         ),
       );
     const used = await usedOnInvoices(
       r,
       drafts.map((draft) => draft.invoiceId),
     );
-    if (used.length)
-      notes.push(
-        said(
+    const typed = used.length
+      ? said(
           [...about, ...new Set(used.map((one) => one.entityId))],
           `${used.map((one) => `${one.number} (${currency} ${centsText(one.cents)})`).join(' and ')} ${used.length === 1 ? 'is a credit note' : 'are credit notes'} used on this invoice already, and ${used.length === 1 ? 'it names' : 'they name'} no line. If that was for this time, only the rest is due; if it was for something else, all of it is. Credit it by hand on the invoice’s lines, so nothing is given back twice.`,
-        ),
-      );
+        )
+      : undefined;
+    if (typed) notes.push(typed);
     if (onDraft.length)
       notes.push(
         said(
@@ -475,6 +488,10 @@ export async function planUnusedTime(
           ) + 1,
         ]),
       ),
+      due: new Map(credits.map((one) => [one.lineId, one.cents])),
+      currency,
+      given,
+      typed,
       withdrawn: own.flatMap((line) =>
         !line.issued && !live.has(line.creditLineId) ? [line.creditLineId] : [],
       ),
@@ -573,4 +590,110 @@ export async function unusedTimeRows(
       consumeOnce: true,
     };
   });
+}
+
+/** One credit note, at its review and at its Issue. */
+type UnusedTimeIssue = Omit<UnusedTimeRequest, 'recordId' | 'lock'> & {
+  readonly creditId: string;
+};
+/** The live lines this button wrote on one credit note, and of which record. */
+async function buttonLines({
+  client,
+  storage,
+  context,
+  binding,
+  company,
+  creditId,
+}: Omit<UnusedTimeIssue, 'ctx' | 'view'>) {
+  const { credit, generation } = binding;
+  const lines = await withModuleRuntimeRole(client, () =>
+    creditReading(client, storage, binding, context, company).rows(
+      credit.lines.entityId,
+      {
+        invoice_line: credit.credits.lineRelationId,
+        amount: credit.lines.amountFieldId,
+      },
+      (at) =>
+        `${at(credit.lines.relationId)} = $4::uuid AND archived_at IS NULL`,
+      [creditId],
+    ),
+  );
+  if (!lines.length) return [];
+  const { rows } = await client.query<{ line: string; record: string }>(
+    `SELECT s.line_id::text AS line, x->>'recordId' AS record
+       FROM platform.open_item_supplied_state($1::uuid[]) s
+      CROSS JOIN LATERAL jsonb_array_elements(s.sources) x
+      WHERE s.supplier = $2 AND NOT s.released AND x->>'entityId' = $3`,
+    [
+      lines.map((line) => line.id),
+      DOCGEN_CAPABILITY,
+      generation.sourceEntityId,
+    ],
+  );
+  const recordOf = new Map(rows.map((row) => [row.line, row.record]));
+  return lines.flatMap((line) => {
+    const recordId = recordOf.get(line.id!);
+    return recordId && line.invoice_line
+      ? [
+          {
+            recordId,
+            invoiceLineId: line.invoice_line,
+            cents: amountCents(line.amount ?? null),
+          },
+        ]
+      : [];
+  });
+}
+
+/** Before an Issue locks the credit and its invoice: the record, as a press
+ * and a credit for goods take it first. Shared, as every Issue holds the
+ * records its lines came from: two of them never wait for each other. */
+export async function lockUnusedTimeRecord(
+  request: Omit<UnusedTimeIssue, 'ctx' | 'view'>,
+): Promise<void> {
+  const { client, storage, context, binding, company } = request;
+  const records = new Set(
+    (await buttonLines(request)).map((line) => line.recordId),
+  );
+  const r = creditReading(client, storage, binding, context, company);
+  await withModuleRuntimeRole(client, async () => {
+    for (const id of [...records].sort())
+      await lockRow(r, binding.generation.sourceEntityId, id, 'SHARE');
+  });
+}
+
+/**
+ * Whether a draft of this button may still be issued, in words when not. Its
+ * lines are held to the record's dates; a credit by hand changes none of them,
+ * so what is due now is worked out again under the lock of the invoice, which
+ * every other credit of it takes too.
+ */
+export async function unusedTimeProblem(
+  request: UnusedTimeIssue,
+): Promise<string | null> {
+  const lines = await buttonLines(request);
+  const [first] = lines;
+  if (!first) return null;
+  const now = await planUnusedTime({ ...request, recordId: first.recordId });
+  const again = `Remove this draft and press “${request.binding.generation.label}” again.`;
+  if (now.typed) return `${now.typed.text} ${again}`;
+  const due = lines.map((line) => now.due.get(line.invoiceLineId) ?? 0n);
+  if (lines.every((line, k) => line.cents <= due[k]!)) return null;
+  const currency = now.currency ?? '';
+  const sum = (all: readonly bigint[]) =>
+    `${currency} ${centsText(all.reduce((total, one) => total + one, 0n))}`.trim();
+  const left = due.reduce((total, one) => total + one, 0n);
+  return [
+    `This draft gives back ${sum(lines.map((line) => line.cents))} for time not used.`,
+    now.given > 0n
+      ? `${sum([now.given])} was credited on these invoice lines by hand by now, so`
+      : 'By now',
+    left > 0n
+      ? `at most ${sum(due)} is still due.`
+      : 'nothing is due any more.',
+    ...(now.unstated && !now.due.size && now.notes[0]
+      ? [now.notes[0].text]
+      : []),
+    again,
+  ].join(' ');
 }
