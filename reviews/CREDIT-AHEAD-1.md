@@ -1,48 +1,46 @@
 Verdict: REVISE
-b3163accd9ffb983fdd6f3c635e36d48b61e07ea
+64aa296b399dc5ccb58a9acdb9b6b806870f0633
 
-**Design verdict: STOP, one question for the owner.** (Line 1 can only say ACCEPT or REVISE; no code was reviewed for landing.)
+Code review, round 1, by reading only (nothing was run). Read: this packet's own part (64ac96ee4..64aa296b3), and where it changes the text of FEE-28-1 and PAUSE-RENT-1. The calculation is right and the build is careful. Two ways remain in which the same money is given back twice; both come from credits made by hand, and both fixes are small.
 
-Design read, by reading only, against origin/packet/BATCH-263 (088454c48). The plan is good and uses the right existing parts (0241 line credits, supplied lines, RETURN-CREDIT-1's button). **One question has to be answered first.** Until then build only what does not depend on it: the rule, the review without the floor, the refusals.
+## Blockers
+**B1. A draft made before a credit by hand is still issued after it.** (`unused-time-plan.ts` `unusedTimeRows`; `open-item-capability-executor.ts` `#issue`.)
+Back after 10 days, 336.00 too much. The button drafts 300.00 + 36.00. Before anybody issues it, somebody credits 300.00 on the rent line by hand and issues that. Then the draft is issued. Its lines are held only to the record's revision and the use cursor, and a credit by hand changes neither; the database allows it (600.00 is under 1,000.00). Given back: 636.00 for 336.00. Afterwards the page is silent: billed less the button's own credit is 700.00, what the time costs. A typed credit note used on the invoice after the draft does the same.
+The review of Issue does list "Credits already taken off this invoice", but it does not say that they are for the same time, and it refuses nothing. RETURN-CREDIT-1 has exactly this check for goods: `#returnedQuantity`, at the review and again inside `#issue` under the invoice's lock, "refused when it no longer holds". It reads only `returnCreditBindings`, so a draft for time passes unasked.
+Fix: ask the same there for a credit whose lines carry this button's key. Work out what is due now with this draft left out, and refuse in words when a line takes more than that, or when a typed credit was used on the invoice since ("remove this draft and press again"). A release without the button asks nothing, so the rollback test stays right.
+Tests first, on PostgreSQL: press, 300.00 by hand on the rent line, Issue refused; the same with a typed credit note of 336.00. One control.
 
-## The question: the old reason is only half gone
-A credit can now name invoice lines. But **an invoice for time billed ahead cannot be issued before that time has passed.** Generate stores `earnedPeriodEnd` = the end of the 28 days (only a reached price is earned earlier), and `open_item_post` refuses `openItemPost.unearnedSuppliedLine` (0102; the approver's text says it too: "An invoice posts only once every charge on it is earned"). ADR-0083 says "Time billed in advance is unchanged", ADR-0093 that such periods "await the deferral slice".
-So with the main example: on day 1 the 1,120.00 is a draft that cannot be issued before day 28. Back on day 10, the draft is stale and Generate drafts 700.00 + 84.00. There is nothing to credit. The button can only work when the return is entered late, after day 28.
-The two ways around it are closed: a line credit needs an invoice that posts to one plain account, and refuses one whose income is spread over time.
-For the owner, through the orchestrator:
-- **(a)** an invoice for time ahead counts as income on the day it is made, as an early 28-day invoice does today. Then this packet does what was asked. My recommendation; it changes when income is counted, so it is not ours to choose.
-- **(b)** the income is held back and spread; then line credits on such invoices have to be built first: a packet of its own.
-- **(c)** nothing changes; then this packet only serves returns entered late, and its record must say so.
-I found no test that issues a posted invoice for time ahead. Write that one first; it settles this in minutes.
+**B2. A credit by hand that is larger than its own charge is counted only in part, and the sentence names the smaller amount.** (`unused-time.ts` `unusedTimeCredits`.)
+The page says "Billed 336.00 ahead for time that is not used". A person credits 336.00 by hand on the rent line, which has room for it. Per charge the code takes min(300.00, 336.00) = 300.00 and drops the other 36.00; the waiver has no credit of its own, so the button drafts 36.00 more. Given back: 372.00 for 336.00. The review says "CAD 300.00 was credited on these invoice lines by hand already", but it was 336.00. The unit test holds the lost rest as right (400.00 by hand, `given` 300.00).
+Fix: what a hand credit gave above its own charge lowers the record's other charges too, and the sentence names the whole amount. Or draft nothing then and say why. Add the case above as a test, and one with 400.00 on the rent line.
 
-## Changes, silent wrong money first
-1. **Money back twice, by hand and by this.** Only credits that name the invoice's lines are subtracted. A typed credit note of 336.00 already used on the invoice names no line: the button drafts 336.00 again, and the database allows it (672 is under 1,120). Name every typed credit of the customer before the yes, as RETURN-CREDIT-1 does (its claim 9), and do not draft while one is USED on this invoice until the person says it was for something else.
-2. **"Or the agreed end has passed" is wrong for a rule billed by use.** Agreed days 1 to 28 at 100.00 a day, handed over on day 5, still out on day 29: the floor goes, 24 days are owed, 400.00 is offered back while the unit is out. For use, "ended" is only: every leg is back. The agreed end counts only for a rule that bills the agreed dates.
-3. **The start is not an early end.** Without the floor, days 1 to 4 of that hire are given back too, at any return. The rule speaks of the end. Keep the time from the agreed start to the hand-over charged, or have the owner decide it; say which.
-4. **Refuse it beside "charged to the agreed end"** (`earlyReturn.bill: agreedEnd`): the time to the agreed end is held, so the promise would never give anything.
-5. **After a hand credit the two directions disagree.** 100.00 by hand and 200.00 by the button, then the return is corrected to day 12: owed 800.00, received 700.00, and Generate bills nothing. Your rule, but the sentence must hold the amount: "100.00 credited by hand is not billed again; bill it by hand if it was for this time."
-6. **The credit's own lines need an earned day.** They are supplied lines, and Issue refuses one without it. Use the day of the press, as `docgen-bill.ts` does, never the end of the unused period.
-7. **Net amounts everywhere.** When this button's credit counts as not billed, the same net cents must go into the allocations, `runningCover` ("exact" fails otherwise and the line covers every day) and the words ("... is billed already").
-8. **A rule changed while a hire runs (your question): no.** That hire was invoiced under "keeps the paid period". Changing it also changes the plan's digest, and its pinned prices are no longer found. Keep that refusal and prove it.
+## Worked by hand against the code, right (100/400/1,000; 12 %)
+| Case | Result |
+|---|---|
+| back after 10 days | 700.00 + 84.00 owed; 300.00 + 36.00 back |
+| back on day 33, two periods issued | 1,400.00 owed; 600.00 + 72.00, all on the second invoice (newest first) |
+| back after 10 days, two periods issued | 1,300.00 + 156.00: the second invoice whole, 300.00 + 36.00 on the first; void the second instead and the first one's draft is still right |
+| credited, corrected to day 12, 100.00 + 12.00 drafted, then the credit is voided | 300.00 + 36.00 is offered on the first invoice; with the open draft that comes to 800.00 + 96.00 |
+| 100.00 by hand on the rent line, then the button | 200.00 + 36.00 |
 
-## Is it given back twice in another way?
-- **Second press, two people:** the draft key of 0082 allows one unissued line per key, and frees it at Issue. So "300 + 36, later 300 + 36 more" works. Do not use `consume_once`: it would block the second one for ever.
-- **Two units:** each record names its own line of the shared invoice: right. Two on one record, one back early: the review refuses it; the sentence must say to credit by hand.
-- **Corrected end:** both rows of your table are right. A draft made before the correction is refused at Issue by its cursor.
-- **Tax:** the original line's tax is not touched; a taxed invoice type is refused in the existing words. No new tax rule. Right.
-- **Right to press:** the credit note's own create right, as RETURN-CREDIT-1. I read it as no new right.
+## The special points
+- **More than billed:** no. Each line is capped at what it billed less every issued credit, and 0241 holds it again at Issue. **Twice by the button:** no. Charges, invoices and record are locked and all is worked out again; an open draft stops the press; the key allows one live draft per number.
+- **Void:** a voided credit is due again under the freed number. The invoice cannot be voided while a credit stands; a draft credit of a voided invoice is refused at Issue.
+- **Paid, part paid, unpaid:** the calculation does not look at payments; the rest stays the customer's credit. Tested for part paid.
+- **Pause and stop:** a person cannot have them beside time billed ahead; both orders are refused in Customize. The arithmetic for pauses is tested as a unit only. The moved refusal in `bindRatePlan` is right: it now sees the timing the form chose.
+- **Percentage:** follows its base, once. **Early 28-day billing:** refused beside time billed ahead (`priceReachedRefusals`), so the two never meet.
+- **Swap:** one leg still out keeps the service open, so nothing is offered; after the last return a gap between the legs is not charged. Right by reading, but no test has it.
+- **Income date:** choice (c) holds. No migration, no change to Issue; the test shows an invoice for time ahead refused on day 1 and day 28. No new ledger account, tax rule or grant. The button has its own permission as every such button has, given at first to roles that hold every permission: as RETURN-CREDIT-1, nothing wider.
+- **Apps without it:** every change sits behind the rule or the button. One shared path changed: a retry of a goods credit whose invoices are no longer named now replays instead of failing. That is better.
+- **The design read's eight points** are built; point 1 only up to the press (B1).
+- **Controls:** 16 entries, each text there exactly once at this head, each named test exists. No control of another packet lost its text.
 
-## Amounts worked out by hand (100/400/1,000; 12 %; 28 days ahead)
-| Case | Owed | Back |
-|---|---|---|
-| back after 10 days | 700.00 + 84.00 | 300.00 + 36.00 |
-| back on day 33, two periods billed (2,000 + 240) | 1,400.00 + 168.00 | 600.00 + 72.00, second invoice only |
-| back after 44 days, two periods billed | 1,000 + 1,000 | nothing |
-| **Pause:** back after 10 days, 3 of them down | 7 days: 400.00 + 48.00 | 600.00 + 72.00, once |
-| **Stop** on day 10, back on day 13 | 10 days: 700.00 + 84.00 | 300.00 + 36.00, at the return |
-Your table is right as well (minimum 14 days: 800.00; part paid: 120.00 off, 216.00 stays).
+## Small, not blocking
+1. The record is out of date: it says PAUSE-RENT-1 is not merged, counts 15 controls, and names an old code-final commit; results are missing.
+2. Say in the record and the approver's sentence: the credit counts as earned on the day of the press, so it cannot be issued with a date before that day, for instance in the month before.
+3. Add to PostgreSQL: a swap, and two issued invoices in one press (day 33, and day 10).
+4. This press locks invoices, then the record; RETURN-CREDIT-1 locks the record, then invoices. On a record with both buttons two presses at once can block each other; the database then ends one with an error. No wrong money; one order would be better.
+5. The review of a credit by hand could name an open draft of this button on the same lines. With B1 fixed it is only a courtesy.
 
-## Together with the others
-- **Pause and stop:** PAUSE-RENT-1 refuses its buttons beside any time billed ahead, because the floor hides a pause. Joined last, this packet may lift that for its own rule only, with the two rows above as tests. A period that would open after the stop must then not be billed: stopped on day 26, back on day 30, no second 1,120.00.
-- **Percentage fee:** it follows its base, the cents by the running total. Both must be on one income account, or 0241 refuses the credit; FEE-28-1 does that by default. Early 28-day billing refuses time ahead, so the two never meet in one rule.
-- **Order: FEE-28-1, PAUSE-RENT-1, this one last.** It alone edits `quote.ts` (the floor) and the "too much" part of `reviewChargeBinding`; all three touch `billing-generate.ts`. PAUSE-RENT-1's changes 1 and 2 are about the same question, "does a credit count as billed": let this packet own that one answer.
+## Join
+Last of the three, as ruled. The newest FEE-28-1 (e2ea586cf) is not in it: only CI lists, one test header each and one control file differ. No migration. Reader 200 is provisional. Regenerate the shards after the join.
