@@ -86,7 +86,7 @@ test(
               assert.match(review.html, /From “Email” of Harbour Clinic\./u);
               assert.match(
                 review.html,
-                /data-email-words class="email-words">Hello &lt;b&gt;all&lt;\/b&gt;,\n\n&amp; thank you\.</u,
+                /data-email-words class="work-log-body">Hello &lt;b&gt;all&lt;\/b&gt;,\n\n&amp; thank you\.</u,
               );
               assert.deepEqual(await w.outbox(id), []);
               // The very file: what the link shows is what is kept.
