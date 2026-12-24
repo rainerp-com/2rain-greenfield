@@ -1,39 +1,46 @@
 Verdict: REVISE
-ad05570fdb73e447675619fb10bb3f30f0134089
+b1c2ec65a1d88df797c0cf31023920e26803bdfc
 
-Design read: GO WITH CHANGES. Go on building; the publishing script knows only ACCEPT and REVISE on line 1.
+Code review, round 1, by reading only: nothing was run. Own work reviewed: 31f9ebb60..b1c2ec65a (LEDGER-ENTRIES-1 has its own review). The stock and booking core holds. Both blockers are in how the page takes the real time, and both can start a hire at the wrong time.
 
-Design read, by reading only, against packet/BATCH-263 (088454c48). I also looked at the first code, ff55cfc1a, where it answers a question. Go on building. 1 to 4 are binding, 5 to 9 are small.
+## Blockers
 
-## The answers that hold
-- **Out without its stock, or stock without the hire: no.** `booking_stock_paired` (0254) checks every booking event at commit, whatever the door, and matches stock to the event by booking, request key, unit, company and time. The step must give the booking and its stock the SAME request key; ff55cfc1a does.
-- **Moved twice: no.** The pressed record's receipt answers a repeated press. Two people meet at the stock locks; the second finds another booking revision and is refused. The unique index on booking, phase and leg is the floor.
-- **One path:** right. Moving the button's own code into one shared file, with no second SQL, is the way to do it.
-- **Lock order:** right for one step. Stock keys before the pressed record, then diary, booking record and unit, then the policy epoch. The second take of the same keys inside the kernel waits for nobody, because the reviewed item and places are compared first.
-- **LEDGER-ENTRIES-1 is not needed:** agreed. A unit's transfer writes `neutralTransfer` and no journal entry (0224), so the one-entry rule is not touched. Keep the proof beside an invoice, and add one beside parts taken at cost.
-- **Swap, down, held by another, wrong place:** right. The unit is read from the booking and read again under the locks.
+**1. A typed time is dropped without a word when the person presses Confirm.** `statedTimeForm` (surface-runtime.ts:14517) is a form of its own with its own button "Use this time". It stands directly above the Confirm form of `renderConfirmationTransition`. The Confirm form does not carry the typed time, and nothing at the confirm step can see that one was typed.
+Example: left Friday 08:00, pressed Monday 09:00. The driver types Friday 08:00 and a note, then presses the main button "Confirm". The hire and the stock start Monday 09:00: three days and one hour are not billed, and nobody is told. On the booking's own button the time is typed in the step before the review, so this cannot happen there. The ruling says "never a guessed time".
+Change: time, note and both buttons in one form (or the same fields sent with Confirm). At Confirm, a typed time that is not the one in the reviewed token shows the review again and does nothing. Test in the browser: type a time, press Confirm at once; nothing moved, and the page shows the typed time. Add a control.
 
-## Change before code final
-1. **One return, one check (point 11 is too thin; batch 263 just had two checks for one unit).** `#invokeOpening` (semantic-operation-gateway.ts:3082) cannot be wrapped round the pick-up job as it is:
-   a. It takes `recordId` and `bookingId` from the press's own input. Here that is the job, not the hire. `before`, `plan` and `takeOver` must get the reviewed step's booking record, booking ID and revision. Else the check is about the wrong record or unit, also after an exchange.
-   b. Its keys come from the press's key alone (`openedRecordKey(key, 'record')`). Two Return steps in one list get the same key, so the second check is missing or taken for the first. Use the step's own request key.
-   c. Outcome "already returned" must open nothing and take over nothing. The first return opened the check.
-   d. The rights to make the check, its lines and its first move are the pressing person's too. Name them in point 4 and ask them at the review.
-   e. Prove by COUNTING checks in the database: button only; step only; button and step at the same moment; the same press twice; after an exchange; two steps in one list; a check for that unit already open.
-   f. The compiler's refusal in opened-record.ts:347 is lifted for this one case only. A move a customer decides stays refused.
-2. **A late press bills too little, in silence.** The step records the moment of the yes. A unit delivered Friday and pressed Monday starts its rent on Monday, and a late pick-up press bills days too many. The page must say the start (or end) with date and time, and the way out: "If it left earlier, record it with Hand over on the booking, with its time, then press this." That works, because "already out" is recorded and moves nothing. Test both directions with exact days.
-3. **What the review's trial run leaves behind.** STEPS-1 states that nothing is attested in a rehearsal (linked-step-runner.ts:1226-1236). The stock approval is written by a separate login (`inventory_attest_document`), so it stays when the trial is rolled back, and it is good for 15 minutes. In ff55cfc1a `prepareLinkedSteps` hands a rehearsal a stock approval ID, and `postStepStock` attests whenever it is called. Say what happens to a list with an engine action beside such a step: either refuse that list in words, or run the trial so that no approval stays. Test: after a review without a yes, no unspent stock approval exists.
-4. **The approval is asked for while the press holds its locks.** `postStepStock` waits for a second connection with the stock keys and the job's row held. GREEN-TAG-1 already met an exchange that waited for ever for a second connection. Attest before the transaction, as `prepareLinkedSteps` does for the booking (the kernel compares the digest again), or prove with a pool of one and two presses that it ends.
+**2. The real time cannot be given once the booked hours are over.** The page first reviews with the time now. After the end of the hours `linkedStepOutcome` says `ended`; linked-step-runner.ts:998 then sets no `moment`, so surface-runtime.ts:6939 finds none, shows no time field and does not read a time that was sent.
+Example: booked today 08:00 to 17:00, delivered 08:00, pressed 18:00 at the office. The page says "change the booking's hours ... before handing over". That is the wrong advice: it changes what was agreed, and it does not name the way that works. The booking's own button takes 08:00 here, because the engine asks whether the STATED time is within the hours (0088, `f.agreed_interval @> effective`). The ruling was: if the ordinary hand-over takes the real time, this one does too, by the same rule. One-day hires make this the ordinary late press.
+The gateway can do it already (`{...state, now: stated.at}`, and the confirm ignores the hours); only the page cannot reach it. The late test calls the gateway directly with a booking that is still running, so it does not see this.
+Change: give `moment` for `ended` too when the unit is stock, show the time field there without a yes, and say in the sentence that an earlier time can be given. Test through the page with hours that are over, with the exact start in hire and stock.
 
-## Smaller
-5. Undo: the page must say that Return on the booking ends the hire (it may bill, and may open a check) and that the job itself stays "Delivered". Test: hand over by the job, return on the booking, press the job again. Nothing goes out a second time.
-6. A hire with two unit roles, or an app with a step for one of them only: the page says which booked units this press does NOT hand over. Else "Delivered" reads as if all left.
-7. Two unit steps in one list: one lock plan for both (design point 5 has it). Add the test of two such lists on the same units in opposite order. No deadlock, one wins.
-8. The refusal "Remove that linked step first" goes from `booking-slot-stock.ts`, so a role can become stock while a step already uses it. Test: the change asks for reader 197; a unit that left before the change comes back by the step without stock and without an error.
-9. Reader 197 must also be asked for a Return step that only opens a record and moves no stock (ff55cfc1a does). Test that alone.
+## The special points
+- **Out without its stock, or moved twice: holds.** `runStepStock` returns false only when the release moves no stock for this step, or for a Return whose hand-over moved none; `booking_stock_paired` (0254) is the floor. The booking and its stock share one request key. The same press is answered by its receipt; a second person meets the stock locks and another booking revision. "Already out" and "already back" post nothing.
+- **Return check: holds.** `before`, `plan` and `takeOver` get the hire's record, booking and revision from the reviewed step, never the job's. Each step has its own key. "Already returned" opens nothing. The token is verified before anything is written, so changed input is refused.
+- **The approval and the trial: holds.** 0273 is 0099's body with one block. It writes only under a rehearsal marker (which cannot commit), channel UI, and the same person; the setting is emptied afterwards. No grant to a role is new.
+- **Approval before locks: holds for a single action.** In a list with an engine action it is asked inside the list's transaction, on the issuer's own pool, as the booking approval already is. The issuer's INSERT waits for nothing the press holds.
+- **Lock order: holds.** Stock of all units first in one sorted plan, then the press's key, the job, the booking, the unit. With two journal entries the places come before the plan and the items are in it.
+- **Held by another, down, elsewhere, swapped:** read again under the locks, refused whole.
+- **The driver's rights: hold.** The booking step's right, the stock operation's right and the right to add the check are asked at the review and again at the press, in the hire's company, at the press's policy epoch. No new or wider right, account, tax or shared setting.
+- **How far back, and who:** the engine's own rule (days allowed for this role, a note, not in the future). There is no separate right on the booking's button either.
+- **Undo:** by Return on the booking, said on the page; the job stays done.
+- **Company B, and an app without the step:** the new fields and page parts appear only where a step's unit is stock or its Return opens a record. Reader 197 is asked for either.
+
+## By hand
+1. One unit at Yard, delivered, collected: Yard 1, 0, 1; Out 0, 1, 0; four movements, no journal entry for the unit.
+2. Stated 18 hours ago out and 3 hours ago back: 15 hours of use, the same instants in hire and stock. Correct once the time reaches the token; see blockers 1 and 2 for when it does not.
+3. Two jobs on one booking at once: the second finds the changed booking revision and is refused whole.
+
+## Design read and rulings
+1 to 9 are built. The ruling on the late press is built in the engine and the gateway, not fully on the page (blockers 1 and 2).
+
+## Controls
+All 14 are real mutations of the claimed line, and each mutated text is there exactly once at this head; so is every text in the six older files that were changed. No control covers the time on the page.
+
+## Small
+- Two lists that return the same two units in opposite order, with a due rule on the opened check, take the `northstar.due` keys in step order (`beforeOpening`, once for each step), before the sorted stock plan. PostgreSQL stops one of them (40P01) outside the place that turns it into words. Nothing is lost, but claim 2 is proven for hand-overs only. Take these keys sorted, and test the opposite order with returns.
+- The record says "gates green" while `## Gates` still holds the placeholder `@@GATES@@`.
+- The time field also shows for a role that allows no late record; the refusal then comes only after the yes.
 
 ## Join notes
-LEDGER-ENTRIES-1 changes `line-stock-hold.ts` and `module-runtime-interpreter.ts` too, and adds `step-locks.ts`: a list with a unit and an invoice must keep the unit's stock keys FIRST in the plan. MANY-MAKERS-1 and EVERY-LINKED-1 do not touch this path.
-
-## Not verified
-Nothing was run. The first code was read in parts only; this is no code review.
+Migration 0273 and reader 197 are provisional; the control files for 0273 name the file, so a renumbering must follow in DELIVER-UNIT-1 and X9-S1B-KERNEL. Keep the unit's stock keys first in the plan of LEDGER-ENTRIES-1.
