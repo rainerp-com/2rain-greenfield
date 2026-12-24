@@ -1,4 +1,4 @@
-// postgres-suite: postgres-306 (estimate 260 s)
+// postgres-suite: postgres-306 (estimate 360 s)
 /**
  * BATCH-264 on PostgreSQL, what no joined piece could show alone: one hire is
  * billed four ways onto one type of invoice. Its 28-day price is reached early
@@ -35,6 +35,7 @@ import {
 } from '../helpers/rate-hires.js';
 
 const NS = 'northstar.app:';
+const START = '2026-05-04T10:00';
 const HIRES = {
   local: 'custom_hires',
   label: 'Hires',
@@ -62,13 +63,24 @@ test(
       false,
       async ({ app, pool, world, hire, review, customer }) => {
         const party = await customer('Together');
-        const on = await hire(HIRES, '2026-05-04T10:00', 60, party);
-        const priced = await review(on, [...HIRES.prices, '2', '12']);
-        const published = await on.post(
-          controls(priced.html, 'confirmationGrant'),
-        );
-        assert.equal(published.status, 303, words(published.html));
-        await publishedEarlier({ pool });
+        const on = await hire(HIRES, START, 60, party);
+        const publish = async (
+          to: typeof on,
+          percentages: readonly [eco: string, waiver: string],
+          kind?: 'own',
+        ) => {
+          const priced = await review(
+            to,
+            [...HIRES.prices, ...percentages],
+            kind,
+          );
+          const published = await to.post(
+            controls(priced.html, 'confirmationGrant'),
+          );
+          assert.equal(published.status, 303, words(published.html));
+          await publishedEarlier({ pool });
+        };
+        await publish(on, ['2', '12']);
         const books = await hireInvoices({ app, pool, world });
         const create = async (
           local: string,
@@ -102,8 +114,8 @@ test(
           act(`${local}_update`, local, id, {
             patch: { [`${NS}field.${local}_${field}`]: to },
           });
-        /** This customer's live invoices: stage, then [words, amount]. */
-        const invoices = async () =>
+        /** A customer's live invoices: stage, then [words, amount]. */
+        const invoicesOf = async (party: string) =>
           (
             await pool.query<{
               id: string;
@@ -123,21 +135,6 @@ test(
               [party],
             )
           ).rows;
-        const standing = async () =>
-          (await invoices())
-            .filter(({ state }) => state !== 'void')
-            .map(({ state, total, lines }) => [
-              state,
-              total,
-              lines.map(([, amount]) => amount),
-            ]);
-        const draft = async (total: string) => {
-          const found = (await invoices()).filter(
-            (one) => one.state === 'draft' && one.total === total,
-          );
-          assert.equal(found.length, 1, JSON.stringify(await invoices()));
-          return found[0]!.id;
-        };
         const today = (
           await pool.query<{ day: string }>(
             'SELECT north_star_internal.business_day($1,$2,$3,now())::text AS day',
@@ -204,47 +201,86 @@ test(
             client.release();
           }
         };
-        const line = (what: string, amount: string, at: string, n: string) =>
-          create(
-            `custom_hires_${at}`,
-            { line_number: n, what, amount },
-            { parent: on.recordId },
-          );
+        /** One hire of one customer, with every way to bill it. */
+        const ways = (on: Awaited<ReturnType<typeof hire>>, party: string) => {
+          const invoices = () => invoicesOf(party);
+          const standing = async () =>
+            (await invoices())
+              .filter(({ state }) => state !== 'void')
+              .map(({ state, total, lines }) => [
+                state,
+                total,
+                lines.map(([, amount]) => amount),
+              ]);
+          const draft = async (total: string) => {
+            const found = (await invoices()).filter(
+              (one) => one.state === 'draft' && one.total === total,
+            );
+            assert.equal(found.length, 1, JSON.stringify(await invoices()));
+            return found[0]!.id;
+          };
+          const line = (what: string, amount: string, at: string, n: string) =>
+            create(
+              `custom_hires_${at}`,
+              { line_number: n, what, amount },
+              { parent: on.recordId },
+            );
+          /** An approved charge of 1.5 at 100.00 for this customer. */
+          const approved = async () => {
+            const charge = await create(
+              'custom_charge',
+              {
+                name: 'Call-out',
+                currency: 'CAD',
+                qty: '1.5',
+                rate: '100',
+                charged_on: '2026-05-10',
+              },
+              { customer: party },
+            );
+            assert.equal(
+              await act(
+                'custom_charge_action_approve',
+                'custom_charge',
+                charge,
+              ),
+              'succeeded',
+            );
+            return charge;
+          };
+          const press = (button: 'hours' | 'costs') =>
+            act(TOGETHER[button], HIRES.local, on.recordId);
+          /** All four, twice more: nothing is drafted a second time. */
+          const nothingNew = async (then: unknown) => {
+            for (let k = 0; k < 2; k += 1) {
+              assert.match(await on.generate(), /Nothing new to charge\./u);
+              for (const button of ['hours', 'costs'] as const)
+                assert.match(await press(button), /Nothing new to bill/u);
+            }
+            assert.deepEqual(
+              await standing(),
+              then,
+              'a press billed something a second time',
+            );
+            assert.deepEqual(await twice(), []);
+          };
+
+          return {
+            invoices,
+            standing,
+            draft,
+            line,
+            approved,
+            press,
+            nothingNew,
+          };
+        };
+        const { invoices, standing, draft, line, approved, press, nothingNew } =
+          ways(on, party);
         await line('Fitting', '270', 'lines', '1');
         const cost = await line('Fuel', '40', 'costs', '1');
         await line('Permit', '15.5', 'costs', '2');
-        const charge = await create(
-          'custom_charge',
-          {
-            name: 'Call-out',
-            currency: 'CAD',
-            qty: '1.5',
-            rate: '100',
-            charged_on: '2026-05-10',
-          },
-          { customer: party },
-        );
-        assert.equal(
-          await act('custom_charge_action_approve', 'custom_charge', charge),
-          'succeeded',
-        );
-        const press = (button: 'hours' | 'costs') =>
-          act(TOGETHER[button], HIRES.local, on.recordId);
-        /** All four, twice more: nothing is drafted a second time. */
-        const nothingNew = async (then: unknown) => {
-          for (let k = 0; k < 2; k += 1) {
-            assert.match(await on.generate(), /Nothing new to charge\./u);
-            for (const button of ['hours', 'costs'] as const)
-              assert.match(await press(button), /Nothing new to bill/u);
-          }
-          assert.deepEqual(
-            await standing(),
-            then,
-            'a press billed something a second time',
-          );
-          assert.deepEqual(await twice(), []);
-        };
-
+        const charge = await approved();
         const back = await on.out(null);
         await on.elapsed(18 * DAY);
         const RENT = ['20.00', '120.00', '150.00', '1000.00'];
@@ -370,6 +406,105 @@ test(
               revenue: '185950',
               owed: '185950',
             });
+          },
+        );
+        await t.test(
+          'another customer, no eco fee, the charge on an invoice of its own: 1,120.00, 325.50 and 150.00 are 1,595.50; voided, corrected and billed again 1,267.50',
+          async () => {
+            const before = await held();
+            const more = async () => {
+              const now = await held();
+              return [
+                Number(now.revenue) - Number(before.revenue),
+                Number(now.owed) - Number(before.owed),
+              ];
+            };
+            const other = await customer('Of its own');
+            const second = await hire(HIRES, START, 60, other);
+            await publish(second, ['0', '12'], 'own');
+            const w = ways(second, other);
+            const hours = await w.line('Fitting', '270', 'lines', '1');
+            await w.line('Fuel', '40', 'costs', '1');
+            await w.line('Permit', '15.5', 'costs', '2');
+            const charged = await w.approved();
+            /** All of it on three invoices, in this order. */
+            const billAll = async (rent: string) => {
+              assert.ok(
+                (await second.generate()).includes(`Total CAD ${rent}`),
+              );
+              assert.equal(await w.press('hours'), 'succeeded');
+              assert.equal(await w.press('costs'), 'succeeded');
+              const own = await create(
+                HIRE_INVOICE,
+                { name: 'Charges', currency: 'CAD' },
+                { customer: other },
+              );
+              assert.equal(await collect(own), 'succeeded');
+            };
+            const issueAll = async () => {
+              for (const { id, total } of await w.invoices())
+                if ((await draftOf(id)) === 'draft') await issue(id, total);
+            };
+            const draftOf = async (id: string) =>
+              (await w.invoices()).find((one) => one.id === id)!.state;
+            const back = await second.out(null);
+            await second.elapsed(18 * DAY);
+            await billAll('1120.00');
+            const first = (state: string) => [
+              [state, '1120.00', ['120.00', '1000.00']],
+              [state, '325.50', ['15.50', '40.00', '270.00']],
+              [state, '150.00', ['150.00']],
+            ];
+            await w.nothingNew(first('draft'));
+            await issueAll();
+            assert.deepEqual(await more(), [159550, 159550]);
+            await w.nothingNew(first('open'));
+            for (const said of [
+              await patch('custom_charge', charged, 'rate', '120'),
+              await act('custom_charge_archive', 'custom_charge', charged),
+              await patch('custom_hires_lines', hours, 'amount', '360'),
+              await act(
+                'custom_hires_lines_archive',
+                'custom_hires_lines',
+                hours,
+              ),
+            ])
+              assert.match(
+                said,
+                /is on (?:an )?issued/u,
+                'what an issued invoice says was changed',
+              );
+            // Back on day 20, and after 9 days in truth: 600.00 and 72.00.
+            await back(20 * DAY);
+            await second.correct({ end: -11 * DAY });
+            await second.elapsed(40 * DAY);
+            assert.match(
+              words(await second.get()),
+              /Billed 448\.00 \(with its percentages\) more than the time costs/u,
+            );
+            await w.nothingNew(first('open'));
+
+            for (const { id } of await w.invoices())
+              await books.voidInvoice(id);
+            assert.deepEqual(await more(), [0, 0]);
+            assert.equal(
+              await patch('custom_charge', charged, 'rate', '120'),
+              'succeeded',
+            );
+            assert.equal(
+              await patch('custom_hires_lines', hours, 'amount', '360'),
+              'succeeded',
+            );
+            await billAll('672.00');
+            const again = (state: string) => [
+              [state, '672.00', ['72.00', '600.00']],
+              [state, '415.50', ['15.50', '40.00', '360.00']],
+              [state, '180.00', ['180.00']],
+            ];
+            await w.nothingNew(again('draft'));
+            await issueAll();
+            await w.nothingNew(again('open'));
+            assert.deepEqual(await more(), [126750, 126750]);
           },
         );
         t.diagnostic(await databaseSize(pool));

@@ -37,6 +37,8 @@ Branch `packet/BATCH-266` from `origin/packet/BATCH-264` `a98fe7c5d`. Integrator
 - **Run red and restored here:** @@CONTROLS@@
 
 ## Listed
+- **A limit (join review S2).** A record that is billed in shares by one button and whose time is billed ahead by a price rule: its credit for unused time is refused with "billed another way", because rule 7 of 0276 reads it as a bill beside shares. A person credits by hand. Nothing refuses such a design.
+- The exception for credits stands in both reads of 0276; the control proves the first (`open_item_billed_whole`), the second (`open_item_billed_twice` without a list, run once after an upgrade) has none.
 - A Return as a linked step takes off a planned stop and ends down time, by the booking's own engine; unlike the booking's own button, the job's page does not say how many days are not charged.
 - What each piece's own record lists as open.
 

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-304 (estimate 130 s)
+// postgres-suite: postgres-303 (estimate 130 s)
 /**
  * PAUSE-RENT-1, second slice: the charge stops before the machine is back, now
  * or on a planned day. 30.00 a day, billed every week; every amount worked out

@@ -176,6 +176,7 @@ import {
   pauseProblem,
   pauseReviewLines,
   pauseTaskOf,
+  returnProblem,
   UNTIL_AT,
   UNTIL_OFFSET,
 } from './booking-pauses.js';
@@ -5985,6 +5986,9 @@ async function submitTaskStage(
           );
         if (problem) whenProblem = problem.sentence;
       }
+      if (move.operation === 'return' && whenProblem === '')
+        whenProblem =
+          returnProblem(pausesOf(), statedAt, bookingZone(current.data)) ?? '';
       if (move.operation === 'pause') {
         current.until = { at: typed(UNTIL_AT), offset: typed(UNTIL_OFFSET) };
         const until = resolveWhen(

@@ -4,10 +4,12 @@ import type { RecordSupply } from '../../../packages/canonical-model/src/ordered
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
 import type { StockNumbersGateway } from './stock-numbers.js';
 import { dueAgainOf } from '../../../packages/canonical-model/src/due-again.js';
+import { returnProblem } from './booking-pauses.js';
 import {
   holdInputs,
   loadLiveBookings,
   recordHours,
+  ownerLive,
   recordTitle,
   resolveWhen,
   samePeriod,
@@ -7122,8 +7124,44 @@ async function submitSurfaceRuntimeIntentInContext(
           };
         }),
       );
+      // BATCH-266: a return refused because the unit is recorded as down
+      // later than the time given; the engine's code does not say so.
+      const downAfter = await Promise.all(
+        prepared.review.lines.map(async (line) => {
+          const code =
+            line.stepId === refusedAt?.stepId
+              ? refusedAt.engineCode
+              : line.engineCode;
+          const step = catalog.find(
+            (op) => op.operationId === line.operationId,
+          );
+          const role = step && linkableBooking(step as never);
+          if (
+            code !== 'booking.inconsistentTimeline' ||
+            line.operation !== 'return' ||
+            !line.moment?.stated ||
+            !line.targetRecordId ||
+            !role
+          )
+            return null;
+          const live = await ownerLive(
+            view,
+            line.targetEntityId,
+            line.targetRecordId,
+            company ?? null,
+            (...asked) => gateways.queryGateway.invoke(...asked),
+          ).catch(() => null);
+          return returnProblem(
+            live?.pauses?.find(({ slotId }) => slotId === role.slotId),
+            line.moment.stated,
+            live?.zone ?? null,
+          );
+        }),
+      );
       // DELIVER-UNIT-1: a refusal of the booking or its stock, with the names.
       const saidBy = (at: number, code: string): string | null => {
+        const down = downAfter[at];
+        if (down) return `${down} Nothing was changed.`;
         const line = prepared.review.lines[at]!;
         const step = catalog.find((op) => op.operationId === line.operationId);
         const own = names[at]!;

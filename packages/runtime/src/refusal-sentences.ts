@@ -214,7 +214,7 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
     'booking.inconsistentTimeline': {
       sentence: (w) =>
         w.verb === 'return'
-          ? `${w.unit} went out after that time, so it cannot have come back then. Nothing was changed.`
+          ? `${w.unit} went out after that time, or it is recorded as down after it, so it cannot have come back then. Correct that first, or give a later time. Nothing was changed.`
           : 'That time does not fit what is already recorded on this booking. Nothing was changed.',
       returnsToEntry: false,
       ofStatedTime: true,
