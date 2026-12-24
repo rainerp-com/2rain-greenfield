@@ -142,7 +142,7 @@
         {
           "file": "test/architecture/test-reachability.test.ts",
           "name": "declared unfiltered producers are wired to CI and their evidence paths",
-          "expected": "the PostgreSQL matrix lists exactly the general shard producers, longest first"
+          "expected": "the two PostgreSQL matrices together do not hold every shard once"
         }
       ]
     }
