@@ -1,8 +1,51 @@
-Verdict: ACCEPT
-aefae72cf0cd3db9756474870c87b904c7cb63eb
-# NUMBER-OWN-1: independent review, round 2 (reading only; b37e3bf13..aefae72cf; nothing was run)
+Verdict: REVISE
+748402a988fea1fcfc3f60c653d943b2ff249603
+# NUMBER-OWN-1: independent review, round 3 (reading only; aefae72cf..748402a98; nothing was run)
 
-The three blocking points of round 1 are repaired in the right place, each with a test and a control. I found no silent defect of medium or higher severity in the repairs. The merge still waits for the lane's gates and for the final record: it says DESIGN, and part of it is no longer true (see "The record must say"). Round 1 in full: commit f423cdf61 on this branch.
+The short transactions themselves are sound. Three small faults stand around them: a press can do nothing for ever, records left out are no longer told, and the next number depends on what the person may see. Each is a few lines and one test. Round 1 in full: commit f423cdf61; round 2 (ACCEPT at aefae72cf): 3cff01544.
+
+## Round 3: blocking
+**R1. On a type with very many old records the press gives nothing, and never will.** `give-numbers.ts:372` starts the clock before `following` reads every record without a number and the first history line of each. The loop asks the clock BEFORE its first part (`:395`). If that reading takes 3.5 seconds, no part runs, `last` is `reachable[-1]` (`:455`), so there is no `next` and no `stopped`.
+- Example: 200,000 old jobs on a busy or cold database. The page says "No record got a number.", without a reason and without a button. Every new press does the same.
+- The measuring script does not see it: it has 5,000 records without a number (`BLANK`), not 50,000.
+- Fix: always do the first part, or start the clock after the reading. Test: a press whose time is already used up still does one part and names the next place. Measure with BLANK=50000 too.
+
+**R2. Records that are left out are told for 0.4 seconds, then forgotten.** The page now goes on by itself (`surface-client.ts`, last block; `component-registry.ts:5662`), and each page tells only its own part. The last page returns early (`:5651`) and does not say that some still have none.
+- Example: 1,200 old jobs, three of the oldest closed. "3 records were left out because ..." flashes by. The last page says "180 records got their number: J-1118 to J-1297." and nothing else. The person believes all are done. The count of all the parts is not told either.
+- This is what the control `no1-left-out-in-silence` promises to prevent; that control sees one part only.
+- Fix: carry the sums (given, first, last, each reason) from part to part, or stop when something was left out; the last page says how many still have none. Test in the browser: two parts, one locked record in the first, and the last page names it. No test presses the page that goes on by itself at all: the one check is that a stopped page does not.
+
+**R3. The next number moves on only if the person may see the number.** `give-numbers.ts:428-431`: a save that succeeded but whose answer does not carry the field is counted as "waits for approval", and `next` stays. The following record is then given the SAME number. Before this round each record read the highest again, so this could not happen.
+- On this commit alone I found no way to reach it: only costs and agreed prices are taken out of an answer. READ-SCOPE-1, meant for the same batch, takes out any field an owner added when it is hidden from a role (`readBackWithoutGuardedFields`, its `hideableFields`).
+- Example after the join: "Old number", typed until now, is numbered and hidden from the role Workshop, which may edit jobs. A mechanic presses "Give numbers": 25 jobs get J-0151, the next 25 J-0152. A typed field has no unique key, so nothing stops it.
+- Fix: after `outcome === 'succeeded'` always go one further, and count it as given; tell the number from `numberText(field, next)` only to who may read it. Test: a save whose answer lacks the field, then the next record has another number.
+
+## Round 3: what was asked at the acceptance
+| Asked | State |
+|---|---|
+| Measure 50,000 records, write plan and times in the record | not done. The script now also times one press, but no figure stands in the record, the commit or anywhere else I looked. "A third of the reading time" and "about five seconds" are claims. |
+| N8: a fault still says how many | done. `stopped`, with a test that breaks at the 13th record and goes on, and the control `no1-fault-in-silence`. |
+| Copy | done. A copy gets the next number; the same press again makes nothing. |
+| Repeating draft | done, as "does not exist here": such drafts are invoices, and numbering them is refused. |
+| Customer's link | done, as "does not exist here": a link cannot carry a move that also makes a record. |
+| A control for D7 | done: `no1-older-release-at-go-live` takes out the fence a write holds. |
+| The record | not done. |
+
+## Round 3: the short transactions
+- **Twice or skipped.** 25 records, one lock of the series held to commit, the highest read once after it (read committed). A refused record goes back alone, its number is used for the next. Apart from R3 I found no way to one number twice.
+- **A new record in between** gets its number between two parts, so a later old record gets a higher one. The page says so before the yes. A person who creates waits for one part at most; how long is not measured.
+- **Two people press at once.** The second skips rows the first holds and says "changed at the same moment", also for records that have their number by then. Not elegant, not wrong.
+- **A break in the middle.** What was committed stays, a part that did not commit is not counted, and the next press goes on after the last one tried.
+- **Two companies.** Rows and right by company, the number by series; a row whose revision moved is left out. Not mixed.
+- **A typed number** is still never written over: the row is checked again at the save (`no1-number-written-over`, now with the number 9000).
+- **The quick reading** (`module-runtime-interpreter.ts:11262-11274`) takes only `J-` and 1 to 18 digits; every other text goes through the old pattern. Same answer. Built-in series send the same text as before.
+- **Older controls:** I counted the `original` of all 422 controls that touch the changed files: once each. Tests: the 200-record page test became 40 and 20 records, with the fault added; nothing it proved is gone, except what R2 names.
+
+## Round 3: smaller
+- T1. The yes was read for one set of letters. If another first number or other letters go live while the page goes on, it goes on with those. Send the letters along and stop when they differ.
+- T2. A deadlock inside one record's save is caught there and ends the press as a "fault"; the comment says the part is tried again. It is only when the deadlock comes at the part's own locks.
+- T3. A record that fails every time holds back all behind it, and neither the page nor the log names it. Write its ID in `GIVE_NUMBERS_STOPPED`.
+- T4. The refusal of a left-out record rolls back with its save, so its line in the log of refused actions is gone, as with a file import. One line in the record.
 
 ## Round 2: the points of round 1
 | Point | State | Where |
@@ -42,7 +85,7 @@ Proofs that were missing:
 - S6. Taking numbering off puts the field into every import page of the type, also one that never had it (`apply/declare-numbering.ts:199`).
 - S7. No-break and zero-width spaces are in the pattern, but only plain spaces are tested. One more line in the file of the edges test proves them.
 
-## The record must say
+## The record must say (still open: at 748402a98 it is the DESIGN text)
 1. Status and tier, the tip, and the green runs with their numbers; the 15 controls with the run that proved them red.
 2. Point 2: "no storage changes" is wrong. A new field adds a column, its folded text and a unique key; a typed one that becomes the name adds an index. The search key is not rebuilt.
 3. Point 4, point 5 and the last line of "decided unless told otherwise" describe numbering at the next create without history. Built is: a press "Give numbers", 200 at a time, each record saved by the type's own Edit with a history line, oldest first, after the highest there is; locked ones are left out and said.
@@ -53,12 +96,12 @@ Proofs that were missing:
 8. Reader 210, no migration, closed in the real sign-in.
 
 ## For the join
+- **Reader 210** as agreed: still free on main b2e761bc9 and on every row branch I looked at (taken there: 211, 219, 220, 221). If the joiner wants it in order instead, the next free one after 222. Nothing but the constant and its list changes.
 - **Migration:** none; nothing under `db/` changed.
-- **Reader 210** (`OWN_NUMBERING_OPERATION_READER`): free on main b2e761bc9 and on the nine other row branches I looked at. Main already reads up to 218, so the highest number of the reader does not move, but 210 must be on its list.
-- **`staff_part_waits` (0293) and `onNoForm`:** nothing to add. `declareNumbering` is closed as a whole kind (`STAFF_KINDS_AFTER_OWN_REVIEW`), and no ready form writes it. If a form ever does, or its own review opens it, both need an answer for `earlier: inOrder` and `remove`.
-- **Conflicts with main:** `ci.yml`, `package.json`, `run-matrix.sh`, `reachability-producers.ts`, and line 1 of `kept-records.test.ts` (main: shard 215, here: 357). Main already has shards to 369, so take main's numbers and place this row's test files again.
-- `scripts/new-change-kind.mjs` starts after `numberingKind`: another row that adds a change kind moves the same lines.
-- `company-rule-pins.json` moves again with every row that changes the schema or the words.
+- **READ-SCOPE-1 in the same batch:** R3 must be in before the two meet. One joined test: number hidden from the role, two old records, one press, two different numbers.
+- **`staff_part_waits` and `onNoForm`:** nothing to add. `declareNumbering` is closed as a whole kind, and no ready form writes it.
+- **Conflicts with main:** `ci.yml`, `package.json`, `run-matrix.sh`, `reachability-producers.ts`, and line 1 of `kept-records.test.ts` (main: shard 215, here: 357). Take main's numbers and place this row's test files again; BATCH-269 goes up to shard 456.
+- `scripts/new-change-kind.mjs` starts after `numberingKind`; `company-rule-pins.json` moves with every row that changes the schema or the words.
 
 ## Not verified
-No test or control was run. The times. Company B's two pin texts. Whether a saved form layout that places the number field still compiles after numbering.
+No test or control was run. The times. Whether R1 is reached at 50,000 records or only later. Company B's two pin texts. Whether a saved form layout that places the number field still compiles after numbering.
