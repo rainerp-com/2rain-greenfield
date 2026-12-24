@@ -9,6 +9,7 @@ import {
   type WorkPlanPage,
 } from '@north-star/canonical-model';
 import type { BookingResourcePlanValue } from '../../canonical-model/src/booking-binding-schema.js';
+import { WHOLE_PLAN_WINDOW_DAYS } from '../../canonical-model/src/resource-window.js';
 import { CivilCalendar } from '../../canonical-model/src/civil-calendar.js';
 
 /**
@@ -65,12 +66,13 @@ export interface BookedSpan {
   /** The record of the page's own kind that booked it, planned or not. */
   readonly owner: string | null;
 }
-/** Days of the diary read at once. */
-export const DIARY_DAYS = 31;
+/** Days of the diary read at once: the whole plan, and the day before it. */
+export const DIARY_DAYS = WHOLE_PLAN_WINDOW_DAYS;
 /** Resources read at once. */
 export const DIARY_RESOURCES = 20;
-/** Pages of the diary read for one plan, at most, whatever they are asked for. */
-export const DIARY_READS = 400;
+/** Pages of the diary read for one plan, at most, whatever they are asked for:
+ * 1,200 machines with work, or some 30,000 bookings. */
+export const DIARY_READS = 60;
 /** How often one part is read again when a booking was made meanwhile. */
 const DIARY_TRIES = 3;
 

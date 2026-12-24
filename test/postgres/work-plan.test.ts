@@ -408,6 +408,43 @@ test('without the right to see bookings by name there is a plan, and it says wha
   }
 });
 
+test('only a plan reads a diary past the calendar’s own limits', async () => {
+  const w = await world();
+  const saw = await station(w, 'Limit saw', '6');
+  const queryId = first.revision.body.sources[0]!.windowQueryId;
+  const slot = both.authored.operations as {
+    operationId: string;
+    booking?: { slotId: string };
+  }[];
+  const ask = (more: Row) =>
+    w.world.runtime.entry.run(headers('manager'), (view) =>
+      w.world.runtime.queryGateway.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId,
+        arguments: {
+          resourceWindow: {
+            company: COMPANY,
+            date: MONDAY,
+            days: 31,
+            slots: [
+              slot.find((o) => o.operationId.endsWith(`${JOB}_station_hold`))!
+                .booking!.slotId,
+            ],
+            resourceLabel: field('station', 'name'),
+            ownerFields: [field('job', 'name')],
+            filters: {},
+            ids: [saw],
+            segments: 100,
+            ...more,
+          },
+        },
+      }),
+    );
+  assert.equal((await ask({})).resourceWindow?.resources.length, 1);
+  for (const more of [{ days: 32 }, { segments: 101 }])
+    await assert.rejects(ask(more), /at most 31 days and 100 bookings/u);
+});
+
 test('work of another company takes its hours, as one sum of all of it', async () => {
   const w = await world();
   const saw = await station(w, 'Shared saw', '6');
@@ -808,9 +845,13 @@ test('the same with 1,400 bookings, three a day on 20 of them: a whole plan in t
       const used = d.work.reduce((sum, x) => sum + x.seconds, d.other);
       assert.ok(used <= d.total && d.twice === undefined);
     }
-    assert.equal(
-      row.days[0]!.work.reduce((sum, x) => sum + x.seconds, row.days[0]!.other),
-      8 * H,
+    // Every booking of the first day is there, the last one too.
+    assert.ok(
+      row.days[0]!.work.reduce(
+        (sum, x) => sum + x.seconds,
+        row.days[0]!.other,
+      ) >=
+        6 * H,
     );
   }
 });

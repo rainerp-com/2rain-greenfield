@@ -457,6 +457,42 @@ test('the page says each reason in words and shows no plan in part', () => {
     '1 planned · 1 late · 1 not planned',
   ])
     assert.ok(html.includes(part), part + '\n' + html);
+  for (const quiet of ['at the same time', 'More than its', 'not in this plan'])
+    assert.ok(!html.includes(quiet), quiet);
+  // A double booking, both names as far as they may be read; a day booked for
+  // longer than its hours; what is left out, by number.
+  const day = page.rows[0]!.days[0]!;
+  const row = (more: Partial<typeof day>) => ({
+    ...page,
+    lines: [{ ...page.lines[0]!, marks: ['bookedTwice', 'bookedOutside'] }],
+    rows: [{ ...page.rows[0]!, days: [{ ...day, other: 34200, ...more }] }],
+    unlisted: 3,
+    outside: { count: 12, more: false },
+    someBookingsHidden: true,
+  });
+  const twice = workPlanBody(
+    row({
+      twice: { work: [{ recordId: 'a', label: 'A&B' }], other: true },
+    }) as WorkPlanPage,
+    { resource: 'Station' },
+    (r) => '/?r=' + r,
+  );
+  for (const part of [
+    '12 h of 6 h',
+    '<strong>Booked twice at the same time</strong>: <a href="/?r=a">A&amp;B</a>, something not shown here',
+    'It is booked at the same time as something else',
+    'It is also booked for a time without working hours',
+    '12 records stand in stages that are not in this plan.',
+    'Station: 3 more without work are not listed.',
+    'counts twice',
+  ])
+    assert.ok(twice.includes(part), part + '\n' + twice);
+  const long = workPlanBody(
+    row({}) as WorkPlanPage,
+    { resource: 'Station' },
+    String,
+  );
+  assert.match(long, /12 h of 6 h<p><strong>More than its hours/u);
   const nothing = workPlanBody(
     { ...page, noPlan: 'bookingsHidden', rows: [], lines: [] },
     { resource: 'Station' },

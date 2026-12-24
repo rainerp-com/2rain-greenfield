@@ -235,14 +235,12 @@ test('the diary is read to the end of the plan’s days, and each hour counts on
     facts([row('a', '6')], { resources: machines('saw', 'press') }),
     short.read,
   );
-  assert.equal(short.asked.length, 14);
-  assert.equal(short.asked[0], 'saw 2026-11-01 31');
-  assert.equal(short.asked[12], 'saw 2027-10-27 7');
-  assert.equal(short.asked[13], 'press 2026-11-01 8');
+  assert.deepEqual(short.asked, ['saw 2026-11-01 367', 'press 2026-11-01 8']);
 
   // Both places are taken for six weeks but on Tuesday 1 December: there one
-  // place is booked for two hours. Two readings share that day.
-  const long = diary([
+  // place is booked for two hours. No answer holds more than two bookings, so
+  // the days are halved and two readings share a day.
+  const booked: Booked[] = [
     {
       from: '2026-11-02T00:00:00Z',
       until: '2026-12-01T00:00:00Z',
@@ -254,7 +252,8 @@ test('the diary is read to the end of the plan’s days, and each hour counts on
       until: '2026-12-14T00:00:00Z',
       whole: true,
     },
-  ]);
+  ];
+  const long = diary(booked, 2);
   const page = await planned(
     facts([row('a', '6'), row('b', '6')], {
       from: '2026-12-01',
@@ -270,6 +269,7 @@ test('the diary is read to the end of the plan’s days, and each hour counts on
     ],
   );
   assert.equal(page.lines[1]!.end, '2026-12-14');
+  assert.ok(long.asked.length > 2);
 });
 
 test('its own booking counts however far ahead, and every page shows one plan', async () => {
@@ -516,10 +516,15 @@ test('an ordinary busy shop gets its plan: a cut answer is asked again for less'
   assert.deepEqual(page, whole);
   // Every working day of six weeks is full: the first free one is 14 December.
   assert.ok(page.lines.every((l) => l.start === '2026-12-14'));
-  assert.equal(cut.asked.length, 15);
+  assert.equal(cut.asked.length, 3);
   // Down to one machine and a few days, when it must be.
-  const tight = diary(busy, 20);
-  assert.deepEqual((await planned(shop, tight.read)).lines, whole.lines);
+  const [one] = people;
+  const alone = facts([row('job0', '6', { resourceId: one! })], {
+    resources: machines(one!),
+  });
+  const tight = diary(busy, 10);
+  assert.deepEqual((await planned(alone, tight.read)).lines, [whole.lines[0]]);
+  assert.ok(tight.asked.length > 10);
 });
 
 test('fewer days on the page ask for fewer days', async () => {
@@ -528,7 +533,7 @@ test('fewer days on the page ask for fewer days', async () => {
   const idle = { resources: machines(...people) };
   await planned(facts([], { ...idle, shown: 31 }), month.read);
   await planned(facts([], { ...idle, shown: 1 }), week.read);
-  assert.equal(month.asked.length, 2);
+  assert.equal(month.asked.length, 1);
   assert.deepEqual(
     week.asked.map((a) => a.split(' ').slice(1).join(' ')),
     ['2026-11-01 2'],

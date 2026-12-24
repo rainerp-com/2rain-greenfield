@@ -10,6 +10,9 @@ import {
   type TimelinePage,
 } from './timeline-read.js';
 import {
+  WHOLE_PLAN_WINDOW_SEGMENTS,
+  WINDOW_DAYS,
+  WINDOW_SEGMENTS,
   WindowRequestSchema,
   type ResourceWindowPage,
 } from '../../canonical-model/src/resource-window.js';
@@ -436,6 +439,8 @@ export interface SemanticQueryExecutionContext {
    * named as withheld, and so is a formula that reads it. Absent, all are.
    */
   readonly onlyTotals?: ReadonlySet<string>;
+  /** SHOP-PLAN-1: the diary of a whole plan, asked by `readDiary` alone. */
+  readonly wholePlanDiary?: true;
 }
 
 export interface DiaryAsk {
@@ -821,13 +826,13 @@ export class SemanticQueryGateway {
               filters: {},
               ids: [...ask.resourceIds],
               rows: 20,
-              segments: 100,
+              segments: WHOLE_PLAN_WINDOW_SEGMENTS,
               ...(ask.cursor ? { cursor: ask.cursor } : {}),
             },
           },
         },
         'records',
-        Object.freeze({}),
+        Object.freeze({ wholePlanDiary: true as const }),
       );
       assertRecordResultEnvelope(result);
       if (result.outcome !== 'exact' || !result.resourceWindow) return null;
@@ -1780,6 +1785,15 @@ export class SemanticQueryGateway {
           isRecord(request.arguments) && request.arguments.resourceWindow,
         )
       : undefined;
+    if (
+      windowAsk &&
+      ((windowAsk.days ?? 1) > WINDOW_DAYS ||
+        (windowAsk.segments ?? 1) > WINDOW_SEGMENTS) &&
+      !executionContext.wholePlanDiary
+    )
+      throw new MalformedSemanticQueryRequestError(
+        `A diary is read for at most ${String(WINDOW_DAYS)} days and ${String(WINDOW_SEGMENTS)} bookings at once.`,
+      );
     if (
       windowAsk &&
       (this.policyNarrowing || executionContext.legalEntityReadScope)
