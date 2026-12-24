@@ -22,3 +22,11 @@ Add quantity and its unit to `measureOf` in `label-key.ts` (a quantity rolled ba
 
 ## Batch 263's last commit (01:15Z)
 `0e71c4137` on packet/BATCH-263: one test widened (has-now-finish, a rental without a job) and one record line; no product file. Take it with your next merge of BATCH-264 or main.
+
+## JOIN REVIEW: ACCEPT at 1e981ca94 (01:45Z). Left before BUILT (no product code)
+Full text: claude/review-BATCH-265. M1 is done by your f1de0e0fb.
+1. Merge origin/packet/BATCH-264 again (it brings 263's 0e71c4137); ci.yml, package.json and run-matrix.sh: settle the source, then the generators; look at M1's shard name again after packing.
+2. docs/execution/packets/BATCH-265.md (at most 80 lines), with the review's table of how every kind is answered when nothing is open, and in one line: a person who may post journals can confirm a due reversal by hand, also with nothing switched on (accepted with SIGNIN-CARE-1).
+3. SIGNIN-KINDS-1.md: no longer BUILDING, no empty place, and it does not say that money and stock kinds can be opened. SIGNIN-YES-1.md: three empty places. SIGNIN-PAGE-1.md lines 68 and 69.
+4. Follow-ups to name in the record: S1 the Decisions list shows 16 steps in all (a limit per company before anybody opens the kind), S2 the cost of the starter's question.
+Push `docs(BATCH-265): record BUILT`. The orchestrator runs the 145 controls on GitHub and opens the PR.
