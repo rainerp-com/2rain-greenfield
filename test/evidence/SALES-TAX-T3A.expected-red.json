@@ -319,7 +319,7 @@
       "claim": "What is left of a taxed invoice counts the tax its line credits gave back.",
       "file": "db/migrations/0296_document_tax_credits.sql",
       "original": "SELECT room - coalesce(sum(a.tax_total), 0) INTO room",
-      "replacement": "SELECT room INTO room",
+      "replacement": "SELECT room - 0 * coalesce(sum(a.tax_total), 0) INTO room",
       "test": {
         "files": ["test/postgres/sales-tax-returned.test.ts"]
       },
