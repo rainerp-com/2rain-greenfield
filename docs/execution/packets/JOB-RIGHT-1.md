@@ -2,7 +2,7 @@
 
 Status: IN PROGRESS
 CI tier: pending full
-Branch `packet/JOB-RIGHT-1` from `packet/BATCH-263` fe176fb12, with PROOF-1 and PAIRS-1 merged (tests and lists). Critical: money. Code final: c861e5410. The design read (a7aac582b) said GO with answers; all are built in.
+Branch `packet/JOB-RIGHT-1` from `packet/BATCH-263` fe176fb12, with PROOF-1 and PAIRS-1 merged (tests and lists). Critical: money. Code final of round 0: c861e5410; round 1 answers the review of b89fcc1b5. The design read (a7aac582b) said GO with answers; all are built in.
 
 ## Start
 - **Exists:** a locked stage refuses edits (BOOKED-STAGES-1); `guardMove` makes an action wait for a fact; a link refuses the archive of what it names; a posting rule names one step.
@@ -11,6 +11,7 @@ Branch `packet/JOB-RIGHT-1` from `packet/BATCH-263` fe176fb12, with PROOF-1 and 
 
 ## Claims
 1. **What was agreed stays (MAKE 14).** `declareKeptWhile`: "While the linked Job is Agreed or Closed, a Section that is Included stays as it is". No edit, archive, restore, other link, and no write of its lines; no other Section is made or linked there; no action takes one in or out, but those the owner names (an extra is approved, and withdrawn). 10,000.00 stays 10,000.00 through 9 paths, each pressed twice, and 5 more by the link. Undo: "Back to quote", then everything can be changed.
+   **Judged by the result (round 1).** Work goes on, so an action of a line, or one between two kept stages, is not refused by its name: the figures the section takes from its lines (stored and only read), which lines count, and what the job takes from the section are compared before the write and after all that follows it. If one differs while the job is agreed, the whole press is refused, with the named action that is possible from there: "Use “Withdraw” on the Sections record instead". Drop on Weld (6,000.00), on Paint (4,000.00) and on a task worth 0.00: refused, 10,000.00 stands; Planned to Done: goes. The same for an action that writes a price, for “Set aside” by hand and as a step of another record, and for the assistant; a fill is refused before it begins. “Approve” writes a rate its lines read and goes through: 1,000.00 more, because it is named.
 2. **Two at once.** The linked record is held still while it is asked; a press meanwhile reads "Somebody is working on this Jobs at the moment. Nothing was changed. Try again." Agree and Archive at one moment, six rounds: never an agreed job that shrank.
 3. **A second way past a posting** is refused in words when it is made, whether the action or the posting comes last. A move is refused only if a record can get there unposted.
 4. **A type is no longer offered (MAKE 9).** `declareKeptLinks`: archived while old records name it; an old line keeps the name, is edited, priced (525.00, then 1,050.00), removed and restored; a new line is refused it, whoever makes it: page, import, assistant and copy all use the one create. Restore offers it again. Nothing in storage changes.
@@ -32,10 +33,14 @@ A line that reads its section's metres shows a section's number, so its total ma
 
 ## Decisions
 - Refused, not posted twice over: which second step should post is the owner's to say. The way out stands in the sentence.
-- An action between two kept stages that asks for values still writes them; the owner and the approver read its name. An action a customer decides on a link must be named as one that still works, or the rule is refused.
+- ANY figure over the lines counts, also a plain count of finished tasks: an owner who shows "tasks done" on a kept section cannot finish one while the job is agreed. That is the ruling to the letter; the refusal says so in words.
+- An owner may name every action that touches a kept stage. One a customer decides on a link must be named, or the rule is refused: the database makes it and compares nothing.
+- Where the job stands is told only to who may open jobs; anybody else reads "Ask somebody who may open the Jobs."
+- Clocked time is no action of a line; it goes on being added.
+- The compiler lets no linked step move a line whose record has stages, so a step can reach a section, never its task.
 - Not offered: a type the platform moves (an invoice that is issued); a type that is booked, or a link a posting, slip, count, linked step or rule on an action rests on.
 - A press first waits for a person who holds the job's own row, as before; only then is it asked. "Try again" comes where waiting could be a deadlock.
 - After a rollback the older release's rules hold: a type archived while in use stays archived, its lines stay readable and editable.
 
 ## Numbers and shared files
-Operation readers 215 (`KEPT_RECORDS`) and 216 (`PARTS_SETTLED`). PostgreSQL shards 310 to 313. `part-pairs.json` has four new parts; its two orders with a second posting action are refused now, with the sentence. Control `g16-archived-target-read` re-pointed to the new text.
+Operation readers 217 (`KEPT_RECORDS`) and 218 (`PARTS_SETTLED`); 215 is HIRE-RIGHT-1's. PostgreSQL shards 310 to 314. `part-pairs.json` has four new parts; its two orders with a second posting action are refused now, with the sentence. Control `g16-archived-target-read` re-pointed to the new text.

@@ -162,7 +162,7 @@ test('parts taken are billed or back, to the cent', { timeout: 900_000 }, (t) =>
           ]);
           await ship(sold.id);
           await runtime.entry.run(MANAGER, async (view) => {
-            const storage = await storageOf(pool, view);
+            const storage = await storageOf(reader, view);
             const catalogs = factCatalogs(view);
             const { effect } = (
               catalogs.operations as {
