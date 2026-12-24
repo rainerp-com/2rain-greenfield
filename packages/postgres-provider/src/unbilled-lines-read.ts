@@ -455,6 +455,21 @@ export function unbilledLinesRead(
         return false;
     return true;
   };
+  const anyInShares = (
+    view: RequestRuntimeView,
+    company: string,
+    lines: readonly { readonly recordId: string }[],
+  ) =>
+    reading(
+      view,
+      async (client) =>
+        !!(
+          await client.query(
+            'SELECT 1 FROM platform.open_item_shares_of($1,$2::uuid[]) LIMIT 1',
+            [company, lines.map((line) => line.recordId)],
+          )
+        ).rowCount,
+    );
   /** Null when a bill or credit of these lines may not be read here. */
   const linesInShares = async (
     view: RequestRuntimeView,
@@ -476,13 +491,31 @@ export function unbilledLinesRead(
         ),
       ),
     );
-    return (await mayRead(
-      view,
-      company,
-      found.toldFrom.flatMap((id) => [getOf(id), listOf(id)]),
-    ))
-      ? found.bills
-      : null;
+    if (
+      !found ||
+      !(await mayRead(
+        view,
+        company,
+        found.toldFrom.flatMap((id) => [getOf(id), listOf(id)]),
+      ))
+    )
+      return null;
+    const money = await mayRead(view, company, found.moneyFrom.map(listOf));
+    return {
+      whole: found.whole,
+      bills: money
+        ? found.bills
+        : new Map(
+            [...found.bills].map(([line, bills]) => [
+              line,
+              bills.map((bill) => ({
+                ...bill,
+                appliedMinor: undefined,
+                creditsUsedMinor: 0n,
+              })),
+            ]),
+          ),
+    };
   };
   return {
     /**
@@ -560,7 +593,8 @@ export function unbilledLinesRead(
                 : cell(record, target.currency.fieldId),
             agreedMinor: minorOf(cell(line, amountFieldId)),
             depositMinor: deposit === null ? null : minorOf(deposit),
-            bills: billed.get(line.recordId) ?? [],
+            bills: billed.bills.get(line.recordId) ?? [],
+            whole: billed.whole.get(line.recordId) ?? [],
           };
         });
       } catch {
@@ -633,19 +667,29 @@ export function unbilledLinesRead(
           );
         const { amountFieldId, share } =
           target.lines as DocumentGenerationRelationLines;
-        if (share) {
+        // Also where the button bills whole lines now and shares are left.
+        if (share || (await anyInShares(view, company, lines))) {
           const billed = await linesInShares(view, company, source, lines);
           if (!billed) return { status: 'withheld' };
-          const left = lines.reduce((sum, line) => {
+          // The rest of a line is in the currency its bills are in.
+          const left = new Map<string | null, bigint>();
+          for (const line of lines) {
+            const bills = billed.bills.get(line.recordId);
             const open =
-              minorOf(cell(line, amountFieldId)) -
-              billedMinor(billed.get(line.recordId));
-            return open > 0n ? sum + open : sum;
-          }, 0n);
-          if (left === 0n) return { status: 'none' };
-          return currency === null
+              minorOf(cell(line, amountFieldId)) - billedMinor(bills);
+            const of = bills?.[0]?.currency ?? currency;
+            if (open > 0n && !billed.whole.has(line.recordId))
+              left.set(of, (left.get(of) ?? 0n) + open);
+          }
+          if (!left.size) return { status: 'none' };
+          return left.has(null)
             ? { status: 'withheld' }
-            : { status: 'open', amount: `${currency} ${centsText(left)}` };
+            : {
+                status: 'open',
+                amount: [...left]
+                  .map(([of, open]) => `${of!} ${centsText(open)}`)
+                  .join(' and '),
+              };
         }
         const prefix = billKeyPrefix(button, target, recordId);
         const billed = new Set(

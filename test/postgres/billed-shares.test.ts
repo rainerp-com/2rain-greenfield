@@ -63,6 +63,9 @@ test(
             world,
             customer,
             inTheWay,
+            finish,
+            reheaded,
+            pretendMerged,
             revision,
             project,
             edit,
@@ -93,7 +96,7 @@ test(
               );
               const first = (await press(p, ['40'])).documentId!;
               const says =
-                'Frame: 40 % of 10,000.00 (0 % to 40 %); deposit to take off this bill 800.00';
+                'Frame: 40 % of 10,000.00; deposit to take off this bill 800.00';
               assert.deepEqual(await billed(first), [[says, '4000.00']]);
               assert.deepEqual(await kept(line), [
                 ['0', '40', '1000000', '400000', '80000'],
@@ -158,7 +161,7 @@ test(
               assert.notEqual(last, first);
               assert.deepEqual(await billed(last), [
                 [
-                  'Frame: 60 % of 10,000.00 (40 % to 100 %); deposit to take off this bill 1,200.00',
+                  'Frame: 60 % of 10,000.00; deposit to take off this bill 1,200.00',
                   '6000.00',
                 ],
               ]);
@@ -326,6 +329,76 @@ test(
           });
 
           await t.test(
+            'the rest of a line stays in its currency and with its customer',
+            async () => {
+              const p = await project('Dam', [['Wall', '10000', '2000']]);
+              const line = p.lines[0]!;
+              const first = (await press(p, ['40'])).documentId!;
+              assert.equal(await issue(first, '4000'), 'succeeded');
+              await reheaded(p.id, { currency: 'USD' });
+              assert.match(
+                await said(press(p, ['100'])),
+                /^Wall on Dam is billed in CAD already, on FN-\d+\. The rest of a line is billed in the same currency: set the currency back, or void FN-\d+ first\./u,
+                'one line was billed in two currencies',
+              );
+              assert.match(
+                await page(p.id),
+                /FN-\d+ bills 40 %, CAD 4,000\.00\.\s*This record is in USD now\./u,
+              );
+              assert.deepEqual(await left(p.id), {
+                status: 'open',
+                amount: 'CAD 6000.00',
+              });
+              await reheaded(p.id, { currency: 'CAD' });
+              const other = await customer('Another');
+              await reheaded(p.id, { client: other });
+              assert.match(
+                await said(press(p, ['100'])),
+                /^Wall on Dam is billed to another customer already, on FN-\d+\. The rest of a line goes to the same customer: set the customer back, or void FN-\d+ first\./u,
+                'one line was billed to two customers',
+              );
+              assert.equal((await kept(line)).length, 1);
+              // A void frees it: the new customer is billed for all of it.
+              await cancel(first);
+              const all = (await press(p, ['100'])).documentId!;
+              assert.equal(await issue(all, '10000'), 'succeeded');
+            },
+          );
+
+          await t.test(
+            'a customer who is merged into another one is the same customer',
+            async () => {
+              const [old, one] = [
+                await customer('Old name'),
+                await customer('New name'),
+              ];
+              const p = await project('Locks', [['Gate', '1000']], old);
+              const first = (await press(p, ['40'])).documentId!;
+              assert.equal(await issue(first, '400'), 'succeeded');
+              await reheaded(p.id, { client: one });
+              assert.match(
+                await said(press(p, ['100'])),
+                /is billed to another customer already/u,
+              );
+              await pretendMerged(old, one);
+              assert.equal((await press(p, ['100'])).drafted, 1);
+              assert.deepEqual(
+                (await kept(p.lines[0]!)).map((row) => row[3]),
+                ['40000', '60000'],
+                'a merge of two customers left the rest unbilled',
+              );
+            },
+          );
+
+          await t.test('a step that comes to 0.00 is said', async () => {
+            const p = await project('Peg', [['Pin', '0.01']]);
+            assert.match(
+              await said(press(p, ['33'])),
+              /Pin on Peg comes to 0\.00 more up to 33 %, so nothing of it is billed\. Type a higher percent\./u,
+            );
+          });
+
+          await t.test(
             'two customers are not merged while 6,000.00 of a line is still to bill',
             async () => {
               const [old, one] = [
@@ -333,6 +406,7 @@ test(
                 await customer('Once'),
               ];
               const p = await project('Mill', [['Wheel', '10000']], old);
+              await finish(p.id);
               const first = (await press(p, ['40'])).documentId!;
               assert.equal(await issue(first, '4000'), 'succeeded');
               assert.deepEqual(

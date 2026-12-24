@@ -321,19 +321,24 @@ function unbilledLines(
     if (!relation || !line || !amount) return ['true'];
     const gate = gateOf(release, entity, alias, bind, generation);
     const direction = directionOf(release, target.documentEntityId);
-    // EVERY-LINKED-1: a line billed in shares is open until they add up to it.
-    const billedLess = lines.share
-      ? 'b.' +
+    const whole = billed(
+      bind,
+      line.entityId,
+      idOf(line, 'b'),
+      moneyLines(release, direction),
+    );
+    // EVERY-LINKED-1: a line of which bills charge a part is open for the rest,
+    // whether its button bills shares now or did before. A document that
+    // prices its lines itself may come to less on purpose.
+    const billedLess = lines.copy?.length
+      ? 'NOT ' + whole
+      : '(NOT ' +
+        whole +
+        ' OR b.' +
         quoted(amount) +
-        ' IS DISTINCT FROM ' +
-        billedAmount(release, bind, line.entityId, idOf(line, 'b'), direction)
-      : 'NOT ' +
-        billed(
-          bind,
-          line.entityId,
-          idOf(line, 'b'),
-          moneyLines(release, direction),
-        );
+        '>' +
+        billedAmount(release, bind, line.entityId, idOf(line, 'b'), direction) +
+        ')';
     return [
       '(' +
         gate +

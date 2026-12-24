@@ -164,14 +164,12 @@ export async function sharesWorld(
       (error: unknown) => (error as Error).message,
     );
   /** What the Close and Issue pages say is not billed yet. */
-  const left = (id: string) =>
+  const left = (id: string, button = 'Bill phases') =>
     runtime.entry.run(asManager, (view) =>
       runtime.unbilledLines.lines(
         view,
         COMPANY,
-        billButtonsOf(view, PROJECT).find(
-          (one) => one.label === 'Bill phases',
-        )!,
+        billButtonsOf(view, PROJECT).find((one) => one.label === button)!,
         id,
       ),
     );
@@ -264,6 +262,93 @@ export async function sharesWorld(
     made,
     client,
     customer,
+    finish: async (id: string) => {
+      const done = await world.invoke('custom_project_action_finish', {
+        recordId: id,
+        expectedRevision: await revision(PROJECT, id),
+      });
+      assert.equal(done.outcome, 'succeeded');
+    },
+    /** FIXTURE: the document that a merge of `one` into `other` leaves. */
+    pretendMerged: async (one: string, other: string) => {
+      const writing = await pool.connect();
+      try {
+        await writing.query('BEGIN');
+        await writing.query('SET LOCAL session_replication_role = replica');
+        const written = await writing.query(
+          `INSERT INTO platform.trust_business_change_documents
+           SELECT (jsonb_populate_record(d, jsonb_build_object(
+               'change_document_id', gen_random_uuid(), 'invocation_id', gen_random_uuid(),
+               'domain_event_id', gen_random_uuid(), 'outbox_id', gen_random_uuid(), 'revision', d.revision + 1,
+               'changes', jsonb_build_array(jsonb_build_object('fieldId', 'mergedInto',
+                 'newState', jsonb_build_object('state', 'VALUE', 'value', $2::text)))))).*
+             FROM platform.trust_business_change_documents d
+            WHERE d.record_id = $1 ORDER BY d.revision DESC LIMIT 1`,
+          [one, other],
+        );
+        assert.equal(written.rowCount, 1);
+        await writing.query('COMMIT');
+      } finally {
+        writing.release();
+      }
+    },
+    /**
+     * What the database says to one more share of this line, asked past every
+     * press: the last claim of the line again, with other figures. Nothing
+     * of it stays.
+     */
+    supplied: async (
+      line: string,
+      change: Readonly<Record<string, string | number>>,
+    ) => {
+      const { tenantId, environmentId } = runtime.identity;
+      const asking = await pool.connect();
+      try {
+        await asking.query('BEGIN');
+        await asking.query(
+          `SELECT set_config('north_star.tenant_id',$1,true), set_config('north_star.environment_id',$2,true)`,
+          [tenantId, environmentId],
+        );
+        await asking.query(
+          `CREATE OR REPLACE FUNCTION north_star_internal.open_item_supplier_invocation(operation text, request_key uuid)
+             RETURNS uuid LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS
+             'SELECT invocation_id FROM platform.open_item_supplied_lines LIMIT 1'`,
+        );
+        await asking.query(
+          `SELECT platform.open_item_supply_lines(s.supplier, 'test', gen_random_uuid(), jsonb_build_array(jsonb_build_object(
+               'legalEntityId', s.legal_entity_id, 'itemId', s.item_id, 'lineId', gen_random_uuid(),
+               'lineRevision', s.line_revision, 'counterpartyId', s.counterparty_id, 'currency', s.currency,
+               'supplyKey', s.supply_key || 'again', 'sources', s.sources, 'consumeOnce', true,
+               'earnedThrough', s.earned_through::text, 'shareLineId', s.share_line_id,
+               'shareFrom', (SELECT sum(share_percent) FROM platform.open_item_supplied_lines
+                 WHERE share_line_id = $1 AND released_at IS NULL),
+               'sharePercent', 10, 'shareAgreedMinor', s.share_agreed_minor, 'shareMinor', 1,
+               'shareDepositAgreedMinor', s.share_deposit_agreed_minor, 'shareDepositMinor', 0) || $2::jsonb), '{}')
+             FROM platform.open_item_supplied_lines s
+            WHERE s.share_line_id = $1 AND s.released_at IS NULL ORDER BY s.supplied_at DESC LIMIT 1`,
+          [line, JSON.stringify(change)],
+        );
+        return 'supplied';
+      } catch (error) {
+        return (error as Error).message;
+      } finally {
+        await asking.query('ROLLBACK');
+        asking.release();
+      }
+    },
+    /** FIXTURE: the project's header as another door or design leaves it. */
+    reheaded: async (
+      id: string,
+      to: { readonly currency?: string; readonly client?: string },
+    ) => {
+      const [column, value] = to.currency
+        ? [col(PROJECT, f('project_currency')), to.currency]
+        : [rel(CLIENT), to.client!];
+      await pool.query(
+        `UPDATE ${table(PROJECT)} SET ${column} = $2, revision = revision + 1 WHERE record_id = $1`,
+        [id, value],
+      );
+    },
     /** Which kinds of record keep `one` from being merged into `other`. */
     inTheWay: async (one: string, other: string) => {
       const answer = await runtime.entry.run(asManager, (view) =>

@@ -59,11 +59,17 @@ test(
           writeInvariants: INVENTORY_WRITE_INVARIANTS,
         });
         try {
-          const { project, press, said, issue, kept } = await sharesWorld(
-            runtime,
-            pool,
-            String(connection.database),
-          );
+          const {
+            project,
+            press,
+            said,
+            issue,
+            kept,
+            left,
+            page,
+            supplied,
+            customer,
+          } = await sharesWorld(runtime, pool, String(connection.database));
           const { tenantId: tenant, environmentId } = runtime.identity;
           type Project = Awaited<ReturnType<typeof project>>;
           /** 40 % by the first button and another press, both up to the key. */
@@ -138,6 +144,78 @@ test(
               assert.match(
                 refused(answers).join(''),
                 /already billed another way, in full or by what was taken\./u,
+              );
+            },
+          );
+
+          await t.test(
+            'the database itself: no share above 100 %, the amount or the deposit, none in another currency or to another customer',
+            async () => {
+              const p = await project('Ferry', [['Ramp', '1000', '100']]);
+              const line = p.lines[0]!;
+              await press(p, ['60']);
+              assert.equal(await supplied(line, {}), 'supplied');
+              for (const [change, why] of [
+                [{ sharePercent: 41 }, 'above 100 %'],
+                [{ shareMinor: 40_001 }, 'above the agreed amount'],
+                [
+                  { sharePercent: 40, shareMinor: 39_999 },
+                  'a cent short at 100 %',
+                ],
+                [{ shareDepositMinor: 4_001 }, 'above the agreed deposit'],
+              ] as const)
+                assert.equal(
+                  await supplied(line, change),
+                  'openItem.supplyOverAgreed',
+                  `the database let a share stand: ${why}`,
+                );
+              assert.equal(
+                await supplied(line, { currency: 'USD' }),
+                'openItem.supplyOtherParty',
+                'the database let one line be billed in two currencies',
+              );
+              assert.equal(
+                await supplied(line, { counterpartyId: await customer('B') }),
+                'openItem.supplyOtherParty',
+                'the database let one line be billed to two customers',
+              );
+              assert.equal((await kept(line)).length, 1);
+            },
+          );
+
+          await t.test(
+            'a line billed the other way before: nothing twice, and nothing out of sight',
+            async () => {
+              const w = await project('Hoist', [
+                ['Drum', '10000'],
+                ['Hook', '500'],
+              ]);
+              // Whole before, and its button bills shares now.
+              await press(w, [], WHOLE_BUTTON);
+              assert.match(
+                await page(w.id),
+                /Drum\s*Billed whole, on a draft\. Nothing is left to bill\./u,
+              );
+              assert.deepEqual(await left(w.id), { status: 'none' });
+              // Shares before, and its button bills whole lines now.
+              const s = await project('Crane', [['Mast', '10000']]);
+              await press(s, ['40']);
+              assert.deepEqual(
+                await left(s.id, 'Whole phases'),
+                { status: 'open', amount: 'CAD 6000.00' },
+                'what is not billed yet went out of sight',
+              );
+            },
+          );
+
+          await t.test(
+            'a share on the draft of another button is removed from it, not voided',
+            async () => {
+              const p = await project('Slab', [['Pour', '1000']]);
+              await press(p, ['40']);
+              assert.match(
+                await said(press(p, ['30'], SHARE_BUTTON)),
+                /is billed up to 40 % \(400\.00\) already, which is more than you typed\. Type a higher percent, or remove it from the draft invoice of CAD 400\.00 \(it has no number yet\) first\./u,
               );
             },
           );

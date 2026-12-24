@@ -84,18 +84,41 @@ test('a share, its deposit really applied and a part of it credited: the page an
         'the page called a deposit used that nobody applied',
       );
 
+      // ---- 1,000.00 of the bill is credited and nothing is paid: the credit is
+      // told as a credit, no cent of the deposit is off, no share comes back
+      const note = await c.credit({ id: first }, [
+        [await lineOf(first), '1000'],
+      ]);
+      await b.issue(CREDIT, note);
+      assert.equal((await b.header(BILL, first)).balance, '3000');
+      const credited = await page();
+      assert.match(
+        credited,
+        /deposit to take off this bill CAD 800\.00; money really applied to it so far CAD 0\.00, and credits of CAD 1,000\.00, which are no deposit\./u,
+        'a credit note was told as deposit money',
+      );
+      assert.match(
+        credited,
+        /Billed so far 40 %, CAD 4,000\.00 of CAD 10,000\.00\. At most 60 % more, CAD 6,000\.00, is still to bill\./u,
+      );
+      assert.match(
+        credited,
+        /CAD 1,000\.00 of it was credited\. A credit gives no share back: to charge that again, add a line for it\./u,
+        'the page is silent about a credit',
+      );
+
       // ---- the customer's 2,000.00; 800.00 of it is applied by a person
       const receipt = await b.receive(customer, '2000');
       await b.apply(receipt.id, first, '800');
-      assert.equal((await b.header(BILL, first)).balance, '3200');
+      assert.equal((await b.header(BILL, first)).balance, '2200');
       assert.equal((await b.header(RECEIPT, receipt.id)).balance, '1200');
       assert.match(
         await page(),
-        /deposit to take off this bill CAD 800\.00; money really applied to it so far CAD 800\.00\./u,
+        /deposit to take off this bill CAD 800\.00; money really applied to it so far CAD 800\.00, and credits of CAD 1,000\.00, which are no deposit\./u,
       );
       assert.deepEqual(await b.net(), {
-        receivable: 200000,
-        revenue: -400000,
+        receivable: 100000,
+        revenue: -300000,
         undeposited_funds: 200000,
       });
 
@@ -109,23 +132,6 @@ test('a share, its deposit really applied and a part of it credited: the page an
         'a bill with a payment on it was voided',
       );
       assert.equal((await b.applied(PAYMENT_LINE)).length, 1);
-
-      // ---- 1,000.00 of the bill is credited: said, and no share comes back
-      const note = await c.credit({ id: first }, [
-        [await lineOf(first), '1000'],
-      ]);
-      await b.issue(CREDIT, note);
-      assert.equal((await b.header(BILL, first)).balance, '2200');
-      const credited = await page();
-      assert.match(
-        credited,
-        /Billed so far 40 %, CAD 4,000\.00 of CAD 10,000\.00\. At most 60 % more, CAD 6,000\.00, is still to bill\./u,
-      );
-      assert.match(
-        credited,
-        /CAD 1,000\.00 of it was credited\. A credit gives no share back: to charge that again, add a line for it\./u,
-        'the page is silent about a credit',
-      );
 
       // ---- the rest: exactly 6,000.00, with 1,200.00 of the deposit
       const last = await press('100');

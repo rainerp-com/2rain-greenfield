@@ -1153,10 +1153,18 @@ export async function executeBill(
       const standing = share
         ? (
             await client.query<
-              StoredShare & { line_id: string; share_line_id: string }
+              StoredShare & {
+                line_id: string;
+                share_line_id: string;
+                item_id: string;
+                issued: boolean;
+                currency: string;
+                party: string;
+              }
             >(
               `SELECT line_id::text, share_line_id::text, share_percent::text, share_agreed_minor::text,
-                      share_minor::text, share_deposit_agreed_minor::text, share_deposit_minor::text
+                      share_minor::text, share_deposit_agreed_minor::text, share_deposit_minor::text,
+                      item_id::text, issued, currency, counterparty_now::text AS party
                  FROM platform.open_item_shares_of($1,$2::uuid[])`,
               [company, read.lines.map((line) => line.record_id)],
             )
@@ -1164,6 +1172,26 @@ export async function executeBill(
         : [];
       const billedOf = (lineId: string) =>
         billedShares(standing.filter((row) => row.share_line_id === lineId));
+      /** The bills that hold those shares, how they are taken back, and what
+       * a person has to be able to read to be told. */
+      const billsOf = async (rows: typeof standing) => {
+        const names: string[] = [];
+        const undo: string[] = [];
+        const reads = new Set(toldBillLines);
+        for (const row of rows) {
+          const there = onOtherTypes.find((one) => one.line_id === row.line_id);
+          for (const id of there?.reads ?? []) reads.add(id);
+          const name = there?.name ?? (await billName(row.item_id));
+          if (names.includes(name)) continue;
+          names.push(name);
+          undo.push(row.issued ? `void ${name}` : `remove it from ${name}`);
+        }
+        return {
+          names: names.join(' and '),
+          undo: undo.join(' and '),
+          reads: [...reads],
+        };
+      };
       if (typed && [...typed.keys()].some((id) => !liveLines.has(id)))
         refused(STALE);
       if (share)
@@ -1547,21 +1575,57 @@ export async function executeBill(
           // part taken (BILL-TAKEN-1), its price for exactly that quantity.
           // Never the whole line's amount for a part of it.
           const part = shares.get(line.record_id);
+          const before = part
+            ? standing.filter((row) => row.share_line_id === line.record_id)
+            : [];
           if (part?.kind === 'refused') {
+            const { undo, reads } = await billsOf(before);
             refusals.push(
-              cannotBill(
-                line,
-                shareRefusal(part.why, billedOf(line.record_id)),
+              ofTaken(
+                `${nameOf(line)} ${shareRefusal(part.why, billedOf(line.record_id), undo || undefined)}`,
+                'A line of this record cannot be billed as it stands.',
+                reads,
               ),
             );
             continue;
           }
           if (part?.kind === 'none') {
+            const words =
+              part.comesTo === undefined
+                ? `is billed up to ${percentText(billedOf(line.record_id).percent)} % already`
+                : `comes to 0.00 more up to ${percentText(part.comesTo)} %, so nothing of it is billed`;
             if (stale.get(line.record_id)?.shown)
               unbilled.push({
                 unitId: line.record_id,
-                words: `${nameOf(line)} is billed up to ${percentText(billedOf(line.record_id).percent)} % already`,
+                words: `${nameOf(line)} ${words}`,
               });
+            else if (part.comesTo !== undefined)
+              notes.push(
+                ofLine(
+                  `${nameOf(line)} ${words}. Type a higher percent.`,
+                  'What was typed for a line comes to 0.00 more, so nothing of it is billed.',
+                ),
+              );
+            continue;
+          }
+          // The rest of a line follows what is billed of it already.
+          const elsewhereBilled = before.filter(
+            (row) => row.currency !== currency || row.party !== party,
+          );
+          if (elsewhereBilled.length) {
+            const { names, undo, reads } = await billsOf(elsewhereBilled);
+            const other = elsewhereBilled.find(
+              (row) => row.currency !== currency,
+            );
+            refusals.push(
+              ofTaken(
+                other
+                  ? `${nameOf(line)} is billed in ${other.currency} already, on ${names}. The rest of a line is billed in the same currency: set the currency back, or ${undo} first.`
+                  : `${nameOf(line)} is billed to another customer already, on ${names}. The rest of a line goes to the same customer: set the customer back, or ${undo} first.`,
+                'The rest of a line goes to the same customer, in the same currency, as what is billed of it already.',
+                reads,
+              ),
+            );
             continue;
           }
           const all = unit

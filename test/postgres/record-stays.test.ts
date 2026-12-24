@@ -20,6 +20,7 @@ import { clicksOn } from '../helpers/happened-world.js';
 import { edgesOver } from '../helpers/booking-edges-world.js';
 import {
   CHECK,
+  entity,
   field,
   JOB,
   lineRule,
@@ -232,6 +233,43 @@ test(
               const dropped = await job('Job 4');
               await move(JOB, dropped, 'drop');
               assert.equal(await said(task('Task there', dropped)), 'done');
+            },
+          );
+
+          await t.test(
+            'merging two jobs never brings an open task onto a closed one',
+            async () => {
+              const [closed, open] = [
+                await job('Job kept'),
+                await job('Job open'),
+              ];
+              const waiting = await task('Task waiting', open);
+              await move(JOB, closed, 'close');
+              const blockers = async (duplicateId: string) => {
+                const answer = await app.runtime.entry.run(
+                  { headers: { cookie: 'northstar-demo-actor=manager' } },
+                  (view) =>
+                    app.runtime.recordMerges.preview(view, {
+                      entityId: entity(JOB),
+                      duplicateId,
+                      keepId: closed,
+                    }),
+                );
+                assert.ok(answer.kind === 'preview', JSON.stringify(answer));
+                assert.equal(answer.confirmation, null);
+                return answer.blockers.flatMap((group) =>
+                  group.shown.map((one) => one.recordId),
+                );
+              };
+              assert.ok(
+                (await blockers(open)).includes(waiting),
+                'a job with an open task was merged into a closed one',
+              );
+              // Closed itself, with a task open on it from before the rule.
+              assert.ok(
+                (await blockers(old)).includes(oldTask),
+                'an open task went along with its job into a closed one',
+              );
             },
           );
 

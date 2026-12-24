@@ -14,9 +14,11 @@ import {
   percentUnits,
   shareCents,
   shareDescription,
+  shareRefusal,
   SHARE_TEXT_LENGTH,
   typedPercent,
   type NextShare,
+  type ShareBill,
 } from '../../packages/canonical-model/src/bill-share.js';
 import { DOCGEN_SHARE_SURFACE_READER } from '../../packages/canonical-model/src/document-generation.js';
 import {
@@ -59,30 +61,61 @@ test('an amount below what is billed never gives a negative step', () => {
     kind: 'refused',
     why: 'overbilled',
   });
-  // Exactly what is billed: a step of 0.00 bills nothing.
-  assert.deepEqual(nextShare(line(800_000n, '50'), billed), { kind: 'none' });
+  // Exactly what is billed: a step of 0.00 bills nothing, and that is said.
+  assert.deepEqual(nextShare(line(800_000n, '50'), billed), {
+    kind: 'none',
+    comesTo: up('50'),
+  });
+  assert.deepEqual(nextShare(line(1_000_000n, '40'), billed), { kind: 'none' });
+  assert.match(
+    shareRefusal('overbilled', billed, 'remove it from the draft bill'),
+    /Correct the agreed amount, or remove it from the draft bill\.$/u,
+  );
   // Raised to 20,000.00: the next step takes the difference too.
   const next = nextShare(line(2_000_000n, '40'), billed);
   assert.ok(next.kind === 'share');
   assert.deepEqual([next.percent, next.minor], [0n, 400_000n]);
-  assert.match(
+  const bill: ShareBill = {
+    number: 'FN-1',
+    currency: 'CAD',
+    percent: up('40'),
+    agreedMinor: 1_000_000n,
+    minor: 400_000n,
+    depositMinor: 80_000n,
+    creditedMinor: 100_000n,
+    appliedMinor: 0n,
+    creditsUsedMinor: 100_000n,
+  };
+  const told = (change: Partial<Parameters<typeof billedSoFar>[0]>) =>
     billedSoFar({
       currency: 'CAD',
       agreedMinor: 2_000_000n,
       depositMinor: null,
-      bills: [
-        {
-          number: 'FN-1',
-          percent: up('40'),
-          agreedMinor: 1_000_000n,
-          minor: 400_000n,
-          depositMinor: 0n,
-          creditedMinor: 100_000n,
-          appliedMinor: 0n,
-        },
-      ],
-    }).join(' '),
+      bills: [bill],
+      whole: [],
+      ...change,
+    }).join(' ');
+  assert.match(
+    told({}),
     /Billed so far 40 %, CAD 4,000\.00 of CAD 20,000\.00\. At most 60 % more, CAD 16,000\.00, is still to bill\. CAD 1,000\.00 of it was credited\. A credit gives no share back/u,
+  );
+  // A credit is never told as deposit money, and what is not told is said.
+  assert.match(
+    told({}),
+    /deposit to take off this bill CAD 800\.00; money really applied to it so far CAD 0\.00, and credits of CAD 1,000\.00, which are no deposit\./u,
+  );
+  assert.match(
+    told({ bills: [{ ...bill, appliedMinor: undefined }] }),
+    /the money applied to it is not shown to you/u,
+  );
+  // The record changed its currency: no sum of two currencies is told.
+  assert.match(
+    told({ currency: 'USD' }),
+    /^FN-1 bills 40 %, CAD 4,000\.00\. This record is in USD now\. The rest of this line is billed in CAD only: set the currency back, or take those bills back first\.$/u,
+  );
+  assert.equal(
+    told({ bills: [], whole: ['FN-2'] }),
+    'Billed whole, on FN-2. Nothing is left to bill.',
   );
   for (const deposit of [-1n, 1_000_001n])
     assert.deepEqual(
@@ -148,10 +181,7 @@ test('the bill line keeps its figures whole and shortens a long name', () => {
   assert.ok(share.kind === 'share');
   const said = shareDescription('N'.repeat(300), share, SHARE_TEXT_LENGTH);
   assert.ok(said.length <= SHARE_TEXT_LENGTH, String(said.length));
-  assert.match(
-    said,
-    /33\.3333 % of 999,999,999,999\.99 \(0 % to 33\.3333 %\)/u,
-  );
+  assert.match(said, /33\.3333 % of 999,999,999,999\.99; deposit/u);
 });
 
 test('Customize lists it, the approver reads it, the binder refuses what it cannot keep', () => {

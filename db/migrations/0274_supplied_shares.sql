@@ -6,8 +6,9 @@
 -- a deposit agreed for the line. A released row (withdrawn, or its item void)
 -- counts no more, so its share is free again.
 -- The five functions are the text of 0262 and 0273 with the marked additions; their one
--- grant (EXECUTE of the reader, to the same role) is stated again. The one new
--- function, open_item_shares_of, reads the same rows for the same role.
+-- grant (EXECUTE of the reader, to the same role) is stated again. Of the two new
+-- functions open_item_shares_of reads the same rows for the same role, and
+-- open_item_party_now is granted to nobody.
 ALTER TABLE platform.open_item_supplied_lines
   ADD COLUMN share_line_id uuid,
   ADD COLUMN share_from numeric(7,4),
@@ -45,6 +46,26 @@ LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
      AND (OLD.issued_at IS NULL OR NEW.issued_at = OLD.issued_at)
      AND (OLD.released_at IS NULL OR NEW.released_at = OLD.released_at) THEN RETURN NEW; END IF;
   RAISE EXCEPTION 'openItem.suppliedImmutable'; END $$;
+
+-- Who a customer is now: itself, or the live end of the merges its archive names (0257). A
+-- record that was brought back has a later document, so its merge stands no more. Only the
+-- definer functions below ask it.
+CREATE FUNCTION north_star_internal.open_item_party_now(party uuid) RETURNS uuid
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE here uuid := party; leads uuid; seen uuid[] := ARRAY[party]; BEGIN
+  LOOP
+    SELECT (c#>>'{newState,value}')::uuid INTO leads FROM platform.trust_business_change_documents d
+      CROSS JOIN LATERAL jsonb_array_elements(d.changes) c
+      WHERE (d.tenant_id, d.environment_id, d.record_id) = (north_star_internal.trusted_tenant_id(),
+          north_star_internal.trusted_environment_id(), here::text)
+        AND d.changes @> '[{"fieldId":"mergedInto"}]'::jsonb AND c->>'fieldId' = 'mergedInto'
+        AND NOT EXISTS (SELECT FROM platform.trust_business_change_documents l
+          WHERE (l.tenant_id, l.environment_id, l.record_type, l.record_id)
+              = (d.tenant_id, d.environment_id, d.record_type, d.record_id) AND l.revision > d.revision);
+    IF leads IS NULL OR leads = ANY(seen) THEN RETURN here; END IF;
+    here := leads; seen := seen || leads; END LOOP; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.open_item_party_now(uuid)
+  FROM PUBLIC, north_star_runtime, north_star_module_runtime;
 
 -- 0273's two reads of lines billed whole: shares of one line stand on several bills.
 CREATE OR REPLACE FUNCTION platform.open_item_billed_whole(company uuid, records text[])
@@ -180,6 +201,16 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
               = (n.tenant_id, n.environment_id, n.legal_entity_id, n.share_line_id)
             AND c.released_at IS NULL AND c.line_id <> n.line_id)) THEN
     RAISE EXCEPTION 'openItem.supplyShareMoved'; END IF;
+  -- Rule 9: the shares of a line go to one customer, in one currency.
+  IF EXISTS (SELECT FROM platform.open_item_supplied_lines n
+      JOIN platform.open_item_supplied_lines c ON (c.tenant_id, c.environment_id, c.legal_entity_id, c.share_line_id)
+          = (n.tenant_id, n.environment_id, n.legal_entity_id, n.share_line_id)
+        AND c.released_at IS NULL AND c.line_id <> n.line_id
+      WHERE (n.tenant_id, n.environment_id) = (tenant, environment) AND n.share_line_id IS NOT NULL
+        AND n.line_id IN (SELECT (r->>'lineId')::uuid FROM jsonb_array_elements(rows) r)
+        AND (c.currency <> n.currency OR north_star_internal.open_item_party_now(c.counterparty_id)
+          <> north_star_internal.open_item_party_now(n.counterparty_id))) THEN
+    RAISE EXCEPTION 'openItem.supplyOtherParty'; END IF;
   IF EXISTS (SELECT FROM platform.open_item_supplied_lines n
       CROSS JOIN LATERAL (SELECT sum(c.share_percent) AS percent, sum(c.share_minor) AS minor,
             sum(coalesce(c.share_deposit_minor, 0)) AS deposit
@@ -223,10 +254,12 @@ $$;
 -- The live shares of source lines, of every supplier, button and kind of item.
 CREATE FUNCTION platform.open_item_shares_of(company uuid, lines uuid[])
 RETURNS TABLE(line_id uuid, item_id uuid, line_revision bigint, share_line_id uuid, issued boolean, share_percent numeric,
-  share_agreed_minor bigint, share_minor bigint, share_deposit_agreed_minor bigint, share_deposit_minor bigint)
+  share_agreed_minor bigint, share_minor bigint, share_deposit_agreed_minor bigint, share_deposit_minor bigint,
+  currency text, counterparty_now uuid)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT s.line_id, s.item_id, s.line_revision, s.share_line_id, s.issued_at IS NOT NULL, s.share_percent,
-         s.share_agreed_minor, s.share_minor, s.share_deposit_agreed_minor, s.share_deposit_minor
+         s.share_agreed_minor, s.share_minor, s.share_deposit_agreed_minor, s.share_deposit_minor,
+         s.currency, north_star_internal.open_item_party_now(s.counterparty_id)
     FROM platform.open_item_supplied_lines s
     WHERE (s.tenant_id, s.environment_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())
       AND s.legal_entity_id = company AND s.share_line_id = ANY(lines) AND s.released_at IS NULL

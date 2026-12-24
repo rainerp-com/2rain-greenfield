@@ -79,8 +79,9 @@ export interface NextShare {
 }
 export type ShareAnswer =
   | NextShare
-  /** Billed up to there already, or nothing to bill up to. */
-  | { readonly kind: 'none' }
+  /** Billed up to there already, or nothing to bill up to; `comesTo` when a
+   * higher percent was asked and comes to 0.00 more. */
+  | { readonly kind: 'none'; readonly comesTo?: bigint }
   | {
       readonly kind: 'refused';
       readonly why:
@@ -106,7 +107,10 @@ export function nextShare(
   if (upTo < billed.percent) return { kind: 'refused', why: 'belowBilled' };
   const minor = shareCents(agreedMinor, upTo) - billed.minor;
   if (minor < 0n) return { kind: 'refused', why: 'overbilled' };
-  if (minor === 0n) return { kind: 'none' };
+  if (minor === 0n)
+    return upTo > billed.percent
+      ? { kind: 'none', comesTo: upTo }
+      : { kind: 'none' };
   const deposit = line.depositMinor ?? 0n;
   if (deposit < 0n || deposit > agreedMinor)
     return { kind: 'refused', why: 'depositInvalid' };
@@ -149,7 +153,7 @@ export function shareDescription(
   share: NextShare,
   length: number,
 ): string {
-  const figures = `${percentText(share.percent)} % of ${shareMoney(share.agreedMinor)} (${percentText(share.from)} % to ${percentText(share.from + share.percent)} %)${share.deposit && share.deposit.minor > 0n ? `; deposit to take off this bill ${shareMoney(share.deposit.minor)}` : ''}`;
+  const figures = `${percentText(share.percent)} % of ${shareMoney(share.agreedMinor)}${share.deposit && share.deposit.minor > 0n ? `; deposit to take off this bill ${shareMoney(share.deposit.minor)}` : ''}`;
   const room = length - figures.length - 2;
   const shown =
     name.length <= room
@@ -162,23 +166,25 @@ export function shareDescription(
 /** The longest the figures alone can be is asked of the field at compile. */
 export const SHARE_TEXT_LENGTH = 120;
 
-/** Why a line cannot be billed as it stands, after its name. */
+/** Why a line cannot be billed as it stands, after its name. `undo` says how
+ * what is billed already is taken back: a draft is never voided. */
 export function shareRefusal(
   why: Extract<ShareAnswer, { kind: 'refused' }>['why'],
   billed: BilledShares,
+  undo = 'void a bill of it',
 ): string {
   const done = `${percentText(billed.percent)} % (${shareMoney(billed.minor)})`;
   switch (why) {
     case 'aboveWhole':
       return `cannot be billed above 100 %. Billed so far: ${done}, so at most ${percentText(WHOLE - billed.percent)} % more.`;
     case 'belowBilled':
-      return `is billed up to ${done} already, which is more than you typed. Type a higher percent, or void a bill of it first.`;
+      return `is billed up to ${done} already, which is more than you typed. Type a higher percent, or ${undo} first.`;
     case 'overbilled':
-      return `now comes to less than its bills charge already (${done}). Void a bill of it, or correct the agreed amount.`;
+      return `now comes to less than its bills charge already (${done}). Correct the agreed amount, or ${undo}.`;
     case 'depositInvalid':
       return 'has a deposit that is not an amount from 0.00 to its agreed amount; correct it and bill again.';
     case 'depositOverused':
-      return `has an agreed deposit that is now less than its bills used already (${shareMoney(billed.depositMinor)}). Void a bill of it, or correct the deposit.`;
+      return `has an agreed deposit that is now less than its bills used already (${shareMoney(billed.depositMinor)}). Correct the deposit, or ${undo}.`;
   }
 }
 
@@ -199,14 +205,18 @@ export function typedPercent(
 export interface ShareBill {
   /** Its number; null for a draft. */
   readonly number: string | null;
+  readonly currency: string;
   readonly percent: bigint;
   readonly agreedMinor: bigint;
   readonly minor: bigint;
   readonly depositMinor: bigint;
   /** What issued credit notes took back of this line of the bill. */
   readonly creditedMinor: bigint;
-  /** Money really applied to the whole bill; null for a draft. */
-  readonly appliedMinor: bigint | null;
+  /** Money received that is applied to the whole bill, and never a credit;
+   * null for a draft, undefined where this person may not read it. */
+  readonly appliedMinor: bigint | null | undefined;
+  /** What credits, of any kind, take off the whole bill. */
+  readonly creditsUsedMinor: bigint;
 }
 /** What the page says of one line; every figure is one that is stored. */
 export function billedSoFar(line: {
@@ -214,9 +224,25 @@ export function billedSoFar(line: {
   readonly agreedMinor: bigint;
   readonly depositMinor: bigint | null;
   readonly bills: readonly ShareBill[];
+  /** Bills it stands on whole, from before it was billed in shares. */
+  readonly whole: readonly (string | null)[];
 }): readonly string[] {
-  const money = (minor: bigint) =>
-    `${line.currency ? `${line.currency} ` : ''}${shareMoney(minor)}`;
+  if (line.whole.length)
+    return [
+      `Billed whole, on ${line.whole.map((number) => number ?? 'a draft').join(' and ')}. Nothing is left to bill.`,
+    ];
+  const money = (minor: bigint, currency = line.currency) =>
+    `${currency ? `${currency} ` : ''}${shareMoney(minor)}`;
+  // Shares of a line are in one currency; the record's may have changed since.
+  const other = line.bills.find((bill) => bill.currency !== line.currency);
+  if (other)
+    return [
+      ...line.bills.map(
+        (b) =>
+          `${b.number ?? 'A draft'} bills ${percentText(b.percent)} %, ${money(b.minor, b.currency)}.`,
+      ),
+      `This record is in ${line.currency ?? 'no currency'} now. The rest of this line is billed in ${other.currency} only: set the currency back, or take those bills back first.`,
+    ];
   const sum = (of: (bill: ShareBill) => bigint, bills = line.bills) =>
     bills.reduce((total, bill) => total + of(bill), 0n);
   const percent = sum((b) => b.percent);
@@ -243,7 +269,7 @@ export function billedSoFar(line: {
     ...line.bills.flatMap((b) =>
       b.depositMinor && b.number !== null
         ? [
-            `${b.number}: deposit to take off this bill ${money(b.depositMinor)}; money really applied to it so far ${money(b.appliedMinor ?? 0n)}. Taking it off is a step of its own: on the customer's payment press “Show open balances”, choose ${b.number} and type ${shareMoney(b.depositMinor).replaceAll(',', '')}.`,
+            `${b.number}: deposit to take off this bill ${money(b.depositMinor)}; ${b.appliedMinor === undefined ? 'the money applied to it is not shown to you' : `money really applied to it so far ${money(b.appliedMinor ?? 0n)}`}${b.creditsUsedMinor ? `, and credits of ${money(b.creditsUsedMinor)}, which are no deposit` : ''}. Taking it off is a step of its own: on the customer's payment press “Show open balances”, choose ${b.number} and type ${shareMoney(b.depositMinor).replaceAll(',', '')}.`,
           ]
         : [],
     ),

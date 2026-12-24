@@ -56,6 +56,13 @@ export const types = () => {
         ],
       },
       {
+        kind: 'declareLifecycle',
+        entity: PROJECT,
+        initial: 'Open',
+        states: [{ label: 'Open' }, { label: 'Done' }],
+        transitions: [{ label: 'Finish', from: 'Open', to: 'Done' }],
+      },
+      {
         kind: 'addLink',
         entity: PROJECT,
         label: 'Client',
