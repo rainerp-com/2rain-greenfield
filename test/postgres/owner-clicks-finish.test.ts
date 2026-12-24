@@ -190,6 +190,7 @@ test('an owner finishes a frame into stock at what its job cost, by clicking', a
         assert.deepEqual(await netByRole(f), {
           accrued_liability: '-1000',
           cost_of_sales: '1000',
+          inventory_asset: '0',
         });
         await o.visit(job);
         assert.match(
@@ -202,7 +203,7 @@ test('an owner finishes a frame into stock at what its job cost, by clicking', a
         await o.press('Review Finish');
         await o.press('Confirm Finish');
         await o.sidebar('Finished goods');
-        await o.open('Job 1');
+        await o.openRow('Job 1');
         const finish = o.address();
         await o.press('Mark ready');
         await o.press('Confirm Mark ready');
@@ -215,6 +216,7 @@ test('an owner finishes a frame into stock at what its job cost, by clicking', a
         assert.match(await o.text(), /Put into stock complete\./u);
         assert.deepEqual(await netByRole(f), {
           accrued_liability: '-1000',
+          cost_of_sales: '0',
           inventory_asset: '1000',
         });
         await o.visit(job);
@@ -226,7 +228,7 @@ test('an owner finishes a frame into stock at what its job cost, by clicking', a
         await o.press('Review Take out of stock again');
         await o.press('Confirm Take out of stock again');
         await o.sidebar('Finish undone');
-        await o.open('Job 1');
+        await o.openRow('Job 1');
         await o.press('Mark ready');
         await o.press('Confirm Mark ready');
         await o.press('Take out of stock again');
@@ -239,6 +241,7 @@ test('an owner finishes a frame into stock at what its job cost, by clicking', a
         assert.deepEqual(await netByRole(f), {
           accrued_liability: '-1000',
           cost_of_sales: '1000',
+          inventory_asset: '0',
         });
         clock.mark('undone');
         o.assertClean('at the end');
