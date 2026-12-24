@@ -16,3 +16,10 @@ Push early and often. Push the code alone as `fix(DELIVER-UNIT-1): code final`; 
 Migration numbers: take the next free number after the ones on your base, without a gap; the join renumbers. The design read is on claude/review-DELIVER-UNIT-1 (line 1 says REVISE only because the script knows no other word: it is GO). Every numbered change there is to be built, plus:
 - The late press: a hand-over starts the hire at the time the ordinary hand-over uses today. If that one lets a person enter the real time, this one does too, by the same rule and right. If not, the page shows the time before the yes and names the way to correct it (packet HIRE-CORRECT-1 builds that). Never a guessed time.
 - LEDGER-ENTRIES-1 joins before you and changes `line-stock-hold.ts` and `module-runtime-interpreter.ts` too: merge packet/LEDGER-ENTRIES-1 now rather than at the end; the unit's stock locks stay first in its plan.
+
+## RULING after code review round 1 (REVISE at b1c2ec65a), 24 December
+Read the whole review: origin/claude/review-DELIVER-UNIT-1.
+B1. A typed time is never dropped in silence. One form: Confirm carries the time; if the time in the field is not the reviewed one, Confirm changes nothing and shows the review again for the typed time. Browser test (type Friday 08:00, press Confirm on Monday 09:00) and a control.
+B2. The real time can be given after the booked hours are over, by the same rule as the booking's own button (booked 08:00 to 17:00, delivered 08:00, pressed 18:00). The page shows the time field when the time now is refused, and uses a time that was sent. Test through the page, and a control.
+Small points in the same round: the `northstar.due` keys are taken in sorted order, with a test of two lists that return the same two units in opposite order; the time field shows only to a role that may record a late time; the Gates section with real results.
+Push fix(DELIVER-UNIT-1): round 1, code final.
