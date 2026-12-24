@@ -165,6 +165,24 @@
       ]
     },
     {
+      "name": "lu1b-undo-forgets-the-rent-alone",
+      "claim": "The undo voids the invoice also when no line of the loss was billed on it.",
+      "file": "packages/postgres-provider/src/press-steps.ts",
+      "original": "(maker && (await made(maker))) ?? (await made(step))",
+      "replacement": "(maker && (await made(maker))) ?? null",
+      "test": {
+        "files": ["test/postgres/lost-unit.test.ts"],
+        "namePattern": "^(?:no replacement price is refused with what to fill in; 0\\.00 is a price)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/lost-unit.test.ts",
+          "name": "no replacement price is refused with what to fill in; 0.00 is a price",
+          "expected": "'void'"
+        }
+      ]
+    },
+    {
       "name": "lu1b-unknown-cost-taken",
       "claim": "A unit whose cost is not fully known does not leave stock at a guess.",
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
@@ -286,7 +304,7 @@
         {
           "file": "test/unit/lost-unit-design.test.ts",
           "name": "a list that does not hold together is refused in words",
-          "expected": "The input did not match"
+          "expected": "Received type undefined"
         }
       ]
     },

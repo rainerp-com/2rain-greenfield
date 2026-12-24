@@ -728,7 +728,8 @@ export async function takeBackPlan(
   const customers: string[] = [];
   for (const step of steps.filter(postsItsRecord)) {
     const maker = steps.find(({ stepId }) => stepId === step.madeBy);
-    const recordId = maker ? await made(maker) : null;
+    // Where its maker had no line to bill, it posted the invoice of the time.
+    const recordId = (maker && (await made(maker))) ?? (await made(step));
     if (!recordId) continue;
     const operation = catalog.find(
       ({ operationId }) => operationId === step.operationId,

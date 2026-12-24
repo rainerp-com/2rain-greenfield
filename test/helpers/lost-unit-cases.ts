@@ -158,6 +158,10 @@ export const LOST_CASES: readonly LostCase[] = [
       const [bill] = await w.bills(known);
       assert.equal(Number(bill!.total), 525);
       assert.equal(await w.state(TYPES.unit, unit), 'lost');
+      // That invoice is the undo's to void, though no line of the loss is on it.
+      await w.undo(rental);
+      assert.equal((await w.bills(known))[0]!.state, 'void');
+      assert.equal(await w.state(TYPES.unit, unit), 'available');
     },
   },
   {

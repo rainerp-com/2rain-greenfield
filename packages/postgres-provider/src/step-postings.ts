@@ -120,7 +120,7 @@ export async function readStepPostings(
     }
     for (const step of steps.filter(postsItsRecord)) {
       const maker = steps.find(({ stepId }) => stepId === step.madeBy);
-      const recordId = maker ? await madeBy(maker) : null;
+      const recordId = (maker && (await madeBy(maker))) ?? (await madeBy(step));
       const operation = catalog.find(
         ({ operationId }) => operationId === step.operationId,
       );
