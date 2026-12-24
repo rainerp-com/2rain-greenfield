@@ -21,3 +21,9 @@ Push early and often. Push the code alone as `fix(PAIRS-FIX-1): code final`; the
 4. For 5: the two members go in one change set, both or neither, and the approver reads both.
 5. Sentences: none names a record type, field or figure the reader may not see.
 Go on building; push fix(PAIRS-FIX-1): code final when done.
+
+## Code review: ACCEPTED at 54990fdf5 (01:32Z). Left, then you are done
+1. MUST: `test/evidence/APPROVAL-FORM-2.expected-red.json:8` and `:26` change `staff_reviewable_without_storage` in 0235, which your migration replaces: point both `file` entries at your migration, run both red, and see test/architecture/expected-red-live-target.test.ts green.
+2. Small, with it: `refused-words.ts:118-126` and `:161` name the right cause for a customer decision and a customer link; `move-approval-draft.ts:358` refuses stock answers when the question was not open; `staff-approval-draft.ts:97` fills in a saved approval-with-stock set again.
+3. The record: the 290 and 101 before and after, release digests, the older runtime, Take in an end stage as an open point, and why there is a migration although the design said none.
+Push `fix(PAIRS-FIX-1): review points, code final`, then `docs(PAIRS-FIX-1): record BUILT`. Only point 2 is looked at again.
