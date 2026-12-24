@@ -474,7 +474,12 @@ export function recordChangesRead(options: {
       // The posting service names its built-in documents this way.
       { ...one, entityId: one.entityId.replace(':entity.', ':record.') },
     ]);
-    const pairs = [asked.map((a) => a.entityId), asked.map((a) => a.id)];
+    const pairs = [
+      asked.map((a) => a.entityId),
+      asked.map((a) => a.id),
+      context.tenantId,
+      context.environmentId,
+    ];
     const found = await withTrustedRequestRead(
       pool,
       context,
@@ -494,8 +499,8 @@ export function recordChangesRead(options: {
            JOIN platform.trust_action_invocations i
              ON (i.tenant_id, i.environment_id, i.invocation_id)
               = (d.tenant_id, d.environment_id, d.invocation_id)
-          WHERE d.tenant_id = north_star_internal.trusted_tenant_id()
-            AND d.environment_id = north_star_internal.trusted_environment_id()
+          WHERE d.tenant_id = $3
+            AND d.environment_id = $4
             AND d.invocation_outcome = 'SUCCEEDED'
           ORDER BY d.recorded_at DESC, d.revision DESC, d.change_document_id
           LIMIT ${String(limit + 1)}`,
@@ -510,8 +515,8 @@ export function recordChangesRead(options: {
                 bool_or(d.changes @> '[{"fieldId":"recordLifecycle"}]'::jsonb) AS created
            FROM unnest($1::text[], $2::text[]) asked(record_type, record_id)
            JOIN platform.trust_business_change_documents d USING (record_type, record_id)
-          WHERE d.tenant_id = north_star_internal.trusted_tenant_id()
-            AND d.environment_id = north_star_internal.trusted_environment_id()
+          WHERE d.tenant_id = $3
+            AND d.environment_id = $4
           GROUP BY d.record_id ORDER BY first, id`,
           pairs,
         );
@@ -570,7 +575,18 @@ export function recordChangesRead(options: {
         const name = [title, code]
           .map((field) => (field && readable.has(field) ? now?.[field] : null))
           .find((value) => typeof value === 'string' && value.trim());
-        const number = `no. ${String(sorted.indexOf(id) + 1)}`;
+        // A line's own number is what its page calls it; without one, the
+        // order in which the lines were made.
+        const numbered = type.fields.find(
+          (field) =>
+            field.id.endsWith('_line_number') && readable.has(field.id),
+        );
+        const own = numbered && now?.[numbered.id];
+        const number = `no. ${
+          typeof own === 'string' || typeof own === 'number'
+            ? plain(String(own))
+            : String(sorted.indexOf(id) + 1)
+        }`;
         lines.push({
           type,
           recordId: id,

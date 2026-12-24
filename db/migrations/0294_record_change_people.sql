@@ -28,7 +28,6 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     JOIN platform.staff_accounts a ON (a.tenant_id,a.environment_id)=(d.tenant_id,d.environment_id)
       AND a.principal_id IN (d.initiating_human_id,d.execution_principal_id)
     WHERE (d.tenant_id,d.environment_id)=(t,e) AND d.change_document_id=ANY(documents)
-      AND d.record_type IN (entity,replace(entity,':entity.',':record.'));
-END $$;
+      AND d.record_type IN (entity,replace(entity,':entity.',':record.')); END $$;
 REVOKE ALL ON FUNCTION platform.record_change_people(text,text,uuid,uuid[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.record_change_people(text,text,uuid,uuid[]) TO north_star_runtime;
