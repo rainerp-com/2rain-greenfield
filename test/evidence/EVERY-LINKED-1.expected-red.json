@@ -340,8 +340,8 @@
       "name": "el-above-the-caps",
       "claim": "Wrong amount: the database itself lets no share stand above 100 %, above the agreed amount, a cent short at 100 %, or above the agreed deposit, whoever asks.",
       "file": "db/migrations/0274_supplied_shares.sql",
-      "original": "    RAISE EXCEPTION 'openItem.supplyOverAgreed'; END IF; END $$;",
-      "replacement": "    NULL; END IF; END $$;",
+      "original": "    RAISE EXCEPTION 'openItem.supplyOverAgreed'; END IF;",
+      "replacement": "    NULL; END IF;",
       "test": {
         "files": ["test/postgres/billed-shares-buttons.test.ts"]
       },
