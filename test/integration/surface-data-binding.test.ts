@@ -3898,7 +3898,10 @@ test('a move that needs an approval is asked for, waited for, and never run with
     ),
     recordApprovals: {
       submit: async (...args: unknown[]) => {
-        submitted.push(args.slice(1));
+        // STEPS-2: the words for the figures of a list; this move has none.
+        const [, operationId, input, company, describe, ...more] = args;
+        assert.deepEqual([typeof describe, more], ['function', []]);
+        submitted.push([operationId, input, company]);
         if (live)
           throw Object.assign(new Error('already asked'), {
             name: 'ModuleRuntimeInterpreterError',

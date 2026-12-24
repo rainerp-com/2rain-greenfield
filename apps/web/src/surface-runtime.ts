@@ -7011,25 +7011,27 @@ async function submitSurfaceRuntimeIntentInContext(
       const stepNameOf = (operationId: string) =>
         catalog.find((op) => op.operationId === operationId)?.label ??
         'This step';
+      const kindOf = (line: (typeof actionLines)[number]) =>
+        actionKind(
+          {
+            ...line,
+            operationKind: 'action',
+            time: 'confirmation',
+            whenLinkEmpty: 'stop',
+          },
+          catalog,
+          (
+            view.projections.surface.payload as {
+              readonly documentGenerations?: unknown;
+            }
+          ).documentGenerations,
+        );
       const actionTexts = await Promise.all(
         actionLines.map(async (line) => {
           const step = catalog.find(
             (op) => op.operationId === line.operationId,
           );
-          const kind = actionKind(
-            {
-              ...line,
-              operationKind: 'action',
-              time: 'confirmation',
-              whenLinkEmpty: 'stop',
-            },
-            catalog,
-            (
-              view.projections.surface.payload as {
-                readonly documentGenerations?: unknown;
-              }
-            ).documentGenerations,
-          );
+          const kind = kindOf(line);
           const typeLabel = targetLabel(line.targetEntityId);
           const own =
             ownEntity?.kind === 'transitionStateEffect' &&
@@ -7069,11 +7071,24 @@ async function submitSurfaceRuntimeIntentInContext(
                     record: targetLabel(
                       ownEntity.entity.targetId,
                     ).toLowerCase(),
-                    instead: actionsWithout(
-                      catalog,
-                      operation.operationId,
-                      line.operationId,
-                    ),
+                    // Asked only where a refusal may name them.
+                    instead:
+                      line.outcome === 'run'
+                        ? []
+                        : await actionsWithout(
+                            view,
+                            gateways,
+                            company ?? '',
+                            catalog,
+                            operation.operationId,
+                            line.operationId,
+                            actionLines.flatMap((one) => {
+                              const leaves = LEFT_UNDONE[kindOf(one) ?? ''];
+                              return leaves
+                                ? [{ operationId: one.operationId, leaves }]
+                                : [];
+                            }),
+                          ),
                   },
                 }
               : {}),
@@ -14334,29 +14349,59 @@ export function renderLinkedStepRuns(lines: readonly string[]): string {
   return `<section class="linked-step-runs" data-linked-step-runs aria-label="Linked steps"><h2>Linked steps</h2><ul>${lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul></section>`;
 }
 
-/** STEPS-2: the other actions a person confirms from the same stage to the same
- * one that do not do this step, by their labels. */
-function actionsWithout(
+const LEFT_UNDONE: Readonly<Record<string, 'bill' | 'take' | undefined>> = {
+  billLines: 'bill',
+  makeSlip: 'take',
+};
+
+/** STEPS-2: the other actions from the same stage to the same one that do not do
+ * this step and that this person may press, with what else they leave undone. */
+async function actionsWithout(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: Pick<SurfaceRuntimeGateways, 'operationGateway'>,
+  company: string,
   catalog: readonly RegisteredOperationDefinition[],
   pressed: string,
   step: string,
-): readonly string[] {
+  /** The pressed action's own steps that bill, or that make a slip. */
+  others: readonly {
+    readonly operationId: string;
+    readonly leaves: 'bill' | 'take';
+  }[],
+): Promise<
+  readonly { readonly label: string; readonly leaves?: 'bill' | 'take' }[]
+> {
   const own = catalog.find(({ operationId }) => operationId === pressed);
   if (own?.effect.kind !== 'transitionStateEffect') return [];
   const { entity, fromStateId, toStateId } = own.effect;
-  return catalog.flatMap((op) =>
-    op.operationId !== pressed &&
-    op.lifecycle === 'active' &&
-    op.confirmation === 'humanRequired' &&
-    op.effect.kind === 'transitionStateEffect' &&
-    op.effect.entity.targetId === entity.targetId &&
-    op.effect.fromStateId === fromStateId &&
-    op.effect.toStateId === toStateId &&
-    !op.effect.linkedSteps?.some(({ operationId }) => operationId === step) &&
-    op.label
-      ? [op.label]
-      : [],
-  );
+  const found = [];
+  for (const op of catalog) {
+    if (
+      op.operationId === pressed ||
+      op.lifecycle !== 'active' ||
+      op.confirmation !== 'humanRequired' ||
+      op.effect.kind !== 'transitionStateEffect' ||
+      op.effect.entity.targetId !== entity.targetId ||
+      op.effect.fromStateId !== fromStateId ||
+      op.effect.toStateId !== toStateId ||
+      !op.label
+    )
+      continue;
+    const does = new Set(
+      op.effect.linkedSteps?.map(({ operationId }) => operationId),
+    );
+    const may =
+      !does.has(step) &&
+      (await gateways.operationGateway
+        .previewTaskEligibility(view, [op.operationId], company)
+        .catch(() => null)) === 'eligible';
+    if (!may) continue;
+    const left = others.find(
+      ({ operationId }) => operationId !== step && !does.has(operationId),
+    );
+    found.push({ label: op.label, ...(left ? { leaves: left.leaves } : {}) });
+  }
+  return found;
 }
 
 /** The number of an issued record, through the reader's own right, or null. */
