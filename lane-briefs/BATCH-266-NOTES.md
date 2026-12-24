@@ -8,6 +8,7 @@ It contains MANY-MAKERS-1 and BILLED-CHARGE-1 (264 has them, with 0274 and 0275)
 ## 3. PAUSE-RENT-1: WAIT
 ## 4. PRICE-KIND-1: WAIT
 ## 5. HIRE-CORRECT-1: WAIT (restates two functions of PAUSE-RENT-1's migration: join the bodies; its blocker 3 is proven again afterwards)
+   Prove on the joined tree: with PAUSE-RENT-1, B3 (210.00) on the merged `booking_fulfil` and `booking_owner_live`, also for down time corrected or entered late after the return (it may stop following it), and the four new read keys kept. With CREDIT-AHEAD-1, the by-hand note and both reviews never ask for the same amount twice, hand-made credits are still said, B2 and both round-2 examples again. With both, B1 (150.00) where the booking taken back had an early bill or a bill ahead.
 ## 6. CREDIT-AHEAD-1: WAIT for PAUSE-RENT-1 (accepted at bcee3090a; its last small round and that merge are read again). It takes over both "bill by hand" texts of HIRE-CORRECT-1, so that one amount is said.
 ## 7. REPEAT-BILL-1: JOIN after PRICE-KIND-1 and PAUSE-RENT-1, when its branch says `record BUILT` (ACCEPTED at 98b2b60a8)
 - FEE-28-1 (in 264): billing-generate.ts conflicts. In `chargeReasons` keep BOTH sides (quantity words and percentage words). Test a percentage with fewer and with more units.
