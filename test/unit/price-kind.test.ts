@@ -995,9 +995,10 @@ test('billed early, a pause that ends after the review: the price of the period 
   };
   // 16 days of the second 28 cost their price: 840 + 1,512 - 756.
   assert.equal(at(43.5), '159600');
-  // Six days are charged so far, and it may still work again before its day.
+  // Five days are charged so far, 297.00, and two more after the day it is said
+  // to work again cost no more. It may work again sooner: 17 days are 756.00.
   assert.throws(
-    () => at(44, [{ id: 'p', revision: '1', start: on(34), end: on(58) }]),
+    () => at(44, [{ id: 'p', revision: '1', start: on(33), end: on(54) }]),
     PriceNotReached,
     'billed early for time that is not charged',
   );

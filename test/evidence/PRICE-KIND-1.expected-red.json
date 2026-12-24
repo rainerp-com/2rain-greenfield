@@ -139,6 +139,16 @@
           "file": "test/unit/price-kind.test.ts",
           "name": "a percentage agreed later follows its new rate from its day",
           "expected": "'10080' !== '3960'"
+        },
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "time that is not charged, beside a price agreed in mid-hire",
+          "expected": "'84000' !== '78900'"
+        },
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "billed early, a pause that ends after the review: the price of the period is not reached by it",
+          "expected": "'168000' !== '159600'"
         }
       ]
     },
@@ -205,6 +215,11 @@
           "file": "test/unit/price-kind.test.ts",
           "name": "a percentage agreed on a record: each price half up, and never a figure that does not agree",
           "expected": "Missing expected exception"
+        },
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "a percentage agreed later follows its new rate from its day",
+          "expected": "Missing\\ expected\\ exception\\."
         }
       ]
     },
@@ -365,7 +380,17 @@
         {
           "file": "test/unit/price-kind.test.ts",
           "name": "a percentage agreed later follows its new rate from its day",
-          "expected": "'6510' !== '6255'"
+          "expected": "'10080' !== '9468'"
+        },
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "time that is not charged, beside a price agreed in mid-hire",
+          "expected": "'84000' !== '78900'"
+        },
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "billed early, a pause that ends after the review: the price of the period is not reached by it",
+          "expected": "Billing\\ price\\ of\\ the\\ period\\ is\\ not\\ reached"
         }
       ]
     },
@@ -430,6 +455,16 @@
           "file": "test/unit/price-kind.test.ts",
           "name": "a percentage agreed later follows its new rate from its day",
           "expected": "'10080' !== '3960'"
+        },
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "time that is not charged, beside a price agreed in mid-hire",
+          "expected": "'84000' !== '78900'"
+        },
+        {
+          "file": "test/unit/price-kind.test.ts",
+          "name": "billed early, a pause that ends after the review: the price of the period is not reached by it",
+          "expected": "'168000' !== '159600'"
         }
       ]
     },
