@@ -1,5 +1,6 @@
 Verdict: ACCEPT
-248d923b1960afb9f8415384d71856cdf82e0418
+fecad92b8155d4166fa270b60bda98779189b7c2
+(Round 2. The first round read 248d923b1960afb9f8415384d71856cdf82e0418; its text stands below, unchanged. The new part is at the end.)
 
 Read against origin/main 28e63b0b0: the whole of migration 0294, all product code, the tests, the controls, the record, the brief and section 6 of the design. Read only; nothing was run. The branch tip was still 248d923b1 when I finished.
 
@@ -40,3 +41,34 @@ Migration 0294, table count 344, CLASSIFIED 2022, shard lists in `ci.yml`, `merg
 
 ## Not verified
 Nothing was run: no test, no control, no typecheck. The record says most of its 28 controls ran before the last commits. `check:reachability` and `check:language-coverage` ran nowhere. Full CI has not run on this branch.
+
+## Round 2: 248d923b1..fecad92b8, read only
+**ACCEPT. No blocking defect.** Line numbers are those of `0294_tax_settings.sql` at fecad92b8.
+
+### The points of round 1
+1. ID spelling: **done** (67, 294, 298, 345, 628, 629). New `tax_id(text)`; `tax_subject_state` and `tax_settings_read` compare uuids; `tax_review` turns both IDs into one spelling before the state, the digest and the row are stored, so the old value is kept. Controls `t1-id-kept-in-one-spelling`, `t1-id-compared-as-an-id`, `t1-history-compares-ids`.
+2. AI employee: **done** (75 to 99, clause from 87). `tax_granted` has 0157's clause: the open issuance, the asker's live grant, the company it was opened for; a shared rate needs an asker who holds the right for the whole group. It is asked again at confirm. Three controls. It still lets an AI employee confirm its own review where the asker has the right, while Put account asks a person's yes: T2 must take the yes from a person. The record's list for T2 does not say this yet.
+3. One tax name in one place: **done** (63, 211, 261; `tax-words.ts` 22). Unique index `tax_components_one_name`, `tax.taxNameTaken` in `tax_put_code` and `tax_name_tax`, a sentence, a control. The same name in two places stays allowed, rightly.
+4. Words: **done** (406). `tax_confirm` turns a table's CHECK refusal into `invalidCode`, `invalidComponent` or `invalidRegistration` by the table's name; anything else is raised as it was. Control `t1-table-refusals-in-words`.
+5. The renamed place waits for a bill: **done** (lock 236), one kind at a time, control `t1-place-waits`.
+6, 7, 8. **Done as asked:** they stand under "For T2" in the record (62 to 64). 9. The place sentence: **done** (`tax-words.ts` 30). 10. Control `t1-void-frees-the-rate`: **done.**
+
+### Anything new that is wrong
+Nothing found.
+- `tax_granted` is the tenth restated function. Its only earlier text is 0072's; every clause is there and one is added. It can only narrow. `tax_id` is given to nobody. No new right, table or grant.
+- `tax_compute_document`, `ledger_apply_account_put` and the version guard are not touched, so no amount moves.
+- Older controls: none lost. `tax-shared-code-tenant-wide` and `tax-company-scope` are re-pointed with the same mutation. `tax-starter-never-overwrites` expected a refusal that round 1 had removed; I missed that in round 1; its new reason is a true one. `tax-registration-date-iso` reddens on "tomorrow" instead of "infinity"; the infinity case is still tested, and the table refuses it as well. All 70 controls that name this migration find their text once; none points at a replaced body.
+
+### Joining to BATCH-269 (ba06c2b80)
+It can be joined; no product change is needed. A trial merge in git, without a working tree, gives two conflicts, both in lists.
+- **SQL functions restated by both: none.** Prepaid costs restates `ledger_recognition_*`, `open_item_post_scheduled_plan`, `open_item_post` and `staff_part_waits`; link days restates `contact_task` and `staff_part_waits`. This one restates ten tax and Put account functions. No control of either side points at a body the other replaces.
+- **The number, by hand.** `renumber-migrations.mjs` sorts by name. With `--base origin/main` it would make this one 0295 and link days 0296, because `0294_tax_settings` sorts before `0295_link_days`. Run it with the batch as base, or rename by hand to 0296.
+- **After the rename:** `file` of 70 controls in four manifests (SALES-TAX-T1, TAX-EVIDENCE-1-s1, TAX-2, ACCOUNTING-1-s1a-ii). Never by a bare "0294": PREPAID-SPREAD-1 and DEFERRED-REVENUE-1 name `0294_prepaid_costs`. The bare number also stands in comments of `ledger-refusals.ts`, `capability-engine-grants.ts`, `ledger-capability-executor.ts`, `tax-catalog.ts` (two), `expected-red-live-target.test.ts`, and in the record.
+- **Conflict 1:** `.github/workflows/ci.yml`, both shard matrices: take the batch's, then pack again. `tax-settings.test.ts` says `postgres-355` (123 s) and the batch already has two files there (480 s).
+- **Conflict 2:** `CLASSIFIED` in `expected-red-live-target.test.ts`: 2032 here, 2018 there, 1997 on the base. If nothing overlaps, 2053; let the count decide. Keep the line `t1-rights-no-wider`.
+- **Merged by git without a conflict, look by hand:** `ledger-capability-executor.ts` (keep both: `ACCOUNT_PUT` with `taxId`, `taxUse`, `expectedTaxAccount` and five grants; `RECOGNITION_RUN` with `ends`); `merge-points-at.test.ts`, `NO_RECORD` (`tax_places` in, `ledger_recognition_runs` out); `tax-catalog.test.ts` (the batch's shard line, this packet's tests); `db/schema.snapshot.json` (make it anew on 296 migrations, do not trust the merge).
+- Table count: 344. The batch adds no table. `company-rule-pins.json` moves in the batch only; take the batch's.
+- Worth running on the joined tree beside this packet's own files: `prepaid-costs`, `ledger-recognition`, `open-item-taxed-posting`, `open-item-payable-posting`, `docgen-bill`, `staff-owner-seat-boundaries`, `ledger-journal-core`, `test:unit` for `merge-points-at`.
+
+### Not verified in round 2
+Nothing was run. The record says all 38 controls and the older tax ones ran red on round 2's product code; I read that, I did not see it. No full CI on this branch.
