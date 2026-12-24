@@ -239,7 +239,7 @@ async function invoiceStands(
 }
 
 /** Taken, and some of it not put back yet. */
-async function slipStands(
+export async function slipStands(
   client: PoolClient,
   target: StorageTargetPayloadV1,
   view: RequestRuntimeView,

@@ -19,6 +19,7 @@ import type {
 } from '../../canonical-model/src/linked-step.js';
 import { postsItsRecord } from '../../canonical-model/src/linked-step.js';
 import { BILLING_GENERATE_CAPABILITY } from '../../canonical-model/src/billing.js';
+import { LINE_STOCK_DRAFT_CAPABILITY } from '../../canonical-model/src/line-stock.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import {
@@ -41,6 +42,8 @@ import {
 import { fieldLabel } from './supplied-line-words.js';
 import { counterpartyLockText } from './issue-locks.js';
 import { uuidV5 } from './linked-step-runner.js';
+import { slipStands } from './step-postings.js';
+import { documentStockCompanionId } from './inventory-posting-service.js';
 import { lockStepRecords, type Scope } from './step-locks.js';
 import { acquireStockIdentityLocks } from './stock-serializer.js';
 
@@ -109,20 +112,21 @@ const labelOf = (
 ): string => {
   if (kind === 'fields')
     return fieldLabel(view.projections.surface.payload, id);
-  const { stateMachines } = view.projections.surface.payload as {
-    readonly stateMachines?: readonly {
-      readonly states?: readonly {
-        readonly stateId: string;
-        readonly label: string;
+  const { surfaces } = view.projections.surface.payload as {
+    readonly surfaces?: readonly {
+      readonly fields?: readonly {
+        readonly options?: readonly {
+          readonly optionId: string;
+          readonly label?: unknown;
+        }[];
       }[];
     }[];
   };
-  return (
-    stateMachines
-      ?.flatMap(({ states }) => states ?? [])
-      .find(({ stateId }) => stateId === id)?.label ??
-    id.slice(id.lastIndexOf('.') + 1).replace(/_/gu, ' ')
-  );
+  const label = surfaces
+    ?.flatMap(({ fields }) => fields ?? [])
+    .flatMap(({ options }) => options ?? [])
+    .find(({ optionId }) => optionId === id)?.label;
+  return typeof label === 'string' ? `“${label}”` : 'another stage';
 };
 const civil = (instant: string, zone: string) =>
   new Intl.DateTimeFormat('en-CA', {
@@ -183,11 +187,12 @@ async function endOfDay(
   client: PoolClient,
   day: string,
   zone: string,
+  now: string,
 ): Promise<{ readonly at: string; readonly today: string }> {
   const { rows } = await client.query<{ at: Date; today: string }>(
-    `SELECT date_trunc('milliseconds',least(($1::date+1)::timestamp AT TIME ZONE $2,north_star_internal.booking_now())) AS at,
-            (north_star_internal.booking_now() AT TIME ZONE $2)::date::text AS today`,
-    [day, zone],
+    `SELECT date_trunc('milliseconds',least(($1::date+1)::timestamp AT TIME ZONE $2,$3::timestamptz)) AS at,
+            ($3::timestamptz AT TIME ZONE $2)::date::text AS today`,
+    [day, zone, now],
   );
   return { at: rows[0]!.at.toISOString(), today: rows[0]!.today };
 }
@@ -231,7 +236,7 @@ async function endLost(
         ? 'It is reported lost already.'
         : 'It is not out: only one that was handed over and did not come back can be reported lost.',
     );
-  const { at, today } = await endOfDay(client, day, loss.zone);
+  const { at, today } = await endOfDay(client, day, loss.zone, state.now);
   if (day > today)
     return stop(
       `${day} is still to come. Enter the day it was lost, today at the latest.`,
@@ -333,7 +338,8 @@ async function cellsOf(
   if (!known.length) return {};
   const { rows } = await under(() =>
     client.query<{ cells: (string | null)[] }>(
-      `SELECT ARRAY[${known.map((name) => `${identifier(name)}::text`).join(',')}] AS cells FROM ${fulfillmentTable(entity)}
+      // A decimal without trailing zeros, as a form gives it.
+      `SELECT ARRAY[${known.map((name) => `CASE WHEN pg_typeof(${identifier(name)})='numeric'::regtype THEN trim_scale(${identifier(name)}::text::numeric)::text ELSE ${identifier(name)}::text END`).join(',')}] AS cells FROM ${fulfillmentTable(entity)}
         WHERE tenant_id=$1 AND environment_id=$2 AND ${identifier(entity.recordIdentity.column)}=$3`,
       [scope.tenantId, scope.environmentId, of.recordId],
     ),
@@ -379,6 +385,43 @@ async function moveBooked(
   };
 }
 
+/** The stock movements, as the blocks that move stock read them. */
+function movementsOf(storage: StorageTargetPayloadV1) {
+  const found = storage.entities.filter(({ factStorage }) => factStorage);
+  const movement = found[0];
+  if (found.length !== 1 || !movement?.factStorage)
+    throw new Error('Stock has no movements to read');
+  const { fieldColumns } = movement.factStorage;
+  return {
+    table: fulfillmentTable(movement),
+    entityId: movement.entityId,
+    column: (field: keyof typeof fieldColumns) => {
+      const name = fieldColumns[field];
+      if (!name) throw new Error('A stock movement lacks a column');
+      return `m.${identifier(name)}`;
+    },
+  };
+}
+
+/** Whether at least one of an item stands at a place. */
+async function inStock(
+  { client, storage, scope, under }: PressStepRead,
+  company: string,
+  item: string,
+  place: string,
+): Promise<boolean> {
+  const { table, column } = movementsOf(storage);
+  const { rows } = await under(() =>
+    client.query<{ on: boolean }>(
+      `SELECT coalesce(sum(${column('quantityDelta')}),0)>=1 AS on FROM ${table} m
+        WHERE (m.tenant_id,m.environment_id,m.legal_entity_id)=($1,$2,$3) AND m.archived_at IS NULL
+          AND ${column('itemId')}::text=$4 AND ${column('locationId')}::text=$5`,
+      [scope.tenantId, scope.environmentId, company, item, place],
+    ),
+  );
+  return rows[0]!.on;
+}
+
 /** Where the booked one stands in stock: where its hand-over took it, or, when
  * none moved stock, the place its own link names, while one is there. */
 async function whereItStands(
@@ -408,21 +451,7 @@ async function whereItStands(
   const item = stands?.itemId ?? at(itemLink);
   const place = stands?.locationId ?? at(placeLink);
   const onHand =
-    item && place
-      ? (
-          await read.client.query<{ on: boolean }>(
-            `SELECT coalesce(sum(quantity_delta),0)>=1 AS on FROM platform.inventory_movement_facts
-              WHERE (tenant_id,environment_id,company_id,item_id,location_id)=($1,$2,$3,$4,$5)`,
-            [
-              read.scope.tenantId,
-              read.scope.environmentId,
-              company,
-              item,
-              place,
-            ],
-          )
-        ).rows[0]!.on
-      : false;
+    !!item && !!place && (await inStock(read, company, item, place));
   return { item, place, onHand, itemLink };
 }
 
@@ -734,21 +763,32 @@ export async function takeBackPlan(
         'lineStock' in op &&
         op.lineStock?.slip.issueOperation === step.operationId,
     );
-    const facts = await client.query<{
-      transaction: string;
-      item: string;
-      place: string;
-      back: boolean;
-    }>(
-      `SELECT f.transaction_id::text AS transaction,f.item_id::text AS item,f.location_id::text AS place,
-              EXISTS (SELECT FROM platform.inventory_movement_facts b WHERE (b.tenant_id,b.environment_id,b.company_id)=(f.tenant_id,f.environment_id,f.company_id)
-                AND b.reversal_of_movement_id=f.movement_id) AS back
-         FROM platform.inventory_movement_facts f
-        WHERE (f.tenant_id,f.environment_id,f.company_id,f.source_record_id)=($1,$2,$3,$4) AND f.effect='issue'`,
-      [scope.tenantId, scope.environmentId, company, recordId],
-    );
     // Put back by hand since.
-    if (!facts.rows.length || facts.rows.every(({ back }) => back)) continue;
+    if (
+      !(await under(() =>
+        slipStands(client, storage, view, catalog, step, recordId),
+      ))
+    )
+      continue;
+    const block = storage.documentStock?.operations.find(
+      ({ operationId }) => operationId === step.operationId,
+    )?.block;
+    const { table, column, entityId: movement } = movementsOf(storage);
+    const transactionId =
+      block &&
+      documentStockCompanionId(
+        { block, header: { entityId: block.header.entity } },
+        movement.replace(/inventory_movement$/u, 'inventory_transaction'),
+        recordId,
+      );
+    const taken = await under(() =>
+      client.query<{ item: string; place: string }>(
+        `SELECT ${column('itemId')}::text AS item,${column('locationId')}::text AS place FROM ${table} m
+          WHERE (m.tenant_id,m.environment_id,m.legal_entity_id)=($1,$2,$3) AND m.archived_at IS NULL
+            AND ${column('sourceType')}='documentStock' AND ${column('sourceId')}::text=$4`,
+        [scope.tenantId, scope.environmentId, company, transactionId],
+      ),
+    );
     const drafts = catalog.find(
       (op) =>
         op.lifecycle === 'active' &&
@@ -757,15 +797,22 @@ export async function takeBackPlan(
             ? putBackOperation(catalog, take)
             : undefined),
     );
-    if (!take || !('lineStock' in take) || !take.lineStock || !drafts)
+    if (
+      !take ||
+      !('lineStock' in take) ||
+      !take.lineStock ||
+      !drafts ||
+      !transactionId ||
+      !taken.rows.length
+    )
       return stop('What was taken out of stock cannot be put back here.');
     slips.push({
       entityId: step.targetEntityId,
       recordId,
       draftOperationId: drafts.operationId,
       confirmOperationId: take.lineStock.return.returnOperation,
-      transactionId: facts.rows[0]!.transaction,
-      identities: facts.rows.map(({ item: itemId, place }) => ({
+      transactionId,
+      identities: taken.rows.map(({ item: itemId, place }) => ({
         itemId,
         locationId: place,
       })),
@@ -906,15 +953,20 @@ function putBackOperation(
   catalog: readonly RegisteredOperationDefinition[],
   take: RegisteredOperationDefinition,
 ): string | undefined {
-  const binding = 'lineStock' in take ? take.lineStock : undefined;
+  const back =
+    'lineStock' in take ? take.lineStock?.return.returnOperation : undefined;
+  const entity = (
+    catalog.find(({ operationId }) => operationId === back) as
+      | { readonly documentPosting?: { readonly header: { entity: string } } }
+      | undefined
+  )?.documentPosting?.header.entity;
   return catalog.find(
     (op) =>
-      op.operationId !== take.operationId &&
       op.lifecycle === 'active' &&
-      'lineStock' in op &&
-      op.lineStock?.return.returnOperation ===
-        binding?.return.returnOperation &&
-      /_draft_put_back$/u.test(op.operationId),
+      op.effect.kind === 'registeredCapabilityEffect' &&
+      op.effect.capability.targetId === LINE_STOCK_DRAFT_CAPABILITY &&
+      op.effect.moves?.some(({ entityId }) => entityId === entity) &&
+      op.operationId !== take.operationId,
   )?.operationId;
 }
 

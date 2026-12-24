@@ -1,4 +1,5 @@
 import {
+  noteListCharges,
   recordWriterAttempt,
   withRecordWrite,
 } from './record-writer-transaction.js';
@@ -2961,6 +2962,16 @@ function generateExecutor(
                 ),
                 withdrawn: withdraw,
               });
+              noteListCharges(
+                recordId,
+                supplies.flatMap((supply) =>
+                  supply.lines.map((line) => ({
+                    line_id: line.lineId,
+                    item_id: documentOf.get(supply)!,
+                    line_revision: '1',
+                  })),
+                ),
+              );
               for (const body of bodies)
                 await transaction.query(
                   'SELECT platform.billing_record_charge_set($1,$2,$3::jsonb)',

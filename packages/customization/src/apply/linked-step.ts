@@ -17,6 +17,7 @@ import {
   stepTargetOf,
   LINKED_STEP_LIMIT,
 } from '../../../canonical-model/src/linked-step.js';
+import { followBilledStage } from '../charge-stages.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { unsupported } from '../patch.js';
 import {
@@ -168,6 +169,13 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
       );
     if (left.length) transition.linkedSteps = left;
     else delete transition.linkedSteps;
+    if (!patch.link)
+      followBilledStage(
+        authored,
+        patch.entity,
+        patch.operation,
+        String((transition.toState as Json).targetId),
+      );
     return null;
   }
   const already = (transition.linkedSteps ?? []) as Json[];
@@ -309,5 +317,12 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
     },
     ...already.slice(at),
   ];
+  if (act?.kind === 'billTime' && !patch.link)
+    followBilledStage(
+      authored,
+      patch.entity,
+      patch.operation,
+      String((transition.toState as Json).targetId),
+    );
   return null;
 }

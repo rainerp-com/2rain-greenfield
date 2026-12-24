@@ -91,9 +91,7 @@ export function draftLifecycleAction(
   const target = targets.find(({ entity }) => entity === choice.entity);
   if (!target) throw new Error('Choose a listed record type with stages.');
   const known = (label: string) =>
-    target.states.find(
-      (state) => state.toLowerCase() === label.toLowerCase(),
-    );
+    target.states.find((state) => state.toLowerCase() === label.toLowerCase());
   const from = known(choice.from);
   if (!from)
     throw new Error(

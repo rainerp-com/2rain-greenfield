@@ -190,10 +190,7 @@ export const StepPress = z.strictObject({
   undoes: z.string().min(1).max(180).optional(),
 });
 export type StepPress = z.infer<typeof StepPress>;
-export const samePress = (
-  a: StepPress | undefined,
-  b: StepPress | undefined,
-) =>
+export const samePress = (a: StepPress | undefined, b: StepPress | undefined) =>
   canonicalize((a ?? {}) as never) === canonicalize((b ?? {}) as never);
 export const pressOf = (step: object): StepPress | undefined => {
   const parts = Object.fromEntries(
@@ -1004,8 +1001,9 @@ function pressChoices(
           of.relationId === parent.relationId
         );
       });
-      const amount = ((bills?.target as Row | undefined)?.lines as Row | undefined)
-        ?.amountFieldId;
+      const amount = (
+        (bills?.target as Row | undefined)?.lines as Row | undefined
+      )?.amountFieldId;
       const host = operations
         .map((op) => (op.lineStock as Row | undefined)?.host as Row | undefined)
         .find((one) => one?.lines === parent.relationId);
@@ -1047,8 +1045,7 @@ function pressChoices(
       if (host && (!itemLink || (placeType && !placeLink))) continue;
       const number = fields.find(
         (one) =>
-          one.fieldId ===
-          `${lines.replace(':entity.', ':field.')}_line_number`,
+          one.fieldId === `${lines.replace(':entity.', ':field.')}_line_number`,
       );
       const amounts = (id: string) =>
         rows(
@@ -1527,11 +1524,11 @@ function placeOf(
         ? does.findIndex((done) => !done.field)
         : step.acts === 'endLost'
           ? does.findIndex((done) => !done.field && !done.press?.onDay)
-        : step.acts
-          ? -1
-          : does.findIndex(
-              (done) => done.acts && !done.field && !done.press?.onDay,
-            );
+          : step.acts
+            ? -1
+            : does.findIndex(
+                (done) => done.acts && !done.field && !done.press?.onDay,
+              );
   return at < 0 ? does.length : at;
 }
 

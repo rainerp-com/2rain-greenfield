@@ -1,4 +1,3 @@
-import { BILLING_GENERATE_CAPABILITY } from '../../canonical-model/src/billing.js';
 import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
@@ -19,6 +18,7 @@ import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
+import { listCharges } from './record-writer-transaction.js';
 import { LineStockStorage } from './line-stock-guard.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
@@ -400,14 +400,10 @@ export async function draftedRows(
     item_id: string;
     line_revision: string;
   }>(
-    // LOST-UNIT-1B: and what its own Generate charges drafted, whose key names
-    // the record second: its lines and its time then stand on one invoice.
     `SELECT line_id::text, item_id::text, line_revision::text
        FROM unnest($3::text[]) k(prefix)
       CROSS JOIN LATERAL platform.open_item_drafted_by_key_prefix($1,$2,k.prefix)
-      WHERE supply_key::jsonb->>3 = $4
-     UNION ALL SELECT line_id::text, item_id::text, line_revision::text
-       FROM platform.open_item_drafted_by_key_prefix($5,$2,$6)`,
+      WHERE supply_key::jsonb->>3 = $4`,
     [
       DOCGEN_CAPABILITY,
       asked.company,
@@ -417,8 +413,6 @@ export async function draftedRows(
         ['$time', asked.entityId],
       ].map((start) => `${JSON.stringify(start).slice(0, -1)},`),
       asked.recordId,
-      BILLING_GENERATE_CAPABILITY,
-      `${JSON.stringify([asked.entityId, asked.recordId]).slice(0, -1)},`,
     ],
   );
   return rows;
@@ -565,7 +559,9 @@ export async function openDraftsOf(
     readonly currency: string;
   },
 ): Promise<string | undefined> {
-  const rows = await draftedRows(client, asked);
+  // LOST-UNIT-1B: before any other, what this very list charged for its time.
+  const charged = listCharges(asked.recordId);
+  const rows = [...charged, ...(await draftedRows(client, asked))];
   const states = await suppliedLineStates(
     client,
     asked.storage,
@@ -574,7 +570,8 @@ export async function openDraftsOf(
     rows.map((row) => row.line_id),
     suppliedClaims(asked.view, rows),
   );
-  return rows
+  const own = new Set(charged.map(({ item_id }) => item_id));
+  const open = rows
     .filter((row) => {
       const now = states.get(row.line_id);
       return (
@@ -587,5 +584,6 @@ export async function openDraftsOf(
       );
     })
     .map((row) => row.item_id)
-    .sort()[0];
+    .sort();
+  return open.find((id) => own.has(id)) ?? open[0];
 }

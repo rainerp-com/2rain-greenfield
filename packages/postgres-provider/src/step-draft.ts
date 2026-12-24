@@ -34,11 +34,18 @@ import {
 } from './fulfillment.js';
 import { lineStockMachines } from './line-stock-guard.js';
 import { readActionTarget } from './linked-step-runner.js';
+import { actionLineIds } from './record-writer-transaction.js';
 
 const NOTHING = 'nothing drafted';
+/** A line the list itself added has a new ID at every press. */
 const digestOf = (value: unknown) =>
   createHash('sha256')
-    .update(canonicalize(value as never))
+    .update(
+      actionLineIds().reduce(
+        (text, id, at) => text.replaceAll(id, `line ${String(at)}`),
+        canonicalize(value as never),
+      ),
+    )
     .digest('hex');
 
 const GenerationsSchema =

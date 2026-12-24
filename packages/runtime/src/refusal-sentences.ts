@@ -348,6 +348,22 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
         `${w.unit} is stock, and this step would not have moved its stock. Nothing was changed. Use Hand over or Return on the booking.`,
       returnsToEntry: false,
     },
+    // LOST-UNIT-1B: a loss is reported, and taken back, by the owner's action.
+    'booking.lossStockRequired': {
+      sentence: (w) =>
+        `${w.unit} is stock, and this would not have moved all of its stock. Nothing was changed. The action needs a step that takes it out of stock where it stands, or puts it back there.`,
+      returnsToEntry: false,
+    },
+    'booking.lossNeedsAction': {
+      sentence: (w) =>
+        `${w.unit} is reported lost, or found again, only by the action on the record that does it with its steps. Nothing was changed.`,
+      returnsToEntry: false,
+    },
+    'booking.lossFirst': {
+      sentence: (w) =>
+        `${w.unit} is reported lost on this booking. Take that report back first. Nothing was changed.`,
+      returnsToEntry: false,
+    },
     'booking.stockLinkRemoved': {
       sentence: (w) =>
         `${w.unit} left as stock, and this app has since been changed so that its role no longer moves stock. Nothing was changed. Ask whoever changes the app to link the role to stock again, then return it.`,

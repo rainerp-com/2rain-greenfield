@@ -15,6 +15,8 @@ import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
   bindWriterChildSession,
   connectionOf,
+  readsOnLent,
+  withTrustedRequestCheck,
   wrapsConnection,
   setTrustedIdentity,
   withIdempotentTransaction,
@@ -398,6 +400,54 @@ export function recordWriterAttempt(
     : undefined;
 }
 
+/**
+ * LOST-UNIT-1B: the lines a confirmed action itself writes or takes back, while
+ * its list runs. The stage guard on their record is for a person's edits; the
+ * action was checked against the record's stage as a whole.
+ */
+const actionLines = new WeakMap<RecordWriterAttempt, Map<string, string>>();
+export function letActionWriteLine(ownerEntity: string, recordId: string) {
+  const attempt = held.getStore()?.attempt;
+  if (!attempt?.whole) throw new Error('Only a confirmed list writes a line');
+  const lines = actionLines.get(attempt) ?? new Map<string, string>();
+  actionLines.set(attempt, lines.set(recordId, ownerEntity));
+}
+/** Every such line of the list that runs now: each press gives it a new ID. */
+export function actionLineIds(): readonly string[] {
+  const attempt = held.getStore()?.attempt;
+  return attempt ? [...(actionLines.get(attempt)?.keys() ?? [])] : [];
+}
+
+/** The invoice lines a list's own Generate charges drafted for a record: its
+ * lines, billed by a later step, then go onto that same invoice. */
+interface ChargedLine {
+  readonly line_id: string;
+  readonly item_id: string;
+  readonly line_revision: string;
+}
+const chargedByList = new WeakMap<
+  RecordWriterAttempt,
+  Map<string, readonly ChargedLine[]>
+>();
+export function noteListCharges(
+  recordId: string,
+  lines: readonly ChargedLine[],
+): void {
+  const attempt = held.getStore()?.attempt;
+  if (!attempt?.whole) return;
+  const noted = chargedByList.get(attempt) ?? new Map();
+  chargedByList.set(attempt, noted.set(recordId, lines));
+}
+export function listCharges(recordId: string): readonly ChargedLine[] {
+  const attempt = held.getStore()?.attempt;
+  return (attempt && chargedByList.get(attempt)?.get(recordId)) ?? [];
+}
+/** The record type whose stage does not hold this line back, if any. */
+export function actionLineOwner(recordId: string): string | undefined {
+  const attempt = held.getStore()?.attempt;
+  return attempt && actionLines.get(attempt)?.get(recordId);
+}
+
 /** STEPS-2: whether what is written now belongs to a rehearsal, which the
  * database never lets commit (0105). */
 const rehearsing = (): boolean =>
@@ -450,6 +500,11 @@ export function withRecordRead<T>(
   role?: SnapshotRoleSwitch,
 ): Promise<T> {
   const writer = held.getStore();
+  // LOST-UNIT-1B: a child of the writer that lent its connection reads on it.
+  if (writer?.pending && readsOnLent(pool, context, writer.client))
+    return withTrustedRequestCheck(pool, context, (client) =>
+      run(client, null),
+    );
   return writer
     ? join(writer, pool, context, (client) => run(client, null))
     : withTrustedRequestRead(pool, context, run, role);

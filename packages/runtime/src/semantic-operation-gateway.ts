@@ -1570,6 +1570,8 @@ export interface ConfirmationGrantStore {
   ): Promise<StoredConfirmationGrantClaims | undefined>;
 }
 
+/** LOST-UNIT-1B: room for a list of ten steps, each with its digest and IDs. */
+const CONFIRMATION_TOKEN_LIMIT = 8192;
 const STORED_GRANT_PREFIX = 'g2.';
 const STORED_GRANT_PATTERN = /^g2\.[A-Za-z0-9_-]{43}$/u;
 
@@ -1868,7 +1870,12 @@ export class SemanticOperationMediationAuthority {
       return stored;
     }
     const [payload, signature, extra] = token.split('.');
-    if (!payload || !signature || extra !== undefined || token.length > 4096) {
+    if (
+      !payload ||
+      !signature ||
+      extra !== undefined ||
+      token.length > CONFIRMATION_TOKEN_LIMIT
+    ) {
       throw new SemanticOperationConfirmationGrantError(
         'confirmation grant has an invalid envelope',
       );
@@ -2187,7 +2194,7 @@ export class SemanticOperationGateway {
    * the live booking in the step's role on B, read-only, and returns the
    * display lines; only when every step can run does it also return the
    * reviewed grant, whose `reviewedInput.linkedSteps` carry ids, revisions
-   * and the expected outcome -- never a label or a sentence (token cap 4096).
+   * and the expected outcome -- never a label or a sentence (CONFIRMATION_TOKEN_LIMIT).
    * Only a person on the page reviews such a move: any channel but UI is
    * refused here (and again on the confirm side).
    */
@@ -4497,6 +4504,10 @@ export class SemanticOperationGateway {
       executor.takeBackRefusal?.bind(executor),
     );
     if (!plan) return null;
+    const catalog = readPinnedOperationCatalog(view);
+    const asksPerson = (operationId: string) =>
+      catalog.find((op) => op.operationId === operationId)?.confirmation ===
+      'humanRequired';
     let part = 0;
     const press = (
       operationId: string,
@@ -4528,12 +4539,14 @@ export class SemanticOperationGateway {
               const made = await this.#invokeOne(
                 own,
                 Object.freeze({
-                  confirmationGrant: this.mediation.issueConfirmationGrant(
-                    own,
-                    operationId,
-                    input,
-                    review ? reviewedGrant : undefined,
-                  ),
+                  confirmationGrant: asksPerson(operationId)
+                    ? this.mediation.issueConfirmationGrant(
+                        own,
+                        operationId,
+                        input,
+                        review ? reviewedGrant : undefined,
+                      )
+                    : null,
                   idempotencyKey: stepRequestKey(request.idempotencyKey, id),
                   input,
                   operationId,
@@ -4559,11 +4572,15 @@ export class SemanticOperationGateway {
       const { made } = await press(slip.draftOperationId, {
         recordId: slip.recordId,
       });
-      const drafted = (
-        made.capabilityResult as { slipId?: unknown } | undefined
-      )?.slipId;
-      if (typeof drafted !== 'string')
-        throw new StepActionRefusal('refused', step);
+      const drafted = made.readBack?.recordId;
+      if (!drafted)
+        throw new StepActionRefusal(
+          'rule',
+          step,
+          new StepNothingToPost(
+            'You may not open what puts stock back, so you cannot confirm it. Nothing was changed. Ask somebody who may.',
+          ),
+        );
       backs.push({ operationId: slip.confirmOperationId, recordId: drafted });
     }
     await inWords(

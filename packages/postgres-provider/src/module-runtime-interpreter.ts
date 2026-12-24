@@ -229,6 +229,8 @@ import {
   rehearseConfirmedSteps,
   insideRecordWrite,
   rehearsedForApproval,
+  actionLineOwner,
+  letActionWriteLine,
   recordWriterAttempt,
   withConfirmedStepRequest,
   withRecordRead,
@@ -1456,18 +1458,31 @@ export class PostgresModuleRuntimeInterpreter
     return this.#pressRead(request, async (read) =>
       (await pressedBefore(read, request.press))
         ? null
-        : pressStep(read, request.step, {
-            recordId: request.recordId,
-            company: await this.#pressCompany(
-              read,
-              request.step,
-              this.#pressedType(request.view, request.press.operationId),
-              request.recordId,
-            ),
-            requestKey: request.requestKey,
-            given: request.given,
-          }),
+        : this.#pressStep(read, request),
     );
+  }
+  async #pressStep(
+    read: PressStepRead,
+    request: Parameters<NonNullable<SemanticOperationExecutor['pressStep']>>[0],
+  ): Promise<PressStepAnswer> {
+    const owner = this.#pressedType(request.view, request.press.operationId);
+    const answer = await pressStep(read, request.step, {
+      recordId: request.recordId,
+      company: await this.#pressCompany(
+        read,
+        request.step,
+        owner,
+        request.recordId,
+      ),
+      requestKey: request.requestKey,
+      given: request.given,
+    });
+    if (request.step.acts === 'addLine')
+      letActionWriteLine(
+        owner,
+        String((answer.input as { recordId: unknown }).recordId),
+      );
+    return answer;
   }
   async takeBackPlan(
     request: Parameters<
@@ -1475,7 +1490,7 @@ export class PostgresModuleRuntimeInterpreter
     >[0],
   ): Promise<TakeBackPlan | null> {
     const entityId = this.#pressedType(request.view, request.press.operationId);
-    return this.#pressRead(request, async (read) =>
+    const plan = await this.#pressRead(request, async (read) =>
       (await pressedBefore(read, request.press))
         ? null
         : takeBackPlan(
@@ -1490,6 +1505,9 @@ export class PostgresModuleRuntimeInterpreter
             ),
           ),
     );
+    for (const { recordId } of plan?.removes ?? [])
+      letActionWriteLine(entityId, recordId);
+    return plan;
   }
   planTakeBack(
     view: Parameters<
@@ -11006,6 +11024,12 @@ async function executeMutationOnClient(
           ),
           { entityId: entity.entityId, recordId: input.recordId },
         );
+  const actionOwner = actionLineOwner(input.recordId);
+  const lineGuards = actionOwner
+    ? request.parentGuards.filter(
+        ({ parentEntityId }) => parentEntityId !== actionOwner,
+      )
+    : request.parentGuards;
   switch (definition.effect.kind) {
     case 'createRecordEffect':
       await insertRecord(
@@ -11013,7 +11037,7 @@ async function executeMutationOnClient(
         storage,
         entity,
         input,
-        request.parentGuards,
+        lineGuards,
         request.view.projections.operation.payload,
       );
       break;
@@ -11055,7 +11079,7 @@ async function executeMutationOnClient(
         storage,
         entity,
         input.recordId,
-        request.parentGuards,
+        lineGuards,
         input.editCompany,
       );
       await setArchiveState(

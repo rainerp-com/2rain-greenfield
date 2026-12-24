@@ -186,6 +186,7 @@ import {
 } from './booking-task.js';
 import {
   ownerExchangeNotes,
+  ownerLossNotes,
   unitExchangeNote,
   type ExchangeNote,
 } from './booking-exchanges.js';
@@ -1374,6 +1375,11 @@ export async function loadSurfaceComposition(
           invokeRead,
           isText,
         ).catch(() => [])
+      : []),
+    ...(exchanged
+      ? await ownerLossNotes(view, exchanged, scope, invokeRead, isText).catch(
+          () => [],
+        )
       : []),
     await unitExchangeNote(
       view,

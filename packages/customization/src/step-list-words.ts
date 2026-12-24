@@ -102,7 +102,7 @@ const MAKES: Readonly<Record<StepActionKind, (who: string) => string>> = {
   billLines: (who) =>
     `It bills the lines onto a draft invoice; this step does not issue it. When there is nothing new to bill, nothing of the action happens: a ${who} that was already billed by hand cannot be moved by it, and needs another action without this step.`,
   billTime: () =>
-    'It drafts every charge that is due by then, as Generate charges does, onto a draft invoice; this step does not issue it. What is on a draft or an issued invoice already is not charged again. When more was billed than is owed, the person reads which invoice and how much before they confirm; nothing is credited by itself.',
+    'It drafts every charge that is due by then, as Generate charges does, onto a draft invoice; this step does not issue it. What is on a draft or an issued invoice already is not charged again. Where charges are limited to stages, the stage this action leads to is one of them from now on. When more was billed than is owed, the person reads which invoice and how much before they confirm; nothing is credited by itself.',
   endLost: (who) =>
     `The booking of the ${who} ends on the day the action asks for, because the one it has booked is lost: what is charged by its use stops with that day, which is still charged. A day before that one went out, or one to come, is refused. Where its hand-over moved stock, a step of the same action must take it out of stock from the place it stands at, or nothing is done. Later bookings of it are named before the person confirms; they keep their hours and stage and are marked as needing another one.`,
   moveBooked: () =>

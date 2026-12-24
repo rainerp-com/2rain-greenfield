@@ -184,8 +184,17 @@ export const STAFF_PARTS_CLOSED: Readonly<
   untilOwnReview: {
     addRecordType: ['pricedLines'],
     declareLifecycle: ['receiveStock', 'sendStockBack', 'progress'],
-    extendLifecycle: ['stock', 'cancels'],
-    addLinkedStep: ['madeBy'],
+    // LOST-UNIT-1B: an action that asks, and shares a right that is there.
+    extendLifecycle: ['stock', 'cancels', 'asks', 'right'],
+    // ... and what is worked out at the press: a booking, stock and money.
+    addLinkedStep: [
+      'madeBy',
+      'booked',
+      'onDay',
+      'addLine',
+      'whenNothing',
+      'undoes',
+    ],
     declareLineStock: ['beforeApproval'],
     declareDocumentGeneration: ['perLinked', 'share', 'kind=unusedTime'],
     // REPEAT-BILL-1: drafts made with nobody pressing.
@@ -195,7 +204,7 @@ export const STAFF_PARTS_CLOSED: Readonly<
     bindRatePlan: ['pricedBy', 'gaps'],
     // HIRE-CORRECT-1: booked hours that move, and use, stock and money that are
     // put right after the fact.
-    addBookingSlotTasks: ['corrections', 'dates'],
+    addBookingSlotTasks: ['corrections', 'dates', 'losses'],
   },
 });
 
