@@ -64,7 +64,7 @@
         {
           "file": "test/postgres/kept-figures.test.ts",
           "name": "nor does an action between two kept stages",
-          "expected": "This would change a figure"
+          "expected": "This would change “Price”"
         },
         {
           "file": "test/postgres/kept-figures.test.ts",
