@@ -72,6 +72,9 @@ function memberTitle(change: Record<string, unknown>): string | undefined {
   // LINKED-STEP-MOVE-2: taking a linked step off is titled as a removal.
   if (kind === 'addLinkedStep') {
     const action = text(change.action);
+    // GREEN-TAG-1: the record a step opens.
+    if (action && (change.opens || (change.remove && change.operation)))
+      return `Record opened by ${action}: ${change.remove === true ? 'taken off' : 'added'}`;
     return action
       ? `Linked step of ${action}: ${change.remove === true ? 'taken off' : 'added'}`
       : undefined;

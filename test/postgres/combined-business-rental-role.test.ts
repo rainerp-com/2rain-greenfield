@@ -1,4 +1,4 @@
-// postgres-suite: postgres-286 (estimate 330 s)
+// postgres-suite: postgres-301 (estimate 330 s)
 /**
  * COMBINED-BUSINESS-1, operating shard: on the combined rental, repair and
  * distribution application the owner makes the "Rental desk" staff role that

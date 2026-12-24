@@ -1,3 +1,4 @@
+import { draftedRecordFact, offeredRecordFacts } from './record-fact-draft.js';
 import { draftCustomerLinkFromInput } from './customer-link.js';
 import { changeKindDescriptor } from './change-kinds/index.js';
 import { draftTemplateBinding } from './record-template-binding.js';
@@ -24,13 +25,22 @@ import {
   draftBookingSlot,
 } from './booking-slot.js';
 import { draftBookingStates } from './booking-states.js';
-import { draftLinkedStep, draftLinkedStepRemoval } from './linked-step.js';
+import {
+  draftLinkedStep,
+  draftLinkedStepRemoval,
+  listedForAssistant,
+} from './linked-step.js';
 import { draftLineStock } from './line-stock-draft.js';
 import { draftRatePlanBinding } from './billing-binding-draft.js';
 import {
   draftDocumentGenerationFromInput,
   lineBillingKey,
 } from './document-generation-draft.js';
+import {
+  draftOpenedRecord,
+  draftOpenedRecordRemoval,
+} from './opened-record.js';
+import { draftSlotPeriod } from './booking-slot-period.js';
 import { draftSlotStock } from './booking-slot-stock.js';
 import { draftSlotExchange } from './booking-slot-exchange.js';
 import { draftBookingSlotTasksChoice } from './booking-slot-tasks-draft.js';
@@ -275,6 +285,30 @@ export const DATE_TIME_DRAFTER_PROPERTIES = Object.freeze(
   dateTimeMemberProperties,
 );
 
+/**
+ * STEPS-1 beside GREEN-TAG-1: both take something off an action, and either
+ * may name an operation. What a listed step of the action names is that step;
+ * anything else is the record the operation opens.
+ */
+export function draftStepOff(
+  targets: Pick<
+    CustomizationTargets,
+    'linkedStepRemovals' | 'openedRecordRemovals'
+  >,
+  input: unknown,
+) {
+  const { link, operation } = input as {
+    readonly link?: string;
+    readonly operation?: string;
+  };
+  const steps = targets.linkedStepRemovals ?? [];
+  return operation &&
+    !link &&
+    !steps.some((one) => one.own && one.operation === operation)
+    ? draftOpenedRecordRemoval(targets.openedRecordRemovals ?? [], operation)
+    : draftLinkedStepRemoval(steps, input);
+}
+
 /** The drafting tool as the model is offered it (for tests and the eval). */
 export const DRAFTING_TOOL: {
   readonly description: string;
@@ -476,8 +510,19 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Move rule targets (guardMove): record type, its actions, its links to record types with stages, its signature slots:',
           ...targets.guardMoves.map(
-            ({ entityId, label, moves, linkedLifecycles, signatures }) =>
-              `- ${entityId} — ${label}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}${signatures?.length ? `. Signature slots ${signatures.map((s) => `${s.field} "${s.label}" (signed by ${s.signerLabel})`).join(', ')}` : ''}`,
+            ({
+              entityId,
+              label,
+              moves,
+              linkedLifecycles,
+              booked,
+              lineAnswers,
+              parts,
+              clocks,
+              signatures,
+              ...facts
+            }) =>
+              `- ${entityId} — ${label}${booked ? ' (booked by other records: notBooked is possible)' : ''}${parts ? ' (its lines are taken from stock: partsTaken is possible)' : ''}${clocks ? ' (people clock in on it: clocksStopped is possible)' : ''}${lineAnswers?.length ? `. Lines with answers ${lineAnswers.map((t) => `${t.relationId} "${t.label}": yes/no ${t.flags.map((f) => `${f.fieldId} "${f.label}"`).join(', ') || 'none'}; choices ${t.choices.map((c) => `${c.fieldId} "${c.label}" (${c.options.map((o) => o.label).join(', ')})`).join(', ')}`).join('; ')}` : ''}${offeredRecordFacts(facts)}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}${signatures?.length ? `. Signature slots ${signatures.map((s) => `${s.field} "${s.label}" (signed by ${s.signerLabel})`).join(', ')}` : ''}`,
           ),
         ]
       : []),
@@ -541,6 +586,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               label: block.label,
               fields: block.fields,
               current: block.current?.predicate,
+              ...(block.steps.length ? { steps: block.steps } : {}),
               ...(block.canPlan
                 ? {
                     capacityFields: block.capacityFields,
@@ -627,13 +673,25 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       : []),
     ...(targets.linkedSteps?.length
       ? [
-          'Linked step targets (addLinkedStep): a record type, its moves a person confirms (needsApproval: its approval then covers the step too), and the steps on the record a link names (link and operation IDs):',
-          ...targets.linkedSteps.map((o) => JSON.stringify(o)),
+          'Linked step targets (addLinkedStep): a record type, its moves a person confirms (needsApproval: its approval then covers the step too), and the steps on the record a link names (link and operation IDs); does lists the steps the move does already, up to four, and a new one runs last:',
+          ...targets.linkedSteps.map(listedForAssistant),
+        ]
+      : []),
+    ...(targets.openedRecords?.length
+      ? [
+          'Steps that can open a record (addLinkedStep with operation and opens): the step, the record type it opens, its links back, what can be copied into each field (from), line tables (key) and first moves:',
+          ...targets.openedRecords.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.openedRecordRemovals?.length
+      ? [
+          'Steps that open a record today (addLinkedStep with operation and remove true takes it off):',
+          ...targets.openedRecordRemovals.map((o) => JSON.stringify(o)),
         ]
       : []),
     ...(targets.linkedStepRemovals?.length
       ? [
-          'Linked steps moves do today (addLinkedStep with remove true takes one off; name entity and action only):',
+          'Linked steps moves do today (addLinkedStep with remove true takes one off; name entity and action, and link and operation where they are listed):',
           ...targets.linkedStepRemovals.map((o) => JSON.stringify(o)),
         ]
       : []),
@@ -712,6 +770,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Booking roles that track hand-over and return, for the stock each moves (addBookingSlotTasks with action linkStock or unlinkStock): the Item links (items) and Location links (locations) of the booked record (mayBeEmpty: a record that leaves it empty cannot be handed over), the roles changed with it (together), what it moves today (linked), and why it cannot be linked as the app is now (problem):',
           ...targets.bookingSlotStock.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.bookingSlotPeriods?.length
+      ? [
+          'Booking roles whose Hold can start from two dates of the record that books (addBookingSlotTasks with action takePeriod or leavePeriod): its date-and-time fields (dates) and the two it takes today (taken):',
+          ...targets.bookingSlotPeriods.map((o) => JSON.stringify(o)),
         ]
       : []),
     ...(targets.bookingSlotExchange?.length
@@ -1961,6 +2025,46 @@ function guardMoveMember(
 ): unknown {
   const target = targets.guardMoves?.find((t) => t.entityId === req.entity);
   const move = target?.moves.find((m) => m.operationId === req.action);
+  const otherwise =
+    req.otherwise === 'warn' ? { otherwise: 'warn' as const } : {};
+  // FACTS-1: the records that link here, or a count of the lines.
+  const fact = draftedRecordFact(req, target);
+  if (fact) {
+    if (!target || !move)
+      throw new Error('Choose a listed record type and a listed action.');
+    return {
+      kind: 'guardMove',
+      entity: target.entityId,
+      action: move.label,
+      requires: fact,
+      ...otherwise,
+    };
+  }
+  // GREEN-TAG-1: conditions on the record's own lines, parts and clocks.
+  if (req.linesIn || req.partsTaken || req.clocksStopped) {
+    if (!target || !move || req.link || req.states || req.notBooked)
+      throw new Error(
+        'Choose a listed record type and one of its listed actions; a condition on its own lines, parts or clocks names no link or stages.',
+      );
+    const lines = req.linesIn as
+      | {
+          lines: string;
+          when?: string;
+          field: string;
+          answers: string[];
+          whenNone?: 'allow';
+        }
+      | undefined;
+    return {
+      kind: 'guardMove',
+      entity: target.entityId,
+      action: move.label,
+      requires: lines
+        ? { kind: 'linesIn', ...lines }
+        : { kind: req.partsTaken ? 'partsTaken' : 'clocksStopped' },
+      ...otherwise,
+    };
+  }
   const message =
     typeof req.message === 'string' && req.message.trim()
       ? { message: req.message.trim() }
@@ -1974,10 +2078,13 @@ function guardMoveMember(
       !move ||
       !signature ||
       req.link !== undefined ||
-      req.states !== undefined
+      req.states !== undefined ||
+      req.whenEmpty !== undefined ||
+      req.notBooked !== undefined ||
+      req.otherwise === 'warn'
     )
       throw new Error(
-        'Choose a listed record type, one of its listed actions and one of its listed signature slots, with no link or stages.',
+        'Choose a listed record type, one of its listed actions and one of its listed signature slots, with no link, stages or warning.',
       );
     return {
       kind: 'guardMove',
@@ -1985,6 +2092,19 @@ function guardMoveMember(
       action: move.label,
       requires: { kind: 'signed', field: signature.field },
       ...message,
+    };
+  }
+  if (req.notBooked === true) {
+    if (!target?.booked || !move || req.link || req.states)
+      throw new Error(
+        'Choose a listed record type that other records book, and one of its listed actions; no link or stages.',
+      );
+    return {
+      kind: 'guardMove',
+      entity: target.entityId,
+      action: move.label,
+      requires: { kind: 'notBooked' },
+      ...otherwise,
     };
   }
   const link = target?.linkedLifecycles.find((l) => l.link === req.link);
@@ -2000,7 +2120,13 @@ function guardMoveMember(
     kind: 'guardMove',
     entity: target.entityId,
     action: move.label,
-    requires: { kind: 'linkedIn', link: link.link, states: labels },
+    requires: {
+      kind: 'linkedIn',
+      link: link.link,
+      states: labels,
+      ...(req.whenEmpty === 'allow' ? { whenEmpty: 'allow' } : {}),
+    },
+    ...otherwise,
     ...message,
   };
 }
@@ -2184,9 +2310,15 @@ function convertMember(
       return [popupCommand(base.popupActions ?? [], req.button)];
     case 'addLinkedStep':
       return [
-        (input as { remove?: unknown }).remove === true
-          ? draftLinkedStepRemoval(local().linkedStepRemovals ?? [], input)
-          : draftLinkedStep(local().linkedSteps ?? [], input),
+        (input as { opens?: unknown }).opens !== undefined
+          ? draftOpenedRecord(
+              local().openedRecords ?? [],
+              String(req.operation),
+              req.opens,
+            )
+          : (input as { remove?: unknown }).remove === true
+            ? draftStepOff(local(), input)
+            : draftLinkedStep(local().linkedSteps ?? [], input),
       ];
     case 'declareLineStock':
       return [draftLineStock(local().lineStock ?? [], input)];
@@ -2204,7 +2336,9 @@ function convertMember(
         return [draftSlotExchange(local().bookingSlotExchange ?? [], setting)];
       return setting.action === 'add'
         ? [draftBookingSlotTasksChoice(local().bookingSlotTasks ?? [], input)]
-        : draftSlotStock(local().bookingSlotStock ?? [], setting);
+        : setting.action === 'takePeriod' || setting.action === 'leavePeriod'
+          ? [draftSlotPeriod(local().bookingSlotPeriods ?? [], setting)]
+          : draftSlotStock(local().bookingSlotStock ?? [], setting);
     }
     case 'bindRatePlan':
       return [

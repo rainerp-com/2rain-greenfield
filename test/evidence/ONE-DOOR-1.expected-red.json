@@ -60,7 +60,7 @@
       "name": "one-door-second-permission",
       "claim": "The person who presses holds both permissions, approval or not. The mutant ignores the denial of the second; the visit is then sent out by a person who may not.",
       "file": "packages/postgres-provider/src/linked-step-runner.ts",
-      "original": "  if (decision === 'deny') throw refuse('permission');\n  if (decision === 'epoch') throw refuse('tryAgain');\n",
+      "original": "    if (decision === 'deny') throw refuse('permission');\n    if (decision === 'epoch') throw refuse('tryAgain');\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/approved-linked-step.test.ts"],

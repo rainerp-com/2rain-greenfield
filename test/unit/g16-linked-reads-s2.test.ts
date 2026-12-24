@@ -16,6 +16,7 @@ import {
   declaresHeaderReads,
   HEADER_READ_OPERATION_READER,
 } from '../../packages/canonical-model/src/header-reads.js';
+import { guardRefusesState } from '../../packages/canonical-model/src/document-posting.js';
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
 import {
   bindLineTotals,
@@ -51,6 +52,7 @@ import {
   LINES,
   linkedReadsAuthored,
   linkedReadsPatched,
+  linkedReadsWithApprovedChanges,
   linkedReadsWithWriters,
   MEMBERS,
   PARENT,
@@ -1069,6 +1071,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/open-accounts.ts',
     'packages/postgres-provider/src/record-merge-state.ts',
     'packages/postgres-provider/src/return-credit-plan.ts',
+    'packages/postgres-provider/src/step-notes.ts',
     'packages/postgres-provider/src/stock-number-trace.ts',
     'packages/postgres-provider/src/supplied-line-words.ts',
     'packages/postgres-provider/src/trust/postgres-trust-service.ts',
@@ -1077,7 +1080,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/workflow-execution.ts',
   ]);
   // LOT-SERIAL-2: which document moved a number: its type and ID, no value.
-  assert.doesNotMatch(readFileSync(files[5]!, 'utf8'), /\bchanges\b/u);
+  assert.doesNotMatch(readFileSync(files[6]!, 'utf8'), /\bchanges\b/u);
   // RETURN-CREDIT-1: when a credit was issued, and whether a line has a first
   // document of its own: its keys and the instant, no value.
   assert.doesNotMatch(readFileSync(files[4]!, 'utf8'), /\bchanges\b/u);
@@ -1086,7 +1089,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   // leftover check takes from a change document only whether it archives the
   // record (one fixed containment) and the legalEntityId it sets; the raw
   // `changes` column never comes back.
-  const verification = readFileSync(files[8]!, 'utf8');
+  const verification = readFileSync(files[9]!, 'utf8');
   assert.match(
     verification,
     /const ARCHIVES = `'\[\{"fieldId": "archiveStatus", "newState": \{"state": "VALUE", "value": true\}\}\]'::jsonb`;/u,
@@ -1145,7 +1148,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   // INVOICE-WORDS-1: the issue fence asks which fields of a drafted line
   // changed since it was billed. The database compares the values; only the
   // names of the changed fields come back.
-  const words = readFileSync(files[6]!, 'utf8');
+  const words = readFileSync(files[7]!, 'utf8');
   assert.deepEqual(
     words.match(/\.changes\b[^\n]*/gu),
     ['.changes) c', '.changes) c', '.changes) c'],
@@ -1185,6 +1188,20 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
   );
   assert.match(billed, / AND c->>'fieldId'=\$5\n/u);
   assert.match(billed, /auditFieldId\(stateFieldId\)\]/u);
+  // STEPS-1: a repeated request says again which step stayed undone: the one
+  // member its own action stored under that step's ID, chosen by a parameter.
+  const undone = readFileSync(files[5]!, 'utf8');
+  assert.deepEqual(
+    undone.match(/\.changes\b[^\n]*/gu),
+    ['.changes) WITH ORDINALITY c(value, at)'],
+    'the notes of a step read a change document’s values elsewhere',
+  );
+  assert.match(
+    undone,
+    /`SELECT c\.value#>'\{newState,value,undone\}' AS undone\n\s+FROM platform\.trust_business_change_documents d,\n/u,
+    'the notes of a step return more than what stayed undone',
+  );
+  assert.match(undone, / AND c\.value->>'fieldId'=ANY\(\$4::text\[\]\)\n/u);
   const keys = new Set([
     'tenant_id',
     'environment_id',
@@ -1199,7 +1216,7 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'record_id',
     'execution_principal_id',
   ]);
-  for (const file of files.slice(8)) {
+  for (const file of files.slice(9)) {
     const read = [
       ...readFileSync(file, 'utf8').matchAll(
         /\bchange\.([a-z_]+)\b(?!\s*\()/gu,
@@ -1252,4 +1269,121 @@ test('G16-S2 fix round 3: no approved change writes a header with lines (its edi
   );
   // A later state may be named, but no edit of the header holds there.
   assert.equal(gate('Released').status, 'applied');
+});
+
+test('BATCH-262: a header with lines whose edits are approved in a later stage does not compile, and no owner gets there another way', () => {
+  const sentence =
+    'What was approved, posted, signed or decided is never edited afterwards, so Rental contract cannot have both editing while it is “Released” and the approval of “Release”: take one of the two away.';
+  // The shape Customize cannot make: the edit held open in every stage.
+  const forced = linkedReadsWithApprovedChanges();
+  const compiled = compileRental(forced.authored, forced.permissionBindings);
+  assert.deepEqual(
+    compiled.status === 'compiled'
+      ? 'compiled'
+      : compiled.diagnostics.map((entry) => [entry.path, entry.rule]),
+    [['$.operations.precondition', sentence]],
+    'an approved change may write a header with lines',
+  );
+  // Without the approval of the move, the approval of the edits is named.
+  const alone = structuredClone(forced.authored) as Json;
+  for (const machine of alone.stateMachines as Json[])
+    for (const move of machine.transitions as Json[])
+      if ((machine.entity as Json).targetId === CONTRACT) delete move.approval;
+  const edits = compileRental(alone as Authored, forced.permissionBindings);
+  assert.deepEqual(
+    edits.status === 'compiled'
+      ? 'compiled'
+      : edits.diagnostics.map((entry) => entry.rule),
+    [
+      sentence.replace(
+        'the approval of “Release”',
+        'the approval of its edits',
+      ),
+    ],
+    'an approved change may write a header with lines',
+  );
+
+  // The approval first and the lines after it: the lines close the stage.
+  const [type, lines] = [`${NS}:entity.custom_jobs`, 'Parts'];
+  const parse = (patches: readonly unknown[]) =>
+    patches.map((patch) => customization.CustomizationPatchSchema.parse(patch));
+  const job = customization.applyCustomizationPatches(
+    linkedReadsPatched(),
+    parse([
+      {
+        kind: 'addRecordType',
+        label: 'Jobs',
+        companyOwnership: 'entityOwned',
+        fields: [{ label: 'Name', type: 'text', required: true }],
+      },
+      {
+        kind: 'declareLifecycle',
+        entity: type,
+        initial: 'Draft',
+        states: [{ label: 'Draft' }, { label: 'Released' }],
+        transitions: [{ label: 'Release', from: 'Draft', to: 'Released' }],
+      },
+      {
+        kind: 'requireApproval',
+        entity: type,
+        changes: true,
+        whileIn: ['Released'],
+      },
+    ]),
+  );
+  assert.ok(job.status === 'applied', JSON.stringify(job));
+  const withLines = customization.applyCustomizationPatches(
+    job.authored,
+    parse([
+      {
+        kind: 'addLineTable',
+        entity: type,
+        label: lines,
+        fields: [{ label: 'Part', type: 'text' }],
+      },
+    ]),
+  );
+  assert.ok(withLines.status === 'applied', JSON.stringify(withLines));
+  /** The stages, past the first, in which a header with lines is edited. */
+  const open = (authored: Json) => {
+    const headers = new Set(
+      (authored.relations as Json[])
+        .filter((link) => link.ownership === 'parentScopedChild')
+        .map((link) => (link.targetEntity as Json).targetId),
+    );
+    return (authored.stateMachines as Json[])
+      .filter((machine) => headers.has((machine.entity as Json).targetId))
+      .map((machine) => {
+        const entity = (machine.entity as Json).targetId as string;
+        const edit = (authored.operations as Json[]).find(
+          ({ effect }) =>
+            (effect as Json).kind === 'updateRecordEffect' &&
+            ((effect as Json).entity as Json).targetId === entity,
+        )!;
+        const [app, local] = String(machine.machineId).split(':');
+        return [
+          entity.split(':entity.')[1],
+          (machine.states as Json[])
+            .filter(
+              ({ stateId }) =>
+                stateId !== (machine.initialState as Json).targetId &&
+                !guardRefusesState(
+                  edit.precondition,
+                  `${app!}:derived_state_field.${local!}`,
+                  String(stateId),
+                ),
+            )
+            .map(({ label }) => label),
+        ];
+      })
+      .sort();
+  };
+  // Nor a shipped one: each is edited in its first stage alone, and Customize
+  // neither adds a stage to it nor opens one.
+  assert.deepEqual(open(withLines.authored as Json), [
+    ['bookkeeping_draft', []],
+    ['custom_jobs', []],
+    ['purchase_order', []],
+    ['sales_order', []],
+  ]);
 });

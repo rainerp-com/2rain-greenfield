@@ -1,0 +1,536 @@
+import { z } from 'zod';
+
+import {
+  active,
+  RECORD_FACTS,
+  rows,
+  target,
+  type Json,
+} from './record-fact.js';
+
+export {
+  isBookedType,
+  isClockedType,
+  lineAnswersOf,
+  linkedStateSource,
+  takeOperationOf,
+  type LineAnswers,
+} from './record-fact.js';
+
+/**
+ * BOOKING-EDGES-1 (N8): what the owner wants looked at before a lifecycle
+ * move, and whether the move is then refused or the person only warned:
+ * - `linkedIn`: the record this one links to is in one of the named states
+ *   (a record that links to none passes: there is nothing to wait for);
+ * - `notBooked`: no booking of this record is held, confirmed or in use;
+ * - `linesIn` (GREEN-TAG-1): every line of a line table, or every line marked
+ *   by a yes/no field, has one of the named answers in a choice field;
+ * - `partsTaken` (GREEN-TAG-1): what the lines ask for was taken from stock;
+ * - `clocksStopped` (GREEN-TAG-1): nobody is clocked in on this record;
+ * - `linkedHereIn` (FACTS-1): every record that links to this one is in one of
+ *   the named states;
+ * - `countedInFull` (FACTS-1): nothing is left of what a count of the record's
+ *   lines measures.
+ *
+ * It sits on the move, beside `cancels` and its linked step, and the single
+ * state writer decides it under the record's lock for every route. The older
+ * guard rule (`guardMove` without these choices) is unchanged.
+ */
+
+/** A lower runtime would let a refused move through. Operation family; next
+ * above the base's top, renumbered at merge. */
+export const MOVE_CONDITION_OPERATION_READER = 186;
+/** GREEN-TAG-1: the three conditions on the record's own lines, parts and
+ * clocks; a runtime that cannot read them refuses the catalog. */
+export const OWN_WORK_CONDITION_OPERATION_READER = 189;
+/** FACTS-1: the records that link here, and a count of the lines. */
+export const RECORD_FACT_OPERATION_READER = 190;
+
+// The language schemas import this file, so it declares its own ID shape.
+const id = z
+  .string()
+  .min(5)
+  .max(180)
+  .regex(
+    /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u,
+  );
+const otherwise = z.enum(['refuse', 'warn']);
+export const MAX_MOVE_CONDITIONS = 4;
+
+export const MoveConditionDefinition = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('linkedIn'),
+    /** A single stored link of the move's record type. */
+    relationId: id,
+    /** States of the linked record type. */
+    stateIds: z.array(id).min(1).max(12),
+    otherwise,
+  }),
+  z.strictObject({ kind: z.literal('notBooked'), otherwise }),
+  z.strictObject({
+    kind: z.literal('linesIn'),
+    /** The line table's link to this record. */
+    relationId: id,
+    /** Only the lines whose yes/no field is yes; absent, every line. */
+    whenFieldId: id.optional(),
+    /** A choice field of the lines, and the answers that will do. */
+    fieldId: id,
+    values: z.array(id).min(1).max(12),
+    /** A record without any line passes; absent, it does not. */
+    whenNone: z.literal('allow').optional(),
+    otherwise,
+  }),
+  z.strictObject({ kind: z.literal('partsTaken'), otherwise }),
+  z.strictObject({ kind: z.literal('clocksStopped'), otherwise }),
+  z.strictObject({
+    kind: z.literal('linkedHereIn'),
+    /** The other record type's single stored link to this one. */
+    relationId: id,
+    /** States of that other type. */
+    stateIds: z.array(id).min(1).max(12),
+    /** A record nothing links to passes; absent, it does not. */
+    whenNone: z.literal('allow').optional(),
+    otherwise,
+  }),
+  z.strictObject({
+    kind: z.literal('countedInFull'),
+    /** The count: a progress measure over a line table of the record. */
+    measureId: id,
+    otherwise,
+  }),
+]);
+export type MoveConditionDefinition = z.infer<typeof MoveConditionDefinition>;
+
+/** The compiled condition a move's catalog effect carries. */
+export const CompiledMoveCondition = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('linkedIn'),
+    relationId: id,
+    targetEntityId: id,
+    targetStateFieldId: id,
+    stateIds: z.array(id).min(1).max(12),
+    /** The linked type's own get: who may read it may be told its name. */
+    readQueryId: id,
+    otherwise,
+  }),
+  z.strictObject({ kind: z.literal('notBooked'), otherwise }),
+  z.strictObject({
+    kind: z.literal('linesIn'),
+    relationId: id,
+    lineEntityId: id,
+    /** What names a line in the refusal: its number and its text. */
+    numberFieldId: id.optional(),
+    titleFieldId: id.optional(),
+    whenFieldId: id.optional(),
+    fieldId: id,
+    fieldLabel: z.string().min(1).max(120),
+    values: z.array(id).min(1).max(12),
+    /** Every answer of the field, for the sentence. */
+    options: z
+      .array(z.strictObject({ id, label: z.string().min(1).max(120) }))
+      .min(1)
+      .max(200),
+    whenNone: z.literal('allow').optional(),
+    /** The lines' own get: who may read it may be told a line's name. */
+    readQueryId: id,
+    otherwise,
+  }),
+  z.strictObject({
+    kind: z.literal('partsTaken'),
+    /** The "take from stock" operation whose lines are asked about. */
+    takeOperationId: id,
+    otherwise,
+  }),
+  z.strictObject({ kind: z.literal('clocksStopped'), otherwise }),
+  z.strictObject({
+    kind: z.literal('linkedHereIn'),
+    relationId: id,
+    sourceEntityId: id,
+    sourceStateFieldId: id,
+    stateIds: z.array(id).min(1).max(12),
+    whenNone: z.literal('allow').optional(),
+    /** The other type's own get: who may read it may be told its names. */
+    readQueryId: id,
+    otherwise,
+  }),
+  z.strictObject({
+    kind: z.literal('countedInFull'),
+    /** The lines' link to this record. */
+    relationId: id,
+    lineEntityId: id,
+    numberFieldId: id.optional(),
+    /** The reader of what remains on one line, and every read it rests on. */
+    remainingQueryId: id,
+    readQueryIds: z.array(id).min(1).max(40),
+    /** What counts the lines, for the sentence. */
+    countedBy: z.string().min(1).max(200),
+    otherwise,
+  }),
+]);
+export type CompiledMoveCondition = z.infer<typeof CompiledMoveCondition>;
+export const CompiledMoveConditions = z
+  .array(CompiledMoveCondition)
+  .min(1)
+  .max(MAX_MOVE_CONDITIONS);
+
+const conditionsOf = (transition: Json) =>
+  rows(transition, 'conditions') as unknown as MoveConditionDefinition[];
+
+/** Presence is decided from the declaration, never from a floor. */
+export const declaresMoveConditions = (revision: unknown): boolean =>
+  rows(revision, 'stateMachines').some(
+    (machine) =>
+      active(machine) &&
+      rows(machine, 'transitions').some((t) => conditionsOf(t).length > 0),
+  );
+
+/** GREEN-TAG-1: does any move look at the record's own lines, parts or clocks? */
+export const declaresOwnWorkConditions = (revision: unknown): boolean =>
+  rows(revision, 'stateMachines').some(
+    (machine) =>
+      active(machine) &&
+      rows(machine, 'transitions').some((t) =>
+        conditionsOf(t).some((c) =>
+          ['linesIn', 'partsTaken', 'clocksStopped'].includes(c.kind),
+        ),
+      ),
+  );
+
+/** FACTS-1: does any move look at what links here, or at a count? */
+export const declaresRecordFacts = (revision: unknown): boolean =>
+  rows(revision, 'stateMachines').some(
+    (machine) =>
+      active(machine) &&
+      rows(machine, 'transitions').some((t) =>
+        conditionsOf(t).some((c) =>
+          ['linkedHereIn', 'countedInFull'].includes(c.kind),
+        ),
+      ),
+  );
+
+/**
+ * Why a declared condition cannot be decided, or null. `guardable` is the
+ * compiler's census of machines only a person's generic move moves.
+ */
+export function moveConditionProblem(
+  revision: unknown,
+  guardable: ReadonlySet<string>,
+): { readonly subject: string; readonly rule: string } | null {
+  for (const machine of rows(revision, 'stateMachines').filter(active))
+    for (const transition of rows(machine, 'transitions')) {
+      const conditions = conditionsOf(transition);
+      if (!conditions.length) continue;
+      const subject = String(transition.transitionId);
+      const entityId = target(machine.entity);
+      const problem = (rule: string) => ({ subject, rule });
+      if (
+        conditions.length > MAX_MOVE_CONDITIONS ||
+        new Set(
+          conditions.map((c) =>
+            c.kind === 'linkedIn' || c.kind === 'linkedHereIn'
+              ? `${c.kind === 'linkedIn' ? '' : 'here:'}${c.relationId}:${c.otherwise}`
+              : c.kind === 'linesIn'
+                ? `${c.relationId}:${c.fieldId}`
+                : c.kind === 'countedInFull'
+                  ? c.measureId
+                  : c.kind,
+          ),
+        ).size !== conditions.length
+      )
+        return problem('a move states each thing to look at once');
+      if (!guardable.has(String(machine.machineId)))
+        return problem(
+          'a move the system makes cannot wait for another record or a booking',
+        );
+      const operations = rows(revision, 'operations').filter(
+        (op) =>
+          active(op) &&
+          target((op.effect as Json | undefined)?.transition) === subject,
+      );
+      if (operations.some((op) => op.confirmation !== 'humanRequired'))
+        return problem('a move with a condition is confirmed by a person');
+      for (const condition of conditions) {
+        const wrong = RECORD_FACTS[condition.kind].problem(
+          revision,
+          entityId,
+          condition as never,
+        );
+        if (wrong) return problem(wrong);
+      }
+    }
+  return null;
+}
+
+/**
+ * Whether the move's own linked step brings the linked record into a wanted
+ * state: it does what the condition asks for, so it cannot wait for it. Read
+ * from the design as it stands, never when the rule is written: a step added
+ * later is seen, and a step taken off brings the condition back.
+ */
+export function doneByOwnStep(
+  revision: unknown,
+  transition: unknown,
+  condition: MoveConditionDefinition,
+): boolean {
+  if (condition.kind !== 'linkedIn') return false;
+  return rows(transition, 'linkedSteps').some((step) => {
+    if (
+      step.operationKind !== 'move' ||
+      // STEPS-1 (d): a step that may stay undone brings nothing about.
+      step.whenRefused === 'goOn' ||
+      step.relationId !== condition.relationId
+    )
+      return false;
+    const operation = rows(revision, 'operations').find(
+      (op) => op.operationId === step.operationId,
+    );
+    const moved = target((operation?.effect as Json | undefined)?.transition);
+    const to = rows(revision, 'stateMachines')
+      .filter(active)
+      .flatMap((machine) => rows(machine, 'transitions'))
+      .find((one) => one.transitionId === moved)?.toState;
+    return condition.stateIds.includes(target(to));
+  });
+}
+
+/**
+ * The link and the states a predicate asks for when the whole of it is "the
+ * record this one links to is in one of these states"; null for any other.
+ */
+export function linkedStatesOf(predicate: unknown): {
+  readonly relationId: string;
+  readonly fieldId: string;
+  readonly stateIds: string[];
+} | null {
+  const whole = predicate as Json | null | undefined;
+  if (!whole) return null;
+  const terms = whole.kind === 'any' ? rows(whole, 'terms') : [whole];
+  let path: { relationId: string; fieldId: string } | null = null;
+  const stateIds: string[] = [];
+  for (const term of terms) {
+    const left = term.left as Json | undefined;
+    const right = term.right as Json | undefined;
+    const scalar = right?.scalar as Json | undefined;
+    const relationIds = left?.relationIds as unknown[] | undefined;
+    if (
+      term.kind !== 'comparison' ||
+      term.operator !== 'equal' ||
+      left?.kind !== 'path' ||
+      relationIds?.length !== 1 ||
+      !String(left.fieldId).includes(':derived_state_field.') ||
+      right?.kind !== 'literal' ||
+      scalar?.kind !== 'text'
+    )
+      return null;
+    const here = {
+      relationId: String(relationIds[0]),
+      fieldId: String(left.fieldId),
+    };
+    if (
+      path &&
+      (path.relationId !== here.relationId || path.fieldId !== here.fieldId)
+    )
+      return null;
+    path = here;
+    stateIds.push(String(scalar.value));
+  }
+  return path && stateIds.length ? { ...path, stateIds } : null;
+}
+
+/** The compiled conditions of one move; undefined when it has none left to
+ * wait for (one its own linked step fulfils is left out). */
+export function compiledMoveConditions(
+  revision: unknown,
+  machine: { readonly entity: { readonly targetId: string } },
+  transition: { readonly conditions?: unknown },
+  /** FACTS-1: the package before the compiler lowers it, for the facts that
+   * read its counts and read models; the older ones keep their source. */
+  original: unknown = revision,
+): CompiledMoveCondition[] | undefined {
+  const conditions = conditionsOf(transition as Json).filter(
+    (condition) => !doneByOwnStep(revision, transition, condition),
+  );
+  if (!conditions.length) return undefined;
+  return conditions.flatMap((c) => {
+    const compiled = RECORD_FACTS[c.kind].compile(
+      c.kind === 'linkedHereIn' || c.kind === 'countedInFull'
+        ? original
+        : revision,
+      machine.entity.targetId,
+      c as never,
+    );
+    return compiled ? [compiled] : [];
+  });
+}
+
+/** One booking that waits, as a sentence may name it. */
+export interface WaitingBooking {
+  /** "Rental orders Rental 2", or null when the person may not read it. */
+  readonly by: string | null;
+  readonly state: 'hold' | 'confirmed' | 'inUse';
+  readonly start: string;
+  readonly end: string;
+}
+const BOOKING_WORDS = {
+  hold: 'held',
+  confirmed: 'confirmed',
+  inUse: 'handed over',
+} as const;
+const either = (labels: readonly string[]) =>
+  labels.length <= 1
+    ? (labels[0] ?? '')
+    : `${labels.slice(0, -1).join(', ')} or ${labels.at(-1)!}`;
+
+const comesBackLater = (others: string) =>
+  `${others.charAt(0).toUpperCase()}${others.slice(1)}: it comes back when every one of them has let it go.`;
+export const MOVE_CONDITION_SENTENCES = Object.freeze({
+  /** The fact alone: what a warning says, and what a refusal starts with. */
+  linked: (
+    linkedType: string,
+    title: string | null,
+    state: string | null,
+    wanted: readonly string[],
+  ) =>
+    title && state
+      ? `${linkedType} ${title} is ${state}, not ${either(wanted)}.`
+      : `The linked ${linkedType} is not ${either(wanted)}.`,
+  booked: (subject: string, bookings: readonly WaitingBooking[]) => {
+    const seen = bookings.filter((b) => b.by !== null);
+    if (!seen.length)
+      return `${subject} is booked. You cannot see which record booked it.`;
+    const more = bookings.length - seen.length;
+    return `${subject} is booked: ${seen
+      .slice(0, 3)
+      .map((b) => `${b.by!}, ${BOOKING_WORDS[b.state]}, ${b.start} to ${b.end}`)
+      .join('; ')}${more || seen.length > 3 ? '; and more' : ''}.`;
+  },
+  /** GREEN-TAG-1: the record a step opens has what this one had. `others`: who
+   * else still has it, in words (`stillHeldBy`). */
+  passesOn: (opened: string, held: string, others: string | null) =>
+    `The ${opened} record it opens then has ${held}, and this record no longer has it.${others ? ` ${comesBackLater(others)}` : ''}`,
+  /** SERVICE-DUE-1: while one is open no second one is made. */
+  openAlready: (opened: string, title: string | null) =>
+    `It opens no other ${opened} record: ${title ? `${opened} ${title}` : `a ${opened} record`} is open already.`,
+  openTakes: (opened: string, held: string) =>
+    `That ${opened} record then has ${held}, and this record no longer has it.`,
+  openLeaves: (opened: string, held: string, others: string | null) =>
+    `This record no longer has ${held}, and the ${opened} record that is open already does not take it.${others ? ` ${comesBackLater(others)}` : ''}`,
+  /** Its own step takes it, and somebody else has it too. */
+  openKeeps: (opened: string, held: string, others: string | null) =>
+    `This record then has ${held}, and the ${opened} record that is open already does not take it.${others ? ` ${comesBackLater(others)}` : ''}`,
+  sharedWith: (opened: string, held: string, others: string | null) =>
+    `The ${opened} record it opens takes ${held}, which is not free.${others ? ` ${comesBackLater(others)}` : ''}`,
+  /** A cancelled or archived record lets go of what it has. */
+  left: (heldType: string, title: string | null, state: string | null) =>
+    `${title ? `${heldType} ${title}` : `The linked ${heldType}`} stays ${state ?? 'where it is'} and this record no longer has it. Unless another record has it too, somebody who may brings it back by hand.`,
+  /** GREEN-TAG-1: the lines that do not have one of the wanted answers. */
+  lines: (
+    subject: string,
+    field: string,
+    wanted: readonly string[],
+    unmet: readonly {
+      /** The line in words, or null when the person may not read it. */
+      readonly line: string | null;
+      readonly answer: string | null;
+    }[],
+    /** The record has no line at all. */
+    none: boolean,
+  ) => {
+    if (none) return `${subject} has no lines to answer.`;
+    const named = unmet.slice(0, 5).map(({ line, answer }) => {
+      const name = line ?? 'a line you cannot see';
+      return answer === null
+        ? `${name} has no ${field}`
+        : `${name} is ${answer}`;
+    });
+    return `${named.join(', ')}${unmet.length > 5 ? `, and ${String(unmet.length - 5)} more` : ''}. ${field} must be ${either(wanted)}.`;
+  },
+  parts: (
+    subject: string,
+    lines: readonly {
+      readonly number: string;
+      readonly item: string | null;
+      readonly outstanding: string;
+      /** More was taken than the line asks for: it goes back. */
+      readonly back: boolean;
+    }[],
+  ) =>
+    `${subject} waits for its lines: ${lines
+      .slice(0, 5)
+      .map(
+        (one) =>
+          `line ${one.number}${one.item ? ` (${one.item})` : ''} has ${one.outstanding} ${one.back ? 'to put back' : 'not taken from stock'}`,
+      )
+      .join(', ')}${lines.length > 5 ? ', and more' : ''}.`,
+  /** FACTS-1: the same, to a person who may not read the lines or the stock. */
+  partsHidden: (subject: string) =>
+    `${subject} waits for its lines: something is still to be taken from stock or put back. You cannot see which.`,
+  linesHidden: (subject: string, field: string, wanted: readonly string[]) =>
+    `${subject} waits for its lines, which you cannot see. ${field} must be ${either(wanted)}.`,
+  /** `many` is null for a person who may not read the time on the record. */
+  clocks: (subject: string, many: number | null) =>
+    many === 1 || many === null
+      ? `Someone is still clocked in on ${subject}.`
+      : `${String(many)} people are still clocked in on ${subject}.`,
+  /** FACTS-1: the records that link here and are in another state. `seen` is
+   * null for a person who may not read them: then nothing about them is told. */
+  linkedHere: (
+    subject: string,
+    linkedType: string,
+    wanted: readonly string[],
+    seen:
+      | readonly { readonly title: string | null; readonly state: string }[]
+      | null,
+    more: number,
+  ) =>
+    seen === null
+      ? `${subject} waits for something you cannot see.`
+      : seen.length === 0
+        ? `No ${linkedType} record links to ${subject} yet, and one that is ${either(wanted)} has to.`
+        : `${seen.map((one) => `${linkedType} ${one.title ?? 'without a name'} is ${one.state}`).join(', ')}${more ? `, and ${String(more)} more` : ''}. Every ${linkedType} record that links to ${subject} must be ${either(wanted)}.`,
+  /** More than one action can hold still; only live ones are counted. */
+  linkedHereMany: (
+    subject: string,
+    linkedType: string,
+    many: number,
+    most: number,
+  ) =>
+    `${String(many)} ${linkedType} records link to ${subject}, and one action can look at ${String(most)} at most. Archive those that are over.`,
+  /** FACTS-1: the lines on which something is left to count. */
+  counted: (
+    subject: string,
+    countedBy: string,
+    lines: readonly {
+      readonly number: string;
+      readonly remaining: string;
+      readonly unit: string;
+    }[],
+  ) =>
+    `${subject} is not counted in full by ${countedBy}: ${lines
+      .slice(0, 5)
+      .map((one) => `line ${one.number} has ${one.remaining} ${one.unit} left`)
+      .join(', ')}${lines.length > 5 ? ', and more' : ''}.`,
+  /** Nothing to count at all is not "in full". */
+  countedNone: (subject: string, countedBy: string) =>
+    `${subject} has no line that ${countedBy} could count.`,
+  /** What remains is read with the person's own rights, so without them it is
+   * not known, and not known is never "nothing left". */
+  countUnknown: (
+    subject: string,
+    may: boolean,
+    /** The lines it is not known of; none when it is not known of any. */
+    lines: readonly string[] = [],
+  ) =>
+    may
+      ? `Whether everything on ${subject} is counted could not be worked out${lines.length ? `: line ${lines.slice(0, 5).join(', ')}${lines.length > 5 ? ' and more' : ''} has no quantity or no unit, or was counted in a way that is no longer used` : ''}.`
+      : `You may not see everything that decides whether ${subject} is counted in full. Ask somebody who may.`,
+  /** FACTS-1: somebody holds what the fact is about at this very moment. */
+  busy: (subject: string) =>
+    `Something that belongs to ${subject} is being changed by somebody else at this moment. Nothing was changed. Try again.`,
+  refused: (move: string, fact: string) =>
+    `${move} is not possible now. ${fact} Nothing was changed.`,
+  warned: (fact: string) => `${fact} You can still confirm.`,
+  /** A Task's move of a record that one of its earlier steps makes. */
+  unlooked: (move: string) =>
+    `${move} moves a record this Task creates first, so whether something speaks against it could not be looked at yet.`,
+});

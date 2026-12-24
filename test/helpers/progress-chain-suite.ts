@@ -218,6 +218,8 @@ async function openSuite(
     probe: {
       at?: { release: string; fence: unknown };
       revoke?: string;
+      /** FACTS-1: `recordId` is a record; the answer is its lines', by ID. */
+      whole?: true;
     } = {},
   ) => {
     const { release, fence } = probe.at ?? pin;
@@ -239,12 +241,13 @@ async function openSuite(
       return (
         await conn.query<{
           answer: Record<string, string> | null;
-        }>('SELECT platform.progress_remaining($1,$2,$3,$4,$5) AS answer', [
+        }>('SELECT platform.progress_remaining($1,$2,$3,$4,$5,$6) AS answer', [
           release,
           fence,
           id('query', sourceType + '_' + measure + '_remaining'),
           company,
           recordId,
+          probe.whole ? 0 : null,
         ])
       ).rows[0]!.answer;
     } finally {

@@ -96,7 +96,11 @@ const forbiddenHeaderNames = new Set([
 ]);
 
 export class AuthenticatedRequestEntryAdapter {
-  constructor(private readonly authenticate: AuthenticateRequest) {}
+  constructor(
+    private readonly authenticate: AuthenticateRequest,
+    /** STEPS-1: a step of a list has a request identity the host derives. */
+    private readonly nextRequestId: () => string = randomUUID,
+  ) {}
 
   async enter(request: UntrustedRequestInput): Promise<TrustedRequestContext> {
     rejectCallerSuppliedIdentity(request);
@@ -120,7 +124,7 @@ export class AuthenticatedRequestEntryAdapter {
     const context: TrustedRequestContext = Object.freeze({
       environmentId: principal.environmentId,
       principalId: principal.principalId,
-      requestId: randomUUID(),
+      requestId: this.nextRequestId(),
       tenantId: principal.tenantId,
     });
     issuedContexts.add(context);

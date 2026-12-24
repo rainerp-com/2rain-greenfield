@@ -31,6 +31,12 @@ import {
 } from './time-clock.js';
 import { workLogTargets, type WorkLogTarget } from './work-log.js';
 import type { CustomerCreditChoice } from './customer-credit-refund.js';
+import {
+  openedRecordRemovals,
+  openedRecordTargets,
+  type OpenedRecordRemoval,
+  type OpenedRecordTarget,
+} from './opened-record.js';
 import { guardMoveTargets, type GuardMoveTarget } from './guard-move.js';
 import {
   activeSignatureSlots,
@@ -48,6 +54,7 @@ import {
 } from './linked-step.js';
 import { lineStockTargets, type LineStockTarget } from './line-stock-draft.js';
 import { moveKindTargets, type MoveKindTarget } from './move-kind.js';
+import { editStageTargets, type EditStageTarget } from './edit-stages.js';
 import {
   lineStockEditTargets,
   type LineStockEditTarget,
@@ -64,6 +71,10 @@ import {
   documentGenerationTargets,
   type DocumentGenerationTarget,
 } from './document-generation-draft.js';
+import {
+  slotPeriodTargets,
+  type SlotPeriodTarget,
+} from './booking-slot-period.js';
 import {
   slotStockTargets,
   type SlotStockTarget,
@@ -209,10 +220,15 @@ export interface CustomizationTargets {
   readonly linkedSteps?: readonly LinkedStepTarget[];
   /** LINKED-STEP-MOVE-2: the steps moves do today, each may be taken off. */
   readonly linkedStepRemovals?: readonly LinkedStepRemoval[];
+  /** GREEN-TAG-1: steps that can open a record, and those that do. */
+  readonly openedRecords?: readonly OpenedRecordTarget[];
+  readonly openedRecordRemovals?: readonly OpenedRecordRemoval[];
   /** CUSTOMIZE-FORMS-1: lines tables that may take stock. */
   readonly lineStock?: readonly LineStockTarget[];
   /** MOVE-KIND-1: lifecycle moves whose meaning the owner may declare. */
   readonly moveKinds?: readonly MoveKindTarget[];
+  /** GREEN-TAG-1: the further stages a record can be opened for editing in. */
+  readonly editStages?: readonly EditStageTarget[];
   /** HOLD-EDIT-1: existing stock settings whose holds the owner may change. */
   readonly lineStockEdits?: readonly LineStockEditTarget[];
   /** CUSTOMIZE-FORMS-1: what a rate plan binding may name. */
@@ -230,6 +246,7 @@ export interface CustomizationTargets {
   readonly bookingSlotTasks?: readonly BookingSlotTasksTarget[];
   /** UNIT-STOCK-2: tracked booking roles, and what stock each moves or could. */
   readonly bookingSlotStock?: readonly SlotStockTarget[];
+  readonly bookingSlotPeriods?: readonly SlotPeriodTarget[];
   /** UNIT-EXCHANGE-1: tracked booking roles, and whether each can exchange. */
   readonly bookingSlotExchange?: readonly SlotExchangeTarget[];
   /**
@@ -2003,6 +2020,8 @@ function structureOffers(definition: unknown): {
 function formOffers(definition: unknown): {
   linkedSteps?: readonly LinkedStepTarget[];
   linkedStepRemovals?: readonly LinkedStepRemoval[];
+  openedRecords?: readonly OpenedRecordTarget[];
+  openedRecordRemovals?: readonly OpenedRecordRemoval[];
   lineStock?: readonly LineStockTarget[];
   lineStockEdits?: readonly LineStockEditTarget[];
   ratePlanBindings?: RatePlanBindingTargets;
@@ -2013,6 +2032,7 @@ function formOffers(definition: unknown): {
   documentGenerations?: readonly DocumentGenerationTarget[];
   bookingSlotTasks?: readonly BookingSlotTasksTarget[];
   bookingSlotStock?: readonly SlotStockTarget[];
+  bookingSlotPeriods?: readonly SlotPeriodTarget[];
   bookingSlotExchange?: readonly SlotExchangeTarget[];
 } {
   // A catalog that cannot be read hides only its own forms, so the rest of
@@ -2039,8 +2059,23 @@ function formOffers(definition: unknown): {
     () => linkedStepRemovals(definition),
     [],
   );
+  const openedRecords = safe(
+    'opened record',
+    () => openedRecordTargets(definition),
+    [],
+  );
+  const openedRemovals = safe(
+    'opened record removal',
+    () => openedRecordRemovals(definition),
+    [],
+  );
   const lineStock = safe('line stock', () => lineStockTargets(definition), []);
   const moveKinds = safe('move meaning', () => moveKindTargets(definition), []);
+  const editStages = safe(
+    'stages for editing',
+    () => editStageTargets(definition),
+    [],
+  );
   const lineStockEdits = safe(
     'line stock edit',
     () => lineStockEditTargets(definition),
@@ -2089,6 +2124,11 @@ function formOffers(definition: unknown): {
     () => slotStockTargets(definition),
     [],
   );
+  const bookingSlotPeriods = safe(
+    'booking role dates',
+    () => slotPeriodTargets(definition),
+    [],
+  );
   const bookingSlotExchange = safe(
     'booking role exchange',
     () => slotExchangeTargets(definition),
@@ -2102,11 +2142,15 @@ function formOffers(definition: unknown): {
     ...(documentGenerations.length ? { documentGenerations } : {}),
     ...(bookingSlotTasks.length ? { bookingSlotTasks } : {}),
     ...(bookingSlotStock.length ? { bookingSlotStock } : {}),
+    ...(bookingSlotPeriods.length ? { bookingSlotPeriods } : {}),
     ...(bookingSlotExchange.length ? { bookingSlotExchange } : {}),
     ...(linkedSteps.length ? { linkedSteps } : {}),
     ...(removals.length ? { linkedStepRemovals: removals } : {}),
+    ...(openedRecords.length ? { openedRecords } : {}),
+    ...(openedRemovals.length ? { openedRecordRemovals: openedRemovals } : {}),
     ...(lineStock.length ? { lineStock } : {}),
     ...(moveKinds.length ? { moveKinds } : {}),
+    ...(editStages.length ? { editStages } : {}),
     ...(lineStockEdits.length ? { lineStockEdits } : {}),
     ...(ratePlanBindings.plans.length && ratePlanBindings.billedTypes.length
       ? { ratePlanBindings }

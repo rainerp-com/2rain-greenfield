@@ -34,24 +34,24 @@ export function approvedStepSentences(from: Design, to: Design): string[] {
         .filter((machine) => machine.lifecycle !== 'retired')
         .flatMap((machine) =>
           ((machine.transitions ?? []) as Json[]).flatMap((transition) => {
-            const step = (transition.linkedSteps as Json[] | undefined)?.[0];
-            if (!transition.approval || !step) return [];
-            const relation = (definition.relations ?? []).find(
-              (candidate) => candidate.relationId === step.relationId,
-            );
-            return [
-              [
+            if (!transition.approval) return [];
+            return ((transition.linkedSteps ?? []) as Json[]).map((step) => {
+              const relation = (definition.relations ?? []).find(
+                (candidate) => candidate.relationId === step.relationId,
+              );
+              return [
                 `${String(transition.transitionId)} ${String(step.operationId)} ${String(step.relationId)}`,
                 approvedStepSentence(
                   label(definition, (machine.entity as Json).targetId),
                   String(transition.label),
                   label(
                     definition,
-                    (relation?.targetEntity as Json | undefined)?.targetId,
+                    ((relation?.targetEntity ?? machine.entity) as Json)
+                      .targetId,
                   ),
                 ),
-              ] as const,
-            ];
+              ] as const;
+            });
           }),
         ),
     );

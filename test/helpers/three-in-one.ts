@@ -70,6 +70,8 @@ export async function withThreeInOne(
     /** TOTALS-KEPT-1: another set-up of the same company. */
     readonly steps?: typeof COST_STEPS;
     readonly place?: (authored: Record<string, unknown>) => void;
+    /** Another company of the same kind; the configured one unless given. */
+    readonly initial?: () => ReturnType<typeof threeInOneInitial>;
   } = {},
 ) {
   const clock = phaseClock();
@@ -78,10 +80,12 @@ export async function withThreeInOne(
   const people: OwnerClicks[] = [];
   let recording = false;
   let output = () => '';
-  const initial = threeInOneInitial(
-    options.steps ?? (options.costs ? COST_STEPS : undefined),
-    options.place,
-  );
+  const initial = options.initial
+    ? options.initial()
+    : threeInOneInitial(
+        options.steps ?? (options.costs ? COST_STEPS : undefined),
+        options.place,
+      );
   clock.mark('configuration compiled');
   // The deployment's own setting: the installed application is this
   // company's, so the worker does not stage the shipped one over it.
@@ -313,7 +317,7 @@ export const daysAgo = (back: number, time = '09:00') => {
  * leaves only during its booked time; the stated times, the stock clock and
  * every click are real.
  */
-async function bookingClockBack<T>(
+export async function bookingClockBack<T>(
   { f }: Shop,
   hours: number,
   run: () => Promise<T>,
@@ -352,6 +356,7 @@ export async function newFleetUnit(
   name: string,
   item: string,
   another = false,
+  more: Readonly<Record<string, string>> = {},
 ) {
   if (!another) {
     await o.sidebar('Locations');
@@ -367,6 +372,7 @@ export async function newFleetUnit(
   await o.fill('Stock item', item);
   await o.fill('Kept at', 'North depot');
   await o.fill('Out at', OUT);
+  for (const [label, value] of Object.entries(more)) await o.fill(label, value);
   await o.press('Save');
   assert.equal(await o.heading(), 'Edit ' + name);
 }

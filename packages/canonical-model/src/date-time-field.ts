@@ -491,6 +491,9 @@ const ADMITTED = new Set([
   // shown in its header page's line table.
   'surfaces.documentEditor.lineFields.fieldId',
   'surfaces.composition.fields.field',
+  // BOOKING-EDGES-1: a Hold's hours start from the record's two instants.
+  'surfaces.composition.actions.inputs.periodFrom.start',
+  'surfaces.composition.actions.inputs.periodFrom.end',
   'surfaces.composition.children.columns.field',
   'surfaces.composition.children.sort.fieldId',
   'surfaces.list.columns.field',

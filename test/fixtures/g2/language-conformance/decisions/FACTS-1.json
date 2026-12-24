@@ -1,0 +1,10 @@
+{
+  "packet": "FACTS-1",
+  "rationale": {
+    "unobserved": "FACTS-1 adds two further kinds of a transition's conditions that no first-party definition carries; absent stays absent, so every recorded definition keeps its bytes. linkedHereIn (every record that links here is in one of the named stages, with whenNone) and countedInFull (nothing is left of what a count of the lines measures) are set only by the guardMove member; their execution evidence is test/postgres/record-facts-linked.test.ts (refused, warned, two connections, a person without the reads), and test/unit/record-facts.test.ts proves that form and assistant draft the same members, that a release carries both whole, and that what cannot be asked is refused before publish."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.stateMachines[].transitions[].conditions[].whenNone",
+    "authoredLanguage:$.stateMachines[].transitions[].conditions[].whenNone.$presence"
+  ]
+}
