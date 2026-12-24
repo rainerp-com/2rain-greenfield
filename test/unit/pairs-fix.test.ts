@@ -16,12 +16,14 @@ import {
   PROGRESS_HOST_SENTENCES,
 } from '../../packages/canonical-model/src/index.js';
 import {
+  draftDocumentGenerationFromInput,
   draftLineBilling,
   lineBillingKey,
   lineBillingTargets,
   takenBillingTargets,
 } from '../../packages/customization/src/document-generation-draft.js';
 import {
+  compileCustomizationCandidate,
   composeMoveApproval,
   matchesMoveApproval,
   moveApprovalStockQuestion,
@@ -29,7 +31,9 @@ import {
   savedMoveApproval,
   type MoveApprovalChoice,
 } from '../../packages/customization/src/index.js';
+import { companyAuthored, recorded } from '../helpers/part-pairs-company.js';
 import {
+  applyOn,
   differences,
   normalized,
   orderOf,
@@ -37,6 +41,7 @@ import {
   tryParts,
 } from '../helpers/part-pairs-run.js';
 import { pairSays } from '../helpers/part-pairs-sets.js';
+import { acknowledgement, tip } from '../helpers/rental-discovery-steps.js';
 
 const made = (first: string, second: string) => {
   const order = orderOf(partOf(first), partOf(second));
@@ -209,9 +214,10 @@ for (const [second, of] of [
 ] as const)
   test(`bill lines that choose their account, then ${second}: the form asks which, and the approver reads it`, () => {
     assert.equal(pairSays('books.lineAccount', second), null);
-    const before = tryParts([
+    const withStock = tryParts([
       ...(orderOf(partOf('books.lineAccount'), partOf('stock.lines')) as []),
-    ]).authored!;
+    ]);
+    const before = withStock.authored!;
     const [offer] = of(before).filter(
       (t) =>
         t.source === ORDERS &&
@@ -247,6 +253,24 @@ for (const [second, of] of [
       roleId: chosen.id,
     });
     assert.equal(account, `Each line is posted to ${chosen.label}.`);
+    const live = applyOn(withStock.chain, recorded(member));
+    assert.ok('chain' in live, JSON.stringify(live));
+    const compiled = compileCustomizationCandidate({
+      acknowledgement,
+      base: companyAuthored(),
+      chain: live.chain,
+      parent: tip,
+      sandbox: {
+        kind: 'processIsolatedCompile',
+        heapLimitBytes: 2 * 1024 * 1024 * 1024,
+        wallClockLimitMilliseconds: 120_000,
+      },
+    });
+    assert.ok(compiled.status === 'compiled');
+    assert.ok(
+      JSON.stringify(compiled.rendered).includes(`posting to ${chosen.label}`),
+      'the approver does not read the account',
+    );
     const html = lineBillingAccount(target, {
       billMapping: 'kept',
       label: 'Bill lines',
@@ -306,4 +330,47 @@ test('counting stands beside the named writers on the order side only', () => {
   const there = bindProgress(moved as never);
   assert.ok(there.status === 'refused');
   assert.equal(there.message, PROGRESS_HOST_SENTENCES.log('Deliveries'));
+});
+
+// ---- the assistant drafts the same change, and asks the same question ----
+test('the assistant bills onto a listed account and never picks one', () => {
+  const before = tryParts(
+    orderOf(partOf('books.lineAccount')) as never,
+  ).authored!;
+  const lineBilling = lineBillingTargets(before);
+  const target = lineBilling.find((t) => t.source === ORDERS)!;
+  const [account] = target.roles!;
+  const ask = (more: Row) =>
+    draftDocumentGenerationFromInput(
+      { lineBilling },
+      {
+        kind: 'declareDocumentGeneration',
+        label: 'Bill lines',
+        billMapping: lineBillingKey(target),
+        ...more,
+      },
+    );
+  assert.throws(() => ask({}), /The lines of this bill choose their account/u);
+  assert.deepEqual(
+    ask({ billRole: account!.id }),
+    draftLineBilling(
+      [target],
+      lineBillingKey(target),
+      'Bill lines',
+      {},
+      undefined,
+      undefined,
+      undefined,
+      account!.id,
+    ).member,
+  );
+});
+
+test('a change typed without the answer is refused in the words of the form', () => {
+  // `pairSays` is what Save says to the approval alone.
+  const typed = pairSays('stock.lines', 'approval.order');
+  const at = approvalOn('stock.lines', 'stage.plain');
+  const form = compose(at);
+  assert.ok(form.status === 'refused');
+  assert.equal(typed?.says, form.message);
 });
