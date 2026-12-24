@@ -11,3 +11,6 @@ PAIRS-1 and PROOF-1 are tests, helpers and lists. Shards 304 and 305 clash: pack
 
 ## HIRE-RIGHT-1, when accepted: join BY HAND, git does not show it
 `booking_apply` and `booking_owner_live` with PAUSE-RENT-1 and HIRE-CORRECT-1; `booking_guard_fixed_unit` with HIRE-CORRECT-1; `booking_linked_state` with DELIVER-UNIT-1; `booking_fulfil` (restated by PAUSE-RENT-1 and HIRE-CORRECT-1) keeps its start from "no show". HIRE-CORRECT-1's "Change dates" changes the booking BEFORE the record, or the new date refusal stops it. Renumber 0272; reader 215 if free.
+
+## JOB-RIGHT-1, when accepted: by hand
+With HIRE-RIGHT-1: `loadPinnedStorageTarget`, `plainRefusalSentence`, the imports of semantic-operation-gateway.ts; read `assertNoActiveDependents`. With BATCH-264: `refusalForMoveCode`; read `prepareMutationOnClient` although it merges cleanly. No SQL function is restated. Its first reader number moved to 217 or later.
