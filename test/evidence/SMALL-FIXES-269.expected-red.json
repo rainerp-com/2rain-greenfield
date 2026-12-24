@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "packet": "SMALL-FIXES-269",
+  "entries": [
+    {
+      "name": "sf269-old-price-issued",
+      "claim": "Issue itself asks the agreed-price fence: a draft made before another price was agreed is refused, whatever the draft was read as (silent harm: it goes out at the price before).",
+      "file": "packages/postgres-provider/src/agreed-price-fence.ts",
+      "original": "      if (rows[0]?.stands !== true)\n",
+      "replacement": "      if (rows[0] === undefined)\n",
+      "test": {
+        "files": ["test/postgres/price-kind-agreed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-kind-agreed.test.ts",
+          "name": "somebody presses Generate between the review and the yes: the review is shown again",
+          "expected": "a draft at the price before was issued"
+        }
+      ]
+    }
+  ]
+}
