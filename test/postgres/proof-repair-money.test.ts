@@ -31,11 +31,11 @@ test('repair jobs, corrections', { timeout: 1_500_000 }, (t) =>
       await sellHours(shop.o, '64');
       await payHours(shop.o, await day.job('Rates', [FILTER('1')]), '30');
       await t.test(
-        'S1 g a charge on an issued invoice is never collected again',
+        'S1 g a charge on an issued invoice keeps what it was billed for and is never collected again',
         () => days.chargeOnce(shop, day),
       );
       await t.test(
-        'MAKE 33 three charges, one invoice; TODAY WRONG a billed charge can still be changed',
+        'MAKE 33 three charges, one invoice; a billed charge cannot be changed',
         () => days.threeCharges(shop, day),
       );
       await t.test(

@@ -242,11 +242,25 @@ export const chargeOnce: Scenario = async (shop, day) => {
     assert.deepEqual(again.lines, []);
   };
   await nothing('Charges again');
+  // BILLED-CHARGE-1 (batch 264): while its invoice is issued, the charge keeps
+  // what it was billed for and is not archived.
   await o.visit(charge);
   await o.press('Edit');
   await o.fill('Amount', '95.00');
-  await o.press('Save');
-  await nothing('After the edit');
+  assert.match(await o.pressRefused('Save'), KEPT);
+  await o.visit(charge);
+  await nothing('After the refused edit');
+  await o.visit(charge);
+  await o.press('Archive');
+  assert.match(
+    await o.pressRefused('Confirm Archive'),
+    /This record cannot be archived: it is on issued .*Void that invoice first/u,
+  );
+  await o.visit(charge);
+  await nothing('After the refused archive');
+  // The invoice voided, it can be archived and restored, and is billed once.
+  await o.visit(first.address);
+  await move(o, 'Void');
   await o.visit(charge);
   await o.press('Archive');
   await o.press('Confirm Archive');
@@ -256,8 +270,16 @@ export const chargeOnce: Scenario = async (shop, day) => {
   await o.press('Restore');
   if (await page.getByRole('button', { name: 'Confirm Restore' }).count())
     await o.press('Confirm Restore');
+  assert.deepEqual((await day.collect('After the void')).lines, [
+    '— Travel 85.00 CAD',
+  ]);
+  await o.press('Issue');
+  await o.press('Confirm Issue');
   await nothing('After the restore');
 };
+/** What a charge on an issued invoice answers to another amount. */
+const KEPT =
+  /“Amount” cannot change: it is on issued .*Void that invoice first, or leave the record as it is and credit the invoice\./u;
 
 /** What a refused void says today, whatever the reason was. */
 const NO_REASON =
@@ -566,14 +588,13 @@ export const threeCharges: Scenario = async (shop, day) => {
   await o.press('Issue');
   await o.press('Confirm Issue');
   assert.equal(await owed(), '4600.00');
-  // TODAY WRONG: expected refused, the charge on an issued invoice is changed.
+  // BILLED-CHARGE-1 (batch 264): the charge on an issued invoice keeps its amount.
   await o.visit(first);
   await o.press('Edit');
   await o.fill('Amount', '2500.00');
-  await o.press('Save');
-  assert.match(await o.text(), /Update complete\./u);
-  await o.fill('Amount', '2400.00');
-  await o.press('Save');
+  assert.match(await o.pressRefused('Save'), KEPT);
+  await o.visit(first);
+  assert.match(await o.text(), /2,?400\.00/u);
   assert.equal(await owed(), '4600.00');
   await o.visit(draft.address);
   await move(o, 'Void');
