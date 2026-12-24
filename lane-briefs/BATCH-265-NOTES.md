@@ -33,3 +33,6 @@ Push `docs(BATCH-265): record BUILT`. The orchestrator runs the 145 controls on 
 
 ## SIGNIN-KINDS-1 796acce5e: do NOT merge it (02:20Z)
 It builds the same wall your 154ab3a3a already has (reviewed, and with `perLinked` besides). Only its extra case in test/postgres/staff-open-sets.test.ts may be taken by hand, if it runs green on your tip in a few minutes; otherwise leave it.
+
+## The database picture is in the wrong sort order (03:02Z), GitHub turns red on it
+In db/schema.snapshot.json the two `attest_booking_approval` stand the other way round than on GitHub's image (the overload with `released uuid` comes first). Cause: a cluster with another locale. Use `initdb --locale=en_US.utf8` (FIX-252.md, "database picture"), regenerate the picture as the last step and run check:schema. A merge of BATCH-264 brings its picture right; do not keep your own side. Four CI jobs fail otherwise.
