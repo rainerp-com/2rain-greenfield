@@ -1,0 +1,48 @@
+# BATCH-267 — the shop and its tools: a document by email, one plan for all the work, and parts that go together in either order
+
+Status: IN PROGRESS (all pieces joined; the long gates are running)
+CI tier: pending full
+Branch `packet/BATCH-267` from `origin/packet/BATCH-265` `4422a191a`, merged again at `d8eeeeed4`. Integrator lane: no new feature. Critical by content: four migrations, one clause of the sign-in's wall, one workflow file. No workflow dispatched, no PR, no model call, no email.
+
+## Merges, each its own commit
+1. SEND-MAIL-1 `fb62eee3f`. 2. SHOP-PLAN-1 `8dc19b0c1` (slice 1). 3. PAIRS-1 `0a8c70cf6`. 4. PROOF-1 `da8335625`. 5. PAIRS-FIX-1 `b927112eb`, its record `896132dea`. All joined: `130420b50`.
+**Not in:** COMPANY-RULES-1, JOB-RIGHT-1, MAKE-STOCK-1 (the notes say WAIT, or its merge is still to be read); HIRE-RIGHT-1 goes with or after 266.
+
+## Numbers
+- **Migrations:** 0280 document_emails, 0281 time_seconds_by_company, 0282 booking_window_whole_plan, 0283 staff_review_approval_with_stock (0272, 0272, 0273 and 0272 in their lanes). No two replace one function. Next free: 0284. **Readers:** 203 (email) and 207 (work plan), as in their lanes; no clash on this tip.
+- **Shards:** 738 files in 321, 17 files moved. A full `--repack` also gives 321 and moves 733 files, so it was not taken. The download of shards ending in 3 is two, as 264 and 265 did for 2 and 1; every other ending holds exactly 32, **so the next batch with a new shard has to split again**.
+- Tables 341, CLASSIFIED 1933. The schema picture was made anew on 283 migrations. Ubuntu's `en_US.utf8` sorts the two `attest_booking_approval` the other way than GitHub's image; they stand as on main, checked with a cluster that sorts bytes.
+
+## Binding notes, answered
+- **PAIRS-FIX-1 with SIGNIN-KINDS-1 (not in the notes, please read it):** the wall of 0277 refused the pair "an approval, and in which stages Take works", because stock stays closed in sets. The pair was reviewed as a form of its own, so 0283 admits exactly that shape as one more ready form; any other set with `extendLifecycle` stays refused. One rule became stricter for it: where the record type already has an approval, only the owner may send the pair. To close it again, take one clause out of `staff_change_admitted`.
+- **PAIRS-FIX-1 with SIGNIN-PAGE-1 (found here):** its refusals name record types, and the signed-in page showed them as they came. One that names a type this person may not read is now one general sentence (`refusedWithoutNames`, test and control). The page is still switched off.
+- **New kinds where people sign in:** `declareDocumentEmail` and `addWorkPlan` wait for their own review, so no command opens them. A plan sent as a timeline or a calendar is refused (test).
+- **SHOP-PLAN-1:** both sides kept in `link-set-dependents.ts` and `surface-runtime-seam.ts`; its form now names the person on the draft (compile error of the join); 0282 found its two places unchanged.
+- **PAIRS-FIX-1:** its version of `pairs-lost-connection-named`; the two APPROVAL-FORM-2 controls and three of SIGNIN-KINDS-1 follow 0283.
+- **PAIRS-1's list:** two new parts, "an agreed order is sent by email" and "jobs are planned on their unit". @@LIST@@
+- **General rule (nothing stricter for a recorded change), each piece looked at:** SEND-MAIL-1 and SHOP-PLAN-1 add blocks of their own; PAIRS-1 and PROOF-1 change no product; PAIRS-FIX-1 makes the compiler accept more, and its new refusal stands in the approval form only.
+
+## Gates (Node 22.22.2, PostgreSQL 16, Chromium of the machine)
+@@GATES@@
+
+## Controls for GitHub
+@@CONTROLS@@
+
+## Listed
+- Options that came with 264 and 265 (one document for each linked record, a customer's own rate, percentages at the reached price) are no parts of the pair list yet.
+- PAIRS-FIX-1's open points stand: Take also works in an end stage; the silent posting gap of the list (3.1).
+- PROOF-1 names what is wrong today, each as a test TODAY WRONG that turns red with its cure.
+
+## Not verified
+@@NOTVERIFIED@@
+
+## For the owner, two sentences each
+- **Email.** An invoice, a quote or a statement can be sent to the customer from the app, after a person has read it and said yes. Nothing leaves yet: no mail service is chosen, and the page says so.
+- **Shop plan.** One page shows day by day what each machine or person does, when each job ends and what is late. It is worked out from hours, bookings and days off, and changes nothing by itself.
+- **Parts together.** Things you add in Customize now go together whichever you add first, for example stock first and stages later. Where two cannot, the sentence says which two and what to do.
+- **What we tried.** Every two parts were tried in both orders, and days of hire, workshop and repair were run on a real database. What came out wrong is written down as a list, with the amounts.
+
+## Test it yourself
+1. Customize, "Send by email" on an invoice; approve, go live; open an issued invoice, press *Send by email*, read it, say yes. It says "Not sent: no mail service is set up".
+2. Customize, Add view, "Work plan" on jobs that name a machine with working hours. Open the plan, book the machine for a morning, and look again.
+3. Make Orders with lines, let the lines take stock, then add stages. It was refused before; it works now.

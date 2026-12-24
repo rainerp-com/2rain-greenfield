@@ -532,5 +532,8 @@ in production calls" `prepareUpgradeReview` meant claim 4 of OWNER-SEAT-2 held o
   live approval off or naming who approves inside a set, and any new action or opened stage on a type
   that has an approval, asks the owner seat. A kind closed later stops a prepared or an approved
   change that is not live yet.
+- PAIRS-FIX-1 (0283): one exact pair more is among what the ready forms write: an approval put on,
+  without a named approver, and the stages of the same record in which Take works. The database holds
+  its shape, the worker rebuilds it, and a type that has an approval already still asks the owner seat.
 - **Unchanged.** Who approves a design (another person, or the sole owner under 0209), who decides a
   record (0222), every permission, grant, limit and timeout.

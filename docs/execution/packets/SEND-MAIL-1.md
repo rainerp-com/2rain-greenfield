@@ -1,6 +1,7 @@
 # SEND-MAIL-1 — A document goes to the customer by email, after a person's yes
 
 Status: IN REVIEW (code final next; gates and controls still running)
+CI tier: pending full
 Tier Critical (leaves the company, personal data, migration `0280_document_emails`, operation reader 203). Branch `packet/SEND-MAIL-1` from `origin/packet/BATCH-263` `088454c48`. No real email is sent: the only sender is a stand-in without network, key or dependency.
 
 ## What exists now
