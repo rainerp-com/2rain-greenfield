@@ -99,12 +99,12 @@
       "original": "    // An approval that no longer goes by an amount shows none.\n    if (!amount) return false;",
       "replacement": "    if (amount) return true;",
       "test": {
-        "files": ["test/postgres/approve-by-amount.test.ts"],
-        "namePattern": "up to 1,000.00 nobody approves, above it a lead, above 10,000.00 the owner too"
+        "files": ["test/postgres/approve-by-amount-people.test.ts"],
+        "namePattern": "who may approve an amount"
       },
       "kills": [
         {
-          "file": "test/postgres/approve-by-amount.test.ts",
+          "file": "test/postgres/approve-by-amount-people.test.ts",
           "name": "an approver who may not see the amount is refused in words, and may decline",
           "expected": "APPROVE-BY-AMOUNT-1 hidden: the amount was told to a person who may not read it"
         }
@@ -117,12 +117,12 @@
       "original": "      AND NOT north_star_internal.move_approval_role_standing(p_principal, p_target.legal_entity_id, '@owner')\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/approve-by-amount.test.ts"],
-        "namePattern": "up to 1,000.00 nobody approves, above it a lead, above 10,000.00 the owner too"
+        "files": ["test/postgres/approve-by-amount-people.test.ts"],
+        "namePattern": "who may approve an amount"
       },
       "kills": [
         {
-          "file": "test/postgres/approve-by-amount.test.ts",
+          "file": "test/postgres/approve-by-amount-people.test.ts",
           "name": "with a second owner, nobody gives the owner’s step to their own request",
           "expected": "APPROVE-BY-AMOUNT-1 two owners: the owner approved their own request while another owner could"
         }

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-356 (estimate 240 s)
+// postgres-suite: postgres-358 (estimate 240 s)
 /**
  * APPROVE-BY-AMOUNT-1, clicked: the signed-in owner sets who approves a claim
  * from which amount, on the approval form that is there, after it was opened by
@@ -178,7 +178,7 @@ test('an owner sets who approves from which amount by clicking, and it holds to 
         await setStaffPart(f, 'open-kinds', 'approvalAmount');
         await o.press('Send for review', 4 * COMPILE_WAIT);
         assert.match(await o.text(), /Sent for review/u);
-        const title = 'Approval of Agree: who approves';
+        const title = 'Approval of Agree: who approves, by amount';
         let line: string | undefined;
         for (const deadline = Date.now() + 120_000; ;) {
           line = await o.requestLine(title);
