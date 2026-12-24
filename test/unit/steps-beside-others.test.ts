@@ -13,11 +13,17 @@ import { settableFields } from '../../packages/canonical-model/src/linked-step.j
 import { applyCustomizationPatches } from '../../packages/customization/src/index.js';
 import { draftStepOff } from '../../packages/customization/src/ai-draft.js';
 import { linkedStepRemovals } from '../../packages/customization/src/linked-step.js';
+import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
+import { boundSteps } from '../../packages/postgres-provider/src/approval-linked-step.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { projectionPayload } from '../compiler/helpers.js';
 import { creditLineRefusal } from '../../packages/postgres-provider/src/open-item-capability-executor.js';
 import {
   dateInvoice,
   ORDER,
   postingBefore,
+  postingRelease,
   postingSteps,
 } from '../helpers/step-posting-fixture.js';
 import { tryStepsOn } from '../helpers/three-in-one-setup.js';
@@ -139,4 +145,35 @@ test('inside a list Issue is refused in its own words also for goods that came b
     assert.notEqual(said(key), general, `${key} has no words of its own`);
     assert.doesNotMatch(said(key), /openItem(?:Post)?\./u, key);
   }
+});
+
+test('an approval binds a step on what the list has yet to make as it is designed, and looks for no record of it', async () => {
+  const { application } = parseCompiledApplication(postingRelease());
+  const payload = projectionPayload<never>(
+    application.compiled,
+    PROJECTION_FAMILY_IDS.operationCatalog,
+  );
+  const definition = parsePinnedOperationCatalog(payload).find(
+    ({ operationId }) =>
+      operationId === 'northstar.app:operation.custom_work_order_action_take',
+  );
+  assert.ok(definition?.effect.kind === 'transitionStateEffect');
+  const posting = definition.effect.linkedSteps?.filter((one) => one.madeBy);
+  assert.equal(posting?.length, 1);
+  assert.deepEqual(
+    await boundSteps(
+      {
+        query: () => assert.fail('a record that is not made yet was asked for'),
+      } as never,
+      { entities: [], relations: [] } as never,
+      { projections: { operation: { payload } } } as never,
+      {
+        ...definition,
+        effect: { ...definition.effect, linkedSteps: posting },
+      } as never,
+      '00000000-0000-4000-8000-000000000001',
+    ).catch(({ message }: Error) => message),
+    posting,
+    'the step on what is not made yet stops the approval',
+  );
 });

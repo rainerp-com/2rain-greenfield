@@ -27,11 +27,15 @@ export interface StepActionNames {
   /** STEPS-2: a later step of the list posts what this one makes. */
   readonly postedAfter?: true;
   /** STEPS-2: the pressed action, its record's type, and the actions that lead
-   * from the same stage to the same one without a step of this kind. */
+   * from the same stage to the same one without a step of this kind, each one
+   * that this person may press, and what else of the pressed one it leaves. */
   readonly press?: {
     readonly action: string;
     readonly record: string;
-    readonly instead: readonly string[];
+    readonly instead: readonly {
+      readonly label: string;
+      readonly leaves?: 'bill' | 'take';
+    }[];
   };
   /** STEPS-2 (b), (c): of a step on what the list makes: the step that makes
    * it, and whether a step of the list dates it. */
@@ -125,6 +129,8 @@ export function stepActionRefusal(
     });
   if (names.press && plain && NOTHING_TO_BILL.test(plain))
     return `${plain} “${names.press.action}” also bills, so nothing of it was done: a ${names.press.record} that was already billed by hand cannot be moved by it. To have it billed here, take its lines off the draft they are on, or void the issued one, and press “${names.press.action}” again. ${withoutIt(names.press)}`;
+  if (names.press && plain && NOTHING_CHARGED.test(plain))
+    return `${plain} “${names.press.action}” also bills, so nothing of it was done. If something is to be billed, give its line an amount and press “${names.press.action}” again. ${withoutIt(names.press)}`;
   return (
     plain ??
     `${names.step} cannot be done now. Open the record and choose ${names.step} there to see why.`
@@ -132,6 +138,9 @@ export function stepActionRefusal(
 }
 
 const NOTHING_TO_BILL = /^Nothing new to bill/u;
+/** Every line is free, or has no amount: a job under warranty. */
+const NOTHING_CHARGED =
+  /is 0\.00 or blank; nothing was billed\.$|^Nothing on this record was billed\.$/u;
 const NOTHING_TO_TAKE = /is left to take from stock\.$/u;
 
 /** The way on for a record that has nothing for the step to do: a button that
@@ -141,8 +150,13 @@ const withoutIt = ({
   instead,
 }: NonNullable<StepActionNames['press']>): string =>
   instead.length
-    ? `Or press ${instead.map((label) => `“${label}”`).join(' or ')}, which leads to the same stage without it.`
-    : `No other action leads to the stage of “${action}”: ask whoever may change the application to add one without that step.`;
+    ? instead
+        .map(
+          ({ label, leaves }) =>
+            `Or press “${label}”, which leads to the same stage without it${leaves === 'bill' ? '; it does not bill either' : leaves === 'take' ? '; it takes no parts either' : ''}.`,
+        )
+        .join(' ')
+    : `No other action that you may press leads to the stage of “${action}”: ask whoever may change the application for one without that step.`;
 
 /**
  * STEPS-2 (c): Issue refused inside a list, by the engine's own key. The

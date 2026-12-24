@@ -35,7 +35,7 @@ Critical: `release-verification-service.ts` (a header operand bounds no probe). 
 ## Controls (test/evidence/G16-LINKED-READS-S2.expected-red.json; 28 entries, all 28 red and restored at r3 `d2e5cc868`)
 
 PG: update branch, `move-with-patch` (fix 3), whole-or-nothing, under-lock, never-waits, derived-before-lines,
-in-line-company, audited, restored-rereads, takes-line-maximum (+unit), `approved-change-rederives-lines` (r2 4).
+in-line-company, audited, restored-rereads, takes-line-maximum (+unit), `approved-change-rederives-lines` (r2 4; since BATCH-262 `approved-header-change-refused`: that shape no longer compiles).
 Unit: apply-as-compile (r2: the one-by-one replay path), parent-only, classification, `header-total-not-read`,
 server-written, line-readers, pinned, `header-read-closure`, `filter-readers-counted`, `no-sum-of-a-stored-value`,
 `exposed-total-on-header-only`, `progress-edit-narrowed`, `rechecked-at-save` (re-check skipped),
