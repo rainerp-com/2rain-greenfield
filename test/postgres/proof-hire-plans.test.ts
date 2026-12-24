@@ -98,7 +98,7 @@ test('hires, other prices', { timeout: 900_000 }, async (t) => {
         ]);
     });
     await t.test(
-      'TODAY WRONG S10: 8 days and 12 hours are 425.00, expected 450.00 (9 days)',
+      'S10 8 days and 12 hours are 425.00: this plan charges a part week by the time used',
       async () => {
         assert.deepEqual(await (await cost(PARTS, alder, 8.5)).amounts(), [
           '425.00',

@@ -126,7 +126,9 @@ test(
           'a hand-over typed after the agreed end is recorded on the page, before and after the clock settled it',
           async () => {
             for (const settled of [false, true]) {
-              const one = await booked(alder, y.p1, -4, -3);
+              // A pump of its own each time: no booking is made in a unit's past.
+            const pump = settled ? await y.pump('P-4') : y.p1;
+            const one = await booked(alder, pump, -4, -3);
               if (settled) {
                 await w.pool.query('SELECT platform.booking_sweep_due(128)');
                 const { rows } = await w.pool.query<{ state: string }>(

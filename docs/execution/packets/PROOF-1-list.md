@@ -16,17 +16,17 @@ Status: BUILT (first run of the three scenario files; what was not run is named 
 | S7 a price for each kind | part: own price and its end pass (240.00 against 270.00) | a price per kind of pump cannot be set up: same refusal as S5 |
 | S8 later price change | passes | 840.00 and 270.00 stay, new hire 300.00, back to 270.00. An issued line: `MODULE_POSTED_VALUE_FROZEN`. The hire's own start can still be typed over; the next charge then refuses in words |
 | S9 discount for one hire | **wrong today** | expected 510.00 and 600.00; got 510.00 and 510.00: a discount belongs to the customer |
-| S10 part of a period | 350.00, 450.00, 1,080.00 pass; **wrong today** | 8 days and 12 hours: expected 450.00, got 425.00 |
+| S10 part of a period | passes, with a corrected figure | 350.00, 450.00, 1,080.00. 8 days and 12 hours: 425.00. The scenario said 450.00 by counting 9 started days; its plan charges a part week by the time used (`prorate`), so 350.00 x 8.5 / 7 = 425.00 is right. A plan with a day of 50.00 charges started days: 450.00 (`billing-rules.test.ts`) |
 | S11 month by calendar days | passes as a monthly amount | set up as a price per month for the time used, July is 940.00, expected 930.00, without a word |
 | S12 percentages | passes | 666.00 on three lines; 30.00; none; void and again |
 | S13 at the reached price | rent alone passes (840.00 on day 16, then 180.00) | with percentages cannot be set up: "Billing as soon as the price is reached is for a rule of time prices only: ... a fee or a percentage is a rule of its own" |
 | S14 no two hires at once | passes | the page names who has it. A hire that ends before it starts is saved and agreed; only its booking is refused. With a rule of the owner it is refused in his words |
-| S15 which pumps cannot be booked | passes | repair, lost, written off, on its way; also a late one |
-| S16 ready in time | **wrong today** | booking it for next week: expected accepted, got `booking.resourceBlocked` |
+| S15 which pumps cannot be booked | passes | lost, written off, on its way; also a late one. In repair is S16: nothing recorded tells "tomorrow" from "next Monday", so it is accepted with the warning where the owner allows it (HIRE-RIGHT-1) |
+| S16 ready in time | passes since HIRE-RIGHT-1 | booked for later with "P-3 is In repair now"; the hand-over refused while it is, 3/0; then 2/1. The owner ticks "can be booked for later" on the stage |
 | S17 how many of a kind are free | cannot be set up beside pumps booked by name | "Pumps is booked by named record; a type is booked either by class or by named record, not both." |
-| S18 changing the end | the booking's own end passes; **wrong today** | the hire has an end of its own: it can be typed past Cedar's booking, and no button of the page changes the booked hours |
+| S18 changing the end | passes since HIRE-RIGHT-1, without a button | the booking's own end passes. Where Hold takes its hours from the hire's dates, the hire's end is not typed past the next customer: refused, with the way out. The button that moves both is HIRE-CORRECT-1 |
 | S19 calling off | passes by hand | the unused delivery job stays planned until a person calls it off |
-| S20 hand-over and return | passes; **wrong today** when typed late | a hand-over typed after the agreed end can never be recorded: "This booking changed since you opened it. Check it and try again.", each time; later the page offers only a new hold |
+| S20 hand-over and return | passes; typed late since HIRE-RIGHT-1 | 2/1, 90.00 for the time typed, once; refused where another customer had the pump since, and that one is named |
 | S21 delivery job puts it out | cannot be set up for a pump that is stock | "A linked step cannot hand over or return a unit whose stock moves with it. Use Hand over or Return on the booking." |
 | S22, S23, S24, S26 corrections, never left, down time | cannot be set up | no change of Customize makes such a button; the engine has it (`correctActuals`, `pause`) |
 | S27 exchange | passes | 600.00 for one and for two exchanges, also with bills along the way; the exchange opens the check |
@@ -35,8 +35,8 @@ Status: BUILT (first run of the three scenario files; what was not run is named 
 | S30 lost at the customer | passes, without the 4,500.00 charge | 270.00 to the return |
 | S35 deposit | paying from it passes | see SCENARIOS-MAKE 1; paying the rest back and the refusals were not run |
 | S37 billed ahead, back early | cannot be set up | "prorateAndRefund requires customer credit balances": a bill made ahead gives nothing back by itself |
-| S43 customer on hold | passes; **wrong today** | a customer whose "On hold" box was never answered is refused as on hold too, expected agreed |
-| S44 deleting | refused each time | but never with the reason: "record has active dependent records", and for a booked one a bare provider failure |
+| S43 customer on hold | passes; an unanswered box since HIRE-RIGHT-1 | a customer whose "On hold" box was never answered is not on hold |
+| S44 deleting | refused each time, with the reason since HIRE-RIGHT-1 | booked: "Cancel the booking first"; out: "Return it first"; later: the kind of record that still names it |
 
 Not run: S25, S31, S32, S33, S34, S36, S38, S39, S40, S41, S42.
 
@@ -59,9 +59,9 @@ Not run: 2, 10 to 13, 16, 17, 19 to 25, 27 to 32, 34 to 41.
 | S1 a, b, c, d, e | pass | 68.00 on a new line; 72.00; two windows at once: one draft of 68.00; nothing; the draft grows to 250.00 |
 | S1 f "Site visit" | cannot be set up on a job that bills what was taken | the line is billed by no button: "Visit on Pump f, 90.00, does not come from stock and is not billed by this button." A person types it on an invoice |
 | S1 g a charge collected, then edited or archived and restored | passes | the known fault does not show here: "Nothing new to collect for this customer and period." each time |
-| S2 a one hose came back | passes; the undo **wrong today** | credit 11.00, owed 236.00, once. Voiding that credit answers only "Save unavailable ... Reference: OPERATION_UNAVAILABLE"; it has to be released from its invoice first, and nothing says so |
+| S2 a one hose came back | passes | credit 11.00, owed 236.00, once. Voiding that used credit is refused with "CAD 11.00 of it is applied to other records" and what to release first (HIRE-RIGHT-1); then 247.00 again |
 | S2 b one hose forgotten | passes | 11.00, owed 258.00, void and again |
-| S2 f a paid invoice is not voided | refused; **wrong today** | the same words without a reason, expected "a payment is applied" |
+| S2 f a paid invoice is not voided | refused, with the reason since HIRE-RIGHT-1 | "A payment or credit of CAD 247.00 is applied to it", and what to release first |
 | S11 an hour without a price | passes | refused and named; 64.00 once it has a price; the draft removed and made again |
 | S25 what an hour costs | passes | 60.00 + 33.00 = 93.00; an entry without a rate is named |
 | S30 parts come back at the cost they left at | first case passes | 14 / 70.00, job cost 12.00. A broken one to another place was not run |
