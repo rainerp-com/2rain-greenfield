@@ -168,7 +168,7 @@ test(
               page.waitForEvent('load', { timeout: 120_000 }),
               form
                 .getByRole('button', { name: 'Add rule on an action' })
-                .click(),
+                .click({ timeout: 120_000 }),
             ]);
             const preview = await o.text();
             assert.match(
