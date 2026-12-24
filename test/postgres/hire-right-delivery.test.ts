@@ -1,4 +1,4 @@
-// postgres-suite: postgres-332 (estimate 120 s)
+// postgres-suite: postgres-174 (estimate 395 s)
 /**
  * HIRE-RIGHT-1 with DELIVER-UNIT-1 and PAUSE-RENT-1: a delivery written down
  * after the agreed end hands the pump over, the day it did not work is taken

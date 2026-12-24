@@ -1,4 +1,4 @@
-// postgres-suite: postgres-327 (estimate 200 s)
+// postgres-suite: postgres-251 (estimate 334 s)
 /**
  * MAKE-STOCK-1: the design is rolled back while finished goods stand in stock.
  * The design before it has no Finish and no undo. What was finished stays in

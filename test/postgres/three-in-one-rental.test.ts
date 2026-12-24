@@ -1,4 +1,4 @@
-// postgres-suite: postgres-141 (estimate 320 s)
+// postgres-suite: postgres-266 (estimate 326 s)
 /**
  * THREE-IN-ONE-1, rental: in its own copy of the configured company, a quote
  * is approved by the person whose role is named for it and by nobody else, a

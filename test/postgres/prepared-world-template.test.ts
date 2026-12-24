@@ -1,4 +1,4 @@
-// postgres-suite: postgres-119 (estimate 350 s)
+// postgres-suite: postgres-260 (estimate 328 s)
 /**
  * CI-SPEED-1: the prepared template database a test world is cloned from
  * (test/helpers/prepared-template.ts, wired into withAgentWorlds). Every world

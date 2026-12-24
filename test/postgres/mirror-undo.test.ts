@@ -1,4 +1,4 @@
-// postgres-suite: postgres-172 (estimate 190 s)
+// postgres-suite: postgres-399 (estimate 256 s)
 /**
  * LEDGER-ENTRIES-2: one press takes back a press with two entries. The real
  * void and the real put-back, in one transaction, after `planJournalMirrors`.

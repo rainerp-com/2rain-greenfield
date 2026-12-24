@@ -1,4 +1,4 @@
-// postgres-suite: postgres-201 (estimate 220 s)
+// postgres-suite: postgres-360 (estimate 275 s)
 /**
  * BILLING-FOLLOWUPS-1 round 3 (review N1) on PostgreSQL: time billed when a
  * week is over beside a weekly fee billed when it begins. The fee is always

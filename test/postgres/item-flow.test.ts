@@ -1,4 +1,4 @@
-// postgres-suite: postgres-182 (estimate 279 s)
+// postgres-suite: postgres-224 (estimate 356 s)
 /**
  * BOM-5 ITEM-FLOW on PostgreSQL (`docs/design-notes/BOM-PLANNING.md` §5,
  * design read amendments 13 and 14), through the Customize service a person

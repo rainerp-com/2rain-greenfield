@@ -1,4 +1,4 @@
-// postgres-suite: postgres-153 (estimate 180 s)
+// postgres-suite: postgres-398 (estimate 257 s)
 /**
  * BILL-TAKEN-1 beside HOURS-TO-BILL-1, on PostgreSQL, on one record whose
  * lines take stock and whose people clock time:

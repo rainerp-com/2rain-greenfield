@@ -1,4 +1,4 @@
-// postgres-suite: postgres-205 (estimate 220 s)
+// postgres-suite: postgres-93 (estimate 501 s)
 /**
  * MOVE-KIND-1 on PostgreSQL, part 1 of 2 (part 2: move-kind-marked): an
  * owner says, through an ordinary reviewed Customize change, that an

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-226 (estimate 150 s)
+// postgres-suite: postgres-188 (estimate 382 s)
 /**
  * REPEAT-BILL-1 on PostgreSQL, "Ready to check": the page beside the invoice list,
  * as a person reads and presses it. Every prepared draft with customer, period,

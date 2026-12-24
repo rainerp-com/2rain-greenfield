@@ -1,4 +1,4 @@
-// postgres-suite: postgres-284 (estimate 150 s)
+// postgres-suite: postgres-395 (estimate 221 s)
 /**
  * EXT-FIELDS-1 (review round 1, B2) on PostgreSQL, through the Customize
  * service: an amount typed in CAD under a field that is rolled back never

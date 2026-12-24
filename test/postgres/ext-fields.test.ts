@@ -1,4 +1,4 @@
-// postgres-suite: postgres-157 (estimate 300 s)
+// postgres-suite: postgres-182 (estimate 387 s)
 /**
  * EXT-FIELDS-1: every added field kind on item, location, party, purchase and
  * sales order holds its value while the item is received, reserved, shipped

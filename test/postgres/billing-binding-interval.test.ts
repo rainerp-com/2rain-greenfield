@@ -1,4 +1,4 @@
-// postgres-suite: postgres-304 (estimate 96 s)
+// postgres-suite: postgres-177 (estimate 89 s)
 /**
  * BILLING-BINDINGS slice 1a on PostgreSQL: a release whose binding was made
  * by the Customize member bindRatePlan (not by hand) bills by the agreed

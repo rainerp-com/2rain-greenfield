@@ -1,4 +1,4 @@
-// postgres-suite: postgres-136 (estimate 325 s)
+// postgres-suite: postgres-34 (estimate 651 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { businesses } from '../helpers/dispatch-definition.js';

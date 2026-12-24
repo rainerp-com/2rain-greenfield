@@ -1,4 +1,4 @@
-// postgres-suite: postgres-359 (estimate 244 s)
+// postgres-suite: postgres-427 (estimate 244 s)
 /**
  * LOT-SERIAL-1 (ADR-0016 v2): the tracking number is the fourth
  * member of stock identity, and the posting kernel refuses it in-transaction:

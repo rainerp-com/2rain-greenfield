@@ -1,4 +1,4 @@
-// postgres-suite: postgres-200 (estimate 219 s)
+// postgres-suite: postgres-376 (estimate 269 s)
 /**
  * RENTAL-INVOICE-JOURNEY-1: one rental, end to end, through the real writers.
  * A hire (tenant-built agreement) is a tracked Booking slot and is billed by a

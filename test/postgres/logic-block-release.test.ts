@@ -1,4 +1,4 @@
-// postgres-suite: postgres-161 (estimate 10 s)
+// postgres-suite: postgres-127 (estimate 17 s)
 /**
  * SANDBOXED-LOGIC-2, owner ruling 3, on PostgreSQL: release verification
  * runs every logic block of a release against its own examples through the

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-60 (estimate 450 s)
+// postgres-suite: postgres-89 (estimate 508 s)
 import assert from 'node:assert/strict';
 import { decodeEntities } from '../helpers/visible-text.js';
 import { assertReviewerApprovals } from '../helpers/staff-passkey-review.js';

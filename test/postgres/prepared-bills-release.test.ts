@@ -1,4 +1,4 @@
-// postgres-suite: postgres-226 (estimate 150 s)
+// postgres-suite: postgres-222 (estimate 357 s)
 /**
  * REPEAT-BILL-1 on PostgreSQL, over releases: prices published and a period issued
  * BEFORE the change is added stay as they are, the next period is prepared after

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-338 (estimate 150 s)
+// postgres-suite: postgres-63 (estimate 561 s)
 /**
  * REPEAT-BILL-1 on PostgreSQL, 250.00 a month from January to June with something
  * changed on the way: another price list, a price of the customer's own, another

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-12 (estimate 670 s)
+// postgres-suite: postgres-28 (estimate 686 s)
 import { unseatOwner } from '../helpers/staff-books-start.js';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';

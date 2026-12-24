@@ -1,4 +1,4 @@
-// postgres-suite: postgres-155 (estimate 90 s)
+// postgres-suite: postgres-348 (estimate 193 s)
 /**
  * PAUSE-RENT-1 beside FEE-28-1 and BILL-AT-CAP-1: time that is not charged, on
  * a rule that bills early once the 28-day price is reached, with percentages of

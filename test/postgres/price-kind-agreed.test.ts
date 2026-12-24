@@ -1,4 +1,4 @@
-// postgres-suite: postgres-316 (estimate 200 s)
+// postgres-suite: postgres-70 (estimate 546 s)
 /**
  * PRICE-KIND-1, review round 1, on PostgreSQL: a price agreed on a record in
  * the middle of it. The time stays one stretch: what is still to be charged is

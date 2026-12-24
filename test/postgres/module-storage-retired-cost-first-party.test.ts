@@ -1,4 +1,4 @@
-// postgres-suite: postgres-365 (estimate 282 s)
+// postgres-suite: postgres-350 (estimate 282 s)
 // STORAGE-RETIRE-2 (review M2): the cost of accounting abandoned changes,
 // measured on the REAL first-party application, inside the storage lock.
 // A `prepare` holds the one storage advisory lock from its first statement to

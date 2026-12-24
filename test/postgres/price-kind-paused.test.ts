@@ -1,4 +1,4 @@
-// postgres-suite: postgres-326 (estimate 130 s)
+// postgres-suite: postgres-152 (estimate 419 s)
 /**
  * PRICE-KIND-1 beside PAUSE-RENT-1 and FEE-28-1 on PostgreSQL: a price agreed
  * on a record in the middle of it, with time that is not charged and with a

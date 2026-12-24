@@ -1,4 +1,4 @@
-// postgres-suite: postgres-287 (estimate 150 s)
+// postgres-suite: postgres-249 (estimate 144 s)
 /**
  * LOT-SERIAL-2, review round 1: 600 serials of one item at one place. A page
  * lists the first hundred, says how many there are, and any other is typed;

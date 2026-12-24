@@ -1,4 +1,4 @@
-// postgres-suite: postgres-310 (estimate 60 s)
+// postgres-suite: postgres-202 (estimate 106 s)
 /**
  * SCHED-3A end to end: a leased occurrence acts through the application's own
  * gateways on the seeded release. The robot has no rights; what it may do is its

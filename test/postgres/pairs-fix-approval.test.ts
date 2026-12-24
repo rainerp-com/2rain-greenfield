@@ -1,4 +1,4 @@
-// postgres-suite: postgres-349 (estimate 290 s)
+// postgres-suite: postgres-402 (estimate 225 s)
 /**
  * PAIRS-FIX-1: an owner clicks an approval onto an order that already takes
  * stock. The form asks in which stages Take works; approval and answer are one

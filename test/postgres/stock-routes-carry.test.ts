@@ -1,4 +1,4 @@
-// postgres-suite: postgres-310 (estimate 60 s)
+// postgres-suite: postgres-117 (estimate 29 s)
 /**
  * STOCK-BOOKS-CARRY-2: what the go-live switch does to the stored rows that
  * say a stock action is enabled (`stock_routes_carry`).

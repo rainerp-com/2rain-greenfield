@@ -1,4 +1,4 @@
-// postgres-suite: postgres-340 (estimate 170 s)
+// postgres-suite: postgres-55 (estimate 576 s)
 /**
  * REPEAT-BILL-1 on PostgreSQL, what must never happen: a period prepared twice
  * (two workers, a lost answer, a person pressing at the same moment), a person's
