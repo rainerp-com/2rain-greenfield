@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 
 import {
   applyCustomizationPatches,
+  draftTimeEntries,
   parseCustomizationPatch,
   preparePatchForRecording,
   type CustomizationPatch,
@@ -144,6 +145,19 @@ export const ownJobs = {
   ownBy: relation(`${JOB}_technician`),
 };
 
+/** People clock in and out on a job. */
+export const clockOnJobs = (
+  authored: Row,
+  chain: readonly CustomizationPatch[],
+) => {
+  const drafted = draftTimeEntries(
+    authored as never,
+    { entityId: entity(JOB) },
+    chain as never,
+  );
+  return drafted.length === 1 ? drafted[0] : set(drafted);
+};
+
 let shipped: Row | undefined;
 const recorded = (change: unknown): CustomizationPatch => {
   const parsed = parseCustomizationPatch(change);
@@ -152,6 +166,8 @@ const recorded = (change: unknown): CustomizationPatch => {
     (parsed as { patch: CustomizationPatch }).patch,
   );
 };
+/** A change as it is, or one drafted on the shop as it then stands. */
+type Drafted = (authored: Row, chain: readonly CustomizationPatch[]) => unknown;
 type Change = unknown;
 /** The shop after `changes`, or what the last one is refused with. */
 export function shop(...changes: readonly Change[]): {
@@ -165,7 +181,9 @@ export function shop(...changes: readonly Change[]): {
   let done = applyCustomizationPatches(shipped, chain);
   assert.equal(done.status, 'applied', JSON.stringify(done).slice(0, 900));
   let authored = (done as unknown as { authored: Row }).authored;
-  for (const change of [technicianRole(authored), ...changes]) {
+  for (const given of [technicianRole(authored), ...changes]) {
+    const change =
+      typeof given === 'function' ? (given as Drafted)(authored, chain) : given;
     chain.push(recorded(change));
     done = applyCustomizationPatches(shipped, chain);
     if (done.status !== 'applied')

@@ -2845,6 +2845,11 @@ async function authorizeRollups(
     const others = [rollup, rollup.aggregandTotal].some(
       (total) =>
         total &&
+        // The hours clocked on this very record are the record's own.
+        !(
+          isTimeEntryRollup(total) &&
+          total.lineEntityId === definition.sourceEntityId
+        ) &&
         readsOthersRecords(own, definition.sourceEntityId, total.lineEntityId),
     );
     if (narrowed || others || (only && !only.has(rollup.fieldId))) {

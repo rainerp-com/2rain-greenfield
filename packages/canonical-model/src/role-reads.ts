@@ -84,9 +84,10 @@ const OWN_PARTS: ReadonlySet<string> = new Set([
   'storageMappings',
   'surfaces',
 ]);
-/** What an action or a page of the type may not be: it reads beside the gate. */
+/** What an action or a page of the type may not be: it reads beside the gate.
+ * The time clock and the work log read through the record's own get. */
 const OWN_EXCEPT: readonly RegExp[] = [
-  /^operations\[\]\.(?:booking|custody|documentPosting|lineFill|lineStock|openItem|openItemApplication|opens|progress|stockCost|structure|timeClock|workLog)\./u,
+  /^operations\[\]\.(?:booking|custody|documentPosting|lineFill|lineStock|openItem|openItemApplication|opens|progress|stockCost|structure)\./u,
   /^surfaces\[\]\.(?:calendarResourceRows|launcher|map|measure|timeline)\./u,
   /^stateMachines\[\]\.transitions\[\]\.(?:approval|linkedSteps)/u,
 ];
@@ -95,6 +96,8 @@ const OWN_EXCEPT: readonly RegExp[] = [
 const OWN_NAMED_BY_OTHERS: readonly RegExp[] = [
   // What the platform tries on a new release, on records of its own.
   /^assertions\[\]\.invocation\./u,
+  // An action a role loses: it names the action, and shows nothing.
+  /^operationRoleNarrowings\[\]\.operationId$/u,
   /^relations\[\]\.(?:relationId|sourceEntity\.targetId|targetEntity\.targetId)$/u,
   /^rollups\[\]\./u,
   /^surfaces\[\]\.report\.body\./u,
@@ -108,6 +111,7 @@ const OWN_NAMED_BY_OTHERS: readonly RegExp[] = [
 /** What an owner calls each part of the application. */
 const PART_WORDS: Readonly<Record<string, string>> = {
   billingPlans: 'a price or billing rule',
+  costObjects: 'the cost of a record',
   connectorBindings: 'an address looked up on a map',
   customerLinks: 'a link sent to a customer',
   documentCategories: 'the files of a record',

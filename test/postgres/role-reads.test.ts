@@ -17,6 +17,7 @@ import { COMPANY, NS } from '../agent/agent-world.js';
 import {
   field,
   hide,
+  clockOnJobs,
   JOB,
   MACHINE,
   MARGIN,
@@ -35,7 +36,12 @@ const FIGURES = /731|168\.75|40\.5|59\.5/u;
 let shared: ReturnType<typeof shop> | undefined;
 const world = () => (shared ??= shop());
 async function shop() {
-  const w = await roleReadsWorld('role-reads', hide(MACHINE, PRICE), ownJobs);
+  const w = await roleReadsWorld(
+    'role-reads',
+    hide(MACHINE, PRICE),
+    ownJobs,
+    clockOnJobs,
+  );
   const machineOf = (name: string, purchase: string, sell: string) =>
     w.made(MACHINE, {
       name,
@@ -343,6 +349,18 @@ test('nothing can be done with another person’s record, by a direct call eithe
   );
 });
 
+test('the time clock works on the own jobs, and on no other', async () => {
+  const w = await world();
+  const opened = await w.clockIn(w.ben, JOB, w.mine);
+  assert.equal(opened.state, 'open', JSON.stringify(opened));
+  assert.equal((await w.entries('buyer', JOB, w.mine)).length, 1);
+  assert.match(await w.said(w.clockIn(w.ben, JOB, w.hers)), /denied/u);
+  await w.clockIn(w.ana, JOB, w.hers);
+  assert.equal((await w.entries('manager', JOB, w.hers)).length, 1);
+  assert.equal((await w.entries('buyer', JOB, w.hers)).length, 0);
+  await w.settle();
+});
+
 test('the assistant reads and does no more than the person it works for', async () => {
   const w = await world();
   const assistantOf = (actor: 'manager' | 'buyer') =>
@@ -387,7 +405,7 @@ test('the assistant reads and does no more than the person it works for', async 
       { operationId: `${NS}:operation.${JOB}_action_finish`, target: w.hers },
     ],
   });
-  assert.equal(planned.isError, true, JSON.stringify(planned.content));
+  assert.match(JSON.stringify(planned.content), /refused/u);
   assert.doesNotMatch(JSON.stringify(planned.content), /Bravo/u);
 });
 
