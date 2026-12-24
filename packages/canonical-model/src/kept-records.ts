@@ -5,9 +5,11 @@
  *
  * - `whileLinked`: while the record this one links to is in one of the named
  *   states, a record of this type in one of its own named states stays as it
- *   is ("while the Job is Agreed, a Section that is Part of the job"). Every
- *   write is refused but the record's own actions: edit, archive, restore,
- *   another link, and every write of its lines.
+ *   is ("while the Job is Agreed, a Section that is Part of the job"): no edit,
+ *   archive, restore or other link, and no write of its lines. Nothing joins
+ *   or leaves them either: an action into or out of those states is refused
+ *   but for the ones the owner names (an extra is approved, and withdrawn),
+ *   and a new record is linked there only where such an action lets it in.
  * - `afterArchive`: links to this type that stay when a record of it is
  *   archived ("a labour type is no longer offered"). Old records keep it and
  *   can still be edited and restored; a new choice of it is refused, as of any
@@ -49,6 +51,8 @@ const declaredWhile = {
   linkedStateIds: ids(12),
   /** States of this record type. */
   stateIds: ids(12),
+  /** Transitions of this type that still lead into or out of those states. */
+  transitionIds: z.array(id).max(24),
 };
 export const KeptWhileDefinition = z.strictObject(declaredWhile);
 export type KeptWhileDefinition = z.infer<typeof KeptWhileDefinition>;
@@ -67,6 +71,9 @@ const CompiledKeptWhile = z.strictObject({
   stateFieldId: id,
   linkedEntityId: id,
   linkedStateFieldId: id,
+  /** One of the named actions lets a record in from outside, so a new one may
+   * be linked while the linked record stands there. */
+  open: z.boolean(),
   /** Its line tables, and the line tables of those, each by its parent link. */
   lines: z.array(
     z.strictObject({ entityId: id, relationId: id, parentEntityId: id }),
@@ -146,7 +153,22 @@ export interface KeptWhileLink {
   /** The states either side offers: never the first one. */
   readonly linkedStateIds: readonly string[];
   readonly stateIds: readonly string[];
+  /** Every action of this record type. */
+  readonly transitions: readonly {
+    readonly id: string;
+    readonly label: string;
+    readonly from: string;
+    readonly to: string;
+  }[];
 }
+/** The actions that lead into or out of a set of stages. */
+export const crossing = (
+  transitions: KeptWhileLink['transitions'],
+  stateIds: readonly string[],
+) =>
+  transitions.filter(
+    ({ from, to }) => stateIds.includes(from) !== stateIds.includes(to),
+  );
 export function keptWhileLinks(
   revision: unknown,
   entityId: string,
@@ -182,6 +204,12 @@ export function keptWhileLinks(
             ),
             linkedStateIds: later(linked),
             stateIds: later(machine),
+            transitions: rows(machine, 'transitions').map((t) => ({
+              id: String(t.transitionId),
+              label: String(t.label),
+              from: target(t.fromState),
+              to: target(t.toState),
+            })),
           },
         ]
       : [];
@@ -276,7 +304,14 @@ export function keptRecordsProblem(
       return (
         link &&
         one.stateIds.every((state) => link.stateIds.includes(state)) &&
-        one.linkedStateIds.every((state) => link.linkedStateIds.includes(state))
+        one.linkedStateIds.every((state) =>
+          link.linkedStateIds.includes(state),
+        ) &&
+        one.transitionIds.every((move) =>
+          crossing(link.transitions, one.stateIds).some(
+            ({ id }) => id === move,
+          ),
+        )
       );
     });
     if (
@@ -286,7 +321,7 @@ export function keptRecordsProblem(
     )
       return {
         subject,
-        rule: 'a record is kept while a record it links to is in a stage: one link each, to a type with stages that the same company owns and people can read, and never in the first stage of either type',
+        rule: 'a record is kept while a record it links to is in a stage: one link each, to a type with stages that the same company owns and people can read, never in the first stage of either type, and with actions only that lead into or out of the kept stages',
       };
     const ending = new Set(
       endingLinks(revision, entityId).map((r) => String(r.relationId)),
@@ -315,6 +350,13 @@ export function compiledKeptRecords(
             relationId: one.relationId,
             linkedStateIds: [...one.linkedStateIds],
             stateIds: [...one.stateIds],
+            transitionIds: [...one.transitionIds],
+            open: link.transitions.some(
+              ({ id, from, to }) =>
+                one.transitionIds.includes(id) &&
+                one.stateIds.includes(to) &&
+                !one.stateIds.includes(from),
+            ),
             stateFieldId: link.stateFieldId,
             linkedEntityId: link.linkedEntityId,
             linkedStateFieldId: link.linkedStateFieldId,
@@ -339,9 +381,10 @@ const list = (labels: readonly string[], word: 'and' | 'or') =>
 export function keptWhileWords(
   definition: unknown,
   entityId: string,
-  rule: Pick<CompiledKeptWhile, 'linkedStateIds' | 'stateIds'> & {
-    readonly linkedEntityId: string;
-  },
+  rule: Pick<
+    CompiledKeptWhile,
+    'linkedStateIds' | 'stateIds' | 'transitionIds' | 'linkedEntityId'
+  >,
 ) {
   const label = (of: string) =>
     String(
@@ -353,16 +396,18 @@ export function keptWhileWords(
     rows(machine(of), 'states')
       .filter((s) => wanted.includes(String(s.stateId)))
       .map((s) => String(s.label));
-  /** The actions that lead out of these states of a type. */
-  const waysOut = (of: string, from: readonly string[]) => [
+  const moves = rows(machine(entityId), 'transitions').map((t) => ({
+    id: String(t.transitionId),
+    label: String(t.label),
+    from: target(t.fromState),
+    to: target(t.toState),
+  }));
+  const across = crossing(moves, rule.stateIds);
+  const named = (allowed: boolean) => [
     ...new Set(
-      rows(machine(of), 'transitions')
-        .filter(
-          (t) =>
-            from.includes(target(t.fromState)) &&
-            !from.includes(target(t.toState)),
-        )
-        .map((t) => String(t.label)),
+      across
+        .filter(({ id }) => rule.transitionIds.includes(id) === allowed)
+        .map((move) => move.label),
     ),
   ];
   return {
@@ -370,8 +415,25 @@ export function keptWhileWords(
     linked: label(rule.linkedEntityId),
     states: states(entityId, rule.stateIds),
     linkedStates: states(rule.linkedEntityId, rule.linkedStateIds),
-    own: waysOut(entityId, rule.stateIds),
-    back: waysOut(rule.linkedEntityId, rule.linkedStateIds),
+    /** Its actions into or out of the kept stages: still possible, and not. */
+    allowed: named(true),
+    stopped: named(false),
+    open: across.some(
+      ({ id, to }) =>
+        rule.transitionIds.includes(id) && rule.stateIds.includes(to),
+    ),
+    /** The linked type's actions out of its named stages. */
+    back: [
+      ...new Set(
+        rows(machine(rule.linkedEntityId), 'transitions')
+          .filter(
+            (t) =>
+              rule.linkedStateIds.includes(target(t.fromState)) &&
+              !rule.linkedStateIds.includes(target(t.toState)),
+          )
+          .map((t) => String(t.label)),
+      ),
+    ],
   };
 }
 type Words = ReturnType<typeof keptWhileWords>;
@@ -380,27 +442,40 @@ const quoted = (labels: readonly string[], word: 'and' | 'or') =>
     labels.map((one) => `“${one}”`),
     word,
   );
+const wayBack = (w: Words) =>
+  w.back.length
+    ? ` To change it, first use ${quoted(w.back, 'or')} on the ${w.linked}.`
+    : '';
 
 export const KEPT_SENTENCES = Object.freeze({
   /** What the owner, the assistant and the approver read. */
   whileLinked: (w: Words) =>
-    `While the linked ${w.linked} is ${list(w.linkedStates, 'or')}, a ${w.type} record that is ${list(w.states, 'or')} stays as it is: nobody can edit, archive or restore it, link it to another ${w.linked}, or add, change or remove its lines. A ${w.type} record in another stage is not affected. ${
-      w.own.length
-        ? `Its own actions still work, and ${quoted(w.own, 'and')} ${w.own.length > 1 ? 'take' : 'takes'} it out of ${w.states.length > 1 ? 'these stages' : 'this stage'}: put a rule on ${w.own.length > 1 ? 'them' : 'it'} if that must wait too.`
-        : 'No action of its own takes it out of there.'
-    }`,
+    [
+      `While the linked ${w.linked} is ${list(w.linkedStates, 'or')}, a ${w.type} record that is ${list(w.states, 'or')} stays as it is: nobody can edit, archive or restore it, link it to another ${w.linked}, or add, change or remove its lines.`,
+      ...(w.stopped.length
+        ? [
+            `${quoted(w.stopped, 'and')} ${w.stopped.length > 1 ? 'are' : 'is'} refused then too.`,
+          ]
+        : []),
+      ...(w.allowed.length
+        ? [
+            `${quoted(w.allowed, 'and')} still ${w.allowed.length > 1 ? 'work' : 'works'}, and ${w.allowed.length > 1 ? 'change' : 'changes'} what is ${list(w.states, 'or')}.`,
+          ]
+        : []),
+      w.open
+        ? `A new ${w.type} record can still be made there.`
+        : `No other ${w.type} record can be made or linked there.`,
+    ].join(' '),
   whileLinkedEnds: (w: Words) =>
-    `A ${w.type} record no longer stays as it is while the linked ${w.linked} is ${list(w.linkedStates, 'or')}: it can be edited, archived and restored again.`,
-  /** The refusal. It says the rule and not where the linked record stands,
+    `A ${w.type} record no longer stays as it is while the linked ${w.linked} is ${list(w.linkedStates, 'or')}: it can be edited, archived and restored again, and others can join it.`,
+  /** The refusals. They say the rule and not where the linked record stands,
    * which the person may not be allowed to know. */
   refused: (w: Words) =>
-    `This ${w.type} record is ${list(w.states, 'or')}. While its ${w.linked} is ${list(w.linkedStates, 'or')} it stays as it was agreed, with its lines. Nothing was changed.${
-      w.back.length
-        ? ` To change it, first use ${quoted(w.back, 'or')} on the ${w.linked}.`
-        : ''
-    }`,
+    `This ${w.type} record is ${list(w.states, 'or')}. While its ${w.linked} is ${list(w.linkedStates, 'or')} it stays as it was agreed, with its lines. Nothing was changed.${wayBack(w)}`,
+  joins: (w: Words) =>
+    `While a ${w.linked} is ${list(w.linkedStates, 'or')}, no ${w.type} record joins it or leaves it. Nothing was changed.${wayBack(w)}`,
   busy: (w: Words) =>
-    `The ${w.linked} of this ${w.type} record is being changed by somebody else at this moment. Nothing was changed. Try again.`,
+    `Somebody is working on this ${w.linked} at the moment. Nothing was changed. Try again.`,
   afterArchive: (type: string, holders: readonly string[]) =>
     `A ${type} record can be archived while ${list(holders, 'and')} still name it: it is then no longer offered. Old ${list(holders, 'and')} keep it, with its name and what they read from it, and can still be edited. Nobody can choose it for a new one. Restoring it offers it again.`,
   afterArchiveEnds: (type: string, holders: readonly string[]) =>

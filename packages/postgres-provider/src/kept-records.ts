@@ -3,7 +3,7 @@
  * (`whileLinked` of `canonical-model/kept-records.ts`). Asked in the one place
  * every write of a record is prepared, under the record's own lock, with the
  * linked record held still: an Agree and an Archive at one moment cannot both
- * win. A move of the record is its own action and is not asked about.
+ * win.
  */
 import type { PoolClient, QueryResultRow } from 'pg';
 
@@ -26,6 +26,14 @@ export interface KeptWrite {
   readonly relations: Readonly<Record<string, string | null>>;
   readonly linkSet?:
     { readonly relationId: string; readonly target: string | null } | undefined;
+  /** The move it makes, if it is one. */
+  readonly move?:
+    | {
+        readonly transitionId: string;
+        readonly from: string;
+        readonly to: string;
+      }
+    | undefined;
   /** The platform keeping a stored total current: no person's edit. */
   readonly totalsOnly: boolean;
 }
@@ -74,11 +82,16 @@ export async function requireNotKept(
   write: KeptWrite,
   refuse: (message: string) => Error,
 ): Promise<void> {
-  if (write.effectKind === 'transitionStateEffect' || write.totalsOnly) return;
-  const rules = keptRules(catalog).filter(
-    ({ entityId, rule }) =>
-      entityId === write.entityId ||
-      rule.lines.some((line) => line.entityId === write.entityId),
+  if (write.totalsOnly) return;
+  const { move } = write;
+  const rules = keptRules(catalog).filter(({ entityId, rule }) =>
+    move
+      ? // An action of a line is the work itself, and changes no record's stage.
+        entityId === write.entityId &&
+        rule.stateIds.includes(move.from) !== rule.stateIds.includes(move.to) &&
+        !rule.transitionIds.includes(move.transitionId)
+      : entityId === write.entityId ||
+        rule.lines.some((line) => line.entityId === write.entityId),
   );
   if (!rules.length) return;
   const entityOf = (entityId: string): Entity => {
@@ -121,44 +134,55 @@ export async function requireNotKept(
     let at = write.entityId;
     let id: string | null = write.recordId;
     let creating = write.effectKind === 'createRecordEffect';
-    // A new record starts in the first stage, which is never kept.
-    if (at === entityId && creating) continue;
-    while (at !== entityId && id !== null) {
-      const line: CompiledKeptWhile['lines'][number] = rule.lines.find(
-        (one) => one.entityId === at,
-      )!;
-      id = creating
-        ? (write.relations[line.relationId] ?? null)
-        : ((
-            await read<{ parent: string | null }>(
-              entityOf(at),
-              id,
-              `${linkOf(at, line.relationId)}::text AS parent`,
-              '',
-            )
-          )?.parent ?? null);
-      creating = false;
-      at = line.parentEntityId;
-    }
-    // No such record: the write's own checks say that.
-    if (id === null) continue;
-    const own = entityOf(entityId);
-    const record = await read<{ state: string | null; linked: string | null }>(
-      own,
-      id,
-      `${stateOf(own, rule.stateFieldId)}::text AS state,
+    const relinks =
+      write.entityId === entityId &&
+      write.linkSet?.relationId === rule.relationId;
+    /** Taken off one record and put on another: either may be agreed. */
+    const linked = new Set<string | null>();
+    let kept = false;
+    if (at === entityId && creating) {
+      // A new record starts in the first stage, which is never kept.
+      if (rule.open) continue;
+      linked.add(write.relations[rule.relationId] ?? null);
+    } else {
+      while (at !== entityId && id !== null) {
+        const line: CompiledKeptWhile['lines'][number] = rule.lines.find(
+          (one) => one.entityId === at,
+        )!;
+        id = creating
+          ? (write.relations[line.relationId] ?? null)
+          : ((
+              await read<{ parent: string | null }>(
+                entityOf(at),
+                id,
+                `${linkOf(at, line.relationId)}::text AS parent`,
+                '',
+              )
+            )?.parent ?? null);
+        creating = false;
+        at = line.parentEntityId;
+      }
+      // No such record: the write's own checks say that.
+      if (id === null) continue;
+      const own = entityOf(entityId);
+      const record = await read<{
+        state: string | null;
+        linked: string | null;
+      }>(
+        own,
+        id,
+        `${stateOf(own, rule.stateFieldId)}::text AS state,
               ${linkOf(entityId, rule.relationId)}::text AS linked`,
-      write.entityId === entityId ? 'FOR NO KEY UPDATE' : 'FOR SHARE',
-    );
-    if (!record || !rule.stateIds.includes(record.state ?? '')) continue;
-    // Taken off the old one and put on the new one: either may be agreed.
-    const linked = new Set([
-      record.linked,
-      ...(write.entityId === entityId &&
-      write.linkSet?.relationId === rule.relationId
-        ? [write.linkSet.target]
-        : []),
-    ]);
+        write.entityId === entityId ? 'FOR NO KEY UPDATE' : 'FOR SHARE',
+      );
+      if (!record) continue;
+      kept = rule.stateIds.includes(record.state ?? '');
+      // One that is not agreed itself may be written; what it may not do is
+      // join or leave.
+      if (!kept && !move && !(relinks && !rule.open)) continue;
+      linked.add(record.linked);
+      if (relinks) linked.add(write.linkSet!.target);
+    }
     const words = () => keptWhileWords(labels, entityId, rule);
     const other = entityOf(rule.linkedEntityId);
     for (const linkedId of linked) {
@@ -179,7 +203,11 @@ export async function requireNotKept(
         throw error;
       }
       if (now && rule.linkedStateIds.includes(now.state ?? ''))
-        throw refuse(KEPT_SENTENCES.refused(words()));
+        throw refuse(
+          kept
+            ? KEPT_SENTENCES.refused(words())
+            : KEPT_SENTENCES.joins(words()),
+        );
     }
   }
 }

@@ -20,6 +20,8 @@ export interface KeptWhileOffer {
   /** Never the first stage of either: a new record starts there. */
   readonly states: readonly Stage[];
   readonly linkedStates: readonly Stage[];
+  /** The actions that lead from one stage to another one, with where. */
+  readonly actions: readonly Stage[];
 }
 
 const states = z.array(draftId).max(12);
@@ -35,6 +37,8 @@ export const KeptWhilePatch = z.strictObject({
   linkedStates: states,
   /** Stages of this record type whose records then stay as they are. */
   states,
+  /** Its actions that may still lead into or out of those stages. */
+  actions: z.array(draftId).max(24),
 });
 
 type Row = Record<string, unknown>;
@@ -66,6 +70,10 @@ export function keptWhileOffers(
           linkedLabel: nameOf(link.linkedEntityId),
           states: stages(link.stateIds),
           linkedStates: stages(link.linkedStateIds),
+          actions: link.transitions.map((move) => ({
+            id: move.id,
+            label: `${move.label} (${labels.get(move.from) ?? move.from} to ${labels.get(move.to) ?? move.to})`,
+          })),
         }));
     })
     .sort((left, right) => left.label.localeCompare(right.label));
@@ -79,7 +87,7 @@ export const keptWhileKind = defineChangeKind({
     code: 'CUSTOMIZE_KEPT_WHILE_INVALID',
     repairable: true,
     rules: [
-      `declareKeptWhile names a listed record type you built, one of its listed links, and listed stages of both sides. The first stage of either is never listed. Choose at least one stage of each side, or none at all to take the rule off again. A record type has at most ${String(MAX_KEPT_WHILE)} such rules, one for each link. It is refused when it changes nothing.`,
+      `declareKeptWhile names a listed record type you built, one of its listed links, and listed stages of both sides. The first stage of either is never listed. Choose at least one stage of each side, or none at all to take the rule off again. actions lists only listed actions that lead into or out of the chosen states. A record type has at most ${String(MAX_KEPT_WHILE)} such rules, one for each link. It is refused when it changes nothing.`,
     ],
   },
   replayEntity: (patch) => patch.entity,
@@ -88,7 +96,7 @@ export const keptWhileKind = defineChangeKind({
   drafter: {
     input: KeptWhilePatch,
     guidance:
-      'Use declareKeptWhile when what was agreed must stay ("an agreed section cannot be removed from the job", "nobody takes a kit off a confirmed order"). While the record a listed link names is in one of linkedStates, a record of this type in one of states cannot be edited, archived, restored or linked elsewhere, and its lines cannot be added to, changed or removed. Its own actions still work, so the person who wants an action to wait as well needs guardMove too. It names stages by their listed IDs. Both lists empty takes the rule of that link off again. Publishing adds no permissions and changes no record.',
+      'Use declareKeptWhile when what was agreed must stay ("an agreed section cannot be removed from the job", "nobody takes a kit off a confirmed order"). While the record a listed link names is in one of linkedStates, a record of this type in one of states cannot be edited, archived, restored or linked elsewhere, and its lines cannot be added to, changed or removed. No other record of the type can be linked there, and its actions into or out of those states are refused, except the ones listed in actions: list there the action that approves an extra and the one that withdraws it, if the person wants extras; otherwise leave actions empty. It names stages and actions by their listed IDs. All three lists empty takes the rule of that link off again. Publishing adds no permissions and changes no record.',
     examples: [
       {
         kind: 'declareKeptWhile',
@@ -96,6 +104,7 @@ export const keptWhileKind = defineChangeKind({
         link: 'northstar.app:relation.custom_example_parts_example',
         linkedStates: ['northstar.app:state.custom_example_agreed'],
         states: ['northstar.app:state.custom_example_parts_included'],
+        actions: [],
       },
     ],
   },
@@ -122,6 +131,17 @@ export const keptWhileKind = defineChangeKind({
           (offer as KeptWhileOffer).states.map((state) => ({
             value: state.id,
             label: state.label,
+          })),
+      },
+      {
+        name: 'actions',
+        label:
+          'Nothing joins or leaves it meanwhile, but by these actions (for an extra that is approved later, for example)',
+        control: 'checkboxes',
+        options: (offer) =>
+          (offer as KeptWhileOffer).actions.map((action) => ({
+            value: action.id,
+            label: action.label,
           })),
       },
     ],

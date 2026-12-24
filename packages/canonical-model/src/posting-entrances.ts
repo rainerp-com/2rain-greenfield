@@ -12,8 +12,15 @@ import { active, rows, target, type Json } from './record-fact.js';
 export interface UnpostedEntrance {
   /** The posting rule and the action that enters beside it. */
   readonly key: string;
+  readonly entityId: string;
   readonly rule: string;
+  /** The same of an app that has it already. */
+  readonly stands: string;
 }
+
+/** Said before the yes of such an action, and to whoever approves a change. */
+export const unpostedSentence = (move: string, post: string): string =>
+  `${move} does not write to the books: only ${post} posts.`;
 
 export function unpostedEntrances(revision: unknown): UnpostedEntrance[] {
   return rows(revision, 'postingRules').flatMap((rule) => {
@@ -53,7 +60,45 @@ export function unpostedEntrances(revision: unknown): UnpostedEntrance[] {
       )
       .map((move) => ({
         key: `${String(rule.ruleId)}:${String(move.transitionId)}`,
+        entityId: String(rule.sourceTypeId),
+        stands: `${type}: ${unpostedSentence(label(move), label(post))}`,
         rule: `${label(move)} would bring ${type} to ${there} and post nothing to the books: only ${label(post)} posts there. Let it lead to another stage, or let one later action post that every ${type} record goes through.`,
       }));
   });
+}
+
+/**
+ * What the review of one move says of it, from the released catalogs: it goes
+ * into the stage of a posting step and is not that step. Null for any other.
+ */
+export function unpostedMoveSentence(
+  queryCatalog: unknown,
+  operationCatalog: unknown,
+  operationId: string,
+): string | null {
+  const operations = rows(operationCatalog, 'operations').filter(active);
+  const move = operations.find((op) => op.operationId === operationId);
+  const effect = move?.effect as Json | undefined;
+  if (effect?.kind !== 'transitionStateEffect') return null;
+  const rules = rows((queryCatalog as Json | null)?.postingRules, 'rules');
+  for (const rule of rules) {
+    const post = rule.post as Json | undefined;
+    if (
+      rule.retired === true ||
+      rule.sourceTypeId !== target(effect.entity) ||
+      post?.toStateId !== effect.toStateId ||
+      post?.transitionId === target(effect.transition)
+    )
+      continue;
+    const step = operations.find(
+      (op) =>
+        target((op.effect as Json | undefined)?.transition) ===
+        post?.transitionId,
+    );
+    return unpostedSentence(
+      'This action',
+      `“${String(step?.label ?? 'the other action')}”`,
+    );
+  }
+  return null;
 }

@@ -13,6 +13,7 @@ import {
   type DocumentMatchTarget,
   documentMatchTargets,
 } from './document-match-targets.js';
+import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import type { BookingSetTarget } from './booking-set.js';
 import type { KeptWhileOffer } from './change-kinds/declare-kept-while.js';
 import type { KeptLinksOffer } from './change-kinds/declare-kept-links.js';
@@ -421,6 +422,9 @@ export interface CustomizationTargets {
    * the drafter reads `postingRuleTargets`).
    */
   readonly postingRuleForms?: readonly PostingRuleFormTarget[];
+  /** JOB-RIGHT-1: actions into the stage that posts, which post nothing (screen
+   * only): what an app has from before such an action was refused. */
+  readonly unpostedActions?: readonly string[];
   /** P2P-1: document types declareDocumentMatch may match, with what it may name. */
   readonly documentMatchTargets?: readonly DocumentMatchTarget[];
   readonly validationTargets?: readonly LiteralValidationTarget[];
@@ -1802,9 +1806,13 @@ export function customizationTargets(definition: {
     .sort((left, right) => left.label.localeCompare(right.label));
   const matchTargets = documentMatchTargets(definition);
   const postingRuleTargets = postingRuleTargetsOf(definition, entityLabel);
+  const unpostedActions = unpostedEntrances(definition).map(
+    ({ stands }) => stands,
+  );
   const postingRuleForms = postingRuleFormsOf(definition, postingRuleTargets);
   return Object.freeze({
     ...(postingRuleTargets.length ? { postingRuleTargets } : {}),
+    ...(unpostedActions.length ? { unpostedActions } : {}),
     ...(postingRuleForms.length ? { postingRuleForms } : {}),
     ...(journalTargets.length
       ? { journalCostObjectTargets: journalTargets }

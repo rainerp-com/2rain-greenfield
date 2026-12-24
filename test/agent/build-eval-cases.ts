@@ -3768,6 +3768,20 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       reason:
         'Scored offline by a scripted model (the form and the drafter give the same member over a listed supplier bill); a BUILD_CASES case is a capped live model run, which lanes may not make.',
     },
+    // JOB-RIGHT-1: both scored offline by a scripted model through the same
+    // member the Customize form saves (test/unit/kept-records.test.ts).
+    declareKeptWhile: {
+      since: '2026-12-23',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over a listed link with stages on both sides); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
+    declareKeptLinks: {
+      since: '2026-12-23',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over listed links); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
     // SANDBOXED-LOGIC-1: scored offline by a scripted model through the
     // same member the Customize form saves (test/unit/logic-block.test.ts).
     saveLogicBlock: {

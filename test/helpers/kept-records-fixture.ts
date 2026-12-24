@@ -75,6 +75,7 @@ export const KEPT = {
     link: relation(`${SECTIONS}_job`),
     linkedStates: [state(`${JOBS}_agreed`), state(`${JOBS}_closed`)],
     states: [state(`${SECTIONS}_included`)],
+    actions: [] as readonly string[],
   },
   links: {
     kind: 'declareKeptLinks',

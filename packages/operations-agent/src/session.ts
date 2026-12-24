@@ -1,3 +1,4 @@
+import { unpostedMoveSentence } from '../../canonical-model/src/posting-entrances.js';
 import { exactSetArguments } from '../../canonical-model/src/booking-binding-schema.js';
 import {
   isOpenItemIssue,
@@ -1825,7 +1826,16 @@ export class OperationsAgentSession {
           companyId,
         )
       : null;
-    return stop ? [stop, ...looked] : looked;
+    const unposted = unpostedMoveSentence(
+      view.projections.query.payload,
+      view.projections.operation.payload,
+      operation.operationId,
+    );
+    return [
+      ...(stop ? [stop] : []),
+      ...(unposted ? [unposted] : []),
+      ...looked,
+    ];
   }
 
   // -------------------------------------------------------------------- plan

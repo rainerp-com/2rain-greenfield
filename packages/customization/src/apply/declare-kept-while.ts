@@ -1,6 +1,7 @@
 import {
   MAX_KEPT_WHILE,
   archiveOperationOf,
+  crossing,
   keptWhileLinks,
   type KeptRecordsDefinition,
 } from '../../../canonical-model/src/kept-records.js';
@@ -64,7 +65,11 @@ export function applyKeptWhile(
   const mine = (had.whileLinked ?? []).find(
     (one) => one.relationId === patch.link,
   );
-  if (!patch.states.length && !patch.linkedStates.length) {
+  if (
+    !patch.states.length &&
+    !patch.linkedStates.length &&
+    !patch.actions.length
+  ) {
     if (!mine) return refuse(`${type} has no such rule to take off.`);
     setKeeps(archive, { whileLinked: others });
     return null;
@@ -80,12 +85,23 @@ export function applyKeptWhile(
     return refuse(
       'Choose from the listed stages. The first stage of a record type is not one of them: a new record starts there and has to be filled in.',
     );
+  const across = crossing(link.transitions, patch.states);
+  const stray = patch.actions.find(
+    (one) => !across.some(({ id }) => id === one),
+  );
+  if (stray)
+    return refuse(
+      `“${link.transitions.find(({ id }) => id === stray)?.label ?? stray}” does not lead into or out of the stages you ticked, so it is not stopped. Leave it unticked.`,
+    );
   const rule = {
     relationId: patch.link,
     linkedStateIds: link.linkedStateIds.filter((state) =>
       patch.linkedStates.includes(state),
     ),
     stateIds: link.stateIds.filter((state) => patch.states.includes(state)),
+    transitionIds: across
+      .filter(({ id }) => patch.actions.includes(id))
+      .map(({ id }) => id),
   };
   if (mine && JSON.stringify(mine) === JSON.stringify(rule))
     return refuse(`${type} already stays as it is in these stages.`);

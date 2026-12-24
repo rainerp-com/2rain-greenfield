@@ -301,6 +301,7 @@ interface CustomizationStatus {
 interface CustomizationTargets {
   readonly guardMoves?: ServiceTargets['guardMoves'];
   readonly postingRuleForms?: ServiceTargets['postingRuleForms'];
+  readonly unpostedActions?: ServiceTargets['unpostedActions'];
   readonly bookingStates?: ServiceTargets['bookingStates'];
   readonly bookingRules?: ServiceTargets['bookingRules'];
   readonly lineFills?: ServiceTargets['lineFills'];
@@ -536,6 +537,7 @@ import {
 import {
   endPostingRulePreview,
   postingRuleForms,
+  unpostedActionsList,
   postingRulePreview,
   postingRuleSubmission,
 } from './customize-posting-rule.js';
@@ -2583,6 +2585,7 @@ function overviewGroups(
         linkedStepRemovalForms(targets.linkedStepRemovals ?? []) +
         openedRecordForms(targets.openedRecords ?? []) +
         openedRecordRemovalForms(targets.openedRecordRemovals ?? []) +
+        unpostedActionsList(targets.unpostedActions ?? []) +
         postingRuleForms(targets.postingRuleForms ?? []) +
         permissionForm(targets),
     },

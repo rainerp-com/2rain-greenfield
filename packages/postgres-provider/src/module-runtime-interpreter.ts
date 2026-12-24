@@ -7941,6 +7941,15 @@ async function prepareMutationOnClient(
         recordId: prepared.input.recordId,
         relations: prepared.input.relations,
         linkSet: prepared.input.linkSet,
+        ...(effect.kind === 'transitionStateEffect'
+          ? {
+              move: {
+                transitionId: effect.transition.targetId,
+                from: effect.fromStateId,
+                to: effect.toStateId,
+              },
+            }
+          : {}),
         totalsOnly: prepared.input.totalsOnly === true,
       },
       (message) =>

@@ -97,6 +97,13 @@ export function postingRuleForms(
     .join('');
 }
 
+/** JOB-RIGHT-1: actions of this app that go past a posting; none, nothing. */
+export function unpostedActionsList(actions: readonly string[]): string {
+  return actions.length
+    ? `<section class="panel" data-unposted-actions><h3>Actions that do not write to the books</h3><p>These were made before such an action was refused. They still work as they did: the record reaches its stage and nothing is posted.</p><ul>${actions.map((one) => `<li>${escapeHtml(one)}</li>`).join('')}</ul></section>`
+    : '';
+}
+
 /** A refusal of the form, naming the field the person corrects. */
 export interface PostingRuleFormRefusal {
   readonly field: string;

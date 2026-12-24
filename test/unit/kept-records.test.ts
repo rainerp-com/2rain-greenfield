@@ -84,7 +84,7 @@ test('both rules are written on the Archive operation, and taken off again to th
   const off = authored(
     KEPT.while,
     KEPT.links,
-    { ...KEPT.while, states: [], linkedStates: [] },
+    { ...KEPT.while, states: [], linkedStates: [], actions: [] },
     { ...KEPT.links, links: [] },
   );
   assert.equal(JSON.stringify(off), JSON.stringify(plain));
@@ -98,7 +98,7 @@ test('the approver reads what stays, which actions still take it out, and what i
     [stays, ends].sort().join('\n'),
     [
       'A Kinds of work record can be archived while Tasks still name it: it is then no longer offered. Old Tasks keep it, with its name and what they read from it, and can still be edited. Nobody can choose it for a new one. Restoring it offers it again.',
-      'While the linked Jobs is Agreed or Closed, a Sections record that is Included stays as it is: nobody can edit, archive or restore it, link it to another Jobs, or add, change or remove its lines. A Sections record in another stage is not affected. Its own actions still work, and “Leave out” takes it out of this stage: put a rule on it if that must wait too.',
+      'While the linked Jobs is Agreed or Closed, a Sections record that is Included stays as it is: nobody can edit, archive or restore it, link it to another Jobs, or add, change or remove its lines. “Include” and “Leave out” are refused then too. No other Sections record can be made or linked there.',
     ].join('\n'),
   );
   assert.deepEqual(keptRecordLines(ruled, ruled), []);
@@ -119,7 +119,16 @@ test('what cannot be kept is refused in words', () => {
     ],
     [[KEPT.while, KEPT.while], /already stays as it is/u],
     [
-      [{ ...KEPT.while, states: [], linkedStates: [] }],
+      [
+        {
+          ...KEPT.while,
+          actions: ['northstar.app:transition.custom_jobs_agree'],
+        },
+      ],
+      /does not lead into or out of the stages you ticked/u,
+    ],
+    [
+      [{ ...KEPT.while, states: [], linkedStates: [], actions: [] }],
       /no such rule to take off/u,
     ],
     [
