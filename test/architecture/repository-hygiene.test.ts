@@ -308,6 +308,7 @@ const suiteDefinitions = [
       'test/unit/posted-freeze.test.ts',
       'test/unit/postgres-failure-log.test.ts',
       'test/unit/posting-rule.test.ts',
+      'test/unit/prepaid-costs.test.ts',
       'test/unit/prepared-template.test.ts',
       'test/unit/price-kind-forms.test.ts',
       'test/unit/price-kind.test.ts',

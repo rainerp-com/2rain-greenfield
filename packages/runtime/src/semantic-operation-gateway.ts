@@ -1228,6 +1228,8 @@ export interface IssueReviewRequest {
   readonly application?: TargetIssueApplication;
   /** MONEY-TO-BANK-1: the cash account the person picked, by its ID. */
   readonly cashAccount?: string;
+  /** PREPAID-SPREAD-1: the bill whose remaining months are booked now. */
+  readonly endsRecord?: string;
   readonly view: IssuedRequestRuntimeView;
   readonly context: TrustedRequestContext;
   readonly definition: RegisteredCapabilityOperationDefinition;
@@ -1909,6 +1911,28 @@ export class CashAccountChoiceNeeded extends Error {
   constructor(
     reason: string,
     readonly choices: readonly CashAccountChoice[],
+  ) {
+    super(reason);
+  }
+}
+
+/** PREPAID-SPREAD-1: a bill whose cost still has months to book. */
+export interface SpreadCost {
+  readonly recordId: string;
+  /** The bill, what is left and until when, in words. */
+  readonly words: string;
+}
+/**
+ * PREPAID-SPREAD-1: no month is due, but bills still have months left, so a
+ * person may end one early. It keeps the ledger's own refusal, so a caller that
+ * cannot ask still refuses.
+ */
+export class SpreadEndChoiceNeeded extends Error {
+  override readonly name = 'SpreadEndChoiceNeeded';
+  readonly code = 'P0001' as const;
+  constructor(
+    reason: string,
+    readonly choices: readonly SpreadCost[],
   ) {
     super(reason);
   }
@@ -2787,6 +2811,7 @@ export class SemanticOperationGateway {
     cashAccount?: string,
     /** STEPS-2: false inside a confirmed list, whose own yes covers it. */
     rendered = true,
+    endsRecord?: string,
   ) {
     assertRequestRuntimeView(view);
     const definition = readPinnedOperationCatalog(view).find(
@@ -2825,6 +2850,7 @@ export class SemanticOperationGateway {
           }
         : {}),
       ...(cashAccount !== undefined && { cashAccount }),
+      ...(endsRecord !== undefined && { endsRecord }),
       view,
       context: trustedContextForRequestRuntimeView(view),
       definition,

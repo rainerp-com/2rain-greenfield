@@ -135,7 +135,8 @@ New platform tables in `db/migrations` (number taken at merge per MIGRATION-RULE
   table; the line's currency must equal the entry's. A source amount finer than the currency's minor unit is never
   rounded: it holds as "unrepresentable amount". The one computed split is recognition: earned through day D is
   floor(total x elapsed days / total days) in BigInt, and the last period takes the remainder, so a replay is
-  bit-identical.
+  bit-identical. Costs paid ahead are split in equal months (1,000.00 over three months: 333.33, 333.33, 333.34),
+  income by days.
 - **Storage invariants, checked before commit by a deferred constraint trigger:** one currency per entry, at least two
   lines, debits equal credits, every amount positive, every line's account belongs to the entry's company. A trigger
   refuses UPDATE and DELETE on both tables, and those privileges are revoked from every role.

@@ -482,6 +482,7 @@ export const reachabilityProducers = [
     'test/unit/ux-empty-wording.test.ts',
     'test/unit/withheld-list-names.test.ts',
     'test/unit/workflow-happened.test.ts',
+    'test/unit/prepaid-costs.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
