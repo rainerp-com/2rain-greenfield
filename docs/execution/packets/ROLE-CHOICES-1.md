@@ -32,22 +32,33 @@ Branch `packet/ROLE-CHOICES-1` from `origin/main` 28e63b0b0. Critical: rights. M
 - **D1** the name everywhere; a contact of another tenant is not found by list, search, picker, address, count or page (`role-choices`).
 - **D2** no right that exists today carries one own field on a page (the report and the customer-link field rights mean something else), so own fields stay closed; the form names them. First follow-up.
 - **D3** Customize names who still holds the older version and links to Decisions.
-- **D4** a missing or not final cost refuses such a person in one fixed sentence; every other refusal of the calculation loses its words too, but for three that name no figure. Slip, history and print were read in the journey.
-- **D5** tested; the form and the approver's text say it. **D6** tested with the change of rights open while the press waits: the press fails, nothing moves. **D7** said in the tick's sentence.
+- **D4** a missing or not final cost refuses such a person in one fixed sentence; every other refusal of the calculation loses its words too, but for three that name no figure. Slip and print were read in the journey.
+- **D5** tested; the form and the approver's text say it, and that putting back needs its own button and the right to view returns. **D6** tested with the change of rights open while the press waits: the press fails, nothing moves. **D7** said in the tick's sentence.
 
 ## Roles that live today
 Nothing changes for any of them, tested byte for byte. "All rights" (Admin) cannot carry a tick and keeps what it has; the form says that who needs one gets a role of chosen rights. A tick given works from the moment the role is given again; a tick taken off is lost at the go-live, also on an open page.
 
 ## Gates (sandbox: Node 22.22.2, PostgreSQL 16, Chromium of the machine)
-@@GATES@@
+- typecheck, eslint, prettier, `regen-shared --check`, boundaries, `expected-red validate` (6826 entries): clean.
+- New files: `role-choices` 12/12, `-stock` 10/10, `-files` 7/7, `-figures` 4/4, `-role` 1/1; unit `role-choices` 6/6. By clicking: `owner-clicks-role-clerk` (a hire from beginning to end, no cost), `-technician` (take, put back, item, print, boxes taken away while a press waits), `-boxes` (the owner ticks, gives, takes off; no item cost reaches the clerk): 3/3.
+- Unit: 10 files 186/186 with coverage recursion and part pairs, `company-rule` 18/18, `ai-builder-parity` green.
+- Neighbours, 28 PostgreSQL files green: migrations (10/10 on a byte-sorting cluster, as GitHub's), shared names (3), owner seat (3), engine grants, published assignment (3), holders, review requests, finished goods closed, document stock (5), line stock, take quantity, stock account set-up, attachments, reports (2), customer credit, party, proof-hire staff.
+- Architecture, all files run: what is red here needs Docker or a user who is not root (6 tests: the matrix guard and lock); the rest is green.
 
 ## Controls (`test/evidence/ROLE-CHOICES-1.expected-red.json`)
-@@CONTROLS@@
+16 of 16 run red and restored: the closed list without costs; hidden fields leave the query; what a customer owes is cut; one company's rights are not added to another's; the wait in SQL and in the worker; "all rights" takes none; a take needs its tick, in its company; the review without a figure; a digest that tells nothing; a missing cost refused; files and figures only over what the role reads; one right for each type; the approver reads it.
+
 **Re-pointed to 0294, not run here, 39** (functions restated with their text): in APPROVAL-FORM-2, BATCH-268, BUILDER-ISSUE-BOOKS-1, BUILDER-PENDING-1, BUILDER-REVIEW-1, DOC-GRANTS-1, LABOUR-COST-1, OWNER-SEAT-1 and -2, RETURN-PART-1, ROLE-PUBLISH-SIGNED-1, SHARED-NAMES-1, SIGNIN-KINDS-1, STAFF-APPROVAL-MERGE-1, STAFF-DRAFTS-1, STOCK-ACCOUNT-SETUP-1, UNIT-STOCK-1 and -2, X9-RECEIVE-BOOKS-1, X9-S2-RETURN; and `not-enabled-tells-everyone` with its new words.
 
 ## For the integrator
 - READ-SCOPE-1 is in the query gateway too. This packet's part there: `showsSharedRecord` and the few lines that ask it, `previewSharedRecord`, and `linkShown` in `authorizeReportBody`.
-- Part list: `role.ticks` goes with every part in both orders; no refusal, no answer taken away. Shards of the new files are provisional.
+- Part list: `role.ticks` goes with every part in both orders; no refusal, no answer taken away. Shards are provisional; packing moved four older files (header line only).
+- `company-rule-pins.json`: two digests moved, both of the drafter. New is only the optional `choices` list of a staff role and its sentence; company B's release, forms, prompt and approver's text are byte for byte the same.
+- The pinned rights of the owner seat (`staff-owner-seat-journey`) gain one right to read figures for each field, nothing else.
+
+## Found by clicking, and fixed
+- The approver's list took over 17 seconds once somebody held a role: the holders' count worked the ticks out again for every right held. Now once (136 ms); `role-choices-role` holds it under 2.5 s.
+- The page of a customer was refused, because it reads what they owe beside the record: the record is shown, the figures are cut.
 
 ## Listed, not built
 - First: one own field of a shared list, opened by name beside its tick (needs a right per field).
@@ -55,7 +66,9 @@ Nothing changes for any of them, tested byte for byte. "All rights" (Admin) cann
 - The review of giving a role lists its rights by their IDs, as before; a role with report figures makes that list long.
 - A field a later release adds to a shared type starts hidden; a unit test asks about it.
 
-@@NOTVERIFIED@@
+## Not verified
+- The whole matrix (rides the batch), the 39 re-pointed controls, real mail and real models. Saving a role with boxes in the ready-installed three-in-one world: there the technician's role is installed with its boxes, and the clicking of boxes is proved from a blank company.
+- `check:reachability` and `check:language-coverage` need a full run's token; the recursion test of the second is green.
 
 ## Test it yourself
 1. As the installer: `staff open-kinds --ruling "<whose yes, where, when>" roleChoices`. As the owner: Customize, "Staff role", type a role's name, tick its permissions and "Sees customers and suppliers (contacts), the whole record"; read the preview, save, send, approve on Decisions.
