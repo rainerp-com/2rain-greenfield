@@ -1,46 +1,32 @@
-Verdict: REVISE
-b1c2ec65a1d88df797c0cf31023920e26803bdfc
+Verdict: ACCEPT
+77da84051474edbb15e8c840914b038f0ec52f16
 
-Code review, round 1, by reading only: nothing was run. Own work reviewed: 31f9ebb60..b1c2ec65a (LEDGER-ENTRIES-1 has its own review). The stock and booking core holds. Both blockers are in how the page takes the real time, and both can start a hire at the wrong time.
+Code review, round 2, by reading only: nothing was run. Read: the piece's own changes b1c2ec65a..77da84051 (with 2df4dad36), and the record in cd0025a5993e87c746eceb22ee71d3a37e641d88, which changes nothing else. Round 1 is on this branch's history and stands for the rest.
 
-## Blockers
+## The two blockers are closed
+1. **A typed time is never dropped.** Time, note, "Use this time" and Confirm are one form. At Confirm `unreviewedTime` compares the field and the note with the time in the verified token; another time, an emptied one, a lone note or an unreadable time confirms nothing and shows the review again. Enter in the field presses "Use this time", the first button of the form. Tested through the page, in the browser, and by the control `du-typed-time-dropped`.
+2. **The time can be given once the hours are over.** `ended` now carries the moment, the page asks for the time without offering a yes, and the sentence names both ways. The engine marks such a booking a no-show by itself; its own Hand over takes the real time from there, and so does this one. One that a person marked stays closed. Tested with the engine's mark never made, made before, and made while the page is read.
 
-**1. A typed time is dropped without a word when the person presses Confirm.** `statedTimeForm` (surface-runtime.ts:14517) is a form of its own with its own button "Use this time". It stands directly above the Confirm form of `renderConfirmationTransition`. The Confirm form does not carry the typed time, and nothing at the confirm step can see that one was typed.
-Example: left Friday 08:00, pressed Monday 09:00. The driver types Friday 08:00 and a note, then presses the main button "Confirm". The hire and the stock start Monday 09:00: three days and one hour are not billed, and nobody is told. On the booking's own button the time is typed in the step before the review, so this cannot happen there. The ruling says "never a guessed time".
-Change: time, note and both buttons in one form (or the same fields sent with Confirm). At Confirm, a typed time that is not the one in the reviewed token shows the review again and does nothing. Test in the browser: type a time, press Confirm at once; nothing moved, and the page shows the typed time. Add a control.
+## Can rent still start at a time nobody read? No.
+- **Page left open over the end of the hours, no time typed:** the review held revision n. After the end `withLapsedBooking` reads n+1, whether the sweep ran or not, so the press is stale and the page is shown again, asking for the time. Behind that the engine refuses a start outside the agreed hours. By hand: booked 08:00 to 17:00, read 16:55, pressed 17:30: nothing moves.
+- **The same with 08:00 typed and read:** also stale once; the page keeps 08:00, and the next yes starts the hire at 08:00.
+- **Page left open within the hours:** the hire starts at the press, which is what the page says ("at the moment this is confirmed").
+- **A time in the wrong form:** there is only one form now.
 
-**2. The real time cannot be given once the booked hours are over.** The page first reviews with the time now. After the end of the hours `linkedStepOutcome` says `ended`; linked-step-runner.ts:998 then sets no `moment`, so surface-runtime.ts:6939 finds none, shows no time field and does not read a time that was sent.
-Example: booked today 08:00 to 17:00, delivered 08:00, pressed 18:00 at the office. The page says "change the booking's hours ... before handing over". That is the wrong advice: it changes what was agreed, and it does not name the way that works. The booking's own button takes 08:00 here, because the engine asks whether the STATED time is within the hours (0088, `f.agreed_interval @> effective`). The ruling was: if the ordinary hand-over takes the real time, this one does too, by the same rule. One-day hires make this the ordinary late press.
-The gateway can do it already (`{...state, now: stated.at}`, and the confirm ignores the hours); only the page cannot reach it. The late test calls the gateway directly with a booking that is still running, so it does not see this.
-Change: give `moment` for `ended` too when the unit is stock, show the time field there without a yes, and say in the sentence that an earlier time can be given. Test through the page with hours that are over, with the exact start in hire and stock.
+## 0273, second body
+It is 0139's body, its newest definition, plus the declared `lapsed` block and key; I compared them line by line. It has the same read right, writes nothing and grants nothing. Non-stock steps do not use `lapsed` for their outcome.
 
-## The special points
-- **Out without its stock, or moved twice: holds.** `runStepStock` returns false only when the release moves no stock for this step, or for a Return whose hand-over moved none; `booking_stock_paired` (0254) is the floor. The booking and its stock share one request key. The same press is answered by its receipt; a second person meets the stock locks and another booking revision. "Already out" and "already back" post nothing.
-- **Return check: holds.** `before`, `plan` and `takeOver` get the hire's record, booking and revision from the reviewed step, never the job's. Each step has its own key. "Already returned" opens nothing. The token is verified before anything is written, so changed input is refused.
-- **The approval and the trial: holds.** 0273 is 0099's body with one block. It writes only under a rehearsal marker (which cannot commit), channel UI, and the same person; the setting is emptied afterwards. No grant to a role is new.
-- **Approval before locks: holds for a single action.** In a list with an engine action it is asked inside the list's transaction, on the issuer's own pool, as the booking approval already is. The issuer's INSERT waits for nothing the press holds.
-- **Lock order: holds.** Stock of all units first in one sorted plan, then the press's key, the job, the booking, the unit. With two journal entries the places come before the plan and the items are in it.
-- **Held by another, down, elsewhere, swapped:** read again under the locks, refused whole.
-- **The driver's rights: hold.** The booking step's right, the stock operation's right and the right to add the check are asked at the review and again at the press, in the hire's company, at the press's policy epoch. No new or wider right, account, tax or shared setting.
-- **How far back, and who:** the engine's own rule (days allowed for this role, a note, not in the future). There is no separate right on the booking's button either.
-- **Undo:** by Return on the booking, said on the page; the job stays done.
-- **Company B, and an app without the step:** the new fields and page parts appear only where a step's unit is stock or its Return opens a record. Reader 197 is asked for either.
-
-## By hand
-1. One unit at Yard, delivered, collected: Yard 1, 0, 1; Out 0, 1, 0; four movements, no journal entry for the unit.
-2. Stated 18 hours ago out and 3 hours ago back: 15 hours of use, the same instants in hire and stock. Correct once the time reaches the token; see blockers 1 and 2 for when it does not.
-3. Two jobs on one booking at once: the second finds the changed booking revision and is refused whole.
-
-## Design read and rulings
-1 to 9 are built. The ruling on the late press is built in the engine and the gateway, not fully on the page (blockers 1 and 2).
+## Small points of round 1
+- The due keys of all returns are taken sorted, before anything else, with the text `openFollowUp` hashes; there is a test with returns in opposite order and a control.
+- The time field stays for a role with 0 late days. That is right: the engine takes an earlier time of the same day there. The page says how far back it goes and refuses more before the yes.
+- 2df4dad36: what a press did is read from the step's own line on the booking, by the press's own request key, under the reader's right. Good.
 
 ## Controls
-All 14 are real mutations of the claimed line, and each mutated text is there exactly once at this head; so is every text in the six older files that were changed. No control covers the time on the page.
+19 now. Every mutated text in a file this round changed, in all packets, is there exactly once at the head.
 
-## Small
-- Two lists that return the same two units in opposite order, with a due rule on the opened check, take the `northstar.due` keys in step order (`beforeOpening`, once for each step), before the sorted stock plan. PostgreSQL stops one of them (40P01) outside the place that turns it into words. Nothing is lost, but claim 2 is proven for hand-overs only. Take these keys sorted, and test the opposite order with returns.
-- The record says "gates green" while `## Gates` still holds the placeholder `@@GATES@@`.
-- The time field also shows for a role that allows no late record; the refusal then comes only after the yes.
+## Left, not blocking
+- The record's Gates section says "Running; results follow" while its status line says the gates are green. Put the real results in before the join.
+- On an action that itself needs an approval, a time typed before the approval must be typed again after it. The page then reads back the moment of the press, so nothing is silent.
 
 ## Join notes
-Migration 0273 and reader 197 are provisional; the control files for 0273 name the file, so a renumbering must follow in DELIVER-UNIT-1 and X9-S1B-KERNEL. Keep the unit's stock keys first in the plan of LEDGER-ENTRIES-1.
+As in round 1: 0273 and reader 197 are provisional, and the control files that name 0273 follow a renumbering. 0273 now also replaces `booking_linked_state`: if another piece in the batch restates it, join the bodies. New shards postgres-303 and 304.
