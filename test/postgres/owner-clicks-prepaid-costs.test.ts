@@ -1,4 +1,4 @@
-// postgres-suite: postgres-317 (estimate 200 s)
+// postgres-suite: postgres-356 (estimate 200 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { draftSupplierSettlement } from '../../packages/customization/src/index.js';
