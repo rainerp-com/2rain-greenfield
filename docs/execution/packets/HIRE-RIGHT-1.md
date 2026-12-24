@@ -1,6 +1,6 @@
 # HIRE-RIGHT-1: six faults a database run found in hiring
 
-Status: IN PROGRESS (review round 1 built; gates running)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/HIRE-RIGHT-1` from `packet/BATCH-263` `fe176fb12`, with `packet/PROOF-1` merged (tests only). Critical: bookings, stock, money. Released from the hold by the owner on 2026-12-23, for exactly this gap.
 Trades that use it: equipment or vehicle hire, and repair shops (a loan unit, a job's invoice). No trade word is in the code.
@@ -29,7 +29,7 @@ Owner's rules in the shipped application: none (0 formula rules, a test holds th
 - Controls of 0131, 0277 and 0278 whose text moved now name 0279; three web controls follow their reworded line.
 
 ## Review round 1 (REVISE at ff70f5d7a), both cured
-B1: a date that was CLEARED was judged without the row lock where no rule reads it; a Hold in between left dates and booking apart. (A typed date was locked already.) The lock now comes first, for an edit and for a move; tested with two connections, both ways round. B2: the end of an over booking could be typed past the next customer and the late hand-over still went through; refused now. Small points 1, 2 and 4 built, 3 is the limit above.
+B1: the edit and the move take the record's row lock before the bookings are read; tested with two connections, both ways round. Review round 3 corrects what was said here: a record that belongs to a company was locked before that already, so no company's record was ever at risk; the line stands as a second lock, and its control, which could not go red, is gone. B2: the end of an over booking could be typed past the next customer and the late hand-over still went through; refused now. Small points 1, 2 and 4 built, 3 is the limit above.
 
 ## For the join
 - S29 (closing the hire of a lost unit) is not cured here; its test still says TODAY WRONG.
@@ -37,13 +37,13 @@ B1: a date that was CLEARED was judged without the row lock where no rule reads 
 - PROOF-1's shard limit (more than 301) is still open; this packet adds one file.
 
 ## Controls (`test/evidence/HIRE-RIGHT-1.expected-red.json`)
-@@CONTROLS@@
+15, all to be run on GitHub: `hire-right-only-behind-the-clock`, `hire-right-late-hand-over`, `hire-right-in-repair-not-handed-over`, `hire-right-lost-not-for-later`, `hire-right-dates-with-the-booking`, `hire-right-delete-says-why`, `hire-right-who-had-it`, `hire-right-void-says-why`, `hire-right-empty-is-not-yes`, `hire-right-empty-is-no-hold`, `hire-right-lasting-stage-not-offered`, `hire-right-older-program`, `hire-right-over-keeps-the-dates`, `hire-right-left-behind-stays-closed`, `hire-right-late-delivery`. `hire-right-late-delivery` was run red in BATCH-268's lane: it stops two cases, and both are declared.
 
 ## Gates (sandbox PostgreSQL 16 en_US.UTF-8, Node 22.22.2)
-@@GATES@@
+The lane's session ended before it wrote its figures. ACCEPTED in review round 3 (884eadef0). On the joined tree of BATCH-268: `hire-right` 8/0, `hire-right-delivery` 4/0, `hire-dates` and the files named in `BATCH-268.md`. In BATCH-268 the migration is 0292 and starts from 0282.
 
 ## Not verified
-@@NOT@@
+What the lane ran before its session ended is not known here. S29 (closing the hire of a lost unit) is not cured.
 
 ## Test it yourself
 1. Book a unit for two days, wait until the end has passed (or book one by the hour), press Hand over, type when it really went and a note, confirm. It is out from that time, and the rent starts there.

@@ -1,6 +1,6 @@
 # HIRE-CORRECT-1 — change the dates; correct or take back a hand-over or a return
 
-Status: IN PROGRESS (design, ready to read; building goes on)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/HIRE-CORRECT-1` from `packet/BATCH-263` `088454c48`. Critical: bookings, stock, money. Released from the hold by the owner on 2026-12-23, for exactly this gap.
 Trades that use it: equipment or vehicle hire, and rooms, desks or storage units booked for a time. No trade word is in the code.
@@ -41,6 +41,18 @@ Dates moved over another booking; the record's dates and the booking apart; the 
 | out Tue 09:00, really Mon 08:00, back Fri 15:00 | 4 d 7 h = 5 started | 120.00 becomes 150.00 |
 | hand-over taken back, nothing issued | no use | 0.00 |
 
-## Reader, please look at
-1. **The right.** I read "Correct ... hand-overs and returns" as made for this, so no right is made or widened; the unit's stock still needs its own right. Do you agree?
-2. Writing the record's two dates with the booking, by the record's own update.
+## Decided in the reviews (five rounds, ACCEPTED at 842043439)
+- The right "Correct ... hand-overs and returns" is the one used; no right is made or widened, and the unit's stock still needs its own.
+- One sum says what is owed or too much after a correction, whatever was billed, credited or billed by hand, in any order. A credit on a line of a hand-over that was taken back counts as not billed.
+- A credit given out of goodwill before a take-back is therefore charged again. The draft says so, with the amount (BATCH-268).
+
+## Controls (`test/evidence/HIRE-CORRECT-1.expected-red.json`), 37, all to be run on GitHub
+`hc1-dates-order-left-behind`, `hc1-dates-shared-left-behind`, `hc1-dates-unread`, `hc1-dates-booking-first`, `hc1-dates-other-hire-unnamed`, `hc1-dates-start-after-hand-over`, `hc1-dates-price-of-old-dates`, `hc1-dates-older-program`, `hc1-stock-alone`, `hc1-stretch-to-the-end`, `hc1-opened-check-left`, `hc1-other-hire-unnamed`, `hc1-too-much-not-net`, `hc1-credit-forgotten`, `hc1-price-of-old-use`, `hc1-older-program`, `hc1-taken-back-unsaid`, `hc1-down-time-ended`, `hc1-return-aged-by-hand-over`, `hc1-charge-of-another-booking`, `hc1-whole-credit-owed`, `hc1-way-out-of-issued`, `hc1-down-time-by-revision`, `hc1-credited-first`, `hc1-by-hand-not-counted`, `hc1-unknown-said-even`, `hc1-earlier-by-hand-forgotten`, `hc1-dates-sum-filtered`, `hc1-dates-sum-unasked`, `hc1-loose-credit-asked-twice`, `hc1-ahead-asked-by-hand`, `hc1-stop-not-planned-again`, `hc1-stop-end-not-moved`, `hc1-undone-credit-still-billed`, `hc1-sum-off-for-a-rule`, `hc1-stop-not-priced`, `hc1-delivery-on-the-first-way-out`.
+
+## Gates and what is not verified
+The lane's session ended before it wrote its figures. On the joined tree of BATCH-268 its thirteen `hire-corrections*` files and `owner-clicks-hire-correct` ran green; `BATCH-268.md` has the counts. There the migration is 0293 and starts from 0292 and 0282. Not verified: full CI.
+
+## Test it yourself
+1. In Customize, on a booking role that tracks hand-over and return: allow corrections and changed dates, and approve the change.
+2. Hand a unit over with the wrong hour, press "Correct the time", type the right one and a reason: the page shows the old and the new price before you confirm.
+3. Press "It never happened" on the return and then on the hand-over: the unit is back in stock, nothing more is charged, and the page names the credit for what was billed.

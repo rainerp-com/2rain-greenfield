@@ -1,8 +1,8 @@
 # REPEAT-BILL-1 — invoices that repeat are prepared when they are due; a person checks and issues them
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-Branch `packet/REPEAT-BILL-1` from `packet/BATCH-263` 088454c48. Critical: money. Released from the hold by the owner on 2026-12-23, for exactly this gap.
-Used by at least three trades: equipment rental (28 days), storage or property rent (a month), service contracts (3 months). No trade word is in the code.
+CI tier: pending full
+Branch `packet/REPEAT-BILL-1` from `packet/BATCH-263` 088454c48. Critical: money. Released from the hold by the owner on 2026-12-23, for exactly this gap. Used by at least three trades: equipment rental (28 days), storage or property rent (a month), service contracts (3 months). No trade word is in the code.
 
 ## What a person gets
 - **A customization, not a setting.** Change kind `declarePreparedBills` (its own Customize form, a tick on the price rule form, the assistant's draft). It writes one word, `bindings.drafts.prepared`, on the price rules of one record type. Reader 204. Without it no byte of a release moves.
