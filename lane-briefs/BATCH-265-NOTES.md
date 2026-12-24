@@ -36,3 +36,6 @@ It builds the same wall your 154ab3a3a already has (reviewed, and with `perLinke
 
 ## The database picture is in the wrong sort order (03:02Z), GitHub turns red on it
 In db/schema.snapshot.json the two `attest_booking_approval` stand the other way round than on GitHub's image (the overload with `released uuid` comes first). Cause: a cluster with another locale. Use `initdb --locale=en_US.utf8` (FIX-252.md, "database picture"), regenerate the picture as the last step and run check:schema. A merge of BATCH-264 brings its picture right; do not keep your own side. Four CI jobs fail otherwise.
+
+## 04:00Z: hand in now
+Stop the long local gates: the pull request's full run does them again. Merge origin/packet/BATCH-264 `e25d9fb3e` (its final head: the picture in the right order, the ci9 control, its record). Regenerate the picture on a cluster with --locale=en_US.utf8, `check:schema`, `expected-red.mjs validate`, `regen-shared.mjs --check`, typecheck and the architecture tests. Then the record: `@@GATES@@`, `@@CONTROLS@@`, `@@MORE@@`, `@@NOTVERIFIED@@` with what you REALLY have, and in SIGNIN-KINDS-1 and SIGNIN-YES-1 too; what did not finish is named as not finished. Do not change product code any more unless a test is red. Push `docs(BATCH-265): record BUILT`. I put in the run and open the pull request.
