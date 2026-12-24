@@ -429,6 +429,7 @@ export const reachabilityProducers = [
     'test/unit/line-hours-words.test.ts',
     'test/unit/mirror-refusal.test.ts',
     'test/unit/many-makers.test.ts',
+    'test/unit/billed-charge.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

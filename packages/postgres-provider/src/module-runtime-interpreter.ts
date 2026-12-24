@@ -6,7 +6,10 @@ import {
   requirePostingRuleUnlocked,
 } from './posting-rule-step.js';
 import { recordMoveAfter } from './record-move-after.js';
-import { requireNotInvoiced } from './docgen-invoiced-guard.js';
+import {
+  requireCollectedUnchanged,
+  requireNotInvoiced,
+} from './docgen-invoiced-guard.js';
 import { linkGroupsBody } from '../../canonical-model/src/report-pivot.js';
 import {
   LINE_STOCK_HOLD_MOVE_FEEDS_LINES,
@@ -7969,6 +7972,45 @@ async function prepareMutationOnClient(
           open.id,
         );
     }
+    // BILLED-CHARGE-1: what an issued invoice was made from stays as billed.
+    await requireCollectedUnchanged(
+      client,
+      storage,
+      {
+        surface: request.view.projections.surface.payload,
+        operation: request.view.projections.operation.payload,
+        query: request.view.projections.query.payload,
+      },
+      {
+        effectKind: effect.kind,
+        entityId: entity.entityId,
+        recordId: prepared.input.recordId,
+        company: async () =>
+          prepared.input.editCompany ??
+          (await readRecordCompany(client, entity, prepared.input.recordId)),
+        columns: () => {
+          const { patch } = expandDateTimeInputs(
+            entity,
+            expandAddressInputs(entity, prepared.input),
+          );
+          return Object.fromEntries(
+            entity.columns
+              .filter((column) => Object.hasOwn(patch, column.canonicalFieldId))
+              .map((column) => [
+                column.physicalName,
+                patch[column.canonicalFieldId],
+              ]),
+          );
+        },
+        relations: prepared.input.relations,
+        linkSet: prepared.input.linkSet?.relationId,
+        stage: effect.kind === 'transitionStateEffect' ? effect : undefined,
+        label: (id) =>
+          (storage as Partial<PinnedStorageTarget>).fieldLabels?.get(id),
+        mayOpen: (queryId, company) => grant(client, queryId, company),
+      },
+      (code, message) => failure(code, message, request.definition.operationId),
+    );
     // SERVICE-DUE-1: a meter reading never goes backwards without a word.
     await requireMeterReading(
       client,

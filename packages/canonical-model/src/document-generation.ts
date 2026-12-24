@@ -2448,6 +2448,54 @@ export function collectSourceDigest(
 }
 
 /**
+ * BILLED-CHARGE-1: every field and link of the billed record itself that a
+ * collected invoice line is made from: its customer, currency, day, quantity,
+ * price (with what a calculated one reads or is looked up by), tax code, and
+ * the texts copied onto the line. Its stage is `billableStateIds`; its company
+ * never changes. A value of a LINKED record is not the record's own.
+ */
+export function collectedFromIds(
+  src: DocumentGenerationBillableSource,
+): readonly string[] {
+  const { quantity, price } = src;
+  const calculated = price.kind === 'calculated' ? price : undefined;
+  const lookups = calculated?.lookups ?? [];
+  const reads = calculated
+    ? termHeaderReads(calculated.expression as DerivedTerm)
+    : [];
+  const elsewhere = new Set([
+    ...lookups.map((lookup) => lookup.valueFieldId),
+    ...reads.map((read) => read.fieldId),
+  ]);
+  return [
+    ...new Set([
+      src.counterpartyRelationId,
+      ...('fieldId' in src.currency ? [src.currency.fieldId] : []),
+      src.earnedFieldId,
+      ...(quantity.kind === 'field'
+        ? [quantity.fieldId]
+        : [quantity.startFieldId, quantity.endFieldId]),
+      ...(price.kind === 'field' ? [price.fieldId] : []),
+      ...(price.kind === 'linked' ? [price.relationId] : []),
+      ...(calculated
+        ? [...derivedOperandIds(calculated.expression as DerivedTerm)].filter(
+            (id) => !elsewhere.has(id),
+          )
+        : []),
+      ...reads.map((read) => read.relationId),
+      ...lookups.flatMap((lookup) => [
+        ...(lookup.band?.measureFieldId ? [lookup.band.measureFieldId] : []),
+        ...(lookup.match ?? []).map((key) => key.recordKey),
+      ]),
+      ...(src.taxCode && 'fieldId' in src.taxCode ? [src.taxCode.fieldId] : []),
+      ...(src.copy ?? []).map((cell) => cell.from),
+      ...(src.words?.ownFieldId ? [src.words.ownFieldId] : []),
+      ...(src.words?.link ? [src.words.link.relationId] : []),
+    ]),
+  ];
+}
+
+/**
  * BILLABLE-SOURCES-1: quantity times price, rounded half-even to the cent.
  * Each operand is an exact decimal string; `divisor` scales the quantity
  * (3,600,000,000 for microseconds measured into hours). Undefined when an
