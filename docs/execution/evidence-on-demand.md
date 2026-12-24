@@ -243,3 +243,8 @@ from the tags: it closes number gaps, moves the fewest files out of an over-limi
 seconds with `--seconds <file.json>`; `--check` reds when a tag would move and says whether `--repack` helps.
 BATCH-248 (review L5): measured seconds should be a median. A single run (`{ "file": 412 }`) may only raise an
 estimate; lowering needs three or more runs (`{ "file": [400, 380, 395] }`, the median is used). Unknown arguments are refused.
+RUN-FASTER-1: `node scripts/ci-times.mjs seconds <run-dir>... --out s.json` writes that file from finished runs, one directory each
+(`gh run download <run-id> -p 'reachability-*' -D <run-dir>`); three green runs give medians. `node scripts/ci-times.mjs near-limit
+--evidence <run-dir> --jobs <jobs.json>` exits 1 and names every job over 60 % of its time limit and every test over 75 % of its own;
+each full run's summary names them too, as a warning. Split what it names by files; never raise the limit. One matrix holds at most 250
+shards, so there is room for 500 in the two; one evidence download holds at most 32 files, which 601 shards would still keep.
