@@ -304,8 +304,8 @@
       "name": "bc15-too-much-unsaid",
       "claim": "More billed than the time costs is always stated (silent harm: a customer pays 1,000.00 too much for months, the program knows it and says \"Nothing more is due now\").",
       "file": "packages/domain/src/billing/arrears.ts",
-      "original": "  return overBilled ? { ...review, next: undefined, overBilled } : review;\n",
-      "replacement": "  return overBilled ? { ...review, next: undefined } : review;\n",
+      "original": "  if (overBilled) return { ...review, next: undefined, overBilled };\n",
+      "replacement": "  if (overBilled) return { ...review, next: undefined };\n",
       "test": {
         "files": ["test/unit/bill-at-cap-over.test.ts"]
       },

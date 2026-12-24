@@ -23,7 +23,7 @@ export * from './document-email-schema.js';
  * it asks for this one. Provisional; renumbered at integration.
  */
 export const DOCUMENT_EMAIL_OPERATION_READER = 203;
-/** Fixed here and in 0280, which finds the gating action without the suffix. */
+/** Fixed here and in 0284, which finds the gating action without the suffix. */
 export const DOCUMENT_EMAIL_SUFFIX = '.send_email';
 export const DOCUMENT_EMAIL_LABEL = 'Send by email';
 
@@ -413,7 +413,7 @@ export const documentEmailBindings = (
  * One address and nothing else: letters, digits and the ordinary marks, one
  * @, a domain with a dot. No name before it, no list, no quoting, no space, no
  * line break, so a text can never bring a second recipient or a header.
- * 0280 holds the same rule.
+ * 0284 holds the same rule.
  */
 export const EMAIL_ADDRESS_MAXIMUM = 200;
 export const EMAIL_ADDRESS =
@@ -422,7 +422,7 @@ export const isEmailAddress = (value: string): boolean =>
   value.length <= EMAIL_ADDRESS_MAXIMUM && EMAIL_ADDRESS.test(value);
 
 const digest = z.string().regex(/^[0-9a-f]{64}$/u);
-/** Exactly what the person read before saying yes; 0280 compares all of it. */
+/** Exactly what the person read before saying yes; 0284 compares all of it. */
 export const DocumentEmailArguments = z.strictObject({
   to: z.string().refine(isEmailAddress),
   /** The customer's field the address came from; null: the person typed it. */
@@ -452,7 +452,7 @@ export type DocumentEmailArguments = z.infer<typeof DocumentEmailArguments>;
 /**
  * What the confirmation keeps for good instead of address, subject and words:
  * those stand in the outbox alone. The first two have no line break, so no
- * other three texts have the same digest. 0280 works it out again.
+ * other three texts have the same digest. 0284 works it out again.
  */
 export const emailSaidDigest = (
   said: Pick<DocumentEmailArguments, 'to' | 'subject' | 'words'>,
@@ -473,7 +473,7 @@ export const EMAIL_OUTCOMES = Object.freeze({
   unknown: 'Unknown, check',
 } as const);
 export type EmailOutcome = keyof typeof EMAIL_OUTCOMES;
-/** It went, or may have gone. 0280 counts the same ones. */
+/** It went, or may have gone. 0284 counts the same ones. */
 export const emailGone = ({ outcome }: { readonly outcome: EmailOutcome }) =>
   outcome === 'handing' || outcome === 'sent' || outcome === 'unknown';
 

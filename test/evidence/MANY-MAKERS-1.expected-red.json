@@ -5,7 +5,7 @@
     {
       "name": "mm-line-on-two-types",
       "claim": "A line billed whole stands on one bill, whatever type of invoice: the database refuses the second when two buttons have both read that nobody bills it. The mutant asks for no other bill.",
-      "file": "db/migrations/0275_billed_whole_once.sql",
+      "file": "db/migrations/0280_supplied_shares.sql",
       "original": "      WHERE t.line_id = ANY(n.made)) THEN\n",
       "replacement": "      WHERE false AND t.line_id = ANY(n.made)) THEN\n",
       "test": {

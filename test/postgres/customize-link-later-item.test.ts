@@ -1,4 +1,4 @@
-// postgres-suite: postgres-321 (estimate 200 s)
+// postgres-suite: postgres-322 (estimate 200 s)
 /**
  * MAKE-STOCK-1: a link to an item, added later to a record type that is kept
  * per company, goes live. Before, any such link was refused by its own foreign

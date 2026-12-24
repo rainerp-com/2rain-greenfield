@@ -277,7 +277,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'rule',
       'together',
-      'A rule checks fields on save, or an action.',
+      'A rule checks fields on save, or an action. One action can ask for a text of its record, such as a reason, and the others into the same stage do not.',
       APPLY + 'validation.ts',
       'Use a tenant rule ID in the application namespace.',
     ],
@@ -682,7 +682,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'rule',
       'together',
-      'A rule holds an action until it is true. Limit: the form offers the stage of a linked record or of all that link here, the record’s own lines, parts, clocks and count, or a signature; the record’s own fields only in a typed change.',
+      'A rule holds an action until it is true. Limit: the form offers the stage of a linked record or of all that link here, the record’s own lines, parts, clocks and count, a text of the record for that one action, or a signature; the record’s other fields only in a typed change.',
       CU + 'guard-move.ts',
       'export function applyGuardMove(',
     ],
@@ -1420,14 +1420,14 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'price',
       'together',
-      'A button that bills lines or time works beside a price rule. Limit: nothing compares the two; the author and the approver are warned. Only a button that collects many records is refused there.',
+      'A button that bills lines or time works beside a price rule. Limit: nothing compares the two; the author and the approver are warned. Only a button that collects many records is refused there. The button that credits time billed ahead and not used goes live only with a price rule that gives it back, and works out no amount of its own.',
       CU + 'existing-record-cautions.ts',
       'Check that it and the invoice do not charge for the same work.',
     ],
     [
       'owed',
       'together',
-      'Lines, what slips took and time go onto a draft invoice; billed goods that came back go onto a draft credit.',
+      'Lines, what slips took and time go onto a draft invoice; billed goods that came back, and time billed ahead and not used, go onto a draft credit.',
       T + 'time-billing.test.ts',
       'the lines and the time of one record go onto one draft',
     ],
@@ -2160,6 +2160,7 @@ export const CHOICES = {
     clocksStopped: ['rule+time'],
     linkedHereIn: ['link+rule', 'stage+rule'],
     countedInFull: ['rule+count'],
+    textGiven: ['record+rule', 'stage+rule'],
   },
   /** What the owner can say about one action of a lifecycle. */
   'action carries': {
@@ -2177,6 +2178,7 @@ export const CHOICES = {
     clocksStopped: ['rule+time'],
     linkedHereIn: ['link+rule', 'stage+rule'],
     countedInFull: ['rule+count'],
+    textGiven: ['record+rule', 'stage+rule'],
   },
   /** What a linked step does to the linked record or its booking. */
   'linked step does': {
@@ -2214,6 +2216,8 @@ export const CHOICES = {
     bill: ['raise+owed', 'raise+price', 'raise+time', 'approval+raise'],
     collect: ['raise+owed', 'raise+price'],
     credit: ['stock+raise', 'raise+owed'],
+    // Time billed ahead and not used, by the price rule that promises it back.
+    unusedTime: ['raise+price', 'raise+owed'],
     // The words on a drafted line: its own text, or the name behind its link.
     words: ['line+raise', 'link+raise', 'raise+owed'],
   },

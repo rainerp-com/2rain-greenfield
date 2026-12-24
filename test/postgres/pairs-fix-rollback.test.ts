@@ -1,4 +1,4 @@
-// postgres-suite: postgres-315 (estimate 350 s)
+// postgres-suite: postgres-336 (estimate 350 s)
 /**
  * PAIRS-FIX-1, drafted and made live through Customize, one change after the
  * other on a company at work: lines take stock, stages come later, the latest

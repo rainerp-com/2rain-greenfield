@@ -356,7 +356,7 @@ export function composeMoveApproval(
   ): MoveApprovalOutcome => ({ status: 'refused', field, message });
   let draft = draftMoveApproval(choice);
   if (choice.stock) {
-    // The review of both together reads no named role (0283): one step more.
+    // The review of both together reads no named role (0287): one step more.
     if (choice.roleKey !== undefined)
       return refused(
         'approver',

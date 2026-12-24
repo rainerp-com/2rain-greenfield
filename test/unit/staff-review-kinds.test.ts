@@ -24,8 +24,7 @@ import {
 } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import { patchFieldNames } from '../helpers/patch-field-names.js';
 
-const MIGRATION = 'db/migrations/0277_staff_change_admissions.sql';
-const PARTS_MIGRATION = 'db/migrations/0285_staff_ready_form_parts.sql';
+const PARTS_MIGRATION = 'db/migrations/0289_staff_ready_form_parts.sql';
 const RULING = "the owner's yes of 2026-12-23, Q1";
 
 const partsClosed = (kind: string) =>
@@ -97,10 +96,18 @@ test('the walk reads a second object that looks like the first and differs furth
 });
 
 test('the worker and SQL close the same parts, at any depth and for every one of them', () => {
-  const sql = readFileSync(MIGRATION, 'utf8');
+  // The function as the last migration that states it leaves it.
+  const sql = globSync('db/migrations/*.sql')
+    .sort()
+    .map((file) => readFileSync(file, 'utf8'))
+    .findLast((text) =>
+      text.includes('FUNCTION north_star_internal.staff_member_closed_part('),
+    )!;
   const listed = [
     ...sql
-      .slice(sql.indexOf('staff_member_closed_part('))
+      .slice(
+        sql.indexOf('FUNCTION north_star_internal.staff_member_closed_part('),
+      )
       .split(') closed(kind,part)')[0]!
       .matchAll(/\('(\w+)','([^']+)'\)/gu),
   ].map(([, kind, path]) => `${kind!} ${path!}`);

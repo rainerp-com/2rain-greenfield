@@ -27,10 +27,17 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
       ('goodsBack',NOT held.makes AND jsonb_path_exists(change,'$.**.sendStockBack')),
       ('approvalStock',jsonb_path_exists(change,'$.patches[*] ? (@.kind == "extendLifecycle").stock'))) part(name,stands)
     WHERE part.stands AND part.name<>ALL(north_star_internal.staff_open_change_kinds(t,e)))
+    -- Parts of kinds the forms use that no form writes (0277, 0283): one press
+    -- for each linked record, shares, a credit for unused time, time that is not
+    -- charged. No name opens them inside a set.
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareDocumentGeneration").**
+      ? (exists(@.perLinked) || exists(@.share) || @.kind == "unusedTime")')
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addBookingSlotTasks").**
+      ? (exists(@.downTime) || exists(@.chargeStop))')
 $$;
 REVOKE ALL ON FUNCTION north_star_internal.staff_part_waits(uuid,uuid,jsonb) FROM PUBLIC;
 
--- 0277's wall with two clauses more. PAIRS-FIX-1 (0283): the approval of a move
+-- 0277's wall with two clauses more. PAIRS-FIX-1 (0287): the approval of a move
 -- with the stages where Take works is what a ready form writes, in its exact
 -- shape, so it is admitted once `approvalStock` is open; `extendLifecycle` stays
 -- closed in every other set, and the owner seat (staff_approvals_kept) is asked

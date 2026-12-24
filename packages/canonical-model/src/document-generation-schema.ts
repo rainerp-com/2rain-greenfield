@@ -40,7 +40,8 @@ export interface DocumentGenerationDeclaration {
     | DocumentGenerationCreateTarget
     | DocumentGenerationBillTarget
     | DocumentGenerationCollectTarget
-    | DocumentGenerationCreditTarget;
+    | DocumentGenerationCreditTarget
+    | DocumentGenerationUnusedTimeTarget;
 }
 
 /**
@@ -58,6 +59,21 @@ export interface DocumentGenerationCreditTarget {
   /** A number of the credit's line: how many came back, in the stock unit. */
   readonly quantityFieldId: string;
   /** A text of the credit's line that says what came back. */
+  readonly describeFieldId?: string | undefined;
+}
+
+/**
+ * CREDIT-AHEAD-1: pressed on a record whose time was billed in advance under a
+ * price rule that gives back what was not used (`earlyEnd: prorateAndRefund`).
+ * Once the time has ended it drafts one credit note per invoice concerned, one
+ * line per invoice line, for what is billed above what the rule's own
+ * calculation says the time costs. It issues nothing.
+ */
+export interface DocumentGenerationUnusedTimeTarget {
+  readonly kind: 'unusedTime';
+  /** A credit note type whose lines each name the invoice line they take back. */
+  readonly documentEntityId: string;
+  /** A text of the credit's line that says what it is for. */
   readonly describeFieldId?: string | undefined;
 }
 
@@ -213,6 +229,18 @@ export interface DocumentGenerationRelationLines {
   /** Plain line cells copied onto the invoice line (A11). */
   readonly copy?: readonly DocumentGenerationMapping[] | undefined;
   readonly words?: DocumentGenerationLineWords | undefined;
+  /**
+   * EVERY-LINKED-1: the line is billed in shares of its amount (bill-share.ts):
+   * up to the percent typed at the press, less what its live bills charge.
+   */
+  readonly share?:
+    | {
+        /** An amount of the line: money agreed ahead, used in step. */
+        readonly depositFieldId?: string | undefined;
+        /** A text field of the invoice line: receives percent and amount. */
+        readonly describeFieldId: string;
+      }
+    | undefined;
   /**
    * A7, the `invoiced` operand bound to the line table's update and
    * archive: `notOnInvoice` refuses while the line is on any live invoice
@@ -534,6 +562,12 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
             taxCode: billTaxCode,
             copy: map.min(1).optional(),
             words,
+            share: z
+              .strictObject({
+                depositFieldId: canonicalId.optional(),
+                describeFieldId: canonicalId,
+              })
+              .optional(),
             lock: z.enum(['notOnInvoice', 'notIssued']).optional(),
           }),
           z.strictObject({
@@ -605,6 +639,11 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
         documentEntityId: canonicalId,
         takeOperationId: canonicalId,
         quantityFieldId: canonicalId,
+        describeFieldId: canonicalId.optional(),
+      }),
+      z.strictObject({
+        kind: z.literal('unusedTime'),
+        documentEntityId: canonicalId,
         describeFieldId: canonicalId.optional(),
       }),
       z.strictObject({

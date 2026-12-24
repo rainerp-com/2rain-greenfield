@@ -83,8 +83,8 @@
       "name": "pairs-fix-account-on-the-books",
       "file": "packages/customization/src/document-generation-draft.ts",
       "claim": "The bill is posted to the account that was chosen, to the cent: were the default account drafted, 21.53 would stand on revenue.",
-      "original": "            ...(words && { words }),\n            ...(roleId !== undefined && { role: { roleId } }),",
-      "replacement": "            ...(words && { words }),\n            ...(roleId !== undefined && {\n              role: { roleId: 'northstar.ledger:role.revenue' },\n            }),",
+      "original": "            ...(t.share && { share: t.share }),\n            ...(roleId !== undefined && { role: { roleId } }),",
+      "replacement": "            ...(t.share && { share: t.share }),\n            ...(roleId !== undefined && {\n              role: { roleId: 'northstar.ledger:role.revenue' },\n            }),",
       "test": {
         "files": ["test/postgres/pairs-fix.test.ts"],
         "namePattern": "one order counted, booked, billed, charged, clocked and logged"
@@ -140,7 +140,7 @@
     },
     {
       "name": "pairs-fix-reviewed-pair-exact",
-      "file": "db/migrations/0283_staff_review_approval_with_stock.sql",
+      "file": "db/migrations/0287_staff_review_approval_with_stock.sql",
       "claim": "Only the exact pair is shown to a reviewer: were a named approver let into it, a person without the owner seat could change who approves.",
       "original": "['kind','entity','action','requesterMayDecide'] = '{}'::jsonb\n      AND change#>>'{patches,1,kind}'",
       "replacement": "['kind','entity','action','requesterMayDecide','approver'] = '{}'::jsonb\n      AND change#>>'{patches,1,kind}'",

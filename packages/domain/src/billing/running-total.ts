@@ -1,4 +1,7 @@
-import type { BillingPlan } from '../../../canonical-model/src/billing.js';
+import {
+  hasBillingUnusedTimeCredit,
+  type BillingPlan,
+} from '../../../canonical-model/src/billing.js';
 import type { BillingQuoteEvidence } from '../../../canonical-model/src/billing-evidence.js';
 import type { OwedThrough } from '../../../canonical-model/src/billing-cover.js';
 import { quoteBillingCycle } from './quote.js';
@@ -34,6 +37,10 @@ export function owedThrough(
             agreedEnd:
               agreed === null || Date.parse(agreed) > through ? at : agreed,
           }),
+          // CREDIT-AHEAD-1: such time is rated whole once it has ended.
+          ...(hasBillingUnusedTimeCredit(plan) &&
+            evidence.serviceEnd !== null &&
+            Date.parse(evidence.serviceEnd) > through && { serviceEnd: at }),
           allocations: [],
         },
         at,

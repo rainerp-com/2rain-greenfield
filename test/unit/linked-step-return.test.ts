@@ -7,6 +7,7 @@
  * the writer's compares, and the page's lines. The engine, billing and the
  * start guard are pinned in test/postgres/linked-step-return.test.ts.
  */
+import { OPERATION_CATALOG_PAYLOAD_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import test from 'node:test';
@@ -324,7 +325,20 @@ test('S2: the Return command is built once, with no quantity, time or reason; al
     channel: 'UI',
     confirmationGrant: 'token',
     context: { tenantId: u(2), environmentId: u(3), principalId: u(50) },
-    view: { release: { releaseId: 'r' }, pointer: { fence: 1 } },
+    view: {
+      release: { releaseId: 'r' },
+      pointer: { fence: 1 },
+      // DELIVER-UNIT-1: a release in which this role moves no stock.
+      projections: {
+        operation: {
+          payload: {
+            kind: 'operationCatalogPayload',
+            schemaVersion: OPERATION_CATALOG_PAYLOAD_VERSION,
+            operations: [],
+          },
+        },
+      },
+    },
   } as never;
   const actor = {
     actor: { executionPrincipal: { kind: 'HUMAN', principalId: u(50) } },
@@ -416,7 +430,20 @@ const run = (
       input: { recordId: u(41) },
       idempotencyKey: u(60),
       channel: 'UI',
-      view: { release: { releaseId: 'r' }, pointer: { fence: 1 } },
+      view: {
+        release: { releaseId: 'r' },
+        pointer: { fence: 1 },
+        // DELIVER-UNIT-1: a release in which this role moves no stock.
+        projections: {
+          operation: {
+            payload: {
+              kind: 'operationCatalogPayload',
+              schemaVersion: OPERATION_CATALOG_PAYLOAD_VERSION,
+              operations: [],
+            },
+          },
+        },
+      },
     } as never,
     moveDefinition,
     {

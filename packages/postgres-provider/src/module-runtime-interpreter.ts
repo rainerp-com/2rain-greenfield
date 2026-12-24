@@ -351,6 +351,7 @@ import {
   type RecordHolder,
 } from './record-holds.js';
 import { unmetConditions, type ConditionNames } from './move-conditions.js';
+import { notWhileFinished, outsideBefore } from './record-stays.js';
 import { ownClockOuts } from './record-finish.js';
 import { factCatalogs } from './record-facts.js';
 import { recordFactReads } from '../../canonical-model/src/record-fact.js';
@@ -358,6 +359,7 @@ import type { OpenedRecordHost } from '../../runtime/src/opened-record-run.js';
 import {
   aheadOfOpening,
   beforeOpening,
+  lockOpeningKeys,
   openedRecordRevision,
   planOpenedRecord,
   takeOver,
@@ -554,8 +556,16 @@ import {
   type LinkedStepPlan,
   type LinkedStepRun,
 } from './linked-step-runner.js';
+import { CustodyBookingRefused } from './document-stock-custody.js';
+import {
+  plannedUnitStock,
+  readStepStock,
+  stepStockIdentities,
+  stepStockOperation,
+} from './linked-step-stock.js';
 import {
   isReviewedLinkedAction,
+  type ReviewedLinkedStep,
   postsWhatItMakes,
   isReviewedLinkedMove,
   stillHeldBy,
@@ -786,6 +796,9 @@ export interface RaisedCreateLines {
    * record of this transaction.
    */
   readonly afterCreates?: ((client: PoolClient) => Promise<void>) | undefined;
+  /** CREDIT-AHEAD-1: runs on the same transaction after the receipt, which the
+   * open-item core asks for before it takes supplied lines. */
+  readonly afterReceipt?: ((client: PoolClient) => Promise<void>) | undefined;
   /**
    * Fix round 1 (P1, P4): runs on the create's own transaction after the
    * write fence, on a receipt miss only (a retry replays its receipt first).
@@ -2192,6 +2205,14 @@ export class PostgresModuleRuntimeInterpreter
   readonly openedRecords: OpenedRecordHost = Object.freeze({
     together: (context, work) => writeTogether(this.pool, context, work),
     child: withRecordWriterChildRequest,
+    lockKeys: (requests) =>
+      withRecordWrite(this.pool, requests[0]!.context, async (client) =>
+        lockOpeningKeys(
+          client,
+          await this.#loadPinnedStorageTarget(client, requests[0]!),
+          requests,
+        ),
+      ),
     before: (request) =>
       withRecordWrite(this.pool, request.context, async (client) =>
         beforeOpening(
@@ -2785,6 +2806,18 @@ export class PostgresModuleRuntimeInterpreter
     let linkedDefinition = declaresLinkedStep(request.definition)
       ? request.definition
       : null;
+    // DELIVER-UNIT-1: what the stock kernel compares its release with, and what
+    // each unit moves, are asked before the transaction, and only when a step's
+    // unit is stock.
+    const stockAuthority =
+      linkedDefinition?.effect.linkedSteps.some(
+        (step) => stepStockOperation(request.view, step) !== null,
+      ) && this.#linkedSteps;
+    const stockRelease = stockAuthority
+      ? ((await stockAuthority.stockRelease?.(
+          request.view.release.releaseId,
+        )) ?? null)
+      : null;
     const linkedPlan: LinkedStepPlan | null = linkedDefinition
       ? await prepareLinkedSteps(
           this.#linkedSteps,
@@ -2792,6 +2825,19 @@ export class PostgresModuleRuntimeInterpreter
           linkedDefinition,
           actor,
           recordWriterAttempt(this.pool, request.context),
+          stockAuthority && stockRelease
+            ? {
+                release: stockAuthority,
+                read: (operationId, reviewed) =>
+                  this.#stepStockNow(
+                    request,
+                    stockRelease.storage,
+                    operationId,
+                    reviewed,
+                    parsedInput.recordId,
+                  ),
+              }
+            : null,
         )
       : null;
     // COMPANY-RULES-1: from here on the action is the one the person said yes
@@ -3663,6 +3709,21 @@ export class PostgresModuleRuntimeInterpreter
                     actor,
                     policyVersion,
                     underModule,
+                    stockRelease === null
+                      ? null
+                      : {
+                          release: {
+                            pool: this.pool,
+                            approvalPool: this.#linkedSteps!.approvalPool,
+                            releaseId: request.view.release.releaseId,
+                            releaseContentHash:
+                              request.view.release.contentHash,
+                            ...stockRelease,
+                            currentInstant: () => new Date().toISOString(),
+                          },
+                          onWriteClient: hooks.onWriteClient,
+                          correlationId: parent.correlationId,
+                        },
                   )),
                 );
             linkedCommands = moves.flatMap((move) =>
@@ -3719,6 +3780,7 @@ export class PostgresModuleRuntimeInterpreter
             ...(linkedCommands.length
               ? { linkedCommands, linkedRequests }
               : {}),
+            ...(raised?.afterReceipt && { afterReceipt: raised.afterReceipt }),
             ...accepted.after.counting(
               async (connection: PoolClient, guardAgain) => {
                 if (!progress) return;
@@ -4064,6 +4126,49 @@ export class PostgresModuleRuntimeInterpreter
     });
   }
 
+  /** DELIVER-UNIT-1: what one reviewed step's unit moves now, read on its own
+   * before the press's transaction (or, in a list, on the list's connection);
+   * null where it moves nothing, or says too little to. */
+  #stepStockNow(
+    request: Pick<
+      SemanticOperationExecutionRequest,
+      'view' | 'context' | 'definition'
+    >,
+    storage: StorageTargetPayloadV1,
+    stockOperationId: string,
+    reviewed: ReviewedLinkedStep,
+    recordId: string,
+  ) {
+    const { stock, stated, bookingId, bookingRevision, expect } = reviewed;
+    if (!stock) return Promise.resolve(null);
+    return withRecordRead(this.pool, request.context, async (client) => {
+      const plan = await this.#loadPinnedStorageTarget(client, request);
+      return withModuleRuntimeRole(client, async () => {
+        const own = await readActionTarget(
+          client,
+          plan,
+          {
+            stepId: reviewed.stepId,
+            targetEntityId: request.definition.effect.entity.targetId,
+          },
+          recordId,
+        );
+        if (!own?.company) return null;
+        return readStepStock(client, storage, request, stockOperationId, {
+          company: own.company,
+          unitId: stock.unitId,
+          bookingId,
+          revision: bookingRevision,
+          phase: expect === 'return' ? 'back' : 'out',
+          at: stated?.at ?? null,
+        }).catch((error: unknown) => {
+          if (error instanceof CustodyBookingRefused) return null;
+          throw error;
+        });
+      });
+    });
+  }
+
   /**
    * The stock identities one press may hold or let go of, of its own record
    * and (STEPS-1) of the linked records its steps move, in one plan.
@@ -4081,8 +4186,21 @@ export class PostgresModuleRuntimeInterpreter
     >[],
   ): Promise<void> {
     const storage = await this.#loadPinnedStorageTarget(client, request);
-    await withModuleRuntimeRole(client, () =>
-      lineStockHoldIdentities(
+    await withModuleRuntimeRole(client, async () => {
+      // DELIVER-UNIT-1: and the stock of each unit the list hands over or takes
+      // back, which its posting locks before anything else by hand.
+      const own = steps.some(({ reviewed }) => 'stock' in reviewed)
+        ? await readActionTarget(
+            client,
+            storage,
+            {
+              stepId: steps[0]!.compiled.stepId,
+              targetEntityId: request.definition.effect.entity.targetId,
+            },
+            recordId,
+          )
+        : null;
+      return lineStockHoldIdentities(
         client,
         storage,
         request.view.projections.operation.payload,
@@ -4105,8 +4223,11 @@ export class PostgresModuleRuntimeInterpreter
         request.context,
         // STEPS-2 (b): and those of the lines whose slip the list takes.
         slipsTaken(steps),
-      ),
-    );
+        own?.company
+          ? stepStockIdentities(request.context, own.company, steps)
+          : [],
+      );
+    });
   }
 
   /**
@@ -4200,9 +4321,11 @@ export class PostgresModuleRuntimeInterpreter
             steps,
           )
         : [];
-    const others = [...drafted, ...(await under(named))].filter(
-      (one) => !isItem(one),
-    );
+    // DELIVER-UNIT-1: and the places a unit of the list moves between.
+    const others = [
+      ...[...drafted, ...(await under(named))].filter((one) => !isItem(one)),
+      ...(entries ? plannedUnitStock(storage, all).places : []),
+    ];
     const revision = await under(async () => {
       await lockStepRecords(
         client,
@@ -4269,6 +4392,7 @@ export class PostgresModuleRuntimeInterpreter
           ...[...drafted, ...names]
             .filter(isItem)
             .map(({ recordId: id }) => id),
+          ...plannedUnitStock(storage, all).items,
         ],
       });
     }
@@ -10354,6 +10478,18 @@ async function executeMutationOnClient(
       : null;
   const orderedFor =
     ordering && (await lockOrderedForLine(client, storage, ordering));
+  // EVERY-LINKED-1: what was open on a finished record already is not trapped.
+  const outside =
+    definition.effect.kind === 'createRecordEffect'
+      ? []
+      : await outsideBefore(
+          client,
+          storage,
+          parsePinnedOperationCatalog(
+            request.view.projections.operation.payload,
+          ),
+          { entityId: entity.entityId, recordId: input.recordId },
+        );
   switch (definition.effect.kind) {
     case 'createRecordEffect':
       await insertRecord(
@@ -10477,6 +10613,20 @@ async function executeMutationOnClient(
     definition.effect.kind === 'setRelationEffect'
   )
     await settleReturnedLine(client, storage, entity, request, input);
+  // EVERY-LINKED-1: a created one was asked by `insertRecord`.
+  if (
+    definition.effect.kind !== 'createRecordEffect' &&
+    definition.effect.kind !== 'archiveRecordEffect'
+  )
+    await requireStays(
+      client,
+      storage,
+      request.view.projections.operation.payload,
+      entity.entityId,
+      input.recordId,
+      definition.operationId,
+      outside,
+    );
   if (definition.effect.kind !== 'createRecordEffect')
     await settleHeldLine(client, storage, entity, request, input);
   if (
@@ -10889,6 +11039,7 @@ async function insertRecord(
      VALUES (${parameters.join(', ')})`,
     values,
   );
+  await requireStays(client, storage, catalog, entity.entityId, input.recordId);
   if (entity.legalEntity) {
     // The company the row was written with, as stored by this insert.
     const slot = parameters[columns.indexOf(entity.legalEntity.column)];
@@ -10903,6 +11054,29 @@ async function insertRecord(
       );
     await recordCreations(client, entity, company, [input.recordId]);
   }
+}
+
+/** EVERY-LINKED-1: what hangs on a finished record stays as it was asked for,
+ * whichever writer comes; the refusal rolls the write back. */
+async function requireStays(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  catalog: unknown,
+  entityId: string,
+  recordId: string,
+  operationId?: string,
+  before?: Awaited<ReturnType<typeof outsideBefore>>,
+): Promise<void> {
+  const sentence = await notWhileFinished(
+    client,
+    storage,
+    parsePinnedOperationCatalog(catalog),
+    { entityId, recordId, operationId },
+    recordNames(client, storage, new Map(), new Set()),
+    before,
+  );
+  if (sentence)
+    throw failure('MODULE_TRANSITION_GUARD_REFUSED', sentence, operationId);
 }
 
 async function requireExistingParentGuards(

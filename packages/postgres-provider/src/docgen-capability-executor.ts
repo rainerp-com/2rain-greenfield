@@ -19,6 +19,7 @@ import {
   documentGenerationSchemas,
   type DocumentGenerationDeclaration,
 } from '../../canonical-model/src/document-generation.js';
+import { BILL_SHARES } from '../../canonical-model/src/bill-share.js';
 import { CanonicalIdSchema } from '../../canonical-model/src/schemas.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
@@ -48,6 +49,7 @@ import { executeBillTime } from './docgen-time.js';
 import { executeCollect } from './docgen-collect.js';
 import { executeCredit, previewCredit } from './docgen-credit.js';
 import { returnCreditBindings } from './return-credit-plan.js';
+import { unusedTimeBindings } from './unused-time-plan.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
   holdLinkedRows,
@@ -86,6 +88,12 @@ const STALE =
   'Something changed on this record while you were raising it; try again.';
 const UNBOUND_REASON =
   'Raise requires a declared generation and its exact record';
+/** EVERY-LINKED-1: only such a button is told percents. */
+const billsShares = ({ target }: DocumentGenerationDeclaration): boolean =>
+  target.kind === 'bill' &&
+  target.lines.kind === 'relation' &&
+  target.lines.share !== undefined;
+
 const unbound = () =>
   Object.assign(new Error(UNBOUND_REASON), { code: 'DOCGEN_TARGET_INVALID' });
 /** A named refusal in a plain sentence (the press shows it to the person). */
@@ -232,14 +240,13 @@ function docgenExecutor(
 
   /** RETURN-CREDIT-1: one `credit` generation with all it names resolved. */
   const creditOf = (
-    view: {
-      readonly projections: Parameters<typeof returnCreditBindings>[0];
-    },
+    view: Parameters<typeof unusedTimeBindings>[0],
     operationId: string,
   ) => {
-    const found = returnCreditBindings(view.projections).find(
-      (b) => b.generation.operationId === operationId,
-    );
+    const found = [
+      ...returnCreditBindings(view.projections),
+      ...unusedTimeBindings(view),
+    ].find((b) => b.generation.operationId === operationId);
     if (!found) throw unbound();
     return found;
   };
@@ -255,7 +262,11 @@ function docgenExecutor(
       );
       if (generation.target.kind === 'create' && generation.target.perLinked)
         return previewLinked(ctx, storage, generation, request, unbound);
-      if (generation.target.kind !== 'credit') return null;
+      if (
+        generation.target.kind !== 'credit' &&
+        generation.target.kind !== 'unusedTime'
+      )
+        return null;
       return previewCredit(
         {
           ctx,
@@ -275,12 +286,16 @@ function docgenExecutor(
         typeof i.recordId !== 'string' ||
         !('expectedRevision' in i) ||
         !Number.isSafeInteger(i.expectedRevision) ||
-        Object.keys(i).length !== 2 ||
+        Object.keys(i).some(
+          (key) => !['recordId', 'expectedRevision', BILL_SHARES].includes(key),
+        ) ||
         q.queryType !== 'get' ||
         q.legalEntityScope?.cardinality !== 'exactlyOne'
       )
         throw unbound();
       const generation = bind(r.definition.operationId, q.sourceEntityId);
+      if (Object.hasOwn(i, BILL_SHARES) && !billsShares(generation))
+        throw unbound();
       const source = entityOf(generation.sourceEntityId);
       const recordId = i.recordId;
       // D2: the company is the source's STORED company, never an input.
@@ -371,7 +386,10 @@ function docgenExecutor(
           unbound,
         );
       // RETURN-CREDIT-1: what came back, on draft credit notes.
-      if (generation.target.kind === 'credit')
+      if (
+        generation.target.kind === 'credit' ||
+        generation.target.kind === 'unusedTime'
+      )
         return executeCredit(
           {
             ctx,

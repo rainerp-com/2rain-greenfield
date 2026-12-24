@@ -1,7 +1,7 @@
 # SIGNIN-PAGE-1 — Customize for a signed-in person, with "Send for review"; shipped switched off
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by batch 265; its first full CI had one red, cured there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51507990495
 Branch `packet/SIGNIN-PAGE-1` from `origin/packet/BATCH-263` `088454c48`. Slices S3 and A1 of `lane-briefs/SIGNIN-BUILD-1.md`. No migration, reader, permission, grant or dependency. No §4 Critical path edited; permissions topic, so a full review is asked for.
 
 ## Nothing changes until the owner's server is opened

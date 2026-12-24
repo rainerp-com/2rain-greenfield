@@ -155,6 +155,15 @@ export function companyRuleProblem(design: MergedDesign): LinkedStepProblem {
       if (
         postsWhatItMakes(list) ||
         presses.some((op) => POSTS.some((key) => key in op)) ||
+        // DELIVER-UNIT-1: a Hand over or Return that moves the unit's stock.
+        list.some(
+          (step) =>
+            stepFamily(step) === 'booking' &&
+            (
+              operations.find((op) => op.operationId === step.operationId)
+                ?.booking as Json | undefined
+            )?.stock !== undefined,
+        ) ||
         customerDecisionBypassesRule(
           design as unknown as Parameters<
             typeof customerDecisionBypassesRule
@@ -166,7 +175,14 @@ export function companyRuleProblem(design: MergedDesign): LinkedStepProblem {
         return refuse(
           'A company rule cannot stand on an action that posts to the books or the stock.',
         );
-      if (presses.some((op) => op.opens !== undefined))
+      const booked = operations.filter((op) =>
+        list.some(
+          (step) =>
+            stepFamily(step) === 'booking' &&
+            step.operationId === op.operationId,
+        ),
+      );
+      if ([...presses, ...booked].some((op) => op.opens !== undefined))
         return refuse(
           'A company rule cannot stand on an action that opens another record.',
         );

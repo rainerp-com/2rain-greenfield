@@ -5,7 +5,7 @@
     {
       "name": "admit-only-listed-kinds",
       "claim": "Release that should be refused: a change without storage is reviewable only when its kind is on the list; were the list open, any other storage-free change would reach an approver.",
-      "file": "db/migrations/0283_staff_review_approval_with_stock.sql",
+      "file": "db/migrations/0287_staff_review_approval_with_stock.sql",
       "original": "    ELSE false END, false)",
       "replacement": "    ELSE true END, false)",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "admit-approval-shape-sql",
       "claim": "Release that should be refused: the database shows an approval only in the exact shape the reviewer is told; without the key check a stored change with values the asker enters is shown.",
-      "file": "db/migrations/0283_staff_review_approval_with_stock.sql",
+      "file": "db/migrations/0287_staff_review_approval_with_stock.sql",
       "original": "\n      AND change - ARRAY['kind','entity','action','required','approver','requesterMayDecide'] = '{}'::jsonb",
       "replacement": "",
       "test": {

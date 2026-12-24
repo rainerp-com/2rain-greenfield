@@ -175,14 +175,15 @@ export const STAFF_PARTS_CLOSED: Readonly<
   },
   /** Q3 inside a kind that is not: priced lines, stock that moves or is
    * counted, what an action does to held stock and bookings, a step that posts,
-   * one press that makes a document for each of many records. */
+   * one press that makes a document for each of many records, a line billed in
+   * shares, a credit for time billed ahead (BATCH-266). */
   untilOwnReview: {
     addRecordType: ['pricedLines'],
     declareLifecycle: ['receiveStock', 'sendStockBack', 'progress'],
     extendLifecycle: ['stock', 'cancels'],
     addLinkedStep: ['madeBy'],
     declareLineStock: ['beforeApproval'],
-    declareDocumentGeneration: ['perLinked'],
+    declareDocumentGeneration: ['perLinked', 'share', 'kind=unusedTime'],
   },
 });
 
@@ -191,7 +192,7 @@ export const STAFF_PARTS_CLOSED: Readonly<
  * admitted without the list, so each of these is closed like the kinds of Q3
  * (owner, 2026-12-23: money, stock and bookings one by one) and opened by its
  * own name, with the same command, table and ruling; `staff_part_waits`
- * (migration 0285) asks the same.
+ * (migration 0289) asks the same.
  *   finishedGoods  "What it makes goes into stock" (MAKE-STOCK-1)
  *   goodsBack      "Goods can go back to the supplier" (SUPPLIER-CREDIT-1)
  *   approvalStock  an approval with the stages where Take works (PAIRS-FIX-1)
@@ -222,9 +223,30 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
   ];
 };
 
+/**
+ * Parts of kinds the forms use that no form writes (BATCH-264, BATCH-266): one
+ * press for each linked record, a line billed in shares, a credit for unused
+ * time, time that is not charged. No name opens them inside a set.
+ */
+const onNoForm = (change: unknown): boolean => {
+  const { patches } = change as { patches?: unknown };
+  return (
+    Array.isArray(patches) &&
+    patches.some(
+      (one: { kind?: unknown }) =>
+        (one.kind === 'declareDocumentGeneration' &&
+          ['perLinked', 'share', 'kind=unusedTime'].some((part) =>
+            carries(one, part),
+          )) ||
+        (one.kind === 'addBookingSlotTasks' &&
+          ['downTime', 'chargeStop'].some((part) => carries(one, part))),
+    )
+  );
+};
+
 /** Whether a change holds a part that waits for a yes nobody gave here. */
 export const partWaits = (change: unknown, opened: OpenedKinds): boolean =>
-  partsHeld(change).some((part) => !opened.has(part));
+  onNoForm(change) || partsHeld(change).some((part) => !opened.has(part));
 
 /** Said in place of the part on its form while it is closed. */
 export const STAFF_PART_CLOSED =

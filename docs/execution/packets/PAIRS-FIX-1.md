@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/PAIRS-FIX-1` from `packet/BATCH-263` fe176fb12, with `packet/PAIRS-1` 0a8c70cf6 merged: its list was the red. Critical by path: migration 0283. No permission, grant, account, change kind or reader rung.
+Branch `packet/PAIRS-FIX-1` from `packet/BATCH-263` fe176fb12, with `packet/PAIRS-1` 0a8c70cf6 merged: its list was the red. Critical by path: migration 0287. No permission, grant, account, change kind or reader rung.
 
 ## Start
 - **Exists:** the stock setting derived again when stages are ADDED; `raises` in `progress.ts`; clocked time and prices that ask for an account; the words of `lineStockApprovalProblem`.
@@ -25,7 +25,7 @@ Branch `packet/PAIRS-FIX-1` from `packet/BATCH-263` fe176fb12, with `packet/PAIR
 5. **Deliveries counted per line** (tent hirer, wholesaler). Bookings, price publishing, charges, billing buttons, clock and log stand beside counting, by name, on the order side only.
 6. **Sentences.** `refused-words.ts` says the engines' rules in words, with the names; the rules themselves stay for tests and logs. A compiler refusal is shown as its sentence, its record under "Technical details". The step form says what is not in its list and why.
 
-**Why there is a migration, though the design said none:** staff review shows a change without storage only when 0235 lists its exact shape, so the pair of (3) could be saved but not sent. 0283 adds that one shape: an approval put on, without a named approver, and the stages of the same record. It grants nothing. Naming the approver is a second change; the form says so.
+**Why there is a migration, though the design said none:** staff review shows a change without storage only when 0235 lists its exact shape, so the pair of (3) could be saved but not sent. 0287 adds that one shape: an approval put on, without a named approver, and the stages of the same record. It grants nothing. Naming the approver is a second change; the form says so.
 
 ## Claims
 1. The ordered quantity never goes below what was delivered, whatever stands beside the count; two deliveries at once never exceed it.

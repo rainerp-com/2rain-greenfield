@@ -52,6 +52,7 @@ import {
   type StockLinkNames,
 } from './stocked-booking-draft.js';
 import {
+  calendarMonthWords,
   EACH_PERIOD_WORDS,
   PRICE_LENGTH_WORDS,
   PERCENTAGES_REMADE_WORDS,
@@ -194,6 +195,7 @@ export const PRICE_SCHEDULES = [
   'days7',
   'days28',
   'month',
+  'calendarMonth',
 ] as const;
 export type PriceSchedule = (typeof PRICE_SCHEDULES)[number];
 export const isPriceSchedule = (value: unknown): value is PriceSchedule =>
@@ -205,6 +207,7 @@ export const PRICE_SCHEDULE_WORDS: Record<PriceSchedule, string> = {
   days7: 'Every 7 days from the start',
   days28: 'Every 28 days from the start',
   month: 'Every month from the start',
+  calendarMonth: 'Every calendar month, on its first day',
 };
 const SCHEDULES = {
   end: { kind: 'onServiceEnd' },
@@ -212,6 +215,8 @@ const SCHEDULES = {
   days7: { kind: 'fixedDays', days: 7 },
   days28: { kind: 'fixedDays', days: 28 },
   month: { kind: 'anniversary', months: 1 },
+  // FORM-GAPS-1: cut at midnight, in the rule's own time zone.
+  calendarMonth: { kind: 'calendarMonth', boundaryMinutes: 0 },
 } as const satisfies Record<PriceSchedule, object>;
 
 export const EARLY_RETURNS = ['actualEnd', 'agreedEnd'] as const;
@@ -1348,6 +1353,12 @@ export function priceRuleSentences(
     ...(choice.schedule === 'days28Reached'
       ? [PRICE_REACHED_WORDS, PERCENTAGES_REMADE_WORDS]
       : []),
+    ...pricePlan(choice).components.flatMap((component) =>
+      // Only the time has rates, whatever percentages stand beside it.
+      'rates' in component
+        ? calendarMonthWords(pricePlan(choice), component)
+        : [],
+    ),
     'newLabel' in choice.invoice
       ? `Create ${invoice} with number prefix ${choice.invoice.prefix}. Issuing it debits receivables and credits revenue.`
       : `Its charges go onto a draft ${invoice}.`,

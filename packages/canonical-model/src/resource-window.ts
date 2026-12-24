@@ -5,7 +5,7 @@ const id = z.string().min(1).max(180);
 export const WINDOW_DAYS = 31;
 export const WINDOW_SEGMENTS = 100;
 /** SHOP-PLAN-1: every day of a plan and the one before, and all that one
- * answer may hold (migration 0282). */
+ * answer may hold (migration 0286). */
 export const WHOLE_PLAN_WINDOW_DAYS = 367;
 export const WHOLE_PLAN_WINDOW_SEGMENTS = 1024;
 export const WindowRequestSchema = z.strictObject({

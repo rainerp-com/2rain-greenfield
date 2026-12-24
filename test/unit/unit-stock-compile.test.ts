@@ -10,15 +10,25 @@ import {
   documentPostingDeclarationProblem,
   type DocumentPostingContext,
 } from '../../packages/canonical-model/src/document-posting.js';
-import { DOCUMENT_POSTING_ENGINES } from '../../packages/canonical-model/src/document-posting-engines.js';
+import {
+  DOCUMENT_POSTING_ENGINES,
+  postingOperationReaderFloors,
+} from '../../packages/canonical-model/src/document-posting-engines.js';
 import { INVENTORY_STOCK_TRANSFER_ENGINE } from '../../packages/canonical-model/src/inventory-document-posting.js';
 import {
   bookingDeclarationProblem,
   type VersionedNormalizedApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
-import { mergedSteps } from '../../packages/canonical-model/src/merged-steps.js';
-import { compiledLinkedSteps } from '../../packages/canonical-model/src/linked-step.js';
+import {
+  compiledLinkedSteps,
+  declaresStockStep,
+  LINKED_STEP_STOCK_OPERATION_READER,
+} from '../../packages/canonical-model/src/linked-step.js';
 import { equipmentId, visitId } from '../helpers/booking-rule-fixture.js';
+import {
+  deliveredUnitAuthored,
+  deliveredUnitRelease,
+} from '../helpers/delivered-unit-fixture.js';
 import type { Authored } from '../helpers/open-item-fixture.js';
 import {
   costedUnitStock,
@@ -271,55 +281,77 @@ test('the booking half names a stock operation that names it back', () => {
   );
 });
 
-test('a linked step may not hand over or return a unit whose stock moves', () => {
-  const step = (stock: boolean) => {
-    const booking = structuredClone(operation(base, START)) as Authored;
+test('DELIVER-UNIT-1: a linked step may hand over or return a unit whose stock moves, and an older runtime refuses the design', () => {
+  const design = (stock: boolean, opens: boolean, operationId: string) => {
+    const booking = structuredClone(operation(base, operationId)) as Authored;
     if (!stock) delete booking.booking.stock;
-    return compiledLinkedSteps(
-      mergedSteps({
-        stateMachines: [
-          {
-            entity: { targetId: 'northstar.app:entity.trip' },
-            transitions: [
-              {
-                transitionId: 'northstar.app:transition.go',
-                linkedSteps: [
-                  {
-                    kind: 'linkedStep',
-                    relationId: 'northstar.app:relation.trip_visit',
-                    operationId: START,
-                    time: 'confirmation',
-                    whenLinkEmpty: 'stop',
-                    schemaVersion: 'v6',
-                    stepId: 'northstar.app:step.go',
-                  },
-                ],
-              },
-            ],
-          },
-        ],
-        operations: [
-          booking as never,
-          {
-            operationId: 'northstar.app:operation.go',
-            confirmation: 'humanRequired',
-            effect: {
-              kind: 'transitionStateEffect',
-              transition: { targetId: 'northstar.app:transition.go' },
+    if (opens)
+      booking.opens = { entityId: 'northstar.app:entity.custom_check' };
+    return {
+      stateMachines: [
+        {
+          entity: { targetId: 'northstar.app:entity.trip' },
+          transitions: [
+            {
+              transitionId: 'northstar.app:transition.go',
+              linkedSteps: [
+                {
+                  kind: 'linkedStep',
+                  relationId: 'northstar.app:relation.trip_visit',
+                  operationId,
+                  time: 'confirmation',
+                  whenLinkEmpty: 'stop',
+                  schemaVersion: 'v6',
+                  stepId: 'northstar.app:step.go',
+                },
+              ],
             },
+          ],
+        },
+      ],
+      operations: [
+        booking,
+        {
+          operationId: 'northstar.app:operation.go',
+          confirmation: 'humanRequired',
+          effect: {
+            kind: 'transitionStateEffect',
+            transition: { targetId: 'northstar.app:transition.go' },
           },
-        ],
-        relations: [
-          {
-            relationId: 'northstar.app:relation.trip_visit',
-            ownership: 'reference',
-            sourceEntity: { targetId: 'northstar.app:entity.trip' },
-            targetEntity: { targetId: visitId },
-          },
-        ],
-      }),
-    ).problem;
+        },
+      ],
+      relations: [
+        {
+          relationId: 'northstar.app:relation.trip_visit',
+          ownership: 'reference',
+          sourceEntity: { targetId: 'northstar.app:entity.trip' },
+          targetEntity: { targetId: visitId },
+        },
+      ],
+    } as unknown as Parameters<typeof compiledLinkedSteps>[0];
   };
-  assert.equal(step(false), null);
-  assert.match(step(true)!.rule, /whose stock moves with it/u);
+  for (const id of [START, RETURN]) {
+    assert.equal(compiledLinkedSteps(design(true, false, id)).problem, null);
+    assert.ok(declaresStockStep(design(true, false, id)), id);
+    // A step whose unit is no stock keeps its readers and its bytes.
+    assert.equal(declaresStockStep(design(false, false, id)), false, id);
+  }
+  // One that only opens a record asks for the reader by itself.
+  assert.ok(declaresStockStep(design(false, true, RETURN)));
+  const { moves } = compiledLinkedSteps(design(true, false, START));
+  assert.deepEqual(
+    moves,
+    compiledLinkedSteps(design(false, false, START)).moves,
+  );
+  assert.ok(deliveredUnitRelease());
+  assert.ok(
+    postingOperationReaderFloors(deliveredUnitAuthored() as never).includes(
+      LINKED_STEP_STOCK_OPERATION_READER,
+    ),
+  );
+  assert.ok(
+    !postingOperationReaderFloors(base as never).includes(
+      LINKED_STEP_STOCK_OPERATION_READER,
+    ),
+  );
 });

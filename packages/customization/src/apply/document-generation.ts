@@ -87,7 +87,9 @@ function buildGeneration(
   const made =
     target.kind === 'create'
       ? target.entity
-      : target.kind === 'bill' || target.kind === 'credit'
+      : target.kind === 'bill' ||
+          target.kind === 'credit' ||
+          target.kind === 'unusedTime'
         ? target.document
         : patch.source;
   const entities = rows(authored, 'entities');
@@ -301,6 +303,19 @@ function buildGeneration(
         ...(target.describe && { describeFieldId: target.describe }),
       },
     };
+  } else if (target.kind === 'unusedTime') {
+    declaration = {
+      schemaVersion: 'v6',
+      operationId: ids.operationId,
+      label: patch.label,
+      sourceEntityId: patch.source,
+      ...(patch.gate && { gateStateIds: patch.gate.states }),
+      target: {
+        kind: 'unusedTime',
+        documentEntityId: target.document,
+        ...(target.describe && { describeFieldId: target.describe }),
+      },
+    };
   } else {
     const bill = billDeclaration(work, patch, target);
     if (typeof bill === 'string') return invalid(bill);
@@ -372,7 +387,9 @@ function buildGeneration(
               : `Bill this ${sourceLabel}'s lines onto an ${String(created.label)}.`
           : target.kind === 'credit'
             ? `Draft a ${String(created.label)} for billed goods of this ${sourceLabel} that came back. A person reads it and issues it.`
-            : `Add every open billable record for this ${sourceLabel}'s customer and period, one line each.`,
+            : target.kind === 'unusedTime'
+              ? `Draft a ${String(created.label)} for time of this ${sourceLabel} that was billed ahead and not used. A person reads it and issues it.`
+              : `Add every open billable record for this ${sourceLabel}'s customer and period, one line each.`,
     orderKey: nextOrder(actions),
     conditions: [],
     inputs: [],
@@ -482,7 +499,7 @@ export function billedOntoAnotherType(
     target.lines.kind !== 'relation'
   )
     return null;
-  const { relation } = target.lines;
+  const { relation, share } = target.lines;
   const other = (
     (authored.documentGenerations ??
       []) as unknown as DocumentGenerationDeclaration[]
@@ -491,7 +508,9 @@ export function billedOntoAnotherType(
       g.target.kind === 'bill' &&
       g.target.lines.kind === 'relation' &&
       g.target.lines.relationId === relation &&
-      g.target.documentEntityId !== target.document,
+      g.target.documentEntityId !== target.document &&
+      // EVERY-LINKED-1: two that bill shares add up to one line at most.
+      !(share && g.target.lines.share),
   );
   if (!other) return null;
   const line = rows(authored, 'relations').find(
@@ -664,6 +683,14 @@ function billDeclaration(
       amountFieldId: bill.lines.amount,
       ...extras,
       ...wordsDeclaration(bill.lines.words),
+      ...(bill.lines.share && {
+        share: {
+          ...(bill.lines.share.deposit && {
+            depositFieldId: bill.lines.share.deposit,
+          }),
+          describeFieldId: bill.lines.share.describe,
+        },
+      }),
       ...(bill.lines.lock && { lock: bill.lines.lock }),
     };
   return {

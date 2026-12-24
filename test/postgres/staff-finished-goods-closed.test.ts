@@ -128,6 +128,27 @@ test('finished goods are refused in words until the installer opens them by name
         await setStaffPart(f, 'close-kinds', part);
       }
 
+      // What no form writes is opened by no name.
+      for (const member of [
+        { kind: 'declareDocumentGeneration', target: { perLinked: {} } },
+        {
+          kind: 'declareDocumentGeneration',
+          target: { lines: { share: { describe: 'x' } } },
+        },
+        { kind: 'declareDocumentGeneration', target: { kind: 'unusedTime' } },
+        { kind: 'addBookingSlotTasks', choices: { stock: {}, downTime: {} } },
+        { kind: 'addBookingSlotTasks', choices: { stock: {}, chargeStop: {} } },
+      ]) {
+        const change = { kind: 'changeSet', patches: [member] };
+        const name = JSON.stringify(member);
+        assert.equal(partWaits(change, openedKinds([...all])), true, name);
+        const { rows } = await pool.query<{ admitted: boolean }>(
+          `SELECT north_star_internal.staff_change_admitted($1,$2,'visualBuilder',$3::jsonb) AS admitted`,
+          [tenantId, environmentId, JSON.stringify(change)],
+        );
+        assert.equal(rows[0]!.admitted, false, name);
+      }
+
       const closed = await drafted('Frames');
       assert.equal(
         await wall(closed),

@@ -15,11 +15,17 @@ import {
 import {
   declaresMoveConditions,
   declaresOwnWorkConditions,
+  declaresGivenText,
   declaresRecordFacts,
   MOVE_CONDITION_OPERATION_READER,
   OWN_WORK_CONDITION_OPERATION_READER,
+  GIVEN_TEXT_OPERATION_READER,
   RECORD_FACT_OPERATION_READER,
 } from './move-condition.js';
+import {
+  declaresStays,
+  STAYS_FINISHED_OPERATION_READER,
+} from './record-stays.js';
 import { OPENED_RECORD_OPERATION_READER } from './opened-record-schema.js';
 import { declaresOpenedRecords } from './opened-record.js';
 import {
@@ -118,9 +124,11 @@ import {
 import {
   BOOKING_STATE_LIMIT_OPERATION_READER,
   BOOKING_EXCHANGE_OPERATION_READER,
+  BOOKING_PAUSE_OPERATION_READER,
   BOOKING_PLAN_OPERATION_READER,
   BOOKING_RELEASE_OPERATION_READER,
   hasBookingPlan,
+  hasBookingPauses,
   hasStockedExchange,
   hasBookingRelease,
   hasBookingStateLimit,
@@ -146,9 +154,11 @@ import {
   declaresKeptLink,
   declaresLinkedMove,
   declaresFieldStep,
+  declaresStockStep,
   declaresLinkedSteps,
   declaresStepList,
   LINKED_STEP_FIELD_OPERATION_READER,
+  LINKED_STEP_STOCK_OPERATION_READER,
   LINKED_STEP_LIST_OPERATION_READER,
   LINKED_STEP_APPROVAL_OPERATION_READER,
   LINKED_STEP_KEEPS_OPERATION_READER,
@@ -335,6 +345,10 @@ export function postingOperationReaderFloors(
   // FACTS-1: a lower runtime would close a record whose linked work is open.
   if (declaresRecordFacts(revision))
     declared.push(RECORD_FACT_OPERATION_READER);
+  // EVERY-LINKED-1: a lower runtime would let an open one onto a finished one.
+  if (declaresStays(revision)) declared.push(STAYS_FINISHED_OPERATION_READER);
+  // FORM-GAPS-1: a lower runtime would let the action go without its text.
+  if (declaresGivenText(revision)) declared.push(GIVEN_TEXT_OPERATION_READER);
   if (declaresOpenedRecords(revision))
     declared.push(OPENED_RECORD_OPERATION_READER);
   // CANCEL-EFFECTS-1: a runtime below rung 131 would let a cancelling move
@@ -374,6 +388,10 @@ export function postingOperationReaderFloors(
   // STEPS-2: a runtime below rung 193 knows no step that sets a field.
   if (declaresFieldStep(design))
     declared.push(LINKED_STEP_FIELD_OPERATION_READER);
+  // DELIVER-UNIT-1: a runtime below rung 197 would hand a unit over without
+  // its stock.
+  if (declaresStockStep(design))
+    declared.push(LINKED_STEP_STOCK_OPERATION_READER);
   // COMPANY-RULES-1: a runtime below rung 208 would run a rule's steps without
   // asking the rule.
   if (declaresCompanyRule(design)) declared.push(COMPANY_RULE_OPERATION_READER);
@@ -428,6 +446,7 @@ export function postingOperationReaderFloors(
   if (hasBookingPlan(revision)) declared.push(BOOKING_PLAN_OPERATION_READER);
   if (hasStockedExchange(revision))
     declared.push(BOOKING_EXCHANGE_OPERATION_READER);
+  if (hasBookingPauses(revision)) declared.push(BOOKING_PAUSE_OPERATION_READER);
   // ACCT-DOC-CORE: a runtime below rung 113 would issue without the
   // application or post a declared stock line to expense.
   if (declaresIssueApplyContract(revision))

@@ -1,0 +1,368 @@
+{
+  "version": 1,
+  "packet": "CREDIT-AHEAD-1",
+  "entries": [
+    {
+      "name": "credit-ahead-while-out",
+      "file": "packages/domain/src/billing/quote.ts",
+      "claim": "A period billed ahead is never lowered while the unit is out.",
+      "original": "refunds && ended",
+      "replacement": "refunds",
+      "test": {
+        "files": ["test/unit/credit-ahead.test.ts"],
+        "namePattern": "^while the unit is out an opened period is billed whole, as a rule that keeps it bills it$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/credit-ahead.test.ts",
+          "name": "while the unit is out an opened period is billed whole, as a rule that keeps it bills it",
+          "expected": "100000"
+        }
+      ]
+    },
+    {
+      "name": "credit-ahead-late-start",
+      "file": "packages/domain/src/billing/quote.ts",
+      "claim": "The days between the agreed start and a late hand-over are never given back.",
+      "original": "? [{ start: anchor, end: b.eligible[0].start }]",
+      "replacement": "? []",
+      "test": {
+        "files": ["test/unit/credit-ahead.test.ts"],
+        "namePattern": "^a late hand\\-over is no early end: the days from the agreed start stay charged$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/credit-ahead.test.ts",
+          "name": "a late hand-over is no early end: the days from the agreed start stay charged",
+          "expected": "the days before the hand-over were given back"
+        }
+      ]
+    },
+    {
+      "name": "credit-ahead-earlier-period",
+      "file": "packages/domain/src/billing/quote.ts",
+      "claim": "Time still owed after the reviewed period is never offered as a credit.",
+      "original": "Math.min(asOf, serviceEnd ?? asOf),\n",
+      "replacement": "through,\n",
+      "test": {
+        "files": ["test/unit/credit-ahead.test.ts"],
+        "namePattern": "^time that stood still in an earlier period never makes the whole too cheap$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/credit-ahead.test.ts",
+          "name": "time that stood still in an earlier period never makes the whole too cheap",
+          "expected": "100000"
+        }
+      ]
+    },
+    {
+      "name": "credit-ahead-above-billed",
+      "file": "packages/canonical-model/src/unused-time.ts",
+      "claim": "An invoice line never gives back more than it has left.",
+      "original": "above0(line.cents - line.ownCredits - line.otherCredits),",
+      "replacement": "left,",
+      "test": {
+        "files": ["test/unit/credit-ahead.test.ts"],
+        "namePattern": "^a credit is laid onto the newest line first, never above what a line has left$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/credit-ahead.test.ts",
+          "name": "a credit is laid onto the newest line first, never above what a line has left",
+          "expected": "500000n|100000n"
+        }
+      ]
+    },
+    {
+      "name": "credit-ahead-hand-credit-twice",
+      "file": "packages/canonical-model/src/unused-time.ts",
+      "claim": "What a credit by hand gave back is never given again.",
+      "original": "due: above0(one.cents - given),",
+      "replacement": "due: above0(one.cents),",
+      "test": {
+        "files": ["test/unit/credit-ahead.test.ts"],
+        "namePattern": "^a credit is laid onto the newest line first, never above what a line has left$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/credit-ahead.test.ts",
+          "name": "a credit is laid onto the newest line first, never above what a line has left",
+          "expected": "20000n"
+        }
+      ]
+    },
+    {
+      "name": "credit-ahead-other-quantity",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "claim": "A quantity changed since the bill is never credited as if it had always been so.",
+      "original": "Number(line.fence.quantity) === Number(quantity),",
+      "replacement": "true,",
+      "test": {
+        "files": ["test/unit/credit-ahead.test.ts"],
+        "namePattern": "^nothing is given back before the time has ended, nor by another quantity$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/credit-ahead.test.ts",
+          "name": "nothing is given back before the time has ended, nor by another quantity",
+          "expected": "true !== false"
+        }
+      ]
+    },
+    {
+      "name": "credit-ahead-before-the-end",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "claim": "Time billed by the agreed dates is not credited before they have passed.",
+      "original": ": past(serviceEnd);",
+      "replacement": ": true;",
+      "test": {
+        "files": ["test/unit/credit-ahead.test.ts"],
+        "namePattern": "^nothing is given back before the time has ended, nor by another quantity$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/credit-ahead.test.ts",
+          "name": "nothing is given back before the time has ended, nor by another quantity",
+          "expected": "true !== false"
+        }
+      ]
+    },
+    {
+      "name": "credit-ahead-older-reader",
+      "file": "packages/canonical-model/src/billing.ts",
+      "claim": "An older release loader refuses a rule that gives time back.",
+      "original": "list.some(hasBillingUnusedTimeCredit)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/credit-ahead.test.ts"],
+        "namePattern": "^only such a rule needs the new reader; the rule belongs to time billed ahead$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/credit-ahead.test.ts",
+          "name": "only such a rule needs the new reader; the rule belongs to time billed ahead",
+          "expected": "200"
+        }
+      ]
+    },
+    {
+      "name": "credit-ahead-no-button",
+      "file": "packages/compiler/src/billing.ts",
+      "claim": "A rule never promises money back that no button can draft.",
+      "original": "      hasBillingUnusedTimeCredit(p) &&\n",
+      "replacement": "      hasBillingUnusedTimeCredit(p) &&\n      !p &&\n",
+      "test": {
+        "files": ["test/unit/credit-ahead-customize.test.ts"],
+        "namePattern": "^the rule never goes live without its button, nor the button without the rule$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/credit-ahead-customize.test.ts",
+          "name": "the rule never goes live without its button, nor the button without the rule",
+          "expected": "needs the button"
+        }
+      ]
+    },
+    {
+      "name": "credit-ahead-down-time-once",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "claim": "Time that was down is given back by the unused time credit alone, never asked for once more by hand.",
+      "original": "isPaused(use) && !hasBillingUnusedTimeCredit(plan)",
+      "replacement": "isPaused(use)",
+      "test": {
+        "files": ["test/unit/credit-ahead.test.ts"],
+        "namePattern": "^time not charged is given back once, with the time not used, and by no other rule$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/credit-ahead.test.ts",
+          "name": "time not charged is given back once, with the time not used, and by no other rule",
+          "expected": "false"
+        }
+      ]
+    },
+    {
+      "name": "credit-ahead-typed-credit-beside",
+      "file": "packages/postgres-provider/src/unused-time-plan.ts",
+      "claim": "Nothing is drafted beside a credit note without lines that was used on the invoice.",
+      "original": "drafts.filter((draft) => !typed.has(draft.invoiceId));",
+      "replacement": "drafts;",
+      "test": {
+        "files": ["test/postgres/credit-ahead-amounts.test.ts"],
+        "namePattern": "^time billed ahead and not used is given back once, for what it was billed at$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-ahead-amounts.test.ts",
+          "name": "a credit note without lines used on the invoice: nothing is drafted beside it",
+          "expected": "it was drafted beside a credit already used"
+        }
+      ]
+    },
+    {
+      "name": "credit-ahead-credited-then-later",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "claim": "What the button gave back is not billed any more: it is never given back again, and a longer time bills it anew.",
+      "original": "BigInt(line.cents) - (ahead?.get(line.lineId)?.own ?? 0n),",
+      "replacement": "BigInt(line.cents),",
+      "test": {
+        "files": ["test/postgres/credit-ahead-amounts.test.ts"],
+        "namePattern": "^time billed ahead and not used is given back once, for what it was billed at$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-ahead-amounts.test.ts",
+          "name": "back after 10 days: 300.00 and 36.00, as a draft",
+          "expected": "not used"
+        },
+        {
+          "file": "test/postgres/credit-ahead-amounts.test.ts",
+          "name": "credited by hand before: only the rest, and never billed again",
+          "expected": "the credit by hand was billed again"
+        },
+        {
+          "file": "test/postgres/credit-ahead-amounts.test.ts",
+          "name": "credited, then the return turns out later: the difference is billed, and earlier: the rest is credited",
+          "expected": "Total CAD 112"
+        }
+      ]
+    },
+    {
+      "name": "credit-ahead-hand-credit-billed",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "claim": "A credit by hand is never billed again.",
+      "original": "own.has(credit.creditLineId) ? 'own' : 'other'",
+      "replacement": "own ? 'own' : 'other'",
+      "test": {
+        "files": ["test/postgres/credit-ahead-amounts.test.ts"],
+        "namePattern": "^time billed ahead and not used is given back once, for what it was billed at$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-ahead-amounts.test.ts",
+          "name": "credited by hand before: only the rest, and never billed again",
+          "expected": "by hand"
+        }
+      ]
+    },
+    {
+      "name": "credit-ahead-second-draft",
+      "file": "packages/postgres-provider/src/unused-time-plan.ts",
+      "claim": "While a draft credit takes the lines back, no second one is drafted.",
+      "original": "drafts: onDraft.length ? [] : free,",
+      "replacement": "drafts: free,",
+      "test": {
+        "files": ["test/postgres/credit-ahead-press.test.ts"],
+        "namePattern": "^a credit for time not used is drafted once, whoever presses and whatever changes$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-ahead-press.test.ts",
+          "name": "an open draft is named, never doubled; one that was removed is drafted anew",
+          "expected": "a second draft was offered"
+        }
+      ]
+    },
+    {
+      "name": "credit-ahead-stale-issued",
+      "file": "packages/postgres-provider/src/unused-time-plan.ts",
+      "claim": "A draft whose time was corrected since is never issued.",
+      "original": "useFences: plan.fence.useFences,",
+      "replacement": "useFences: [],",
+      "test": {
+        "files": ["test/postgres/credit-ahead-press.test.ts"],
+        "namePattern": "^a credit for time not used is drafted once, whoever presses and whatever changes$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-ahead-press.test.ts",
+          "name": "a draft whose return was corrected since cannot be issued",
+          "expected": "a draft of other dates was issued"
+        }
+      ]
+    },
+    {
+      "name": "credit-ahead-other-company",
+      "file": "packages/postgres-provider/src/return-credit-plan.ts",
+      "claim": "An invoice of another company is never credited from here.",
+      "original": "AND ${s.company(entity)}=$3::uuid\n            AND ${where(at)} ${more}`,",
+      "replacement": "AND $3::uuid IS NOT NULL\n            AND ${where(at)} ${more}`,",
+      "test": {
+        "files": ["test/postgres/credit-ahead-press.test.ts"],
+        "namePattern": "^a credit for time not used is drafted once, whoever presses and whatever changes$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-ahead-press.test.ts",
+          "name": "an invoice of another company is never credited from here",
+          "expected": "an invoice of another company was planned"
+        }
+      ]
+    },
+    {
+      "name": "credit-ahead-hand-credit-whole",
+      "file": "packages/canonical-model/src/unused-time.ts",
+      "claim": "A credit by hand above its own charge lowers the other charges, so the same time is not given back twice.",
+      "original": "let rest = total('beyond');",
+      "replacement": "let rest = 0n;",
+      "test": {
+        "files": ["test/unit/credit-ahead.test.ts"],
+        "namePattern": "^a credit by hand counts whole, also what is more than its own charge had too much$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/credit-ahead.test.ts",
+          "name": "a credit by hand counts whole, also what is more than its own charge had too much",
+          "expected": "the same time was given back twice"
+        }
+      ]
+    },
+    {
+      "name": "credit-ahead-issued-after-hand-credit",
+      "file": "packages/postgres-provider/src/unused-time-plan.ts",
+      "claim": "A draft made before a credit by hand is never issued after it for the same time.",
+      "original": "if (lines.every((line, k) => line.cents <= due[k]!)) return null;",
+      "replacement": "if (lines.every((_, k) => due[k] !== -1n)) return null;",
+      "test": {
+        "files": ["test/postgres/credit-ahead-by-hand.test.ts"],
+        "namePattern": "^time not used is given back once, by the button and by hand together$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-ahead-by-hand.test.ts",
+          "name": "a credit by hand after the draft: the draft is refused, until that credit is voided",
+          "expected": "the same time was given back twice"
+        }
+      ]
+    },
+    {
+      "name": "credit-ahead-typed-credit-at-issue",
+      "file": "packages/postgres-provider/src/unused-time-plan.ts",
+      "claim": "A credit note without lines used on the invoice after the draft stops that draft at Issue.",
+      "original": "const typed = now.typed.get(first.invoiceId);",
+      "replacement": "const typed = now.typed.get('');",
+      "test": {
+        "files": ["test/postgres/credit-ahead-by-hand.test.ts"],
+        "namePattern": "^time not used is given back once, by the button and by hand together$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-ahead-by-hand.test.ts",
+          "name": "a credit note without lines used on the invoice after the draft: refused",
+          "expected": "it was given back beside a credit already used"
+        },
+        {
+          "file": "test/postgres/credit-ahead-by-hand.test.ts",
+          "name": "a credit note without lines on another invoice of the record stops only the draft of that one",
+          "expected": "a credit already used on this invoice was passed over"
+        },
+        {
+          "file": "test/postgres/credit-ahead-by-hand.test.ts",
+          "name": "what a person may not read is not told, and never taken for nothing due",
+          "expected": "cannot be issued"
+        }
+      ]
+    }
+  ]
+}

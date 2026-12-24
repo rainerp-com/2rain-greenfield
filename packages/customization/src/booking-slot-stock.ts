@@ -1,7 +1,3 @@
-import {
-  mergedSteps,
-  stepsOfMove,
-} from '../../canonical-model/src/merged-steps.js';
 import { createHash } from 'node:crypto';
 import { canonicalize, CanonicalIdSchema } from '@north-star/canonical-model';
 import { z } from 'zod';
@@ -208,8 +204,6 @@ export const SLOT_STOCK_SENTENCES = Object.freeze({
     `“${role}” is part of a set that is handed over together, and a set does not move stock yet. Take it out of the set first.`,
   reservable: (resource: string) =>
     `${resource} is also reserved by quantity through a group it belongs to, which would hand it over without its stock. It cannot be linked to stock.`,
-  linkedStep: (role: string) =>
-    `Another record's action hands over or returns “${role}” by itself, and it would not move the stock. Remove that linked step first, then use Hand over and Return on the booking.`,
   unchanged: (role: string) =>
     `“${role}” already moves this stock between these places.`,
   notLinked: (role: string) =>
@@ -255,15 +249,6 @@ function roleProblem(source: unknown, role: TrackedRole): string | null {
     )
       return SLOT_STOCK_SENTENCES.reservable(resource);
   }
-  const design = mergedSteps(source);
-  if (
-    rows(design, 'stateMachines')
-      .filter(active)
-      .flatMap((m) => rows(m, 'transitions'))
-      .flatMap((t) => stepsOfMove(design, t))
-      .some((step) => own.has(String(step.operationId)))
-  )
-    return SLOT_STOCK_SENTENCES.linkedStep(name);
   if (!stockLinks(source, role.resource, 'item').length)
     return SLOT_STOCK_SENTENCES.item(resource);
   if (stockLinks(source, role.resource, 'location').length < 2)

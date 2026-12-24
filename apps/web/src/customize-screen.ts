@@ -1,8 +1,12 @@
 import {
+  recordFactForms,
+  recordFactSubmission,
+  staysLabel,
+} from './record-fact-forms.js';
+import {
   housekeepingWords,
   type HousekeepingShown,
 } from './journal-reversal.js';
-import { recordFactForms, recordFactSubmission } from './record-fact-forms.js';
 import type { StaffNameList, StaffTransport } from './staff-names-screen.js';
 import type { StockTrackingSettings } from './stock-tracking-settings.js';
 import {
@@ -96,12 +100,14 @@ import {
   type LineStockEditTarget,
 } from '../../../packages/customization/src/line-stock-edit-draft.js';
 import { HOLD_EDIT_SENTENCES } from '../../../packages/customization/src/apply/line-stock-edit.js';
+import { withUnusedTimeCredit } from '../../../packages/customization/src/unused-time-draft.js';
 import {
   draftRatePlanBinding,
   type RatePlanBindingTargets,
 } from '../../../packages/customization/src/billing-binding-draft.js';
 import {
   draftLineBilling,
+  billingOffers,
   lineBillingKey,
   openTotals,
   type DiscountAnswers,
@@ -137,6 +143,18 @@ import {
   slotExchangeSentence,
   type SlotExchangeTarget,
 } from '../../../packages/customization/src/booking-slot-exchange.js';
+import {
+  draftSlotPause,
+  slotPauseSentence,
+  slotPauseStopSentence,
+  type SlotPauseTarget,
+} from '../../../packages/customization/src/booking-slot-pause.js';
+import {
+  draftSlotStop,
+  slotStopRemovedSentence,
+  slotStopSentence,
+  type SlotStopTarget,
+} from '../../../packages/customization/src/booking-slot-stop.js';
 import {
   SUGGESTED_WORK_LOG_CHOICES,
   workLogIds,
@@ -324,6 +342,7 @@ interface CustomizationTargets {
   readonly lineStockEdits?: ServiceTargets['lineStockEdits'];
   readonly ratePlanBindings?: ServiceTargets['ratePlanBindings'];
   readonly lineBilling?: ServiceTargets['lineBilling'];
+  readonly shareBilling?: ServiceTargets['shareBilling'];
   readonly wordedButtons?: ServiceTargets['wordedButtons'];
   readonly timeBilling?: ServiceTargets['timeBilling'];
   readonly collect?: ServiceTargets['collect'];
@@ -332,6 +351,8 @@ interface CustomizationTargets {
   readonly bookingSlotStock?: ServiceTargets['bookingSlotStock'];
   readonly bookingSlotPeriods?: ServiceTargets['bookingSlotPeriods'];
   readonly bookingSlotExchange?: ServiceTargets['bookingSlotExchange'];
+  readonly bookingSlotDownTime?: ServiceTargets['bookingSlotDownTime'];
+  readonly bookingSlotChargeStop?: ServiceTargets['bookingSlotChargeStop'];
   readonly bookableResources?: ServiceTargets['bookableResources'];
   readonly bookingOwners?: ServiceTargets['bookingOwners'];
   readonly workLogs?: ServiceTargets['workLogs'];
@@ -1448,7 +1469,7 @@ export async function renderCustomizeScreen(
             );
           }
           if (submission.billMapping !== undefined) {
-            const lineBilling = (await loadTargets()).lineBilling ?? [];
+            const lineBilling = billingOffers(await loadTargets());
             const chosen = lineBilling.find(
               (t) => lineBillingKey(t) === submission.billMapping,
             );
@@ -1686,6 +1707,42 @@ export async function renderCustomizeScreen(
               actor,
             ),
           );
+        if (
+          submission.kind === 'addBookingSlotTasks' &&
+          submission.downTimeAction
+        )
+          return drafted(
+            await service.draft(
+              draftSlotPause((await loadTargets()).bookingSlotDownTime ?? [], {
+                action:
+                  submission.downTimeAction === 'stopDownTime'
+                    ? 'stopDownTime'
+                    : 'recordDownTime',
+                slotId: String(submission.slotId ?? ''),
+              }),
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
+        if (
+          submission.kind === 'addBookingSlotTasks' &&
+          submission.chargeStopAction
+        )
+          return drafted(
+            await service.draft(
+              draftSlotStop((await loadTargets()).bookingSlotChargeStop ?? [], {
+                action:
+                  submission.chargeStopAction === 'removeChargeStop'
+                    ? 'removeChargeStop'
+                    : 'allowChargeStop',
+                slotId: String(submission.slotId ?? ''),
+              }),
+              'visualBuilder',
+              undefined,
+              actor,
+            ),
+          );
         if (submission.kind === 'addBookingSlotTasks') {
           const targets = (await loadTargets()).bookingSlotTasks ?? [];
           return drafted(
@@ -1711,9 +1768,14 @@ export async function renderCustomizeScreen(
           };
           return drafted(
             await service.draft(
-              draftRatePlanBinding(
-                targets,
-                ratePlanSubmission(targets, submission),
+              ratePlanChange(
+                withUnusedTimeCredit(
+                  targets,
+                  draftRatePlanBinding(
+                    targets,
+                    ratePlanSubmission(targets, submission),
+                  ),
+                ),
               ),
               'visualBuilder',
               undefined,
@@ -2721,7 +2783,7 @@ function overviewGroups(
         mapPlacementForms(targets.layouts ?? []),
         popupPicker(targets.popupActions ?? []),
         documentGenerationForms(targets.documentGenerations ?? []),
-        lineBillingForm(targets.lineBilling ?? []),
+        lineBillingForm(billingOffers(targets)),
         wordedButtonForm(targets.wordedButtons ?? []),
         timeBillingForms(targets.timeBilling ?? []) +
           lineTimeNotBilled(targets),
@@ -2731,6 +2793,8 @@ function overviewGroups(
         bookingSlotStockForms(targets.bookingSlotStock ?? []),
         bookingSlotPeriodForms(targets.bookingSlotPeriods ?? []),
         bookingSlotExchangeForms(targets.bookingSlotExchange ?? []),
+        bookingSlotPauseForms(targets.bookingSlotDownTime ?? []),
+        bookingSlotStopForms(targets.bookingSlotChargeStop ?? []),
         bookingStatesForms(targets.bookingStates ?? []),
         resourceStatusForms(targets.bookingRules?.blocks ?? []),
         resourcePlanForms(targets.bookingRules?.blocks ?? []),
@@ -4669,6 +4733,14 @@ function describe(patch: PatchSummary): string {
         return choices.exchange
           ? 'The booked record can be exchanged for another'
           : 'The booked record can no longer be exchanged';
+      if (choices && 'downTime' in choices)
+        return choices.downTime
+          ? 'Time the booked record did not work can be recorded, and is not charged'
+          : 'Time the booked record did not work can no longer be recorded';
+      if (choices && 'chargeStop' in choices)
+        return choices.chargeStop
+          ? 'The charge can stop before the booked record is back'
+          : 'The charge can no longer stop before the booked record is back';
       return choices && 'stock' in choices
         ? choices.stock
           ? 'Hand over and Return move stock'
@@ -6429,12 +6501,19 @@ export function ownWorkSubmission(
     field: choice.fieldId,
     answers: answers.map((option) => option.label),
     ...(form.whenNone === 'allow' ? { whenNone: 'allow' as const } : {}),
+    ...(table.stays && form.stays === 'yes' ? { stays: true as const } : {}),
   };
 }
 
 export function ownWorkForms(target: GuardMoveTarget): string[] {
-  const form = (legend: string, about: string, requires: string, body = '') =>
-    `<form method="post"><fieldset class="panel"><legend>Rule on an action: ${escapeHtml(legend)}</legend><p>${escapeHtml(about)} Every action into the same stage is looked at too.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="guardMove"><input type="hidden" name="entityId" value="${escapeHtml(target.entityId)}"><input type="hidden" name="requires" value="${requires}"><label>Action <select name="operationId">${target.moves.map((m) => `<option value="${escapeHtml(m.operationId)}">${escapeHtml(m.label)} (to ${escapeHtml(m.to)})</option>`).join('')}</select></label>${body}${OTHERWISE}<button>Add rule on an action</button></fieldset></form>`;
+  const form = (
+    legend: string,
+    about: string,
+    requires: string,
+    body = '',
+    alone = false,
+  ) =>
+    `<form method="post"><fieldset class="panel"><legend>Rule on an action: ${escapeHtml(legend)}</legend><p>${escapeHtml(about)}${alone ? '' : ' Every action into the same stage is looked at too.'}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="guardMove"><input type="hidden" name="entityId" value="${escapeHtml(target.entityId)}"><input type="hidden" name="requires" value="${requires}"><label>Action <select name="operationId">${target.moves.map((m) => `<option value="${escapeHtml(m.operationId)}">${escapeHtml(m.label)} (to ${escapeHtml(m.to)})</option>`).join('')}</select></label>${body}${alone ? '' : OTHERWISE}<button>Add rule on an action</button></fieldset></form>`;
   return [
     ...(target.lineAnswers ?? []).flatMap((table) =>
       table.choices.map((choice) =>
@@ -6442,7 +6521,7 @@ export function ownWorkForms(target: GuardMoveTarget): string[] {
           `${target.label} waits for the ${choice.label} on its ${table.label}`,
           `Before an action on ${target.label}, its ${table.label} are looked at. The ones without a good ${choice.label} are named.`,
           'linesIn',
-          `<input type="hidden" name="lines" value="${escapeHtml(table.relationId)}"><input type="hidden" name="field" value="${escapeHtml(choice.fieldId)}">${table.flags.length ? `<label>Which lines <select name="when"><option value="">Every line</option>${table.flags.map((flag) => `<option value="${escapeHtml(flag.fieldId)}">Only lines marked ${escapeHtml(flag.label)}</option>`).join('')}</select></label>` : ''}<p>${escapeHtml(choice.label)} must be:</p>${choice.options.map((option) => `<label><input type="checkbox" name="${escapeHtml(`answer:${option.id}`)}"> ${escapeHtml(option.label)}</label>`).join(' ')}<label><input type="checkbox" name="whenNone" value="allow"> A ${escapeHtml(target.label)} without any line may still go ahead</label>`,
+          `<input type="hidden" name="lines" value="${escapeHtml(table.relationId)}"><input type="hidden" name="field" value="${escapeHtml(choice.fieldId)}">${table.flags.length ? `<label>Which lines <select name="when"><option value="">Every line</option>${table.flags.map((flag) => `<option value="${escapeHtml(flag.fieldId)}">Only lines marked ${escapeHtml(flag.label)}</option>`).join('')}</select></label>` : ''}<p>${escapeHtml(choice.label)} must be:</p>${choice.options.map((option) => `<label><input type="checkbox" name="${escapeHtml(`answer:${option.id}`)}"> ${escapeHtml(option.label)}</label>`).join(' ')}<label><input type="checkbox" name="whenNone" value="allow"> A ${escapeHtml(target.label)} without any line may still go ahead</label>${table.stays ? `<label><input type="checkbox" name="stays" value="yes"> ${escapeHtml(staysLabel(target.label, table.label))}</label>` : ''}`,
         ),
       ),
     ),
@@ -6466,12 +6545,13 @@ export function ownWorkForms(target: GuardMoveTarget): string[] {
       : []),
     // FACTS-1: the records that link here, and a count of the lines.
     ...recordFactForms(target).map(
-      ({ legend, about, requires, given: [name, value], ask, boxes }) =>
+      ({ legend, about, requires, given: [name, value], ask, boxes, alone }) =>
         form(
           legend,
           about,
           requires,
           `<input type="hidden" name="${name}" value="${escapeHtml(value)}">${ask ? `<p>${escapeHtml(ask)}</p>` : ''}${boxes.map((box) => `<label><input type="checkbox" name="${escapeHtml(box.name)}"${box.value ? ` value="${box.value}"` : ''}> ${escapeHtml(box.label)}</label>`).join(' ')}`,
+          alone,
         ),
     ),
   ];
@@ -6807,7 +6887,7 @@ function linkedStepForms(targets: readonly LinkedStepTarget[]): string {
     .filter(({ steps }) => steps.length)
     .map(
       (t) =>
-        `<form method="post"><fieldset class="panel"><legend>A move on ${escapeHtml(t.label)} also does a step on a linked record</legend><p>When a person confirms the move, the same confirmation also does the step on the record the link names, or on the record itself where the list says so. A step that makes a draft shows it first and runs after the moves. Time recorded: when they confirm. If the link is empty, the move stops. A move does up to six steps, one after the other in the order you add them, all of them or none. If you let a step stay undone, everything else is still done together, or none of it.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>When a person moves <select name="move">${options(t.moves.map((m) => [m.action, `${m.action} · ${m.from} → ${m.to}${m.needsApproval ? ', needs an approval' : ''}${m.does?.length ? `, after ${m.does.map(({ words }) => words).join(', ')}` : ''}`]))}</select></label><label>Also do <select name="step">${options(t.steps.map((x) => [pair(x.link ?? '', x.operation), `${x.link ? `${x.operationLabel} on the ${x.linkLabel} (${x.targetLabel})` : `${x.operationLabel} on the ${x.targetLabel} itself`}${x.onlyAfter ? `, after ${x.onlyAfter.join(' or ')}` : ''}${x.needsApproval ? ', with its own approval' : ''}`]))}</select></label>${t.steps.some((x) => x.mayStayUndone) ? '<label><input type="checkbox" name="whenRefused" value="goOn"> Go on when the linked record’s own rules refuse the move (never when the person may not do it)</label>' : ''}${(t.leftOut ?? []).map(({ why }) => `<p data-step-left-out>${escapeHtml(why)}</p>`).join('')}<button>Review linked step</button></fieldset></form>`,
+        `<form method="post"><fieldset class="panel"><legend>A move on ${escapeHtml(t.label)} also does a step on a linked record</legend><p>When a person confirms the move, the same confirmation also does the step on the record the link names, or on the record itself where the list says so. A step that makes a draft shows it first and runs after the moves. Time recorded: when they confirm. If the link is empty, the move stops. A move does up to six steps, one after the other in the order you add them, all of them or none. If you let a step stay undone, everything else is still done together, or none of it.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>When a person moves <select name="move">${options(t.moves.map((m) => [m.action, `${m.action} · ${m.from} → ${m.to}${m.needsApproval ? ', needs an approval' : ''}${m.does?.length ? `, after ${m.does.map(({ words }) => words).join(', ')}` : ''}`]))}</select></label><label>Also do <select name="step">${options(t.steps.map((x) => [pair(x.link ?? '', x.operation), `${x.link ? `${x.operationLabel} on the ${x.linkLabel} (${x.targetLabel})` : `${x.operationLabel} on the ${x.targetLabel} itself`}${x.onlyAfter ? `, after ${x.onlyAfter.join(' or ')}` : ''}${x.needsApproval ? ', with its own approval' : ''}${x.movesStock ? ', and its stock moves with it' : ''}`]))}</select></label>${t.steps.some((x) => x.mayStayUndone) ? '<label><input type="checkbox" name="whenRefused" value="goOn"> Go on when the linked record’s own rules refuse the move (never when the person may not do it)</label>' : ''}${(t.leftOut ?? []).map(({ why }) => `<p data-step-left-out>${escapeHtml(why)}</p>`).join('')}<button>Review linked step</button></fieldset></form>`,
     )
     .join('');
 }
@@ -7456,7 +7536,7 @@ function ratePlanForms(targets: RatePlanBindingTargets | undefined): string {
   return targets.billedTypes
     .map(
       (t) =>
-        `<form method="post"><fieldset class="panel"><legend>Bill ${escapeHtml(t.label)} by a rate plan</legend><p>Quotes the plan on each ${escapeHtml(t.label)}, adds the person-confirmed price actions and, with an invoice type, a person-confirmed Generate charges action. Prices are published separately.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="bindRatePlan"><input type="hidden" name="billedType" value="${escapeHtml(t.entityId)}">${t.boundAs ? `<label>Binding name (${escapeHtml(t.label)} is billed already: name this way of billing it, such as fees) <input name="binding" required maxlength="23" pattern="[a-z][a-z0-9]*(_[a-z0-9]+)*"></label>` : ''}<label>Rate plan <select name="plan">${plans}</select></label><label>Customer <select name="customer">${options(t.customers.map((c) => [c.id, c.label]))}</select></label><label>Currency <select name="currency">${options(t.currencies.map((c) => [c.id, c.label]))}</select></label><label>Starts ${dateSelect('start', t.dateTimes, START, END)}</label><label>Ends ${dateSelect('end', t.dateTimes, END, START)}</label>${t.quantities.length ? `<label>Quantity <select name="quantity"><option value="">None</option>${options(t.quantities.map((c) => [c.id, c.label]))}</select></label>` : ''}<label>Time zone <input name="zone" required maxlength="100" placeholder="America/Edmonton"></label><label>What is billed <select name="source"><option value="">The agreed start to end</option>${options(t.slots.map((c) => [c.id, `Each hand-over to its return of ${c.label}`]))}</select></label><label>When charges are billed <select name="timing"><option value="">As the plan says</option><option value="advance">In advance</option><option value="arrears">In arrears</option></select></label><label>Generate charges onto <select name="documentType"><option value="">No invoice (quote only)</option>${options(invoices)}</select></label>${
+        `<form method="post"><fieldset class="panel"><legend>Bill ${escapeHtml(t.label)} by a rate plan</legend><p>Quotes the plan on each ${escapeHtml(t.label)}, adds the person-confirmed price actions and, with an invoice type, a person-confirmed Generate charges action. Prices are published separately.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="bindRatePlan"><input type="hidden" name="billedType" value="${escapeHtml(t.entityId)}">${t.boundAs ? `<label>Binding name (${escapeHtml(t.label)} is billed already: name this way of billing it, such as fees) <input name="binding" required maxlength="23" pattern="[a-z][a-z0-9]*(_[a-z0-9]+)*"></label>` : ''}<label>Rate plan <select name="plan">${plans}</select></label><label>Customer <select name="customer">${options(t.customers.map((c) => [c.id, c.label]))}</select></label><label>Currency <select name="currency">${options(t.currencies.map((c) => [c.id, c.label]))}</select></label><label>Starts ${dateSelect('start', t.dateTimes, START, END)}</label><label>Ends ${dateSelect('end', t.dateTimes, END, START)}</label>${t.quantities.length ? `<label>Quantity <select name="quantity"><option value="">None</option>${options(t.quantities.map((c) => [c.id, c.label]))}</select></label>` : ''}<label>Time zone <input name="zone" required maxlength="100" placeholder="America/Edmonton"></label><label>What is billed <select name="source"><option value="">The agreed start to end</option>${options(t.slots.map((c) => [c.id, `Each hand-over to its return of ${c.label}`]))}</select></label><label>When charges are billed <select name="timing"><option value="">As the plan says</option><option value="advance">In advance</option>${targets.invoices.some((i) => i.credit) ? '<option value="advanceUnusedBack">In advance; after an early end, time that was not used is given back</option>' : ''}<option value="arrears">In arrears</option></select></label><label>Generate charges onto <select name="documentType"><option value="">No invoice (quote only)</option>${options(invoices)}</select></label>${
           targets.invoices.some((i) => i.taxed)
             ? `<label>Tax code for every charge (taxed invoices: ${escapeHtml(
                 targets.invoices
@@ -7470,6 +7550,14 @@ function ratePlanForms(targets: RatePlanBindingTargets | undefined): string {
     .join('');
 }
 
+/** One member by itself, or both in one change. */
+const ratePlanChange = (
+  members: ReturnType<typeof withUnusedTimeCredit>,
+): CustomizationPatch =>
+  members.length === 1
+    ? members[0]!
+    : ({ kind: 'changeSet', patches: [...members] } as CustomizationPatch);
+
 function ratePlanSubmission(
   targets: RatePlanBindingTargets,
   form: CustomizeScreenSubmission,
@@ -7481,11 +7569,15 @@ function ratePlanSubmission(
     plan = null;
   }
   const [id = '', version = ''] = Array.isArray(plan) ? (plan as string[]) : [];
-  const components =
-    targets.plans.find((p) => p.id === id && p.version === version)
-      ?.components ?? [];
+  const chosen = targets.plans.find(
+    (p) => p.id === id && p.version === version,
+  );
+  const components = chosen?.components ?? [];
+  // A one-off fee and a percentage take no time of their own.
+  const timed = components.filter((c) => chosen?.kinds?.[c] !== 'other');
   const value = (key: string) => String(form[key] ?? '').trim();
-  const timing = value('timing');
+  const unusedBack = value('timing') === 'advanceUnusedBack';
+  const timing = unusedBack ? 'advance' : value('timing');
   // The invoice choice carries its posting role (`invoice role`); a role or
   // tax code with no invoice is refused, never dropped.
   const [documentType, chosenRole] = unpair(value('documentType'));
@@ -7519,11 +7611,26 @@ function ratePlanSubmission(
       zone: value('zone'),
     },
     source: value('source')
-      ? { kind: 'bookingPossession', slotId: value('source') }
+      ? {
+          kind: 'bookingPossession',
+          slotId: value('source'),
+          // Time ahead asks what an early return is billed to; giving back
+          // what was not used bills to the return.
+          ...(unusedBack && { earlyReturn: { bill: 'actualEnd' } }),
+        }
       : { kind: 'agreedInterval' },
     ...(timing && {
       timing: Object.fromEntries(
-        components.map((componentId) => [componentId, { when: timing }]),
+        timed.map((componentId) => [
+          componentId,
+          {
+            when: timing,
+            ...(unusedBack &&
+              (chosen?.kinds?.[componentId] ?? 'time') === 'time' && {
+                earlyEnd: 'prorateAndRefund',
+              }),
+          },
+        ]),
       ),
     }),
     ...(documentType && {
@@ -7788,6 +7895,56 @@ function bookingSlotExchangeForms(
             slotExchangeSentence(t),
             'Review exchange',
           );
+    })
+    .join('');
+}
+
+/** PAUSE-RENT-1: whether a role's charge can stop before the return. */
+function bookingSlotStopForms(targets: readonly SlotStopTarget[]): string {
+  return targets
+    .map((t) => {
+      const name = `${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}`;
+      if (!t.allowed && t.problem)
+        return `<fieldset class="panel"><legend>Stop the charge before the return: ${name}</legend><p>${escapeHtml(t.problem)}</p></fieldset>`;
+      const [action, legend, words, button] = t.allowed
+        ? ([
+            'removeChargeStop',
+            `No more stop before the return: ${name}`,
+            slotStopRemovedSentence(t),
+            'Review removal',
+          ] as const)
+        : ([
+            'allowChargeStop',
+            `Stop the charge before the return: ${name}`,
+            slotStopSentence(t),
+            'Review stop',
+          ] as const);
+      return `<form method="post"><fieldset class="panel"><legend>${legend}</legend><p>${escapeHtml(words)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}"><input type="hidden" name="chargeStopAction" value="${action}"><button>${button}</button></fieldset></form>`;
+    })
+    .join('');
+}
+
+/** PAUSE-RENT-1: whether it is recorded when a role's booked record is down. */
+function bookingSlotPauseForms(targets: readonly SlotPauseTarget[]): string {
+  return targets
+    .map((t) => {
+      const name = `${escapeHtml(t.role)} on a ${escapeHtml(t.ownerLabel)}`;
+      if (!t.recorded && t.problem)
+        return `<fieldset class="panel"><legend>Down time of ${name}</legend><p>${escapeHtml(t.problem)}</p></fieldset>`;
+      const [action, legend, words, button] = t.recorded
+        ? ([
+            'stopDownTime',
+            `Stop recording down time of ${name}`,
+            slotPauseStopSentence(t),
+            'Review removal',
+          ] as const)
+        : ([
+            'recordDownTime',
+            `Down time of ${name}`,
+            slotPauseSentence(t),
+            'Review down time',
+          ] as const);
+      return `<form method="post"><fieldset class="panel"><legend>${legend}</legend><p>${escapeHtml(words)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addBookingSlotTasks"><input type="hidden" name="slotId" value="${escapeHtml(t.slotId)}"><input type="hidden" name="downTimeAction" value="${action}"><button>${button}</button></fieldset></form>`;
     })
     .join('');
 }

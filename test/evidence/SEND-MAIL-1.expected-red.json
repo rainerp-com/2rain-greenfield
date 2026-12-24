@@ -22,7 +22,7 @@
     {
       "name": "email-approved-by-a-machine",
       "claim": "Only a person who acts on the page says yes: no assistant, AI employee, automation or standing run, whatever the settings.",
-      "file": "db/migrations/0280_document_emails.sql",
+      "file": "db/migrations/0284_document_emails.sql",
       "original": "    RAISE EXCEPTION 'openItem.emailPerson'; END IF;",
       "replacement": "    NULL; END IF;",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "email-of-another-company",
       "claim": "A person whose right to issue is in another company cannot send the document.",
-      "file": "db/migrations/0280_document_emails.sql",
+      "file": "db/migrations/0284_document_emails.sql",
       "original": "doc.company,target->>'permission',target->>'resource',target->'excluded') THEN\n    RAISE EXCEPTION 'openItem.emailNotPermitted'",
       "replacement": "doc.company,target->>'permission',target->>'resource',target->'excluded') AND false THEN\n    RAISE EXCEPTION 'openItem.emailNotPermitted'",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "email-second-unseen",
       "claim": "Whoever says yes has seen how many emails of the document there were.",
-      "file": "db/migrations/0280_document_emails.sql",
+      "file": "db/migrations/0284_document_emails.sql",
       "original": "  IF sent_before IS DISTINCT FROM (args->>'earlier')::integer\n",
       "replacement": "  IF false\n",
       "test": {
@@ -78,7 +78,7 @@
     {
       "name": "email-of-a-voided-document",
       "claim": "A document voided between the yes and the handing over is not sent.",
-      "file": "db/migrations/0280_document_emails.sql",
+      "file": "db/migrations/0284_document_emails.sql",
       "original": "THEN 'documentStage'",
       "replacement": "AND false THEN 'documentStage'",
       "test": {
@@ -100,7 +100,7 @@
     {
       "name": "email-to-an-old-address",
       "claim": "An address that changed on the customer after the yes stops the email.",
-      "file": "db/migrations/0280_document_emails.sql",
+      "file": "db/migrations/0284_document_emails.sql",
       "original": "        OR party.address IS DISTINCT FROM m.to_address) THEN 'addressChanged'",
       "replacement": "        ) THEN 'addressChanged'",
       "test": {
@@ -117,7 +117,7 @@
     {
       "name": "email-through-another-service",
       "claim": "An email goes only through the sender the person was told of.",
-      "file": "db/migrations/0280_document_emails.sql",
+      "file": "db/migrations/0284_document_emails.sql",
       "original": "  ELSIF with_sender IS DISTINCT FROM m.sender THEN",
       "replacement": "  ELSIF false THEN",
       "test": {
@@ -168,7 +168,7 @@
     {
       "name": "email-old-amount-approved",
       "claim": "A line that changed since the page was made is refused at the yes, although the document itself did not change.",
-      "file": "db/migrations/0280_document_emails.sql",
+      "file": "db/migrations/0284_document_emails.sql",
       "original": "entity,record,NOT statement)\n     IS DISTINCT FROM true THEN",
       "replacement": "entity,record,false)\n     IS DISTINCT FROM true THEN",
       "test": {
@@ -185,7 +185,7 @@
     {
       "name": "email-old-amount-sent",
       "claim": "A line that changed after the yes stops the email.",
-      "file": "db/migrations/0280_document_emails.sql",
+      "file": "db/migrations/0284_document_emails.sql",
       "original": "      IF (SELECT platform.document_generated_allowed(v.generated_source,v.release_id,m.company_id::text,m.entity_id,m.record_id,true)",
       "replacement": "      IF (SELECT platform.document_generated_allowed(v.generated_source,v.release_id,m.company_id::text,m.entity_id,m.record_id,false)",
       "test": {
@@ -202,7 +202,7 @@
     {
       "name": "email-without-its-passkey",
       "claim": "Where people sign in, an email waits for the passkey of the person who said yes.",
-      "file": "db/migrations/0280_document_emails.sql",
+      "file": "db/migrations/0284_document_emails.sql",
       "original": "WHERE mode = 'pilot')",
       "replacement": "WHERE false)",
       "test": {
@@ -224,7 +224,7 @@
     {
       "name": "reminder-of-an-old-amount",
       "claim": "A reminder whose amount was paid or part paid after the yes is not sent.",
-      "file": "db/migrations/0280_document_emails.sql",
+      "file": "db/migrations/0284_document_emails.sql",
       "original": "doc.owed IS DISTINCT FROM m.owed THEN",
       "replacement": "false THEN",
       "test": {
@@ -246,7 +246,7 @@
     {
       "name": "reminder-sent-twice",
       "claim": "One document gets one reminder for each chosen day.",
-      "file": "db/migrations/0280_document_emails.sql",
+      "file": "db/migrations/0284_document_emails.sql",
       "original": "       OR north_star_internal.document_reminded(t,e,entity,record) >= (args->'reminder'->>'days')::integer) THEN",
       "replacement": "       ) THEN",
       "test": {
@@ -263,7 +263,7 @@
     {
       "name": "statement-already-replaced",
       "claim": "A statement that was corrected after the yes is not sent.",
-      "file": "db/migrations/0280_document_emails.sql",
+      "file": "db/migrations/0284_document_emails.sql",
       "original": "      THEN 'replaced' ELSE",
       "replacement": "      AND false THEN 'replaced' ELSE",
       "test": {
@@ -297,7 +297,7 @@
     {
       "name": "reminder-used-up-by-nothing",
       "claim": "A reminder that surely sent nothing does not use up its day.",
-      "file": "db/migrations/0280_document_emails.sql",
+      "file": "db/migrations/0284_document_emails.sql",
       "original": "v.state IN ('handing','sent','unknown')",
       "replacement": "v.state <> 'stopped'",
       "test": {
@@ -331,7 +331,7 @@
     {
       "name": "email-of-a-paid-amount",
       "claim": "An ordinary email that names what is still to pay is stopped once that amount changed.",
-      "file": "db/migrations/0280_document_emails.sql",
+      "file": "db/migrations/0284_document_emails.sql",
       "original": "WHEN m.owed IS NOT NULL AND doc.owed",
       "replacement": "WHEN m.reminder_days IS NOT NULL AND doc.owed",
       "test": {
@@ -348,7 +348,7 @@
     {
       "name": "email-earlier-went-unseen",
       "claim": "A yes also binds what became of the earlier emails: one that went or may have gone since the page was read refuses it.",
-      "file": "db/migrations/0280_document_emails.sql",
+      "file": "db/migrations/0284_document_emails.sql",
       "original": "     OR north_star_internal.document_emails_gone(t,e,entity,record) IS DISTINCT FROM (args->>'earlierGone')::integer\n",
       "replacement": "",
       "test": {

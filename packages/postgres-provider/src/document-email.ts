@@ -4,7 +4,7 @@
  *
  * - The writer: the same confirmed press as "Mark as sent" (document-send.ts),
  *   under the permission of the document's own Issue. `document_email_apply`
- *   (0280) locks the document and compares everything the person read. The
+ *   (0284) locks the document and compares everything the person read. The
  *   confirmation keeps a digest of address, subject and words, never the text.
  * - The reader: what was approved for documents the page already read.
  * - The worker: claims one message in a commit of its own, only then calls the

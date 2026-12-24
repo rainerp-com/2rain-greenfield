@@ -221,7 +221,9 @@ import { linkedStepProblem } from './linked-step-admission.js';
 import { guardableMachineIds } from './workflows.js';
 import { openedStagesProblem } from '../../canonical-model/src/opened-stages.js';
 import { pairWaits } from '../../canonical-model/src/record-hold.js';
+import { givenTextProblem } from '../../canonical-model/src/given-text.js';
 import { moveConditionProblem } from '../../canonical-model/src/move-condition.js';
+import { directlyWrittenEntityIds } from '../../canonical-model/src/filtered-aggregates.js';
 import { openedRecordsProblem } from '../../canonical-model/src/opened-record.js';
 import {
   compileLiteralFormulaRules,
@@ -1123,10 +1125,12 @@ function compileApplicationInternal(
       maximumDiagnostics,
     );
   // BOOKING-EDGES-1: a move's condition is one the state writer can decide.
-  const conditionProblem = moveConditionProblem(
-    packageRevision,
-    guardableMachineIds(packageRevision),
-  );
+  const conditionProblem =
+    moveConditionProblem(
+      packageRevision,
+      guardableMachineIds(packageRevision),
+      () => directlyWrittenEntityIds(packageRevision as never),
+    ) ?? givenTextProblem(packageRevision);
   if (conditionProblem)
     return failure(
       [

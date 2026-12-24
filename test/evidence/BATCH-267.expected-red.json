@@ -24,8 +24,8 @@
       "name": "b267-finished-goods-wait-worker",
       "claim": "Release that should be refused (MAKE-STOCK-1 with SIGNIN-KINDS-1): the worker refuses finished goods that the owner has not opened, on whichever form they stand.",
       "file": "packages/postgres-provider/src/staff-review-kinds.ts",
-      "original": "  partsHeld(change).some((part) => !opened.has(part));\n",
-      "replacement": "  partsHeld(change).some((part) => opened.has(part) && false);\n",
+      "original": "  onNoForm(change) || partsHeld(change).some((part) => !opened.has(part));\n",
+      "replacement": "  onNoForm(change) || partsHeld(change).some(() => opened.has('nobody'));\n",
       "test": {
         "files": ["test/postgres/staff-finished-goods-closed.test.ts"],
         "namePattern": "finished goods are refused in words until the installer open"
@@ -41,7 +41,7 @@
     {
       "name": "b267-finished-goods-wait-sql",
       "claim": "Release that should be refused: the database refuses the same, and stops a prepared change once the part is closed again.",
-      "file": "db/migrations/0285_staff_ready_form_parts.sql",
+      "file": "db/migrations/0289_staff_ready_form_parts.sql",
       "original": "    AND NOT north_star_internal.staff_part_waits(t,e,change) AND CASE\n",
       "replacement": "    AND CASE\n",
       "test": {
@@ -71,6 +71,24 @@
           "file": "test/postgres/company-rule-two-buttons.test.ts",
           "name": "a rule asks for its own button’s charge: the one another button made neither stops it nor is named",
           "expected": "still stands"
+        }
+      ]
+    },
+    {
+      "name": "b267-rule-on-stock-hand-over",
+      "claim": "Release that should be refused (COMPANY-RULES-1 with DELIVER-UNIT-1): a company rule cannot stand on an action whose own Hand over or Return moves a unit's stock.",
+      "file": "packages/canonical-model/src/company-rule.ts",
+      "original": "            )?.stock !== undefined,\n",
+      "replacement": "            )?.stock === null,\n",
+      "test": {
+        "files": ["test/unit/company-rule.test.ts"],
+        "namePattern": "a rule on an action that is a step"
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-rule.test.ts",
+          "name": "a rule on an action that is a step, the first move of an opened record, or that posts is refused by its reason",
+          "expected": "a rule stands on an action that moves stock"
         }
       ]
     }

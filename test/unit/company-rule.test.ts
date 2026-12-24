@@ -634,6 +634,40 @@ test('a rule on an action that is a step, the first move of an opened record, or
     }),
     /an action that posts to the books or the stock/u,
   );
+  // BATCH-267, DELIVER-UNIT-1: its own Hand over moves the unit's stock, or its
+  // own Return opens a record.
+  const handing = (more: Row, booking: Row = {}) =>
+    edited((design) => {
+      const HAND_OVER = id('operation.unit_start');
+      (design.operations as Row[]).push({
+        operationId: HAND_OVER,
+        lifecycle: 'active',
+        effect: { kind: 'capabilityEffect' },
+        booking: { operation: 'start', ...booking },
+        ...more,
+      });
+      (design.stateMachines as Row[])
+        .flatMap((machine) => machine.transitions as Row[])
+        .find((one) => one.transitionId === RETURNED)!.linkedSteps = [
+        {
+          kind: 'linkedStep',
+          stepId: id('linkedstep.own_hand_over'),
+          operationId: HAND_OVER,
+          relationId: HIRE_LOADER,
+          time: 'confirmation',
+        },
+      ];
+    });
+  assert.doesNotMatch(handing({}), /posts to|opens another/u);
+  assert.match(
+    handing({}, { stock: { item: 'item' } }),
+    /an action that posts to the books or the stock/u,
+    'a rule stands on an action that moves stock',
+  );
+  assert.match(
+    handing({ opens: { entityId: HIRE, links: [] } }),
+    /an action that opens another record/u,
+  );
   // Its own list posts what it makes.
   assert.match(
     edited((design) => {

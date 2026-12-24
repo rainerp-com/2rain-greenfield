@@ -1,4 +1,4 @@
-// postgres-suite: postgres-320 (estimate 150 s)
+// postgres-suite: postgres-341 (estimate 150 s)
 /**
  * SEND-MAIL-1 on PostgreSQL: a fee note goes to its customer by email, after a
  * person's yes (test cases only). The pages are pressed as a browser presses

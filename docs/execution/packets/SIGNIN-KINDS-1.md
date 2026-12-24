@@ -1,7 +1,7 @@
 # SIGNIN-KINDS-1 — Which changes a signed-in person may send for review: one empty list, two walls
 
-Status: BUILDING (controls and older journeys still running)
-CI tier: pending full
+Status: BUILT (joined by batch 265; its first full CI had one red, cured there)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51507990495
 Branch `packet/SIGNIN-KINDS-1` from `packet/BATCH-263` `088454c48`. Critical: permissions, one migration. No workflow dispatched, no PR, no model call.
 **Owner's limit:** "Build meanwhile; switch nothing on until I say yes." After this merge a signed-in company can do what it could do before: the table is empty, and nothing but the installer's command writes it.
 
@@ -37,10 +37,10 @@ Branch `packet/SIGNIN-KINDS-1` from `packet/BATCH-263` `088454c48`. Critical: pe
 5. COMPANY-RULES-1 slice 4: take `saveLogicBlock` off `staff_kind_never_opened` and `STAFF_KINDS_NEVER_OPENED`, and put its one shape in `staff_member_opened`.
 
 ## Controls (`test/evidence/SIGNIN-KINDS-1.expected-red.json`)
-@@CONTROLS@@
+24. Red and restored at the join (BATCH-265): `kinds-way-round-approval-of-edits`, `kinds-way-round-approval-of-edits-worker`, `kinds-mixed-set`. The other 21 have not been seen red on the joined tree; they run on GitHub with the batch.
 
 ## Gates
-@@GATES@@
+At the join (BATCH-265, sandbox PostgreSQL 16, Node 22.22.2): `staff-open-kinds` 1, `staff-open-sets` 1, unit `staff-review-kinds` 9 and `stored-set-replay` 4: green. **Empty means today:** 21 of the 31 `owner-clicks-*` journeys are green on the joined tree and none is red; the ten not run are named in BATCH-265.md and run in the full CI.
 
 ## Test it yourself
 1. On an installed sign-in deployment run `staff open-kinds saveListView`: it refuses and asks for the ruling. With `addPostingRule` and a ruling it says the kind stays closed.

@@ -861,14 +861,23 @@ function stockTransferProblem(
       ? booking.stock?.operationId
       : undefined;
   };
+  /** PAUSE-RENT-1: it takes back a pause: nobody else has the unit for it. */
+  const correctsUse = (o: Operation) => {
+    const booking = bookingOf(o);
+    return (
+      booking?.operation === 'correctActuals' &&
+      !('records' in booking && booking.records === 'pauses')
+    );
+  };
   if (slot.filter((o) => bookingOf(o)!.operation === 'swap').length > 1)
     return 'A role whose unit is stock has one Exchange.';
   if (
     slot.some(
       (o) =>
-        ['changeQuantity', 'correctActuals', 'recordExisting'].includes(
+        ['changeQuantity', 'recordExisting'].includes(
           bookingOf(o)!.operation,
         ) ||
+        correctsUse(o) ||
         (bookingOf(o)!.operation === 'swap' &&
           movedBy(o) !== operation.operationId),
     )
@@ -888,9 +897,8 @@ function stockTransferProblem(
       const booking = bookingOf(o);
       return (
         booking?.bindingVersion === 'booking.fulfilment/v1' &&
-        ['start', 'recordExisting', 'swap', 'correctActuals'].includes(
-          booking.operation,
-        ) &&
+        (['start', 'recordExisting', 'swap'].includes(booking.operation) ||
+          correctsUse(o)) &&
         booking.resourceEntity === b.header.entity &&
         !booking.stock
       );
