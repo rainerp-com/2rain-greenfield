@@ -1,4 +1,4 @@
-// postgres-suite: postgres-357 (estimate 290 s)
+// postgres-suite: postgres-357 (estimate 340 s)
 /**
  * CLOCK-FIX-1 on PostgreSQL: a person named for it corrects, adds and removes
  * recorded time; hours, cost and the bill follow; an issued invoice never
@@ -683,6 +683,7 @@ test('a correction keeps the hours the person saw when the company has moved to 
         )
       : Promise.resolve();
   await zone('America/Chicago');
+  await w.clock('2025-08-05T16:00:00Z');
   try {
     await correct(w, w.ana, VISIT, visit, 'correct', {
       entryId,

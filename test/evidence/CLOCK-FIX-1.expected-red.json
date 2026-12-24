@@ -277,7 +277,7 @@
       "claim": "A voided difference can be billed again beside a later one.",
       "file": "packages/postgres-provider/src/corrected-time-plan.ts",
       "original": "      next: of.at(-1)!.number + 1,",
-      "replacement": "      next: of.length - 1,",
+      "replacement": "      next: of.filter((row) => row.number >= 0).length,",
       "test": {
         "files": ["test/postgres/clock-corrections.test.ts"],
         "namePattern": "^a voided invoice makes due what it billed, and nothing else$"

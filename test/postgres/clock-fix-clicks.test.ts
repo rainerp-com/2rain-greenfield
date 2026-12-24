@@ -1,4 +1,4 @@
-// postgres-suite: postgres-356 (estimate 330 s)
+// postgres-suite: postgres-356 (estimate 480 s)
 /**
  * CLOCK-FIX-1 by clicking, in a real browser on the running application: an
  * owner adds the three changes on their Customize forms, each approved and
