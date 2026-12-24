@@ -1,6 +1,6 @@
 # BATCH 268, notes for its joining lane (hiring, the rest). Base: BATCH-266 (264 + DELIVER-UNIT-1, EVERY-LINKED-1, PAUSE-RENT-1, CREDIT-AHEAD-1, FORM-GAPS-1)
 Order: PRICE-KIND-1, HIRE-CORRECT-1, REPEAT-BILL-1, HIRE-RIGHT-1. All WAIT until this says JOIN NOW.
-## 4. PRICE-KIND-1: WAIT (one page sentence, then its own lane merges PAUSE-RENT-1; that merge is read once)
+## 4. PRICE-KIND-1: WAIT (one line, and its own lane merges BATCH-266; read once together)
 ## 5. HIRE-CORRECT-1: WAIT (its own lane merges PAUSE-RENT-1 first; restates two functions of PAUSE-RENT-1's migration: join the bodies; its blocker 3 is proven again afterwards)
    Prove on the joined tree: with PAUSE-RENT-1, B3 (210.00) on the merged `booking_fulfil` and `booking_owner_live`, also for down time corrected or entered late after the return (it may stop following it), and the four new read keys kept. With CREDIT-AHEAD-1, the by-hand note and both reviews never ask for the same amount twice, hand-made credits are still said, B2 and both round-2 examples again. With both, B1 (150.00) where the booking taken back had an early bill or a bill ahead.
 ## 7. REPEAT-BILL-1: JOIN after PRICE-KIND-1 and PAUSE-RENT-1, when its branch says `record BUILT` (ACCEPTED at 98b2b60a8)
