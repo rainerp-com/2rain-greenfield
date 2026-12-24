@@ -14,8 +14,11 @@ Reader 219. ADR-0093 paragraph 4 gets one sentence: costs paid ahead are split i
 6. A control for the 1,000.00 taken off the last invoice; the signed-price gap stands in the record's Answer.
 ## JOIN REVIEW: ACCEPT at ba06c2b80 (claude/review-BATCH-269). PR 371 is open; its first full run goes on.
 Your record names: the red and restored run of the new 1,000.00 control and of the four closed-part controls on the joined tree; the measured time of the appliance journey (its tag says 1,000 s, the packer refuses above 1,068 s: if it is above 900 s, split the file, never raise the limit).
-## SALES-TAX-T1: WAIT for this line to say JOIN NOW (reread running, minutes). Head fecad92b8.
-Its 0294 becomes 0296. Git does not report the clash.
+## SALES-TAX-T1: JOIN NOW at fecad92b8 (ACCEPT, round 2)
+Its 0294 becomes 0296 by hand (or renumber-migrations.mjs with THIS branch as base, never origin/main). Never replace a bare "0294": PREPAID-SPREAD-1 and DEFERRED-REVENUE-1 name 0294_prepaid_costs. 70 controls in SALES-TAX-T1, TAX-EVIDENCE-1-s1, TAX-2 and ACCOUNTING-1-s1a-ii move with it.
+Conflicts: ci.yml shard lists (take this branch's, then repack: tax-settings.test.ts says postgres-355, which holds two files already); CLASSIFIED in expected-red-live-target.test.ts (let the count decide, about 2053).
+Merges in silence, read by hand: ledger-capability-executor.ts (both the ACCOUNT_PUT and the RECOGNITION_RUN changes), merge-points-at.test.ts (NO_RECORD), tax-catalog.test.ts (shard line), db/schema.snapshot.json (made anew; 344 tables).
+Then run on the joined tree: the tax PostgreSQL files, T1's controls, ledger-recognition and prepaid-costs. Push `merge(BATCH-269): SALES-TAX-T1 fecad92b8`.
 ## SALES-TAX-T2: WAIT for "BUILT SALES-TAX-T2, round 2" and for this line. After T1, whose round 2 wins over the older copy of its migration that T2 carries.
 ## SALES-TAX-T3A: NOT in this batch. It goes into BATCH-270.
 Do not end while T1 and T2 can still come: look at these notes every 10 minutes, at most until 23:45Z. Meanwhile: the record docs/execution/packets/BATCH-269.md, the gates and the controls above.
