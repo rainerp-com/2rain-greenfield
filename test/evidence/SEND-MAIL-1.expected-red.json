@@ -213,6 +213,11 @@
           "file": "test/postgres/document-email-kinds.test.ts",
           "name": "where people sign in, the yes waits for the same person’s passkey, on exactly those terms",
           "expected": "an email went out before it was signed with a passkey"
+        },
+        {
+          "file": "test/postgres/document-email-kinds.test.ts",
+          "name": "a second yes on a page read before the first email went is refused: once it was sent, once nobody knows",
+          "expected": "no form offers prepare"
         }
       ]
     },
