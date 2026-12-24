@@ -871,6 +871,7 @@ export function linkableAction(
               readonly target: {
                 readonly kind: string;
                 readonly lines?: { readonly kind?: string };
+                readonly perLinked?: unknown;
               };
             }[];
           }
@@ -878,7 +879,13 @@ export function linkableAction(
       ).find((one) => one.operationId === operationId);
       if (!generation || generation.sourceEntityId !== targetEntityId)
         return null;
-      const { kind, lines } = generation.target;
+      const { kind, lines, perLinked } = generation.target;
+      if (kind === 'create' && perLinked)
+        return {
+          kind: null,
+          problem:
+            'Making one record for each linked record cannot be a step: a person reads which ones first. Use its own button.',
+        };
       if (kind === 'create')
         return {
           kind: 'makeRecord',

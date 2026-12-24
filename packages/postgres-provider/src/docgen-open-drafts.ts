@@ -401,8 +401,8 @@ export async function draftedRows(
   }>(
     `SELECT line_id::text, item_id::text, line_revision::text
        FROM unnest($3::text[]) k(prefix)
-      CROSS JOIN LATERAL platform.open_item_supplied_by_key_prefix($1,$2,k.prefix)
-      WHERE NOT released AND NOT issued AND supply_key::jsonb->>3 = $4`,
+      CROSS JOIN LATERAL platform.open_item_drafted_by_key_prefix($1,$2,k.prefix)
+      WHERE supply_key::jsonb->>3 = $4`,
     [
       DOCGEN_CAPABILITY,
       asked.company,
@@ -415,6 +415,116 @@ export async function draftedRows(
     ],
   );
   return rows;
+}
+
+/**
+ * MANY-MAKERS-1: the bill buttons of one record have a key each, so two of
+ * them pressed together would each find no draft and make one. This key is
+ * taken after a button's own, before it looks; a list takes it with its others
+ * (step-locks.ts).
+ */
+export const recordDraftKey = (
+  scope: readonly string[],
+  company: string,
+  entityId: string,
+  documentEntityId: string,
+  recordId: string,
+): string =>
+  `northstar.docgen.draft:${JSON.stringify([...scope, company, entityId, documentEntityId, recordId])}`;
+export const lockRecordDraft = (
+  client: PoolClient,
+  ...key: Parameters<typeof recordDraftKey>
+) =>
+  client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+    recordDraftKey(...key),
+  ]);
+
+/** A whole line of a record that a bill of another type holds. */
+export interface OtherTypeClaim {
+  readonly recordId: string;
+  readonly line_id: string;
+  readonly line_revision: string;
+  /** The type of that bill; undefined when this application has it no more. */
+  readonly binding: OpenItemIssueBinding | undefined;
+  /** It is issued, or on a draft that is still there. */
+  readonly live: boolean;
+  /** That bill as a person knows it, and what it takes to be told. */
+  readonly name: string;
+  readonly reads: readonly string[];
+}
+
+/**
+ * MANY-MAKERS-1: which of these lines a bill of another type holds whole. The
+ * database refuses to bill them again (0275); this says where they are, and
+ * which of those drafts are gone. `mine` are the button's own bill lines.
+ */
+export async function heldByOtherTypes(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  others: readonly OpenItemIssueBinding[],
+  scope: Scope,
+  view: SuppliedClaims['view'],
+  company: string,
+  lineIds: readonly string[],
+  mine: readonly string[],
+): Promise<readonly OtherTypeClaim[]> {
+  const { rows } = await client.query<{
+    record: string;
+    line_id: string;
+    line_revision: string;
+    item_id: string;
+    issued: boolean;
+  }>(
+    `SELECT s.record_id::text AS record, s.line_id::text, s.line_revision::text, s.item_id::text, s.issued
+       FROM platform.open_item_billed_whole($1,$2::text[]) s
+      WHERE s.line_id <> ALL($3::uuid[]) ORDER BY s.issued DESC, s.line_id`,
+    [company, [...lineIds], [...mine]],
+  );
+  if (!rows.length) return [];
+  const places = new Map<
+    string,
+    { binding: OpenItemIssueBinding; draft: boolean }
+  >();
+  for (const binding of others)
+    for (const [id, now] of await suppliedLineStates(
+      client,
+      storage,
+      binding,
+      scope,
+      rows.map((row) => row.line_id),
+      suppliedClaims(view, rows),
+    ))
+      places.set(id, {
+        binding,
+        draft: now.documentDraft && !now.documentArchived && !now.archived,
+      });
+  const held: OtherTypeClaim[] = [];
+  for (const row of rows) {
+    const { binding, draft } = places.get(row.line_id) ?? {};
+    const number =
+      binding && row.issued
+        ? (
+            await recordNumbers(client, storage, [binding], scope, [
+              row.item_id,
+            ])
+          ).get(row.item_id)
+        : undefined;
+    held.push({
+      recordId: row.record,
+      line_id: row.line_id,
+      line_revision: row.line_revision,
+      binding,
+      // Never taken for gone on a guess.
+      live: row.issued || draft !== false,
+      name: !binding
+        ? 'a kind of bill this application no longer has (bring that kind back in Customize to issue it or to remove the line)'
+        : row.issued
+          ? (number ?? 'another bill')
+          : await draftWords(client, storage, binding, scope, row.item_id),
+      reads: binding ? draftReads(binding) : [],
+    });
+  }
+  return held;
 }
 
 /**

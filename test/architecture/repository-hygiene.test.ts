@@ -241,6 +241,7 @@ const suiteDefinitions = [
       'test/unit/logic-block.test.ts',
       'test/unit/logical-field.test.ts',
       'test/unit/long-list-words.test.ts',
+      'test/unit/many-makers.test.ts',
       'test/unit/map-imagery.test.ts',
       'test/unit/match-clearing.test.ts',
       'test/unit/match-variance.test.ts',

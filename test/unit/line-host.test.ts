@@ -177,9 +177,9 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     new RegExp(`requires version ${String(LINE_TIME_TOTAL_QUERY_READER)}`, 'u'),
   );
   // Above every family's number of its day, so no older runtime knows it; what
-  // joined later (STEPS-2) stands above it, and no two share one.
+  // joined later (STEPS-2, MANY-MAKERS-1) stands above it, and no two share one.
   assert.equal(QUERY_READER_MAXIMUM, LINE_TIME_TOTAL_QUERY_READER);
-  const joined = [191, LINE_TIME_TOTAL_QUERY_READER, 193];
+  const joined = [191, LINE_TIME_TOTAL_QUERY_READER, 193, 199];
   const highest = [
     SURFACE_READER_RUNGS,
     OPERATION_READER_RUNGS,

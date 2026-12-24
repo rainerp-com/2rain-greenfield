@@ -704,7 +704,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       : []),
     ...(targets.documentGenerations?.length
       ? [
-          'Buttons that create one record from another (declareDocumentGeneration): the record type pressed on (source), the type created (entity), its links back, the states the button may be limited to, and the header and line copies (to, required, from IDs):',
+          'Buttons that create one record from another (declareDocumentGeneration): the record type pressed on (source), the type created (entity), its links back, the states the button may be limited to, and the header and line copies (to, required, from IDs). One listed with beside has a first button already: give this one its own name and copyLines from a listed line table. One listed with forEach makes one for each record that names the pressed one: add forEachLinked {link, states: listed forEach states} and no copyLines:',
           ...targets.documentGenerations.map((o) => JSON.stringify(o)),
         ]
       : []),

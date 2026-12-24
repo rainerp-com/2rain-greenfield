@@ -1268,8 +1268,25 @@ export function unsupported(
 /** Bind new authoring choices once, before persistence. Replay parses the stored member verbatim. */
 export function preparePatchForRecording(
   patch: CustomizationPatch,
-  definition?: Parameters<typeof targetPostingShape>[0],
+  definition?: Parameters<typeof targetPostingShape>[0] & {
+    readonly operations?: readonly { readonly operationId: string }[];
+  },
 ): CustomizationPatch {
+  // MANY-MAKERS-1: a second button between two types gets an ID of its own,
+  // also when both are in one change.
+  const taken = new Set<string>(
+    definition?.operations?.map(({ operationId }) => operationId),
+  );
+  const bindButton = (
+    member: Extract<
+      SingleCustomizationPatch,
+      { kind: 'declareDocumentGeneration' }
+    >,
+  ) => {
+    const bound = recordGenerationIds(member, (id) => taken.has(id));
+    if (bound.ids) taken.add(bound.ids.operationId);
+    return bound;
+  };
   const bindNewMember = <
     T extends Exclude<CustomizationPatch, { kind: 'changeSet' }>,
   >(
@@ -1288,7 +1305,7 @@ export function preparePatchForRecording(
         : member.kind === 'declareLineFill'
           ? (recordLineFillIds(member) as T)
           : member.kind === 'declareDocumentGeneration'
-            ? (recordGenerationIds(member) as T)
+            ? (bindButton(member) as T)
             : member.kind === 'addField'
               ? { ...member, screens: 'record' as const }
               : member.kind === 'addRecordType' &&
