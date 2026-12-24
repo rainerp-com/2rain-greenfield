@@ -173,6 +173,9 @@ export const reachabilityProducers = [
     'test/unit/stored-set-replay.test.ts',
     'test/unit/agreed-prices.test.ts',
     'test/unit/work-plan-read.test.ts',
+    'test/unit/part-pairs-1.test.ts',
+    'test/unit/part-pairs-4.test.ts',
+    'test/unit/part-pairs.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/customize-forms.test.ts',
@@ -305,6 +308,8 @@ export const reachabilityProducers = [
     'test/unit/declare-document-email-customize.test.ts',
     'test/unit/customization-work-plan.test.ts',
     'test/unit/work-plan.test.ts',
+    'test/unit/part-pairs-2.test.ts',
+    'test/unit/part-pairs-5.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',
@@ -442,6 +447,8 @@ export const reachabilityProducers = [
     'test/unit/staff-customize.test.ts',
     'test/unit/staff-provider-key.test.ts',
     'test/unit/ext-fields.test.ts',
+    'test/unit/part-pairs-3.test.ts',
+    'test/unit/part-pairs-6.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
