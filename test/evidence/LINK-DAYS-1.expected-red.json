@@ -60,8 +60,8 @@
       "name": "link-days-dead-like-never",
       "claim": "A withdrawn, answered, overtaken or ended link asks for no passkey, as an address that never existed.",
       "file": "db/migrations/0294_link_days.sql",
-      "original": "    THEN RETURN NULL; END IF;\n  RETURN NEW; END $$;\nCREATE TRIGGER contact_ceremony_of_days",
-      "replacement": "    THEN RETURN NEW; END IF;\n  RETURN NEW; END $$;\nCREATE TRIGGER contact_ceremony_of_days",
+      "original": "(g.tenant_id,g.environment_id,g.release_id,g.fence)))\n    THEN RETURN NULL;",
+      "replacement": "(g.tenant_id,g.environment_id,g.release_id,g.fence)))\n    THEN RETURN NEW;",
       "test": {
         "files": ["test/postgres/customer-link-days.test.ts"],
         "namePattern": "^LINK-DAYS-1$"
@@ -242,8 +242,8 @@
       "name": "link-days-passkey-of-the-day",
       "claim": "An answer on a later day needs the passkey of that day.",
       "file": "db/migrations/0294_link_days.sql",
-      "original": "    THEN RETURN NULL; END IF;\n  RETURN NEW; END $$;\nCREATE TRIGGER contact_challenge_of_days",
-      "replacement": "    THEN RETURN NEW; END IF;\n  RETURN NEW; END $$;\nCREATE TRIGGER contact_challenge_of_days",
+      "original": "platform.contact_passkey_today(g,s.authenticated_at) IS NOT TRUE)\n    THEN RETURN NULL;",
+      "replacement": "platform.contact_passkey_today(g,s.authenticated_at) IS NOT TRUE)\n    THEN RETURN NEW;",
       "test": {
         "files": ["test/postgres/customer-link-days.test.ts"],
         "namePattern": "^LINK-DAYS-1$"
