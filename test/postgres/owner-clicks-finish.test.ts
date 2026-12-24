@@ -1,7 +1,6 @@
 // postgres-suite: postgres-322 (estimate 620 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { runStaffKindsCommand } from '../../apps/api/src/staff-open-kinds.js';
 import { assertDebts, DebtLedger } from '../helpers/from-blank-debts.js';
 import { netByRole, phaseClock } from '../helpers/from-blank-journey.js';
 import {
@@ -34,6 +33,7 @@ import {
   launchStaffBrowser,
   ownerPageFor,
 } from '../helpers/staff-browser-sign-in.js';
+import { setStaffPart } from '../helpers/staff-parts.js';
 import {
   startStaffWorkerProcess,
   type StaffWorkerProcess,
@@ -98,22 +98,10 @@ test('an owner finishes a frame into stock at what its job cost, by clicking', a
         await o.reveal('Add to Jobs');
         assert.match(
           await o.text(),
-          /What it makes goes into stock: not possible yet\. It posts to stock and to the books, so it is not open here yet\. The owner can ask whoever set this system up to open it\./u,
+          /What it makes goes into stock: not possible yet\. It decides about stock, so it is not open here yet\. The owner can ask whoever set this system up to open it\./u,
         );
         assert.equal(await o.form('Preview finished goods').count(), 0);
-        const installer = (mode: 'open-kinds' | 'close-kinds') =>
-          runStaffKindsCommand(
-            mode,
-            realm,
-            [
-              '--ruling',
-              'test ruling: the owner opens finished goods',
-              'finishedGoods',
-            ],
-            () => Promise.resolve(f.review!.databaseUrl('postgres')),
-            () => undefined,
-          );
-        await installer('open-kinds');
+        await setStaffPart(f, 'open-kinds', 'finishedGoods');
 
         await openBuilder(o);
         await o.reveal('Add to Jobs');
@@ -148,13 +136,18 @@ test('an owner finishes a frame into stock at what its job cost, by clicking', a
             )
           ).rows[0]!.shown;
         assert.equal(await shown(), true);
-        await installer('close-kinds');
+        await setStaffPart(f, 'close-kinds', 'finishedGoods');
         assert.equal(
           await shown(),
           false,
           'a prepared change is shown after the part was closed',
         );
-        await installer('open-kinds');
+        await openBuilder(o);
+        assert.match(
+          await o.text(),
+          /This kind of change was closed again while it waited, so nobody can approve it/u,
+        );
+        await setStaffPart(f, 'open-kinds', 'finishedGoods');
         await goLive(added, 'Finished goods', [
           /to put what one "Jobs" made into stock at what it cost/u,
           /It asks for two rights: this one, and "Add Carrier bill costs to stock"/u,

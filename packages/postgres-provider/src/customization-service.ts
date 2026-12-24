@@ -664,6 +664,10 @@ export function labelKeyTwoStepsSentence(label: string): string {
   return `"${label}" was used before with another type, so it is saved under a new internal name that the other parts of this change cannot use yet. Choose another name, or make the change in two steps: add "${label}" on its own first, then the rest.`;
 }
 
+/** BATCH-267: the author's line of a change whose kind was closed again. */
+export const STAFF_CHANGE_CLOSED_AGAIN =
+  'This kind of change was closed again while it waited, so nobody can approve it and it does not go live. Ask whoever set this system up to open it, or withdraw it.';
+
 export function staffReviewRequestSentence(
   status: StaffReviewRequestStatus,
 ): string {
@@ -4410,15 +4414,17 @@ export class PostgresCustomizationService {
         const { rows } = await client.query<{
           patch_id: string;
           patch_kind: string;
+          channel: string;
           payload: Buffer;
         }>(
-          `SELECT patch_id, patch_kind, payload FROM platform.customization_patches
+          `SELECT patch_id, patch_kind, channel, payload FROM platform.customization_patches
             WHERE tenant_id=$1 AND environment_id=$2 AND authored_by=$3
               AND channel IN ('visualBuilder','conversationalAi')
             ORDER BY created_at DESC, patch_id LIMIT 12`,
           [actor.tenantId, actor.environmentId, actor.principalId],
         );
         const lines: StaffReviewRequestLine[] = [];
+        let opened: OpenedKinds | undefined;
         for (const row of rows) {
           const [found] =
             (await callStaffReviewFunction<{
@@ -4476,6 +4482,26 @@ export class PostgresCustomizationService {
                   )
                 ).rows[0]?.reason
               : undefined;
+          // BATCH-267: closed again while it waited: nobody is shown it, and
+          // it does not go live; the line gives that reason.
+          let closed = false;
+          if (
+            !live &&
+            notLive === undefined &&
+            ['PREPARED', 'APPROVED'].includes(status.status)
+          ) {
+            opened ??= openedKinds(
+              (
+                await callStaffReviewFunction<{
+                  staff_review_open_kinds: string[];
+                }>(client, actor, 'staff_review_open_kinds', [])
+              )?.[0]?.staff_review_open_kinds,
+            );
+            const record = { channel: row.channel, kind: row.patch_kind };
+            closed =
+              !staffReviewAdmits(record, opened) ||
+              partWaits(JSON.parse(row.payload.toString('utf8')), opened);
+          }
           lines.push({
             patchId: row.patch_id,
             label: staffReviewLabel(row.patch_kind, row.payload),
@@ -4493,7 +4519,9 @@ export class PostgresCustomizationService {
                 : 'Live: approved and made live by the staff worker.'
               : notLive !== undefined
                 ? `Approved, but it did not go live: ${notLive}`
-                : staffReviewRequestSentence(status),
+                : closed
+                  ? STAFF_CHANGE_CLOSED_AGAIN
+                  : staffReviewRequestSentence(status),
           });
           if (lines.length === 5) break;
         }
@@ -4803,7 +4831,7 @@ export class PostgresCustomizationService {
         record.payloadDigest
       )
         return 'NOT_REPRODUCIBLE';
-      // BATCH-267: finished goods, on whichever form they stand.
+      // BATCH-267: a stock part, on whichever form it stands.
       if (partWaits(stored, opened)) return 'KIND_NOT_ADMITTED';
       const authored = canonicalAuthoredProjection(parentDefinition);
       const candidateDefinition = parseNormalizedApplicationPackageJson(

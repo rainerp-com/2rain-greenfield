@@ -187,19 +187,48 @@ export const STAFF_PARTS_CLOSED: Readonly<
 });
 
 /**
- * BATCH-267: a part of a ready form that is not one of its base shapes. It is
- * closed like the kinds of Q3 (owner, 2026-12-23: money, stock and bookings one
- * by one) and opened by its own name, with the same command, table and ruling;
- * `staff_part_waits` (migration 0285) asks the same. `finishedGoods` is the box
- * "What it makes goes into stock" of MAKE-STOCK-1.
+ * BATCH-267: the stock parts that stand on a ready form. The forms' shapes are
+ * admitted without the list, so each of these is closed like the kinds of Q3
+ * (owner, 2026-12-23: money, stock and bookings one by one) and opened by its
+ * own name, with the same command, table and ruling; `staff_part_waits`
+ * (migration 0285) asks the same.
+ *   finishedGoods  "What it makes goes into stock" (MAKE-STOCK-1)
+ *   goodsBack      "Goods can go back to the supplier" (SUPPLIER-CREDIT-1)
+ *   approvalStock  an approval with the stages where Take works (PAIRS-FIX-1)
  */
-export const STAFF_PARTS_OPENABLE = Object.freeze(['finishedGoods'] as const);
-const FINISHED_GOODS_FIELDS = Object.freeze(['gathers', 'ownLine'] as const);
+export const STAFF_PARTS_OPENABLE = Object.freeze([
+  'finishedGoods',
+  'goodsBack',
+  'approvalStock',
+] as const);
+export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
+
+const partsHeld = (change: unknown): readonly StaffPart[] => {
+  const makes = carries(change, 'gathers') || carries(change, 'ownLine');
+  const members = (change as { patches?: unknown }).patches;
+  return [
+    ...(makes ? ['finishedGoods' as const] : []),
+    // Finished goods bring the document that takes them out again.
+    ...(!makes && carries(change, 'sendStockBack')
+      ? ['goodsBack' as const]
+      : []),
+    ...(Array.isArray(members) &&
+    members.some(
+      (one: { kind?: unknown; stock?: unknown }) =>
+        one.kind === 'extendLifecycle' && one.stock !== undefined,
+    )
+      ? ['approvalStock' as const]
+      : []),
+  ];
+};
 
 /** Whether a change holds a part that waits for a yes nobody gave here. */
 export const partWaits = (change: unknown, opened: OpenedKinds): boolean =>
-  !opened.has('finishedGoods') &&
-  FINISHED_GOODS_FIELDS.some((field) => carries(change, field));
+  partsHeld(change).some((part) => !opened.has(part));
+
+/** Said in place of the part on its form while it is closed. */
+export const STAFF_PART_CLOSED =
+  'It decides about stock, so it is not open here yet. The owner can ask whoever set this system up to open it.';
 
 /** The kinds opened for this customer, as the database's reader returned them. */
 export type OpenedKinds = ReadonlySet<string>;

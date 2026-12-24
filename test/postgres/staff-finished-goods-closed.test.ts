@@ -9,7 +9,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { runStaffKindsCommand } from '../../apps/api/src/staff-open-kinds.js';
 import { digest } from '../../apps/api/src/staff-protocol.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import {
@@ -19,6 +18,10 @@ import {
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import { draftRecordAdditions } from '../../packages/customization/src/index.js';
 import { staffRequestEntry } from '../../packages/postgres-provider/src/request-context.js';
+import {
+  openedKinds,
+  partWaits,
+} from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import { readVerifiedServing } from '../../packages/postgres-provider/src/serving-gateways.js';
 import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
 import { finishBase } from '../helpers/finish-designs.js';
@@ -30,6 +33,7 @@ import {
 } from '../helpers/part-for-record-designs.js';
 import { shipped } from '../helpers/part-pairs-company.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
+import { setStaffPart } from '../helpers/staff-parts.js';
 import { ownerSession } from '../helpers/staff-preview-client.js';
 
 test('finished goods are refused in words until the installer opens them by name, with a ruling', async () => {
@@ -58,13 +62,7 @@ test('finished goods are refused in words until the installer opens them by name
         fence: live.fence,
       };
       const command = (mode: 'open-kinds' | 'close-kinds') =>
-        runStaffKindsCommand(
-          mode,
-          realm,
-          ['--ruling', 'test ruling: finished goods', 'finishedGoods'],
-          () => Promise.resolve(review.databaseUrl('postgres')),
-          () => undefined,
-        );
+        setStaffPart(f, mode, 'finishedGoods');
       const drafted = async (label: string) => {
         const outcome = await review.drafting.draftStaffPreview(
           draftRecordAdditions(served, entity(JOB), {
@@ -91,6 +89,44 @@ test('finished goods are refused in words until the installer opens them by name
             [tenantId, environmentId, patch],
           )
         ).rows[0]!.admitted;
+
+      // Every stock part by its own name, and by no other.
+      const held = {
+        finishedGoods: {
+          kind: 'declareLifecycle',
+          receiveStock: { gathers: {} },
+        },
+        goodsBack: { kind: 'declareLifecycle', sendStockBack: {} },
+        approvalStock: {
+          kind: 'extendLifecycle',
+          entity: entity(JOB),
+          states: [],
+          transitions: [],
+          stock: { lines: 'lines', takeIn: ['Open'] },
+        },
+      } as const;
+      const waits = async () => {
+        const { rows } = await pool.query<{ part: string }>(
+          `SELECT part FROM jsonb_each($3::jsonb) held(part,member)
+            WHERE north_star_internal.staff_part_waits($1,$2,jsonb_build_object('kind','changeSet','patches',jsonb_build_array(member)))
+            ORDER BY part`,
+          [tenantId, environmentId, JSON.stringify(held)],
+        );
+        return rows.map(({ part }) => part);
+      };
+      const all = ['approvalStock', 'finishedGoods', 'goodsBack'] as const;
+      assert.deepEqual(await waits(), all);
+      for (const part of all) {
+        const change = { kind: 'changeSet', patches: [held[part]] };
+        assert.equal(partWaits(change, openedKinds([])), true, part);
+        assert.equal(partWaits(change, openedKinds([part])), false, part);
+        await setStaffPart(f, 'open-kinds', part);
+        assert.deepEqual(
+          await waits(),
+          all.filter((one) => one !== part),
+        );
+        await setStaffPart(f, 'close-kinds', part);
+      }
 
       const closed = await drafted('Frames');
       assert.equal(

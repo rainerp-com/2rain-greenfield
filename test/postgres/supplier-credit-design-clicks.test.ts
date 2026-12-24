@@ -10,14 +10,24 @@ import test from 'node:test';
 import { COMPILE_WAIT } from '../helpers/owner-clicks.js';
 import { openBuilder } from '../helpers/owner-clicks-designs.js';
 import { clickFirstLocation } from '../helpers/owner-clicks-journey.js';
+import { setStaffPart } from '../helpers/staff-parts.js';
 import { withCreditShop } from '../helpers/supplier-credit-clicks.js';
 import { NAMES } from '../helpers/supplier-credit-design.js';
 
 test('an owner lets goods go back to the supplier, by clicking on Customize', async (t) => {
   await withCreditShop(
     t,
-    async ({ o }) => {
+    async ({ f, o }) => {
       await clickFirstLocation(o);
+      // BATCH-267: a stock part; said in words until it is opened by name.
+      await openBuilder(o);
+      await o.reveal('Add to Goods receipts');
+      assert.match(
+        await o.text(),
+        /Goods can go back to the supplier: not possible\. It decides about stock, so it is not open here yet\./u,
+      );
+      assert.equal(await o.form('Preview goods back').count(), 0);
+      await setStaffPart(f, 'open-kinds', 'goodsBack');
       await openBuilder(o);
       await o.reveal('Add to Goods receipts');
       const form = () => o.form('Preview goods back');

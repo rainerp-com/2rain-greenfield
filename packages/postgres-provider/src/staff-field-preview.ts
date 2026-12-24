@@ -80,6 +80,7 @@ import {
   withTrustedRequestRead,
   withTrustedRequestTransaction,
 } from './request-context.js';
+import { STAFF_PART_CLOSED } from './staff-review-kinds.js';
 import { servingPointersSql } from './verified-release-generation.js';
 import { customizeChangeTitleFromPayload } from './change-title.js';
 import { starterChanges, staffStarter } from './staff-starter.js';
@@ -563,9 +564,8 @@ export type StaffDocumentProposal =
   // SIGNIN-KEY-1: the company's spending limit allowed no call.
   | { status: 'noLimit' | 'limitReached' };
 
-/** BATCH-267: said in place of the form while the part is closed. */
-export const FINISHED_GOODS_CLOSED =
-  'It posts to stock and to the books, so it is not open here yet. The owner can ask whoever set this system up to open it.';
+/** Boxes of "Add to a record type" that wait for a name of their own. */
+const STOCK_BOXES = ['finishedGoods', 'goodsBack'] as const;
 
 // Same permission predicate as staff_propose_customization. The switch checks
 // eligibility only. On opening the Builder, match the active, verified revision
@@ -881,21 +881,25 @@ export function staffFieldPreview(
         });
       // BATCH-267: a part that nobody opened here is not offered, in words.
       if (
-        additionOffers.some((o) => o.finishedGoods?.state === 'offered') &&
-        !(await drafts?.openedKinds?.(context))?.has('finishedGoods')
-      )
-        additionOffers = additionOffers.map((o) =>
-          o.finishedGoods?.state === 'offered'
-            ? {
-                ...o,
-                finishedGoods: {
-                  state: 'unavailable' as const,
-                  why: FINISHED_GOODS_CLOSED,
-                  choices: [],
-                },
-              }
-            : o,
-        );
+        additionOffers.some((o) =>
+          STOCK_BOXES.some((box) => o[box]?.state === 'offered'),
+        )
+      ) {
+        const opened = await drafts?.openedKinds?.(context);
+        const closed = {
+          state: 'unavailable' as const,
+          why: STAFF_PART_CLOSED,
+          choices: [],
+        };
+        additionOffers = additionOffers.map((offer) => ({
+          ...offer,
+          ...Object.fromEntries(
+            STOCK_BOXES.filter(
+              (box) => offer[box]?.state === 'offered' && !opened?.has(box),
+            ).map((box) => [box, closed]),
+          ),
+        }));
+      }
       const addable = ({ target: type, boxes }: StaffRecordAdditions) => {
         const offer = additionOffers.find((o) => o.entityId === type);
         return (
@@ -910,8 +914,10 @@ export function staffFieldPreview(
             !!offer.orderedOn?.choices.some(
               (c) => c.recordType === boxes.orderedOn?.recordType,
             )) &&
-          (boxes.finishedGoods === undefined ||
-            offer.finishedGoods?.state === 'offered')
+          STOCK_BOXES.every(
+            (box) =>
+              boxes[box] === undefined || offer[box]?.state === 'offered',
+          )
         );
       };
       const choices = {

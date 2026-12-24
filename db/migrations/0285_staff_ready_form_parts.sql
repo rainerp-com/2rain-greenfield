@@ -11,21 +11,28 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
     'narrowPermission','unNarrowPermission','declarePermissionByName'])) IS NOT FALSE
 $$;
 
--- MAKE-STOCK-1: "What it makes goes into stock" stands on the form "Add to a
--- record type", whose shapes the wall admits without the list. The owner opens
--- money, stock and bookings one by one, so this part waits for its own row,
--- `finishedGoods`, written by `staff open-kinds` with a ruling. The worker asks
--- the same (partWaits).
+-- The stock parts that stand on a ready form. The wall admits the forms' shapes
+-- without the list, but the owner opens money, stock and bookings one by one, so
+-- each waits for its own row, written by `staff open-kinds` with a ruling:
+--   finishedGoods  "What it makes goes into stock" (MAKE-STOCK-1); it brings the
+--                  document that takes the goods out again
+--   goodsBack      "Goods can go back to the supplier" (SUPPLIER-CREDIT-1)
+--   approvalStock  an approval with the stages where Take works (PAIRS-FIX-1)
+-- The worker asks the same (partWaits).
 CREATE FUNCTION north_star_internal.staff_part_waits(t uuid,e uuid,change jsonb) RETURNS boolean
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
-  SELECT (jsonb_path_exists(change,'$.**.gathers') OR jsonb_path_exists(change,'$.**.ownLine'))
-    AND 'finishedGoods'<>ALL(north_star_internal.staff_open_change_kinds(t,e))
+  SELECT EXISTS (SELECT FROM (SELECT jsonb_path_exists(change,'$.**.gathers')
+        OR jsonb_path_exists(change,'$.**.ownLine') AS makes) held
+    CROSS JOIN LATERAL (VALUES ('finishedGoods',held.makes),
+      ('goodsBack',NOT held.makes AND jsonb_path_exists(change,'$.**.sendStockBack')),
+      ('approvalStock',jsonb_path_exists(change,'$.patches[*] ? (@.kind == "extendLifecycle").stock'))) part(name,stands)
+    WHERE part.stands AND part.name<>ALL(north_star_internal.staff_open_change_kinds(t,e)))
 $$;
 REVOKE ALL ON FUNCTION north_star_internal.staff_part_waits(uuid,uuid,jsonb) FROM PUBLIC;
 
 -- 0277's wall with two clauses more. PAIRS-FIX-1 (0283): the approval of a move
 -- with the stages where Take works is what a ready form writes, in its exact
--- shape, so it is admitted as the other ready forms are; `extendLifecycle` stays
+-- shape, so it is admitted once `approvalStock` is open; `extendLifecycle` stays
 -- closed in every other set, and the owner seat (staff_approvals_kept) is asked
 -- of this set too. And a part that waits closes the whole change. Asked at
 -- review, at signing and when applied, as everything here is.

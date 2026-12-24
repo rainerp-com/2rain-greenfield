@@ -26,6 +26,8 @@ const ALONE_TITLES: Readonly<Record<string, string>> = {
   addPopupActionRevision: 'Puts an action on a list or page',
   addPresentationRevision: 'Changes how a page is shown',
   finishedGoods: 'What a record makes goes into stock at what it cost',
+  goodsBack: 'Goods of an arrival can go back to the supplier',
+  approvalStock: 'An approval says in which stages goods are taken from stock',
 };
 export const kindTitle = (kind: string): string =>
   ALONE_TITLES[kind] ?? changeMemberTitle({ kind });

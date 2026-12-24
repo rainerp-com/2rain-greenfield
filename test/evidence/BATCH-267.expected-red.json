@@ -24,8 +24,8 @@
       "name": "b267-finished-goods-wait-worker",
       "claim": "Release that should be refused (MAKE-STOCK-1 with SIGNIN-KINDS-1): the worker refuses finished goods that the owner has not opened, on whichever form they stand.",
       "file": "packages/postgres-provider/src/staff-review-kinds.ts",
-      "original": "  !opened.has('finishedGoods') &&\n",
-      "replacement": "  opened.has('nobody') &&\n",
+      "original": "  partsHeld(change).some((part) => !opened.has(part));\n",
+      "replacement": "  partsHeld(change).some((part) => opened.has(part) && false);\n",
       "test": {
         "files": ["test/postgres/staff-finished-goods-closed.test.ts"],
         "namePattern": "finished goods are refused in words until the installer open"

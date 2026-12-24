@@ -436,6 +436,7 @@ export async function createPilotApplication(options: {
             write: options.drafting.draftStaffPreview,
             submit: options.drafting.requestStaffReview,
             withheld: options.drafting.staffReviewWithheld,
+            openedKinds: options.drafting.staffOpenedKinds,
           }),
         }),
         receiptRootKids: options.receiptRootKids ?? [],

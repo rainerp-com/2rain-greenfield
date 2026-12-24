@@ -20,6 +20,7 @@ import { openBuilder } from '../helpers/owner-clicks-designs.js';
 import { ORDER, shipped } from '../helpers/part-pairs-company.js';
 import { orderOf, partOf, tryParts } from '../helpers/part-pairs-run.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
+import { setStaffPart } from '../helpers/staff-parts.js';
 import {
   launchStaffBrowser,
   ownerPageFor,
@@ -64,6 +65,14 @@ test('an approval on an order that takes stock is asked for, saved, reviewed and
         await o.reveal('Approval of a move');
         const form = () => o.form('Preview approval');
         await o.fill('Move', 'Orders: Agree', form());
+        await o.press('Preview approval');
+        // BATCH-267: a stock part; said in words until it is opened by name.
+        assert.match(
+          await page.locator('[data-approval-refusal=move]').innerText(),
+          /has to say in which stages goods may be taken\. It decides about stock, so it is not open here yet\./u,
+        );
+        assert.equal(await page.locator('[data-approval-stock]').count(), 0);
+        await setStaffPart(f, 'open-kinds', 'approvalStock');
         await o.press('Preview approval');
 
         // Refused, with the one question that is open and nothing chosen.
@@ -170,6 +179,13 @@ test('an approval on an order that takes stock is asked for, saved, reviewed and
           }
         };
         assert.ok(await altered([approval, takes]), 'the pair itself is shown');
+        await setStaffPart(f, 'close-kinds', 'approvalStock');
+        assert.equal(
+          await altered([approval, takes]),
+          null,
+          'the pair is shown although nobody opened that part',
+        );
+        await setStaffPart(f, 'open-kinds', 'approvalStock');
         for (const [what, patches] of [
           ['taken off', [{ ...approval, required: false }, takes]],
           [
