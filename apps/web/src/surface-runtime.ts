@@ -3821,6 +3821,9 @@ async function renderSurfaceRuntimeWithDataInContext(
                   ...(shown.status === 'ready' &&
                     shown.saved && { saved: shown.saved }),
                   ...(shown.status === 'invalid' && { refusal: shown.refusal }),
+                  ...(shown.stockQuestion && {
+                    stockQuestion: shown.stockQuestion,
+                  }),
                   ...(shown.status === 'preview' && {
                     sentences: shown.sentences,
                     ...(approvalSave === undefined &&

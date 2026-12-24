@@ -322,12 +322,14 @@ import {
 } from './shared-names-page.js';
 import type { StaffRoleScreen } from './staff-role-screen.js';
 import {
+  LINE_CREDIT_LEFT_OUT,
   OWNER_BUILT_BESIDE_BOX,
   SHARED_NAMES_LABEL,
 } from '@north-star/customization';
-import type {
-  StaffApprovalChoice,
-  StaffApprovalScreen,
+import {
+  STAFF_APPROVAL_STAGES,
+  type StaffApprovalChoice,
+  type StaffApprovalScreen,
 } from './staff-approval-screen.js';
 import {
   invoiceKey,
@@ -2453,7 +2455,51 @@ function hiddenChoice(base: string, choice: StaffApprovalChoice): string {
     hidden('previewApprovalMove', moveValue(choice)) +
     hidden('previewApprovalNeed', choice.required ? 'yes' : 'no') +
     hidden('previewApprovalRole', choice.roleKey ?? '') +
-    (choice.requesterMayDecide ? hidden('previewApprovalAsker', 'yes') : '')
+    (choice.requesterMayDecide ? hidden('previewApprovalAsker', 'yes') : '') +
+    (choice.stock?.takeIn ?? [])
+      .map((stage, at) =>
+        hidden(
+          STAFF_APPROVAL_STAGES[at]!,
+          `${choice.stock!.early.includes(stage) ? 'early' : 'yes'}|${stage}`,
+        ),
+      )
+      .join('')
+  );
+}
+
+/** PAIRS-FIX-1: in which stages Take works, one answer for each stage. */
+function approvalStockQuestion(screen: StaffApprovalScreen): string {
+  const { stockQuestion } = screen;
+  if (!stockQuestion) return '';
+  const chosen = (screen.request ?? screen.saved)?.stock;
+  const answer = (stage: string) =>
+    !chosen
+      ? undefined
+      : chosen.early.includes(stage)
+        ? 'early'
+        : chosen.takeIn.includes(stage)
+          ? 'yes'
+          : 'no';
+  return (
+    `<fieldset data-approval-stock><legend>In which stages may ${escapeHtml(stockQuestion.label)} take goods from stock?</legend>` +
+    '<p>Both answers go live together with the approval, or neither does.</p>' +
+    stockQuestion.stages
+      .slice(0, STAFF_APPROVAL_STAGES.length)
+      .map(({ label, approved }, at) => {
+        const option = (how: string, words: string) =>
+          `<option value="${escapeHtml(`${how}|${label}`)}"${answer(label) === how ? ' selected' : ''}>${escapeHtml(words)}</option>`;
+        return (
+          `<label>${escapeHtml(label)}${approved ? ' (after the approval)' : ''}<select name="${STAFF_APPROVAL_STAGES[at]!}" required>` +
+          '<option value="">Choose</option>' +
+          option('no', 'Nothing is taken here') +
+          (approved
+            ? option('yes', 'Take works here')
+            : option('early', 'Take works here, before the approval')) +
+          '</select></label>'
+        );
+      })
+      .join('') +
+    '</fieldset>'
   );
 }
 
@@ -2514,6 +2560,7 @@ export function approvalForm(
       )
       .join('') +
     `</select></label>${refusal('move')}` +
+    approvalStockQuestion(screen) +
     `<fieldset><legend>Before the move runs</legend>${need('yes', 'It needs an approval')}${need('no', 'It needs no approval')}</fieldset>` +
     `<label>Who approves<select name="previewApprovalRole"${described('approver')}>` +
     option('', 'Anyone who may approve it', filled?.roleKey === undefined) +
@@ -4531,7 +4578,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           '</select></label>' +
           uncreditable +
           (creditable.some((choice) => choice.direction !== 'payable')
-            ? '<p>Line by line, a credit takes back chosen lines of one invoice, never more than was billed. It is not possible for an invoice with sales tax, or whose lines choose their own account or name a job.</p>'
+            ? `<p>${escapeHtml(LINE_CREDIT_LEFT_OUT)}</p>`
             : '') +
           (creditable.some((choice) => choice.direction === 'payable') &&
           creditable.some((choice) => choice.direction !== 'payable')

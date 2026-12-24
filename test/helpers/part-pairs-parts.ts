@@ -36,10 +36,12 @@ import {
   draftMapRevision,
   draftOpenedRecord,
   draftPriceRule,
+  priceRuleTargets,
   draftResourceEligibility,
   draftResourceRowsRevision,
   draftResourceStatusChange,
   draftSettlement,
+  LINE_CREDIT_LEFT_OUT,
   draftSlotExchange,
   draftSlotPeriod,
   draftSlotStock,
@@ -49,6 +51,7 @@ import {
   editStageTargets,
   lineBillingKey,
   lineBillingTargets,
+  type LineBillingTarget,
   linkedStepTargets,
   mapTargets,
   openedRecordTargets,
@@ -1110,6 +1113,9 @@ part(
   makesJob({ perLine: { relation: relation(`${LINES}_parent`) } }),
   { slot: 'makesJob' },
 );
+/** The form asks for the account only where the lines of a bill choose it. */
+const accountOf = (offer: LineBillingTarget) =>
+  offer.roles?.find((r) => r.id.endsWith('other_income'))?.id;
 part(
   'raise.bill',
   'An order bills its lines',
@@ -1125,6 +1131,11 @@ part(
       offers,
       lineBillingKey(only(offers, 'billing the lines of an order')),
       'Bill lines',
+      {},
+      undefined,
+      undefined,
+      undefined,
+      accountOf(offers[0]!),
     ).member;
   },
   { needs: ['posting'], slot: 'billsLines' },
@@ -1143,6 +1154,9 @@ part(
       'Bill what was taken',
       {},
       field(`${LINES}_amount`),
+      undefined,
+      undefined,
+      accountOf(offers[0]!),
     ).member;
   },
   { needs: ['posting', 'stock'], slot: 'billsLines' },
@@ -1164,6 +1178,9 @@ part(
       ).id,
       rounding: 'exact',
       detail: 'entry',
+      ...(offer.roles && {
+        roleId: offer.roles.find((r) => r.id.endsWith('other_income'))!.id,
+      }),
     });
   },
   { needs: ['posting', 'clock'] },
@@ -1188,6 +1205,8 @@ part(
           earned: field(`${JOB}_day`),
           quantity: { fieldId: field(`${JOB}_count`) },
           price: { fieldId: field(`${JOB}_rate`) },
+          ...(collectTargets(authored).find((t) => t.invoice === entity(BILL))
+            ?.roles && { roleId: role('other_income') }),
         },
       ],
     }),
@@ -1215,6 +1234,18 @@ part(
 );
 
 // ---- Price rules ----------------------------------------------------------------
+/** As the form does: one entry for each account a bill line may choose. */
+const accountAsked = (authored: Row) => {
+  const roleId = priceRuleTargets(
+    authored,
+    new Set(rowsOf(authored, 'entities').map((e) => String(e.entityId))),
+  )
+    .find((t) => t.record === entity(ORDER))
+    ?.invoices.find(
+      (i) => i.target === entity(BILL) && i.roleId?.endsWith('other_income'),
+    )?.roleId;
+  return roleId === undefined ? {} : { roleId };
+};
 const priced =
   (name: string, unit: string, more: Row = {}, slot = false) =>
   (authored: Row) =>
@@ -1230,7 +1261,10 @@ const priced =
       end: field(`${ORDER}_ends_at`),
       zone: 'America/Edmonton',
       ...(slot && { slot: slotOf(slotStockTargets(authored)).slotId }),
-      invoice: { target: entity(BILL) },
+      invoice: {
+        target: entity(BILL),
+        ...accountAsked(authored),
+      },
       ...more,
     } as never);
 const PRICE = ['addRatePlanVersion', 'bindRatePlan'];
@@ -1356,7 +1390,13 @@ const settles = (label: string, more: Row) => (authored: Row) => {
     target: entity(BILL),
     ...more,
   } as never);
-  if (!change) throw new Error(`NOT OFFERED: ${label} for bills`);
+  // The form offers other accounts, and says why its lines are no choice.
+  if (!change)
+    throw new Error(
+      more.creditRole === CREDIT_INVOICE_LINES
+        ? LINE_CREDIT_LEFT_OUT
+        : `NOT OFFERED: ${label} for bills`,
+    );
   return change;
 };
 const SETTLE = [
@@ -2050,11 +2090,17 @@ const operationWhere = (
       what,
     ).operationId,
   );
-const bookingOp = (authored: Row, verb: string) =>
-  operationWhere(authored, `${verb} of the unit`, (op) => {
+const bookingOp = (authored: Row, verb: string) => {
+  // The form lists no such step and says why, for a unit that is only planned.
+  const why = linkedStepTargets(authored)
+    .find((t) => t.entityId === entity(JOB))
+    ?.leftOut?.find((one) => one.booking)?.why;
+  if (why) throw new Error(why);
+  return operationWhere(authored, `${verb} of the unit`, (op) => {
     const b = op.booking as Row | undefined;
     return b?.operation === verb && b.ownerEntity === entity(ORDER);
   });
+};
 const clockOp = (authored: Row, verb: string) =>
   operationWhere(authored, `${verb} on jobs`, (op) => {
     const c = op.timeClock as Row | undefined;

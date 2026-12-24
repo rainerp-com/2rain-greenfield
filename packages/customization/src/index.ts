@@ -43,12 +43,15 @@ export {
   moveApprovalTargets,
   olderApprovalSpelling,
   recordedApprovals,
+  moveApprovalStockQuestion,
   savedMoveApproval,
   storedAs,
   type MoveApprovalChoice,
+  type MoveApprovalStockQuestion,
   type MoveApprovalTarget,
 } from './move-approval-draft.js';
 export { authoredFromStored, recordsAsStored } from './stored-set-replay.js';
+export { plainWords, refusedWords } from './refused-words.js';
 export * from './upgrade-diagnostics.js';
 export * from './signature-consent.js';
 export * from './label-key.js';

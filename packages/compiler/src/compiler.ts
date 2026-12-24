@@ -52,6 +52,7 @@ import {
 import {
   LINE_STOCK_APPROVAL,
   LINE_STOCK_APPROVAL_ALTERNATIVE,
+  lineStockApprovalProblemOf,
   LINE_STOCK_CANCEL_KEEPS,
   LINE_STOCK_CANCEL_KEEPS_ALTERNATIVE,
   LINE_STOCK_SECOND_HOLD,
@@ -3314,7 +3315,12 @@ function verifyCompleteness(
         acceptedAlternative: LINE_STOCK_CANCEL_KEEPS_ALTERNATIVE,
       }),
       ...(documentPostingProblem?.reason === LINE_STOCK_APPROVAL && {
-        acceptedAlternative: LINE_STOCK_APPROVAL_ALTERNATIVE,
+        // PAIRS-FIX-1: in words, with the names, for whoever typed it.
+        acceptedAlternative:
+          lineStockApprovalProblemOf(
+            packageRevision,
+            documentPostingProblem.operationId,
+          ) ?? LINE_STOCK_APPROVAL_ALTERNATIVE,
       }),
     });
   }

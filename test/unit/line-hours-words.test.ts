@@ -9,6 +9,7 @@ import test from 'node:test';
 import {
   bindProgress,
   progressTypes,
+  countingTypes,
   PROGRESS_HOST_SENTENCES,
 } from '../../packages/canonical-model/src/progress.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
@@ -225,9 +226,14 @@ test('hours that can never be added up are not promised to the owner, the approv
   );
 });
 
-test('lines and records whose quantities others count are not offered a clock or a log, and refuse both in plain words', () => {
-  const counts = progressTypes(company as never);
-  assert.ok(counts.size >= 4);
+test('lines and records that count others’ quantities are not offered a clock or a log, and refuse both in plain words', () => {
+  // PAIRS-FIX-1: the delivery side only; the counted order takes both.
+  const counts = countingTypes(company as never);
+  assert.ok(counts.size >= 2);
+  const ordered = [...progressTypes(company as never)].filter(
+    (entityId) => !counts.has(entityId),
+  );
+  assert.ok(ordered.length >= 2);
   const labels = new Map(
     (company.entities as Row[]).map((e) => [e.entityId, String(e.label)]),
   );
@@ -277,6 +283,20 @@ test('lines and records whose quantities others count are not offered a clock or
         { state: 'unavailable', why: PROGRESS_HOST_SENTENCES.clock(name) },
       );
   }
+  for (const entityId of ordered)
+    for (const change of [
+      draftTimeEntries(company as never, { entityId })[0],
+      draftWorkLog(company as never, {
+        entityId,
+        categories: null,
+        writers: 'permitted',
+      }),
+    ])
+      assert.equal(
+        bindProgress(normalized(after(company, change)) as never).status,
+        'bound',
+        labels.get(entityId),
+      );
 });
 
 const clocks = applied(base, withClocks(base, lineTypes, [TASK_ID]));

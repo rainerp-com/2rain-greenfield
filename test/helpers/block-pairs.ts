@@ -1143,10 +1143,10 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     ],
     [
       'count',
-      'refused',
-      'A type that counts lines, or whose lines are counted, cannot book anything; and units out and back are not a counted quantity.',
-      CM + 'progress.ts',
-      'A capability writer of a progress record requires a posting seat',
+      'together',
+      'An order whose lines are counted books units, bills and prices as any other. Limit: the record that counts (a delivery) books nothing, and units out and back are not a counted quantity.',
+      T + 'pairs-fix.test.ts',
+      'the ordered quantity still never goes below what was delivered',
     ],
     [
       'raise',
@@ -1363,10 +1363,10 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     ],
     [
       'time',
-      'refused',
-      'A type that counts lines, or whose lines are counted, can have no clock and no work log; and clocked hours are not counted against planned hours.',
-      CM + 'progress.ts',
-      'A capability writer of a progress record requires a posting seat',
+      'together',
+      'People clock in and log on an order whose lines are counted. Limit: not on the record that counts (a delivery); and clocked hours are not counted against planned hours.',
+      T + 'pairs-fix.test.ts',
+      'the ordered quantity still never goes below what was delivered',
     ],
     [
       'paper',
@@ -2069,11 +2069,9 @@ export const CAUSES = {
     label:
       'Taken, billed, credited and returned are counted in separate places',
     pairs: [
-      'booking+count',
       'stock+price',
       'count+raise',
       'count+price',
-      'count+time',
       'due+stock',
       'due+count',
     ],

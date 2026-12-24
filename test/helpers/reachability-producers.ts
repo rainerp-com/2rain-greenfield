@@ -311,6 +311,7 @@ export const reachabilityProducers = [
     'test/unit/part-pairs-2.test.ts',
     'test/unit/part-pairs-5.test.ts',
     'test/unit/proof-refusals.test.ts',
+    'test/unit/pairs-fix.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/publish-set.test.ts',

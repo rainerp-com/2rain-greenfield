@@ -224,7 +224,9 @@ test('progress refuses unguarded generic writers, counted transitions, non-leaf 
   assert.ok(
     refused.status === 'refused' &&
       refused.subjectId === executor.operationId &&
-      /capability writer/u.test(refused.message),
+      /cannot stand on .*, because quantities are counted there/u.test(
+        refused.message,
+      ),
   );
   for (const id of [
     original.progressMeasures[0].sourceParentRelation,

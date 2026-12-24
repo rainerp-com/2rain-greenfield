@@ -5,9 +5,9 @@
     {
       "name": "pairs-lost-connection-named",
       "file": "packages/canonical-model/src/progress.ts",
-      "claim": "Two parts that worked together and stop doing so are found and named: were a button that makes a record refused again on an order whose lines are counted, the design that holds both says which two they are.",
-      "original": "      raises.has(op.operationId)\n    )",
-      "replacement": "      false\n    )",
+      "claim": "Two parts that worked together and stop doing so are found and named: were a button that bills lines refused again on an order whose lines are counted, the design that holds both says which two they are.",
+      "original": "    DOCGEN_CAPABILITY,\n    TIME_CAPABILITY,",
+      "replacement": "    TIME_CAPABILITY,",
       "test": {
         "files": ["test/unit/part-pairs.test.ts"],
         "namePattern": "two parts that go together are found when they stop"
@@ -16,7 +16,7 @@
         {
           "file": "test/unit/part-pairs.test.ts",
           "name": "two parts that go together are found when they stop",
-          "expected": "count.delivered, then raise.once: COMPILER_TYPE_INVALID"
+          "expected": "count.delivered, then raise.bill: “Bill lines” cannot stand on Orders"
         }
       ]
     },

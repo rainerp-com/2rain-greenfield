@@ -1497,26 +1497,42 @@ export async function renderCustomizeScreen(
                   ) + backLink(),
                 );
             }
-            const { member, description, discounts, total, stages, words } =
-              draftLineBilling(
-                lineBilling,
-                String(submission.billMapping),
-                String(submission.label ?? ''),
-                discountAnswers(chosen, submission),
-                typeof submission.billTotal === 'string'
-                  ? submission.billTotal
-                  : undefined,
-                billStageAnswers(submission),
-                lineWordsAnswer(
-                  submission,
-                  'billWords',
-                  'billWords',
-                  chosen?.words,
-                ),
+            // PAIRS-FIX-1: a bill whose lines choose their account asks which.
+            if (chosen?.roles && submission.billRole === undefined)
+              return page(
+                'Choose the account',
+                lineBillingAccount(chosen, submission) + backLink(),
               );
+            const {
+              member,
+              description,
+              discounts,
+              total,
+              stages,
+              words,
+              account,
+            } = draftLineBilling(
+              lineBilling,
+              String(submission.billMapping),
+              String(submission.label ?? ''),
+              discountAnswers(chosen, submission),
+              typeof submission.billTotal === 'string'
+                ? submission.billTotal
+                : undefined,
+              billStageAnswers(submission),
+              lineWordsAnswer(
+                submission,
+                'billWords',
+                'billWords',
+                chosen?.words,
+              ),
+              typeof submission.billRole === 'string'
+                ? submission.billRole
+                : undefined,
+            );
             return drafted(
               await service.draft(member, 'visualBuilder', undefined, actor),
-              `<section class="panel" aria-label="Billing button preview"><p>${escapeHtml(description)}</p>${total ? `<p>${escapeHtml(total)}</p>` : ''}${discounts.map((d) => `<p>${escapeHtml(d)}</p>`).join('')}${stages ? `<p>${escapeHtml(stages)}</p>` : ''}<p>${escapeHtml(words)}</p><p>Confirmation drafts a separate invoice for this record. Issuing it is a separate action.</p></section>`,
+              `<section class="panel" aria-label="Billing button preview"><p>${escapeHtml(description)}</p>${total ? `<p>${escapeHtml(total)}</p>` : ''}${discounts.map((d) => `<p>${escapeHtml(d)}</p>`).join('')}${account ? `<p>${escapeHtml(account)}</p>` : ''}${stages ? `<p>${escapeHtml(stages)}</p>` : ''}<p>${escapeHtml(words)}</p><p>Confirmation drafts a separate invoice for this record. Issuing it is a separate action.</p></section>`,
             );
           }
           const targets = (await loadTargets()).documentGenerations ?? [];
@@ -4381,7 +4397,14 @@ function renderDraft(
           : `<p data-customize-refused-member="${String(outcome.memberIndex)}">Change ${String(outcome.memberIndex + 1)} of the set${outcome.memberTitle ? ` (${escapeHtml(outcome.memberTitle)})` : ''} was refused, so none of the set was drafted. Edit or remove that change and draft the set again.</p>`
       }<p data-customize-refusal="${escapeHtml(outcome.code ?? outcome.missingCapability ?? outcome.status)}">${escapeHtml(outcome.message)}</p>${
         outcome.issues && outcome.issues.length > 0
-          ? `<ul>${outcome.issues.map((issue) => `<li>${escapeHtml(issue)}</li>`).join('')}</ul>`
+          ? ((list) =>
+              // PAIRS-FIX-1: a compiler refusal is said above; its record is
+              // for support.
+              outcome.status === 'rejected'
+                ? `<details><summary>Technical details</summary>${list}</details>`
+                : list)(
+              `<ul>${outcome.issues.map((issue) => `<li>${escapeHtml(issue)}</li>`).join('')}</ul>`,
+            )
           : ''
       }<p>Nothing was recorded.</p>${backLink()}`,
       'data-customize-result="refused"',
@@ -6662,6 +6685,28 @@ export function lineBillingTotal(
   return `${pageHeading('Choose the line total', 'Nothing is drafted yet')}<form method="post"><fieldset class="panel"><legend>The total of a line</legend><p>${escapeHtml(target.description)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="billMapping" value="${escapeHtml(lineBillingKey(target))}"><input type="hidden" name="label" value="${escapeHtml(label)}">${stageAnswers(stages)}<label>What was agreed for the whole line <select name="billTotal" required><option value="">Choose one</option>${options(openTotals(target).map((t) => [t.id, t.label] as const))}</select></label><p>It is compared, not billed: before and after each press, a line whose total is not its quantity times its price is named with both amounts.</p><button type="submit">Preview change</button></fieldset></form>`;
 }
 
+/**
+ * PAIRS-FIX-1: which account the billed lines are posted to, when the lines of
+ * the bill choose one. Every answer given before is carried along.
+ */
+export function lineBillingAccount(
+  target: LineBillingTarget,
+  answers: Readonly<Record<string, unknown>>,
+): string {
+  const carried = Object.entries(answers)
+    .flatMap(([name, value]) =>
+      (name === 'label' || name.startsWith('bill')) &&
+      name !== 'billRole' &&
+      typeof value === 'string'
+        ? [
+            `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`,
+          ]
+        : [],
+    )
+    .join('');
+  return `${pageHeading('Choose the account', 'Nothing is drafted yet')}<form method="post"><fieldset class="panel"><legend>The account of the billed lines</legend><p>${escapeHtml(target.description)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration">${carried}<label>Posts to <select name="billRole" required><option value="">Choose an account role</option>${options((target.roles ?? []).map((r) => [r.id, r.label] as const))}</select></label><p>Every line this button drafts is posted there when the bill is issued.</p><button type="submit">Preview change</button></fieldset></form>`;
+}
+
 /** The answers of that form, by the invoice's discount field. */
 function discountAnswers(
   target: LineBillingTarget | undefined,
@@ -6760,7 +6805,7 @@ function linkedStepForms(targets: readonly LinkedStepTarget[]): string {
     .filter(({ steps }) => steps.length)
     .map(
       (t) =>
-        `<form method="post"><fieldset class="panel"><legend>A move on ${escapeHtml(t.label)} also does a step on a linked record</legend><p>When a person confirms the move, the same confirmation also does the step on the record the link names, or on the record itself where the list says so. A step that makes a draft shows it first and runs after the moves. Time recorded: when they confirm. If the link is empty, the move stops. A move does up to six steps, one after the other in the order you add them, all of them or none. If you let a step stay undone, everything else is still done together, or none of it.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>When a person moves <select name="move">${options(t.moves.map((m) => [m.action, `${m.action} · ${m.from} → ${m.to}${m.needsApproval ? ', needs an approval' : ''}${m.does?.length ? `, after ${m.does.map(({ words }) => words).join(', ')}` : ''}`]))}</select></label><label>Also do <select name="step">${options(t.steps.map((x) => [pair(x.link ?? '', x.operation), `${x.link ? `${x.operationLabel} on the ${x.linkLabel} (${x.targetLabel})` : `${x.operationLabel} on the ${x.targetLabel} itself`}${x.onlyAfter ? `, after ${x.onlyAfter.join(' or ')}` : ''}${x.needsApproval ? ', with its own approval' : ''}`]))}</select></label>${t.steps.some((x) => x.mayStayUndone) ? '<label><input type="checkbox" name="whenRefused" value="goOn"> Go on when the linked record’s own rules refuse the move (never when the person may not do it)</label>' : ''}<button>Review linked step</button></fieldset></form>`,
+        `<form method="post"><fieldset class="panel"><legend>A move on ${escapeHtml(t.label)} also does a step on a linked record</legend><p>When a person confirms the move, the same confirmation also does the step on the record the link names, or on the record itself where the list says so. A step that makes a draft shows it first and runs after the moves. Time recorded: when they confirm. If the link is empty, the move stops. A move does up to six steps, one after the other in the order you add them, all of them or none. If you let a step stay undone, everything else is still done together, or none of it.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>When a person moves <select name="move">${options(t.moves.map((m) => [m.action, `${m.action} · ${m.from} → ${m.to}${m.needsApproval ? ', needs an approval' : ''}${m.does?.length ? `, after ${m.does.map(({ words }) => words).join(', ')}` : ''}`]))}</select></label><label>Also do <select name="step">${options(t.steps.map((x) => [pair(x.link ?? '', x.operation), `${x.link ? `${x.operationLabel} on the ${x.linkLabel} (${x.targetLabel})` : `${x.operationLabel} on the ${x.targetLabel} itself`}${x.onlyAfter ? `, after ${x.onlyAfter.join(' or ')}` : ''}${x.needsApproval ? ', with its own approval' : ''}`]))}</select></label>${t.steps.some((x) => x.mayStayUndone) ? '<label><input type="checkbox" name="whenRefused" value="goOn"> Go on when the linked record’s own rules refuse the move (never when the person may not do it)</label>' : ''}${(t.leftOut ?? []).map(({ why }) => `<p data-step-left-out>${escapeHtml(why)}</p>`).join('')}<button>Review linked step</button></fieldset></form>`,
     )
     .join('');
 }

@@ -4792,18 +4792,24 @@ export class PostgresCustomizationService {
       const candidateDefinition = parseNormalizedApplicationPackageJson(
         candidate.normalizedDefinitionBytes,
       );
+      // PAIRS-FIX-1: an approval with the stages where Take works. The
+      // database asks the owner seat where the type has an approval already.
+      const approvalWithStock =
+        stored.kind === 'changeSet' &&
+        matchesMoveApproval(parentDefinition, authored, stored);
       // BUILDER-REFUND-REPLAY-1: a refund is rebuilt from the parent;
       // every other change set keeps the linked-document replay. Their
       // members carry server-assigned IDs, so the replay is their check.
       const readyForm =
-        stored.kind === 'changeSet' &&
-        (matchesCustomerCreditRefund(authored, stored) ||
-          // RENTAL-FORMS-1: the booked record and price rule forms.
-          matchesBookedRecord(authored, stored) ||
-          matchesPriceRule(authored, stored) ||
-          // BUILDER-EXISTING-1: boxes added to a type that already exists.
-          savedRecordAdditions(authored, stored) !== undefined ||
-          matchesLinkedDocument(authored, stored));
+        approvalWithStock ||
+        (stored.kind === 'changeSet' &&
+          (matchesCustomerCreditRefund(authored, stored) ||
+            // RENTAL-FORMS-1: the booked record and price rule forms.
+            matchesBookedRecord(authored, stored) ||
+            matchesPriceRule(authored, stored) ||
+            // BUILDER-EXISTING-1: boxes added to a type that already exists.
+            savedRecordAdditions(authored, stored) !== undefined ||
+            matchesLinkedDocument(authored, stored)));
       if (!readyForm) {
         // SIGNIN-KINDS-1 (S2): any other set, or a kind that is not on the
         // list by itself, only when every kind in it is open for this
@@ -4873,7 +4879,11 @@ export class PostgresCustomizationService {
       // ROLE-PUBLISH-SIGNED-1, APPROVAL-FORM-2: a named list, never "any
       // change that happens to need no storage".
       const withoutStorage = storageElements(candidate.compiled).length === 0;
-      if (withoutStorage && !reviewableWithoutStorage(stored, opened))
+      if (
+        withoutStorage &&
+        !approvalWithStock &&
+        !reviewableWithoutStorage(stored, opened)
+      )
         return 'KIND_NOT_ADMITTED';
       const identity = await this.#identity(context, record.resultingReleaseId);
       // STAFF-APPROVAL-MERGE-1 (review B1, ruling 2): every refusal the

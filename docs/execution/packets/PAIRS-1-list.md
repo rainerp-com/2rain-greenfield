@@ -17,6 +17,25 @@ the 290 unclear refusals (1.1, 1.3, 1.4, 1.5). Paths: `CU/` = `packages/customiz
 "Reproduce" names parts of `test/helpers/part-pairs-parts.ts`; `pairSays('stock.lines', 'stage.plain')` of
 `test/helpers/part-pairs-sets.ts` runs one. All 560 refusals with their sentences: `refused` in `test/helpers/part-pairs.json`.
 
+## After PAIRS-FIX-1 (24 December 2026)
+
+| Outcome of the same 9,591 pairs | Before | After |
+|---|---|---|
+| Work | 18,380 | 18,593 |
+| Refused with a clear sentence | 270 | 347 |
+| Refused **without** a clear sentence | 290 | **0** |
+| Refused although the other way round works | 101 | **7**, each for a named reason |
+
+216 orders were opened; 3 that this list called working were not and are in the 347. A test keeps both zeros and names the reasons.
+- **Closed:** 1.1 (stages after stock), 1.3 (counting beside bookings, prices, billing, clock and log), 1.4 (a button or price after approval of
+  edits), 1.6 (the account of billed lines is asked). **Asked on the spot:** 1.5 (approval on an order that takes stock).
+- **Only the sentence:** 1.2 (tax) and 1.7 (customer links), the owner's; 1.8 to 1.12, where the reason is real.
+- **The seven:** a new action or stage behind a rule that waits (2); a signature that was ended (2); a hand-over added behind a step that moves
+  the same record (2); lines that take stock and are changed without repeating their choices (1, only typed: the form repeats them).
+- **Section 3 is as it was,** its silent posting gap included. Section 4: a compiler refusal is now shown as its sentence.
+
+What follows is the list as it was found, before PAIRS-FIX-1.
+
 ## 1. Missing connections, most useful first
 
 1. **Lines take stock first, stages afterwards: never possible.** 107 orders. Says only `lineStock.reopenMoves`.
