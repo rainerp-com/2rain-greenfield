@@ -63,6 +63,14 @@ const operationCatalogReader = (
 const targetsOf = (source: Json) =>
   customization.customizationTargets(normal(source) as never);
 
+test('the shipped application holds nothing new: its bytes are what they were', () => {
+  const text = readFileSync(
+    resolve('apps/web/release/app.authored.json'),
+    'utf8',
+  );
+  assert.doesNotMatch(text, /"keeps"|"partsBack"|"partsBilled"/u);
+});
+
 test('a design without either rule holds nothing new', () => {
   const plain = authored();
   assert.equal(declaresKeptRecords(plain), false);
@@ -175,6 +183,28 @@ test('the compiler refuses a rule the writer could not decide', () => {
     .whileLinked[0]!;
   rule.stateIds = [`northstar.app:state.${SECTIONS}_new`];
   assert.match(keptRecordsProblem(broken)!.rule, /never in the first stage/u);
+});
+
+test('an action the customer decides, and a lifecycle the platform moves, are never said to be stopped', () => {
+  const design = authored(KEPT.while);
+  (design as { customerLinks?: Json[] }).customerLinks = [
+    {
+      lifecycle: 'active',
+      purpose: {
+        kind: 'decide',
+        approveOperationId: `northstar.app:operation.${SECTIONS}_action_include`,
+        declineOperationId: `northstar.app:operation.${SECTIONS}_action_leave_out`,
+      },
+    },
+  ];
+  assert.match(
+    keptRecordsProblem(design)!.rule,
+    /an action a customer decides on a link is one of them/u,
+  );
+  assert.match(
+    keptRecordsProblem(authored(KEPT.while), new Set())!.rule,
+    /from a type only its own actions move/u,
+  );
 });
 
 test('the form and the assistant propose the same change', async () => {

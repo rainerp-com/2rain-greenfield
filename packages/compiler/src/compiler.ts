@@ -1102,7 +1102,10 @@ function compileApplicationInternal(
       maximumDiagnostics,
     );
   // JOB-RIGHT-1: what a record type keeps is something the writer can decide.
-  const keptProblem = keptRecordsProblem(packageRevision);
+  const keptProblem = keptRecordsProblem(
+    packageRevision,
+    guardableMachineIds(packageRevision),
+  );
   if (keptProblem)
     return failure(
       [

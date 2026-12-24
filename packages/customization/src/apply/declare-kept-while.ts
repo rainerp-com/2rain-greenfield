@@ -1,7 +1,9 @@
+import { guardableMachineIds } from '../../../compiler/src/workflows.js';
 import {
   MAX_KEPT_WHILE,
   archiveOperationOf,
   crossing,
+  decidedAcross,
   keptWhileLinks,
   type KeptRecordsDefinition,
 } from '../../../canonical-model/src/kept-records.js';
@@ -50,13 +52,15 @@ export function applyKeptWhile(
   )
     return refuse(`Choose a record type you built (${patch.entity}).`);
   const type = String(entity.label);
-  const link = keptWhileLinks(authored, patch.entity).find(
-    (one) => one.relationId === patch.link,
-  );
+  const link = keptWhileLinks(
+    authored,
+    patch.entity,
+    guardableMachineIds(authored as never),
+  ).find((one) => one.relationId === patch.link);
   const archive = archiveOperationOf(authored, patch.entity);
   if (!link || !archive)
     return refuse(
-      `${type} has no link (${patch.link}) to a record type with stages, or has no stages itself.`,
+      `${type} has no link (${patch.link}) to a record type with stages, has no stages itself, or is moved by the platform.`,
     );
   const had = ((archive.effect as Json).keeps ?? {}) as KeptRecordsDefinition;
   const others = (had.whileLinked ?? []).filter(
@@ -103,6 +107,11 @@ export function applyKeptWhile(
       .filter(({ id }) => patch.actions.includes(id))
       .map(({ id }) => id),
   };
+  const [decided] = decidedAcross(authored, link, rule);
+  if (decided)
+    return refuse(
+      `“${decided.label}” is decided by the customer on a link, so it cannot be stopped. Tick it as an action that still works, or take the customer decision away first.`,
+    );
   if (mine && JSON.stringify(mine) === JSON.stringify(rule))
     return refuse(`${type} already stays as it is in these stages.`);
   if (others.length >= MAX_KEPT_WHILE)

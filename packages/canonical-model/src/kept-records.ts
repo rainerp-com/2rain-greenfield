@@ -161,6 +161,37 @@ export interface KeptWhileLink {
     readonly to: string;
   }[];
 }
+/** Actions a customer decides on a link: the database makes them itself and
+ * asks no rule of an action, so they are never the ones that are stopped. */
+const decidedByCustomer = (revision: unknown): ReadonlySet<string> => {
+  const operations = new Set(
+    rows(revision, 'customerLinks').flatMap((link) => {
+      const purpose = link.purpose as Json | undefined;
+      return purpose?.kind === 'decide' && active(link)
+        ? [
+            String(purpose.approveOperationId),
+            String(purpose.declineOperationId),
+          ]
+        : [];
+    }),
+  );
+  return new Set(
+    rows(revision, 'operations')
+      .filter((op) => operations.has(String(op.operationId)))
+      .map((op) => target(effectOf(op)?.transition)),
+  );
+};
+/** The stopped actions of a rule that a customer decides. */
+export const decidedAcross = (
+  revision: unknown,
+  link: Pick<KeptWhileLink, 'transitions'>,
+  rule: Pick<KeptWhileDefinition, 'stateIds' | 'transitionIds'>,
+) => {
+  const decided = decidedByCustomer(revision);
+  return crossing(link.transitions, rule.stateIds).filter(
+    ({ id }) => decided.has(id) && !rule.transitionIds.includes(id),
+  );
+};
 /** The actions that lead into or out of a set of stages. */
 export const crossing = (
   transitions: KeptWhileLink['transitions'],
@@ -172,10 +203,14 @@ export const crossing = (
 export function keptWhileLinks(
   revision: unknown,
   entityId: string,
+  /** The compiler's census of lifecycles only a person's own action moves; a
+   * writer of the platform (an invoice that is issued) asks no such rule. */
+  guardable?: ReadonlySet<string>,
 ): KeptWhileLink[] {
   const machine = machineOf(revision, entityId);
   if (
     !machine ||
+    (guardable && !guardable.has(String(machine.machineId))) ||
     !/:entity\.custom_/u.test(entityId) ||
     !archiveOperationOf(revision, entityId) ||
     rows(revision, 'relations').some(
@@ -292,13 +327,14 @@ export function endingLinks(revision: unknown, entityId: string): Json[] {
 /** Why a declared rule cannot be kept, or null (the compiler). */
 export function keptRecordsProblem(
   revision: unknown,
+  guardable?: ReadonlySet<string>,
 ): { readonly subject: string; readonly rule: string } | null {
   for (const operation of rows(revision, 'operations').filter(active)) {
     const keeps = keepsOf(operation);
     if (!keeps) continue;
     const subject = String(operation.operationId);
     const entityId = target(effectOf(operation)!.entity);
-    const links = keptWhileLinks(revision, entityId);
+    const links = keptWhileLinks(revision, entityId, guardable);
     const whole = (keeps.whileLinked ?? []).every((one) => {
       const link = links.find((l) => l.relationId === one.relationId);
       return (
@@ -311,7 +347,8 @@ export function keptRecordsProblem(
           crossing(link.transitions, one.stateIds).some(
             ({ id }) => id === move,
           ),
-        )
+        ) &&
+        !decidedAcross(revision, link, one).length
       );
     });
     if (
@@ -321,7 +358,7 @@ export function keptRecordsProblem(
     )
       return {
         subject,
-        rule: 'a record is kept while a record it links to is in a stage: one link each, to a type with stages that the same company owns and people can read, never in the first stage of either type, and with actions only that lead into or out of the kept stages',
+        rule: 'a record is kept while a record it links to is in a stage: one link each, from a type only its own actions move, to a type with stages that the same company owns and people can read, never in the first stage of either type, and with actions only that lead into or out of the kept stages; an action a customer decides on a link is one of them',
       };
     const ending = new Set(
       endingLinks(revision, entityId).map((r) => String(r.relationId)),

@@ -4,7 +4,7 @@
  * what was agreed stays and that a kind of work can end, reads what the
  * approver reads, and puts each live. On the pages an agreed section is not
  * archived and says why; a kind of work ends, its old line keeps the name, and
- * a new line is not offered it.
+ * the list people choose from no longer has it.
  *
  * Jobs and sections are a test case only (rule 17).
  */
@@ -163,8 +163,11 @@ test('what was agreed stays, by clicking', { timeout: 900_000 }, async (t) => {
               await archive(),
               /This Sections record is Included\. While its Jobs is Agreed or Closed it stays as it was agreed, with its lines\. Nothing was changed\. To change it, first use “Back to quote” on the Jobs\./u,
             );
-            await open(JOBS, job);
-            assert.match(await said(), /10,?000\.00/u);
+            const { values } = await world.read(JOBS, job);
+            const price = Object.keys(values).find((one) =>
+              one.endsWith('_price'),
+            )!;
+            assert.equal(Number(values[price]).toFixed(2), '10000.00');
           },
         );
         await t.test(
@@ -174,14 +177,12 @@ test('what was agreed stays, by clicking', { timeout: 900_000 }, async (t) => {
             assert.doesNotMatch(await archive(), /unavailable|not possible/iu);
             await open(SECTIONS, other);
             assert.match(await said(), /Weld.*Bench/u);
-            await page
-              .getByRole('link', { name: 'Edit', exact: true })
-              .first()
-              .click();
-            await page.waitForLoadState('load');
-            const choices = await page.locator('select option').allInnerTexts();
-            t.diagnostic(`choices: ${choices.join(' | ')}`);
-            assert.ok(choices.some((one) => /Site/u.test(one)));
+            await page.goto(
+              `${app.baseUrl}/?surface=${N}surface.${KINDS}_list`,
+            );
+            const offered = await said();
+            assert.match(offered, /Site/u);
+            assert.doesNotMatch(offered, /Bench/u);
           },
         );
       } finally {

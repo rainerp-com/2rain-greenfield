@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { guardableMachineIds } from '../../../compiler/src/workflows.js';
 import {
   MAX_KEPT_WHILE,
   keptWhileLinks,
@@ -46,6 +47,7 @@ export function keptWhileOffers(
   definition: Readonly<Record<string, unknown>>,
 ): KeptWhileOffer[] {
   const entities = (definition.entities ?? []) as readonly Row[];
+  const guardable = guardableMachineIds(definition as never);
   const labels = new Map(
     ((definition.stateMachines ?? []) as readonly Row[]).flatMap((machine) =>
       (machine.states as readonly Row[]).map(
@@ -61,7 +63,7 @@ export function keptWhileOffers(
     .filter((entity) => entity.lifecycle !== 'retired')
     .flatMap((entity) => {
       const entityId = String(entity.entityId);
-      return keptWhileLinks(definition, entityId)
+      return keptWhileLinks(definition, entityId, guardable)
         .filter((link) => link.stateIds.length && link.linkedStateIds.length)
         .map((link) => ({
           entityId,

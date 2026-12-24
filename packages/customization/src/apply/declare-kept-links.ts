@@ -36,10 +36,9 @@ export function applyKeptLinks(
   const offered = endingLinks(authored, patch.entity).map((r) =>
     String(r.relationId),
   );
-  const unknown = patch.links.find((link) => !offered.includes(link));
-  if (unknown)
+  if (patch.links.some((link) => !offered.includes(link)))
     return refuse(
-      `The link ${unknown} cannot stay when a ${type} record is archived: something else rests on it, or it does not name a ${type}.`,
+      `One of these links cannot stay when a ${type} record is archived: a posting, a stock slip, a count, a linked step or a rule on an action rests on it, or it names no ${type} record.`,
     );
   const links = offered.filter((link) => patch.links.includes(link));
   const had =
