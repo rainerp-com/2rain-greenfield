@@ -174,11 +174,13 @@ export async function mirrorUndoWorld(
       effectiveAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
     },
   );
-  const today = (
-    await admin.query<{ day: string }>(
-      "SELECT (now() AT TIME ZONE 'America/Edmonton')::date::text AS day",
-    )
-  ).rows[0]!.day;
+  /** The company's day now: a document made after midnight has the new one. */
+  const today = async () =>
+    (
+      await admin.query<{ day: string }>(
+        "SELECT (now() AT TIME ZONE 'America/Edmonton')::date::text AS day",
+      )
+    ).rows[0]!.day;
   /** A job with one unit on it, charged at 11,300.00, not finished. */
   const open = async (label: string, item = unit) => {
     const id = await s.create(
@@ -302,7 +304,7 @@ export async function mirrorUndoWorld(
   const payment = async (invoice: string, amount: string) => {
     const receipt = await s.create(
       'receipt',
-      { name: 'Paid', currency: 'CAD', document_date: today, amount },
+      { name: 'Paid', currency: 'CAD', document_date: await today(), amount },
       { customer: s.client },
     );
     assert.equal(
@@ -339,7 +341,7 @@ export async function mirrorUndoWorld(
     );
     const id = await s.create(
       'credit',
-      { name: 'Less', currency: 'CAD', document_date: today },
+      { name: 'Less', currency: 'CAD', document_date: await today() },
       { customer: s.client, invoice },
     );
     await s.create(
