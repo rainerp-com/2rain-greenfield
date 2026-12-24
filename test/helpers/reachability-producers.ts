@@ -430,6 +430,7 @@ export const reachabilityProducers = [
     'test/unit/mirror-refusal.test.ts',
     'test/unit/many-makers.test.ts',
     'test/unit/billed-charge.test.ts',
+    'test/unit/reached-percentages.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

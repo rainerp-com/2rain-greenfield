@@ -2367,6 +2367,15 @@ function convertMember(
           : draftSlotStock(local().bookingSlotStock ?? [], setting);
     }
     case 'bindRatePlan':
+      // FEE-28-1: a plan of the same change that is refused is not listed; its
+      // own reason is the answer, not that there is no such plan.
+      for (const plan of prior.filter(
+        (member) => kindOf(member) === 'addRatePlanVersion',
+      )) {
+        const parsed = parseCustomizationPatch(plan);
+        if (parsed.status === 'invalid')
+          throw new Error(parsed.issues.join('; '));
+      }
       return [
         draftRatePlanBinding(
           local().ratePlanBindings ?? {
