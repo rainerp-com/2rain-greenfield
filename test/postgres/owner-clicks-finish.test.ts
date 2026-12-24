@@ -148,6 +148,7 @@ test('an owner finishes a frame into stock at what its job cost, by clicking', a
           /This kind of change was closed again while it waited, so nobody can approve it/u,
         );
         await setStaffPart(f, 'open-kinds', 'finishedGoods');
+        await openBuilder(o);
         await goLive(added, 'Finished goods', [
           /to put what one "Jobs" made into stock at what it cost/u,
           /It asks for two rights: this one, and "Add Carrier bill costs to stock"/u,

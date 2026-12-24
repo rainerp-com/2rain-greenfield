@@ -1521,6 +1521,162 @@ test('9/27: the endpoint checks every receipt on model failure and recovers both
   }
 });
 
+test('SIGNIN-KEY-1: a change that can be undone runs at once in the demo, and waits for the press of a signed-in person', async () => {
+  /** The same rename through the same endpoint, pressing Yes on a plan. */
+  const rename = async (
+    extra: Partial<Parameters<typeof createAssistantEndpoint>[0]>,
+  ) => {
+    const runtime = fakeRuntime([]);
+    const row = {
+      recordId: RECORD,
+      revision: 1,
+      archived: false,
+      values: { [`${NS}:field.item_name`]: 'Bolt' },
+    };
+    const name = () => row.values[`${NS}:field.item_name`];
+    const { url, server } = await serve(
+      scriptedModel([
+        () => ({
+          toolCalls: [{ name: 'erp_query', input: { queryId: 'item_list' } }],
+        }),
+        () => ({
+          toolCalls: [
+            {
+              name: 'erp_plan',
+              input: {
+                intents: [
+                  {
+                    operationId: 'item_update',
+                    target: RECORD,
+                    patch: { name: 'Long bolt' },
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        // After a press the host makes the change itself; without one, the model.
+        (conversation) => {
+          const { planId, execution } = lastToolResult(conversation);
+          return execution
+            ? { text: 'Renamed.' }
+            : {
+                toolCalls: [
+                  {
+                    name: 'erp_execute',
+                    input: { planId, executionIdempotencyKey: 'rename' },
+                  },
+                ],
+              };
+        },
+        () => ({ text: 'Renamed.' }),
+      ]),
+      [],
+      undefined,
+      undefined,
+      undefined,
+      {
+        runtime: {
+          ...runtime,
+          queryGateway: {
+            ...runtime.queryGateway,
+            invoke: () =>
+              Promise.resolve({
+                outcome: 'exact',
+                records: [structuredClone(row)],
+              }),
+          },
+          operationGateway: {
+            ...runtime.operationGateway,
+            invoke: (
+              _view: unknown,
+              request: { input: { patch: Record<string, string> } },
+            ) => {
+              Object.assign(row.values, request.input.patch);
+              row.revision += 1;
+              return Promise.resolve({
+                outcome: 'succeeded',
+                readBack: structuredClone(row),
+              });
+            },
+          },
+          operationMediation: { issueInvocation: () => ({}) },
+        } as never,
+        ...extra,
+      },
+    );
+    const post = (action: string, body: unknown) =>
+      fetch(`${url}/?assistant=${action}`, {
+        method: 'POST',
+        headers: headers('buyer', url),
+        body: JSON.stringify(body),
+      });
+    try {
+      const response = await post('ask', { text: 'Rename it' });
+      const decoder = new TextDecoder();
+      const seen: Record<string, unknown>[] = [];
+      const atPlan: unknown[] = [];
+      let buffer = '';
+      for await (const chunk of response.body!) {
+        buffer += decoder.decode(chunk as Uint8Array, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop()!;
+        for (const line of lines) {
+          const event = JSON.parse(line) as Record<string, unknown>;
+          seen.push(event);
+          if (event.type !== 'plan') continue;
+          const press = {
+            conversation: seen[0]!.id,
+            planId: event.planId,
+            digest: event.digest,
+            approve: true,
+          };
+          // A press for another plan is none: still nothing has run.
+          const wrong = await post('decide', { ...press, digest: 'x' });
+          atPlan.push([wrong.status, name(), row.revision]);
+          assert.equal((await post('decide', press)).status, 204);
+        }
+      }
+      const answer = seen.find((event) => event.type === 'answer');
+      return {
+        atPlan,
+        name: name(),
+        revision: row.revision,
+        undoable: (answer?.changes as { undoable: boolean }[]).map(
+          (change) => change.undoable,
+        ),
+      };
+    } finally {
+      server.close();
+    }
+  };
+  // Both ways the change is made once and Undo is offered, so this example
+  // stays one that can be undone; only the press before it differs.
+  const made = { name: 'Long bolt', revision: 2, undoable: [true] };
+  assert.deepEqual(
+    await rename({}),
+    { atPlan: [], ...made },
+    'the demo did not make the change at once',
+  );
+  const signedIn = await rename({
+    signedIn: {
+      signIn: (cookie) => cookie ?? null,
+      allowed: () => Promise.resolve(true),
+      live: () => Promise.resolve(true),
+    },
+  });
+  assert.equal(
+    signedIn.atPlan.length,
+    1,
+    'a change that can be undone ran without the press of the signed-in person',
+  );
+  assert.deepEqual(
+    signedIn,
+    { atPlan: [[409, 'Bolt', 1]], ...made },
+    'the change ran before the press, or not after it',
+  );
+});
+
 test('22: a cache write is reserved and an undispatched oversized turn leaves room for a short retry', async () => {
   const meter = new SpendMeter(PRICES, 0.07);
   assert.equal(meter.outputBudget(10_000), 0);

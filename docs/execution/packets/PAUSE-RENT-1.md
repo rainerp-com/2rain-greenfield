@@ -1,7 +1,7 @@
 # PAUSE-RENT-1 — time a unit was down, or was no longer wanted, is not charged
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by BATCH-266; its record says what the full CI showed)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51518494159
 Branch `packet/PAUSE-RENT-1` from `packet/BATCH-263` 088454c48, with `packet/FEE-28-1` f9c42edcf merged. Code final: 6cc1a1d93 (round 1 accepted at cf70dc058, round 2 is the small fix that review asked for). Critical: money, bookings. Released from the hold by the owner on 2026-12-23 for exactly this gap.
 Used by at least two trades: equipment hire (a machine that stopped, one that is fetched later) and vehicle or trailer leasing (off the road, handed in at a yard); serviced rooms the same way. No trade word is in the code.
 

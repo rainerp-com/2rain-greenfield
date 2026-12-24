@@ -1,7 +1,7 @@
 # EVERY-LINKED-1 — A finished record stays finished, and a line is billed in shares
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+Status: BUILT (joined by BATCH-266; its record says what the full CI showed)
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51518494159
 Branch `packet/EVERY-LINKED-1` from `packet/BATCH-263` (088454c48), with `packet/BILLED-CHARGE-1` and `packet/MANY-MAKERS-1` merged. Critical: money, who may finish a record, locks. Released from the hold by the owner on 2026-12-23 for this gap only. No permission, role, grant to a person, ledger account, tax rule or dependency. Migration 0280 (after MANY-MAKERS-1's 0274 and 0275), reader 198 in the actions' and in the pages' family.
 Trades: a workshop that bills a made-to-order job section by section, a repair shop with a long job, a rental company with a fitting-out before the hire. No industry word is in the code.
 
