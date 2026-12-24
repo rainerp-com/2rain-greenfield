@@ -3,6 +3,12 @@
  * that sell at their cost with a mark-up from the owner's own table. Test
  * words only: no runtime code knows them. All numbers are invented.
  */
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import {
+  draftOpenedRecord,
+  openedRecordTargets,
+} from '../../packages/customization/src/index.js';
+
 const N = 'northstar.app:';
 export const entity = (local: string) => `${N}entity.${local}`;
 export const relation = (local: string) => `${N}relation.${local}`;
@@ -13,6 +19,10 @@ export const PARTS = `${JOBS}_lines`;
 export const MATERIALS = 'custom_materials';
 export const BANDS = 'custom_markups';
 
+export const changeSet = (patches: readonly unknown[]) => ({
+  kind: 'changeSet',
+  patches,
+});
 const cad = (label: string) => ({
   label,
   type: 'money',
@@ -92,6 +102,88 @@ const product = (on: string, result: string, price: string, count: string) => ({
     },
   },
 });
+/** A button that makes a record, and a step that opens one: calls, which
+ * start at their customer's price as jobs do. */
+export const ENQUIRIES = 'custom_enquiries';
+export const CALLS = 'custom_calls';
+const toCustomer = (of: string) => ({
+  kind: 'addLink',
+  entity: entity(of),
+  target: entity('party'),
+  label: 'Customer',
+  required: true,
+});
+const DOORS = changeSet([
+  type('Enquiries', []),
+  toCustomer(ENQUIRIES),
+  {
+    kind: 'declareLifecycle',
+    entity: entity(ENQUIRIES),
+    initial: 'New',
+    states: [{ label: 'New' }, { label: 'Accepted', role: 'success' }],
+    transitions: [{ label: 'Accept', from: 'New', to: 'Accepted' }],
+  },
+  type('Calls', [cad('Hourly price')]),
+  toCustomer(CALLS),
+  {
+    kind: 'addLink',
+    entity: entity(CALLS),
+    target: entity(ENQUIRIES),
+    label: 'Enquiry',
+    required: false,
+  },
+]);
+const MAKE_CALL = {
+  kind: 'declareDocumentGeneration',
+  schemaVersion: 'v6',
+  label: 'Make call',
+  source: entity(ENQUIRIES),
+  target: {
+    kind: 'create',
+    entity: entity(CALLS),
+    backLink: relation(`${CALLS}_enquiry`),
+    header: ['name', 'customer'].map((one) => {
+      const at = one === 'name' ? field : relation;
+      return { from: at(`${ENQUIRIES}_${one}`), to: at(`${CALLS}_${one}`) };
+    }),
+    repeat: 'eachPress',
+  },
+};
+/** "Accept opens a call", as the form drafts it. */
+const opensCall = (authored: Record<string, unknown>) => {
+  const targets = openedRecordTargets(
+    normalizeApplicationPackage(structuredClone(authored) as never),
+  );
+  const target = targets.find(
+    (t) =>
+      t.entityId === entity(ENQUIRIES) &&
+      t.opens.id === entity(CALLS) &&
+      t.action === 'Accept',
+  );
+  if (!target) throw new Error('NOT OFFERED: Accept opens a call');
+  return draftOpenedRecord(targets, target.operation, {
+    record: target.opens.id,
+    link: target.links[0]!.id,
+    copies: target.header.flatMap((fill) => {
+      const from = fill.from.find((one) => one.label === fill.label);
+      return from ? [{ to: fill.id, from: from.id }] : [];
+    }),
+  });
+};
+export const DOOR_STEPS = [
+  { name: 'Enquiries and calls', draft: () => DOORS },
+  {
+    name: 'A call starts at the price of its customer',
+    draft: () => ({
+      kind: 'declareStartingValue',
+      entity: entity(CALLS),
+      field: field(`${CALLS}_hourly_price`),
+      from: `${relation(`${CALLS}_customer`)} ${OWN_PRICE}`,
+    }),
+  },
+  { name: 'An enquiry makes a call', draft: () => MAKE_CALL },
+  { name: 'Accept opens a call', draft: opensCall },
+];
 export const LABOUR = product(JOBS, 'labour', 'hourly_price', 'hours');
 export const AMOUNT = product(PARTS, 'amount', 'selling_price', 'quantity');
 export const PARTS_TOTAL = total(
@@ -123,10 +215,6 @@ export const sellingRule = {
   ].join(' '),
   atLeast: `${relation(`${PARTS}_material`)} ${field(`${MATERIALS}_list_price`)}`,
 };
-export const changeSet = (patches: readonly unknown[]) => ({
-  kind: 'changeSet',
-  patches,
-});
 /** The same as steps an owner takes one after the other. */
 export const STARTING_SETUP = [
   {
@@ -135,13 +223,15 @@ export const STARTING_SETUP = [
   },
   {
     name: 'What the labour and a part come to',
-    draft: () => changeSet([LABOUR, AMOUNT]),
+    draft: () => changeSet([LABOUR, AMOUNT, PARTS_TOTAL]),
   },
 ];
 export const STARTING_RULES = [
-  { name: 'A job starts at the price of its customer', draft: () => hourlyRule },
+  {
+    name: 'A job starts at the price of its customer',
+    draft: () => hourlyRule,
+  },
   { name: 'A part sells at its cost and a mark-up', draft: () => sellingRule },
-  { name: 'What the parts come to', draft: () => PARTS_TOTAL },
 ];
 
 /** A second price of a part, made of what the item itself costs to buy. */

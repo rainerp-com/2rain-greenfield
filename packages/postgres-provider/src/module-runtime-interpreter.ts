@@ -52,6 +52,7 @@ import { mergeFieldChanges, recordMoveAfter } from './record-move-after.js';
 import {
   requireCollectedUnchanged,
   requireNotInvoiced,
+  standsOnInvoice,
 } from './docgen-invoiced-guard.js';
 import { linkGroupsBody } from '../../canonical-model/src/report-pivot.js';
 import {
@@ -3009,6 +3010,7 @@ export class PostgresModuleRuntimeInterpreter
             raised: RaisedCreateLines | undefined,
             selection:
               (TemplateApplicationSelection & { applied: boolean }) | null,
+            fill?: StartingFill,
           ) => {
             // ONE-DOOR-1: what follows the write, built before it.
             const after = recordMoveAfter({
@@ -3199,6 +3201,7 @@ export class PostgresModuleRuntimeInterpreter
                     request.context.principalId,
                     surfacePayload,
                     authorizeOverride,
+                    fill,
                   ),
                 );
                 await lockTotalledParents(
@@ -3320,6 +3323,7 @@ export class PostgresModuleRuntimeInterpreter
                         input,
                         verifier,
                         this.#boundWriteInvariants(currentStorage),
+                        fill,
                       )
                     : null;
                 if (refilled) mutationResult = await readBackNow();
@@ -3337,34 +3341,33 @@ export class PostgresModuleRuntimeInterpreter
                           verifier,
                           this.#boundWriteInvariants(currentStorage),
                         )
-                      :
-                    effectKind === 'updateRecordEffect' ||
-                    effectKind === 'transitionStateEffect'
-                      ? rederiveHeaderLines(
-                          client,
-                          currentStorage,
-                          request,
-                          prepareMutation,
-                          currentEntity,
-                          input.recordId,
-                          // SANDBOXED-LOGIC-2: a header field a block set is
-                          // re-read by the lines like a typed one.
-                          preparation.input.patch,
-                          verifier,
-                          this.#boundWriteInvariants(currentStorage),
-                        )
-                      : effectKind === 'restoreRecordEffect'
-                        ? rederiveRestoredLine(
+                      : effectKind === 'updateRecordEffect' ||
+                          effectKind === 'transitionStateEffect'
+                        ? rederiveHeaderLines(
                             client,
                             currentStorage,
                             request,
                             prepareMutation,
                             currentEntity,
-                            input,
+                            input.recordId,
+                            // SANDBOXED-LOGIC-2: a header field a block set is
+                            // re-read by the lines like a typed one.
+                            preparation.input.patch,
                             verifier,
                             this.#boundWriteInvariants(currentStorage),
                           )
-                        : Promise.resolve([]),
+                        : effectKind === 'restoreRecordEffect'
+                          ? rederiveRestoredLine(
+                              client,
+                              currentStorage,
+                              request,
+                              prepareMutation,
+                              currentEntity,
+                              input,
+                              verifier,
+                              this.#boundWriteInvariants(currentStorage),
+                            )
+                          : Promise.resolve([]),
                   own: () =>
                     refreshOwnTotals(
                       client,
@@ -3658,9 +3661,11 @@ export class PostgresModuleRuntimeInterpreter
               throw namedLineFailure(label, error);
             }
           };
-          let accepted = await naming(raised?.label, () =>
-            acceptCreate(request, parsedInput, raised, selection),
-          );
+          const accept = (fill?: StartingFill) =>
+            naming(raised?.label, () =>
+              acceptCreate(request, parsedInput, raised, selection, fill),
+            );
+          let accepted = await fillingWhatMayChange(client, request, accept);
           // X5-DOCGEN-3 (batch, design note §Batch): a per-line Raise's
           // further records, each through this same create path in this one
           // transaction; each is persisted as its own accepted command (its
@@ -6193,6 +6198,76 @@ function resolvedEvidenceFields(rule: CompiledPricedValue) {
   ];
 }
 
+/**
+ * LOOKUP-KEEP-1 (design read, D1): whether a saved record's fields may be
+ * filled in this write. A create is always filled: nothing was agreed or
+ * billed of a record that does not exist yet.
+ */
+interface StartingFill {
+  readonly allowed: boolean;
+  /** Set when a value was filled into a saved record. */
+  made: boolean;
+}
+
+/**
+ * D1: filling in is the platform's own addition to a save, so it never costs
+ * the person that save and never writes where a value may not change. The
+ * write is tried with it; where any lock, agreed figure, invoice, posting or
+ * rule refuses it, everything is taken back to where it began and the same
+ * write is made without it, which is what the platform did before a field
+ * could start from another record. That one's answer is the answer.
+ */
+async function fillingWhatMayChange<T>(
+  client: PoolClient,
+  request: SemanticOperationExecutionRequest,
+  accept: (fill?: StartingFill) => Promise<T>,
+): Promise<T> {
+  const { effect } = request.definition;
+  if (
+    (effect.kind !== 'updateRecordEffect' &&
+      effect.kind !== 'setRelationEffect') ||
+    !startingUpdateOf(request, effect.entity.targetId)
+  )
+    return accept();
+  const fill: StartingFill = { allowed: true, made: false };
+  await client.query('SAVEPOINT starting_values');
+  let done: T;
+  try {
+    done = await accept(fill);
+  } catch (error) {
+    const { code } = error as { readonly code?: unknown };
+    if (
+      !fill.made ||
+      !(error instanceof ModuleRuntimeInterpreterError) ||
+      code === 'MODULE_REVISION_CONFLICT'
+    )
+      throw error;
+    await client.query('ROLLBACK TO SAVEPOINT starting_values');
+    done = await accept({ allowed: false, made: false });
+  }
+  await client.query('RELEASE SAVEPOINT starting_values');
+  return done;
+}
+
+/** The record type's edit, when one of its fields starts from a record. */
+function startingUpdateOf(
+  request: Pick<SemanticOperationExecutionRequest, 'view'>,
+  entityId: string,
+): RegisteredRecordOperationDefinition | undefined {
+  return parsePinnedOperationCatalog(
+    request.view.projections.operation.payload,
+  ).find(
+    (op): op is RegisteredRecordOperationDefinition =>
+      op.lifecycle === 'active' &&
+      op.effect.kind === 'updateRecordEffect' &&
+      op.effect.entity.targetId === entityId &&
+      startingValues(
+        (op as RegisteredRecordOperationDefinition).inputContract
+          ?.resolvedValues,
+      ).length > 0,
+  );
+}
+
 /** A read of more rows than this is no mark-up table. */
 const MAXIMUM_MARK_UP_ROWS = 1_000;
 
@@ -6219,7 +6294,13 @@ async function resolveStartingValues(
     | RegisteredRecordOperationDefinition
     | RegisteredTransitionOperationDefinition,
   input: MutationInput,
-  relinked: string | null = null,
+  {
+    relinked = null,
+    fill,
+  }: {
+    readonly relinked?: string | null;
+    readonly fill?: StartingFill | undefined;
+  } = {},
 ): Promise<MutationInput> {
   const rules = startingValues(definition.inputContract?.resolvedValues);
   if (!rules.length) return input;
@@ -6240,6 +6321,13 @@ async function resolveStartingValues(
     throw failure('MODULE_RECORD_NOT_FOUND', 'module record was not found');
   const old = prior?.values;
   const patch = { ...input.patch };
+  /** D1: a record or a line that stands on an invoice is not filled in. */
+  let mayFill: boolean | undefined;
+  const fillable = async () =>
+    (mayFill ??=
+      !old ||
+      (fill?.allowed !== false &&
+        !(await standsOnInvoice(client, entity.entityId, input.recordId))));
   for (const rule of rules) {
     const { fieldId, basisFieldId, referenceValueFieldId } = rule;
     delete patch[basisFieldId];
@@ -6247,8 +6335,7 @@ async function resolveStartingValues(
     const wanted = Object.hasOwn(patch, fieldId)
       ? patch[fieldId]
       : (old?.[fieldId] ?? null);
-    const current: ImmutableJsonValue =
-      wanted === '' ? null : (wanted ?? null);
+    const current: ImmutableJsonValue = wanted === '' ? null : (wanted ?? null);
     const kept = old?.[referenceValueFieldId] ?? null;
     const moved =
       relinked !== null &&
@@ -6268,14 +6355,35 @@ async function resolveStartingValues(
       continue;
     }
     const follows =
-      current === null || (old && kept !== null && sameStartingValue(current, kept));
-    let found: { readonly value: StartingValue['value']; readonly basis: string | null };
+      current === null ||
+      (old && kept !== null && sameStartingValue(current, kept));
+    if (follows && !(await fillable())) {
+      // Emptied by the person all the same: nothing is left to explain.
+      if (current === null && old?.[fieldId] != null) {
+        patch[basisFieldId] = null;
+        patch[referenceValueFieldId] = null;
+      }
+      continue;
+    }
+    let found: {
+      readonly value: StartingValue['value'];
+      readonly basis: string | null;
+    };
     try {
-      found = await readStartingValue(client, storage, entity, rule, input, update);
+      found = await readStartingValue(
+        client,
+        storage,
+        entity,
+        rule,
+        input,
+        update,
+      );
     } catch (error) {
       if (!(error instanceof StartingValueRefusal)) throw error;
       // A person's own amount needs no answer from the owner's table.
       if (!follows) found = { value: null, basis: null };
+      // Nor does an edit of something else wait for one.
+      else if (old && !moved && old[fieldId] == null) continue;
       else
         throw failure('MODULE_STARTING_VALUE_REFUSED', error.message, fieldId);
     }
@@ -6287,12 +6395,24 @@ async function resolveStartingValues(
       patch[basisFieldId] =
         found.value !== null && sameStartingValue(current, found.value)
           ? found.basis
-          : typedOver(found.value === null ? { value: null, basis: null } : found);
+          : typedOver(
+              found.value === null ? { value: null, basis: null } : found,
+            );
     // What an edit leaves as it was is no change of the record.
-    if (old)
+    if (old) {
       for (const id of startingValueFields(rule))
-        if (sameStartingValue(patch[id] ?? null, old[id] ?? null))
+        if (
+          !(id === fieldId && Object.hasOwn(input.patch, id)) &&
+          sameStartingValue(patch[id] ?? null, old[id] ?? null)
+        )
           delete patch[id];
+      if (
+        fill &&
+        follows &&
+        !sameStartingValue(patch[fieldId] ?? null, input.patch[fieldId] ?? null)
+      )
+        fill.made = true;
+    }
   }
   return { ...input, patch };
 }
@@ -6313,23 +6433,13 @@ async function refillAfterLinkSet(
   written: MutationInput,
   verifying: boolean,
   writeInvariants: BoundWriteInvariants,
+  fill: StartingFill | undefined,
 ): Promise<{
   readonly changes: readonly BusinessFieldChangeInput[];
   readonly patch: Readonly<Record<string, ImmutableJsonValue>>;
   readonly request: SemanticOperationExecutionRequest;
 } | null> {
-  const update = parsePinnedOperationCatalog(
-    request.view.projections.operation.payload,
-  ).find(
-    (op): op is RegisteredRecordOperationDefinition =>
-      op.lifecycle === 'active' &&
-      op.effect.kind === 'updateRecordEffect' &&
-      op.effect.entity.targetId === entity.entityId &&
-      startingValues(
-        (op as RegisteredRecordOperationDefinition).inputContract
-          ?.resolvedValues,
-      ).length > 0,
-  );
+  const update = startingUpdateOf(request, entity.entityId);
   if (!update) return null;
   const { recordId, editCompany } = written;
   const prior = await loadRawRecord(
@@ -6356,7 +6466,7 @@ async function refillAfterLinkSet(
       systemInput: null,
       ...(editCompany ? { editCompany } : {}),
     },
-    written.linkSet!.relationId,
+    { relinked: written.linkSet!.relationId, fill },
   );
   if (!Object.keys(started.patch).length) return null;
   const derived = await deriveStoredDecimals(
@@ -6384,7 +6494,11 @@ async function refillAfterLinkSet(
     writeInvariants,
   );
   refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
-  await updateRecord(client, entity, expandDateTimeInputs(entity, prepared.input));
+  await updateRecord(
+    client,
+    entity,
+    expandDateTimeInputs(entity, prepared.input),
+  );
   return {
     changes: prepared.changes,
     patch: prepared.input.patch,
@@ -6512,6 +6626,7 @@ async function resolveStoredValues(
     permission: string,
     company: string | null,
   ) => Promise<void>,
+  fill?: StartingFill,
 ): Promise<MutationInput> {
   input = await resolveStartingValues(
     client,
@@ -6519,6 +6634,7 @@ async function resolveStoredValues(
     entity,
     definition,
     input,
+    { fill },
   );
   const rules = pricedValues(definition.inputContract?.resolvedValues);
   if (!rules.length) return input;
@@ -21861,7 +21977,13 @@ function fieldClassification(
     contract?.derivedFields?.find((candidate) => candidate.fieldId === fieldId);
   if (
     !field &&
-    contract?.quantityEntries?.some((b) => quantityOutputs(b).includes(fieldId))
+    (contract?.quantityEntries?.some((b) =>
+      quantityOutputs(b).includes(fieldId),
+    ) ||
+      // LOOKUP-KEEP-1: what was looked up, and where, is nobody's input.
+      startingValues(contract?.resolvedValues).some((rule) =>
+        startingValueFields(rule).includes(fieldId),
+      ))
   )
     return 'INTERNAL';
   if (!field && logicFields.has(fieldId)) return logicFields.get(fieldId)!;

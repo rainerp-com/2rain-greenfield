@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
@@ -50,7 +51,9 @@ async function open() {
     ...ITEM_STEPS,
   ]);
   authored.package = (
-    JSON.parse(readFileSync('apps/web/release/app.authored.json', 'utf8')) as Json
+    JSON.parse(
+      readFileSync('apps/web/release/app.authored.json', 'utf8'),
+    ) as Json
   ).package;
   // Design data no change kind writes yet: the link of a saved job is set.
   const operations = authored.operations as Json[];
@@ -68,14 +71,12 @@ async function open() {
       relationId: relation(`${JOBS}_customer`),
     },
   });
-  const w = await timeWorld(
-    'starting-links',
-    nextPlatformRelease(
-      readCompiledRelease('apps/web/release/app.compiled'),
-      authored,
-      customPermissionBindings(authored),
-    ),
+  const release = nextPlatformRelease(
+    readCompiledRelease('apps/web/release/app.compiled'),
+    authored,
+    customPermissionBindings(authored),
   );
+  const w = await timeWorld('starting-links', release);
   const invoke = (
     who: Person,
     operation: string,
@@ -91,12 +92,16 @@ async function open() {
           operationId,
           input: input as never,
           idempotencyKey: randomUUID(),
-          confirmationGrant:
-            w.world.runtime.operationMediation.issueConfirmationGrant(
-              view,
-              operationId,
-              input as never,
-            ),
+          ...(operation === SET_CUSTOMER
+            ? {
+                confirmationGrant:
+                  w.world.runtime.operationMediation.issueConfirmationGrant(
+                    view,
+                    operationId,
+                    input as never,
+                  ),
+              }
+            : { confirmationGrant: null }),
         },
         w.world.runtime.operationMediation.issueInvocation(view, 'UI', company),
       );
@@ -135,7 +140,12 @@ async function open() {
     assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
     return { recordId, readBack: done.readBack! };
   };
-  const read = async (who: Person, type: string, id: string, company: string = COMPANY) =>
+  const read = async (
+    who: Person,
+    type: string,
+    id: string,
+    company: string = COMPANY,
+  ) =>
     (
       await w.run(who.actor, (view) =>
         w.world.runtime.queryGateway.invoke(view, {
@@ -176,7 +186,7 @@ async function open() {
       ...(price === undefined ? {} : { [OWN_PRICE]: price }),
     });
   };
-  return { w, invoke, create, read, shown, relink, customer };
+  return { w, release, invoke, create, read, shown, relink, customer };
 }
 
 test('another customer: a value nobody typed over follows, a typed one stays', async () => {
@@ -187,8 +197,13 @@ test('another customer: a value nobody typed over follows, a typed one stays', a
     (await s.customer()).recordId,
   ];
   const job = async (values: Json, of?: string) =>
-    (await s.create(JOBS, { name: 'Job', hours: '2', ...values }, of ? { customer: of } : {}))
-      .recordId;
+    (
+      await s.create(
+        JOBS,
+        { name: 'Job', hours: '2', ...values },
+        of ? { customer: of } : {},
+      )
+    ).recordId;
   const looked = await job({}, a);
   const done = await s.relink(looked, b);
   assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
@@ -210,9 +225,7 @@ test('another customer: a value nobody typed over follows, a typed one stays', a
   await s.relink(over, b);
   assert.deepEqual(await s.shown(over), [80, 60, `Typed over: ${FROM}`]);
   assert.equal(
-    Number(
-      (await s.read(s.w.ana, JOBS, over)).values[field(`${JOBS}_labour`)],
-    ),
+    Number((await s.read(s.w.ana, JOBS, over)).values[field(`${JOBS}_labour`)]),
     160,
   );
 });
@@ -224,7 +237,11 @@ test('two people at once on one job: the price is the one of its customer', asyn
     (await s.customer('60')).recordId,
   ];
   for (let round = 0; round < 4; round += 1) {
-    const { recordId } = await s.create(JOBS, { name: 'Race' }, { customer: a });
+    const { recordId } = await s.create(
+      JOBS,
+      { name: 'Race' },
+      { customer: a },
+    );
     const { revision } = await s.read(s.w.ana, JOBS, recordId);
     await Promise.allSettled([
       s.relink(recordId, b),
@@ -329,7 +346,7 @@ test('a price made of a cost, or of an agreed price, is shown to nobody who may 
     { tenantId: s.w.tenant, environmentId: s.w.environment },
     ben.principal,
   );
-  await give({ company: null, without: ['stock_movement_read'] });
+  await give({ company: null, without: ['vendor_bill_read'] });
   const noCost = await seen(ben);
   assert.deepEqual(
     [noCost.price, noCost.total, noCost.hourly],
@@ -359,6 +376,39 @@ test('a price made of a cost, or of an agreed price, is shown to nobody who may 
     32,
   );
 
+  // The pages, with the history of what was written, say no more.
+  const app = await startComposedApplication({
+    compiledApplication: s.release,
+    databaseUrl: s.w.world.databaseUrl,
+    port: 0,
+    tenantSlug: 'agent-world',
+  });
+  try {
+    // Starting the demo gives its people their first roles again.
+    await give({ company: null, without: ['vendor_bill_read'] });
+    const page = async (type: string, id: string, actor: string) =>
+      (
+        await fetch(
+          `${app.baseUrl}/?${new URLSearchParams({
+            surface: `${N}surface.${type}_detail`,
+            record: id,
+            [SCOPE(type)]: COMPANY,
+          })}`,
+          { headers: { cookie: `northstar-demo-actor=${actor}` } },
+        )
+      ).text();
+    const tells = /32\.00|plus 60|(?<!\d)20\.00/u;
+    for (const [type, id] of [
+      [PARTS, part.recordId],
+      [JOBS, job.recordId],
+    ] as const) {
+      assert.match(await page(type, id, ana.actor), tells, type);
+      assert.doesNotMatch(await page(type, id, ben.actor), tells, type);
+    }
+  } finally {
+    await app.close();
+  }
+
   await give({ company: null, without: ['price_list_read'] });
   const noPrice = await seen(ben);
   assert.deepEqual(
@@ -370,4 +420,3 @@ test('a price made of a cost, or of an agreed price, is shown to nobody who may 
   await give({ company: null });
   assert.equal((await seen(ben)).price, 32);
 });
-

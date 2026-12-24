@@ -2350,6 +2350,26 @@ part(
   { needs: ['stages'] },
 );
 
+// LOOKUP-KEEP-1: a job's rate is a plain number, as is an item's lead time.
+part(
+  'record.starts',
+  'A rate of a job starts at the rate of its unit',
+  ['addField', 'declareStartingValue'],
+  set([
+    {
+      kind: 'addField',
+      entity: entity(UNIT),
+      field: { label: 'Usual rate', type: 'decimal', scale: 2 },
+    },
+    {
+      kind: 'declareStartingValue',
+      entity: entity(JOB),
+      field: field(`${JOB}_rate`),
+      from: `${relation(`${JOB}_unit`)} ${field(`${UNIT}_usual_rate`)}`,
+    },
+  ]),
+);
+
 export const PARTS: readonly Part[] = parts;
 
 /** Change kinds that are no part here, and why. */

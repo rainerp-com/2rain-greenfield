@@ -401,6 +401,7 @@ const suiteDefinitions = [
       'test/unit/staff-role-terms.test.ts',
       'test/unit/staff-services.test.ts',
       'test/unit/starter-install.test.ts',
+      'test/unit/starting-values.test.ts',
       'test/unit/step-actions.test.ts',
       'test/unit/step-catalog.test.ts',
       'test/unit/step-edges.test.ts',

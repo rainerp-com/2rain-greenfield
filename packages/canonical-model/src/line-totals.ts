@@ -2913,9 +2913,9 @@ export function bindLineTotals(
           query.sourceEntity.targetId === lineEntityId &&
           (everyRead ||
             ('selections' in query &&
-            query.selections.some(
-              (selection) => selection.field.targetId === target.fieldId,
-            )) ||
+              query.selections.some(
+                (selection) => selection.field.targetId === target.fieldId,
+              )) ||
             ('aggregate' in query &&
               query.aggregate.field.targetId === target.fieldId) ||
             queryFilterReads(query.filter, target.fieldId)),
@@ -3090,6 +3090,15 @@ export function bindLineTotals(
     return null;
   };
 
+  const invoiceTypes = new Set<string>([
+    ...(v6.openItems ?? []).flatMap((item) => [
+      item.entityId,
+      ...v6.relations
+        .filter((one) => one.relationId === item.lines?.relationId)
+        .map((one) => one.sourceEntity.targetId),
+    ]),
+    ...(v6.openItemApplications ?? []).map((one) => one.entityId),
+  ]);
   /**
    * LOOKUP-KEEP-1: one starting value, bound to its fields, or why not. Every
    * amount is in the currency (and unit) of the target, on every record; every
@@ -3123,9 +3132,11 @@ export function bindLineTotals(
       new Set(startingValueFields(start)).size !== 3
     )
       return 'What was looked up is kept in an optional field of the same kind, and where it came from in an optional text field.';
-    written ??= directlyWrittenEntityIds(v6);
-    if (written.has(entityId))
-      return 'A field of a record the server writes itself does not start from a linked record.';
+    // A button or a step that makes a record makes it through the record
+    // type's own create, which looks the value up. An invoice and its lines
+    // are written by the platform, from what is billed.
+    if (invoiceTypes.has(entityId))
+      return `${String(owner.label)} are made from what is billed; let the field start on the record that is billed.`;
     if (temporalTypeOf(target) && target.fieldType.kind !== 'dateFieldType')
       return 'A date with a time does not start from a linked record.';
     const shows = new Map<string, string>();

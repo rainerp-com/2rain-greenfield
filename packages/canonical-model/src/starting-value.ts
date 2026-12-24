@@ -43,7 +43,11 @@ export class StartingValueRefusal extends Error {
 export const TYPED_OVER = 'Typed over';
 /** Typed where nothing was looked up. */
 export const TYPED_ONLY = 'Typed';
-const NOTHING: StartingValue = { value: null, basis: null };
+/** Nothing to look up: the page says so, instead of an empty line. */
+const nothing = (names: CompiledStartingValue['names']): StartingValue => ({
+  value: null,
+  basis: `Nothing in “${names.source}”`,
+});
 
 const exact = (value: Value | undefined): Exact | null =>
   value === null || value === undefined || typeof value === 'boolean'
@@ -102,11 +106,16 @@ export function markUpRowFor(
   }
   if (twice)
     throw new StartingValueRefusal(
-      `Two records of “${names.bands ?? ''}” have the same “${names.upTo ?? ''}”, so it is not clear which one applies. Change or archive one of them, or type the amount yourself.`,
+      `Two records of “${names.bands ?? ''}” have the same “${names.upTo ?? ''}”, or none, so it is not clear which one applies. Change or archive one of them, or type the amount yourself.`,
     );
-  if (best && exact(best.row.percent) === null)
+  const percent = best && exact(best.row.percent);
+  if (best && !percent)
     throw new StartingValueRefusal(
       `A record of “${names.bands ?? ''}” has no percentage. Fill it in, or type the amount yourself.`,
+    );
+  if (percent && compare(percent, { coefficient: -100n, scale: 0 }) < 0)
+    throw new StartingValueRefusal(
+      `A record of “${names.bands ?? ''}” takes off more than everything. Change its percentage, or type the amount yourself.`,
     );
   return best?.row ?? null;
 }
@@ -141,7 +150,7 @@ export function startingValueOf(
   const { names } = rule;
   const otherwise = (): StartingValue =>
     read.otherwise === null || read.otherwise === undefined
-      ? NOTHING
+      ? nothing(names)
       : {
           value: rule.decimal
             ? fitted(rule, exact(read.otherwise)!)
@@ -177,10 +186,6 @@ export function startingValueOf(
         (100n * 10n ** BigInt(percent.scale) + percent.coefficient),
       scale: source.scale + percent.scale + 2,
     };
-    if (value.coefficient < 0n && source.coefficient >= 0n)
-      throw new StartingValueRefusal(
-        `A record of “${names.bands ?? ''}” takes off more than everything. Change its percentage, or type the amount yourself.`,
-      );
     const sign = percent.coefficient < 0n ? 'less' : 'plus';
     basis = `${names.source} ${money(read.source)} ${sign} ${shown(row.percent).replace('-', '')} %`;
   }

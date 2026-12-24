@@ -1,0 +1,266 @@
+{
+  "version": 1,
+  "packet": "LOOKUP-KEEP-1",
+  "entries": [
+    {
+      "name": "start-follows-a-later-price",
+      "claim": "A later price of the customer changes no saved job.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (old && !moved && current !== null) {",
+      "replacement": "    if (old && !moved && current !== null && !sameStartingValue(current, kept)) {",
+      "test": {
+        "files": [
+          "test/postgres/starting-values.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values.test.ts",
+          "name": "a later price changes no saved job",
+          "expected": "90.00"
+        }
+      ]
+    },
+    {
+      "name": "start-replaces-what-was-typed",
+      "claim": "What a person typed over the looked-up value stays.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    const follows =\n      current === null ||",
+      "replacement": "    const follows =\n      !old ||\n      current === null ||",
+      "test": {
+        "files": [
+          "test/postgres/starting-values.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values.test.ts",
+          "name": "80.00 typed over it stays 80.00",
+          "expected": "85.00"
+        }
+      ]
+    },
+    {
+      "name": "start-mark-ups-of-any-company",
+      "claim": "The mark-ups of one company never price a part of another.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    ofCompany = `AND ${quoted(table.legalEntity.column)} = ${parameter(params, company)}::uuid`;",
+      "replacement": "    ofCompany = `AND ${parameter(params, company)}::uuid IS NOT NULL`;",
+      "test": {
+        "files": [
+          "test/postgres/starting-values-links.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values-links.test.ts",
+          "name": "the mark-ups of one company never price a part of another",
+          "expected": "MODULE_STARTING_VALUE_REFUSED|Two records of"
+        }
+      ]
+    },
+    {
+      "name": "start-fills-what-is-billed",
+      "claim": "A line on an invoice, drafted or issued, is not filled in.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        !(await standsOnInvoice(client, entity.entityId, input.recordId))));",
+      "replacement": "        standsOnInvoice !== undefined));",
+      "test": {
+        "files": [
+          "test/postgres/starting-values-billed.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values-billed.test.ts",
+          "name": "saved for another reason, no amount moves",
+          "expected": "85"
+        }
+      ]
+    },
+    {
+      "name": "start-costs-the-save",
+      "claim": "Where a rule refuses what would be filled in, the save goes on without it.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      !fill.made ||\n",
+      "replacement": "      fill.allowed ||\n",
+      "test": {
+        "files": [
+          "test/postgres/starting-values-billed.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values-billed.test.ts",
+          "name": "a rule of the owner refuses the value, not the save",
+          "expected": "above the highest rate"
+        }
+      ]
+    },
+    {
+      "name": "start-keeps-the-old-link",
+      "claim": "When the customer of a job is changed, a value nobody typed over follows.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "                if (refilled) mutationResult = await readBackNow();",
+      "replacement": "                if (refilled) throw new Error('left out');",
+      "test": {
+        "files": [
+          "test/postgres/starting-values-links.test.ts"
+        ]
+      },
+      "kills": []
+    },
+    {
+      "name": "start-tells-the-cost",
+      "claim": "A price made of what an item costs is shown to nobody who may not see the cost.",
+      "file": "packages/runtime/src/agreed-prices.ts",
+      "original": "      .filter(({ from }) => namesField(from, costs))\n",
+      "replacement": "      .filter(({ from }) => namesField(from, costs) && false)\n",
+      "test": {
+        "files": [
+          "test/postgres/starting-values-links.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values-links.test.ts",
+          "name": "a price made of a cost, or of an agreed price, is shown to nobody who may not see those",
+          "expected": "the price tells what the item costs"
+        }
+      ]
+    },
+    {
+      "name": "start-tells-the-cost-in-a-total",
+      "claim": "Nor is a total of such prices.",
+      "file": "packages/runtime/src/agreed-prices.ts",
+      "original": "    ...(started.length ? totalsOnRead(view) : []),\n",
+      "replacement": "",
+      "test": {
+        "files": [
+          "test/postgres/starting-values-links.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values-links.test.ts",
+          "name": "a price made of a cost, or of an agreed price, is shown to nobody who may not see those",
+          "expected": "the price tells what the item costs"
+        }
+      ]
+    },
+    {
+      "name": "start-tells-an-agreed-price",
+      "claim": "A job does not tell the price agreed with its customer.",
+      "file": "packages/runtime/src/agreed-prices.ts",
+      "original": "    ...started,\n",
+      "replacement": "",
+      "test": {
+        "files": [
+          "test/postgres/starting-values-links.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values-links.test.ts",
+          "name": "a price made of a cost, or of an agreed price, is shown to nobody who may not see those",
+          "expected": "the job tells the price agreed with its customer"
+        }
+      ]
+    },
+    {
+      "name": "start-limit-not-included",
+      "claim": "A cost at the limit of a row is priced by that row.",
+      "file": "packages/canonical-model/src/starting-value.ts",
+      "original": "    if (upTo && compare(upTo, amount) < 0) continue;",
+      "replacement": "    if (upTo && compare(upTo, amount) <= 0) continue;",
+      "test": {
+        "files": [
+          "test/unit/starting-values.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/starting-values.test.ts",
+          "name": "a mark-up by bands, exact to the cent",
+          "expected": "50"
+        }
+      ]
+    },
+    {
+      "name": "start-one-of-two-rows",
+      "claim": "Two rows for one cost are refused, never one of them taken.",
+      "file": "packages/canonical-model/src/starting-value.ts",
+      "original": "  if (twice)\n",
+      "replacement": "  if (twice && rows.length < 0)\n",
+      "test": {
+        "files": [
+          "test/unit/starting-values.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/starting-values.test.ts",
+          "name": "two rows for one cost, or a row without a percentage, are refused without an amount",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "start-converts-a-currency",
+      "claim": "Money starts only from money in the same currency.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "          type.currency !== amount.currency ||\n          type.unit !== amount.unit\n        )\n          return `${name} is not in",
+      "replacement": "          type.unit !== amount.unit\n        )\n          return `${name} is not in",
+      "test": {
+        "files": [
+          "test/unit/starting-values.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/starting-values.test.ts",
+          "name": "what cannot hold is refused in words",
+          "expected": "refused"
+        }
+      ]
+    },
+    {
+      "name": "start-shown-to-more-roles",
+      "claim": "Whoever reads the field reads what it is made of, or the change is refused.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "        const problem = exposureRefusal(entityId, shown, source, from);\n        if (problem) return problem;",
+      "replacement": "        const problem = exposureRefusal(entityId, shown, source, from);\n        if (problem && !shown) return problem;",
+      "test": {
+        "files": [
+          "test/unit/starting-values.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/starting-values.test.ts",
+          "name": "a role that reads the job and not its customer stops the rule, in words",
+          "expected": "refused"
+        }
+      ]
+    },
+    {
+      "name": "start-on-an-older-server",
+      "claim": "A server that does not know the rule refuses the release.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "  if (declaresStartingValues(revision))\n    declared.push(STARTING_VALUE_OPERATION_READER);\n",
+      "replacement": "",
+      "test": {
+        "files": [
+          "test/unit/starting-values.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/starting-values.test.ts",
+          "name": "the rule asks for reader 211, and is taken off again",
+          "expected": "true"
+        }
+      ]
+    }
+  ]
+}

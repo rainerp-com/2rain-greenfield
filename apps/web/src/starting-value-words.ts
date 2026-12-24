@@ -37,6 +37,6 @@ export function startsAsNote(
   const rule = rulesOf(view).get(fieldId);
   return (
     rule &&
-    `Leave it empty and it is filled in when you save, from “${rule.names.source}”. What you type stays.`
+    `Leave it empty and it is filled in when you save, from “${rule.names.source}”. What you type stays, unless it is the same amount: then another link replaces it.`
   );
 }

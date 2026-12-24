@@ -9,6 +9,7 @@ import { resolve } from 'node:path';
 import test from 'node:test';
 
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import { bindLineTotals } from '../../packages/canonical-model/src/line-totals.js';
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
 import {
   declaresStartingValues,
@@ -60,7 +61,11 @@ const apply = (...changes: unknown[]) =>
   customization.applyCustomizationPatches(base, [TYPES, ...changes].map(parse));
 const authored = (...changes: unknown[]) => {
   const applied = apply(...changes);
-  assert.equal(applied.status, 'applied', JSON.stringify(applied).slice(0, 500));
+  assert.equal(
+    applied.status,
+    'applied',
+    JSON.stringify(applied).slice(0, 500),
+  );
   return (applied as { authored: Json }).authored;
 };
 const refused = (...changes: unknown[]) => {
@@ -126,7 +131,10 @@ test('the list price only when it is higher, and alone where no cost is known', 
   });
   assert.equal(marked({ source: '100', atLeast: '135.00' }).value, '135');
   assert.equal(marked({ source: null, atLeast: '140' }).value, '140');
-  assert.equal(marked({ source: null }).value, null);
+  assert.deepEqual(marked({ source: null }), {
+    value: null,
+    basis: 'Nothing in “Cost of Material”',
+  });
 });
 
 test('two rows for one cost, or a row without a percentage, are refused without an amount', () => {
@@ -135,13 +143,26 @@ test('two rows for one cost, or a row without a percentage, are refused without 
     () => marked({ source: '20' }, twice),
     (error: Error) =>
       error instanceof StartingValueRefusal &&
-      /Two records of “Markups” have the same “Cost up to”/u.test(
+      /Two records of “Markups” have the same “Cost up to”, or none/u.test(
         error.message,
       ) &&
       !/\d/u.test(error.message),
   );
   // The same limit twice does not matter for a cost another row covers.
   assert.equal(marked({ source: '100' }, twice).value, '135');
+  assert.throws(
+    () => marked({ source: '100' }, [bands[0]!, { upTo: null, percent: '1' }]),
+    /have the same “Cost up to”, or none/u,
+  );
+  assert.equal(
+    marked({ source: '9' }, [{ upTo: null, percent: '-100' }]).value,
+    '0',
+  );
+  for (const source of ['9', '0'])
+    assert.throws(
+      () => marked({ source }, [{ upTo: null, percent: '-100.01' }]),
+      /takes off more than everything/u,
+    );
   assert.throws(
     () => markUpRowFor([{ upTo: null, percent: null }], '1', NAMES),
     StartingValueRefusal,
@@ -236,7 +257,10 @@ test('the evidence is on the page, and on no form and in no list', () => {
 
 test('what cannot hold is refused in words', () => {
   assert.match(
-    refused({ ...hourlyRule, from: `${relation(`${JOBS}_customer`)} ${HOURLY}` }),
+    refused({
+      ...hourlyRule,
+      from: `${relation(`${JOBS}_customer`)} ${HOURLY}`,
+    }),
     /is not a field of the record this link points to/u,
   );
   assert.match(
@@ -274,14 +298,36 @@ test('what cannot hold is refused in words', () => {
   );
 });
 
-test('a total of started prices may stand on the job, and a formula reads one', () => {
-  const ruled = authored(
-    LABOUR,
-    AMOUNT,
-    hourlyRule,
-    sellingRule,
-    PARTS_TOTAL,
+test('a role that reads the job and not its customer stops the rule, in words', () => {
+  const jobs = authored(LABOUR, hourlyRule) as Json & {
+    staffRoles: Json[];
+    queries: { queryId: string; permission: { targetId: string } }[];
+  };
+  const read = jobs.queries.find(({ queryId }) =>
+    queryId.endsWith(`query.${JOBS}_get`),
+  )!.permission.targetId;
+  const bound = (role: readonly string[] | null) => {
+    const copy = structuredClone(jobs);
+    if (role)
+      copy.staffRoles.push({
+        ...structuredClone(copy.staffRoles[0]!),
+        roleKey: 'job-reader',
+        label: 'Job reader',
+        applicationPermissions: [...role].sort(),
+      });
+    return bindLineTotals(normal(copy) as never);
+  };
+  assert.equal(bound(null).status, 'bound');
+  const refusal = bound([read]);
+  assert.equal(refusal.status, 'refused');
+  assert.match(
+    JSON.stringify(refusal),
+    /Everyone who can see Hourly price must be able to see Hourly price on/u,
   );
+});
+
+test('a total of started prices may stand on the job, and a formula reads one', () => {
+  const ruled = authored(LABOUR, AMOUNT, hourlyRule, sellingRule, PARTS_TOTAL);
   assert.equal(declaresStartingValues(ruled), true);
 });
 
@@ -315,9 +361,7 @@ test('the form and the assistant draft the same member', () => {
 
 test('the approver reads what it starts as, and that it then stays', () => {
   const before = normal(authored()) as unknown as Json;
-  const after = normal(
-    authored(hourlyRule, sellingRule),
-  ) as unknown as Json;
+  const after = normal(authored(hourlyRule, sellingRule)) as unknown as Json;
   const text = startingValueChangeSentences(before, after).join('\n');
   assert.match(
     text,
