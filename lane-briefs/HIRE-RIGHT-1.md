@@ -17,3 +17,11 @@ NEVER in this public repository: a name, a file or a number of any other product
 STOP AND ASK (push `docs(HIRE-RIGHT-1): STOP, a question`): a new or wider right, a new ledger account, tax, anything that posts or sends without a person's yes.
 NUMBERS: migration the next free number without a gap only if needed; a reader from 215 on only if needed. New PostgreSQL files: pack-postgres-shards, then regen-shared.
 Push early and often. Push the code alone as `fix(HIRE-RIGHT-1): code final`; the review starts there. Then gates, controls red, record (at most 80 lines). No PR, never main, never force.
+
+## RULING on your design (8620e4909), 24 December: GO
+1. `later` stands on the status, as an owner's choice, off unless chosen: agreed. The approver reads in plain words what it allows. Lost and written off are never offered it. The unit page and the booking page both show the warning before the yes, and a hold made for later does not hide that the unit is still in repair when its day comes: the hand-over refuses and says why.
+2. An empty yes/no is "not yes" everywhere an OWNER'S rule reads it, also on saving: agreed. Conditions: list in the record every rule the shipped application itself has that reads a yes/no and show that none begins to refuse what passed; the form of such a rule says "not answered counts as no"; both sides of and/or and of "must not be" have a test. A record saved before stays readable and is refused only when somebody presses or saves.
+3. S10 stays 425.00: agreed, with the test beside it; the scenario's expected figure is corrected in PROOF-1-list.md with the reason.
+4. S20: also when the unit was held for, or handed to, another customer between: refused, naming what this person may read. The rent starts at the time typed, once.
+5. S18: until "Change dates" is joined the refusal names the way out in one sentence.
+Go on building; push fix(HIRE-RIGHT-1): code final when done.
