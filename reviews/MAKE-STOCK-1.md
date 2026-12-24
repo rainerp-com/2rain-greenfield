@@ -1,46 +1,55 @@
 Verdict: REVISE
-81dd8b6e32bc7bc13e7ad8ca1ca3425c2bc04d51
+cbf01e1bd3020d63a27dfb9875852748fed57f26
 
-DESIGN READ, not the code review. In the words of the question: **GO WITH CHANGES** (line 1 uses the only other word the publishing script accepts). Keep building.
-Read only, against packet/BATCH-263 088454c48; nothing was run. `M/` = db/migrations/.
-The shape is right: one balanced entry, existing accounts, the parts' cost of sales is moved and not counted a second time, the last finish takes the rest. The question about a "work in progress" account is asked and not decided: correct. But as written, four things give a wrong value silently (1 to 4).
+CODE REVIEW, round 1. By reading only, against packet/BATCH-263 044fefa81; nothing was run. `M` = db/migrations/0272_stock_finish.sql.
+The figure, the share, the one entry, the two rights, the locks and the closed list are built as ruled. The undo is not safe: two blocking defects, both in it.
 
-## Changes, in order of weight
-**1. The figure takes too much: "every posted line that names the order on a cost of sales or expense account".** Two silent errors:
-- *A finished unit sold on the same order.* Five to make, 400.00 of parts. Finish two: 160.00 goes in, 240.00 stays. A slip that names the same order takes those two out for the customer: 160.00 cost of sales on the order (M/0202 does this for any slip with a cost record). The order now "holds" 400.00, so the last three go in at 400.00 instead of 240.00 and the two that were sold cost nothing.
-- *Own hours.* A journal or an owner's posting rule may name a record on an expense line (M/0102, M/0210). Hours posted that way would go into stock, which is exactly what the owner has not decided.
-Answer: a closed list of sources: takes of parts for this order, of any item EXCEPT the one it makes, and their returns; issued bill lines that name it, with their voids and credits; late cost that 0261 put on those takes. Everything else on the order is shown as "not counted: 60.00, journal 12" and stays where it is.
+## Blocking
+**1. Undoing the finish of the only unit locks that item for good.** M `stock_finish_unbook` (insert of the undo's shares, place from `stock_cost_place`).
+- The goods-out movement is already stored when the undo's minus is written, and `stock_cost_place` puts that minus AFTER the last movement, so after the goods-out. The item's book then reads: in 1 / 0.00; cost +125.00; out 1 / 0.00; cost -125.00. After line 3 it holds 0 units and 125.00.
+- Both readers of that book refuse such a moment, for ever after: `stock_ship_relief` (0261:706, `running_q<>0 OR running_minor=0`) and `replayInventoryValue` (inventory-valuation.ts, `pool.quantity.n !== 0n || pool.value.n === 0n`; `complete` never comes back).
+- Scenario, the commonest one (one job, one piece): parts 80.00 and a bill of 45.00, finish 1, undo, finish again at 125.00. The pool says 1 / 125.00. Then taking or selling that frame is refused (`stockAccounting.costHoldRefused`, whose words ask for a unit cost on a receipt), a second undo is refused ("cannot restore a valid cost pool"), it cannot be merged, and Inventory value shows "Unstated". Movements and shares are append-only, so nothing a person can do repairs it. The next frames of that item are locked in too.
+- Why the tests are green: `held()` sums and `reconciled()` compares totals; neither walks the book. No test takes stock of an item after an undo that emptied it (`stock-finish-refused` finishes FRAME again and stops; its Job 5 undoes OTHER with one still on the shelf).
+- Fix: the undo's minus must stand between the finish and the goods-out (place taken without the undo's own transaction), as the review already assumes when it leaves the addition out of the history.
+- Test: finish the only one, undo, finish again, read Inventory value, take it for another job at 125.00, put it back, undo again. Also with a purchased unit arriving in between. One control on the place.
 
-**2. The share is wrong when parts are taken in turns.** Five to make; parts for ONE are taken (80.00) and one is finished: the rule gives 80.00 x 1/5 = 16.00. The frame stands at 16.00 and can be sold at that cost; the other 64.00 falls on later ones. The total is right in the end, the profit of the month is not.
-Answer: the person states for how many the cost so far was used: from "finished now" up to "still to finish", preset to the latter. The share divides by that number, the page says both, the yes binds it. If the parts list shows that less was taken than all of them need, the page says so beside the number. Test: 80.00 taken, 1 of 5 finished for 1 gives 80.00; 400.00 taken, 2 finished for 5 gives 160.00.
+**2. A later cost put on the finished goods stays behind on somebody else's goods when the finish is undone.** M `stock_finish_undo_plan`: no check for a standing "Add cost to stock" on the finished line. `stock_cost_movement_guard` (0261) refuses only the same action, and `stockCost.returnLeavesCost` only speaks when nothing is left.
+- Numbers: frame B on the shelf at 100.00. Frame A finished at 125.00. A late bill of 10.00 is put on A with "Add cost to stock" (what this packet's own page advises). Pool 2 / 235.00. Undo A: pool 1 / 110.00. B is now worth 110.00, and A finished again comes in at 125.00, not 135.00. The person read "The exact mirror of the finish".
+- With B absent the same undo is refused, so the outcome depends on what else lies on the shelf.
+- For goods back to a supplier 0261 chose this on purpose; a finish that is undone is not that case.
+- Fix: refuse in words while an added cost stands on that line ("take that cost out of stock on its bill first"), then the undo is exact. Test both, with and without another unit.
 
-**3. Freight on a PART that arrives after the last finish has no way into the finished stock.** 0261 puts the gone share in cost of sales on the record the take was made for, so on this order, and uses up the bill's charge. "Add cost to stock on its bill" (design 7) then has nothing left to add, and nothing more will be finished. The cost stays on the order unseen.
-Answer: a late cost on a fully finished order is named on the order's page, and either an "add what came in later" act on the finish uses the same figure and the same undo, or the page says in words that it stays in cost of sales. Test it with freight on the bars, not only with a late outside bill.
+## Smaller, but silent: same round, please
+**3. The list of "what it makes" follows today's link only.** M `stock_finish_plan` and `stock_finish_standing`: `kinds` comes from the record's link as it is now; the guard uses the items that were really finished. Five to make, 400.00 of parts, two FRAMES finished (160.00) and sold on the same job; the job is reopened and "Makes" corrected to GATE. The sold frames now count as parts: the job "holds" 400.00 instead of 240.00, and one gate goes in at 133.33 instead of 80.00. The guard only stops the next one, in words about something else. Take the items of the record's finishes along in `kinds`, or refuse another item while a finish stands.
 
-**4. The guard "no route can count a cost twice" must be one exact rule.** `stock_cost_sources` counts as used only what 0261 took from a bill's own journal line. After a finish took the 45.00 of the outside job, "Add cost to stock" on that bill still offers 45.00.
-Answer: behind the company's books row, for every order that has a standing finish, no entry may bring what the order holds on an account (counted by the list in 1) below zero, whatever its kind. Tests: add cost after a full finish; void and part credit of the bill; parts put back; a scheduled reversal. Each refused by name, nothing written.
+**4. Amounts of journals to a person who may not read the journal.** `stock_finish_other` gives entry number and amount of every journal that names the record. It is gated by the item cost right, not by `ledger_may_read`, unlike `ledger_record_pl` beside it. A wages journal of 60.00 on the job is read in the Finish confirmation, and stands in the record the assistant is given (`finishedGoods.other`); the page itself hides it, because it draws nothing without the profit and loss part. Without the journal right: say that something is not counted, without number and amount.
 
-**5. "0261's facts" cannot hold a finish as they are.** `stock_cost_additions` has ONE source entry and line, one row per entry (`UNIQUE entry_id`) and one per press (`invocation_id UNIQUE`). A finish has several sources and two accounts. Do not name one of them as "the" source: `stock_cost_source_guard` and "used" would then be wrong for the others.
-Say what 0288 adds: a finish as its own kind of source, with one row per account and amount, and the sum checked against the entry in `stock_books_reconcile`. Every 0261 reader that joins on the source must be named in the record: sources, undo plan, source guard, names, reconcile.
+## Not blocking
+- Design read 4 asked for a guard "whatever its kind". A journal that takes cost off the record is exempt ("an entry that counts nothing here took nothing"). The totals stay right and the page names it, so I accept it, but the record must say so.
+- "Not counted, because it is no part taken and no supplier bill" is untrue for a finished unit sold on the job, and for a repair shop that takes the worn pump from stock and makes the same item: its 200.00 stays in cost of sales. The rule is as ruled; the sentence should name the case.
+- The Finish button has no stage: a cancelled or closed record can still be finished.
+- A finish whose part rounds to 0.00 skips the "stock left since" question at its undo. No money moves.
+- `module-runtime-interpreter.ts`: every Raise with lines now reads linked records for line rules as the person; `module_links_unmatched` changes how a later link goes live for every app. Both look right (own reads, cleared when the policy moved; a true/false answer only, not for the runtime roles), but they are shared changes: name them in the record.
+- The kernel guarantee line "refused once stock that took a part left or such goods are out" should also name points 1 and 2 when cured.
+- The record is still the design page: number 0288, "parts put back are refused", no word on the four 0261 readers changed.
 
-**6. Whose right.** The design says receiving is enough. The same entry through 0261 needs a right given by name only, and shows no cost to a person who may not read it (`stock_cost_right`). A storeman who may receive goods would move any order's expense into stock and read its bills.
-Answer: Finish and its undo each have the permission of their own document type, given by name only (never part of "all"), as "Add cost to stock" has, and the page follows the cost rule. If the orchestrator counts that as a new right, it is a question before the code is final, not a choice.
+## Worked by hand, right
+- 10.00 for three, one at a time: 3.33, 3.34, 3.33. Two of five from 400.00: 160.00, then 240.00. Two accounts 80.00 + 50.00 for three: 43.34, 43.34, 43.32. Each account ends at 0.00; the entry is the sum of the accounts.
+- Two frames at 200.00 and one finished at 125.00: 3 / 325.00, average 108.33.
+- Parts back after the last finish: the job shows -80.00, named; raised by one with new parts of 80.00, it holds 0.00 and refuses, correct. Undo of the first of two finishes: cost and count come back.
+- Zero cost: refused in words. Twice, two people, a bill in between: the plan is worked out again under the books row and must equal the confirmed digest.
+- Goods sold, taken, or counted down since: refused. Moved to another place: refused. Sold and back: allowed.
+- Closed month: finish and undo refused, nothing waits. Day: not before the newest cost it takes.
+- Rights: both, in that company, plus the item cost right; asked before any figure is worked out, so the refusal tells no amount. No new right, account or role. Own hours: said, not posted.
+- Serial and lot: one line, one number, by the existing checks.
+- The seven restated functions, compared word by word with their last bodies: only the additions the header names.
+- Two new tables: tenant, environment and company in every key, row security forced, nothing granted.
 
-**7. Undo.**
-- A unit handed to a customer moves by transfer, and 0261 leaves transfers out of "stock left since". Refuse by name while finished goods are out on hire. Test it for an item WITHOUT serial numbers with another unit still on the shelf: the undo must not take that one.
-- State the order inside the one transaction: first the cost comes off, then the goods go out at 0.00. The other way round `returnLeavesCost` refuses.
-- State the day: 0261's (the day of the cost, or the day it was all back), refused when that month is closed.
-- Undoing the first of two finishes puts its cost and its count back on the order. Test it.
+## Controls
+All 17 texts occur exactly once at the head and each names its kill; the four older ones that were moved keep their mutation. Missing: the digest the yes binds (`stockFinish.reviewChanged`), and the day before a cost.
 
-**8. A dead end to name.** Finished, sold, and then the supplier's bill proves wrong: the void is refused (design 7) and the undo is refused too. Say the way out in the refusal. If there is none with today's documents, list it for the owner beside "leftover parts".
+## Join
+Migration 0272 and the readers 201 (operation and surface) will clash with the other packets; `stock_check_document`, `inventory_valued_route`, `inventory_return_basis`, `stock_books_reconcile` and `inventory_document_cost_read` are restated or wrapped: a sibling that restates one must be stacked, not taken. CLASSIFIED 1829, table count 332, shards 302 to 309.
 
-**9. Cents.** With 100.00 of parts and 100.00 of outside work for three, one finished is 33.33 + 33.33 = 66.66, not 66.67. State that the entry is the sum of the figures per account, and that the page shows that sum. Test three finishes of one: 66.66, 66.67, 66.67 or whatever the rule gives, 200.00 in all, each account at 0.00.
-
-**10. Locks, in this order:** the order record, the finished item, the stock period row, the books row FOR NO KEY UPDATE; only THEN read what the order holds. The entry writer takes a named record FOR SHARE NOWAIT, so a bill issued at the same moment can fail on the order's lock: that must read "try again".
-
-**11. LEDGER-ENTRIES-1.** One finish is one entry, so no plan is needed. A press that takes parts AND finishes would be two; that plan admits only a slip at cost and a customer's invoice. Refuse it in Customize in words (a Finish step in a list with a posting step).
-
-## Smaller
-- Number: the migration stream must be contiguous (`migrations.ts:248`). Take the next free number in the lane, not 0288; the integrator moves it.
-- Slice 3 decides nothing about fixed assets: right.
-- An older release with standing finishes: the guard in 4 and "Undo" must still work or be refused by name after a rollback.
+## Not verified
+Nothing was run: point 1 follows from the order of the rows and the two conditions quoted. Whether a merge of the made item re-points the record's link (then point 3 applies there too). The clicked journey and the red runs. How a taxed supplier bill splits its tax over the line that names the record: 0261 refuses such bills, Finish takes the line as it is booked; please say in the record what happens, it is an owner's subject.
