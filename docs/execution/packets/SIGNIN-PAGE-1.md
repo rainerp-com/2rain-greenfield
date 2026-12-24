@@ -43,7 +43,7 @@ Accepted code (`b9cfb4fca`; its product code is `b52c4c58c` with one comment mov
 - The one red, `owner-clicks-merge-customer`, is not this packet's: it fails the same way on the untouched base `088454c48` and passes on `044fefa81`, where batch 263 corrected the test's expected words (`invoice.called`).
 - Unit core, all three parts: 1302/1302, 1288/1288 and part 3 1404 green plus `language-conformance-ledger` 24/24 on its own; that file was killed for memory while the three parts ran at once here.
 - `tsc` 0 errors, eslint on touched files, `regen-shared --check`, shard packing, expected-red validate.
-Tip with SIGNIN-KINDS-1 round 1: unit tests of both lanes, `tsc`, expected-red validate (6306) green; PostgreSQL results pending (still running). The controls and the older files were not run again on the tip.
+Tip with SIGNIN-KINDS-1 round 1: unit tests of both lanes, `tsc`, expected-red validate (6306) green; on PostgreSQL `staff-customize-page` 3/3 (also a kind opened by the installer's command: sent, prepared, refused once closed), `owner-clicks-customize`, `staff-open-kinds`, `staff-review-requests`, `owner-clicks-booked-stages` and `owner-clicks-merge-customer` 1/1 each. The controls and the older files were not run again on the tip.
 
 ## Seen, not chased
 - An approval of Sales order "Confirm order" is refused by the compiler (`COMPILER_PERMISSION_EVALUATOR_UNBOUND`); "Release order" of a purchase order works. The refusal comes from the shared draft step, so the approval form should meet it too (not run there).
