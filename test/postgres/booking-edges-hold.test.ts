@@ -11,15 +11,14 @@ import pg from 'pg';
 
 import { NS } from '../agent/agent-world.js';
 import { edgesWorld, pageOf } from '../helpers/booking-edges-world.js';
+import { utcDay } from '../helpers/one-day.js';
 
 let opened: ReturnType<typeof edgesWorld> | undefined;
 const shared = () => (opened ??= edgesWorld('booking-edges-hold'));
 after(async () => {
   await (await opened)?.world.close().catch(() => undefined);
 });
-const DAY = 86_400_000;
-const at = (days: number, time = '09:00') =>
-  `${new Date(Date.now() + days * DAY).toISOString().slice(0, 10)}T${time}`;
+const at = (days: number, time = '09:00') => `${utcDay(days)}T${time}`;
 const shown = (civil: string) => civil.replace('T', ' ');
 const WHEN = `${NS}:input.custom_rental_orders_unit_hold_when`;
 const WHICH = `${NS}:input.custom_rental_orders_unit_hold_resource`;

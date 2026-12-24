@@ -694,16 +694,22 @@ export async function mirrorUndoWorld(
         n: number;
         reason: string;
         day: string;
+        /** The company's day at the moment the entry was made. */
+        made: string;
         lines: string[];
       }>(
         `SELECT x.entry_number::int AS n, x.reason_code AS reason, x.accounting_date::text AS day,
+                (x.recorded_at AT TIME ZONE 'America/Edmonton')::date::text AS made,
                 array_agg(a.account_code || ' ' || l.side || ' ' || l.amount ORDER BY a.account_code, l.side) AS lines
            FROM platform.ledger_entries x
            JOIN platform.ledger_lines l USING (tenant_id,environment_id,entry_id)
            JOIN platform.ledger_accounts a ON a.account_id=l.account_id
-          GROUP BY x.entry_number, x.reason_code, x.accounting_date ORDER BY x.entry_number`,
+          GROUP BY x.entry_number, x.reason_code, x.accounting_date, x.recorded_at ORDER BY x.entry_number`,
       )
     ).rows;
+  /** The company's day at the moment the last entry was made: midnight may
+   * have passed since the world was built. */
+  const lastMade = async () => (await journal()).at(-1)!.made;
   /** What each account stands at, in cents, debit less credit. */
   const balances = async () =>
     Object.fromEntries(
@@ -745,6 +751,7 @@ export async function mirrorUndoWorld(
     mergeParts,
     undoBoth,
     journal,
+    lastMade,
     balances,
     stock,
   };

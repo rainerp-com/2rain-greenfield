@@ -18,6 +18,7 @@ import {
 } from '../../packages/operations-agent/src/index.js';
 import { recordApprovalWarnings } from '../../apps/web/src/surface-runtime.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { utcDay } from '../helpers/one-day.js';
 
 let opened: ReturnType<typeof edgesWorld> | undefined;
 const shared = () => (opened ??= edgesWorld('booking-edges-moves'));
@@ -30,8 +31,7 @@ const refusal = (run: Promise<unknown>) =>
     (error: unknown) => error as Error & { code?: string },
   );
 const DAY = 86_400_000;
-const at = (days: number) =>
-  `${new Date(Date.now() + days * DAY).toISOString().slice(0, 10)}T09:00`;
+const at = (days: number) => `${utcDay(days)}T09:00`;
 
 test('a job whose unit is in repair does not close; one without a unit does', async () => {
   const w = await shared();

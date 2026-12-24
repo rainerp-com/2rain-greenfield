@@ -36,6 +36,7 @@ import {
   startStaffWorkerProcess,
   type StaffWorkerProcess,
 } from '../helpers/staff-worker-process.js';
+import { dayOfCompany } from '../helpers/one-day.js';
 
 // PRICE-KIND-1, clicked by the owner alone through the deployed staff ERP,
 // identity and worker processes: machines of a size, one price rule whose
@@ -96,11 +97,7 @@ const RATES = {
   ],
 };
 /** The company's calendar day, `back` days before today. */
-const day = (back: number) => {
-  const at = new Date(companyToday() + 'T00:00Z');
-  at.setUTCDate(at.getUTCDate() - back);
-  return at.toISOString().slice(0, 10);
-};
+const day = (back: number) => dayOfCompany(-back);
 const REASON = `6 hours, counted from the hand-over on ${reading('UTC')(day(1))}, 10:00: weekly rate 600.00. Price for Large; it has no daily price, so at least one week is charged.`;
 
 test('PRICE-KIND-1: an owner sets the prices of a size, leaves the day price out and bills a week, by clicking', async (t) => {

@@ -45,6 +45,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { utcDay } from '../helpers/one-day.js';
 
 const NS = 'northstar.app';
 const local = (name: string) => `${NS}:${name}`;
@@ -66,8 +67,7 @@ const trigger = ScheduledOnFieldTriggerSchema.parse({
 const WORKFLOW = 'job-prep';
 const DAY = 86_400_000;
 /** The UTC civil date `days` from now. */
-const day = (days: number) =>
-  new Date(Date.now() + days * DAY).toISOString().slice(0, 10);
+const day = utcDay;
 
 test(
   'a date field starts one pinned run per record when its offset instant arrives, in its own company',

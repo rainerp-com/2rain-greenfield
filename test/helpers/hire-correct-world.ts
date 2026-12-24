@@ -34,14 +34,13 @@ import {
 import { openingStock } from '../agent/arrange.js';
 import { edgesRelease, edgesWorld, op } from './booking-edges-world.js';
 import { composeThreeInOne, TYPES } from './three-in-one-setup.js';
+import { utcDay } from './one-day.js';
 
 export const RENTAL = TYPES.rental;
 export const SLOT = `${NS}:slot.${RENTAL}_unit`;
 export const WHEN = `${NS}:input.${RENTAL}_unit_change_dates_when`;
-const DAY = 86_400_000;
 /** A wall time some days from today, as a person types it. */
-export const at = (days: number, time = '09:00') =>
-  `${new Date(Date.now() + days * DAY).toISOString().slice(0, 10)}T${time}`;
+export const at = (days: number, time = '09:00') => `${utcDay(days)}T${time}`;
 export const shown = (civil: string) => civil.replace('T', ' ');
 export const typed = (start: string, end: string) => ({
   taskStage: 'prepare',

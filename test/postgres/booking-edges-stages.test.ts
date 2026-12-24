@@ -18,6 +18,7 @@ import { TYPES } from '../helpers/three-in-one-setup.js';
 import type { CustomizationPatch } from '../../packages/customization/src/index.js';
 import { linkedMoveLine } from '../../apps/web/src/linked-step-review.js';
 import type { LinkedMoveReviewLine } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { utcDay } from '../helpers/one-day.js';
 
 const NS = 'northstar.app';
 const entity = (type: string) => `${NS}:entity.${type}`;
@@ -115,9 +116,7 @@ const refusal = (run: Promise<unknown>) =>
     () => null,
     (error: unknown) => error as Error & { code?: string },
   );
-const DAY = 86_400_000;
-const at = (days: number) =>
-  `${new Date(Date.now() + days * DAY).toISOString().slice(0, 10)}T09:00`;
+const at = (days: number) => `${utcDay(days)}T09:00`;
 const GIVE = 'return_unit_to_service';
 
 /** The review's line, as the page says it. */

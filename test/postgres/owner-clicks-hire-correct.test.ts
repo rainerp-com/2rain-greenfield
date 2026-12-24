@@ -71,7 +71,7 @@ test(
         const stays = async (why: string, wayOut: string) => {
           await open();
           await o.press('Archive');
-          await o.press('Confirm Archive');
+          await o.pressRefused('Confirm Archive');
           const said = await o.text();
           assert.ok(said.includes(`${why} Nothing was changed.`), said);
           assert.equal(await o.heading(), VISIT, 'not the page of the record');

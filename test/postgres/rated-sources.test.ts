@@ -62,12 +62,12 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { utcDay } from '../helpers/one-day.js';
 
 const r = RATED;
 const f = r.field;
 const role = (name: string) => `northstar.ledger:role.${name}`;
-const day = (offset: number) =>
-  new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+const day = utcDay;
 
 interface Plan {
   entities: {

@@ -43,9 +43,10 @@ test('the undo of a unit out at cost and an issued invoice, in one press', async
       assert.deepEqual(await states(undo), ['open', 'ready']);
       await s.dateBack(undo.back, 0);
       assert.equal(await s.undoBoth(await s.reviewAgain(undo)), 'done');
+      const made = await s.lastMade();
       assert.deepEqual(
         (await s.journal()).slice(-2).map(({ day }) => day),
-        [s.today, s.today],
+        [made, made],
       );
     },
   );
@@ -71,6 +72,7 @@ test('the undo of a unit out at cost and an issued invoice, in one press', async
       assert.deepEqual(await s.journal(), sold, 'the review posted');
       assert.equal(await s.undoBoth(undo), 'done');
       const after = await s.journal();
+      const { made } = after.at(-1)!;
       assert.deepEqual(after.slice(0, -2), sold);
       assert.deepEqual(
         after
@@ -80,13 +82,13 @@ test('the undo of a unit out at cost and an issued invoice, in one press', async
           [
             sold.length + 1,
             'openItem.void',
-            s.today,
+            made,
             ['1100 C 1130000', '4000 D 1130000'],
           ],
           [
             sold.length + 2,
             'stock.shipmentMirror',
-            s.today,
+            made,
             ['1200 D 940000', '5000 C 940000'],
           ],
         ],
@@ -264,10 +266,11 @@ test('the undo of a unit out at cost and an issued invoice, in one press', async
       assert.deepEqual(
         (await s.journal())
           .slice(held.length)
-          .map(({ reason, day, lines }) => [reason, day, lines]),
+          // Two presses: each on the day it was made.
+          .map(({ reason, day, made, lines }) => [reason, day === made, lines]),
         [
-          ['openItem.void', s.today, ['1100 C 1130000', '4000 D 1130000']],
-          ['stock.shipmentMirror', s.today, ['1200 D 940000', '5000 C 940000']],
+          ['openItem.void', true, ['1100 C 1130000', '4000 D 1130000']],
+          ['stock.shipmentMirror', true, ['1200 D 940000', '5000 C 940000']],
         ],
       );
     },
