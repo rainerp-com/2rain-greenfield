@@ -253,6 +253,12 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button name="decision" value="APPROVED">': 1,
     '<button name="decision" value="DECLINED">': 1,
     '<button name="taskStage" value="${stage}">': 1,
+    // CLOCK-FIX-1: the page that corrects one time entry: review a correction
+    // or a removal, then confirm it or go back and edit.
+    '<button name="act" value="correct">': 1,
+    '<button class="secondary-action" name="act" value="remove">': 1,
+    '<button>': 1,
+    '<button class="secondary-action">': 1,
     // LOT-SERIAL-2: and Find on "Where did this number go".
     '<button type="submit">': 2,
   },

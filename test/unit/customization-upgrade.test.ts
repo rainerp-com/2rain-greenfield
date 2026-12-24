@@ -731,6 +731,22 @@ declaration(
   'entityId',
   id('entity.custom_repair_order'),
 ).lifecycle = 'retired';
+// CLOCK-FIX-1: a day clock stands on a type of its own, beside the job's.
+const withWorkDays = applied(clockedRepairOrders, [
+  {
+    kind: 'addRecordType',
+    label: 'Work day',
+    companyOwnership: 'entityOwned',
+    fields: [{ label: 'Name', type: 'text', required: true }],
+  },
+]) as Base;
+const retiredWorkDays = structuredClone(withWorkDays);
+declaration(
+  retiredWorkDays,
+  'entities',
+  'entityId',
+  id('entity.custom_work_day'),
+).lifecycle = 'retired';
 // WORK-LOG slice 1: the block replays over the same retired-type destination.
 const workLogBlock = customization.draftWorkLog(repairOrders as never, {
   entityId: id('entity.custom_repair_order'),
@@ -1760,14 +1776,14 @@ const cases = {
     subject: id('entity.custom_repair_order'),
   },
   declareDayClock: {
-    source: clockedRepairOrders,
-    conflict: retiredClockedRepairOrders,
+    source: withWorkDays,
+    conflict: retiredWorkDays,
     change: {
       kind: 'declareDayClock',
-      entity: id('entity.custom_repair_order'),
+      entity: id('entity.custom_work_day'),
     },
     code: 'RETIRED_TARGET',
-    subject: id('entity.custom_repair_order'),
+    subject: id('entity.custom_work_day'),
   },
   declareTimeCorrections: {
     source: clockedRepairOrders,
