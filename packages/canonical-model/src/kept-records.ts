@@ -12,8 +12,10 @@
  *   and a new record is linked there only where such an action lets it in.
  *   Work on it goes on: an action of a line, or one between two of the named
  *   states, is judged by its result. It is refused only when it changes a
- *   figure the record takes from its lines, which lines count, or what the
- *   linked record takes from it; an action the owner names may do so.
+ *   held figure (`heldFigures`): what the linked record takes from this one,
+ *   and this one's own totals in money. An action the owner names may do so.
+ *   Hours, counts and quantities the linked record does not take show
+ *   progress, and stay free.
  * - `afterArchive`: links to this type that stay when a record of it is
  *   archived ("a labour type is no longer offered"). Old records keep it and
  *   can still be edited and restored; a new choice of it is refused, as of any
@@ -71,8 +73,18 @@ export const KeptRecordsDefinition = z.strictObject({
 });
 export type KeptRecordsDefinition = z.infer<typeof KeptRecordsDefinition>;
 
+const some = z.array(id).max(64);
 const CompiledKeptWhile = z.strictObject({
   ...declaredWhile,
+  /** The figures an action that is not named may not change. */
+  held: z.strictObject({
+    /** Totals of the linked record over records of this type. */
+    given: some,
+    /** Totals of this record over its lines. */
+    totals: some,
+    /** Stored values that make money of such totals. */
+    values: some,
+  }),
   stateFieldId: id,
   linkedEntityId: id,
   linkedStateFieldId: id,
@@ -338,6 +350,181 @@ export function endingLinks(revision: unknown, entityId: string): Json[] {
   });
 }
 
+interface Figure {
+  readonly id: string;
+  readonly label: string;
+}
+export interface HeldFigures {
+  readonly given: readonly Figure[];
+  readonly totals: readonly Figure[];
+  readonly values: readonly Figure[];
+  /** Its other totals, which an action may still change. */
+  readonly free: readonly Figure[];
+  /** A held total over records that only link to it: nothing keeps those. */
+  readonly loose: (Figure & { readonly of: string }) | null;
+}
+/**
+ * The figures a rule holds: every total the linked record takes over records
+ * of this type, with the totals each is made of, and this type's own totals in
+ * money. Read from the design, so that the approver reads what the writer
+ * compares.
+ */
+export function heldFigures(
+  definition: unknown,
+  entityId: string,
+  rule: Pick<CompiledKeptWhile, 'relationId' | 'linkedEntityId'>,
+): HeldFigures {
+  const fields = new Map(
+    rows(definition, 'fields').map((f) => [String(f.fieldId), f]),
+  );
+  const logical = new Set(
+    rows(definition, 'logicalFields')
+      .filter((f) => f.logicalType === 'money')
+      .map((f) => String(f.fieldId)),
+  );
+  const rollups = new Map(
+    rows(definition, 'rollups').map((r) => [String(r.fieldId), r]),
+  );
+  const made = new Map(
+    [
+      ...rows(definition, 'derivedDecimals'),
+      ...rows(definition, 'derivedTotals'),
+    ].map((one) => [String(one.fieldId), one]),
+  );
+  const figure = (of: string): Figure => ({
+    id: of,
+    label: String(
+      (rollups.get(of) ?? made.get(of))?.label ?? fields.get(of)?.label ?? of,
+    ),
+  });
+  /** The fields a term or a condition reads. */
+  const reads = (value: unknown): string[] =>
+    Array.isArray(value)
+      ? value.flatMap(reads)
+      : value && typeof value === 'object'
+        ? Object.entries(value).flatMap(([key, part]) =>
+            key === 'fieldId' ? [String(part)] : reads(part),
+          )
+        : [];
+  const isMoney = (of: string, seen: readonly string[] = []): boolean => {
+    if (seen.includes(of)) return false;
+    const type = fields.get(of)?.fieldType as Json | undefined;
+    if (type?.kind === 'moneyFieldType' || logical.has(of)) return true;
+    const total = rollups.get(of);
+    if (total)
+      return (
+        total.operator !== 'count' &&
+        isMoney(String(total.aggregandFieldId), [...seen, of])
+      );
+    // A figure that is only shown has no type of its own: money in, money out.
+    return (
+      type === undefined &&
+      reads(made.get(of)?.expression).some((one) => isMoney(one, [...seen, of]))
+    );
+  };
+  const own = [...rollups.values()].filter(
+    // Clocked time is no record of a type.
+    (r) => r.entityId === entityId && r.relationId !== undefined,
+  );
+  const ownIds = new Set(own.map((r) => String(r.fieldId)));
+  /** Everything of this record that a figure is made of. */
+  const parts = (of: string, found = new Set<string>()): Set<string> => {
+    if (found.has(of)) return found;
+    found.add(of);
+    const one = made.get(of);
+    if (one?.entityId === entityId)
+      for (const part of reads(one.expression)) parts(part, found);
+    return found;
+  };
+  const given = [...rollups.values()].filter(
+    (r) =>
+      r.entityId === rule.linkedEntityId && r.relationId === rule.relationId,
+  );
+  const held = new Set<string>();
+  const values = new Set<string>();
+  for (const total of given)
+    for (const of of reads([
+      { fieldId: total.aggregandFieldId ?? '' },
+      total.filter,
+      total.window,
+    ]))
+      for (const part of parts(of)) if (ownIds.has(part)) held.add(part);
+  for (const of of ownIds) if (isMoney(of)) held.add(of);
+  for (const [of, one] of made) {
+    if (one.entityId !== entityId || !isMoney(of)) continue;
+    const all = parts(of);
+    if (![...all].some((part) => ownIds.has(part))) continue;
+    for (const part of all)
+      if (ownIds.has(part)) held.add(part);
+      else if (fields.get(part)?.entityId === entityId || made.has(part))
+        values.add(part);
+  }
+  const lines = new Set(
+    rows(definition, 'relations')
+      .filter((r) => r.ownership === 'parentScopedChild')
+      .map((r) => String(r.relationId)),
+  );
+  const loose = own.find(
+    (r) => held.has(String(r.fieldId)) && !lines.has(String(r.relationId)),
+  );
+  return {
+    given: given.map((r) => figure(String(r.fieldId))),
+    totals: [...held].map(figure),
+    // A figure that is only shown is made anew from the others.
+    values: [...values].filter((of) => fields.has(of)).map(figure),
+    free: [...ownIds].filter((of) => !held.has(of)).map(figure),
+    loose: loose
+      ? {
+          ...figure(String(loose.fieldId)),
+          of: target(
+            rows(definition, 'relations').find(
+              (r) => r.relationId === loose.relationId,
+            )?.sourceEntity,
+          ),
+        }
+      : null,
+  };
+}
+
+/** Why a total cannot stand beside a rule: it adds records nothing keeps. */
+export function keptTotalProblem(
+  definition: unknown,
+): { readonly subject: string; readonly rule: string } | null {
+  for (const operation of rows(definition, 'operations').filter(active)) {
+    const entityId = target(effectOf(operation)?.entity);
+    for (const { relationId } of keepsOf(operation)?.whileLinked ?? []) {
+      const linkedEntityId = target(
+        rows(definition, 'relations').find((r) => r.relationId === relationId)
+          ?.targetEntity,
+      );
+      const { loose, given } = heldFigures(definition, entityId, {
+        relationId,
+        linkedEntityId,
+      });
+      if (!loose) continue;
+      const label = (of: string) =>
+        String(
+          rows(definition, 'entities').find((e) => e.entityId === of)?.label,
+        );
+      const [type, linked, of] = [entityId, linkedEntityId, loose.of].map(
+        label,
+      );
+      return {
+        subject: String(operation.operationId),
+        rule: `A ${type!} record stays as it was agreed with its ${linked!}, but its total “${loose.label}” adds ${of!} records that only link to it. Those can still be changed, and what was agreed would change with them${
+          given.length
+            ? ` (${quoted(
+                given.map((one) => one.label),
+                'and',
+              )} of the ${linked!})`
+            : ''
+        }. Make them lines of the ${type!} record, leave that total out, or do without the rule that keeps the record.`,
+      };
+    }
+  }
+  return null;
+}
+
 /** Why a declared rule cannot be kept, or null (the compiler). */
 export function keptRecordsProblem(
   revision: unknown,
@@ -383,8 +570,18 @@ export function keptRecordsProblem(
         rule: 'a link stays after an archive only where it is an optional or required reference from a record type the owner built, to one that is not booked, and no posting, stock slip, count, linked step or rule on an action rests on it',
       };
   }
-  return null;
+  return keptTotalProblem(revision);
 }
+
+const heldIds = (
+  revision: unknown,
+  entityId: string,
+  link: Pick<KeptWhileLink, 'relationId' | 'linkedEntityId'>,
+): CompiledKeptWhile['held'] => {
+  const { given, totals, values } = heldFigures(revision, entityId, link);
+  const ids = (of: readonly Figure[]) => of.map(({ id }) => id).sort();
+  return { given: ids(given), totals: ids(totals), values: ids(values) };
+};
 
 /** The compiled rules; null when a declared one cannot be compiled. */
 export function compiledKeptRecords(
@@ -411,6 +608,7 @@ export function compiledKeptRecords(
             stateFieldId: link.stateFieldId,
             linkedEntityId: link.linkedEntityId,
             linkedStateFieldId: link.linkedStateFieldId,
+            held: heldIds(revision, entityId, link),
             lines: linesOf(revision, entityId),
           },
         ]
@@ -434,7 +632,11 @@ export function keptWhileWords(
   entityId: string,
   rule: Pick<
     CompiledKeptWhile,
-    'linkedStateIds' | 'stateIds' | 'transitionIds' | 'linkedEntityId'
+    | 'relationId'
+    | 'linkedStateIds'
+    | 'stateIds'
+    | 'transitionIds'
+    | 'linkedEntityId'
   >,
   /** Where the two records stand, for a refusal; the linked one's stage is null
    * where the person may not open it. */
@@ -477,9 +679,18 @@ export function keptWhileWords(
   );
   for (const state of out)
     for (const { from, to } of backMoves) if (to === state) out.add(from);
+  const held = heldFigures(definition, entityId, rule);
+  const labels = (of: readonly Figure[]) => [
+    ...new Set(of.map((one) => one.label)),
+  ];
   return {
     type: label(entityId),
     linked: label(rule.linkedEntityId),
+    held: {
+      given: labels(held.given),
+      own: labels([...held.totals, ...held.values]),
+      free: labels(held.free),
+    },
     states: states(entityId, rule.stateIds),
     linkedStates: states(rule.linkedEntityId, rule.linkedStateIds),
     /** Its named actions, and the ones into or out of the kept stages that are
@@ -526,6 +737,17 @@ export function keptWhileWords(
   };
 }
 type Words = ReturnType<typeof keptWhileWords>;
+/** The labels of figures by their ids, from any definition that has them. */
+export const figureLabels = (
+  definition: unknown,
+  ids: readonly string[],
+): string[] => [
+  ...new Set(
+    [...rows(definition, 'rollups'), ...rows(definition, 'fields')]
+      .filter((one) => ids.includes(String(one.fieldId)))
+      .map((one) => String(one.label)),
+  ),
+];
 const quoted = (labels: readonly string[], word: 'and' | 'or') =>
   list(
     labels.map((one) => `“${one}”`),
@@ -545,8 +767,26 @@ const judged = (w: Words) => [
     ({ type, actions }) => `${quoted(actions, 'and')} on its ${type}`,
   ),
 ];
-const JUDGED = (w: Words) =>
-  `one is refused when it would change a figure the ${w.type} record takes from its lines, which lines count, or what the ${w.linked} takes from it`;
+const JUDGED = (w: Words) => {
+  const held = [
+    ...(w.held.given.length
+      ? [`${quoted(w.held.given, 'or')} of the ${w.linked}`]
+      : []),
+    ...(w.held.own.length
+      ? [`${quoted(w.held.own, 'or')} of the ${w.type} record`]
+      : []),
+  ];
+  return [
+    held.length
+      ? `, but one is refused when it would change ${list(held, 'or')}, or which lines count there.`
+      : '.',
+    ...(w.held.free.length
+      ? [
+          `${quoted(w.held.free, 'and')} of the ${w.type} record can still change.`,
+        ]
+      : []),
+  ].join(' ');
+};
 
 export const KEPT_SENTENCES = Object.freeze({
   /** What the owner, the assistant and the approver read. */
@@ -564,7 +804,7 @@ export const KEPT_SENTENCES = Object.freeze({
           ]
         : []),
       ...(judged(w).length
-        ? [`${list(judged(w), 'and')} still work, but ${JUDGED(w)}.`]
+        ? [`${list(judged(w), 'and')} still work${JUDGED(w)}`]
         : []),
       w.open
         ? `A new ${w.type} record can still be made there.`
@@ -576,9 +816,9 @@ export const KEPT_SENTENCES = Object.freeze({
    * which the person may not be allowed to know. */
   refused: (w: Words) =>
     `This ${w.type} record is ${list(w.states, 'or')}. While its ${w.linked} is ${list(w.linkedStates, 'or')} it stays as it was agreed, with its lines. Nothing was changed.${wayBack(w)}`,
-  /** An action that is judged by its result. */
-  figures: (w: Words) =>
-    `This would change a figure the ${w.type} record takes from its lines, which lines count, or what the ${w.linked} takes from it. While a ${w.linked} is ${list(w.linkedStates, 'or')}, a ${w.type} record that is ${list(w.states, 'or')} stays as it was agreed. Nothing was changed.${
+  /** An action that is judged by its result: the figures it would change. */
+  figures: (w: Words, changed: readonly string[]) =>
+    `This would change ${quoted(changed, 'and')}. While a ${w.linked} is ${list(w.linkedStates, 'or')}, a ${w.type} record that is ${list(w.states, 'or')} stays as it was agreed. Nothing was changed.${
       w.instead.length
         ? ` Use ${quoted(w.instead, 'or')} on the ${w.type} record instead.`
         : wayBack(w)

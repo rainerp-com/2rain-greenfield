@@ -97,6 +97,7 @@ import {
 import { addValidation } from './apply/validation.js';
 import { applyGuardMove } from './guard-move.js';
 import { openedStagesProblem } from '../../canonical-model/src/opened-stages.js';
+import { keptTotalProblem } from '../../canonical-model/src/kept-records.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import { mutualWaits } from '../../canonical-model/src/record-hold.js';
 import { saveLogicBlock, saveWorkflow } from './apply/workflow.js';
@@ -397,6 +398,16 @@ export function applyCustomizationPatches(
         status: 'refused' as const,
         code: 'CUSTOMIZE_POSTING_CONFLICT' as const,
         message: skips.rule,
+        patchIndex: patches.length - 1,
+      });
+    // JOB-RIGHT-1: a rule that keeps a record beside a total that adds records
+    // nothing keeps, whichever came last.
+    const loose = recorded ? null : keptTotalProblem(authored);
+    if (loose)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: 'CUSTOMIZE_KEPT_WHILE_INVALID' as const,
+        message: loose.rule,
         patchIndex: patches.length - 1,
       });
     // GREEN-TAG-1 (review B1): an approval, a posting, an open amount or a

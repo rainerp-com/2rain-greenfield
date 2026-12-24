@@ -128,7 +128,7 @@ test('the approver reads which actions are judged by what they change', () => {
   const made = composeSteps([...FIGURES_SETUP]).authored;
   const ruled = composeSteps([...FIGURES_SETUP, FIGURES_RULE]).authored;
   assert.deepEqual(keptRecordLines(made, ruled), [
-    'While the linked Jobs is Agreed or Closed, a Sections record that is Included, Seen or Aside stays as it is: nobody can edit, archive or restore it, link it to another Jobs, or add, change or remove its lines. “Include” is refused then too. “Approve” and “Withdraw” still work, and change what is Included, Seen or Aside. “Look over”, “Look again”, “Set aside” and “Count again”, “Finish”, “Finish with an extra”, “Not finished”, “Drop” and “Take up again” on its Tasks and “Skip” and “Need again” on its Materials still work, but one is refused when it would change a figure the Sections record takes from its lines, which lines count, or what the Jobs takes from it. A new Sections record can still be made there.',
+    'While the linked Jobs is Agreed or Closed, a Sections record that is Included, Seen or Aside stays as it is: nobody can edit, archive or restore it, link it to another Jobs, or add, change or remove its lines. “Include” is refused then too. “Approve” and “Withdraw” still work, and change what is Included, Seen or Aside. “Look over”, “Look again”, “Set aside” and “Count again”, “Finish”, “Finish with an extra”, “Not finished”, “Drop” and “Take up again” on its Tasks, “Skip” and “Need again” on its Materials and “Skip” and “Need again” on its Outside work still work, but one is refused when it would change “Price” of the Jobs or “Tasks to do and done” or “Outside cost” of the Sections record, or which lines count there. “Hours done” and “Materials needed” of the Sections record can still change. A new Sections record can still be made there.',
   ]);
 });
 
@@ -141,6 +141,7 @@ test('a refusal names an action that is possible from where the records stand', 
         design,
         entity,
         {
+          relationId: KEPT.while.link,
           linkedEntityId: 'northstar.app:entity.custom_jobs',
           linkedStateIds: linkedStates,
           stateIds: states,
@@ -151,6 +152,7 @@ test('a refusal names an action that is possible from where the records stand', 
           linked: linked && `northstar.app:state.custom_jobs_${linked}`,
         },
       ),
+      ['Price'],
     )
       .split('Nothing was changed. ')
       .at(-1);
@@ -420,4 +422,82 @@ test('only an action a record can make unposted is said not to post', () => {
   for (const name of ['by_phone', 'open_again'])
     assert.match(says(second, name) ?? '', /does not write to the books/u);
   assert.equal(says(second, 'issue'), null);
+});
+
+test('a total over records that only link to a kept record is refused, whichever comes last', () => {
+  const N = 'northstar.app:';
+  const outside = [
+    {
+      kind: 'addRecordType',
+      label: 'Outside work',
+      companyOwnership: 'entityOwned',
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        {
+          label: 'Cost',
+          type: 'money',
+          currency: { kind: 'fixed', code: 'CAD' },
+          required: true,
+        },
+        { label: 'Hours', type: 'decimal', scale: 2, required: true },
+      ],
+    },
+    {
+      kind: 'addLink',
+      entity: `${N}entity.custom_outside_work`,
+      target: `${N}entity.${SECTIONS}`,
+      label: 'Section',
+      required: false,
+    },
+  ];
+  const total = (of: string, label: string, through: string, adds: string) => ({
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity: `${N}entity.${of}`,
+    value: {
+      kind: 'total',
+      label,
+      relationId: `${N}relation.${through}`,
+      operator: 'sum',
+      aggregandFieldId: `${N}field.${adds}`,
+    },
+  });
+  const by = (label: string, adds: string) =>
+    total(SECTIONS, label, 'custom_outside_work_section', adds);
+  const cost = by('Outside cost', 'custom_outside_work_cost');
+  const hours = by('Outside hours', 'custom_outside_work_hours');
+  const taken = total(
+    'custom_jobs',
+    'Hours to come',
+    `${SECTIONS}_job`,
+    `${SECTIONS}_outside_hours`,
+  );
+  const money =
+    /A Sections record stays as it was agreed with its Jobs, but its total “Outside cost” adds Outside work records that only link to it\. Those can still be changed.*Make them lines of the Sections record, leave that total out, or do without the rule/u;
+  for (const changes of [
+    [cost, KEPT.while],
+    [KEPT.while, cost],
+  ])
+    assert.match(refused(...outside, ...changes).message, money);
+  // Hours are no money, and nobody agreed on them.
+  authored(...outside, hours, KEPT.while);
+  // Until the job takes them.
+  for (const changes of [
+    [hours, taken, KEPT.while],
+    [KEPT.while, hours, taken],
+  ])
+    assert.match(
+      refused(...outside, ...changes).message,
+      /its total “Outside hours” adds Outside work records .*\(“Hours to come” of the Jobs\)/u,
+    );
+  // Without the rule nothing is asked.
+  authored(...outside, cost, hours, taken);
+  // And the compiler refuses a design that says it anyway.
+  const design = authored(...outside, cost);
+  const ruled = authored(...outside, KEPT.while);
+  assert.equal(keptRecordsProblem(ruled), null);
+  assert.match(
+    keptRecordsProblem({ ...ruled, rollups: design.rollups })?.rule ?? '',
+    money,
+  );
 });

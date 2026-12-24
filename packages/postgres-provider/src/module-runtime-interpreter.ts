@@ -330,7 +330,7 @@ import {
   keptAfterArchive,
   requireNotKept,
   type KeptAfter,
-  type KeptReads,
+  type KeptRecord,
 } from './kept-records.js';
 import { unmetConditions, type ConditionNames } from './move-conditions.js';
 import { ownClockOuts } from './record-finish.js';
@@ -6204,33 +6204,29 @@ async function readStoredTotals(
 }
 
 /**
- * JOB-RIGHT-1: what a record that stays as it was agreed takes from its lines
- * (every total over them that a page, a stored value or the linked record
- * reads), which lines count in each, the stored values made of such totals, and
- * what the linked record takes from this one. One text, compared before and
- * after a press, never shown. The record's row is locked by the caller, so only
- * this transaction changes its lines. Clocked time is read elsewhere and no
- * move changes it: there only the lines that count are compared.
+ * JOB-RIGHT-1: the held figures of a record that stays as it was agreed
+ * (`heldFigures`, compiled into the rule): its own totals and which lines count
+ * in each, the stored money made of them, and what the linked record takes from
+ * this one. By the figure's id, compared before and after a press, never shown.
+ * The record's row is locked by the caller, so only this transaction changes
+ * its lines. Every read is of the write's own company. Clocked time is read
+ * elsewhere and no move changes it: there only the lines that count are
+ * compared.
  */
 async function keptFigures(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   view: RequestRuntimeView,
-  kept: {
-    readonly entityId: string;
-    readonly rule: Parameters<KeptReads['figures']>[1];
-    readonly recordId: string;
-    readonly linkedId: string;
-  },
-): Promise<string> {
-  const { entityId, rule, recordId, linkedId } = kept;
-  const queries = (
-    view.projections.query.payload as unknown as {
-      queries: readonly RegisteredQueryDefinition[];
-    }
-  ).queries;
+  kept: KeptRecord,
+): Promise<ReadonlyMap<string, string>> {
+  const { entityId, rule, recordId, linkedId, company } = kept;
+  const { given, totals, values: stored } = rule.held;
   const shown = (of: string) =>
-    queries.flatMap((query) =>
+    (
+      view.projections.query.payload as unknown as {
+        queries: readonly RegisteredQueryDefinition[];
+      }
+    ).queries.flatMap((query) =>
       query.lifecycle === 'active' && query.sourceEntityId === of
         ? (query.rollups ?? [])
         : [],
@@ -6243,37 +6239,34 @@ async function keptFigures(
       op.effect.kind === 'updateRecordEffect' &&
       op.effect.entity.targetId === entityId,
   );
-  const derived =
-    update && 'inputContract' in update
-      ? (update.inputContract?.derivedFields ?? [])
-      : [];
-  const lines = new Set(
-    rule.lines
-      .filter((line) => line.parentEntityId === entityId)
-      .map((line) => line.relationId),
-  );
-  const given = shown(rule.linkedEntityId).filter(
-    (total) =>
-      total.relationId === rule.relationId && total.lineEntityId === entityId,
-  );
-  const own = [
+  const outer = shown(rule.linkedEntityId);
+  const inner = [
     ...shown(entityId),
-    ...storedTotalsOf(derived),
-    ...given.flatMap((total) => total.aggregandTotal ?? []),
-  ].filter(
-    (total) => total.source !== 'timeEntries' && lines.has(total.relationId),
-  );
+    ...storedTotalsOf(
+      update && 'inputContract' in update
+        ? (update.inputContract?.derivedFields ?? [])
+        : [],
+    ),
+    ...outer.flatMap((total) => total.aggregandTotal ?? []),
+  ];
+  const found = new Map<string, string>();
   const read = async (
     of: StorageEntity,
     id: string,
-    totals: readonly CompiledRollup[],
+    ids: readonly string[],
+    from: readonly CompiledRollup[],
     onlyChild?: string,
   ) => {
-    const plans = [
-      ...new Map(
-        totals.map((total) => [JSON.stringify(total), total]),
-      ).values(),
-    ].flatMap((total): RollupReadPlan[] => {
+    if (!ids.length) return;
+    const plans = ids.flatMap((fieldId): RollupReadPlan[] => {
+      const total = from.find((one) => one.fieldId === fieldId);
+      // Never passed over in silence: what is held must be read.
+      if (!total)
+        throw failure(
+          'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',
+          'A figure that stays as it was agreed is not in the release.',
+          fieldId,
+        );
       const { aggregandTotal, ...plan } = {
         ...resolveAggregatePlan(
           storage,
@@ -6290,7 +6283,6 @@ async function keptFigures(
           : [{ ...plan, ...(aggregandTotal ? { aggregandTotal } : {}) }]),
       ];
     });
-    if (!plans.length) return [];
     const values: unknown[] = [];
     const expressions = plans.map((plan, index) =>
       rollupExpression(of, plan, index, undefined, values),
@@ -6300,34 +6292,40 @@ async function keptFigures(
          FROM north_star_module.${quoted(of.physicalTableName)} AS ${quoted(ROLLUP_RECORD_ALIAS)}
         WHERE ${qualified(ROLLUP_RECORD_ALIAS, 'tenant_id')} = north_star_internal.trusted_tenant_id()
           AND ${qualified(ROLLUP_RECORD_ALIAS, 'environment_id')} = north_star_internal.trusted_environment_id()
-          AND ${qualified(ROLLUP_RECORD_ALIAS, of.recordIdentity.column)} = ${parameter(values, id)}`,
+          AND ${qualified(ROLLUP_RECORD_ALIAS, of.recordIdentity.column)} = ${parameter(values, id)}${approvalCompanyPredicate(of, company, values, `${quoted(ROLLUP_RECORD_ALIAS)}.`)}`,
       values,
     );
-    return plans.map(
-      (_plan, index) => rows[0]?.[`rollup_total_${String(index)}`] ?? null,
+    plans.forEach(({ fieldId }, index) =>
+      found.set(
+        fieldId,
+        `${found.get(fieldId) ?? ''}${JSON.stringify(rows[0]?.[`rollup_total_${String(index)}`] ?? null)};`,
+      ),
     );
   };
   const type = requiredEntity(storage, entityId);
-  const stored = derived
-    .filter((field) =>
-      (field.totals ?? []).some((total) => lines.has(total.relationId)),
-    )
-    .map((field) => field.fieldId);
-  if (!own.length && !given.length && !stored.length) return '';
-  const record = stored.length
-    ? await loadRawRecord(client, type, recordId, false, [], true)
-    : null;
-  return JSON.stringify([
-    await read(type, recordId, own),
-    stored.map((fieldId) => record?.values[fieldId] ?? null),
-    // Only what this record gives: others are free to change theirs meanwhile.
-    await read(
-      requiredEntity(storage, rule.linkedEntityId),
-      linkedId,
-      given,
+  await read(type, recordId, totals, inner);
+  // Only what this record gives: others are free to change theirs meanwhile.
+  await read(
+    requiredEntity(storage, rule.linkedEntityId),
+    linkedId,
+    given,
+    outer,
+    recordId,
+  );
+  if (stored.length) {
+    const record = await loadRawRecord(
+      client,
+      type,
       recordId,
-    ),
-  ]);
+      false,
+      [],
+      true,
+      company,
+    );
+    for (const fieldId of stored)
+      found.set(fieldId, JSON.stringify(record?.values[fieldId] ?? null));
+  }
+  return found;
 }
 
 /**
@@ -8082,7 +8080,12 @@ async function prepareMutationOnClient(
         recordId: prepared.input.recordId,
         relations: prepared.input.relations,
         linkSet: prepared.input.linkSet,
-        company: writerCompany(entity, prepared.input),
+        company: async () =>
+          prepared.input.editCompany ??
+          writerCompany(entity, prepared.input) ??
+          (effect.kind === 'createRecordEffect'
+            ? null
+            : await readRecordCompany(client, entity, prepared.input.recordId)),
         ...(effect.kind === 'transitionStateEffect'
           ? {
               move: {
@@ -8097,13 +8100,7 @@ async function prepareMutationOnClient(
           prepared.input.rederived === true,
       },
       {
-        figures: (entityId, rule, recordId, linkedId) =>
-          keptFigures(client, storage, request.view, {
-            entityId,
-            rule,
-            recordId,
-            linkedId,
-          }),
+        figures: (kept) => keptFigures(client, storage, request.view, kept),
         mayOpen: async (entityId, company) => {
           // Whoever may open one of them holds the right of its plain list.
           const own = (
@@ -19209,7 +19206,14 @@ const pinnedDefinitions = new Map<
 /** CROSS-RECORD-RULES S1: the slice of the pinned definition a guard names with. */
 type GuardMoveLabels = Readonly<
   Record<
-    'entities' | 'stateMachines' | 'operations' | 'queries' | 'surfaces',
+    | 'entities'
+    | 'stateMachines'
+    | 'operations'
+    | 'queries'
+    | 'surfaces'
+    // JOB-RIGHT-1: the figures a refusal names.
+    | 'rollups'
+    | 'fields',
     readonly Record<string, unknown>[]
   >
 >;
@@ -19229,6 +19233,8 @@ function guardMoveLabels(bytes: Uint8Array): GuardMoveLabels | undefined {
     operations: rows('operations'),
     queries: rows('queries'),
     surfaces: rows('surfaces'),
+    rollups: rows('rollups'),
+    fields: rows('fields'),
   });
 }
 

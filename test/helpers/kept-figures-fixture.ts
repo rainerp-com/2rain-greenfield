@@ -9,6 +9,7 @@ export const JOBS = 'custom_jobs';
 export const SECTIONS = 'custom_sections';
 export const TASKS = `${SECTIONS}_lines`;
 export const MATERIALS = `${SECTIONS}_materials`;
+export const OUTSIDE = `${SECTIONS}_outside_work`;
 export const ERRANDS = 'custom_errands';
 export const LIBRARY = 'custom_library';
 const state = (local: string) => `${N}state.${local}`;
@@ -108,7 +109,7 @@ const types = () =>
       label: 'Tasks',
       fields: [
         { label: 'Task', type: 'text', required: true },
-        number('Hours'),
+        { ...number('Hours'), required: true },
         number('Extra'),
         number('Amount'),
       ],
@@ -142,6 +143,30 @@ const types = () =>
     {
       kind: 'declareLifecycle',
       entity: entity(MATERIALS),
+      initial: 'Needed',
+      states: [{ label: 'Needed' }, { label: 'Skipped', role: 'blocked' }],
+      transitions: [
+        { label: 'Skip', from: 'Needed', to: 'Skipped' },
+        { label: 'Need again', from: 'Skipped', to: 'Needed' },
+      ],
+    },
+    {
+      kind: 'addLineTable',
+      entity: entity(SECTIONS),
+      label: 'Outside work',
+      fields: [
+        { label: 'Task', type: 'text', required: true },
+        {
+          label: 'Cost',
+          type: 'money',
+          currency: { kind: 'fixed', code: 'CAD' },
+          required: true,
+        },
+      ],
+    },
+    {
+      kind: 'declareLifecycle',
+      entity: entity(OUTSIDE),
       initial: 'Needed',
       states: [{ label: 'Needed' }, { label: 'Skipped', role: 'blocked' }],
       transitions: [
@@ -211,7 +236,7 @@ const figures = () =>
         scale: 2,
         rounding: 'halfAwayFromZero',
       },
-      absentAs: ['hours', 'extra'].map((one) => ({
+      absentAs: ['extra'].map((one) => ({
         fieldId: field(`${TASKS}_${one}`),
         value: '0',
       })),
@@ -228,6 +253,24 @@ const figures = () =>
       kind: 'derived',
       fieldId: field(`${SECTIONS}_amount`),
       expression: { kind: 'value', label: 'Tasks to do and done' },
+    }),
+    // Progress: the job does not take it, and it is no money.
+    value(SECTIONS, {
+      kind: 'total',
+      label: 'Hours done',
+      relationId: relation(`${TASKS}_parent`),
+      operator: 'sum',
+      aggregandFieldId: field(`${TASKS}_hours`),
+      stages: ['Done'],
+    }),
+    // Money the job does not take.
+    value(SECTIONS, {
+      kind: 'total',
+      label: 'Outside cost',
+      relationId: relation(`${OUTSIDE}_parent`),
+      operator: 'sum',
+      aggregandFieldId: field(`${OUTSIDE}_cost`),
+      stages: ['Needed'],
     }),
     value(SECTIONS, {
       kind: 'total',

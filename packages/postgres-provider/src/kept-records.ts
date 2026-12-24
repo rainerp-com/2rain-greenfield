@@ -15,6 +15,7 @@ import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import {
   KEPT_SENTENCES,
+  figureLabels,
   keptWhileWords,
   linksKeptAfterArchive,
   type CompiledKeptRecords,
@@ -30,8 +31,9 @@ export interface KeptWrite {
   readonly relations: Readonly<Record<string, string | null>>;
   readonly linkSet?:
     { readonly relationId: string; readonly target: string | null } | undefined;
-  /** The company a new record is made in. */
-  readonly company: string | null;
+  /** The company the record is written in. An id is unique only there, so
+   * every read and lock below carries it. */
+  readonly company: () => Promise<string | null>;
   /** The move it makes, if it is one. */
   readonly move?:
     | {
@@ -44,16 +46,18 @@ export interface KeptWrite {
    * judged (a total, a line that reads its header): no person's edit. */
   readonly follows: boolean;
 }
+/** A record that is kept, and the one it is kept for. */
+export interface KeptRecord {
+  readonly entityId: string;
+  readonly rule: CompiledKeptWhile;
+  readonly recordId: string;
+  readonly linkedId: string;
+  readonly company: string;
+}
 /** What the rule asks of the program around it. */
 export interface KeptReads {
-  /** The figures a kept record takes from its lines, which lines count, and
-   * what the linked record takes from it, as one text; empty when none. */
-  readonly figures: (
-    entityId: string,
-    rule: CompiledKeptWhile,
-    recordId: string,
-    linkedId: string,
-  ) => Promise<string>;
+  /** The held figures, each by its id. */
+  readonly figures: (kept: KeptRecord) => Promise<ReadonlyMap<string, string>>;
   /** Whether the person may open records of the linked type there. */
   readonly mayOpen: (entityId: string, company: string) => Promise<boolean>;
 }
@@ -116,6 +120,10 @@ export async function requireNotKept(
       : rule.lines.some((line) => line.entityId === write.entityId),
   );
   if (!rules.length) return null;
+  const company = await write.company();
+  // Both types belong to a company (the compiler's condition).
+  if (company === null)
+    throw new Error('a record that may be kept is written without a company');
   const compared: KeptAfter[] = [];
   const entityOf = (entityId: string): Entity => {
     const entity = storage.entities.find((e) => e.entityId === entityId);
@@ -136,9 +144,6 @@ export async function requireNotKept(
     if (!column) throw new Error(`kept state ${fieldId} has no storage`);
     return q(column.physicalName);
   };
-  // Both types belong to a company (the compiler's condition).
-  const companyOf = (entity: Entity) =>
-    entity.legalEntity ? q(entity.legalEntity.column) : 'NULL';
   const read = async <R extends QueryResultRow>(
     entity: Entity,
     recordId: string,
@@ -149,23 +154,23 @@ export async function requireNotKept(
       await client.query<R>(
         `SELECT ${columns}
            FROM north_star_module.${q(entity.physicalTableName)}
-          WHERE ${HERE} AND ${q(entity.recordIdentity.column)} = $1 ${lock}`,
-        [recordId],
+          WHERE ${HERE} AND ${q(entity.recordIdentity.column)} = $1
+            AND ${q(entity.legalEntity!.column)} = $2::uuid ${lock}`,
+        [recordId, company],
       )
     ).rows[0];
   for (const { entityId, rule } of rules) {
     /** The linked record where the rule holds, held still; else null. */
-    const standing = async (linkedId: string, company: string | null) => {
+    const standing = async (linkedId: string) => {
       const other = entityOf(rule.linkedEntityId);
-      let now: { state: string | null; company: string | null } | undefined;
+      let now: { state: string | null } | undefined;
       try {
         // Never waits: a step of the linked record's own action holds that one
         // and waits for this one, so waiting here would be a deadlock.
-        now = await read<{ state: string | null; company: string | null }>(
+        now = await read<{ state: string | null }>(
           other,
           linkedId,
-          `${stateOf(other, rule.linkedStateFieldId)}::text AS state,
-              ${companyOf(other)}::text AS company`,
+          `${stateOf(other, rule.linkedStateFieldId)}::text AS state`,
           'FOR SHARE NOWAIT',
         );
       } catch (error) {
@@ -175,25 +180,16 @@ export async function requireNotKept(
           );
         throw error;
       }
-      // Another company's record is not told apart from one that is not there:
-      // the write's own check of the link refuses both in one way.
-      return now?.company === company &&
-        rule.linkedStateIds.includes(now?.state ?? '')
-        ? now!.state
-        : null;
+      // Another company's record is not there at all: the write's own check of
+      // the link refuses it as an unknown one.
+      return rule.linkedStateIds.includes(now?.state ?? '') ? now!.state : null;
     };
-    const words = async (
-      own: string | null,
-      linked: string,
-      company: string | null,
-    ) =>
+    const words = async (own: string | null, linked: string) =>
       keptWhileWords(labels, entityId, rule, {
         own,
-        linked:
-          company !== null &&
-          (await reads.mayOpen(rule.linkedEntityId, company))
-            ? linked
-            : null,
+        linked: (await reads.mayOpen(rule.linkedEntityId, company))
+          ? linked
+          : null,
       });
     // From a line up to the record it belongs to.
     let at = write.entityId;
@@ -206,7 +202,6 @@ export async function requireNotKept(
     const linked = new Set<string | null>();
     let kept = false;
     let own: string | null = null;
-    let company = write.company;
     if (at === entityId && creating) {
       // A new record starts in the first stage, which is never kept.
       if (rule.open) continue;
@@ -235,13 +230,11 @@ export async function requireNotKept(
       const record = await read<{
         state: string | null;
         linked: string | null;
-        company: string | null;
       }>(
         type,
         id,
         `${stateOf(type, rule.stateFieldId)}::text AS state,
-              ${linkOf(entityId, rule.relationId)}::text AS linked,
-              ${companyOf(type)}::text AS company`,
+              ${linkOf(entityId, rule.relationId)}::text AS linked`,
         // Of two moves of its lines the second waits, and reads the figures the
         // first one left.
         write.entityId === entityId || move ? 'FOR NO KEY UPDATE' : 'FOR SHARE',
@@ -254,18 +247,26 @@ export async function requireNotKept(
         (write.entityId !== entityId ||
           rule.stateIds.includes(move.from) === rule.stateIds.includes(move.to))
       ) {
-        const { linked: linkedId, company: at } = record;
+        const { linked: linkedId } = record;
         const recordId = id;
         if (!kept || linkedId === null) continue;
-        const figures = () => reads.figures(entityId, rule, recordId, linkedId);
+        const figures = () =>
+          reads.figures({ entityId, rule, recordId, linkedId, company });
         const before = await figures();
-        if (before)
+        if (before.size)
           compared.push(async () => {
-            if ((await figures()) === before) return;
-            const state = await standing(linkedId, at);
+            const after = await figures();
+            const changed = [...before.keys()].filter(
+              (one) => after.get(one) !== before.get(one),
+            );
+            if (!changed.length) return;
+            const state = await standing(linkedId);
             if (state !== null)
               throw refuse(
-                KEPT_SENTENCES.figures(await words(record.state, state, at)),
+                KEPT_SENTENCES.figures(
+                  await words(record.state, state),
+                  figureLabels(labels, changed),
+                ),
               );
           });
         continue;
@@ -273,15 +274,14 @@ export async function requireNotKept(
       // One that is not agreed itself may be written; what it may not do is
       // join or leave.
       if (!kept && !move && !(relinks && !rule.open)) continue;
-      company = record.company;
       linked.add(record.linked);
       if (relinks) linked.add(write.linkSet!.target);
     }
     for (const linkedId of linked) {
       if (linkedId === null) continue;
-      const state = await standing(linkedId, company);
+      const state = await standing(linkedId);
       if (state === null) continue;
-      const said = await words(own, state, company);
+      const said = await words(own, state);
       throw refuse(
         kept ? KEPT_SENTENCES.refused(said) : KEPT_SENTENCES.joins(said),
       );
