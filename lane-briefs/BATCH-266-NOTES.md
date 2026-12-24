@@ -11,3 +11,6 @@ It contains MANY-MAKERS-1 and BILLED-CHARGE-1 (264 has them, with 0274 and 0275)
 ## 6. CREDIT-AHEAD-1: WAIT for PAUSE-RENT-1 (accepted at bcee3090a; its last small round and that merge are read again). It takes over both "bill by hand" texts of HIRE-CORRECT-1, so that one amount is said.
 ## 7. REPEAT-BILL-1: WAIT (conflicts with FEE-28-1 in billing.ts, booked-record-draft.ts, component-registry.ts, staff-design-screen.ts; read billing-generate.ts and `chargeReasons` by hand)
 ## 8. FORM-GAPS-1: WAIT
+
+## Batch 263's last commit (01:15Z)
+`0e71c4137` on packet/BATCH-263: one test widened and one record line; no product file. It reaches you through BATCH-264 or main.
