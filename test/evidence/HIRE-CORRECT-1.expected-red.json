@@ -447,7 +447,7 @@
         {
           "file": "test/unit/hire-correct-one-sum.test.ts",
           "name": "any order of corrections, dates, credits, bills by hand, charges and a second booking says the plain sum, and done as said it ends even",
-          "expected": "strictly equal|plain sum"
+          "expected": "too much: give a credit for CAD"
         }
       ]
     },
@@ -470,7 +470,7 @@
         {
           "file": "test/unit/hire-correct-one-sum.test.ts",
           "name": "any order of corrections, dates, credits, bills by hand, charges and a second booking says the plain sum, and done as said it ends even",
-          "expected": "strictly equal|plain sum"
+          "expected": "too much: give a credit for CAD"
         }
       ]
     },
@@ -542,7 +542,7 @@
         {
           "file": "test/postgres/hire-corrections-dates.test.ts",
           "name": "agreed for 3 days and issued, 2 days and credited, 3 days again: the review, Generate and the record all say to bill 112.00 by hand",
-          "expected": "too much"
+          "expected": "already issued more"
         }
       ]
     },
@@ -561,6 +561,60 @@
           "file": "test/unit/hire-correct-one-sum.test.ts",
           "name": "a credit that names no line is named beside what is too much, and the whole is never asked again beside it",
           "expected": "nothing is left to credit"
+        }
+      ]
+    },
+    {
+      "name": "hc1-ahead-asked-by-hand",
+      "claim": "Under a rule that gives time back only the charge bills a credit again; nobody is asked to bill it by hand as well.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "    !hasBillingUnusedTimeCredit(plan) &&\n    (told?.corrected",
+      "replacement": "    (told?.corrected",
+      "test": {
+        "files": ["test/postgres/hire-corrections-ahead.test.ts"],
+        "namePattern": "^(?:credited for day 10 and corrected on the page to day 12: 100\\.00 and 12\\.00 are billed, once, and nothing by hand)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-corrections-ahead.test.ts",
+          "name": "credited for day 10 and corrected on the page to day 12: 100.00 and 12.00 are billed, once, and nothing by hand",
+          "expected": "by hand"
+        }
+      ]
+    },
+    {
+      "name": "hc1-stop-not-planned-again",
+      "claim": "A planned stop of the charge that a return took off is planned again once that return is taken back.",
+      "file": "db/migrations/0273_booking_corrections.sql",
+      "original": "FOR prev_ev IN SELECT * FROM north_star_internal.booking_current_evidence(f) p WHERE north_star_internal.booking_stop_passed(p) LOOP",
+      "replacement": "FOR prev_ev IN SELECT * FROM north_star_internal.booking_current_evidence(f) p WHERE false AND north_star_internal.booking_stop_passed(p) LOOP",
+      "test": {
+        "files": ["test/postgres/hire-corrections-down.test.ts"],
+        "namePattern": "^(?:down time and a planned stop go on when the return that ended them never happened|the charge is to stop on day 10; a return on day 5 took that off and never happened: back on day 14 it is 300\\.00)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-corrections-down.test.ts",
+          "name": "the charge is to stop on day 10; a return on day 5 took that off and never happened: back on day 14 it is 300.00",
+          "expected": "30000"
+        }
+      ]
+    },
+    {
+      "name": "hc1-stop-end-not-moved",
+      "claim": "A corrected return moves the end of a stop of the charge with it.",
+      "file": "db/migrations/0273_booking_corrections.sql",
+      "original": "FOR matched IN SELECT * FROM north_star_internal.booking_current_evidence(f) p WHERE north_star_internal.booking_stop_passed(p)",
+      "replacement": "FOR matched IN SELECT * FROM north_star_internal.booking_current_evidence(f) p WHERE false AND north_star_internal.booking_stop_passed(p)",
+      "test": {
+        "files": ["test/postgres/hire-corrections-down.test.ts"],
+        "namePattern": "^(?:down time and a planned stop go on when the return that ended them never happened|the charge is to stop on day 10; the return is corrected from day 5 to day 14, to day 8, and to day 14 again: 300\\.00, 240\\.00, 300\\.00)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hire-corrections-down.test.ts",
+          "name": "the charge is to stop on day 10; the return is corrected from day 5 to day 14, to day 8, and to day 14 again: 300.00, 240.00, 300.00",
+          "expected": "30000|24000"
         }
       ]
     }
