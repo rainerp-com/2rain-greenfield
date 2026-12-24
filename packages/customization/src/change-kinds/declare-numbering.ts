@@ -22,7 +22,10 @@ export const NumberingPatch = z.strictObject({
     .regex(/^[A-Z][A-Z0-9]{0,7}$/u, 'Use 1 to 8 capital letters or digits.')
     .refine((prefix) => prefix !== 'V', 'V is used by the platform itself.')
     .optional(),
-  start: z.string().regex(/^\d{1,9}$/u).optional(),
+  start: z
+    .string()
+    .regex(/^\d{1,9}$/u)
+    .optional(),
   /** Records that are there already and have no number. */
   earlier: z.enum(['keep', 'inOrder']).optional(),
   /** The number becomes what a record is called by. */
@@ -43,8 +46,7 @@ export const numberingKind = defineChangeKind({
   },
   replayEntity: (patch) => patch.entity,
   targets: { key: 'numberingOffers', offers: numberingOffers },
-  apply: (authored, patch, { previous }) =>
-    applyNumbering(authored, patch, previous),
+  apply: applyNumbering,
   drafter: {
     input: NumberingPatch,
     guidance:

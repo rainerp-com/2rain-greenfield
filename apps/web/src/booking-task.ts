@@ -15,6 +15,7 @@
  */
 import { pauseNotice, pauseValue } from './booking-pauses.js';
 import { stateLabelFromId } from './linked-step-review.js';
+import { calledByNumber } from '../../../packages/customization/src/own-numbering.js';
 import { bookingStateLimit } from '../../../packages/canonical-model/src/booking.js';
 import {
   offsetLabel,
@@ -499,8 +500,15 @@ export async function recordTitle(
   const textFields = get.selections
     .map((s: { fieldId: string }) => s.fieldId)
     .filter((f: string) => isText(f));
+  // NUMBER-OWN-1: a type its owner calls by its number says so in its keys.
+  const called = calledByNumber(
+    view.projections.query.payload,
+    get.sourceEntityId,
+  );
   const field =
-    textFields.find((f: string) => f.endsWith('_name')) ?? textFields[0];
+    textFields.find((f: string) => f === called) ??
+    textFields.find((f: string) => f.endsWith('_name')) ??
+    textFields[0];
   const value = field ? record.values[field] : undefined;
   return typeof value === 'string' && value ? value : null;
 }

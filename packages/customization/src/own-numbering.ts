@@ -66,22 +66,23 @@ export function nameKeys(def: Row, entityId: string): readonly string[] {
     .map((key) => ref(key.field));
 }
 
-/** The number a type's records are called by, when the owner chose that. */
-export function calledByNumber(def: Row, entityId: string): string | undefined {
-  const key = rows(def, 'queries')
+/** The number a type's records are called by, when the owner chose that: from
+ * a design, or from the query catalog of a release. */
+export function calledByNumber(
+  source: unknown,
+  entityId: string,
+): string | undefined {
+  const suffix = `:resolve-key.${entityId.split(':entity.').at(-1)!}_${NUMBER_NAME_KEY}`;
+  const key = rows((source ?? {}) as Row, 'queries')
     .filter(
       (q) =>
         active(q) &&
         q.queryType === 'resolve' &&
-        ref(q.sourceEntity) === entityId,
+        (q.sourceEntityId ?? ref(q.sourceEntity)) === entityId,
     )
     .flatMap((q) => (q.resolveMatchKeys ?? []) as readonly Row[])
-    .find((k) =>
-      String(k.matchKeyId).endsWith(
-        `:resolve-key.${entityId.split(':entity.').at(-1)!}_${NUMBER_NAME_KEY}`,
-      ),
-    );
-  return key && ref(key.field);
+    .find((k) => String(k.matchKeyId).endsWith(suffix));
+  return key && String(key.fieldId ?? ref(key.field));
 }
 
 /** Why records of this type cannot be numbered by themselves, or null. */
@@ -192,8 +193,16 @@ export function numberingOffers(def: Readonly<Row>): NumberingOffer[] {
 }
 
 /** What a change does to the numbers, for whoever approves it. */
-export function numberingChangeSentences(from: Row, to: Row): string[] {
+export function numberingChanges(
+  from: Row,
+  to: Row,
+): {
+  readonly sentences: readonly string[];
+  /** Going live gives records that are there already a number. */
+  readonly numbersEarlier: boolean;
+} {
   const out: string[] = [];
+  let numbersEarlier = false;
   const before = new Map(
     rows(from, 'fields').map((f) => [String(f.fieldId), f]),
   );
@@ -225,6 +234,7 @@ export function numberingChangeSentences(from: Row, to: Row): string[] {
       `${type} is numbered by itself in “${label}”: ${firstNumber(now)}, then ${firstNumber(now, 1)}. A record gets its number once, when it is first saved. Nobody can type or change it, not by hand, by a file or by the assistant, and no two records get the same one. ${series}. The next number follows the highest one with ${now.prefix}- that is already there, also on an archived record.`,
     );
     if (existed.has(entityId)) {
+      if (now.earlier) numbersEarlier = true;
       const typed = old
         ? `A number typed in “${label}” until now stays as it is, also when two records have the same one. `
         : '';
@@ -247,5 +257,5 @@ export function numberingChangeSentences(from: Row, to: Row): string[] {
       `${String(entity.label)} records are called by their number from now on, on pages, in lists, in links and where one is chosen; “${String(old?.label)}” stays on the page and still finds them.${ownNumbering(field)!.earlier ? '' : ' A record without a number then shows no name.'}`,
     );
   }
-  return out;
+  return { sentences: out, numbersEarlier };
 }

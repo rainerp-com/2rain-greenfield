@@ -1,3 +1,4 @@
+import type { ChangeKindApplyContext } from '../change-kinds/descriptor.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import {
   firstNumber,
@@ -8,7 +9,6 @@ import {
   ownNumbering,
   writerOf,
 } from '../own-numbering.js';
-import { addField } from './field.js';
 import {
   type Json,
   type Outcome,
@@ -32,7 +32,7 @@ const targetOf = (value: unknown) =>
 export function applyNumbering(
   authored: Json,
   patch: Extract<SingleCustomizationPatch, { kind: 'declareNumbering' }>,
-  previous: readonly SingleCustomizationPatch[],
+  { addField, previous }: Pick<ChangeKindApplyContext, 'addField' | 'previous'>,
 ): Outcome | null {
   const refuse = (sentence: string) =>
     refusal('CUSTOMIZE_NUMBERING_INVALID', sentence);
@@ -129,7 +129,7 @@ export function applyNumbering(
       entity.companyOwnership === 'entityOwned' && !everywhere
         ? 'legalEntity'
         : 'tenant',
-    ...(patch.earlier === 'inOrder' && { earlier: 'inOrder' }),
+    ...(patch.earlier === 'inOrder' && { earlier: 'inOrder' as const }),
   } as const;
   const named = nameKeys(authored, patch.entity)[0] === field.fieldId;
   if (

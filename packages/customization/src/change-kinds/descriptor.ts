@@ -35,6 +35,13 @@ export interface ChangeKindApplyContext {
   readonly identityOnly: boolean;
   /** The members of the same change set applied before this one. */
   readonly changeSetBefore: readonly SingleCustomizationPatch[];
+  /** "Add a field", for a kind that brings a field of its own. Handed over by
+   * apply.ts: a kind that imported it would load patch.ts, which loads it. */
+  readonly addField: (
+    authored: Json,
+    patch: PatchOf<'addField'>,
+    previous: readonly SingleCustomizationPatch[],
+  ) => Outcome | null;
 }
 
 /** What the drafter hands a kind when it converts a drafted member. */
