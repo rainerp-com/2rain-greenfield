@@ -1,6 +1,6 @@
 # SIGNIN-PAGE-1 — Customize for a signed-in person, with "Send for review"; shipped switched off
 
-Status: IN PROGRESS (round 1 code done; controls and older tests still running)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 Branch `packet/SIGNIN-PAGE-1` from `origin/packet/BATCH-263` `088454c48`. Slices S3 and A1 of `lane-briefs/SIGNIN-BUILD-1.md`. No migration, reader, permission, grant or dependency. No §4 Critical path edited; permissions topic, so a full review is asked for.
 
 ## Nothing changes until the owner's server is opened
@@ -41,7 +41,7 @@ All 11 run red for their own sentence and restored here:
 Accepted code (`b9cfb4fca`; its product code is `b52c4c58c` with one comment moved):
 - PostgreSQL, 46 files, 45 green: `staff-customize-page` 3/3, `owner-clicks-customize` 1/1 (deployed processes), all of section 7 (`staff-field-preview` 5, `staff-review-requests`, `staff-review-approval-change`, `staff-sole-owner-approval` 2, `staff-second-approver`, `staff-worker-wake`, 29 older `owner-clicks-*` files less the one below) and nine more that draft on Customize.
 - The one red, `owner-clicks-merge-customer`, is not this packet's: it fails the same way on the untouched base `088454c48` and passes on `044fefa81`, where batch 263 corrected the test's expected words (`invoice.called`).
-- @@UNIT@@
+- Unit core, all three parts: 1302/1302, 1288/1288 and part 3 1404 green plus `language-conformance-ledger` 24/24 on its own; that file was killed for memory while the three parts ran at once here.
 - `tsc` 0 errors, eslint on touched files, `regen-shared --check`, shard packing, expected-red validate.
 Tip with SIGNIN-KINDS-1 merged: `staff-customize-page` 3/3 (now also a kind opened by the installer's command, sent, prepared, and refused once closed), `owner-clicks-customize` 1/1, `staff-open-kinds` 1/1, its unit tests, `tsc`, eslint. The older files were not run again on the tip.
 
