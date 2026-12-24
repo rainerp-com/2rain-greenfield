@@ -2,6 +2,14 @@ import { canonicalize } from './canonicalize.js';
 import { guardRefusesState } from './document-posting.js';
 import { headerReadingFieldIds } from './header-reads.js';
 import {
+  BILLING_GENERATE_CAPABILITY,
+  BILLING_TERMS_CAPABILITY,
+} from './billing.js';
+import { BOOKING_CAPABILITY } from './booking.js';
+import { DOCGEN_CAPABILITY } from './document-generation.js';
+import { TIME_CAPABILITY } from './time-clock.js';
+import { WORK_LOG_CAPABILITY } from './work-log.js';
+import {
   STOCK_RECEIVE_BINDING_VERSION,
   STOCK_SEND_BACK_BINDING_VERSION,
   STOCK_PRICED_RECEIVE_BINDING_VERSION,
@@ -111,13 +119,60 @@ export function progressTypes(
   ]);
 }
 
-/** LINE-HOST-1: why such a type takes no clock and no work log. */
+/**
+ * PAIRS-FIX-1: of those, the record types that DO the counting (a delivery and
+ * its lines). No clock, log or other action writes on them; the counted order
+ * takes them (`besideCountedOrder`).
+ */
+export function countingTypes(revision: {
+  readonly progressLinks?:
+    | readonly {
+        readonly targetHeaderType: string;
+        readonly targetLineType: string;
+      }[]
+    | undefined;
+}): ReadonlySet<string> {
+  return new Set(
+    (revision.progressLinks ?? []).flatMap((l) => [
+      l.targetHeaderType,
+      l.targetLineType,
+    ]),
+  );
+}
+
+/**
+ * LINE-HOST-1, PAIRS-FIX-1: why a record type whose lines count another
+ * record's quantities takes no clock, no work log and no other action that
+ * writes on it by itself.
+ */
 export const PROGRESS_HOST_SENTENCES = {
   clock: (label: string) =>
-    `People cannot clock in on ${label} yet: other records count the quantities of ${label}, and such a record type takes no clock.`,
+    `People cannot clock in on ${label}: its lines count the quantities of another record, and nothing else writes on it. Let people clock in on that other record.`,
   log: (label: string) =>
-    `${label} cannot have a work log yet: other records count the quantities of ${label}, and such a record type takes no work log.`,
+    `${label} cannot have a work log: its lines count the quantities of another record, and nothing else writes on it. Keep the log on that other record.`,
+  other: (label: string, action: string) =>
+    `“${action}” cannot stand on ${label}, because quantities are counted there and this action could change one without the count. Put it on another record type, or take the counting off first.`,
 } as const;
+
+/**
+ * PAIRS-FIX-1: what counting protects on the order side is the ordered
+ * quantity and unit, the line's record and the line itself. Each capability
+ * here writes only rows of its own, or cells of the order that are none of
+ * these: bookings (and the stage the order moves to), published prices (their
+ * own text field), the drafts charges and lines are billed onto, clocked time
+ * and the work log. The ordinary edit and archive of the order keep their
+ * floor. A capability that is not named here stays refused.
+ */
+const besideCountedOrder = (): ReadonlySet<string> =>
+  // Read when asked: these modules import one another.
+  new Set([
+    BOOKING_CAPABILITY,
+    BILLING_TERMS_CAPABILITY,
+    BILLING_GENERATE_CAPABILITY,
+    DOCGEN_CAPABILITY,
+    TIME_CAPABILITY,
+    WORK_LOG_CAPABILITY,
+  ]);
 
 export function bindProgress(
   revision: Revision,
@@ -646,6 +701,14 @@ export function bindProgress(
       g.target.kind === 'create' ? [g.operationId] : [],
     ),
   );
+  // PAIRS-FIX-1: on the ORDER side (the counted lines and their record) the
+  // named writers stand beside counting. On the delivery side nothing does.
+  const counts = countingTypes(revision);
+  const beside = besideCountedOrder();
+  const label = (entityId: string | undefined) =>
+    String(
+      revision.entities.find((e) => e.entityId === entityId)?.label ?? entityId,
+    );
   for (const op of revision.operations) {
     if (
       op.lifecycle !== 'active' ||
@@ -660,24 +723,26 @@ export function bindProgress(
     const permission = revision.permissions.find(
       (p) => p.permissionId === op.permission.targetId,
     );
+    const governed = [
+      readBack?.sourceEntity.targetId as string | undefined,
+      permission?.resource.targetId as string | undefined,
+    ].filter((type) => type !== undefined && governedTypes.has(type));
+    if (!governed.length) continue;
     if (
-      (readBack && governedTypes.has(readBack.sourceEntity.targetId)) ||
-      (permission && governedTypes.has(permission.resource.targetId))
-    ) {
-      const on = op.timeClock?.entityId ?? op.workLog?.entityId;
-      const label = String(
-        revision.entities.find((e) => e.entityId === on)?.label ?? on,
-      );
-      return refuse(
-        '$.operations',
-        op.operationId,
-        op.timeClock
-          ? PROGRESS_HOST_SENTENCES.clock(label)
-          : op.workLog
-            ? PROGRESS_HOST_SENTENCES.log(label)
-            : 'A capability writer of a progress record requires a posting seat with the progress block.',
-      );
-    }
+      beside.has(op.effect.capability.targetId) &&
+      !governed.some((type) => counts.has(type!))
+    )
+      continue;
+    const on = label(governed.find((type) => counts.has(type!)) ?? governed[0]);
+    return refuse(
+      '$.operations',
+      op.operationId,
+      op.timeClock
+        ? PROGRESS_HOST_SENTENCES.clock(on)
+        : op.workLog
+          ? PROGRESS_HOST_SENTENCES.log(on)
+          : PROGRESS_HOST_SENTENCES.other(on, String(op.label)),
+    );
   }
   return { status: 'bound', operations };
 }
