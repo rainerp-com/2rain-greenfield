@@ -43,3 +43,6 @@ In db/schema.snapshot.json the two `attest_booking_approval` stand the other way
 Since d270fae1b only one older control that follows the definition it mutates, and the record. If you already re-pointed that control yourself, keep the version that goes red on your tree.
 
 CREDIT-AHEAD-1 a8d6fb46e (one test since your merge) and later its record: merge them once, together with BATCH-265.
+
+## 04:00Z: review points ACCEPTED at eac0a22d6. Do not wait for long local gates
+The pull request's full run does them again. As soon as BATCH-265 says `record BUILT` (soon), merge it with point 5 of the join review (closed lists), run the files that meet, check:schema, validate, regen-shared --check, typecheck, architecture tests; then the record with what you really have. Push `merge(BATCH-266): BATCH-265, code final`, then `docs(BATCH-266): record BUILT`.
