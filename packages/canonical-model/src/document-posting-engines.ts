@@ -45,6 +45,7 @@ import {
   STOCK_TRANSFER_BINDING_VERSION,
   STOCK_PART_RETURN_BINDING_VERSION,
   STOCK_SEND_BACK_BINDING_VERSION,
+  STOCK_FINISH_BINDING_VERSION,
 } from './document-posting-schema.js';
 import {
   CARRY_IN_OPERATION_READER,
@@ -179,6 +180,7 @@ import {
   STOCK_NUMBER_OPERATION_READER,
   INVENTORY_SEND_BACK_ENGINE,
   STOCK_SEND_BACK_OPERATION_READER,
+  STOCK_FINISH_OPERATION_READER,
 } from './inventory-document-posting.js';
 import {
   declaresStockCostObject,
@@ -248,6 +250,10 @@ export const DOCUMENT_POSTING_ENGINES: readonly DocumentPostingEngine[] =
       bindingVersion: STOCK_PART_RETURN_BINDING_VERSION,
     },
     INVENTORY_SEND_BACK_ENGINE,
+    {
+      ...INVENTORY_DOCUMENT_POSTING_ENGINE,
+      bindingVersion: STOCK_FINISH_BINDING_VERSION,
+    },
   ]);
 
 /** LOT-SERIAL-2: whether any stock document names a lot or serial number. */
@@ -274,23 +280,26 @@ export function postingOperationReaderFloors(
         ? [COST_OBJECT_OPERATION_READER]
         : block.bindingVersion === LEDGER_DIMENSION_BINDING_VERSION
           ? [LEDGER_DIMENSION_OPERATION_READER]
-          : block.bindingVersion === STOCK_SEND_BACK_BINDING_VERSION
-            ? [STOCK_SEND_BACK_OPERATION_READER]
-            : block.bindingVersion === STOCK_PART_RETURN_BINDING_VERSION
-              ? [STOCK_PART_RETURN_OPERATION_READER]
-              : block.bindingVersion === STOCK_TRANSFER_BINDING_VERSION
-                ? [STOCK_TRANSFER_OPERATION_READER]
-                : block.bindingVersion === STOCK_PRICED_RECEIVE_BINDING_VERSION
-                  ? [STOCK_PRICED_RECEIVE_OPERATION_READER]
-                  : block.bindingVersion === STOCK_RECEIVE_BINDING_VERSION
-                    ? [STOCK_RECEIVE_OPERATION_READER]
-                    : block.bindingVersion === STOCK_VALUED_BINDING_VERSION
-                      ? [STOCK_VALUED_OPERATION_READER]
-                      : block.bindingVersion === STOCK_RETURN_BINDING_VERSION
-                        ? [STOCK_RETURN_OPERATION_READER]
-                        : block.bindingVersion === STOCK_ISSUE_BINDING_VERSION
-                          ? [STOCK_ISSUE_OPERATION_READER]
-                          : []
+          : block.bindingVersion === STOCK_FINISH_BINDING_VERSION
+            ? [STOCK_FINISH_OPERATION_READER]
+            : block.bindingVersion === STOCK_SEND_BACK_BINDING_VERSION
+              ? [STOCK_SEND_BACK_OPERATION_READER]
+              : block.bindingVersion === STOCK_PART_RETURN_BINDING_VERSION
+                ? [STOCK_PART_RETURN_OPERATION_READER]
+                : block.bindingVersion === STOCK_TRANSFER_BINDING_VERSION
+                  ? [STOCK_TRANSFER_OPERATION_READER]
+                  : block.bindingVersion ===
+                      STOCK_PRICED_RECEIVE_BINDING_VERSION
+                    ? [STOCK_PRICED_RECEIVE_OPERATION_READER]
+                    : block.bindingVersion === STOCK_RECEIVE_BINDING_VERSION
+                      ? [STOCK_RECEIVE_OPERATION_READER]
+                      : block.bindingVersion === STOCK_VALUED_BINDING_VERSION
+                        ? [STOCK_VALUED_OPERATION_READER]
+                        : block.bindingVersion === STOCK_RETURN_BINDING_VERSION
+                          ? [STOCK_RETURN_OPERATION_READER]
+                          : block.bindingVersion === STOCK_ISSUE_BINDING_VERSION
+                            ? [STOCK_ISSUE_OPERATION_READER]
+                            : []
       : [],
   );
   // LOT-SERIAL-2: a stock line that names its lot or serial number.

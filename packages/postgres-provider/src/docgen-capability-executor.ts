@@ -438,12 +438,12 @@ function docgenExecutor(
         storage.relations.find(
           (x) => x.relationId === target.lines!.fromRelationId,
         );
+      const lineInto = target.lines ?? target.ownLine;
       const lineTarget =
-        target.lines &&
-        storage.relations.find(
-          (x) => x.relationId === target.lines!.toRelationId,
-        );
-      if (target.lines && (!lineSource || !lineTarget)) throw unbound();
+        lineInto &&
+        storage.relations.find((x) => x.relationId === lineInto.toRelationId);
+      if ((target.lines && !lineSource) || (lineInto && !lineTarget))
+        throw unbound();
       const sourceLines = lineSource && entityOf(lineSource.sourceEntityId);
       const targetLines = lineTarget && entityOf(lineTarget.sourceEntityId);
       // X5-DOCGEN-3a: one record per live line of `perLine` (line -> source).
@@ -702,6 +702,39 @@ function docgenExecutor(
                 lines = lines.map((x) => x.slice(0, copiedCells));
               }
             }
+            // MAKE-STOCK-1: one line from the record itself, in its item's
+            // own unit. The person changes it before anything is confirmed.
+            const own = target.ownLine;
+            if (own) {
+              const cells = own.map.map(({ from }) =>
+                isRelation(from) ? relationColumn(from) : column(source, from),
+              );
+              const item =
+                own.unit &&
+                storage.relations.find(
+                  (x) => x.relationId === own.unit!.itemRelationId,
+                );
+              // An item belongs to every company, so it has none of its own.
+              const items =
+                item &&
+                storage.entities.find(
+                  (e) => e.entityId === item.targetEntityId,
+                );
+              const unitCell =
+                own.unit && item && items
+                  ? `(SELECT i.${column(items, own.unit.baseUnitFieldId)} FROM ${fulfillmentTable(items)} i
+                      WHERE (i.tenant_id,i.environment_id,i.record_id)=($1,$2,s.${relationColumn(own.unit.itemRelationId)}))`
+                  : undefined;
+              if (own.unit && !unitCell) throw unbound();
+              lines = (
+                await client.query<{ values: (string | null)[] }>(
+                  `SELECT ARRAY[${[...cells.map((c) => `s.${c}`), ...(unitCell ? [unitCell] : [])].map((c) => `${c}::text`).join(',')}]::text[] AS values
+                     FROM ${sourceTable} s
+                    WHERE s.tenant_id=$1 AND s.environment_id=$2 AND s.record_id=$3`,
+                  [...scope, sourceId],
+                )
+              ).rows.map((x) => x.values);
+            }
             // X5-DOCGEN-3a: every live line of the per-line table, in line
             // order, with its revision (re-read under the key) and the
             // header map's line cells.
@@ -850,6 +883,14 @@ function docgenExecutor(
       })[] = chosen?.planned ?? read.planned;
       if (!read.replay && target.lines?.shortfall && read.lines.length === 0)
         refused(`${generation.label}: no line of this record is short.`);
+      if (
+        !read.replay &&
+        target.ownLine &&
+        read.lines.some((cells) => cells.some((cell) => cell === null))
+      )
+        refused(
+          `${generation.label}: this record leaves something empty that the new line is made from. Fill it in first, then press again.`,
+        );
       if (!read.replay && read.lines.length > DOCGEN_LINE_CAP)
         refused(
           `This record has more than ${String(DOCGEN_LINE_CAP)} lines; ${generation.label} copies up to ${String(DOCGEN_LINE_CAP)}.`,
@@ -886,17 +927,20 @@ function docgenExecutor(
       // Fix round 1 (P2): a line link is copied into the line's own create
       // input, where the line create's relation checks apply as for a person.
       const rows =
-        target.lines && targetLines
+        lineInto && targetLines
           ? read.lines.map((cells) => {
               const row: Record<string, ImmutableJsonValue> = {};
               const links: Record<string, string> = {};
               [
-                ...target.lines!.map,
-                ...(target.lines!.shortfall
-                  ? [{ to: target.lines!.shortfall.toFieldId }]
+                ...lineInto.map,
+                ...(target.ownLine?.unit
+                  ? [{ to: target.ownLine.unit.toFieldId }]
                   : []),
-                ...(target.lines!.backLinkRelationId
-                  ? [{ to: target.lines!.backLinkRelationId }]
+                ...(target.lines?.shortfall
+                  ? [{ to: target.lines.shortfall.toFieldId }]
+                  : []),
+                ...(target.lines?.backLinkRelationId
+                  ? [{ to: target.lines.backLinkRelationId }]
                   : []),
               ].forEach(({ to }, k) => {
                 const raw = cells[k] ?? null;
@@ -1129,6 +1173,7 @@ function docgenExecutor(
           targetLines && lineTarget
             ? {
                 lineEntityId: targetLines.entityId,
+                ...(target.ownLine && { readsLinks: true as const }),
                 parentRelationId: lineTarget.relationId,
                 lineNumberFieldId,
               }

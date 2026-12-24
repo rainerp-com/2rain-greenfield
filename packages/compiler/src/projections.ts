@@ -35,6 +35,7 @@ import {
   DOCGEN_LINE_UNIT_SURFACE_READER,
   DOCGEN_LINE_LINK_SURFACE_READER,
   declaresGenerationLineLink,
+  DOCGEN_OWN_LINE_SURFACE_READER,
   DOCGEN_SHORTFALL_SURFACE_READER,
   DOCGEN_SURFACE_READER,
   DOCGEN_TAKEN_SURFACE_READER,
@@ -1245,6 +1246,12 @@ export function lowerBaseProjectionPayloads(
           (g) => g.target.kind === 'create' && g.target.lines?.unit,
         )
           ? DOCGEN_LINE_UNIT_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // MAKE-STOCK-1: one line made from the record itself.
+        generations.some(
+          (g) => g.target.kind === 'create' && g.target.ownLine !== undefined,
+        )
+          ? DOCGEN_OWN_LINE_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         // SUPPLIER-CREDIT-1: each new line links to the line it came from.
         declaresGenerationLineLink(generations)

@@ -3667,6 +3667,36 @@ function linkedStepSentences(from: DiffDefinition, to: DiffDefinition) {
   return lines;
 }
 
+/** MAKE-STOCK-1: what the approver reads of goods that go in at a record's cost. */
+function finishChangeSentence(to: DiffDefinition, operation: Json): string {
+  const block = operation.documentPosting as Json;
+  const gathers = block.gathers as Json;
+  const label = (key: 'fields' | 'entities', id: string, of: unknown) =>
+    String(
+      ((to as unknown as Record<string, Json[] | undefined>)[key] ?? []).find(
+        (row) => row[id] === of,
+      )?.label ?? of,
+    );
+  const link = (id: unknown) =>
+    (to.relations ?? []).find((r) => r.relationId === id) as Json | undefined;
+  const record = label(
+    'entities',
+    'entityId',
+    (link((block.roles as Json).costObject)?.targetEntity as Json | undefined)
+      ?.targetId,
+  );
+  const document = label('entities', 'entityId', (block.header as Json).entity);
+  const bill = (to.operations ?? []).find(
+    (o) => o.operationId === gathers.addCost,
+  ) as Json | undefined;
+  const costs = label(
+    'entities',
+    'entityId',
+    (bill?.stockCost as Json | undefined)?.entityId,
+  );
+  return `On "${document}", a person confirms "${String(operation.label)}" to put what one "${record}" made into stock at what it cost: parts taken from stock for it, less what was put back, and supplier bill lines that name it. Nothing else counts, and hours of own staff are not in it. The page shows the amount first; the yes holds for that amount only. When some are finished and others are not, they take a share by "${label('fields', 'fieldId', gathers.quantity)}", and the last take the rest. Confirmation debits inventory and credits the cost of sales and expense accounts the cost stands on; no new account, no bill. It asks for two rights: this one, and "Add ${costs} costs to stock". With stock accounting, an administrator must enable it once; without it, and in closed books, it is refused.`;
+}
+
 function lineStockDraftOf(
   definition: DiffDefinition,
   entityId: string,
@@ -3885,6 +3915,16 @@ function lineStockSentences(
       );
       continue;
     }
+    // MAKE-STOCK-1: finished goods go in at what a record cost.
+    if (
+      block?.bindingVersion === 'documentStock/v9' &&
+      !(from.operations ?? []).some(
+        (o) => o.operationId === operation.operationId,
+      )
+    ) {
+      out.push(finishChangeSentence(to, operation));
+      continue;
+    }
     if (
       block?.bindingVersion === 'documentStock/v8' &&
       !(from.operations ?? []).some(
@@ -3909,6 +3949,12 @@ function lineStockSentences(
         continue;
       }
       const arrival = blockOf(block.receiveOperation);
+      if (arrival?.bindingVersion === 'documentStock/v9') {
+        out.push(
+          `A person confirms "${String(operation.label)}" on "${document}" to take all goods of one "${named((arrival.header as Json | undefined)?.entity)}" out of stock again: the exact mirror of its entry, on the same accounts and the same record. Refused once stock of that item left, while such goods are somewhere else, and in closed books. It asks for the same two rights as putting them in.${byName}`,
+        );
+        continue;
+      }
       out.push(
         `A person confirms "${String(operation.label)}" on "${document}" to send goods of one "${named((arrival?.header as Json | undefined)?.entity)}" back to the supplier: the lines chosen, never more than is left of each, at the cost they were received at. With stock accounting, an administrator must enable this action once. Confirmation credits inventory and debits the liability for goods received but not yet billed. Goods the supplier has already billed then wait for the supplier's credit, and that bill can no longer be voided. It creates no credit and changes no bill. Closed books refuse it.${byName}`,
       );
@@ -4589,6 +4635,9 @@ function documentGenerationSentence(
         : `draft ${entity(target.entityId)}, which then goes through its own review and approval`
     }` +
     (copies.length ? `, copying ${and(copies)}` : '') +
+    (target.ownLine
+      ? `, with one line made from it (copying ${and(target.ownLine.map.map((m) => named(m.from)))}${target.ownLine.unit ? `, counted in the unit of its ${linkLabel(target.ownLine.unit.itemRelationId)}` : ''}), which can be changed before anything is confirmed`
+      : '') +
     (target.lines
       ? `, and up to 100 ${lineTable(target.lines.fromRelationId)} lines${
           // DOCUMENT-FROM-SOURCE-1: only the lines short of what they need.

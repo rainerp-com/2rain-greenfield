@@ -227,6 +227,15 @@ export const DeclareDocumentGenerationSchema = z.strictObject({
           backLink: id.optional(),
         })
         .optional(),
+      /** MAKE-STOCK-1: one line of the new record, from this record's own
+       * fields and links, counted in the unit of the item it links to. */
+      ownLine: z
+        .strictObject({
+          to: id,
+          map: map.min(1),
+          unit: z.strictObject({ into: id, item: id }).optional(),
+        })
+        .optional(),
       /**
        * X5-DOCGEN-3a: one record per live line of this source line table;
        * the header map may then copy the line's fields and links.

@@ -326,6 +326,7 @@ export * from './due-again.js';
 export * from './document-email.js';
 export * from './work-log.js';
 export * from './stock-cost.js';
+export * from './stock-finish.js';
 export * from './linked-step.js';
 export * from './step-catalog.js';
 export * from './link-set.js';

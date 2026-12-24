@@ -672,225 +672,7 @@ jobs:
             15,
             17,
             19,
-            21,
-            23,
-            25,
-            27,
-            29,
-            31,
-            33,
-            35,
-            37,
-            39,
-            41,
-            43,
-            45,
-            47,
-            49,
-            51,
-            53,
-            55,
-            57,
-            59,
-            61,
-            63,
-            65,
-            67,
-            69,
-            71,
-            73,
-            75,
-            77,
-            79,
-            82,
-            84,
-            90,
-            92,
-            94,
-            98,
-            100,
-            104,
-            106,
-            114,
-            116,
-            118,
-            120,
-            123,
-            126,
-            130,
-            132,
-            134,
-            138,
-            140,
-            142,
-            148,
-            151,
-            154,
-            156,
-            158,
-            160,
-            162,
-            168,
-            170,
-            172,
-            174,
-            177,
-            179,
-            181,
-            186,
-            190,
-            193,
-            195,
-            200,
-            202,
-            204,
-            206,
-            208,
-            210,
-            213,
-            215,
-            218,
-            220,
-            222,
-            224,
-            226,
-            228,
-            231,
-            234,
-            236,
-            238,
-            240,
-            242,
-            244,
-            259,
-            261,
-            263,
-            266,
-            269,
-            271,
-            273,
-            275,
-            279,
-            293,
-            295,
-            297,
-            314,
-            81,
-            87,
-            97,
-            102,
-            108,
-            110,
-            113,
-            124,
-            137,
-            144,
-            163,
-            187,
-            197,
-            232,
-            278,
-            311,
-            89,
-            145,
-            175,
-            191,
-            152,
-            165,
-            230,
-            304,
-            184,
-            211,
-            280,
-            248,
-            250,
-            252,
-            265,
-            254,
-            255,
-            283,
-            257,
-            316,
-            291,
-            305,
-            128,
-            286,
-            288,
-            299,
-            289,
-            301,
-            307,
-            308,
-            321,
-          ]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
-          fetch-depth: 0
-      - name: Set up pinned Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version-file: .node-version
-      - name: Enable Corepack
-        run: corepack enable
-      - name: Install frozen dependencies
-        run: bash scripts/ci-install.sh
-      - name: Begin executed-file evidence run
-        run: node --import tsx test/helpers/begin-reachability-run.ts
-      - name: Check schema drift
-        if: matrix.shard == 1
-        run: corepack pnpm check:schema
-      - name: Build the compiled application for the PostgreSQL production smoke test
-        if: matrix.shard == 128
-        run: corepack pnpm build
-      # CI-SPEED-1: one step runs whichever shard this job is; the shard's
-      # files are its producer's (the `// postgres-suite:` tags).
-      - name: Run PostgreSQL shard ${{ matrix.shard }}
-        run: corepack pnpm test:postgres:${{ matrix.shard }}
-      - name: Run non-C locale determinism probe
-        if: matrix.shard == 1
-        run: corepack pnpm test:locale
-      - name: Retain PostgreSQL executed-file evidence
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: reachability-postgres-${{ matrix.shard }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
-          path: test-results/reachability/postgres-${{ matrix.shard }}.json
-          if-no-files-found: error
-          retention-days: 7
-
-  # BATCH-258: the other half of the shards. One matrix holds at most 256 jobs;
-  # with more, GitHub runs none of them (run 51253024542). Written whole by
-  # `node scripts/regen-shared.mjs` from `postgres` above: edit that one.
-  postgres-b:
-    needs: select
-    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
-    name: PostgreSQL schema and isolation (shard ${{ matrix.shard }})
-    strategy:
-      fail-fast: false
-      matrix:
-        # CI-SPEED-1: generated by `node scripts/regen-shared.mjs` from the
-        # `// postgres-suite: postgres-<n> (estimate <s> s)` tags
-        # (scripts/postgres-shards.mjs): every general shard, the longest
-        # estimate first so long jobs start before short ones. The estimates
-        # are hosted seconds (run 50582763592); the earlier per-shard history
-        # is in git.
-        shard:
-          [
-            2,
-            4,
-            312,
-            6,
-            8,
-            10,
-            12,
-            14,
-            16,
-            18,
-            20,
+            322,
             22,
             24,
             26,
@@ -994,6 +776,7 @@ jobs:
             296,
             310,
             317,
+            325,
             86,
             96,
             101,
@@ -1031,15 +814,238 @@ jobs:
             258,
             298,
             284,
-            315,
-            285,
-            287,
-            306,
+            305,
+            128,
+            286,
+            288,
+            321,
             318,
             300,
             319,
             290,
             320,
+            327,
+          ]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.merge_sha || github.sha }}
+          fetch-depth: 0
+      - name: Set up pinned Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Install frozen dependencies
+        run: bash scripts/ci-install.sh
+      - name: Begin executed-file evidence run
+        run: node --import tsx test/helpers/begin-reachability-run.ts
+      - name: Check schema drift
+        if: matrix.shard == 1
+        run: corepack pnpm check:schema
+      - name: Build the compiled application for the PostgreSQL production smoke test
+        if: matrix.shard == 128
+        run: corepack pnpm build
+      # CI-SPEED-1: one step runs whichever shard this job is; the shard's
+      # files are its producer's (the `// postgres-suite:` tags).
+      - name: Run PostgreSQL shard ${{ matrix.shard }}
+        run: corepack pnpm test:postgres:${{ matrix.shard }}
+      - name: Run non-C locale determinism probe
+        if: matrix.shard == 1
+        run: corepack pnpm test:locale
+      - name: Retain PostgreSQL executed-file evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: reachability-postgres-${{ matrix.shard }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: test-results/reachability/postgres-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 7
+
+  # BATCH-258: the other half of the shards. One matrix holds at most 256 jobs;
+  # with more, GitHub runs none of them (run 51253024542). Written whole by
+  # `node scripts/regen-shared.mjs` from `postgres` above: edit that one.
+  postgres-b:
+    needs: select
+    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    name: PostgreSQL schema and isolation (shard ${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # CI-SPEED-1: generated by `node scripts/regen-shared.mjs` from the
+        # `// postgres-suite: postgres-<n> (estimate <s> s)` tags
+        # (scripts/postgres-shards.mjs): every general shard, the longest
+        # estimate first so long jobs start before short ones. The estimates
+        # are hosted seconds (run 50582763592); the earlier per-shard history
+        # is in git.
+        shard:
+          [
+            2,
+            4,
+            312,
+            6,
+            8,
+            10,
+            12,
+            14,
+            16,
+            18,
+            20,
+            21,
+            23,
+            25,
+            27,
+            29,
+            31,
+            33,
+            35,
+            37,
+            39,
+            41,
+            43,
+            45,
+            47,
+            49,
+            51,
+            53,
+            55,
+            57,
+            59,
+            61,
+            63,
+            65,
+            67,
+            69,
+            71,
+            73,
+            75,
+            77,
+            79,
+            82,
+            84,
+            90,
+            92,
+            94,
+            98,
+            100,
+            104,
+            106,
+            114,
+            116,
+            118,
+            120,
+            123,
+            126,
+            130,
+            132,
+            134,
+            138,
+            140,
+            142,
+            148,
+            151,
+            154,
+            156,
+            158,
+            160,
+            162,
+            168,
+            170,
+            172,
+            174,
+            177,
+            179,
+            181,
+            186,
+            190,
+            193,
+            195,
+            200,
+            202,
+            204,
+            206,
+            208,
+            210,
+            213,
+            215,
+            218,
+            220,
+            222,
+            224,
+            226,
+            228,
+            231,
+            234,
+            236,
+            238,
+            240,
+            242,
+            244,
+            259,
+            261,
+            263,
+            266,
+            269,
+            271,
+            273,
+            275,
+            279,
+            293,
+            295,
+            297,
+            314,
+            324,
+            81,
+            87,
+            97,
+            102,
+            108,
+            110,
+            113,
+            124,
+            137,
+            144,
+            163,
+            187,
+            197,
+            232,
+            278,
+            311,
+            89,
+            145,
+            175,
+            191,
+            152,
+            165,
+            230,
+            304,
+            184,
+            211,
+            280,
+            248,
+            250,
+            252,
+            265,
+            254,
+            255,
+            283,
+            257,
+            316,
+            291,
+            323,
+            315,
+            285,
+            287,
+            306,
+            299,
+            289,
+            301,
+            307,
+            308,
+            326,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -1879,28 +1885,52 @@ jobs:
           pattern: reachability-*[13579][3]-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability
           merge-multiple: true
-      - name: Download executed-file evidence (4)
+      - name: Download executed-file evidence (4, after an even digit or none)
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: reachability-*[4]-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          pattern: reachability-*[!13579][4]-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability
           merge-multiple: true
-      - name: Download executed-file evidence (5)
+      - name: Download executed-file evidence (4, after an odd digit)
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: reachability-*[5]-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          pattern: reachability-*[13579][4]-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability
           merge-multiple: true
-      - name: Download executed-file evidence (6)
+      - name: Download executed-file evidence (5, after an even digit or none)
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: reachability-*[6]-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          pattern: reachability-*[!13579][5]-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability
           merge-multiple: true
-      - name: Download executed-file evidence (7)
+      - name: Download executed-file evidence (5, after an odd digit)
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: reachability-*[7]-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          pattern: reachability-*[13579][5]-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: test-results/reachability
+          merge-multiple: true
+      - name: Download executed-file evidence (6, after an even digit or none)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: reachability-*[!13579][6]-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: test-results/reachability
+          merge-multiple: true
+      - name: Download executed-file evidence (6, after an odd digit)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: reachability-*[13579][6]-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: test-results/reachability
+          merge-multiple: true
+      - name: Download executed-file evidence (7, after an even digit or none)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: reachability-*[!13579][7]-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: test-results/reachability
+          merge-multiple: true
+      - name: Download executed-file evidence (7, after an odd digit)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: reachability-*[13579][7]-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: test-results/reachability
           merge-multiple: true
       - name: Download executed-file evidence (8)

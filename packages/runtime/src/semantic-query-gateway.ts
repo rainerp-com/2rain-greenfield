@@ -26,6 +26,7 @@ import {
 } from '../../canonical-model/src/item-flow.js';
 import type { OpenItemLedgerBinding } from '../../canonical-model/src/open-item-history.js';
 import type { RecordProfitabilityPosting } from '../../canonical-model/src/record-profitability.js';
+import type { FinishStanding } from '../../canonical-model/src/stock-finish.js';
 import type { CalendarCoverage } from './calendar-window.js';
 import {
   derivedOperandIds,
@@ -199,6 +200,8 @@ export interface SemanticRecordDto {
           readonly entries: number;
         }[];
       };
+  /** MAKE-STOCK-1: only on a record whose goods go into stock at its cost. */
+  readonly finishedGoods?: FinishStanding;
   readonly costObjectProfitAndLoss?:
     | { readonly status: 'withheld' }
     | {

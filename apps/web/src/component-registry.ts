@@ -1,3 +1,4 @@
+import { finishStandingWords } from '../../../packages/canonical-model/src/stock-finish.js';
 import {
   journalReversalWords,
   reversalsWaitingWords,
@@ -3013,7 +3014,21 @@ function recordAdditionTerms(
   additions: RecordAdditions,
 ): string {
   const type = `<strong>${escapeHtml(offers.label)}</strong>`;
-  const { invoice, goodsBack } = additions;
+  const { invoice, goodsBack, finishedGoods } = additions;
+  if (finishedGoods) {
+    const made = escapeHtml(finishedGoods.label);
+    const undone = escapeHtml(finishedGoods.undoLabel);
+    return (
+      `<p>${type} gets the button <strong>Finish</strong>. It makes a draft <strong>${made}</strong> with what the record makes, how many and where; change the quantity, the place and the serial number there. <strong>Put into stock</strong> then shows what these goods cost before anybody confirms.</p>` +
+      `<p>They cost what the record cost: the parts taken from stock for it, less what was put back, and the supplier bills whose lines name it. Nothing else counts. Hours of your own staff are not in the books, so they are not in it. When only some are finished, they take their share and the rest stays for the others; on the draft a person can say for how many the cost so far was.</p>` +
+      '<p>Confirming debits inventory and credits the cost of sales and expense accounts the cost stands on. No new account is used, and no bill is made.</p>' +
+      `<p><strong>${made}</strong> gets the button <strong>Take out of stock again</strong>. It makes a draft <strong>${undone}</strong> that is the exact mirror. It is refused once stock of that item left.</p>` +
+      `<p>Whoever confirms either needs two rights: to put goods into stock on <strong>${made}</strong>, and to add a cost of a supplier bill to stock. With stock accounting, an administrator must enable both actions once on the company page. Without it they are refused.</p>` +
+      (finishedGoods.makes
+        ? ''
+        : `<p>${type} gains an optional link, Makes, and an optional number, How many. Records that exist already have neither until somebody fills them in.</p>`)
+    );
+  }
   if (goodsBack) {
     const out = escapeHtml(goodsBack.label);
     const back = escapeHtml(goodsBack.againLabel);
@@ -3092,6 +3107,7 @@ function recordAdditionForm(
     orderedOn: order,
     invoice: bill,
     goodsBack: goods,
+    finishedGoods: making,
   } = offers;
   const boxes = [
     time,
@@ -3130,6 +3146,9 @@ function recordAdditionForm(
     ...(order?.state === 'present' ? ['ordering for its lines'] : []),
     ...(bill.state === 'present' ? ['billing of its lines'] : []),
     ...(goods?.state === 'present' ? ['goods that can go back'] : []),
+    ...(making?.state === 'present'
+      ? ['finished goods that go into stock']
+      : []),
   ];
   return (
     (present.length
@@ -3223,7 +3242,36 @@ function recordAdditionForm(
     (boxes.some((offer) => offer.state === 'offered')
       ? '<button type="submit">Preview additions</button></form>'
       : '</div>') +
-    goodsBackForm(base, offers, given?.goodsBack)
+    goodsBackForm(base, offers, given?.goodsBack) +
+    finishedGoodsForm(base, offers, given?.finishedGoods)
+  );
+}
+
+/** MAKE-STOCK-1: a change of its own, so a form of its own. */
+function finishedGoodsForm(
+  base: string,
+  offers: RecordAdditionOffers,
+  given: RecordAdditions['finishedGoods'],
+): string {
+  const { finishedGoods: offer } = offers;
+  if (!offer || offer.state === 'present') return '';
+  if (offer.state !== 'offered')
+    return `<p data-addition-unavailable><strong>What it makes goes into stock:</strong> not possible yet. ${escapeHtml(offer.why ?? '')}</p>`;
+  const chosen = given?.makes && `${given.makes.item}|${given.makes.quantity}`;
+  return (
+    '<h3>What it makes goes into stock</h3><p>Two new record types: one puts finished goods into stock at what the record cost, one takes them out again.</p>' +
+    `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}"><input type="hidden" name="previewLabel" value="${escapeHtml(offers.label)}"><input type="hidden" name="previewAdd" value="${escapeHtml(offers.entityId)}">` +
+    '<label>What it makes, and how many<select name="previewAddMakes"><option value="new">Add an item link “Makes” and a number “How many”</option>' +
+    offer.choices
+      .map(({ item, quantity, itemLabel, quantityLabel }) => {
+        const value = `${item}|${quantity}`;
+        return `<option value="${escapeHtml(value)}"${value === chosen ? ' selected' : ''}>${escapeHtml(`${itemLabel} · ${quantityLabel}`)}</option>`;
+      })
+      .join('') +
+    '</select></label>' +
+    `<label>Record of finished goods<input name="previewAddFinished" maxlength="80" required value="${escapeHtml(given?.label ?? 'Finished goods')}"></label>` +
+    `<label>Record of goods taken out again<input name="previewAddFinishUndone" maxlength="80" required value="${escapeHtml(given?.undoLabel ?? 'Finish undone')}"></label>` +
+    '<button type="submit">Preview finished goods</button></form>'
   );
 }
 
@@ -3289,6 +3337,13 @@ function recordAdditionControls(
       previewAddOrderedOn: additions.orderedOn?.recordType,
       previewAddGoodsBack: additions.goodsBack?.label,
       previewAddGoodsAgain: additions.goodsBack?.againLabel,
+      previewAddFinished: additions.finishedGoods?.label,
+      previewAddFinishUndone: additions.finishedGoods?.undoLabel,
+      previewAddMakes:
+        additions.finishedGoods &&
+        (additions.finishedGoods.makes
+          ? `${additions.finishedGoods.makes.item}|${additions.finishedGoods.makes.quantity}`
+          : 'new'),
       previewAddBill: invoice?.label,
       previewAddBillPrefix: invoice?.prefix,
       previewAddBillFrom: invoice && `${invoice.amount}|${invoice.customer}`,
@@ -5804,6 +5859,13 @@ function renderCostObjectProfitAndLoss(
   return (
     '<section class="panel"><h2>Profit and loss</h2>' +
     body +
+    (record?.finishedGoods
+      ? '<div class="finished-goods">' +
+        finishStandingWords(record.finishedGoods)
+          .map((words) => '<p>' + escapeHtml(words) + '</p>')
+          .join('') +
+        '</div>'
+      : '') +
     invoiced +
     renderLabourCost(record) +
     linked +

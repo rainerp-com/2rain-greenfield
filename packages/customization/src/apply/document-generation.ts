@@ -245,6 +245,19 @@ function buildGeneration(
             }),
           },
         }),
+        ...(target.ownLine && {
+          ownLine: {
+            toRelationId: target.ownLine.to,
+            map: target.ownLine.map,
+            ...(target.ownLine.unit && {
+              unit: {
+                toFieldId: target.ownLine.unit.into,
+                itemRelationId: target.ownLine.unit.item,
+                baseUnitFieldId: `${patch.source.split(':')[0]!}:field.item_base_unit`,
+              },
+            }),
+          },
+        }),
         ...(target.perLine && {
           perLine: { relationId: target.perLine.relation },
         }),

@@ -185,6 +185,7 @@ const suiteDefinitions = [
       'test/unit/files-fields.test.ts',
       'test/unit/filtered-aggregates-member.test.ts',
       'test/unit/filtered-aggregates.test.ts',
+      'test/unit/finished-goods.test.ts',
       'test/unit/fixed-asset-depreciation.test.ts',
       'test/unit/fixed-asset-review.test.ts',
       'test/unit/fixture-process.test.ts',
