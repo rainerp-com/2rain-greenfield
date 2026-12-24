@@ -316,6 +316,11 @@
           "file": "test/postgres/booking-commitments.test.ts",
           "name": "HIRE-CORRECT-1: a return is as old as the return and a hand-over as old as the hand-over, whatever came before or after",
           "expected": "strictly equal"
+        },
+        {
+          "file": "test/postgres/booking-commitments.test.ts",
+          "name": "HIRE-CORRECT-1: a return taken back goes on with the down time it ended, and the bill follows the real return",
+          "expected": "booking.effectiveTimeOutsideBound"
         }
       ]
     },

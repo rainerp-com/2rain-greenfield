@@ -255,7 +255,7 @@
         {
           "file": "test/postgres/hire-corrections-owed.test.ts",
           "name": "a credit for another reason is counted, named by its number, and said to be left out",
-          "expected": "bill CAD 20.00 by hand"
+          "expected": "CAD 50\\.00 of it was credited|Nothing new to charge"
         },
         {
           "file": "test/postgres/hire-corrections-owed.test.ts",
@@ -386,6 +386,11 @@
         {
           "file": "test/postgres/hire-corrections-owed.test.ts",
           "name": "a credit that names no line is named with its amount after a take-back and in the reminder, and the whole is not asked again beside it",
+          "expected": "issuedChargesUnmatched|15000|credit|earlier booking"
+        },
+        {
+          "file": "test/postgres/hire-corrections-owed.test.ts",
+          "name": "billed by hand for a booking that was taken back and booked again: that it is to be credited is said until it is",
           "expected": "issuedChargesUnmatched|15000|credit|earlier booking"
         }
       ]
