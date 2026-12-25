@@ -152,7 +152,7 @@ export function roleChoiceOpens(
     takeStock:
       'Takes stock for a record and puts it back, with the buttons this role may press. The system works out what the stock cost and books it; the person confirms the quantities and is told that a cost is recorded, never how much. A role that may also read the books or the bills sees it there.',
     openFiles:
-      'Opens and downloads the files and photos that people added to the records of its company this role may see, and shows when a link was sent to a customer from such a record and used. Files can show what the page hides. Not the files of customers, items and locations. A PDF made here cannot be made or opened by a role yet, nor a signed one, and who signed it is not shown.',
+      'Opens and downloads the files and photos that people added to the records of its company this role may see, and shows when a link was sent to a customer from such a record and used. Files can show what the page hides. Not the files of customers, items and locations. A PDF made here cannot be made or opened by a role yet, nor a signed one; when it was signed is shown with the links sent to customers, and who signed it only where this role may see that contact.',
     addFiles:
       'Adds files and photos to every record of its company that this role may see. It does not make the PDF of such a record.',
     reportFigures:

@@ -840,7 +840,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
       AND north_star_internal.document_sources_held(i.tenant_id,i.environment_id,v.generated_source,v.release_id,co)
 $$;
 
--- From 0232: nor is anybody else told the paper's name, who signed it or when.
+-- From 0232: nor is anybody else told here the paper's name, or who signed it.
+-- That a link was signed, and when, stands with the record's customer links.
 CREATE OR REPLACE FUNCTION platform.signature_record_lines(co uuid,entity text,record_key uuid)
 RETURNS TABLE(field_id text,definition_id text,status text,pointer_revision bigint,version_id uuid,file_name text,changed_since boolean,
   outcomes jsonb,can_download boolean,can_void boolean,consent_digest text,consent_revision integer,release_id uuid,fence bigint,

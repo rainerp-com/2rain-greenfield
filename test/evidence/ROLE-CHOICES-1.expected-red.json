@@ -374,9 +374,9 @@
     {
       "name": "role-choices-reading-is-not-pressing",
       "file": "db/migrations/0294_role_choices.sql",
-      "claim": "Who may press is not who may read a cost: were the slip's read asked the rule of the press, it would show the technician its amounts.",
-      "original": "    WHERE north_star_internal.inventory_valued_route(op,c,r) IS NOT NULL\n",
-      "replacement": "    WHERE north_star_internal.inventory_press_route(op,c,r) IS NOT NULL\n",
+      "claim": "Who may press is not who may read a cost: were both one rule, the review and the slip would show the technician every amount.",
+      "original": "REVOKE ALL ON FUNCTION north_star_internal.inventory_press_route(text,uuid,uuid) FROM PUBLIC;\n",
+      "replacement": "REVOKE ALL ON FUNCTION north_star_internal.inventory_press_route(text,uuid,uuid) FROM PUBLIC;\nCREATE OR REPLACE FUNCTION north_star_internal.inventory_valued_route(op text,c uuid,r uuid) RETURNS jsonb\nLANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ SELECT north_star_internal.inventory_press_route(op,c,r) $$;\n",
       "test": {
         "files": ["test/postgres/role-choices-stock.test.ts"],
         "namePattern": "who takes stock without seeing its cost"
@@ -384,8 +384,18 @@
       "kills": [
         {
           "file": "test/postgres/role-choices-stock.test.ts",
+          "name": "the take is reviewed without an amount and booked to the cent",
+          "expected": "The input was expected to not match the regular expression"
+        },
+        {
+          "file": "test/postgres/role-choices-stock.test.ts",
           "name": "the posted slip tells the owner and not them",
-          "expected": "Expected values to be strictly equal"
+          "expected": "must be of type string"
+        },
+        {
+          "file": "test/postgres/role-choices-stock.test.ts",
+          "name": "and a part is put back, at its own cents",
+          "expected": "Unavailable"
         }
       ]
     },

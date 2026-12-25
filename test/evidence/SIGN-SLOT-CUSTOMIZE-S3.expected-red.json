@@ -74,7 +74,7 @@
     {
       "name": "sign-slot-wrong-signer",
       "claim": "After the record names another contact, the line of an invitation to the old contact reads ended (S2's record-lines recipient join; S2 review B3).",
-      "file": "db/migrations/0232_signed_move_guard.sql",
+      "file": "db/migrations/0294_role_choices.sql",
       "original": "        ON (r.contact_type,r.contact_id)=(a.contact_type,a.contact_id)\n",
       "replacement": "        ON true\n",
       "test": {

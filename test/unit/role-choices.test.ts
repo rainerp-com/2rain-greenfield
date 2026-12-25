@@ -270,6 +270,10 @@ test('the approver reads who will see and do what, and which own fields stay hid
   assert.match(text, /Not the export to a file/u);
   // Said as it is: no paper made here, and what a stock button does.
   assert.match(text, /A PDF made here cannot be made or opened by a role yet/u);
+  assert.match(
+    text,
+    /who signed it only where this role may see that contact/u,
+  );
   assert.doesNotMatch(text, /makes the PDF/u);
   assert.match(text, /a stock button this role may press/u);
   assert.match(text, /given again after each new field or report/u);
