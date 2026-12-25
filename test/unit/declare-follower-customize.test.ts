@@ -303,6 +303,14 @@ test('an invoice: no stage that money recorded elsewhere changes, and not the dr
   const problem = (...stages: string[]) =>
     recordFollowerProblem(rule(...stages));
   assert.equal(problem('open', 'partially_settled', 'settled'), null);
+  // The approver reads that its Issue only says what follows.
+  const said = (def: Json) =>
+    followerChangeSentences({ ...def, recordFollowers: [] }, def).join(' ');
+  assert.match(
+    said(rule('open', 'partially_settled', 'settled')),
+    /A press that posts to stock or to the books does nothing to the Reminder/u,
+  );
+  assert.doesNotMatch(said(followsAuthored()), /posts to stock/u);
   assert.match(
     problem('open')!,
     /when money is recorded on another page, .* Choose all three of them, or none\.$/u,

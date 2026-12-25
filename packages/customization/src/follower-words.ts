@@ -28,6 +28,18 @@ function bound(def: Row): readonly BoundFollower[] {
   }
 }
 
+/** Whether an engine posts records of one of these types to stock or the books. */
+const posts = (def: Row, types: readonly (string | undefined)[]): boolean =>
+  rows(def, 'operations').some((op) =>
+    types.includes(
+      String(
+        ((op.documentPosting as Row | undefined)?.header as Row | undefined)
+          ?.entity,
+      ),
+    ),
+  ) ||
+  rows(def, 'openItems').some((one) => types.includes(String(one.entityId)));
+
 function sentence(def: Row, one: BoundFollower): string {
   const named = (list: string, key: string, id: string | undefined) =>
     `“${String(rows(def, list).find((row) => row[key] === id)?.label ?? id)}”`;
@@ -52,6 +64,9 @@ function sentence(def: Row, one: BoundFollower): string {
   ].filter(Boolean);
   return [
     `Each ${source} has one ${made} that follows it, while it ${when.join(' and ')}. When a person’s press makes that so, the press also makes the ${made}, as “${one.buttonLabel}” does.`,
+    posts(def, [one.sourceEntityId, one.aboveEntityId])
+      ? `A press that posts to stock or to the books does nothing to the ${made}: with its result it says what is left to do, and a person presses that.`
+      : '',
     date
       ? `When ${field(date.from)} changes, ${field(date.to)} of the ${made} changes with it, unless somebody planned it on another day.`
       : '',
