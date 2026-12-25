@@ -1,0 +1,318 @@
+/**
+ * PAPERS-LINKED-1: the form and the drafter write one change, the compiler
+ * admits only what the paper can show truthfully, the approver reads it in
+ * words, and a paper without the new choice keeps its bytes.
+ */
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+import { templateFieldIds } from '../../packages/canonical-model/src/document-template-schema.js';
+import {
+  LINKED_PAPER_SURFACE_READER,
+  paperPathsOf,
+} from '../../packages/canonical-model/src/linked-paper.js';
+import {
+  applyCustomizationPatches,
+  parseCustomizationPatch,
+  type CustomizationPatch,
+} from '../../packages/customization/src/index.js';
+import {
+  canReviseTemplateInForm,
+  templatePatchFromForm,
+} from '../../packages/customization/src/document-template-draft.js';
+import { exactSum } from '../../packages/postgres-provider/src/document-linked-sources.js';
+import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { renderDocumentPdf } from '../../packages/postgres-provider/src/document-pdf.js';
+import { documentPdfText } from '../helpers/document-pdf-text.js';
+import { installableRelease } from '../helpers/combined-business.js';
+import { JOB, paperTargets } from '../helpers/linked-paper-design.js';
+
+const base = JSON.parse(
+  readFileSync('apps/web/release/app.authored.json', 'utf8'),
+) as Record<string, unknown>;
+const parsed = (patch: unknown): CustomizationPatch => {
+  const result = parseCustomizationPatch(patch);
+  assert.equal(result.status, 'parsed', JSON.stringify(result));
+  return (result as { patch: CustomizationPatch }).patch;
+};
+const apply = (authored: Record<string, unknown>, patch: unknown) => {
+  const result = applyCustomizationPatches(
+    authored,
+    [parsed(patch)],
+    undefined,
+    true,
+  );
+  assert.ok(result.status === 'applied', JSON.stringify(result));
+  return result.authored as Record<string, unknown>;
+};
+const TYPE = { kind: 'changeSet', patches: JOB.type };
+const authored = apply(base, TYPE);
+const target = paperTargets(authored).find(
+  ({ entityId }) => entityId === JOB.entity,
+)!;
+type Layout = ReturnType<typeof JOB.paper>['layout'];
+const release = (layout?: Layout) => {
+  const paper = JOB.paper(authored);
+  return installableRelease([
+    parsed(TYPE),
+    parsed(layout ? { ...paper, layout } : paper),
+  ]);
+};
+const refused = (change: (layout: Layout) => void, words: RegExp) => {
+  const layout = structuredClone(JOB.paper(authored).layout);
+  change(layout);
+  assert.throws(() => release(layout), words);
+};
+const linkedOf = (layout: Layout) =>
+  layout.find((block) => block.kind === 'linkedTable')!;
+
+test('the records that link here and the worked-out figures are offered', () => {
+  const linked = target.linked!.find(
+    ({ relationId }) => relationId === JOB.link,
+  )!;
+  assert.equal(linked.label, 'Section (Job)');
+  assert.ok(linked.lines.some(({ relationId }) => relationId === JOB.lines));
+  assert.deepEqual(
+    target.queries[0]!.worked!.map(({ label }) => label).sort(),
+    ['Agreed total', 'Sum of parts'],
+  );
+});
+
+test('the form and the drafter write the same paper, and the form opens it again', () => {
+  const drafted = JOB.paper(authored);
+  const header = drafted.headerQueryId;
+  const own = `${JOB.partList}/${JOB.link}`;
+  const line = `${own}/${JOB.lineList}/${JOB.lines}`;
+  const formed = templatePatchFromForm(
+    {
+      label: 'Job paper',
+      documentKind: 'quote',
+      identity: `${header}/${JOB.field('name')}`,
+      heading: 'Job paper',
+      field_0: `${header}/${JOB.field('name')}`,
+      linkedLabel: 'Section',
+      linked_0: `${own}/${JOB.partField('name')}`,
+      linked_1: `${own}/${JOB.partField('note')}`,
+      linked_2: `${own}/${JOB.partField('price')}`,
+      linkedOrder: `${own}/${JOB.partField('position')}`,
+      linkedOrderDirection: 'ascending',
+      linkedSum: `${own}/${JOB.partField('price')}`,
+      linkedLine_0: `${line}/${JOB.lineField('what')}`,
+      linkedLine_1: `${line}/${JOB.lineField('quantity')}`,
+      under_0: `${header}/${JOB.field('discount')}`,
+      under_1: `${header}/${JOB.agreed}`,
+      locale: 'en-CA',
+      timeZone: 'UTC',
+      currency: 'CAD',
+      dateStyle: 'medium',
+      pageSize: 'LETTER',
+      numberGrouping: 'on',
+      pageNumbers: 'on',
+    },
+    target,
+  );
+  assert.deepEqual(formed.layout, drafted.layout);
+  assert.deepEqual(
+    drafted.layout.map(({ kind }) => kind),
+    ['heading', 'field', 'linkedTable', 'field', 'worked'],
+  );
+  // The lines come in the order of their number when nobody chose another.
+  assert.deepEqual(linkedOf(drafted.layout), {
+    kind: 'linkedTable',
+    label: 'Section',
+    queryId: JOB.partList,
+    relationId: JOB.link,
+    columns: [
+      { fieldId: JOB.partField('name'), label: 'Name' },
+      { fieldId: JOB.partField('note'), label: 'Note' },
+      { fieldId: JOB.partField('price'), label: 'Price' },
+    ],
+    order: { fieldId: JOB.partField('position'), direction: 'ascending' },
+    sum: { fieldId: JOB.partField('price'), label: 'Total' },
+    lines: {
+      queryId: JOB.lineList,
+      relationId: JOB.lines,
+      columns: [
+        { fieldId: JOB.lineField('what'), label: 'What' },
+        { fieldId: JOB.lineField('quantity'), label: 'Quantity' },
+      ],
+      order: {
+        fieldId: JOB.lineField('line_number'),
+        direction: 'ascending',
+      },
+    },
+  });
+  // Saved, it opens again and keeps everything but what is changed.
+  const saved = paperTargets(apply(authored, drafted)).find(
+    ({ entityId }) => entityId === JOB.entity,
+  )!;
+  const [revision] = saved.templates;
+  assert.ok(canReviseTemplateInForm(revision!, saved));
+  const again = JOB.paper(apply(authored, drafted), {
+    template: drafted.templateId,
+    heading: 'Offer',
+  });
+  assert.deepEqual(again.layout.slice(1), drafted.layout.slice(1));
+});
+
+test('a link to the customer names every printed column and figure', () => {
+  assert.deepEqual(
+    templateFieldIds(JOB.paper(authored) as never),
+    [
+      JOB.field('name'),
+      JOB.field('discount'),
+      JOB.agreed,
+      JOB.partField('name'),
+      JOB.partField('note'),
+      JOB.partField('price'),
+      JOB.lineField('what'),
+      JOB.lineField('quantity'),
+    ].sort(),
+  );
+});
+
+test('the release asks for a reader that knows the blocks, and only then', () => {
+  const floor = (compiled: ReturnType<typeof installableRelease>) =>
+    parseCompiledApplication(
+      compiled,
+    ).application.compiled.bundle.releaseManifest.projections.find(
+      (projection) =>
+        projection.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!.requiredRuntimeCapability.minimumVersion;
+  assert.ok(floor(release()) >= LINKED_PAPER_SURFACE_READER);
+  const plain = JOB.paper(authored).layout.filter(
+    ({ kind }) => kind !== 'linkedTable' && kind !== 'worked',
+  );
+  assert.ok(floor(release(plain)) < LINKED_PAPER_SURFACE_READER);
+});
+
+test('what a paper cannot show truthfully is refused in words', () => {
+  refused((layout) => {
+    linkedOf(layout).relationId = JOB.lines;
+  }, /a list of records with a link to this record/u);
+  refused((layout) => {
+    linkedOf(layout).lines!.relationId = JOB.link;
+  }, /a list of records with a link to this record/u);
+  refused((layout) => {
+    linkedOf(layout).sum = { fieldId: JOB.partField('name'), label: 'Total' };
+  }, /one of its own columns that holds numbers/u);
+  refused((layout) => {
+    const table = linkedOf(layout);
+    table.columns = table.columns.slice(0, 2);
+  }, /one of its own columns that holds numbers/u);
+  refused((layout) => {
+    const figure = layout.find((block) => block.kind === 'worked')!;
+    figure.fieldId = JOB.partField('price');
+  }, /a total or a worked-out field that the record already shows/u);
+});
+
+test('a sum is exact and an empty amount adds nothing', () => {
+  assert.equal(exactSum(['2400.00', '1500.00', '700.00'], 2), '4600.00');
+  assert.equal(exactSum(['0.1', '0.2', null, '-30'], 2), '-29.70');
+  assert.equal(
+    exactSum(['99999999999999999999.99', '0.01'], 2),
+    '100000000000000000000.00',
+  );
+  assert.equal(exactSum([], 2), '0.00');
+  assert.throws(() => exactSum(['1e3'], 2));
+  assert.throws(() => exactSum([undefined], 2));
+});
+
+test('every set of records behind a figure is found, a total of totals too', () => {
+  const inner = {
+    fieldId: 'a.b:field.cost',
+    lineEntityId: 'a.b:entity.line',
+    relationId: 'a.b:relation.line_part',
+    aggregandFieldId: 'a.b:field.line_cost',
+    precision: 20,
+    scale: 2,
+    lineQueryId: 'a.b:query.line_list',
+  };
+  const outer = {
+    ...inner,
+    fieldId: 'a.b:field.total',
+    relationId: 'a.b:relation.part_job',
+    lineQueryId: 'a.b:query.part_list',
+    aggregandTotal: inner,
+  };
+  const derived = {
+    fieldId: 'a.b:field.grand',
+    precision: 20,
+    scale: 2,
+    rounding: 'halfAwayFromZero' as const,
+    expression: { kind: 'field', fieldId: outer.fieldId } as never,
+  };
+  assert.deepEqual(
+    paperPathsOf(
+      { rollups: [outer], derivedTotals: [derived] },
+      derived.fieldId,
+    ),
+    [
+      { queryId: 'a.b:query.part_list', path: ['a.b:relation.part_job'] },
+      {
+        queryId: 'a.b:query.line_list',
+        path: ['a.b:relation.line_part', 'a.b:relation.part_job'],
+      },
+    ],
+  );
+});
+
+test('rows under rows and a sum are drawn over pages; a plain table is as before', async () => {
+  const input = {
+    name: 'Company',
+    identity: 'J-1',
+    paper: 'LETTER' as const,
+    ink: '#111111',
+    accent: '#222222',
+    logoDataUri: null,
+    pageNumbers: true,
+  };
+  const rows = Array.from({ length: 30 }, (_, n) => [`Section ${n}`, '1.00']);
+  const bytes = await renderDocumentPdf(
+    {
+      ...input,
+      blocks: [
+        {
+          kind: 'table',
+          title: 'Sections',
+          columns: ['Name', 'Price'],
+          rows,
+          total: ['Total', '30.00'],
+          under: {
+            columns: ['What'],
+            rows: rows.map((_, n) => [[`Part ${n}a`], [`Part ${n}b`]]),
+          },
+        },
+      ],
+    },
+    AbortSignal.timeout(20_000),
+  );
+  const text = documentPdfText(bytes);
+  const at = (words: string) => text.indexOf(words);
+  assert.ok(at('Section 0') < at('Part 0a') && at('Part 0b') < at('Section 1'));
+  assert.ok(at('Part 29b') > 0 && text.lastIndexOf('30.00') > at('Part 29b'));
+  // Digest of the same plain paper drawn by b07ff7aaa, before this packet.
+  const before = await renderDocumentPdf(
+    {
+      ...input,
+      blocks: [
+        { kind: 'heading', text: 'Quote' },
+        { kind: 'text', text: 'Name: Gate' },
+        {
+          kind: 'table',
+          title: 'Lines',
+          columns: ['Name', 'Price'],
+          rows: rows.concat(rows),
+        },
+      ],
+    },
+    AbortSignal.timeout(20_000),
+  );
+  assert.equal(
+    createHash('sha256').update(before).digest('hex'),
+    'dfdd1237b4d192b3d921fe0ec6cc8aebb345b5f4a90451f8937f4b5651f69c0e',
+  );
+});

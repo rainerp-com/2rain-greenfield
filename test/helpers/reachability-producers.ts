@@ -137,6 +137,7 @@ export const reachabilityProducers = [
     'test/unit/declare-clock-stages-customize.test.ts',
     'test/unit/declare-budget-customize.test.ts',
     'test/unit/money-asks.test.ts',
+    'test/unit/linked-paper.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-1.test.ts',

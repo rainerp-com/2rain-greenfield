@@ -458,7 +458,7 @@ import {
   broughtInPanel,
   checkedBills,
   foldedName,
-  MOST_BILLS,
+  MOST_BILLS as MOST_OPENING_BILLS,
   OPENING_BILLS,
   renderBillsForm,
   renderBillsResult,
@@ -7615,7 +7615,7 @@ async function bringInBills(
     return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
 
   const named = new Map<string, readonly string[]>();
-  for (const { who } of typed.rows.slice(0, MOST_BILLS)) {
+  for (const { who } of typed.rows.slice(0, MOST_OPENING_BILLS)) {
     const key = foldedName(who);
     if (!key || named.has(key) || !partyList) continue;
     const found = await recordPickerOptions(

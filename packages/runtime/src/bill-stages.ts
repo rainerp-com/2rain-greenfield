@@ -2,6 +2,7 @@ import {
   chosenBillStages,
   hasStageMeaning,
   isCalledOff,
+  isCancelledEnd,
   listOr,
 } from '../../canonical-model/src/bill-stages.js';
 import type { DocumentGenerationDeclaration } from '../../canonical-model/src/document-generation-schema.js';

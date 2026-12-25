@@ -22,12 +22,52 @@ export const DEFAULT_TEMPLATE_DATE_STYLE = 'medium' as const;
 export const unsupportedTemplateLayout =
   'This template layout cannot be edited in this form.';
 
+/** Fields and figures the form prints under the tables, at most. */
+export const UNDER_TABLES = 6;
+/** The word before a sum when nobody chose another. */
+export const DEFAULT_SUM_LABEL = 'Total';
+
+/** The order a table of records starts with: its line number, or its first
+ * printed column; a paper never prints them in no order at all. */
+const startingOrder = (
+  fields: readonly DocumentTemplateChoice[],
+  columns: readonly { readonly fieldId: string }[],
+) => ({
+  fieldId:
+    fields.find(
+      ({ fieldId, kind }) =>
+        kind === 'integerFieldType' && fieldId.endsWith('_line_number'),
+    )?.fieldId ?? columns[0]!.fieldId,
+  direction: 'ascending' as const,
+});
+
 export function canReviseTemplateInForm(
   revision: DocumentTemplateRevision,
   target: DocumentTemplateTarget,
 ): boolean {
   if (revision.layout[0]?.kind !== 'heading') return false;
-  const order = { heading: 0, text: 1, field: 2, table: 3 } as const;
+  // Fields that stand under a table or a worked-out figure are a group of
+  // their own, printed last (PAPERS-LINKED-1).
+  const order = {
+    heading: 0,
+    text: 1,
+    field: 2,
+    table: 3,
+    linkedTable: 4,
+    worked: 5,
+  } as const;
+  const rankOf = (index: number) =>
+    revision.layout[index]!.kind === 'field' &&
+    revision.layout
+      .slice(0, index)
+      .some(({ kind }) => order[kind] >= order.table)
+      ? order.worked
+      : order[revision.layout[index]!.kind];
+  if (
+    revision.layout.filter((_, index) => rankOf(index) === order.worked)
+      .length > UNDER_TABLES
+  )
+    return false;
   const header = target.queries.find(
     ({ queryId }) => queryId === revision.headerQueryId,
   );
@@ -46,12 +86,39 @@ export function canReviseTemplateInForm(
   return revision.layout.every((block, index) => {
     if (
       index > 0 &&
-      (order[block.kind] < order[revision.layout[index - 1]!.kind] ||
+      (rankOf(index) < rankOf(index - 1) ||
         (block.kind !== 'field' &&
+          block.kind !== 'worked' &&
           block.kind === revision.layout[index - 1]!.kind))
     )
       return false;
     if (block.kind === 'field') return hasField(header?.fields, block.fieldId);
+    if (block.kind === 'worked') return hasField(header.worked, block.fieldId);
+    if (block.kind === 'linkedTable') {
+      const linked = target.linked?.find(
+        ({ queryId, relationId }) =>
+          queryId === block.queryId && relationId === block.relationId,
+      );
+      const shown = (
+        rows: NonNullable<typeof block.lines>,
+        fields: readonly DocumentTemplateChoice[] | undefined,
+      ) =>
+        rows.columns.every(({ fieldId }) => hasField(fields, fieldId)) &&
+        rows.order !== undefined &&
+        hasField(fields, rows.order.fieldId);
+      const { lines } = block;
+      return (
+        shown(block, linked?.fields) &&
+        (!lines ||
+          shown(
+            lines,
+            linked?.lines.find(
+              ({ queryId, relationId }) =>
+                queryId === lines.queryId && relationId === lines.relationId,
+            )?.fields,
+          ))
+      );
+    }
     if (block.kind !== 'table') return true;
     const table = target.tables.find(
       ({ queryId, relationId }) =>
@@ -186,12 +253,39 @@ export function templatePatchFromForm(
         : null,
     });
   }
+  layout.push(...linkedTableFromForm(form, target, previous, labelled));
+  const workedLabel = labelled(
+    previous?.layout.filter((block) => block.kind === 'worked'),
+  );
+  for (const entry of selected('under_')) {
+    const [queryId, fieldId] = entry.split('/');
+    const figure =
+      queryId === headerQueryId &&
+      header.worked?.find((one) => one.fieldId === fieldId);
+    const field = figure
+      ? { fieldId: figure.fieldId, label: figure.label }
+      : fromHeader(entry);
+    layout.push(
+      figure
+        ? { kind: 'worked', ...field, label: workedLabel(field) }
+        : { kind: 'field', ...field, label: headerLabel(field) },
+    );
+  }
   // Refused here, not when somebody presses Generate PDF on a live record.
   for (const name of layout.flatMap((block) =>
-    block.kind === 'field'
+    block.kind === 'field' || block.kind === 'worked'
       ? [block.label]
-      : block.kind === 'table'
-        ? [block.label, ...block.columns.map((column) => column.label)]
+      : block.kind === 'table' || block.kind === 'linkedTable'
+        ? [
+            block.label,
+            ...block.columns.map((column) => column.label),
+            ...(block.kind === 'linkedTable'
+              ? [
+                  ...(block.sum ? [block.sum.label] : []),
+                  ...(block.lines?.columns ?? []).map((column) => column.label),
+                ]
+              : []),
+          ]
         : [],
   )) {
     const character = unprintableInPdf(name);
@@ -237,10 +331,150 @@ export function templatePatchFromForm(
   };
 }
 
+type Layout = DocumentTemplateRevision['layout'];
+type Labelled = (
+  prior: readonly { fieldId: string; label: string }[] | undefined,
+) => (field: { fieldId: string; label: string }) => string;
+
+/** PAPERS-LINKED-1: the form's table of linked records, or nothing. */
+function linkedTableFromForm(
+  form: Readonly<Record<string, string>>,
+  target: DocumentTemplateTarget,
+  previous: DocumentTemplateRevision | undefined,
+  labelled: Labelled,
+): Layout {
+  const chosen = (prefix: string) =>
+    Array.from({ length: 6 }, (_, index) => form[prefix + String(index)])
+      .filter((entry): entry is string => Boolean(entry))
+      .map((entry) => entry.split('/'));
+  const columns = chosen('linked_');
+  const lineColumns = chosen('linkedLine_');
+  if (!columns.length) {
+    if (lineColumns.length || form.linkedSum || form.linkedOrder)
+      throw new Error(
+        'Choose the columns of the linked records first; an order, a sum and the lines under them belong to that table.',
+      );
+    return [];
+  }
+  const [queryId, relationId] = columns[0]!;
+  const table = target.linked?.find(
+    (entry) => entry.queryId === queryId && entry.relationId === relationId,
+  );
+  if (!table) throw new Error('Choose records that link to this record.');
+  const pick = (
+    fields: readonly DocumentTemplateChoice[],
+    entry: readonly string[],
+    scope: readonly string[],
+  ) => {
+    const field = fields.find(({ fieldId }) => fieldId === entry.at(-1));
+    if (
+      !field ||
+      entry.length !== scope.length + 1 ||
+      scope.some((part, index) => entry[index] !== part)
+    )
+      throw new Error(
+        'Choose the columns, the order and the sum of one table from one list of linked records.',
+      );
+    return { fieldId: field.fieldId, label: field.label };
+  };
+  const rows = (
+    from: typeof table | (typeof table)['lines'][number],
+    entries: readonly (readonly string[])[],
+    scope: readonly string[],
+    order: string | undefined,
+    direction: string | undefined,
+    prior: readonly { fieldId: string; label: string }[] | undefined,
+  ) => {
+    const name = labelled(prior);
+    const shown = entries.map((entry) => {
+      const field = pick(from.fields, entry, scope);
+      return { ...field, label: name(field) };
+    });
+    if (new Set(shown.map(({ fieldId }) => fieldId)).size !== shown.length)
+      throw new Error('Show each column of a table once.');
+    return {
+      queryId: from.queryId,
+      relationId: from.relationId,
+      columns: shown,
+      order: order
+        ? {
+            fieldId: pick(from.fields, order.split('/'), scope).fieldId,
+            direction:
+              direction === 'descending'
+                ? ('descending' as const)
+                : ('ascending' as const),
+          }
+        : startingOrder(from.fields, shown),
+    };
+  };
+  const before = previous?.layout.find(
+    (block) =>
+      block.kind === 'linkedTable' &&
+      block.queryId === table.queryId &&
+      block.relationId === table.relationId,
+  );
+  const prior = before?.kind === 'linkedTable' ? before : undefined;
+  const scope = [table.queryId, table.relationId];
+  const own = rows(
+    table,
+    columns,
+    scope,
+    form.linkedOrder,
+    form.linkedOrderDirection,
+    prior?.columns,
+  );
+  const sum = form.linkedSum
+    ? pick(table.fields, form.linkedSum.split('/'), scope)
+    : null;
+  if (sum && !own.columns.some(({ fieldId }) => fieldId === sum.fieldId))
+    throw new Error('Show the column that is added up.');
+  const [, , lineQuery, lineRelation] = lineColumns[0] ?? [];
+  const under = table.lines.find(
+    (entry) => entry.queryId === lineQuery && entry.relationId === lineRelation,
+  );
+  if (lineColumns.length && !under)
+    throw new Error('Choose lines that stand under the linked records.');
+  if (!lineColumns.length && form.linkedLineOrder)
+    throw new Error('Choose the columns of the lines before their order.');
+  return [
+    {
+      kind: 'linkedTable',
+      label: form.linkedLabel?.trim() || table.label.slice(0, 80),
+      ...own,
+      ...(sum && {
+        sum: {
+          fieldId: sum.fieldId,
+          label: form.linkedSumLabel?.trim() || DEFAULT_SUM_LABEL,
+        },
+      }),
+      ...(under && {
+        lines: rows(
+          under,
+          lineColumns,
+          [...scope, under.queryId, under.relationId],
+          form.linkedLineOrder,
+          form.linkedLineOrderDirection,
+          prior?.lines?.columns,
+        ),
+      }),
+    },
+  ];
+}
+
 // ------------------------------------------------------------- the drafter
 
 const id = z.string().min(1).max(180);
 const ids = z.array(id).max(24);
+
+const linkedRowsEdit = {
+  columns: z.array(id).min(1).max(6),
+  order: z
+    .strictObject({
+      field: id,
+      direction: z.enum(['ascending', 'descending']),
+    })
+    .optional(),
+};
 
 /**
  * A structured edit of one listed template, or a new template (no
@@ -304,6 +538,37 @@ export const TemplateEditSchema = z.strictObject({
     .nullable()
     .optional()
     .describe('The line table; null removes it'),
+  linked: z
+    .strictObject({
+      relation: id.describe('A listed relation of records that link here'),
+      query: id.optional(),
+      label: z.string().trim().min(1).max(80).optional(),
+      ...linkedRowsEdit,
+      sum: id
+        .nullable()
+        .optional()
+        .describe('A shown number column to add up in a last row'),
+      sumLabel: z.string().trim().min(1).max(80).optional(),
+      lines: z
+        .strictObject({
+          relation: id.describe('A listed relation under those records'),
+          query: id.optional(),
+          ...linkedRowsEdit,
+        })
+        .nullable()
+        .optional()
+        .describe('Rows printed under each linked record'),
+    })
+    .nullable()
+    .optional()
+    .describe('A table of the records that link here; null removes it'),
+  under: z
+    .array(id)
+    .max(UNDER_TABLES)
+    .optional()
+    .describe(
+      'Printed under the tables, in order: listed header fields and worked-out figures (replaces the list)',
+    ),
   currencyField: id.nullable().optional(),
   format: z
     .strictObject({
@@ -470,11 +735,15 @@ export function draftDocumentTemplate(
         { kind: K }
       > => b.kind === kind,
     );
+  // Fields after the tables are the ones printed under them.
+  const under = (previous?.layout ?? []).findIndex(
+    ({ kind }) =>
+      kind === 'table' || kind === 'linkedTable' || kind === 'worked',
+  );
+  const above = under < 0 ? previous?.layout : previous?.layout.slice(0, under);
   let headerFields =
     edit.fields ??
-    (previous?.layout ?? []).flatMap((b) =>
-      b.kind === 'field' ? [b.fieldId] : [],
-    );
+    (above ?? []).flatMap((b) => (b.kind === 'field' ? [b.fieldId] : []));
   if (edit.fields && new Set(edit.fields).size !== edit.fields.length)
     throw new Error('Show each header field once.');
   if (edit.removeFields) {
@@ -585,6 +854,21 @@ export function draftDocumentTemplate(
     if (table.currencyFieldId) form.lineCurrency = line(table.currencyFieldId);
   }
 
+  linkedEditToForm(form, target, edit, block('linkedTable'));
+  const figures =
+    target.queries.find(({ queryId }) => queryId === headerQueryId)?.worked ??
+    [];
+  (
+    edit.under ??
+    (under < 0 ? [] : previous!.layout.slice(under)).flatMap((b) =>
+      b.kind === 'field' || b.kind === 'worked' ? [b.fieldId] : [],
+    )
+  ).forEach((fieldId, index) => {
+    form[`under_${index}`] = figures.some((one) => one.fieldId === fieldId)
+      ? `${headerQueryId}/${fieldId}`
+      : at(fieldId);
+  });
+
   const base = previous?.format ?? FORMAT_DEFAULTS;
   const set = edit.format ?? {};
   form.locale = set.locale ?? base.locale;
@@ -596,6 +880,85 @@ export function draftDocumentTemplate(
   if (edit.pageNumbers ?? previous?.pageNumbers ?? true)
     form.pageNumbers = 'on';
   return templatePatchFromForm(form, target);
+}
+
+/** PAPERS-LINKED-1: the drafter's linked table, written as the form's fields. */
+function linkedEditToForm(
+  form: Record<string, string>,
+  target: DocumentTemplateTarget,
+  edit: TemplateEdit,
+  prior:
+    | Extract<
+        DocumentTemplateRevision['layout'][number],
+        { kind: 'linkedTable' }
+      >
+    | undefined,
+): void {
+  const one = <T extends { queryId: string; relationId: string }>(
+    tables: readonly T[],
+    relation: string,
+    query: string | undefined,
+  ): T => {
+    const found = tables.filter(
+      ({ queryId, relationId }) =>
+        relationId === relation && (query === undefined || queryId === query),
+    );
+    if (found.length !== 1)
+      throw new Error(
+        found.length
+          ? `More than one list shows those records (${found.map(({ queryId }) => queryId).join(', ')}); name the one to use with "query".`
+          : 'Choose records listed as linking to this record type.',
+      );
+    return found[0]!;
+  };
+  const wanted =
+    edit.linked === undefined
+      ? prior && {
+          relation: prior.relationId,
+          query: prior.queryId,
+          label: prior.label,
+          columns: prior.columns.map(({ fieldId }) => fieldId),
+          order: prior.order && {
+            field: prior.order.fieldId,
+            direction: prior.order.direction,
+          },
+          sum: prior.sum?.fieldId,
+          sumLabel: prior.sum?.label,
+          lines: prior.lines && {
+            relation: prior.lines.relationId,
+            query: prior.lines.queryId,
+            columns: prior.lines.columns.map(({ fieldId }) => fieldId),
+            order: prior.lines.order && {
+              field: prior.lines.order.fieldId,
+              direction: prior.lines.order.direction,
+            },
+          },
+        }
+      : edit.linked;
+  if (!wanted) return;
+  const table = one(target.linked ?? [], wanted.relation, wanted.query);
+  const at = [table.queryId, table.relationId];
+  form.linkedLabel = wanted.label ?? '';
+  wanted.columns.forEach((fieldId, index) => {
+    form[`linked_${index}`] = [...at, fieldId].join('/');
+  });
+  if (wanted.order) {
+    form.linkedOrder = [...at, wanted.order.field].join('/');
+    form.linkedOrderDirection = wanted.order.direction;
+  }
+  if (wanted.sum) form.linkedSum = [...at, wanted.sum].join('/');
+  if (wanted.sumLabel) form.linkedSumLabel = wanted.sumLabel;
+  const { lines } = wanted;
+  if (!lines) return;
+  const under = one(table.lines, lines.relation, lines.query);
+  const below = [...at, under.queryId, under.relationId];
+  lines.columns.forEach((fieldId, index) => {
+    form[`linkedLine_${index}`] = [...below, fieldId].join('/');
+  });
+  if (lines.order) {
+    form.linkedLineOrder = [...below, lines.order.field].join('/');
+    form.linkedLineOrderDirection = lines.order.direction;
+  }
 }
 
 /** Retire a listed active template (the form's *Draft retirement*). */

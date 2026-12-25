@@ -10,6 +10,18 @@ const id = z
   );
 const label = z.string().trim().min(1).max(80);
 const field = z.strictObject({ fieldId: id, label });
+// PAPERS-LINKED-1: a table of records that link here, or stand under one.
+const linkedRows = {
+  queryId: id,
+  relationId: id,
+  columns: z.array(field).min(1).max(6),
+  order: z
+    .strictObject({
+      fieldId: id,
+      direction: z.enum(['ascending', 'descending']),
+    })
+    .optional(),
+};
 export const DocumentTemplateRevisionSchema = z.strictObject({
   schemaVersion: z.literal('v6'),
   templateId: id,
@@ -81,6 +93,15 @@ export const DocumentTemplateRevisionSchema = z.strictObject({
           parentRelationId: id,
           currencyFieldId: id.nullable(),
           columns: z.array(field).min(1).max(6),
+        }),
+        // PAPERS-LINKED-1: a figure the record's own read works out.
+        field.extend({ kind: z.literal('worked') }),
+        z.strictObject({
+          kind: z.literal('linkedTable'),
+          label,
+          ...linkedRows,
+          sum: field.optional(),
+          lines: z.strictObject(linkedRows).optional(),
         }),
       ]),
     )
@@ -170,14 +191,18 @@ export function templateFieldIds(revision: DocumentTemplateRevision): string[] {
         revision.identityFieldId,
         revision.currencyFieldId,
         ...revision.layout.flatMap((block) =>
-          block.kind === 'field'
+          block.kind === 'field' || block.kind === 'worked'
             ? [block.fieldId]
-            : block.kind === 'table'
-              ? [
-                  block.currencyFieldId,
-                  ...block.columns.map((column) => column.fieldId),
-                ]
-              : [],
+            : block.kind === 'linkedTable'
+              ? [...block.columns, ...(block.lines?.columns ?? [])].map(
+                  (column) => column.fieldId,
+                )
+              : block.kind === 'table'
+                ? [
+                    block.currencyFieldId,
+                    ...block.columns.map((column) => column.fieldId),
+                  ]
+                : [],
         ),
       ].filter((fieldId): fieldId is string => fieldId !== null),
     ),

@@ -159,6 +159,7 @@ function renderSource(input: DocumentPdfInput, outputLimit: number): string {
         if (y + headerHeight + 42 > bottom) page();
         text(block.title, 13, true, input.accent);
         cells(block.columns, headerHeight, true);
+        if (block.under || block.total) return grouped(block, headerHeight);
         for (const row of block.rows) {
           font(10, false, input.ink);
           const rowHeight = height(row);
@@ -169,6 +170,42 @@ function renderSource(input: DocumentPdfInput, outputLimit: number): string {
           }
           cells(row, rowHeight, false);
         }
+      }
+      // Rows with their own rows under them, and a sum in the last row.
+      function grouped(block, headerHeight) {
+        const bold = Boolean(block.under);
+        function row(values, left, size, heavy, color, before) {
+          const gap = 8;
+          const column = (width - left - gap * (values.length - 1)) / values.length;
+          font(size, heavy, color);
+          const tall = Math.max(...values.map((value) => pdf.heightOfString(value, { width: column })));
+          if (tall + headerHeight + 60 > bottom - 46) throw new Error('Table row exceeds a page');
+          if (y + tall + (before || 0) > bottom) {
+            page();
+            font(10, true, input.accent);
+            const again = Math.max(...block.columns.map((value) => pdf.heightOfString(value, {
+              width: (width - gap * (block.columns.length - 1)) / block.columns.length })));
+            block.columns.forEach((value, index) => {
+              const wide = (width - gap * (block.columns.length - 1)) / block.columns.length;
+              pdf.text(value, 46 + index * (wide + gap), y, { width: wide });
+            });
+            y += again + 6;
+            font(size, heavy, color);
+          }
+          values.forEach((value, index) => {
+            pdf.text(value, 46 + left + index * (column + gap), y, { width: column });
+          });
+          y += tall + 6;
+        }
+        block.rows.forEach((values, index) => {
+          const under = block.under ? block.under.rows[index] : [];
+          row(values, 0, 10, bold, input.ink, under.length ? 34 : 0);
+          if (!under.length) return;
+          row(block.under.columns, 14, 9, true, input.accent, 18);
+          for (const line of under) row(line, 14, 9, false, input.ink);
+          y += 4;
+        });
+        if (block.total) row(block.total, 0, 10, true, input.accent);
       }
       for (const block of input.blocks) {
         if (block.kind === 'table') table(block);
