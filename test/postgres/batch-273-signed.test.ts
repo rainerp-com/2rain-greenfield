@@ -230,7 +230,7 @@ test(
           );
           const tables = (await recordTables(pool))(SECTION);
           const changes: Readonly<
-            Record<string, (id: string) => Promise<unknown>>
+            Record<string, (id: string, line: string) => Promise<unknown>>
           > = {
             // Customize makes no action that sets this link later; a
             // hand-written design may have one.
@@ -239,15 +239,21 @@ test(
                 `UPDATE ${tables.name} SET ${tables.link('project')}=$1 WHERE record_id=$2`,
                 [other, id],
               ),
-            archived: async (id) =>
-              press(`${SECTION}_archive`, {
-                recordId: id,
-                expectedRevision: await revision(SECTION, id),
-              }),
+            // A section goes after its own lines, as on its page.
+            archived: async (id, line) => {
+              for (const [type, one] of [
+                [PRICE, line],
+                [SECTION, id],
+              ] as const)
+                await press(`${type}_archive`, {
+                  recordId: one,
+                  expectedRevision: await revision(type, one),
+                });
+            },
           };
           for (const [name, change] of Object.entries(changes)) {
             const { id, sections } = await signed(`Section ${name}`);
-            await change(sections[1]!.id);
+            await change(sections[1]!.id, sections[1]!.line);
             assert.match(
               await said(act(DEAL, id, 'close')),
               WAITS,
