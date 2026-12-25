@@ -57,9 +57,9 @@
       ]
     },
     {
-      "name": "direct-for-an-ended-record",
+      "name": "direct-for-a-cancelled-record",
       "file": "packages/postgres-provider/src/direct-delivery.ts",
-      "claim": "Nothing is delivered for a record that ended or was cancelled: its cost would land on it unseen.",
+      "claim": "Nothing is delivered for a record that is cancelled: its cost would land on it unseen.",
       "original": "  if (\n    !(await recordStandsAt(",
       "replacement": "  if (\n    !bound &&\n    !(await recordStandsAt(",
       "test": {
@@ -70,7 +70,7 @@
         {
           "file": "test/postgres/direct-delivery-doors.test.ts",
           "name": "refused in words, and nothing is written",
-          "expected": "has ended, so nothing can be delivered for it"
+          "expected": "is cancelled or archived, so nothing can be delivered for it"
         }
       ]
     },

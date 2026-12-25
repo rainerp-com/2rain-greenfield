@@ -1399,10 +1399,11 @@ export async function recordStandsAt(
   binding: LineStockBinding,
   company: string,
   hostId: string,
-  states: readonly string[],
+  states: readonly string[] | ((state: string) => boolean),
 ): Promise<boolean> {
   const field = stateFieldOf(catalog, binding);
-  if (!states.length || field === undefined) return false;
+  if ((typeof states !== 'function' && !states.length) || field === undefined)
+    return false;
   const storage = new LineStockStorage(target);
   const host = storage.entity(binding.host.entity);
   const found = await client.query<{ state: string | null }>(
@@ -1412,7 +1413,10 @@ export async function recordStandsAt(
         AND ${storage.archived(host)} IS NULL`,
     [hostId, company],
   );
-  return states.includes(String(found.rows[0]?.state));
+  const state = String(found.rows[0]?.state);
+  return typeof states === 'function'
+    ? found.rows.length > 0 && states(state)
+    : states.includes(state);
 }
 
 /**

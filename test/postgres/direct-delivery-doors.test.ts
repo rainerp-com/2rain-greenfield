@@ -23,6 +23,7 @@ import {
 } from '../helpers/direct-delivery-world.js';
 import {
   ARRIVAL,
+  changed,
   entity,
   JOB,
   ORDER,
@@ -43,8 +44,15 @@ test(
   'DROP-SHIP-1: every way to goods that go straight to the customer',
   { timeout: 900_000 },
   async (t) => {
-    // This owner's jobs also hold stock when they are opened.
-    const authored = withDirect(true);
+    // This owner's jobs also hold stock when they are opened, and "Cancel" says
+    // that it cancels: no stage means that by itself.
+    const authored = changed(withDirect(true), {
+      kind: 'extendLifecycle',
+      entity: entity(JOB),
+      states: [],
+      transitions: [],
+      meanings: [{ action: 'Cancel', cancels: true }],
+    });
     await withEphemeralPostgres(
       'direct-delivery-doors',
       async ({ connection, pool }) => {
@@ -205,7 +213,7 @@ test(
             await w.move(JOB, job.recordId, 'cancel');
             assert.match(
               await refusal(d.review(RECEIVE, truck)),
-              /Job R has ended, so nothing can be delivered for it/u,
+              /Job R is cancelled or archived, so nothing can be delivered for it/u,
             );
             assert.equal(await d.onHand(item), 0);
             assert.deepEqual(await d.moved(item), []);

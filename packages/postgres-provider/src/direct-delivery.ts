@@ -70,6 +70,8 @@ interface Operation {
   readonly permissionId?: string;
   readonly effect?: {
     readonly kind?: string;
+    readonly toStateId?: string;
+    readonly cancels?: boolean;
     readonly moves?: readonly { readonly entityId: string }[];
   };
   readonly documentPosting?: {
@@ -358,7 +360,10 @@ async function requireNeeded(
   company: string,
   named: boolean,
 ): Promise<void> {
-  const { binding, take, on } = bound;
+  const { binding, take } = bound;
+  // Said by the design alone: a stage that only a cancelling move leads to.
+  // "Finished" or a last stage says nothing about goods, so it refuses none.
+  const over = cancelledStates(catalog, binding);
   if (
     !(await recordStandsAt(
       client,
@@ -367,11 +372,11 @@ async function requireNeeded(
       binding,
       company,
       hostId,
-      on.arrivalStates,
+      (state) => !over.has(state),
     ))
   )
     return refuseDelivery(
-      `${hostName} has ended, so nothing can be delivered for it. Open it again, or take its line off the order's line and receive the goods into stock. Nothing was received.`,
+      `${hostName} is cancelled or archived, so nothing can be delivered for it. Bring it back first, or take its line off the order's line and receive the goods into stock. Nothing was received.`,
     );
   const storage = new LineStockStorage(target);
   const own = await readLinesOf(client, target, storage, binding, company, {
@@ -850,7 +855,32 @@ export async function markKept(
   return null;
 }
 
-/** The order of `line` stands where it can still bring something. */
+/** The stages of the customer's record that only moves marked as cancelling lead to. */
+function cancelledStates(
+  catalog: unknown,
+  { host }: LineStockBinding,
+): ReadonlySet<string> {
+  const moves = operationsOf(catalog).flatMap(({ operationId, effect: e }) =>
+    e?.kind === 'transitionStateEffect' && e.toStateId
+      ? [
+          {
+            to: e.toStateId,
+            // Back to the first stage starts the record again.
+            cancels:
+              e.cancels === true && !host.reopenMoves.includes(operationId),
+          },
+        ]
+      : [],
+  );
+  const others = new Set(moves.filter((m) => !m.cancels).map((m) => m.to));
+  return new Set(moves.map((m) => m.to).filter((to) => !others.has(to)));
+}
+
+/**
+ * The order of `line` can still bring something, as its design says it: it is
+ * still being written, or stands at a stage whose lines count as on order. At
+ * any other stage nothing is refused here; the press reads all of it again.
+ */
 function liveOrderSql(
   storage: LineStockStorage,
   view: RequestRuntimeView,
@@ -863,14 +893,14 @@ function liveOrderSql(
   const shape = orderedForBounds(view, target).find(
     (b) => b.on.relation === on.relation,
   )?.order;
-  const ended = (shape?.endedStates ?? [])
+  const live = [...(shape?.openStates ?? []), ...(shape?.draftStates ?? [])]
     .map((state) => `'${state.replaceAll("'", "''")}'`)
     .join(',');
   return `EXISTS (SELECT 1 FROM ${storage.table(header)} o
             WHERE o.${storage.id(header)} = ${line}.${storage.relation(orderLine, read.hostParentRelationId)}
               AND o.${storage.company(header)} = ${line}.${storage.company(orderLine)}
               AND o.${storage.archived(header)} IS NULL
-              ${shape && ended ? `AND o.${storage.column(header, shape.stateField)} NOT IN (${ended})` : ''})`;
+              ${shape && live ? `AND o.${storage.column(header, shape.stateField)} IN (${live})` : 'AND false'})`;
 }
 
 /**
