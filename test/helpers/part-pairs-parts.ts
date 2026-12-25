@@ -9,6 +9,7 @@
  * fills one when it can, the slot's first part fills it otherwise. A need
  * with a dot names one part, where only that choice will do.
  */
+import { listChange, structureMember } from './structure-fixture.js';
 import assert from 'node:assert/strict';
 
 import {
@@ -1091,6 +1092,62 @@ part(
       },
     ]);
   },
+);
+
+// MADE-PLAN-1: a record that makes an item from its parts at cost, and keeps
+// what they were planned to cost; then the plan that drafts it.
+const KITS = 'custom_kit_builds';
+part(
+  'stock.costPlan',
+  'Kits keep what their parts were planned to cost',
+  ['declareCostPlan', 'addRecordType', 'declareLineStock', 'declareItemFlow'],
+  (authored: Row) => {
+    const made = draftLinkedDocument(
+      authored,
+      entity('location'),
+      'Kit builds',
+      'exactDecimal',
+      {
+        linesLabel: 'Contents',
+        valueLabel: 'Count',
+        reference: { label: 'Product', target: ITEM },
+        stock: 'demandAndTakeWithCost',
+        recordCost: true,
+      },
+    ) as { readonly patches: readonly Row[] };
+    return set([
+      ...made.patches,
+      link(KITS, 'Kit', ITEM),
+      {
+        kind: 'addField',
+        entity: entity(KITS),
+        field: { label: 'Sets', type: 'number' },
+      },
+      {
+        kind: 'declareCostPlan',
+        entity: entity(KITS),
+        keeping: 'whenOpened',
+        stage: `${NS}:state.${KITS}_open`,
+      },
+    ]);
+  },
+);
+part(
+  'stock.madePlan',
+  'Kits and purchases, drafted from what open orders need',
+  ['declareMadePlan', 'addRecordType', 'declareStructure'],
+  set([
+    ...listChange().patches,
+    structureMember(),
+    {
+      kind: 'declareMadePlan',
+      entity: entity(KITS),
+      planning: 'fromOrders',
+      makes: relation(`${KITS}_kit`),
+      quantity: field(`${KITS}_sets`),
+    },
+  ]),
+  { needs: ['stock.bought', 'stock.costPlan'] },
 );
 
 // ---- Counting ----------------------------------------------------------------

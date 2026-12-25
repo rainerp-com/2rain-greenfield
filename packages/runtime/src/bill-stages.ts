@@ -1,6 +1,7 @@
 import {
   chosenBillStages,
   hasStageMeaning,
+  isCalledOff,
   isCancelledEnd,
   listOr,
 } from '../../canonical-model/src/bill-stages.js';
@@ -79,8 +80,9 @@ const movesOf = (view: View, entityId: string) =>
   );
 
 /**
- * SECTIONS-ONE-BILL-1: the stages in which a record of this type is cancelled
- * for good, by the same marks. The database reads them by the same rule
+ * SECTIONS-ONE-BILL-1: the stages in which a record of this type is cancelled,
+ * by the batch's one rule (`isCalledOff`). One that is brought back from there
+ * stands again. The database reads them by the same rule
  * (`docgen_raised_over`, 0308).
  */
 export function cancelledStagesOf(
@@ -90,7 +92,7 @@ export function cancelledStagesOf(
   const surfaces = (view.projections.surface.payload as Json | null)?.surfaces;
   const moves = movesOf(view, entityId);
   return [...new Set(moves.map(({ to }) => to))].filter((state) =>
-    isCancelledEnd(state, moves, hasStageMeaning(surfaces, state, 'blocked')),
+    isCalledOff(state, moves, hasStageMeaning(surfaces, state, 'blocked')),
   );
 }
 

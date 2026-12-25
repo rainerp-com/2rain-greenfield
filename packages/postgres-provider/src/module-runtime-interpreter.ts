@@ -1,4 +1,17 @@
 import {
+  madeLinks,
+  madeTotal,
+  madeTotalInputSql,
+  madeTotalPlan,
+  type MadeLinks,
+  type MadeTotal,
+  type MadeTotalPlan,
+} from './made-totals-read.js';
+import type {
+  CompiledMadeSource,
+  UnreadTotal,
+} from '../../canonical-model/src/made-totals.js';
+import {
   NOT_VISIBLE_TO_YOU,
   type OwnRecordsPlan,
 } from '../../canonical-model/src/role-reads.js';
@@ -747,6 +760,8 @@ interface RawRecord {
   rollupWithheld?: readonly string[];
   /** SMALL-GAPS-271: what still runs beside a total of clocked time. */
   rollupRunning?: Readonly<Record<string, RunningTime>>;
+  /** MADE-PLAN-1: totals with no value, and why. */
+  rollupUnread?: Readonly<Record<string, UnreadTotal>>;
   revision: number;
   values: Readonly<Record<string, ImmutableJsonValue>>;
 }
@@ -1535,6 +1550,8 @@ export class PostgresModuleRuntimeInterpreter
       request.definition.queryType === 'get'
         ? (request.definition.rollups ?? []).flatMap((total) =>
             total.source === 'timeEntries' ||
+            // MADE-PLAN-1: the links and the amounts are two reads as well.
+            total.source === 'made' ||
             total.aggregandTotal?.source === 'timeEntries'
               ? [total.fieldId]
               : [],
@@ -14544,6 +14561,7 @@ async function executeQueryOnClient(
           definition,
           request.rollups,
           request.view.release.releaseId,
+          request.view,
         )
       : [];
   let readScope = await verifyLegalEntityReadScope(
@@ -20839,11 +20857,15 @@ async function loadScopedRawRecord(
   const timeValues = rollups.some((plan) => timeTotalPlan(plan))
     ? await resolveTimeTotals(client, rollups, row)
     : undefined;
+  const madeValues = rollups.some((plan) => plan.made)
+    ? await resolveMadeTotals(client, rollups, row)
+    : undefined;
   const record = withRollupValues(
     rawRecord(entity, row),
     rollups,
     row,
     timeValues,
+    madeValues,
   );
   // The stated targets are read in the same statement as the record itself.
   return relationTargets.length
@@ -21017,6 +21039,8 @@ interface RollupReadPlan {
     readonly permissionId: string;
     readonly entityId: string;
   };
+  /** MADE-PLAN-1: `lines` is what is added; read after the record. */
+  readonly made?: MadeTotalPlan;
   /** TIME-TOTALS-1: a roll-up of clocked time reads at most this many. */
   readonly maximumLines?: number;
   readonly operator: 'sum' | 'count' | 'min' | 'max';
@@ -21045,7 +21069,8 @@ interface AggregateSpec {
   readonly fieldId: string;
   readonly lineEntityId: string;
   readonly relationId: string;
-  readonly source: 'lines' | 'link' | 'timeEntries';
+  readonly source: 'lines' | 'link' | 'timeEntries' | 'made';
+  readonly made?: CompiledMadeSource;
   readonly operator: 'sum' | 'count' | 'min' | 'max';
   /** TIME-TOTALS-1: the Time list permission a time source is read under. */
   readonly timePermissionId?: string;
@@ -21084,6 +21109,8 @@ function resolveAggregatePlan(
   entity: StorageEntity,
   spec: AggregateSpec,
   releaseId?: string,
+  /** MADE-PLAN-1: a get alone reads what a button made. */
+  view?: RequestRuntimeView,
 ): RollupReadPlan {
   const malformed = () =>
     failure(
@@ -21091,6 +21118,30 @@ function resolveAggregatePlan(
       'a total must read stored fields of the lines of a parent-scoped relation or of the records of a link',
       spec.fieldId,
     );
+  if (spec.source === 'made') {
+    if (
+      !spec.made ||
+      !view ||
+      (spec.operator !== 'sum' && spec.operator !== 'count') ||
+      spec.aggregandTotal ||
+      spec.filter ||
+      spec.window
+    )
+      throw malformed();
+    const lines = requiredEntity(storage, spec.lineEntityId);
+    const plan = madeTotalPlan(storage, entity, lines, spec.made, spec, view);
+    if (!plan) throw malformed();
+    return Object.freeze({
+      fieldId: spec.fieldId,
+      lines,
+      parentColumn: entity.recordIdentity.column,
+      aggregandColumn: null,
+      made: plan,
+      operator: spec.operator,
+      precision: spec.precision,
+      scale: spec.scale,
+    });
+  }
   // TIME-TOTALS-1: the record's own clocked time. Only a get reads it (the
   // compiler refuses it in a rule), with the release that pins its
   // permission; it reads no field, condition, window or inner total.
@@ -21226,13 +21277,20 @@ function rollupReadPlans(
   definition: SemanticQueryExecutionRequest['definition'],
   authorized: SemanticQueryExecutionRequest['rollups'],
   releaseId: string,
+  view: RequestRuntimeView,
 ): readonly RollupReadPlan[] {
   if (!definition.rollups?.length || !authorized) return [];
   const allowed = new Set(authorized.authorized);
   return definition.rollups
     .filter((rollup) => allowed.has(rollup.fieldId))
     .map((rollup) =>
-      resolveAggregatePlan(storage, entity, rollupSpec(rollup), releaseId),
+      resolveAggregatePlan(
+        storage,
+        entity,
+        rollupSpec(rollup),
+        releaseId,
+        view,
+      ),
     );
 }
 
@@ -21243,9 +21301,12 @@ function rollupSpec(rollup: CompiledRollup): AggregateSpec {
     lineEntityId: rollup.lineEntityId,
     relationId: rollup.relationId,
     source:
-      rollup.source === 'link' || rollup.source === 'timeEntries'
+      rollup.source === 'link' ||
+      rollup.source === 'timeEntries' ||
+      rollup.source === 'made'
         ? rollup.source
         : 'lines',
+    ...(rollup.made !== undefined ? { made: rollup.made } : {}),
     operator: rollup.operator ?? 'sum',
     ...(rollup.timePermissionId !== undefined
       ? { timePermissionId: rollup.timePermissionId }
@@ -21483,6 +21544,13 @@ function rollupSubquery(
   values: unknown[],
   anchorSql: WindowAnchorSql = (end) => qualified(recordAlias, end.column),
 ): string {
+  if (plan.made)
+    return madeTotalInputSql(
+      plan.made,
+      (column) => qualified(recordAlias, column),
+      qualified(recordAlias, record.recordIdentity.column),
+      companySql(recordAlias, record),
+    );
   // TIME-TOTALS-1: the record's own clocked time: the statement states the
   // record and its company; the hours are read after it, in that company.
   if (plan.time)
@@ -21625,14 +21693,32 @@ function withRollupValues(
   rollups: readonly RollupReadPlan[],
   row: QueryResultRow,
   timeValues?: ReadonlyMap<string, ReadTimeTotal | null>,
+  madeValues?: ReadonlyMap<string, MadeTotal>,
 ): RawRecord {
   if (!rollups.length) return record;
   const withheld: string[] = [];
   const running: Record<string, RunningTime> = {};
+  // MADE-PLAN-1: the record opens, and the total says why it has no value.
+  const unread: Record<string, UnreadTotal> = {};
   const totals = Object.fromEntries(
     rollups.map((plan, index) => {
       const value = row[`rollup_total_${String(index)}`];
       if (value === null || value === undefined) return [plan.fieldId, null];
+      if (plan.made) {
+        const made = madeValues?.get(plan.fieldId);
+        if (made === undefined)
+          throw failure(
+            'MODULE_QUERY_CONTRACT_INVALID',
+            'a total of what a button made was not read',
+            plan.fieldId,
+          );
+        if (made === 'withheld') withheld.push(plan.fieldId);
+        else if (typeof made === 'string') unread[plan.fieldId] = made;
+        else if (fitsRollup(plan, made.value))
+          return [plan.fieldId, made.value];
+        else unread[plan.fieldId] = 'tooLarge';
+        return [plan.fieldId, null];
+      }
       // TIME-TOTALS-1: read (or withheld whole) by resolveTimeTotals.
       if (timeTotalPlan(plan)) {
         const time = timeValues?.get(plan.fieldId);
@@ -21668,6 +21754,9 @@ function withRollupValues(
     ...(Object.keys(running).length
       ? { rollupRunning: Object.freeze(running) }
       : {}),
+    ...(Object.keys(unread).length
+      ? { rollupUnread: Object.freeze(unread) }
+      : {}),
   });
 }
 
@@ -21675,9 +21764,12 @@ function withRollupValues(
  * Obligation 5: a total that does not fit its declared precision is refused
  * by name, never shown truncated.
  */
-function checkedRollupText(plan: RollupReadPlan, text: string): string {
+function fitsRollup(plan: RollupReadPlan, text: string): boolean {
   const whole = text.replace(/^-/u, '').split('.')[0]!.replace(/^0+/u, '');
-  if (whole.length > plan.precision - plan.scale)
+  return whole.length <= plan.precision - plan.scale;
+}
+function checkedRollupText(plan: RollupReadPlan, text: string): string {
+  if (!fitsRollup(plan, text))
     throw failure(
       'MODULE_ROLLUP_VALUE_OVERFLOW',
       'the total does not fit its declared precision',
@@ -21842,6 +21934,48 @@ async function resolveTimeTotals(
   return values;
 }
 
+/** MADE-PLAN-1: the links by the runtime login, the amounts by the module role,
+ * in the read's own snapshot. */
+async function resolveMadeTotals(
+  memoised: PoolClient,
+  rollups: readonly RollupReadPlan[],
+  row: QueryResultRow,
+): Promise<ReadonlyMap<string, MadeTotal>> {
+  const asked = rollups.flatMap((plan, index) => {
+    const value = row[`rollup_total_${String(index)}`];
+    return plan.made && value !== null && value !== undefined
+      ? [{ fieldId: plan.fieldId, plan, made: plan.made, value }]
+      : [];
+  });
+  const values = new Map<string, MadeTotal>();
+  if (!asked.length) return values;
+  const client = unmemoised(memoised);
+  const linked = new Map<string, MadeLinks>();
+  await MODULE_RUNTIME_READ_ROLE.restore(client, true);
+  let failed = false;
+  try {
+    for (const { fieldId, plan, made, value } of asked)
+      linked.set(
+        fieldId,
+        await madeLinks(client, made, value, plan.operator === 'count'),
+      );
+  } catch (error) {
+    failed = true;
+    throw error;
+  } finally {
+    if (!failed) await MODULE_RUNTIME_READ_ROLE.assume(client, true);
+  }
+  for (const { fieldId, plan, made, value } of asked)
+    values.set(
+      fieldId,
+      await madeTotal(client, made, value, linked.get(fieldId)!, {
+        count: plan.operator === 'count',
+        scale: plan.scale,
+      }),
+    );
+  return values;
+}
+
 /** The same read with these totals withheld whole. */
 function withoutTotals<
   R extends
@@ -21896,6 +22030,7 @@ function withRollups(
   const values: Record<string, ImmutableJsonValue> = { ...dto.values };
   // TIME-TOTALS-1: a total the record's statement withheld is withheld here.
   const withheld = [...rollups.withheld];
+  const unread: Record<string, UnreadTotal> = { ...record.rollupUnread };
   for (const fieldId of rollups.authorized)
     if (record.rollupWithheld?.includes(fieldId)) withheld.push(fieldId);
     else values[fieldId] = record.rollupValues?.[fieldId] ?? null;
@@ -21930,12 +22065,20 @@ function withRollups(
         total.fieldId,
       );
     values[total.fieldId] = outcome.kind === 'value' ? outcome.value : null;
+    // What is left of a total that has no value says the same.
+    const [why] = [...derivedOperandIds(total.expression)].flatMap(
+      (operand) => unread[operand] ?? [],
+    );
+    if (why && values[total.fieldId] === null) unread[total.fieldId] = why;
   }
   return Object.freeze({
     ...dto,
     values: Object.freeze(values),
     ...(withheld.length ? { withheldFieldIds: Object.freeze(withheld) } : {}),
     ...runningOf(record, rollups.authorized, derivedTotals, withheld),
+    ...(Object.keys(unread).length
+      ? { unreadTotals: Object.freeze(unread) }
+      : {}),
   });
 }
 

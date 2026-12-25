@@ -1002,6 +1002,7 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
   'screen addLineHours': { kind: 'addDerivedValue', status: { member: true } },
   'screen showTotal': { kind: 'addDerivedValue', status: { member: true } },
   'screen addTimeTotal': { kind: 'addDerivedValue', status: { member: true } },
+  'screen addMadeTotal': { kind: 'addDerivedValue', status: { member: true } },
   // UNIVERSAL-CALCULATIONS-1: the formula editor drafts addDerivedValue,
   // which the drafter emits directly (listed at the RATED-SOURCES-1 merge).
   'screen addFormula': { kind: 'addDerivedValue', status: { member: true } },
@@ -1605,6 +1606,11 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // SMALL-GAPS-271: the same form; parity is asserted in
   // declare-ordered-cost-customize.test.ts and case OC01.
   'declareOrderedCost',
+  // MADE-PLAN-1: the same form; parity is asserted in
+  // declare-made-plan-customize.test.ts and case MP01.
+  'declareMadePlan',
+  // declare-cost-plan-customize.test.ts and case CP01.
+  'declareCostPlan',
   // LABOUR-COST-2: the same declarative descriptor form; form-drafter parity
   // is asserted in declare-labour-cost-customize.test.ts.
   'declareLabourCost',

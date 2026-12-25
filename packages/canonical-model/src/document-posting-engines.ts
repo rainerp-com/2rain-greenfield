@@ -107,6 +107,7 @@ import {
   hasLineStockHold,
   hasLineStockHoldHistory,
   hasLineStockDirect,
+  hasCostPlan,
   hasLineStockOrderedOn,
   hasLineStockWaits,
   hasLineStockReturnChoices,
@@ -116,6 +117,7 @@ import {
   LINE_STOCK_TAKE_IN_OPERATION_READER,
   LINE_STOCK_HOLD_HISTORY_OPERATION_READER,
   LINE_STOCK_DIRECT_OPERATION_READER,
+  COST_PLAN_OPERATION_READER,
   LINE_STOCK_ORDERED_ON_OPERATION_READER,
   LINE_STOCK_WAITS_OPERATION_READER,
   LINE_STOCK_RETURN_CHOICE_OPERATION_READER,
@@ -429,6 +431,7 @@ export function postingOperationReaderFloors(
     declared.push(LINE_STOCK_DIRECT_OPERATION_READER);
   if (hasLineStockWaits(revision))
     declared.push(LINE_STOCK_WAITS_OPERATION_READER);
+  if (hasCostPlan(revision)) declared.push(COST_PLAN_OPERATION_READER);
   // TIME-CLOCK: a runtime below rung 104 would run a clock without its rules.
   if (hasTimeClock(revision)) declared.push(TIME_CLOCK_OPERATION_READER);
   // CLOCK-FIX-1: a runtime below rung 209 does not know where a clock may start.

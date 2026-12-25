@@ -82,6 +82,8 @@ const HISTORY: Answers = {
     open_item_target_sources stock_clearing_entitlements
     stock_cost_additions stock_finish_sources stock_finishes
     supplier_credit_claims`),
+  'what its parts were planned to cost, kept once when it was opened; it keeps the name it had':
+    words('cost_plans'),
   'what happened to a booking, a link, a clock or a record; nobody acts on it again':
     words(`
     booking_class_membership_changes booking_history booking_use_revisions
@@ -446,6 +448,8 @@ const TAKES: Record<keyof LineStockBinding['host'], string> = {
   hold: 'asked: the reservation names the part and its record, while it is live',
   orderedOn:
     'asked: the "For" link of an order\'s line, until the order is closed',
+  costPlan:
+    'kept as planned then: it names the part of that day, as its issues do',
 };
 test('every part of a take from stock has an answer', () => {
   assert.equal(new Set(Object.values(TAKES)).size, Object.keys(TAKES).length);

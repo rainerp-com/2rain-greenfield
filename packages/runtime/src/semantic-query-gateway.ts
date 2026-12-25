@@ -27,9 +27,12 @@ import {
 import type { OpenItemLedgerBinding } from '../../canonical-model/src/open-item-history.js';
 import type { RecordProfitabilityPosting } from '../../canonical-model/src/record-profitability.js';
 import type { FinishStanding } from '../../canonical-model/src/stock-finish.js';
+import type { CostPlanStanding } from '../../canonical-model/src/cost-plan.js';
+import type { UnreadTotal } from '../../canonical-model/src/made-totals.js';
 import type { CalendarCoverage } from './calendar-window.js';
 import {
   derivedOperandIds,
+  isMadeRollup,
   isTimeEntryRollup,
   parseCompiledDerivedTotals,
   parseCompiledRollups,
@@ -211,6 +214,8 @@ export interface SemanticRecordDto {
       };
   /** MAKE-STOCK-1: only on a record whose goods go into stock at its cost. */
   readonly finishedGoods?: FinishStanding;
+  /** MADE-PLAN-1: what its parts were planned to cost, beside what they did. */
+  readonly costPlan?: CostPlanStanding;
   readonly costObjectProfitAndLoss?:
     | { readonly status: 'withheld' }
     | {
@@ -291,6 +296,8 @@ export interface SemanticRecordDto {
    * running time is not in it either, and how much of it that is, is not known.
    */
   readonly runningTime?: Readonly<Record<string, RunningTime | null>>;
+  /** MADE-PLAN-1: totals the reader may read that have no value, and why. */
+  readonly unreadTotals?: Readonly<Record<string, UnreadTotal>>;
 }
 
 /** Clocks that are still running, and their hours until now. */
@@ -3002,7 +3009,8 @@ async function authorizeRollups(
       {
         // G13: the aggregand, filter and window fields of the children.
         fieldIds: rollupChildFieldIds(rollup),
-        relationIds: new Set([rollup.relationId]),
+        // MADE-PLAN-1: found by the button's own stored link, not a relation.
+        relationIds: new Set(isMadeRollup(rollup) ? [] : [rollup.relationId]),
         label: false,
       },
       scope,
@@ -3016,6 +3024,26 @@ async function authorizeRollups(
         rollup.lineQueryId,
       );
     let allowed = read.decision === 'ALLOW' && read.predicateAccepted;
+    // MADE-PLAN-1: an invoice's stage and currency are its own, so who may
+    // not list the invoices is told nothing of their lines either.
+    if (isMadeRollup(rollup) && rollup.made.kind === 'billed')
+      for (const queryId of [
+        rollup.made.documentQueryId,
+        // A count of invoices is not lowered by a credit.
+        ...(rollup.operator === 'count' ? [] : rollup.made.creditQueryIds),
+      ]) {
+        if (!allowed) break;
+        const read = await authorizeDependentRead(
+          currentPolicy,
+          view,
+          queryId,
+          { fieldIds: new Set(), relationIds: new Set(), label: false },
+          scope,
+          'registeredSemanticDependentReadPolicyInput',
+          observePredicateReceipt,
+        );
+        allowed = read.decision === 'ALLOW' && read.predicateAccepted;
+      }
     // ROLLUPS-S1: a total of totals also reads the inner total's own
     // children; withheld unless that list is readable too, never partial.
     const inner = rollup.aggregandTotal;

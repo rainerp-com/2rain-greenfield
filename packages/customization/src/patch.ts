@@ -42,6 +42,8 @@ import { BudgetPatch } from './change-kinds/declare-budget.js';
 import { OrderedCostPatch } from './change-kinds/declare-ordered-cost.js';
 import { ChangeHistoryPatch } from './change-kinds/declare-change-history.js';
 import { BuyingOrdersPatch } from './change-kinds/declare-buying-orders.js';
+import { CostPlanPatch } from './change-kinds/declare-cost-plan.js';
+import { MadePlanPatch } from './change-kinds/declare-made-plan.js';
 import { NumberingPatch } from './change-kinds/declare-numbering.js';
 import { DayClockPatch, TimeCorrectionsPatch } from './clock-patches.js';
 import { ClockStagesPatch } from './change-kinds/declare-clock-stages.js';
@@ -862,6 +864,8 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   PreparedBillsPatch,
   BuyingOrdersPatch,
   MonthlyBooksPatch,
+  MadePlanPatch,
+  CostPlanPatch,
   NumberingPatch,
   ClockStagesPatch,
   TimeCorrectionsPatch,

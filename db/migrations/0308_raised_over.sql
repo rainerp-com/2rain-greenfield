@@ -1,10 +1,11 @@
 -- SECTIONS-ONE-BILL-1 (docs/execution/packets/SECTIONS-ONE-BILL-1.md): a raised record that was
--- cancelled for good makes room for another one, as one that was archived does since 0160.
--- "Cancelled for good" is the rule of the bill buttons (canonical-model bill-stages.ts): in the
--- live release no action leaves its stage, and the owner marked the stage as Blocked or every
--- action into it as cancelling the record. It is read here, in the release and the record's own
--- table, so a caller still cannot let go of a record that stands. A stage whose name only says
--- so frees nothing.
+-- cancelled makes room for another one, as one that was archived does since 0160. "Cancelled" is
+-- the batch's one rule (canonical-model bill-stages.ts, isCalledOff): in the live release every
+-- action into its stage is marked as cancelling the record, or no action leaves it and the owner
+-- marked it as Blocked. It is read here, in the release and the record's own table, so a caller
+-- still cannot let go of a record that stands. A stage whose name only says so frees nothing.
+-- One that is brought back stands again, only while no other stands in its place; its row in the
+-- store is locked by the press and by the move, so of the two at one moment one is refused.
 -- docgen_release_raised is 0160's text and docgen_restore_raised 0274's, each with "archived"
 -- widened to "over". No row is changed, no right added or widened, no signature changed.
 CREATE FUNCTION north_star_internal.docgen_raised_over(target_entity text, targets uuid[]) RETURNS uuid[]
@@ -29,10 +30,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     WHERE s.id = state_field LIMIT 1;
   IF state_column !~ '^[a-z][a-z0-9_]{0,62}$' THEN RAISE EXCEPTION 'docgen.raisedUnbound'; END IF;
   SELECT array_agg(DISTINCT m->>'toStateId') INTO ended FROM jsonb_array_elements(moves) m
-    WHERE NOT EXISTS (SELECT FROM jsonb_array_elements(moves) o WHERE o->>'fromStateId' = m->>'toStateId')
-      AND ((SELECT bool_and(coalesce((o->>'cancels')::boolean, false))
+    WHERE (SELECT bool_and(coalesce((o->>'cancels')::boolean, false))
               FROM jsonb_array_elements(moves) o WHERE o->>'toStateId' = m->>'toStateId')
-        OR EXISTS (SELECT FROM jsonb_array_elements(coalesce(north_star_internal.ledger_release_projection(released,
+      OR (NOT EXISTS (SELECT FROM jsonb_array_elements(moves) o WHERE o->>'fromStateId' = m->>'toStateId')
+        AND EXISTS (SELECT FROM jsonb_array_elements(coalesce(north_star_internal.ledger_release_projection(released,
               'northstar.compiler:projection-family.surface-manifest')->'surfaces', '[]'::jsonb)) s,
             jsonb_array_elements(CASE jsonb_typeof(s->'list'->'columns') WHEN 'array' THEN s->'list'->'columns' ELSE '[]'::jsonb END) c,
             jsonb_array_elements(CASE jsonb_typeof(c->'statusRoles') WHEN 'array' THEN c->'statusRoles' ELSE '[]'::jsonb END) r
@@ -59,6 +60,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       FROM jsonb_array_elements(platform.document_storage(t, e)->'entities') v
       WHERE v->>'entityId' = target_entity AND v->>'lifecycle' = 'active')
     THEN RAISE EXCEPTION 'docgen.releaseRefused'; END IF;
+  PERFORM FROM platform.docgen_raised_records d
+    WHERE (d.tenant_id, d.environment_id) = (t, e) AND d.target_entity_id = target_entity
+      AND d.target_record_id = ANY(ids) AND d.released_at IS NULL ORDER BY d.target_record_id FOR UPDATE;
   archived := cardinality(north_star_internal.docgen_raised_over(target_entity, ids));
   IF archived <> (SELECT count(DISTINCT x) FROM unnest(ids) x) THEN RAISE EXCEPTION 'docgen.releaseRefused'; END IF;
   UPDATE platform.docgen_raised_records d SET released_at = clock_timestamp()
@@ -75,8 +79,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF t IS NULL OR e IS NULL THEN RAISE EXCEPTION 'docgen.raisedUnbound'; END IF;
   SELECT * INTO claim FROM platform.docgen_raised_records d
     WHERE (d.tenant_id, d.environment_id) = (t, e) AND d.target_entity_id = target_entity
-      AND d.target_record_id = target AND d.released_at IS NOT NULL;
-  IF NOT FOUND THEN RETURN true; END IF;
+      AND d.target_record_id = target FOR UPDATE;
+  IF NOT FOUND OR claim.released_at IS NULL THEN RETURN true; END IF;
   PERFORM north_star_internal.docgen_lock_source(claim.legal_entity_id, claim.source_record_id);
   -- What stands in its place, if anything: live refuses; one that is over (archived or
   -- cancelled, not yet released by a press) is released here.

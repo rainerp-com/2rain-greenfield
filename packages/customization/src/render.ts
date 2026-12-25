@@ -173,6 +173,9 @@ import { preparedBillsSentences } from './apply/declare-prepared-bills.js';
 import { orderedCostSentences } from './apply/declare-ordered-cost.js';
 import { buyingOrdersSentences } from './apply/declare-buying-orders.js';
 import { openingBillsSentences } from './apply/opening-bills.js';
+import { madeTotalOffers, madeTotalWords } from './made-totals-draft.js';
+import { costPlanSentences } from './apply/declare-cost-plan.js';
+import { madePlanSentences } from './apply/declare-made-plan.js';
 import { stockCostChangeSentences } from './stock-cost-words.js';
 import { lineFillSentences } from './line-fill.js';
 import { documentEmailChangeSentences } from './document-email-offers.js';
@@ -852,6 +855,15 @@ export function renderReleaseDiff(input: {
     to as unknown as Json,
   ))
     lines.push(sentence);
+  // MADE-PLAN-1: what open orders still need, planned beside them.
+  for (const sentence of madePlanSentences(
+    from as unknown as Json,
+    to as unknown as Json,
+  ))
+    lines.push(sentence);
+  lines.push(
+    ...costPlanSentences(from as unknown as Json, to as unknown as Json),
+  );
   // FREIGHT-COST-1: a bill whose costs a person may add to stock.
   for (const sentence of stockCostChangeSentences(from, to))
     lines.push(sentence);
@@ -1992,6 +2004,13 @@ export function renderReleaseDiff(input: {
         (total.source as Json | undefined)?.kind === 'timeEntries',
     );
   const aggregateLine = (entry: Json): string => {
+    const made = entry.source as Json | undefined;
+    if (made?.kind === 'made') {
+      const type = madeTotalOffers(to)
+        .find((offer) => offer.entityId === entry.entityId)
+        ?.makes.find((m) => m.entityId === made.entityId);
+      return `the ${entry.operator === 'count' ? 'number' : 'sum'} of ${entry.aggregandFieldId === undefined ? '' : `“${valueLabel(String(entry.aggregandFieldId))}” of `}${type ? madeTotalWords(type) : 'what its own buttons made'}; a person who may not read them is told so instead of a figure`;
+    }
     if ((entry.source as Json | undefined)?.kind === 'timeEntries')
       return entry.operator === 'count'
         ? 'the count of the time entries clocked on it that have ended (open clocks are not counted); “Hidden” to anyone who cannot see its time'

@@ -35,6 +35,74 @@
           "expected": "the books refused two payments with one yes"
         }
       ]
+    },
+    {
+      "name": "b271-delivery-serves-the-waiting",
+      "claim": "Goods a supplier delivers straight to the customer never lie free, so no waiting line gets them.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "        this.#binding.holds &&\n        !straight\n",
+      "replacement": "        this.#binding.holds\n",
+      "test": {
+        "files": ["test/postgres/batch-271-waiting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-271-waiting.test.ts",
+          "name": "two jobs wait; a delivery to the customer and its undo leave them as they are",
+          "expected": "goods on their way to a customer were held for a waiting line"
+        }
+      ]
+    },
+    {
+      "name": "b271-opening-stock-serves-nobody",
+      "claim": "Opening stock is free goods like an arrival's: the oldest line that waits gets it in the same transaction.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "        await serve(await applyReliefs(), hosts, parsed.sourceId);\n",
+      "replacement": "        await applyReliefs();\n",
+      "test": {
+        "files": ["test/postgres/batch-271-waiting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-271-waiting.test.ts",
+          "name": "opening stock: 6 come, 4 and 2 wait for them, and its undo takes them back",
+          "expected": "opening stock did not go to the lines that wait"
+        }
+      ]
+    },
+    {
+      "name": "b271-cancelled-with-a-way-back",
+      "claim": "One rule for cancelled: a stage only cancelling actions lead to, also where a record may be brought back, for the button and for the total.",
+      "file": "packages/runtime/src/bill-stages.ts",
+      "original": "    isCalledOff(state, moves, hasStageMeaning(surfaces, state, 'blocked')),\n  );\n",
+      "replacement": "    isCancelledEnd(state, moves, hasStageMeaning(surfaces, state, 'blocked')),\n  );\n",
+      "test": {
+        "files": ["test/postgres/batch-271-cancelled.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-271-cancelled.test.ts",
+          "name": "a request cancelled and made again counts once, and so does one brought back",
+          "expected": "a cancelled request that may come back stands in the way"
+        }
+      ]
+    },
+    {
+      "name": "b271-waiting-lines-open-for-staff",
+      "claim": "A signed-in owner cannot say from which step lines get free stock by themselves before that has had its own review; the database closes it as the worker does.",
+      "file": "db/migrations/0316_made_total.sql",
+      "original": "      ('extendLifecycle','$.**.waitsFrom'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "the worker and SQL close the same parts, at any depth and for every one of them",
+          "expected": "extendLifecycle"
+        }
+      ]
     }
   ]
 }

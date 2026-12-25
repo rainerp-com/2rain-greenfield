@@ -14,6 +14,8 @@ import { budgetKind } from './declare-budget.js';
 import { orderedCostKind } from './declare-ordered-cost.js';
 import { changeHistoryKind } from './declare-change-history.js';
 import { buyingOrdersKind } from './declare-buying-orders.js';
+import { costPlanKind } from './declare-cost-plan.js';
+import { madePlanKind } from './declare-made-plan.js';
 import { numberingKind } from './declare-numbering.js';
 import { clockStagesKind } from './declare-clock-stages.js';
 import { timeCorrectionsKind } from './declare-time-corrections.js';
@@ -40,6 +42,8 @@ export { budgetKind } from './declare-budget.js';
 export { orderedCostKind } from './declare-ordered-cost.js';
 export { changeHistoryKind } from './declare-change-history.js';
 export { buyingOrdersKind } from './declare-buying-orders.js';
+export { costPlanKind } from './declare-cost-plan.js';
+export { madePlanKind } from './declare-made-plan.js';
 export { numberingKind } from './declare-numbering.js';
 export { startingValueKind } from './declare-starting-value.js';
 export { clockStagesKind } from './declare-clock-stages.js';
@@ -85,6 +89,8 @@ export const CHANGE_KINDS = Object.freeze([
   preparedBillsKind,
   buyingOrdersKind,
   monthlyBooksKind,
+  madePlanKind,
+  costPlanKind,
   numberingKind,
   clockStagesKind,
   timeCorrectionsKind,

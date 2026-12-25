@@ -30,6 +30,9 @@ import type { OrderedCostOffer } from './change-kinds/declare-ordered-cost.js';
 import type { ChangeHistoryOffer } from './change-kinds/declare-change-history.js';
 import type { BuyingOrdersOffer } from './change-kinds/declare-buying-orders.js';
 import type { OpeningBillsOffer } from './apply/opening-bills.js';
+import { madeTotalOffers, type MadeTotalOffer } from './made-totals-draft.js';
+import type { CostPlanOffer } from './change-kinds/declare-cost-plan.js';
+import type { MadePlanOffer } from './change-kinds/declare-made-plan.js';
 import type { NumberingOffer } from './change-kinds/declare-numbering.js';
 import type { TimeCorrectionsOffer } from './change-kinds/declare-time-corrections.js';
 import type { DayClockOffer } from './change-kinds/declare-day-clock.js';
@@ -423,6 +426,10 @@ export interface CustomizationTargets {
   readonly changeHistoryOffers?: readonly ChangeHistoryOffer[];
   readonly buyingOrdersOffers?: readonly BuyingOrdersOffer[];
   readonly openingBillsOffers?: readonly OpeningBillsOffer[];
+  readonly madePlanOffers?: readonly MadePlanOffer[];
+  readonly costPlanOffers?: readonly CostPlanOffer[];
+  /** MADE-PLAN-1: what a record's buttons make, to total on the record. */
+  readonly madeTotals?: readonly MadeTotalOffer[];
   readonly numberingOffers?: readonly NumberingOffer[];
   readonly startingValueOffers?: readonly StartingValueOffer[];
   readonly clockStagesOffers?: readonly ClockStagesOffer[];
@@ -2170,6 +2177,7 @@ function formOffers(definition: unknown): {
   timeBilling?: readonly TimeBillingTarget[];
   collect?: readonly CollectTarget[];
   salesTax?: readonly SalesTaxTarget[];
+  madeTotals?: readonly MadeTotalOffer[];
   documentGenerations?: readonly DocumentGenerationTarget[];
   bookingSlotTasks?: readonly BookingSlotTasksTarget[];
   bookingSlotStock?: readonly SlotStockTarget[];
@@ -2253,6 +2261,11 @@ function formOffers(definition: unknown): {
     () => wordedButtons(definition),
     [],
   );
+  const madeTotals = safe(
+    'totals of what a button made',
+    () => madeTotalOffers(definition),
+    [],
+  );
   const timeBilling = safe(
     'clocked time billing',
     () => timeBillingTargets(definition),
@@ -2310,6 +2323,7 @@ function formOffers(definition: unknown): {
     ...(shareBilling.length ? { shareBilling } : {}),
     ...(worded.length ? { wordedButtons: worded } : {}),
     ...(timeBilling.length ? { timeBilling } : {}),
+    ...(madeTotals.length ? { madeTotals } : {}),
     ...(collect.length ? { collect } : {}),
     ...(salesTax.length ? { salesTax } : {}),
     ...(documentGenerations.length ? { documentGenerations } : {}),

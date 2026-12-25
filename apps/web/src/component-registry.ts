@@ -1,5 +1,10 @@
 import { NOT_SHOWN_FOR_ROLE } from '../../../packages/canonical-model/src/role-reads.js';
 import { startsAsNote } from './starting-value-words.js';
+import {
+  COST_PLAN_HEADS,
+  costPlanWords,
+  type ClockedHours,
+} from '../../../packages/canonical-model/src/cost-plan.js';
 import { finishStandingWords } from '../../../packages/canonical-model/src/stock-finish.js';
 import {
   journalReversalWords,
@@ -853,6 +858,8 @@ export type SurfaceDataRenderState =
         readonly href: string;
         readonly label: string;
       }[];
+      /** MADE-PLAN-1: what open orders still need, beside it. */
+      readonly planForMade?: string;
       readonly bookingSetActions?: string;
       /** LINKED-STEP S1 (note §7): the linked hand-overs this record shows. */
       readonly linkedStepRuns?: string;
@@ -6905,6 +6912,7 @@ function renderCostObjectProfitAndLoss(
   invoiced = '',
   linked = '',
   billed?: RecordInvoiced,
+  clocked?: ClockedHours,
 ): string {
   const report = record?.costObjectProfitAndLoss;
   if (!report) return '';
@@ -6950,10 +6958,33 @@ function renderCostObjectProfitAndLoss(
           .join('') +
         '</div>'
       : '') +
+    renderCostPlan(record?.costPlan, clocked) +
     invoiced +
     renderLabourCost(record) +
     (one ? renderOneMargin(parts) : '') +
     linked +
+    '</section>'
+  );
+}
+
+/** MADE-PLAN-1: planned when it was opened, the cost so far, the difference. */
+function renderCostPlan(
+  standing: SemanticRecordDto['costPlan'],
+  clocked: ClockedHours | undefined,
+): string {
+  if (!standing) return '';
+  const { rows, notes } = costPlanWords(standing, clocked);
+  return (
+    '<section class="cost-plan" aria-label="Planned and actual cost"><h3>Planned and actual cost</h3>' +
+    (rows.length
+      ? `<table><thead><tr>${COST_PLAN_HEADS.map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${rows
+          .map(
+            (row) =>
+              `<tr>${row.map((cell, k) => `<td data-label="${COST_PLAN_HEADS[k]!}">${escapeHtml(cell)}</td>`).join('')}</tr>`,
+          )
+          .join('')}</tbody></table>`
+      : '') +
+    notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('') +
     '</section>'
   );
 }
@@ -7387,6 +7418,7 @@ function renderSections(context: SurfaceComponentContext): string {
           renderOrderedCost(context) + renderInvoiced(context),
           renderLinkedFigures(context),
           context.data.invoiced,
+          context.data.composition?.clocked,
         ) +
         renderRecordChanges(context)
       : '';

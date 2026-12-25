@@ -146,6 +146,8 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareBuyingOrders',
   'declareMonthlyBooks',
   'declareOrderedCost',
+  'declareMadePlan',
+  'declareCostPlan',
   'declareStartingValue',
   'declareResourceBlock',
   'declareResourceEligibility',
@@ -196,7 +198,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
   untilOwnReview: {
     addRecordType: ['pricedLines'],
     declareLifecycle: ['receiveStock', 'sendStockBack', 'progress'],
-    extendLifecycle: ['stock', 'cancels'],
+    // WAITING-STOCK-1: from which step lines get free stock with nobody pressing.
+    extendLifecycle: ['stock', 'cancels', 'waitsFrom'],
     addLinkedStep: ['madeBy'],
     declareLineStock: ['beforeApproval'],
     declareDocumentGeneration: ['perLinked', 'share', 'kind=unusedTime'],
@@ -215,6 +218,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     addBookingSlotTasks: ['corrections', 'dates'],
     // SMALL-GAPS-271: a list cut by the records its rows link to.
     saveListView: ['link'],
+    // MADE-PLAN-1: what was billed so far, and what is left, as a value.
+    addDerivedValue: ['kind=made'],
   },
 });
 
