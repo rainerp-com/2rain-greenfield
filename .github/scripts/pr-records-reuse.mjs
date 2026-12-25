@@ -60,6 +60,8 @@ export function recordsOnly(git, from, to) {
     '--raw',
     '--no-abbrev',
     '--no-renames',
+    // A pointer that .gitmodules says to ignore is a change all the same.
+    '--ignore-submodules=none',
     '-z',
     from,
     to,
@@ -269,6 +271,13 @@ export async function lookupPrReuse({ git, get, head, baseSha, number }) {
     return {
       reuse: false,
       reason: `${source.candidate}..${head} is not records-only`,
+    };
+  // The merge now under test must differ from the merge the source tested in
+  // records only: git carries an edit of a record that main moved elsewhere.
+  if (!recordsOnly(git, mergedTree(source.candidate), 'HEAD'))
+    return {
+      reuse: false,
+      reason: `the tree under test and the tree of run ${source.run.id} differ in more than records`,
     };
   return {
     reuse: true,

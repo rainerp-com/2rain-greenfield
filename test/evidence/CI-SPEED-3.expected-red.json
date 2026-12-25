@@ -546,6 +546,42 @@
           "expected": "performance names the records"
         }
       ]
+    },
+    {
+      "name": "ci-speed-3-tree-under-test",
+      "claim": "Condition 3: the merge now under test may differ from the merge the source tested in packet records only; an edit that git carries into a moved file runs full.",
+      "file": ".github/scripts/pr-records-reuse.mjs",
+      "original": "  if (!recordsOnly(git, mergedTree(source.candidate), 'HEAD'))\n",
+      "replacement": "  if (!mergedTree(source.candidate))\n",
+      "test": {
+        "files": ["test/architecture/pr-records-reuse.test.ts"],
+        "namePattern": "a record edit that the merge carries into another file never reuses"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/pr-records-reuse.test.ts",
+          "name": "a record edit that the merge carries into another file never reuses",
+          "expected": "edit carried into a moved file reused"
+        }
+      ]
+    },
+    {
+      "name": "ci-speed-3-hidden-submodule",
+      "claim": "Condition 2: a moved submodule pointer is a change, even when .gitmodules says to ignore it.",
+      "file": ".github/scripts/pr-records-reuse.mjs",
+      "original": "    '--ignore-submodules=none',\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/architecture/pr-records-reuse.test.ts"],
+        "namePattern": "a moved submodule pointer that .gitmodules hides never reuses"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/pr-records-reuse.test.ts",
+          "name": "a moved submodule pointer that .gitmodules hides never reuses",
+          "expected": "hidden submodule pointer reused"
+        }
+      ]
     }
   ]
 }

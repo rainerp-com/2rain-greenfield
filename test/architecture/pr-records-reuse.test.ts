@@ -794,6 +794,70 @@ test('a source whose merge commit does not hold the real merge of base and P nev
   assert.match(failing.reason ?? '', /merge-tree failed/u);
 });
 
+// A source for any base and head: its full dispatch, merge commit and jobs.
+function answersOn(w: ReturnType<typeof world>, base: string, head: string) {
+  const merged = w.merge(base, head);
+  return {
+    runs: { [head]: [fullRun(merged, head)] },
+    commits: { [merged]: w.answerFor(merged) },
+    jobs: { 41: jobsFor(merged) },
+  };
+}
+
+test('a record edit that the merge carries into another file never reuses', async (t) => {
+  const w = world(t);
+  // Main moved the record; the branch started before that and still edits it.
+  w.raw('checkout', '-q', 'main');
+  const base = w.commit('main moved the record', () => {
+    mkdirSync(join(w.dir, 'test/fixtures'), { recursive: true });
+    w.raw('mv', record, 'test/fixtures/A.txt');
+  });
+  const answers = answersOn(w, base, w.previous);
+  const tested = w.raw('rev-parse', 'HEAD^{tree}');
+  w.raw('checkout', '-q', 'packet/LANE-1');
+  const head = recordEdit(w);
+  const decision = await decideAt(w, { head, base, get: recorded(answers) });
+  // The commit is records-only, but what is under test differs elsewhere.
+  assert.equal(
+    w.raw('diff', '--name-status', w.previous, head),
+    `M\t${record}`,
+  );
+  assert.equal(
+    w.raw('diff', '--name-status', tested, 'HEAD'),
+    'M\ttest/fixtures/A.txt',
+  );
+  assert.equal(decision.reuse, false, 'edit carried into a moved file reused');
+  assert.match(decision.reason ?? '', /tree under test/u);
+});
+
+test('a moved submodule pointer that .gitmodules hides never reuses', async (t) => {
+  const w = world(t);
+  const pointer = (sha: string) =>
+    w.raw('update-index', '--add', '--cacheinfo', `160000,${sha},vendor/x`);
+  w.raw('checkout', '-q', 'packet/LANE-1');
+  w.write(
+    '.gitmodules',
+    '[submodule "x"]\n\tpath = vendor/x\n\turl = ./x\n\tignore = all\n',
+  );
+  w.raw('add', '.gitmodules');
+  pointer(w.base);
+  w.raw('commit', '-q', '-m', 'submodule');
+  const previous = w.raw('rev-parse', 'HEAD');
+  const answers = answersOn(w, w.base, previous);
+  w.raw('checkout', '-q', 'packet/LANE-1');
+  w.write(record, '# LANE-1\nCI tier: full x\n');
+  w.raw('add', record);
+  pointer(w.previous);
+  w.raw('commit', '-q', '-m', 'record and pointer');
+  const head = w.raw('rev-parse', 'HEAD');
+  assert.match(
+    w.raw('diff', '--raw', '--ignore-submodules=none', previous, head),
+    /^:160000 160000 .*\tvendor\/x$/mu,
+  );
+  const decision = await decideAt(w, { head, get: recorded(answers) });
+  assert.equal(decision.reuse, false, 'hidden submodule pointer reused');
+});
+
 test('a red run of the same code on a later page of the listing still refuses', async (t) => {
   const w = world(t);
   const { answers, mergePrev, run } = sourceFor(w);
