@@ -4,6 +4,7 @@ import {
   budgetType,
   isBudget,
 } from '../helpers/company-budget-fixture.js';
+import { KEEPING, PLANNING_DAYS, withoutPlan } from '../helpers/made-plan.js';
 import { WORKSHOP, shopWithPlan } from '../helpers/work-plan-shop.js';
 import {
   DUE,
@@ -592,6 +593,14 @@ const buyableOrders = withoutBuying() as Base;
 const retiredOrders = structuredClone(buyableOrders);
 declaration(retiredOrders, 'entities', 'entityId', BUYING.entity).lifecycle =
   'retired';
+const plannable = withoutPlan() as Base;
+const retiredPlannable = structuredClone(plannable);
+declaration(
+  retiredPlannable,
+  'entities',
+  'entityId',
+  PLANNING_DAYS.entity,
+).lifecycle = 'retired';
 const retiredRepeatBilled = structuredClone(billedAgreements);
 declaration(
   retiredRepeatBilled,
@@ -1836,6 +1845,22 @@ const cases = {
     change: { ...BUYING },
     code: 'RETIRED_TARGET',
     subject: BUYING.entity,
+  },
+  // MADE-PLAN-1: likewise the one whose planned cost is kept.
+  declareCostPlan: {
+    source: plannable,
+    conflict: retiredPlannable,
+    change: { ...KEEPING },
+    code: 'RETIRED_TARGET',
+    subject: KEEPING.entity,
+  },
+  // MADE-PLAN-1: a retired kind of record identifies it.
+  declareMadePlan: {
+    source: plannable,
+    conflict: retiredPlannable,
+    change: { ...PLANNING_DAYS },
+    code: 'RETIRED_TARGET',
+    subject: PLANNING_DAYS.entity,
   },
   // NUMBER-OWN-1: a retired record type identifies it.
   declareNumbering: {

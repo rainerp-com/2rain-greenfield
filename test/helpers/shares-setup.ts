@@ -63,5 +63,9 @@ const billing: Step = {
   },
 };
 /** Its design: the customer bill, the payment and the credit of bill lines. */
-export const sharesInitial = () =>
-  billInitialWith({ after: [projects, billing] }, 'payment', 'lineCredit');
+export const sharesInitial = (more: readonly Step[] = []) =>
+  billInitialWith(
+    { after: [projects, billing, ...more] },
+    'payment',
+    'lineCredit',
+  );

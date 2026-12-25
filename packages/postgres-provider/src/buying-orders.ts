@@ -33,7 +33,14 @@ import {
   type PastSupplier,
 } from '../../canonical-model/src/buying-orders.js';
 import { hasStageMeaning } from '../../canonical-model/src/bill-stages.js';
-import { stockSettlementRead } from '../../canonical-model/src/item-flow.js';
+import {
+  stockSettlementRead,
+  type ItemFlowRead,
+} from '../../canonical-model/src/item-flow.js';
+import type {
+  MadePlanRead,
+  WorkToMake,
+} from '../../canonical-model/src/made-plan.js';
 import { openedRecordKey } from '../../runtime/src/opened-record-run.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -62,6 +69,12 @@ import {
   readable,
 } from './line-stock-position-read.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import {
+  makingMarks,
+  makingShape,
+  readMadePlan,
+  type MakingShape,
+} from './made-plan-read.js';
 import {
   withRecordWrite,
   withRecordWriterChildRequest,
@@ -94,20 +107,15 @@ interface Shape extends BuyingOrders {
   readonly came: Parameters<typeof cameOnOrderLineSql>[1] | null;
 }
 
-function shapeOf(
+/** The stages of a record whose lines count in a flow: those that count, those
+ * on the way there, and those after which it was really placed. */
+function stagesOf(
   view: RequestRuntimeView,
-  target: StorageTargetPayloadV1,
-): Shape | null {
-  const into = buyingOrdersOf(view.projections.surface.payload);
-  const parent =
-    into &&
-    target.relations.find((r) => r.relationId === into.flow.parentRelationId);
-  if (!into || !parent) return null;
-  const { flow } = into;
-  const catalog = view.projections.operation.payload as {
+  flow: ItemFlowRead,
+): Pick<Shape, 'open' | 'before' | 'placed'> {
+  const { operations } = view.projections.operation.payload as {
     readonly operations?: readonly Row[];
   };
-  const { operations } = catalog;
   const { surfaces } = view.projections.surface.payload as {
     readonly surfaces?: readonly Row[];
   };
@@ -177,14 +185,7 @@ function shapeOf(
       towards.has(state) &&
       (!cancelled.has(state) || starting.has(state)),
   );
-  const came =
-    flow.settledStockOperationId === undefined
-      ? null
-      : stockSettlementRead(catalog, flow.settledStockOperationId);
   return {
-    ...into,
-    entityId: parent.targetEntityId,
-    lineEntityId: parent.sourceEntityId,
     open,
     before: new Set(before),
     placed: new Set(
@@ -193,6 +194,32 @@ function shapeOf(
           open.has(state) || (!unplaced.has(state) && !cancelled.has(state)),
       ),
     ),
+  };
+}
+
+function shapeOf(
+  view: RequestRuntimeView,
+  target: StorageTargetPayloadV1,
+): Shape | null {
+  const into = buyingOrdersOf(view.projections.surface.payload);
+  const parent =
+    into &&
+    target.relations.find((r) => r.relationId === into.flow.parentRelationId);
+  if (!into || !parent) return null;
+  const { flow } = into;
+  const stages = stagesOf(view, flow);
+  const came =
+    flow.settledStockOperationId === undefined
+      ? null
+      : stockSettlementRead(
+          view.projections.operation.payload,
+          flow.settledStockOperationId,
+        );
+  return {
+    ...into,
+    entityId: parent.targetEntityId,
+    lineEntityId: parent.sourceEntityId,
+    ...stages,
     came: came?.direction === 'supply' ? came : null,
   };
 }
@@ -364,13 +391,33 @@ function countedLines(
   };
 }
 
+/** MADE-PLAN-1: where the plan makes such records, what is being made of an
+ * item is part of its mark, so neither press makes the other's need twice. */
+async function marksOf(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  shape: Shape,
+  making: MakingShape | null,
+  company: string,
+  itemIds: readonly string[],
+  lines: readonly OrderLine[],
+): Promise<(itemId: string) => string> {
+  const made = making
+    ? await makingMarks(client, target, making, company, itemIds)
+    : null;
+  return (itemId) =>
+    `${markOf(shape, byItem(lines, itemId))}${made ? made(itemId) : ''}`;
+}
 const recordOf = (key: string, index: number) =>
   openedRecordKey(key, `order-${String(index)}-record`);
+const workOf = (key: string, index: number) =>
+  openedRecordKey(key, `work-${String(index)}-record`);
 const madeBefore = async (
   client: PoolClient,
   view: RequestRuntimeView,
   operationId: string,
   key: string,
+  part = 'order-0',
 ) =>
   (
     await client.query(
@@ -380,7 +427,7 @@ const madeBefore = async (
         view.tenantId,
         view.environmentId,
         operationId,
-        openedRecordKey(key, 'order-0'),
+        openedRecordKey(key, part),
       ],
     )
   ).rowCount === 1;
@@ -413,6 +460,8 @@ export function buyingOrders(
         return false;
     return true;
   };
+  const making = (view: RequestRuntimeView, target: StorageTargetPayloadV1) =>
+    makingShape(view, target, (flow) => stagesOf(view, flow));
   const createOf = (view: RequestRuntimeView, entityId: string) => {
     const found = parsePinnedOperationCatalog(
       view.projections.operation.payload,
@@ -493,9 +542,21 @@ export function buyingOrders(
       );
       const leftOut = await leftOutOf(view, target, shape, company, itemIds);
       if (!itemIds.length) return { today, facts: new Map(), leftOut };
-      const lines = await moduleRead(pool, view, (client) =>
-        linesOf(client, target, shape, company, itemIds),
-      );
+      const { lines, mark } = await moduleRead(pool, view, async (client) => {
+        const lines = await linesOf(client, target, shape, company, itemIds);
+        return {
+          lines,
+          mark: await marksOf(
+            client,
+            target,
+            shape,
+            making(view, target),
+            company,
+            itemIds,
+            lines,
+          ),
+        };
+      });
       const factorOf = await unitFactors(
         pool,
         queries,
@@ -592,7 +653,7 @@ export function buyingOrders(
               ...countedLines(shape, own, unit, (entered) =>
                 factorOf(itemId, entered, unit),
               ),
-              mark: markOf(shape, own),
+              mark: mark(itemId),
               suppliers: known,
               ...(plans.get(itemId) ?? {
                 preferredSupplierId: null,
@@ -603,6 +664,64 @@ export function buyingOrders(
         },
       );
       return { today, facts: new Map(facts), leftOut };
+    },
+
+    /** MADE-PLAN-1: what the plan makes, and what must be known to make it;
+     * null without a plan in this release. */
+    async plans(view: RequestRuntimeView) {
+      const target = await storageOf(pool, view);
+      const work = making(view, target);
+      const places = (entityId: string, fieldId: string) =>
+        target.entities
+          .find((e) => e.entityId === entityId)
+          ?.columns.find((c) => c.canonicalFieldId === fieldId)?.fieldContract
+          .bounds.scale ?? 0;
+      return (
+        work && {
+          entityId: work.entityId,
+          placeEntityId: work.place ? storedTarget(target, work.place) : null,
+          due: work.due !== undefined,
+          neededOn: work.neededOn !== undefined,
+          quantityPlaces: places(work.entityId, work.quantity),
+          partPlaces: places(work.lineEntityId, work.flow.quantityFieldId),
+          createOperationIds: [
+            createOf(view, work.entityId).operationId,
+            createOf(view, work.lineEntityId).operationId,
+          ],
+        }
+      );
+    },
+
+    /** What open orders need, beside the figures of the worklist. */
+    async plan(
+      view: RequestRuntimeView,
+      company: string,
+      units: ReadonlyMap<string, string>,
+    ): Promise<MadePlanRead> {
+      const target = await storageOf(pool, view);
+      const work = making(view, target);
+      return work
+        ? readMadePlan(pool, queries, view, target, work, company, units)
+        : 'withheld';
+    },
+
+    /** The records to make something this very form made before, or null. */
+    async worked(
+      view: RequestRuntimeView,
+      key: string,
+      works: number,
+    ): Promise<readonly string[] | null> {
+      const work = making(view, await storageOf(pool, view));
+      if (!work || !works) return null;
+      const { operationId } = createOf(view, work.entityId);
+      const made = await withTrustedRequestRead(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        (client) => madeBefore(client, view, operationId, key, 'work-0'),
+      );
+      return made
+        ? Array.from({ length: works }, (_, index) => workOf(key, index))
+        : null;
     },
 
     /** The orders this very form made before, or null: it then answers with
@@ -633,11 +752,15 @@ export function buyingOrders(
       key: string,
       items: ReadonlyMap<string, string>,
       orders: readonly OrderToMake[],
+      /** MADE-PLAN-1: drafts that make something, in the same press. */
+      works: readonly WorkToMake[] = [],
     ): Promise<BuyingPress> {
       const target = await storageOf(pool, view);
       const shape = shapeOf(view, target);
+      const work = making(view, target);
       if (!shape || !(await mayRead(view, company, shape)))
         return { status: 'withheld' };
+      if (works.length && !work) return { status: 'withheld' };
       const header = createOf(view, shape.entityId);
       const line = createOf(view, shape.lineEntityId);
       const context = trustedContextForRequestRuntimeView(view);
@@ -681,7 +804,18 @@ export function buyingOrders(
         await writeTogether(pool, context, async () => {
           await withRecordWrite(pool, context, async (client) => {
             // This very form was sent before: its writes answer for themselves.
-            if (await madeBefore(client, view, header.operationId, key)) return;
+            if (
+              orders.length
+                ? await madeBefore(client, view, header.operationId, key)
+                : await madeBefore(
+                    client,
+                    view,
+                    createOf(view, work!.entityId).operationId,
+                    key,
+                    'work-0',
+                  )
+            )
+              return;
             const itemIds = [...items.keys()].sort();
             for (const itemId of itemIds)
               await client.query(
@@ -698,9 +832,10 @@ export function buyingOrders(
             const now = await withModuleRuntimeRole(client, () =>
               linesOf(client, target, shape, company, itemIds),
             );
-            const changed = itemIds.filter(
-              (id) => markOf(shape, byItem(now, id)) !== items.get(id),
+            const mark = await withModuleRuntimeRole(client, () =>
+              marksOf(client, target, shape, work, company, itemIds, now),
             );
+            const changed = itemIds.filter((id) => mark(id) !== items.get(id));
             if (changed.length) throw new ItemsChanged(changed);
           });
           for (const [index, order] of orders.entries()) {
@@ -756,6 +891,50 @@ export function buyingOrders(
                 },
               );
           }
+          if (work)
+            for (const [index, one] of works.entries()) {
+              const recordId = workOf(key, index);
+              await create(
+                createOf(view, work.entityId).operationId,
+                `work-${String(index)}`,
+                {
+                  recordId,
+                  legalEntityId: company,
+                  values: values([
+                    [work.name, one.name],
+                    [work.quantity, one.quantity],
+                    [work.due, one.due],
+                  ]),
+                  relations: values([
+                    [work.makes, one.itemId],
+                    [work.place, one.placeId],
+                    [work.partsList, one.listId],
+                  ]),
+                },
+              );
+              for (const [at, part] of one.parts.entries())
+                await create(
+                  createOf(view, work.lineEntityId).operationId,
+                  `work-${String(index)}-line-${String(at)}`,
+                  {
+                    recordId: openedRecordKey(
+                      key,
+                      `work-${String(index)}-line-${String(at)}-record`,
+                    ),
+                    legalEntityId: company,
+                    values: values([
+                      [work.lineNumber, String(at + 1)],
+                      [work.description, part.item],
+                      [work.unit, part.unit],
+                      [work.flow.quantityFieldId, part.quantity],
+                    ]),
+                    relations: values([
+                      [work.flow.parentRelationId, recordId],
+                      [work.flow.itemRelationId, part.itemId],
+                    ]),
+                  },
+                );
+            }
         });
       } catch (error) {
         if (error instanceof ItemsChanged)
@@ -769,6 +948,11 @@ export function buyingOrders(
           supplierId: order.supplierId,
           name: order.name,
           lines: order.lines.length,
+        })),
+        works: works.map((one, index) => ({
+          recordId: workOf(key, index),
+          name: one.name,
+          lines: one.parts.length,
         })),
       };
     },

@@ -13,6 +13,7 @@
  */
 // Kept free of the database world so unit tests can read the cases.
 import { BUYING, orderTypeChange } from '../helpers/buying-orders.js';
+import { KEEPING, planBase, PLANNING_DAYS } from '../helpers/made-plan.js';
 import { EMAIL, quoteTypes } from '../helpers/document-email-changes.js';
 import { DUE, dueTypes } from '../helpers/due-changes.js';
 import type { RatePlanPrices } from './rate-plan-pricing.js';
@@ -140,6 +141,8 @@ export type Expectation =
         | 'dueAgain'
         | 'documentEmail'
         | 'buyingOrders'
+        | 'madePlan'
+        | 'costPlan'
         | 'numbering';
       readonly entity: string;
       /** Drafted member keys and the value each must have. */
@@ -992,6 +995,40 @@ export const BUILD_CASES: readonly BuildCase[] = [
         supplier: BUYING.supplier,
         price: BUYING.price,
         amount: BUYING.amount,
+      },
+    },
+  },
+  // MADE-PLAN-1: what a job was planned to cost, beside what it cost.
+  {
+    id: 'CP01',
+    split: 'test',
+    category: 'follow-up',
+    base: planBase(),
+    request:
+      'When one of our Jobs is opened, keep what its parts are planned to cost, and show it on the job beside what it really cost.',
+    expect: {
+      outcome: 'costPlan',
+      entity: KEEPING.entity,
+      parts: { keeping: KEEPING.keeping, stage: KEEPING.stage },
+    },
+  },
+  // MADE-PLAN-1: what open orders need, through the parts lists.
+  {
+    id: 'MP01',
+    split: 'test',
+    category: 'follow-up',
+    base: planBase(),
+    request:
+      'Show me what we still have to make and buy for all open orders, through our parts lists, and let me draft Jobs for what we make. A job says what it Makes and How many, it should be Ready by the day we need it, and Client orders say Needed on.',
+    expect: {
+      outcome: 'madePlan',
+      entity: PLANNING_DAYS.entity,
+      parts: {
+        planning: PLANNING_DAYS.planning,
+        makes: PLANNING_DAYS.makes,
+        quantity: PLANNING_DAYS.quantity,
+        due: PLANNING_DAYS.due,
+        neededOn: PLANNING_DAYS.neededOn,
       },
     },
   },
@@ -3755,6 +3792,8 @@ export function scoredKinds(c: BuildCase): readonly string[] {
   if (e.outcome === 'dueAgain') return ['declareDue'];
   if (e.outcome === 'documentEmail') return ['declareDocumentEmail'];
   if (e.outcome === 'buyingOrders') return ['declareBuyingOrders'];
+  if (e.outcome === 'madePlan') return ['declareMadePlan'];
+  if (e.outcome === 'costPlan') return ['declareCostPlan'];
   if (e.outcome === 'numbering') return ['declareNumbering'];
   if (e.outcome === 'openItemPosting') return ['declareOpenItemPosting'];
   if (e.outcome === 'postingRule') return ['addPostingRule'];
@@ -4262,6 +4301,8 @@ export function dueDraftProblem(
         | 'dueAgain'
         | 'documentEmail'
         | 'buyingOrders'
+        | 'madePlan'
+        | 'costPlan'
         | 'numbering';
     }
   >,
@@ -4275,9 +4316,13 @@ export function dueDraftProblem(
         ? 'declareDocumentEmail'
         : expect.outcome === 'buyingOrders'
           ? 'declareBuyingOrders'
-          : expect.outcome === 'numbering'
-            ? 'declareNumbering'
-            : 'declareDue';
+          : expect.outcome === 'madePlan'
+            ? 'declareMadePlan'
+            : expect.outcome === 'costPlan'
+              ? 'declareCostPlan'
+              : expect.outcome === 'numbering'
+                ? 'declareNumbering'
+                : 'declareDue';
   if (member?.kind !== kind || member.entity !== expect.entity)
     return `The accepted change is not one ${kind} on the requested record type.`;
   const wrong = Object.entries(expect.parts).filter(

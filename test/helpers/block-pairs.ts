@@ -75,7 +75,13 @@ export const BLOCKS = {
   },
   stock: {
     label: 'Stock by lines',
-    kinds: ['declareLineStock', 'declareItemFlow', 'declareBuyingOrders'],
+    kinds: [
+      'declareLineStock',
+      'declareItemFlow',
+      'declareBuyingOrders',
+      'declareMadePlan',
+      'declareCostPlan',
+    ],
     engines: ['stock-posting'],
   },
   count: {
@@ -1622,10 +1628,10 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     ],
     [
       'calc',
-      'refused',
-      'The amount owed is written by the platform, not by a formula.',
-      CM + 'open-item.ts',
-      'The core writes this figure when the item is issued; it is not a total or derived value read from lines.',
+      'together',
+      'A record totals what its button billed, less issued credits. Limit: the amount owed itself is written by the platform, not by a formula.',
+      T + 'made-totals-credited.test.ts',
+      'what was billed so far less what issued credit notes took back',
     ],
     [
       'view',
@@ -2147,7 +2153,6 @@ export const CAUSES = {
     pairs: [
       'stage+owed',
       'stage+cost',
-      'owed+calc',
       'books+time',
       'time+assist',
       'due+owed',
@@ -2249,6 +2254,7 @@ export const CHOICES = {
   'total reads': {
     relationId: ['link+calc', 'line+calc', 'stage+calc'],
     timeEntries: ['time+calc'],
+    made: ['raise+calc', 'owed+calc'],
   },
   /** What "A reading of a meter" names on a record type. */
   'a reading names': {
