@@ -155,8 +155,8 @@
       "name": "lc2-formula-reads-rates",
       "claim": "A calculated value (formula or total) cannot read pay rates or labour: its time source is clocked seconds only (claim 5).",
       "file": "packages/customization/src/derived-value.ts",
-      "original": "      source: z.strictObject({ kind: z.literal('timeEntries') }).optional(),",
-      "replacement": "      source: z.strictObject({ kind: z.enum(['timeEntries', 'payRates']) }).optional(),",
+      "original": "          z.strictObject({ kind: z.literal('timeEntries') }),\n",
+      "replacement": "          z.strictObject({ kind: z.enum(['timeEntries', 'payRates']) }),\n",
       "test": {
         "files": ["test/unit/labour-cost-routes.test.ts"]
       },
