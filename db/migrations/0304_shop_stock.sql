@@ -113,9 +113,10 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
     WHERE d.expires_on IS NOT NULL
 $$;
 -- May this person bring stock in there? Whoever may post one of the documents that do (a receipt, an adjustment, a
--- transfer, a count, or an owner's own document that receives) may say how long a lot is good. The provider that
--- posts them names those operations of the live release; each one's own right is asked here, as its posting asks it
--- (0104).
+-- transfer, a count, or an owner's own document that receives) may say how long a lot is good. The server that
+-- posts them chooses those operations of the live release, never the person who asks; each one's own right is asked
+-- here, as its posting asks it (0104). Only what a person confirms and a capability carries out counts (as 0299): the
+-- right to edit a record is none.
 CREATE FUNCTION platform.stock_lot_date_allowed(c uuid,operations text[]) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   SELECT north_star_internal.stock_part_person(c) IS NOT NULL AND EXISTS (SELECT FROM platform.active_release_pointers p
@@ -125,6 +126,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
       'northstar.compiler:projection-family.query-catalog')->'queries') q ON q->>'queryId'=op->>'readBackQueryId'
     WHERE (p.tenant_id,p.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
       AND op->>'lifecycle'='active' AND op->>'operationId'=ANY(operations)
+      AND op->>'confirmation'='humanRequired' AND op#>>'{effect,capability,targetId}' IS NOT NULL
       AND north_star_internal.stock_route_permitted(p.release_id,jsonb_set(op,'{stockBinding}',jsonb_build_object('familyId',q->>'sourceEntityId')),c))
 $$;
 CREATE FUNCTION platform.stock_lot_date_set(c uuid,item uuid,named text,until date,operations text[]) RETURNS void

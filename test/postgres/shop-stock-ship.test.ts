@@ -416,5 +416,90 @@ test('SHOP-STOCK-1 ship', { timeout: 600_000 }, async (t) => {
       await adjust([['X', '-1']]);
       assert.deepEqual(await w.stock(paint), { X: '2', Y: '8' });
     });
+
+    await t.test(
+      'who may cancel orders but not receive changes no date, and a plain edit is no right to',
+      async () => {
+        const BUYER = { headers: { cookie: 'northstar-demo-actor=buyer' } };
+        const buyer = await f.app.runtime.entry.run(BUYER, (view) =>
+          Promise.resolve(view.principalId),
+        );
+        // The buyer now has every right but the three that post stock.
+        const role = randomUUID();
+        await f.pool.query(
+          "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,'cancels-orders')",
+          [scope.tenantId, scope.environmentId, role],
+        );
+        const kept = await f.pool.query<{ permission_id: string }>(
+          `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+           SELECT DISTINCT tenant_id,environment_id,$3::uuid,permission_id,resource_id FROM platform.current_policy_permission_grants
+            WHERE (tenant_id,environment_id)=($1,$2) AND revoked_at IS NULL
+              AND split_part(permission_id,':permission.',2) NOT IN ('goods_receipt_post','inventory_transaction_post','stock_count_post')
+           RETURNING permission_id`,
+          [scope.tenantId, scope.environmentId, role],
+        );
+        for (const right of ['purchase_order_cancel', 'stock_count_cancel'])
+          assert.ok(
+            kept.rows.some(
+              (row) => row.permission_id === `${ns}:permission.${right}`,
+            ),
+            right,
+          );
+        await f.pool.query(
+          'UPDATE platform.current_policy_memberships SET revoked_at=clock_timestamp() WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3)',
+          [scope.tenantId, scope.environmentId, buyer],
+        );
+        await f.pool.query(
+          'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,gen_random_uuid(),$3,$4,NULL)',
+          [scope.tenantId, scope.environmentId, buyer, role],
+        );
+        const change = {
+          company: f.scope,
+          itemId: paint,
+          lot: 'X',
+          expires: '2098-12-31',
+        };
+        const { dailyStock } = f.app.runtime;
+        assert.match(
+          (await f.app.runtime.entry.run(BUYER, (view) =>
+            dailyStock.setDate(view, change),
+          )) ?? 'the date was changed',
+          /You may not do this in this company/u,
+        );
+        const shown = await f.app.runtime.entry.run(BUYER, (view) =>
+          dailyStock.page(view, f.scope, { days: 30, itemId: null }),
+        );
+        assert.ok(shown !== 'withheld', 'this person sees movements');
+        assert.equal(shown.mayDate, false);
+        assert.equal(
+          shown.lots.find(({ lot }) => lot === 'X')?.expires,
+          await day(-2),
+        );
+        // The owner may, by the same road; not by the right to edit an item.
+        const client = await f.pool.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query('SET LOCAL ROLE north_star_runtime');
+          await client.query(
+            "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+            [scope.tenantId, scope.environmentId, manager],
+          );
+          const allowed = async (operation: string) =>
+            (
+              await client.query<{ may: boolean }>(
+                'SELECT platform.stock_lot_date_allowed($1,ARRAY[$2]) AS may',
+                [f.scope, `${ns}:operation.${operation}`],
+              )
+            ).rows[0]!.may;
+          assert.equal(await allowed('inventory_transaction_post'), true);
+          assert.equal(await allowed('goods_receipt_post'), true);
+          assert.equal(await allowed('stock_count_post'), true);
+          assert.equal(await allowed('item_update'), false);
+        } finally {
+          await client.query('ROLLBACK');
+          client.release();
+        }
+      },
+    );
   });
 });

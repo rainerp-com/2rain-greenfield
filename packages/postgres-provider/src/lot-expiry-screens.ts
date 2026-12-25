@@ -4,8 +4,14 @@ import {
 } from '@north-star/runtime/request-runtime-view';
 import type { Pool } from 'pg';
 
+import { legacyInventoryRoute } from '../../canonical-model/src/inventory-document-posting.js';
+import {
+  legacyOrderActions,
+  orderActionCatalog,
+} from '../../canonical-model/src/order-action.js';
 import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import {
+  registeredSemanticQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
   SemanticQueryPolicyDeniedError,
   type SemanticQueryGateway,
@@ -55,25 +61,41 @@ const SENTENCES: Readonly<Record<string, string>> = {
     'This lot has another date now, or it is not expired. Nothing was changed. Look at it again.',
 };
 
-const POSTS_STOCK: ReadonlySet<string> = new Set([
-  INVENTORY_POSTING_CAPABILITY_ID,
-  RECEIVING_CAPABILITY_ID,
-]);
-/** The operations of this release that post a document which can bring stock
- * in; the database asks the person's right to each. */
-const bringStockIn = (view: RequestRuntimeView): readonly string[] =>
-  parsePinnedOperationCatalog(view.projections.operation.payload).flatMap(
-    (op) => {
-      const posting = 'documentPosting' in op ? op.documentPosting : undefined;
-      const receives =
-        posting && 'effect' in posting
-          ? posting.effect === 'receive'
-          : op.confirmation === 'humanRequired' &&
-            op.effect.kind === 'registeredCapabilityEffect' &&
-            POSTS_STOCK.has(op.effect.capability.targetId);
-      return op.lifecycle === 'active' && receives ? [op.operationId] : [];
-    },
-  );
+/**
+ * The operations of this release that post a document which can bring stock
+ * in: an order's receipt, a stock document, a count, and an owner's own
+ * document that receives. Not everything their capabilities hold: whoever may
+ * cancel an order or a count moves no stock. The database asks the person's
+ * right to each.
+ */
+function bringStockIn(view: RequestRuntimeView): readonly string[] {
+  const catalog = view.projections.operation.payload;
+  const released = orderActionCatalog(catalog)?.inbound?.post;
+  return parsePinnedOperationCatalog(catalog).flatMap((op) => {
+    if (
+      op.lifecycle !== 'active' ||
+      op.effect.kind !== 'registeredCapabilityEffect'
+    )
+      return [];
+    const posting = 'documentPosting' in op ? op.documentPosting : undefined;
+    const family = registeredSemanticQueryFromPinnedView(
+      view,
+      op.readBackQueryId,
+    )?.sourceEntityId;
+    if (!family) return [];
+    const namespace = `${family.split(':')[0]!}:operation.`;
+    const route = legacyInventoryRoute(op, family, () => true);
+    const receives =
+      posting && 'effect' in posting
+        ? posting.effect === 'receive'
+        : op.effect.capability.targetId === RECEIVING_CAPABILITY_ID
+          ? op.operationId ===
+            (released ?? legacyOrderActions('inbound', namespace).post)
+          : op.effect.capability.targetId === INVENTORY_POSTING_CAPABILITY_ID &&
+            (route === 'document' || route === 'post');
+    return receives ? [op.operationId] : [];
+  });
+}
 
 export interface ExpiringLot {
   readonly itemId: string;

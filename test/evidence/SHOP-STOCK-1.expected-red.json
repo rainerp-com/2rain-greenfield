@@ -507,6 +507,40 @@
           "expected": "The input did not match the regular expression"
         }
       ]
+    },
+    {
+      "name": "ss1-date-by-who-cancels-orders",
+      "claim": "Only the right to post a document that brings stock in lets a person date a lot. The mutant takes every operation of the receiving capability.",
+      "file": "packages/postgres-provider/src/lot-expiry-screens.ts",
+      "original": "? op.operationId ===\n            (released ?? legacyOrderActions('inbound', namespace).post)",
+      "replacement": "? op.confirmation === 'humanRequired'",
+      "test": {
+        "files": ["test/postgres/shop-stock-ship.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-stock-ship.test.ts",
+          "name": "who may cancel orders but not receive changes no date, and a plain edit is no right to",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "ss1-date-by-an-edit",
+      "claim": "The right to edit a record is no right to date a lot, whatever operation is named to the database. The mutant accepts any.",
+      "file": "db/migrations/0304_shop_stock.sql",
+      "original": "\n      AND op->>'confirmation'='humanRequired' AND op#>>'{effect,capability,targetId}' IS NOT NULL",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/shop-stock-ship.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-stock-ship.test.ts",
+          "name": "who may cancel orders but not receive changes no date, and a plain edit is no right to",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
     }
   ]
 }

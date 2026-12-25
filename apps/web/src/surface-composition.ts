@@ -9299,7 +9299,7 @@ function renderPickList(page: PickListShown): string {
     ? `<form class="panel" method="post">${stockHidden({ act: 'off' })}<button type="submit" class="secondary-action">Take the pick list off this company</button></form>`
     : '';
   if (!chosen)
-    return `${heading}${choose}<p class="panel" data-pick-list-none>No record you may read takes something from stock or books a unit that is kept at a place.</p>${off}`;
+    return `${heading}${stockAlert(problem)}${choose}<p class="panel" data-pick-list-none>No record you may read takes something from stock or books a unit that is kept at a place.</p>${off}`;
   const { types, type, dayField, day, ticked, list, said, hrefs } = chosen;
   const link = (record: PickRecordView) => {
     const href = hrefs.get(record.recordId);
@@ -9337,7 +9337,7 @@ function renderPickList(page: PickListShown): string {
   ]).toString();
   const chooser = `<form class="panel" method="get" data-pick-day>${stockHidden({ [PICK_LIST_PARAMETER]: '', company })}<label>Records <select name="type">${types.map((one) => `<option value="${h(one.entityId)}"${one === type ? ' selected' : ''}>${h(one.label)}</option>`).join('')}</select></label>${dayField ? ` <label>Their day <select name="by">${type.days.map((one) => `<option value="${h(one.fieldId)}"${one === dayField ? ' selected' : ''}>${h(one.label)}</option>`).join('')}</select></label> <label>Day (empty: all that are open) <input type="date" name="day" value="${h(day ?? '')}"></label>` : ''} <button type="submit">Show</button></form>`;
   const ticks = `<form class="panel" method="get" data-pick-ticks>${stockHidden(at)}<fieldset><legend>Only these records</legend>${list.records.map((record) => `<label class="stock-number"><input type="checkbox" name="record" value="${h(record.recordId)}"${ticked.includes(record.recordId) ? ' checked' : ''}> ${h(record.name)}${record.day ? ` <small>${h(record.day)}</small>` : ''}</label>`).join('')}</fieldset><button type="submit">Show only the ticked</button></form>`;
-  return `${heading}${choose}${chooser}${facts}${list.rows.length ? `<p class="panel"><a class="primary-action" href="/?${h(printHref)}">Page to print</a> Take with the buttons of each record.</p>` : ''}${sections}${list.records.length ? ticks : ''}${off}`;
+  return `${heading}${stockAlert(problem)}${choose}${chooser}${facts}${list.rows.length ? `<p class="panel"><a class="primary-action" href="/?${h(printHref)}">Page to print</a> Take with the buttons of each record.</p>` : ''}${sections}${list.records.length ? ticks : ''}${off}`;
 }
 
 export const renderDailyStockPage = (
