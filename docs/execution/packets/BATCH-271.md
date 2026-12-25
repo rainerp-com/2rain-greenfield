@@ -25,10 +25,10 @@ Readers: 227 (budget, operation), 228 (chart, surface).
 - **Company B's words** moved once more than each lane's own pin, because LOOSE-ENDS-271's sentence and BUDGET-CHARTS-1's and SECTIONS-ONE-BILL-1's stand together. Its release is the same bytes.
 
 - **MOVE-IN-1 with SHOP-STOCK-1:** `inventory-posting-service.ts`. Opening stock skips the day limit, and so the late sentence too. Opening stock is not one of WAITING-STOCK-1's arrivals.
-- **SHOP-STOCK-1 with the list of person questions:** `stock_part_person` was missing in `standing-authority.test.ts`; a robot is asked it now.
+- **SHOP-STOCK-1 with the list of person questions:** `stock_part_person` was missing in `standing-authority.test.ts`; a robot is asked it now. Its three tables with a `principal_id` had no guard against a robot of their own; 0306 has it (the trigger of 0245). Control `b271-robot-behind-an-expired-yes`, red and restored here.
 
 ## Found early, on the try branch (nothing of it is joined)
-1. **SECTIONS-ONE-BILL-1 with BILLED-STANDS-1, what belongs to a record.** `record-above.ts` `linksAbove` counts a rule that is content with none, `billed-stands.ts` `belonging` does not: two jobs for one machine would share one draft. One function, `belongingLinks`, answers both there: a rule that needs at least one, a press that makes something for each, or kept as agreed; never the customer. The press for each is new for BILLED-STANDS-1. Its control `bst-machine-held-by-old-bills` moves to `record-above.ts`.
+1. **SECTIONS-ONE-BILL-1 with BILLED-STANDS-1, what belongs to a record.** `record-above.ts` `linksAbove` counts a rule that is content with none, `billed-stands.ts` `belonging` does not: two jobs for one machine would share one draft. One function, `belongingLinks`, answers both there: a rule that needs at least one, a press that makes something for each, or kept as agreed; never the customer. The press for each is new for BILLED-STANDS-1. Its control `bst-machine-held-by-old-bills` moves to `record-above.ts`. Ready there and green on PostgreSQL: `batch-271-joined.test.ts` (a section moved to another job, 800.00 and 1,700.00; two jobs for one machine, 60.00 and 100.00), with the control `b271-one-machine-one-draft`.
 2. **Merges without a conflict, does not compile:** `docgen-bill.ts`, both of the same two declare `beside`; `runtime/src/bill-stages.ts` loses the import of `isCancelledEnd` that SECTIONS-ONE-BILL-1's `cancelledStagesOf` needs (it stays that rule, which the database asks too, not BILLED-STANDS-1's wider `isCalledOff`); `surface-runtime.ts`, BOOKS-MONTH-1 and MOVE-IN-1 both import a `MOST_BILLS`.
 3. **MONEY-ASKS-1 with BILLED-STANDS-1:** `open-item-capability-executor.ts`, the list of who is told what: all four branches are kept. A line kept on a void bill holds nothing (`billedLines` reads the bill's state); BILLED-STANDS-1's test wrote that state by hand and now presses "Do not bill it again" itself.
 4. **PAPERS-LINKED-1 with BUDGET-CHARTS-1, silent:** its `staff_member_closed_part` starts from 0302 and would open charts in the database again. Its text gets the two rows of 0305; `chart-closed-in-the-database` moves with it.
@@ -53,7 +53,7 @@ New: all of `HIRE-FAULTS-2` (7), `BUDGET-CHARTS-1` (38), `SHOP-STOCK-1` (28), `L
 - **SHOP-STOCK-1 changed product code after its acceptance** (`b75889182`): the caller now names the operations that bring stock in, and the database no longer checks that they do. Not joined: the notes ask for a repair first.
 - The assistant's guide to labour cost (`declare-labour-cost.ts`) still says "Margin after labour".
 - `proof2-finish-undone-while-out` points at 0288: batch 270 repairs it (its point 12).
-- Owed at the end: `part-pairs`, the schema snapshots, the shard map, the full gates.
+- Owed at the end: `part-pairs` and the database picture again (both are current for six pieces), the fresh-tenant picture, the shard map, the full gates.
 
 ## Test it yourself
 Bill two sections of one job in shares: both stand on one draft. Open the job: one table "Margin". Close the job: no clock is offered, and the page says why.
