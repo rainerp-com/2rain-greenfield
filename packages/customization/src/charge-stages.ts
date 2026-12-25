@@ -105,19 +105,38 @@ export function chargeStagesSentence(
 ): string | null {
   const limit = chargeStagesOf(precondition);
   if (!limit) return null;
-  const machine = machineOf(source, entityId);
-  const names = (states: readonly string[]) =>
-    rows(machine, 'states')
-      .filter((s) => states.includes(String(s.stateId)))
+  const [billed, others] = stageNames(source, entityId, limit.states);
+  return (
+    `“${generate}” works only while a ${label} is ${billed}` +
+    (others ? `; while it is ${others} it is refused.` : '.')
+  );
+}
+/** The stages that are billed and the others, by name. */
+function stageNames(
+  source: unknown,
+  entityId: string,
+  billed: readonly string[],
+): readonly [string, string] {
+  const states = rows(machineOf(source, entityId), 'states');
+  const names = (keep: boolean) =>
+    states
+      .filter((s) => billed.includes(String(s.stateId)) === keep)
       .map((s) => `“${String(s.label)}”`)
       .join(' or ');
-  const others = rows(machine, 'states')
-    .map((s) => String(s.stateId))
-    .filter((state) => !limit.states.includes(state));
-  return (
-    `“${generate}” works only while a ${label} is ${names(limit.states)}` +
-    (others.length ? `; while it is ${names(others)} it is refused.` : '.')
-  );
+  return [names(true), names(false)];
+}
+
+/** SEVERAL-UNITS-1: the same of a line that is billed with its record: one that
+ * is not in such a stage is left out, and holds up nothing. */
+export function lineStagesSentence(
+  source: unknown,
+  lineEntityId: string,
+  label: string,
+  states: readonly string[] | undefined,
+): string | null {
+  if (!states) return null;
+  const [billed, others] = stageNames(source, lineEntityId, states);
+  return `Of the ${label}, those that are ${billed} are billed${others ? `; one that is ${others} is left out, and named` : ''}.`;
 }
 
 /** Said where a booking limit is set or changed: the charges of a price rule

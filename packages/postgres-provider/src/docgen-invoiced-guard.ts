@@ -10,6 +10,7 @@ import {
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import { CanonicalIdSchema } from '../../canonical-model/src/schemas.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import { customerOfLines, isBilledLine } from './billed-line-removal.js';
 import { invoiceTypesOf } from './docgen-open-drafts.js';
 import { letGoLines } from './let-go.js';
 import {
@@ -476,6 +477,67 @@ const invoicedWords = (
       ? `${what}: it is on ${named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named.at(-1)!}` : named[0]!}. Void ${named.length > 1 ? 'all of them' : 'that invoice'} first, or leave the record as it is and credit the invoice.`
       : `${what}: it is on an issued invoice. Ask someone who may open invoices to void it first, or to credit it and leave the record as it is.`;
 
+/**
+ * SEVERAL-UNITS-1: a line that a price rule bills with its record is not
+ * removed while it is on an issued invoice, and the record keeps its customer
+ * as soon as one of its lines is: the invoice names both in what it was made
+ * from. On a draft neither is refused: a removed line comes off it
+ * (`billed-line-removal.ts`), and Generate drafts anew for a new customer.
+ */
+async function requireChargedKept(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  payloads: Parameters<typeof requireCollectedUnchanged>[2],
+  write: CollectedWrite,
+  refuse: (code: string, message: string) => Error,
+): Promise<void> {
+  const removes =
+    write.effectKind === 'archiveRecordEffect' &&
+    isBilledLine(payloads.surface, storage, write.entityId);
+  const customer = removes
+    ? undefined
+    : customerOfLines(payloads.surface, storage, write.entityId);
+  if (
+    !removes &&
+    (customer === undefined ||
+      write.effectKind === 'archiveRecordEffect' ||
+      (await changedOf(
+        client,
+        storage,
+        { ids: new Set([customer]), states: new Set() },
+        write,
+      )) === null)
+  )
+    return;
+  const issued = (
+    await invoicedLines(client, write.entityId, write.recordId)
+  ).filter((row) => row.issued);
+  if (!issued.length) return;
+  const ids = issued.map((row) => row.line_id);
+  const letGo = await letGoLines(client, ids);
+  // One that is void already is not among those to void first.
+  const standing = ids.filter((id) => !letGo.has(id));
+  const named = await invoiceNamed(
+    client,
+    storage,
+    payloads,
+    standing.length ? standing : ids,
+    write,
+  );
+  throw refuse(
+    INVOICED,
+    removes || !standing.length
+      ? invoicedWords(
+          removes
+            ? 'This line cannot be archived'
+            : `“${write.label(customer!) ?? 'The customer'}” cannot change`,
+          named,
+          !standing.length,
+        )
+      : `“${write.label(customer!) ?? 'The customer'}” cannot change: a part of this record is billed to this customer already${named ? `, on ${named.join(' and ')}` : ''}. Make a new record for the rest, for the new customer.`,
+  );
+}
+
 export async function requireCollectedUnchanged(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
@@ -492,6 +554,7 @@ export async function requireCollectedUnchanged(
     write.effectKind === 'restoreRecordEffect'
   )
     return;
+  await requireChargedKept(client, storage, payloads, write, refuse);
   const collected = collectedFrom(payloads.surface, storage, write.entityId);
   if (!collected) return;
   const issued = (

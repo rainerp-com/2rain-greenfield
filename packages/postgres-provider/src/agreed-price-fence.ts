@@ -1,4 +1,4 @@
-import { registerServiceUseFence } from './service-use-fence.js';
+import { registerServiceUseFence, StaleUseError } from './service-use-fence.js';
 
 /**
  * PRICE-KIND-1: a draft line of a rule that prices by something keeps which
@@ -15,14 +15,20 @@ export const agreedPriceCursor = (planDigest: string, version = '') =>
 registerServiceUseFence(
   AGREED_PRICE_BINDING,
   async (client, _releaseId, _fence, owners) => {
-    for (const { recordId, cursor } of owners) {
+    // Several records in one order, whoever asks: two who share some of them
+    // never hold one each (SEVERAL-UNITS-1).
+    for (const { recordId, cursor } of [...owners].sort((a, b) =>
+      a.recordId < b.recordId ? -1 : 1,
+    )) {
       const at = cursor.indexOf(':');
       const { rows } = await client.query<{ stands: boolean }>(
         'SELECT platform.billing_agreed_stands($1,$2,$3) AS stands',
         [recordId, cursor.slice(0, at), cursor.slice(at + 1)],
       );
       if (rows[0]?.stands !== true)
-        throw new Error('Another price was agreed on the record');
+        throw new StaleUseError('Another price was agreed on the record', [
+          recordId,
+        ]);
     }
   },
 );

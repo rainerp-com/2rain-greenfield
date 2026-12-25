@@ -212,8 +212,9 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // REPEAT-BILL-1: drafts made with nobody pressing.
     declarePreparedBills: ['prepare'],
     // PRICE-KIND-1: prices that differ by what is billed.
-    addRatePlanVersion: ['prepared', 'pricedBy', 'gaps'],
-    bindRatePlan: ['pricedBy', 'gaps'],
+    addRatePlanVersion: ['prepared', 'pricedBy', 'gaps', 'within'],
+    // SEVERAL-UNITS-1: lines billed together with their record.
+    bindRatePlan: ['pricedBy', 'gaps', 'within'],
     // CREDIT-LIMIT-2: who may agree work on credit, and who may pass the limit.
     guardMove: ['kind=creditLimit'],
     // BUDGET-CHARTS-1: a report may open while its chart is not reviewed.
@@ -315,8 +316,9 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
  * BATCH-268, CLOCK-FIX-1): one press for each linked record, a line billed in
  * shares, a credit for unused or corrected time, time that is not charged,
  * booked hours that change, a hand-over put right, a rule that prepares its own
- * drafts, a bill's cost or an invoice's income spread over months, a customer
- * link that stays open for days. No name opens them inside a set.
+ * drafts, a price on a line, a bill's cost or an invoice's income spread over
+ * months, a customer link that stays open for days. No name opens them inside a
+ * set.
  */
 const onNoForm = (change: unknown): boolean => {
   const { patches } = change as { patches?: unknown };
@@ -333,6 +335,8 @@ const onNoForm = (change: unknown): boolean => {
             carries(one, part),
           )) ||
         (one.kind === 'addRatePlanVersion' && carries(one, 'prepared')) ||
+        ((one.kind === 'bindRatePlan' || one.kind === 'addRatePlanVersion') &&
+          carries(one, 'within')) ||
         // PREPAID-SPREAD-1: costs that are booked over months. BATCH-272: income too.
         (one.kind === 'declareOpenItemPosting' &&
           (carries(one, 'spreadCosts') || carries(one, 'recognizeOverTime'))) ||

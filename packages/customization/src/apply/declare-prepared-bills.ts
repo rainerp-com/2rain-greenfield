@@ -22,12 +22,20 @@ const target = (value: unknown) =>
 /** Every record type an owner built whose price rules draft its charges. */
 export function preparedBillsHosts(definition: Readonly<Json>) {
   const rows = (key: string) => (definition[key] ?? []) as readonly Json[];
-  const billedBy = (plan: Json) =>
-    target(
-      rows('queries').find(
-        (q) => q.queryId === (plan.bindings as Json).quoteQueryId,
-      )?.sourceEntity,
-    );
+  // The record whose Generate drafts it: a line's is that of its record.
+  const billedBy = (plan: Json) => {
+    const within = draftsOf(plan)?.within as Json | undefined;
+    return within
+      ? target(
+          rows('relations').find((r) => r.relationId === within.relationId)
+            ?.targetEntity,
+        )
+      : target(
+          rows('queries').find(
+            (q) => q.queryId === (plan.bindings as Json).quoteQueryId,
+          )?.sourceEntity,
+        );
+  };
   return rows('entities')
     .filter(
       (entity) =>

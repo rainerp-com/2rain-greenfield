@@ -65,8 +65,8 @@
       "name": "bm1-rolled-back-plan-known",
       "claim": "Coverage counts as known only under a plan this Generate DRAFTS, not one the live release merely declares: after the product's own rollback of a binding, another time plan bound instead refuses the record already billed (silent harm: the same seven days drafted again, 210.00 on a second invoice). It holds for a plan this Generate does not draft; a plan ID it does draft, whose version dropped the billed component, is refused by the separate check of control b251l-dropped-component-refused. The mutation restores the old line.",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "      const draftedPlans = new Set(group.map((g) => g.plan.id));",
-      "replacement": "      const draftedPlans = new Set(plans.map((p) => p.id));",
+      "original": "              new Set(groupIds),\n",
+      "replacement": "              new Set(plans.map((p) => p.id)),\n",
       "test": {
         "files": ["test/postgres/billing-binding-rollback.test.ts"]
       },
@@ -97,8 +97,8 @@
       "name": "bm1-quote-only-plan-known",
       "claim": "Coverage counts as known only under a plan this Generate drafts, not one merely BOUND to the record type (review r3, N4): the ID of a plan that billed days, rolled back and bound again without time for quotes only, does not account for those days when another time plan bills (silent harm: 210.00 drafted a second time). It says nothing about the same ID bound again WITH the invoice: control b251l-dropped-component-refused. The mutation restores the packet's own line.",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "      const draftedPlans = new Set(group.map((g) => g.plan.id));",
-      "replacement": "      const draftedPlans = new Set(\n        plans\n          .filter(\n            (p) => p.bindings?.evidenceQueryId === group[0]!.b.evidenceQueryId,\n          )\n          .map((p) => p.id),\n      );",
+      "original": "              new Set(groupIds),\n",
+      "replacement": "              new Set(\n                plans\n                  .filter(\n                    (p) =>\n                      p.bindings?.evidenceQueryId ===\n                      group[0]!.b.evidenceQueryId,\n                  )\n                  .map((p) => p.id),\n              ),\n",
       "test": {
         "files": ["test/postgres/billing-binding-rollback.test.ts"]
       },
@@ -114,8 +114,8 @@
       "name": "bm1-other-binding-not-drafted",
       "claim": "One press of the record's Generate drafts every binding that has a charge due (silent harm: staff issue the invoice believing it carries all the record's charges, and the other binding's charge is missed).",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "          for (const charge of charges)\n            planned.push({",
-      "replacement": "          for (const charge of charges.slice(0, 1))\n            planned.push({",
+      "original": "            for (const charge of charges)\n              planned.push({\n",
+      "replacement": "            for (const charge of charges.slice(0, 1))\n              planned.push({\n",
       "test": {
         "files": ["test/postgres/billing-many-bindings.test.ts"]
       },
@@ -171,8 +171,8 @@
       "name": "bm1-refused-binding-skipped",
       "claim": "All or nothing: when one binding cannot be drafted nothing is, and the refusal names it (silent harm: the other binding's charges are drafted and issued, the refused one is missed).",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "              throw named(error, binding.plan.id);",
-      "replacement": "              if (binding.plan.id === '') throw named(error, binding.plan.id);",
+      "original": "                throw m.line !== undefined &&\n",
+      "replacement": "                if (binding.plan.id === '')\n                  throw m.line !== undefined &&\n",
       "test": {
         "files": ["test/postgres/billing-many-bindings.test.ts"]
       },
@@ -193,8 +193,8 @@
       "name": "bm1-coverage-read-before-lock",
       "claim": "Every binding's coverage row is locked before any coverage is read, so of two presses at once the second waits and finds the first's draft. Read first, the second press rates the same charges again from an empty coverage; the unique supply key then refuses it aloud, so this control shows the queue (nobody is refused), and the key is the second guard against a second invoice.",
       "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "          const held = await lockCoverage();\n          const groupIds = bindings.map(({ plan }) => plan.id);\n          const stored = await readCoverage(groupIds);",
-      "replacement": "          const groupIds = bindings.map(({ plan }) => plan.id);\n          const stored = await readCoverage(groupIds);\n          const held = await lockCoverage();",
+      "original": "          const heldOf = new Map<ChargeMember, CoverageRow[]>();\n          for (const m of members) {\n            const rows: CoverageRow[] = [];\n            for (const { plan } of m.bindings)\n              rows.push(\n                await lockCoverage(m.entity.entityId, m.recordId, plan.id),\n              );\n            heldOf.set(m, rows);\n          }\n          /** All of it as of one moment, so a void is seen whole or not at all. */\n          const readCoverage = async (\n            keys: readonly (readonly [string, string, string])[],\n          ): Promise<StoredCoverage[]> =>\n            keys.length\n              ? (\n                  await client.query<{ state: StoredCoverage }>(\n                    `SELECT platform.billing_coverage_state($1,k.entity,k.record,k.plan) AS state\n                       FROM unnest($2::text[],$3::uuid[],$4::text[]) WITH ORDINALITY k(entity,record,plan,n) ORDER BY k.n`,\n                    [\n                      company,\n                      keys.map(([type]) => type),\n                      keys.map(([, record]) => record),\n                      keys.map(([, , plan]) => plan),\n                    ],\n                  )\n                ).rows.map(({ state }) => state)\n              : [];\n          const all = await readCoverage([\n            ...members.flatMap((m) =>\n              m.bindings.map(\n                ({ plan }) => [m.entity.entityId, m.recordId, plan.id] as const,\n              ),\n            ),\n            ...removed.flatMap((one) =>\n              one.plans.map(\n                (plan) => [one.entityId, one.recordId, plan] as const,\n              ),\n            ),\n          ]);\n",
+      "replacement": "          /** All of it as of one moment, so a void is seen whole or not at all. */\n          const readCoverage = async (\n            keys: readonly (readonly [string, string, string])[],\n          ): Promise<StoredCoverage[]> =>\n            keys.length\n              ? (\n                  await client.query<{ state: StoredCoverage }>(\n                    `SELECT platform.billing_coverage_state($1,k.entity,k.record,k.plan) AS state\n                       FROM unnest($2::text[],$3::uuid[],$4::text[]) WITH ORDINALITY k(entity,record,plan,n) ORDER BY k.n`,\n                    [\n                      company,\n                      keys.map(([type]) => type),\n                      keys.map(([, record]) => record),\n                      keys.map(([, , plan]) => plan),\n                    ],\n                  )\n                ).rows.map(({ state }) => state)\n              : [];\n          const all = await readCoverage([\n            ...members.flatMap((m) =>\n              m.bindings.map(\n                ({ plan }) => [m.entity.entityId, m.recordId, plan.id] as const,\n              ),\n            ),\n            ...removed.flatMap((one) =>\n              one.plans.map(\n                (plan) => [one.entityId, one.recordId, plan] as const,\n              ),\n            ),\n          ]);\n          const heldOf = new Map<ChargeMember, CoverageRow[]>();\n          for (const m of members) {\n            const rows: CoverageRow[] = [];\n            for (const { plan } of m.bindings)\n              rows.push(\n                await lockCoverage(m.entity.entityId, m.recordId, plan.id),\n              );\n            heldOf.set(m, rows);\n          }\n",
       "test": {
         "files": ["test/postgres/billing-many-bindings.test.ts"]
       },

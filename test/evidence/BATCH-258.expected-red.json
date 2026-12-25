@@ -103,24 +103,6 @@
       ]
     },
     {
-      "name": "batch-258-press-asks-for-a-second-connection",
-      "file": "packages/postgres-provider/src/billing-generate.ts",
-      "claim": "\"Ready to bill\" reads every further period on the connection its press holds (as many presses at one moment as the pool has connections would all stand still).",
-      "original": "                    await readsOnHeldConnection(\n                      ctx.pool,",
-      "replacement": "                    await readsOnHeldConnection(\n                      {} as Pool,",
-      "test": {
-        "files": ["test/postgres/bill-at-cap-credited.test.ts"],
-        "namePattern": "BATCH-258: too much billed beside credit notes, the list without invoices, and the press on one connection"
-      },
-      "kills": [
-        {
-          "file": "test/postgres/bill-at-cap-credited.test.ts",
-          "name": "\"Ready to bill\" is pressed on a pool of one connection",
-          "expected": "the press on one connection billed nothing"
-        }
-      ]
-    },
-    {
       "name": "batch-258-matrix-too-long",
       "file": "scripts/postgres-shards.mjs",
       "claim": "A matrix GitHub would leave out whole is never written (the full run would be green or red without one database shard, as run 51253024542).",

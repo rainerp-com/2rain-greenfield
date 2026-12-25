@@ -1256,6 +1256,15 @@ export interface ChargeSoFarGateway {
       readonly comesTo?: { readonly planId: string; readonly price?: object };
     },
   ): Promise<ChargesSoFar>;
+  /** SEVERAL-UNITS-1: what a line that is removed takes off a draft invoice. */
+  readonly removalWords?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    line: {
+      readonly entityId: string;
+      readonly recordId: string;
+      readonly company: string;
+    },
+  ) => Promise<string | null>;
   /** BILL-AT-CAP-1: the Generate that bills these records, and one record's
    * press of it from a list of several. */
   generateFor(
@@ -3108,7 +3117,8 @@ async function renderSurfaceRuntimeWithDataInContext(
         data.status === 'READY' &&
         legalEntitySelection.length === 1 &&
         selection.selected.surfaceRole === 'list' &&
-        gateways.chargesSoFar?.quoteFor(view, binding.query.sourceEntityId)
+        // A line is billed with its record, on that record's list.
+        billsAlone(view, gateways.chargesSoFar, binding.query.sourceEntityId)
       )
         data = {
           ...data,
@@ -7093,6 +7103,15 @@ export function renderReadyPage(
     `<p><a href="${escapeHtml(links.list)}">Back to ${escapeHtml(label)}</a></p>`
   );
 }
+
+const billsAlone = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateway: ChargeSoFarGateway | undefined,
+  entityId: string,
+): boolean => {
+  const quote = gateway?.quoteFor(view, entityId);
+  return !!quote && gateway!.generateFor(view, quote) !== null;
+};
 
 /** BILL-AT-CAP-1: who may bill here, and what the page reads by. */
 async function readyRoute(
@@ -11626,7 +11645,23 @@ async function submitSurfaceRuntimeIntentInContext(
     const opens = opensSentence(view, [operationId], (entityId) =>
       resourceLabel(view, entityId),
     );
+    // SEVERAL-UNITS-1: what a removed line takes with it.
+    const removed =
+      submission.recordId &&
+      company &&
+      parsePinnedOperationCatalog(view.projections.operation.payload).some(
+        (o) =>
+          o.operationId === operationId &&
+          o.effect.kind === 'archiveRecordEffect',
+      )
+        ? await gateways.chargesSoFar?.removalWords?.(view, {
+            entityId: binding.query.sourceEntityId,
+            recordId: submission.recordId,
+            company,
+          })
+        : null;
     const words = [
+      ...(removed ? [removed] : []),
       ...(unposted ? [unposted] : []),
       ...(opens ? [opens] : []),
       ...(looked.length

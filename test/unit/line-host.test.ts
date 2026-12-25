@@ -263,6 +263,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // ROLE-CHOICES-1.
     226,
     COMPANY_BUDGET_OPERATION_READER,
+    // SEVERAL-UNITS-1, in the family of pages.
+    227,
     REPORT_CHART_SURFACE_READER,
     MONTHLY_BOOKS_OPERATION_READER,
     // MADE-PLAN-1: one number in three families.

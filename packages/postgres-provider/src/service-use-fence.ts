@@ -12,6 +12,16 @@ export type ServiceUseFence = (
   owners: readonly ServiceUseOwnerCursor[],
 ) => Promise<void>;
 
+/** Whose use is another one now; a fence that cannot tell throws any error. */
+export class StaleUseError extends Error {
+  constructor(
+    message: string,
+    readonly recordIds: readonly string[],
+  ) {
+    super(message);
+  }
+}
+
 const fences = new Map<string, ServiceUseFence>();
 
 export function registerServiceUseFence(
@@ -60,3 +70,40 @@ export function registerServiceUseSameThings(
 export const serviceUseSameThings = (
   binding: string,
 ): ServiceUseSameThings | undefined => sameThings.get(binding);
+
+/**
+ * SEVERAL-UNITS-1: the fences of several lines as each provider wants them: all
+ * its owners in ONE call, because it locks them in an order of its own. Taken
+ * line by line, two writers that share two of them could each hold one and wait
+ * for the other. Providers in the order of their names, but for the last ones,
+ * whose lock is always the last one taken; `null` when one owner was read at
+ * two cursors: then one of them has moved.
+ */
+export function useFencesTogether<
+  Use extends ServiceUseOwnerCursor & { readonly binding: string },
+>(
+  uses: readonly Use[],
+  last: readonly string[] = [],
+): readonly (readonly [string, readonly ServiceUseOwnerCursor[]])[] | null {
+  const byBinding = new Map<string, Map<string, ServiceUseOwnerCursor>>();
+  for (const { binding, queryId, entityId, recordId, cursor } of uses) {
+    const owners = byBinding.get(binding) ?? new Map();
+    byBinding.set(binding, owners);
+    const key = JSON.stringify([entityId, recordId]);
+    const known = owners.get(key) as ServiceUseOwnerCursor | undefined;
+    if (known && known.cursor !== cursor) return null;
+    owners.set(key, { queryId, entityId, recordId, cursor });
+  }
+  const place = (binding: string) => (last.includes(binding) ? 1 : 0);
+  return [...byBinding]
+    .sort(([a], [b]) => place(a) - place(b) || (a < b ? -1 : 1))
+    .map(
+      ([binding, owners]) =>
+        [
+          binding,
+          [...owners.values()].sort((a, b) =>
+            a.recordId < b.recordId ? -1 : 1,
+          ),
+        ] as const,
+    );
+}
