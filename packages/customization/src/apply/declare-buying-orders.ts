@@ -174,13 +174,13 @@ export function applyBuyingOrders(
     return fail(
       `Choose a number on the lines of ${host.label} for the price of one, or none.`,
     );
-  if (!among(host.amounts, patch.amount))
+  if (!among(host.amounts, patch.lineAmount))
     return fail(
       `Choose a number with two decimal places on the lines of ${host.label} for the amount, or none.`,
     );
   if (
-    patch.amount !== undefined &&
-    (patch.price === undefined || patch.price === patch.amount)
+    patch.lineAmount !== undefined &&
+    (patch.price === undefined || patch.price === patch.lineAmount)
   )
     return fail(
       'The amount is the quantity times the price of one. Choose a price of its own too.',
@@ -230,7 +230,7 @@ export function applyBuyingOrders(
     ...(description && { description }),
     ...(unit && { unit }),
     ...(patch.price && { price: patch.price }),
-    ...(patch.amount && { amount: patch.amount }),
+    ...(patch.lineAmount && { amount: patch.lineAmount }),
   };
   // What must be filled and nobody would fill: said now, not at each press.
   const filled = new Set<string>([

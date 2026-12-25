@@ -4454,11 +4454,16 @@ export async function assertInventoryPostingCapabilityRoute(
   assert.equal(posted.outcome, 'succeeded');
   assert.equal(posted.readBack?.revision, 2);
   assert.deepEqual(replayed.trust, posted.trust);
-  assert.deepEqual(
-    grants,
-    [grants[0], grants[0]],
-    'the same rendered command input produces the same server confirmation grant',
+  // COUNT-BOOKS-1: every yes to a stock document names itself, so the page
+  // that is rendered again carries another grant. What it does is done once:
+  // the second answer is the first one's, and one movement stands below.
+  assert.equal(
+    new Set(grants).size,
+    2,
+    'each yes is a confirmation of its own',
   );
+  assert.equal(replayed.outcome, 'succeeded');
+  assert.deepEqual(replayed.readBack, posted.readBack);
 
   const movementSourceColumn = requiredStorageColumn(
     movement,
