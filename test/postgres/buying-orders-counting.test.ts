@@ -22,6 +22,7 @@ import { releasePolicyBindings } from '../../packages/postgres-provider/src/serv
 import { BUYING, ordersInAnyStage } from '../helpers/buying-orders.js';
 import { buyingPages } from '../helpers/buying-orders-pages.js';
 import {
+  ARRIVAL,
   companyDay,
   entity,
   ns,
@@ -93,7 +94,7 @@ test(
               { name, currency: 'CAD' },
               { supplier, location: w.main },
             );
-            await w.world.create(
+            const line = await w.world.create(
               `${ORDER}_lines`,
               {
                 line_number: '1',
@@ -106,7 +107,7 @@ test(
               { parent: recordId, product: item },
             );
             for (const move of moves) await w.move(ORDER, recordId, move);
-            return recordId;
+            return { recordId, lineId: line.recordId };
           };
           const toOrder = async (sku: string) =>
             p.row(await p.open(), sku)['To order'] ?? 'nothing';
@@ -116,7 +117,7 @@ test(
             async () => {
               const nut = await w.item('NUT', { reorder_point: '10' });
               await order('Nuts on order', nut, '7', { moves: ['open'] });
-              const draft = await order('Nuts drafted', nut, '3');
+              const { recordId: draft } = await order('Nuts drafted', nut, '3');
               assert.equal(await toOrder('NUT'), 'nothing');
               await w.move(ORDER, draft, 'cancel_draft');
               const row = p.row(await p.open(), 'NUT');
@@ -134,7 +135,9 @@ test(
             'an order sent back to draft is counted once',
             async () => {
               const pin = await w.item('PIN', { reorder_point: '10' });
-              const sent = await order('Pins', pin, '4', { moves: ['open'] });
+              const { recordId: sent } = await order('Pins', pin, '4', {
+                moves: ['open'],
+              });
               const there = async () => {
                 const row = p.row(await p.open(), 'PIN');
                 return `${row['Will be there']!}; drafts ${row['On drafts already']!}; order ${row['To order']!}`;
@@ -211,6 +214,59 @@ test(
               'the price of a box became the price of one',
             );
           });
+
+          await t.test(
+            'what arrived of an order sent back is not still to come',
+            async () => {
+              const wire = await w.item('WIRE', { reorder_point: '14' });
+              const { recordId, lineId } = await order('Wires', wire, '10', {
+                moves: ['open'],
+              });
+              const read = await p.review(await p.open(), { [wire]: null });
+              assert.equal(read.fields[`line_${wire}_quantity`], '4');
+              const arrival = await w.world.create(
+                ARRIVAL,
+                { name: 'Truck', currency: 'CAD', received_at: w.now() },
+                { source: recordId, location: w.main },
+              );
+              await w.world.create(
+                `${ARRIVAL}_lines`,
+                {
+                  line_number: '1',
+                  description: 'Entry',
+                  entered_quantity: '4',
+                  entered_unit: 'EA',
+                  entered_unit_cost: '1',
+                },
+                {
+                  parent: arrival.recordId,
+                  product: wire,
+                  origin: lineId,
+                  stock_location: w.main,
+                },
+              );
+              await w.move(ARRIVAL, arrival.recordId, 'mark_ready');
+              await w.receive(arrival.recordId);
+              const there = async () => {
+                const row = p.row(await p.open(), 'WIRE');
+                return `${row['Will be there']!}; drafts ${row['On drafts already']!}; order ${row['To order'] ?? 'nothing'}`;
+              };
+              assert.equal(
+                await there(),
+                '10 EA (4 usable, 6 on order, 0 promised); drafts None; order 4 EA',
+              );
+              // The press reads what arrived too, under its key.
+              const late = await p.confirm(read);
+              assert.equal(late.status, 422, late.text.slice(0, 300));
+              assert.match(late.text, /Something changed while you read/u);
+              await w.move(ORDER, recordId, 'send_back');
+              assert.equal(
+                await there(),
+                '4 EA (4 usable, 0 on order, 0 promised); drafts 6 of 10 EA on Wires; order 4 EA',
+                'what arrived is counted on the shelf and on the draft',
+              );
+            },
+          );
 
           await t.test(
             'a unit nobody explained: not proposed, and the page names the line',
@@ -364,7 +420,7 @@ test(
             'the day beside the last price is the company’s own',
             async () => {
               const ring = await w.item('RING', { reorder_point: '5' });
-              const made = await order('Rings', ring, '1', {
+              const { recordId: made } = await order('Rings', ring, '1', {
                 rate: '6',
                 moves: ['open'],
               });

@@ -328,6 +328,7 @@ import {
   buyingRow,
   isRecordId,
   keptOrders,
+  lineCount,
   MOST_PICKS,
   MOST_ROWS,
   notProposed,
@@ -6573,7 +6574,7 @@ const buyingLines = (
   lines
     .map(
       (l) =>
-        `${escapeHtml(l.unit === null ? buyingCount(row, l.quantity) : `${l.quantity} ${l.unit} (${buyingCount(row, l.counted)})`)} on ${buyingOrderLink(links, l.orderId, l.order)}`,
+        `${escapeHtml(l.unit === null ? lineCount(l, row.unit) : `${lineCount(l, l.unit)} (${buyingCount(row, l.counted)})`)} on ${buyingOrderLink(links, l.orderId, l.order)}`,
     )
     .join('<br>');
 /** How what will be there is made up, so the proposal can be followed. */
@@ -6683,7 +6684,7 @@ function renderPicks(
           [...heads, 'Cannot be counted'],
           unknown.map(
             (row) =>
-              `<tr>${figures(row)}${readyCell('Cannot be counted', row.facts.uncounted.map((l) => `${escapeHtml(`${l.quantity} ${l.unit ?? ''}`)} on ${buyingOrderLink(links, l.orderId, l.order)}`).join('<br>'))}</tr>`,
+              `<tr>${figures(row)}${readyCell('Cannot be counted', row.facts.uncounted.map((l) => `${escapeHtml(lineCount(l, l.unit))} on ${buyingOrderLink(links, l.orderId, l.order)}`).join('<br>'))}</tr>`,
           ),
         )}</section>`
       : ''

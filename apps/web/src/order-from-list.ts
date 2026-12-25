@@ -136,9 +136,12 @@ export function buyingRow(item: BuyingItem, facts: BuyingFacts): BuyingRow {
       facts.preferredSupplierId ?? facts.suppliers[0]?.supplierId ?? null,
   };
 }
+/** "3 EA", or "6 of 10 EA" when the other four arrived already. */
+export const lineCount = (line: OrderedLine, unit: string | null) =>
+  `${line.quantity}${line.ordered === undefined ? '' : ` of ${line.ordered}`}${unit ? ` ${unit}` : ''}`;
 /** "1 BOX on Order 5": the lines nobody can count in the item's own unit. */
 export const uncountedWords = (lines: readonly OrderedLine[]) =>
-  lines.map((l) => `${l.quantity} ${l.unit ?? ''} on ${l.order}`).join(', ');
+  lines.map((l) => `${lineCount(l, l.unit)} on ${l.order}`).join(', ');
 /** Why an item is not proposed, or null. */
 export const notProposed = ({ name, unit, facts }: BuyingRow) =>
   facts.uncounted.length

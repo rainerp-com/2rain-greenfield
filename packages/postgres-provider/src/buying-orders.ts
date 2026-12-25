@@ -211,7 +211,7 @@ interface OrderLine {
   readonly place: string | null;
   readonly unit: string | null;
   readonly quantity: string | null;
-  /** What came of an open line already, in the line's unit. */
+  /** What came of it already, in the line's unit; 0 where nothing counts it. */
   readonly came: string;
 }
 
@@ -231,22 +231,26 @@ async function linesOf(
   const place = target.relations.find((r) => r.relationId === shape.place);
   const { settledFieldId, stateFieldId } = shape.flow;
   const state = `o.${storage.column(header, stateFieldId)}::text`;
-  const values: unknown[] = [company, itemIds, [...shape.open]];
+  // What arrived is on the shelf in whatever stage its order is now: one that
+  // was sent back to draft still brings only the rest.
+  const counting = others ? shape.open : [...shape.before, ...shape.open];
+  const values: unknown[] = [company, itemIds, [...counting]];
+  // `cameOnOrderLineSql` has an `l` of its own: this line is `ol`.
   const came = settledFieldId
-    ? `greatest(coalesce(l.${storage.column(line, settledFieldId)}, 0), 0)`
+    ? `greatest(coalesce(ol.${storage.column(line, settledFieldId)}, 0), 0)`
     : shape.came
       ? cameOnOrderLineSql(
           storage,
           shape.came,
-          `l.${storage.id(line)}`,
+          `ol.${storage.id(line)}`,
           '$1::uuid',
           (value) => `$${String(values.push(value))}`,
         )
       : '0';
-  const unit = shape.unit && `l.${storage.column(line, shape.unit)}`;
+  const unit = shape.unit && `ol.${storage.column(line, shape.unit)}`;
   const { rows } = await client.query<OrderLine>(
-    `SELECT l.${storage.relation(line, shape.flow.itemRelationId)}::text AS item,
-            l.${storage.id(line)}::text AS line,
+    `SELECT ol.${storage.relation(line, shape.flow.itemRelationId)}::text AS item,
+            ol.${storage.id(line)}::text AS line,
             o.${storage.id(header)}::text AS order_id,
             o.${storage.column(header, shape.name)}::text AS name,
             ${state} AS state,
@@ -256,22 +260,22 @@ async function linesOf(
               place
                 ? place.sourceEntityId === shape.entityId
                   ? `o.${storage.relation(header, place.relationId)}::text`
-                  : `l.${storage.relation(line, place.relationId)}::text`
+                  : `ol.${storage.relation(line, place.relationId)}::text`
                 : 'NULL::text'
             } AS place,
             ${unit ? `nullif(trim(${unit}::text), '')` : 'NULL::text'} AS unit,
-            trim_scale(l.${storage.column(line, shape.flow.quantityFieldId)})::text AS quantity,
+            trim_scale(ol.${storage.column(line, shape.flow.quantityFieldId)})::text AS quantity,
             CASE WHEN ${state} = ANY($3::text[]) THEN trim_scale(${came})::text ELSE '0' END AS came
-       FROM ${storage.table(line)} l
+       FROM ${storage.table(line)} ol
        JOIN ${storage.table(header)} o
-         ON o.tenant_id = l.tenant_id AND o.environment_id = l.environment_id
-        AND o.${storage.company(header)} = l.${storage.company(line)}
-        AND o.${storage.id(header)} = l.${storage.relation(line, shape.flow.parentRelationId)}
-      WHERE l.tenant_id = north_star_internal.trusted_tenant_id()
-        AND l.environment_id = north_star_internal.trusted_environment_id()
-        AND l.${storage.company(line)} = $1::uuid
-        AND ${others ? 'NOT ' : ''}(l.${storage.relation(line, shape.flow.itemRelationId)} = ANY($2::uuid[]))
-        AND l.${storage.archived(line)} IS NULL
+         ON o.tenant_id = ol.tenant_id AND o.environment_id = ol.environment_id
+        AND o.${storage.company(header)} = ol.${storage.company(line)}
+        AND o.${storage.id(header)} = ol.${storage.relation(line, shape.flow.parentRelationId)}
+      WHERE ol.tenant_id = north_star_internal.trusted_tenant_id()
+        AND ol.environment_id = north_star_internal.trusted_environment_id()
+        AND ol.${storage.company(line)} = $1::uuid
+        AND ${others ? 'NOT ' : ''}(ol.${storage.relation(line, shape.flow.itemRelationId)} = ANY($2::uuid[]))
+        AND ol.${storage.archived(line)} IS NULL
         AND o.${storage.archived(header)} IS NULL
         ${others ? `AND ${unit ?? 'NULL'} IS NOT NULL AND ${state} = ANY($3::text[])` : ''}
       ORDER BY line`,
@@ -287,7 +291,7 @@ function markOf(shape: Shape, lines: readonly OrderLine[]): string {
       JSON.stringify(
         lines
           .filter((l) => shape.before.has(l.state) || shape.open.has(l.state))
-          .map((l) => [l.line, l.quantity, l.unit, l.state]),
+          .map((l) => [l.line, l.quantity, l.came, l.unit, l.state]),
       ),
     )
     .digest('hex')
@@ -325,6 +329,7 @@ function countedLines(
       orderId: l.order_id,
       order: l.name ?? 'Order',
       quantity,
+      ...(l.came !== ZERO && { ordered: l.quantity ?? ZERO }),
       unit,
     };
     const factor = unit === null ? null : factorOf(unit);

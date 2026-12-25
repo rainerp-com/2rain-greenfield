@@ -129,7 +129,10 @@ export function orderLineAmount(quantity: string, price: string): string {
 export interface OrderedLine {
   readonly orderId: string;
   readonly order: string;
+  /** What is still to come of it. */
   readonly quantity: string;
+  /** What it ordered, where a part of that arrived already. */
+  readonly ordered?: string;
   /** The line's own unit; null when it is the item's. */
   readonly unit: string | null;
 }

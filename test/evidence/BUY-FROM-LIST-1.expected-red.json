@@ -164,7 +164,7 @@
       "name": "bfl-other-company",
       "claim": "Another company’s drafts neither cover a need here nor show (silent harm: nothing ordered; a crossed company boundary).",
       "file": "packages/postgres-provider/src/buying-orders.ts",
-      "original": "        AND l.${storage.company(line)} = $1::uuid\n",
+      "original": "        AND ol.${storage.company(line)} = $1::uuid\n",
       "replacement": "        AND $1::uuid IS NOT NULL\n",
       "test": {
         "files": ["test/postgres/buying-orders.test.ts"]
@@ -389,6 +389,23 @@
           "file": "test/postgres/buying-orders-counting.test.ts",
           "name": "a price kept from a person stays kept from them here",
           "expected": "a price is told that the person may not read"
+        }
+      ]
+    },
+    {
+      "name": "bfl-arrived-counted-twice",
+      "claim": "What arrived of an order is not still to come, also once the order was sent back to draft (silent harm: 4 on the shelf counted again on the draft, and 4 too few ordered).",
+      "file": "packages/postgres-provider/src/buying-orders.ts",
+      "original": "  const counting = others ? shape.open : [...shape.before, ...shape.open];\n",
+      "replacement": "  const counting = others ? shape.open : [...shape.open];\n",
+      "test": {
+        "files": ["test/postgres/buying-orders-counting.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/buying-orders-counting.test.ts",
+          "name": "what arrived of an order sent back is not still to come",
+          "expected": "what arrived is counted on the shelf and on the draft"
         }
       ]
     }
