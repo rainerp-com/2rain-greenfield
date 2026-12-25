@@ -115,7 +115,7 @@ export async function owedAndHeld(w: W) {
     await w.said(
       w.slip(a.id, { quantities: [{ lineId: line, quantity: '5' }] }),
     ),
-    /4/u,
+    /Line 1: only 4 is left to take, not 5\./u,
   );
   const slip = await w.take(a.id);
   assert.equal(await w.shelf(hose), '6 / 24.00');
@@ -163,7 +163,7 @@ export async function notOurs(w: W) {
   assert.deepEqual(await margin(w, id), ['0.00', '0.00', '0.00']);
 }
 
-/** S33 */
+/** S33; returned is what the job costs before the other shop has billed. */
 export async function anotherShop(w: W) {
   const { id } = await w.job('S33', []);
   const line = (n: string, cost: string, sold: string) =>
@@ -173,8 +173,8 @@ export async function anotherShop(w: W) {
       { parent: id },
     );
   await line('1', 'Grinding', '144');
-  // What is expected is only written on the list: no cost before the bill.
-  assert.deepEqual(await margin(w, id), ['0.00', '0.00', '0.00']);
+  // The 120.00 is only written on the list.
+  const [, before] = await margin(w, id);
   const first = (await w.button(id, COSTS)).documentId!;
   assert.equal(await w.issue(BILL, first), '144.00');
   const bill = await w.outside(id, '135');
@@ -185,7 +185,25 @@ export async function anotherShop(w: W) {
   assert.equal(await w.issue(BILL, second), '18.00');
   assert.match(await w.said(w.button(id, COSTS)), /Nothing new to bill/u);
   assert.equal(await w.voided(OUTSIDE, bill), 'done');
-  assert.deepEqual(await margin(w, id), ['0.00', '0.00', '0.00']);
+  assert.equal((await margin(w, id))[1], before);
+  return before;
+}
+/** S33: billed at 110.00, cheaper than the 120.00 ordered. */
+export async function cheaperShop(w: W) {
+  const { id } = await w.job('S33 cheaper', []);
+  await w.create(
+    COST,
+    { line_number: '1', cost: 'Grinding', paid: '120', sold_at: '144' },
+    { parent: id },
+  );
+  const first = (await w.button(id, COSTS)).documentId!;
+  assert.equal(await w.issue(BILL, first), '144.00');
+  await w.outside(id, '110');
+  assert.deepEqual(await margin(w, id), ['0.00', '110.00', '110.00']);
+  // Nothing is credited by itself.
+  assert.match(await w.said(w.button(id, COSTS)), /Nothing new to bill/u);
+  assert.equal(await w.totalOf(BILL, first), '144.00');
+  return w.recordPage(JOB, id);
 }
 
 /** S34 */
@@ -294,7 +312,7 @@ export async function asksForAPart(w: W) {
   assert.equal(await w.archive(PART_LINE, line), 'succeeded');
   assert.equal(await w.shelf(filter), '20 / 150.00');
 }
-/** S37, S7: a Draft job is not billed; one for ourselves only when pressed. */
+/** S37: a Draft job is not billed. */
 export async function draftBill(w: W) {
   const { id } = await w.job('S37', [], { open: false });
   await w.create(
