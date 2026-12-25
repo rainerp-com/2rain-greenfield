@@ -291,8 +291,8 @@ import {
 import type { SurfaceMessageCode } from './message-catalog.js';
 import {
   approvalDeciderSentence,
-  APPROVAL_AMOUNT_HIDDEN_SENTENCE,
   APPROVAL_DECIDED_BEFORE_SENTENCE,
+  approvalAmountSentence,
   approvalFormOffered,
   APPROVAL_READ_CHANGE_SENTENCE,
   approvalReadSentence,
@@ -8966,7 +8966,11 @@ export function recordApprovalFacts(
     ? (amountStep.amount === null
         ? row(
             'Amount',
-            'Not shown: you may not see it.',
+            request.amountUnread === 'missing'
+              ? 'The amount is missing.'
+              : request.amountUnread
+                ? 'Not shown: it could not be read just now.'
+                : 'Not shown: you may not see it.',
             ' data-approval-amount-hidden',
           )
         : row(
@@ -9026,11 +9030,9 @@ export function recordApprovalForm(
       ? request.readRefused === 'policy'
       : request.linkedSteps?.some(({ access }) => access === 'policy'));
   // APPROVE-BY-AMOUNT-1: why this person cannot say yes to the amount.
-  const amountRefusal = request.amountHidden
-    ? APPROVAL_AMOUNT_HIDDEN_SENTENCE
-    : request.viewerDecidedBefore
-      ? APPROVAL_DECIDED_BEFORE_SENTENCE
-      : null;
+  const amountRefusal =
+    approvalAmountSentence(request) ??
+    (request.viewerDecidedBefore ? APPROVAL_DECIDED_BEFORE_SENTENCE : null);
   const buttons = `${
     amountRefusal && !request.valuesHidden
       ? `<p data-approval-amount-refused>${h(amountRefusal)}</p>`

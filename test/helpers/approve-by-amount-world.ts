@@ -64,6 +64,22 @@ interface AmountWorld {
   account(name: string): Promise<string>;
   /** Gives Leo another role. */
   leoIs(role: 'Lead' | 'Admin'): Promise<void>;
+  /** The same for any of them. */
+  nowIs(
+    who: 'lea' | 'leo' | 'ada' | 'dee' | 'dan',
+    role: 'Lead' | 'Admin',
+  ): Promise<void>;
+  /**
+   * One more role for a person, as a row: the owner's decision gives a person
+   * one staff role in a company, and these cases need somebody with two seats.
+   */
+  alsoHolds(
+    who: 'owner' | 'ada',
+    role: 'lead' | 'admin',
+    work: () => Promise<void>,
+  ): Promise<void>;
+  /** Makes one change of the design live. */
+  publish(patches: unknown[]): Promise<void>;
   /** The lead may read a claim's lines from now on, and has the role again. */
   widen(): Promise<void>;
   /** Who approves the first step of this record type. */
@@ -75,6 +91,12 @@ interface AmountWorld {
     price: string | null,
     currency?: string,
   ): Promise<Asked>;
+  /** The note's amount is emptied or changed. */
+  setNote(asked: Asked, amount: string | null): Promise<void>;
+  /** More lines on an order, each one piece at this price. */
+  orderLines(asked: Asked, count: number, price: string): Promise<void>;
+  /** What waits for this person. */
+  list(who: Run): Promise<readonly RecordApprovalRequest[]>;
   /** One more line on a claim. */
   line(recordId: string, amount: string, at: string): Promise<void>;
   /** The buyer presses the action: its outcome, or the code of the refusal. */
@@ -324,6 +346,36 @@ export async function withAmounts(
             operation: 'purchase_order_release',
           };
         };
+        const setNote = async (asked: Asked, amount: string | null) => {
+          const made = await world.invoke('custom_note_update', {
+            ...(await inputOf(asked)),
+            patch: { [field('custom_note_amount')]: amount },
+          });
+          assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+        };
+        const orderLines = async (
+          asked: Asked,
+          count: number,
+          price: string,
+        ) => {
+          const numbers = Array.from({ length: count }, (_, at) => at + 2);
+          const next = async () => {
+            for (let at = numbers.shift(); at; at = numbers.shift())
+              await world.create(
+                'purchase_order_line',
+                {
+                  line_number: String(at),
+                  item_id: '71000000-0000-4000-8000-000000000011',
+                  ordered_quantity: '1',
+                  unit_price: price,
+                },
+                { order: asked.recordId },
+              );
+          };
+          await Promise.all([next(), next(), next(), next()]);
+        };
+        const list = (who: Run) =>
+          who((view) => app.runtime.recordApprovals.worklist(view));
         const inputOf = async (asked: Asked) => ({
           recordId: asked.recordId,
           expectedRevision: (await world.read(typeOf(asked), asked.recordId))
@@ -421,7 +473,7 @@ export async function withAmounts(
           pool,
           connection,
           { tenantId, environmentId },
-          async ({ erpHandle, account, give }) => {
+          async ({ erpHandle, account, give, owner: ownerId }) => {
             const views = new PostgresRequestRuntimeViewService(runtimePool);
             const policy = new PostgresCurrentPolicyGateway(runtimePool, []);
             const ownerEntry = new AuthenticatedRequestRuntimeEntryAdapter(
@@ -475,6 +527,45 @@ export async function withAmounts(
               person,
               account,
               leoIs: (role) => give(leo, role),
+              nowIs: (who, role) =>
+                give({ lea, leo, ada, dee, dan }[who], role),
+              async alsoHolds(who, role, during) {
+                const membership = randomUUID();
+                const held = await pool.query(
+                  `INSERT INTO platform.current_policy_memberships
+                     (tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id)
+                   SELECT r.tenant_id,r.environment_id,$3,$4,r.role_id,$5
+                     FROM platform.current_policy_roles r
+                    WHERE (r.tenant_id,r.environment_id)=($1,$2) AND r.revoked_at IS NULL
+                      AND r.role_key='staff-business:'||$6||':'||r.role_id::text
+                      AND EXISTS (SELECT FROM platform.current_policy_permission_grants g
+                        WHERE (g.tenant_id,g.environment_id,g.role_id)=(r.tenant_id,r.environment_id,r.role_id)
+                          AND g.revoked_at IS NULL)
+                    ORDER BY r.created_at DESC LIMIT 1`,
+                  [
+                    tenantId,
+                    environmentId,
+                    membership,
+                    who === 'owner' ? ownerId : ada,
+                    COMPANY,
+                    role,
+                  ],
+                );
+                assert.equal(held.rowCount, 1, `no staff role ${role}`);
+                try {
+                  await during();
+                } finally {
+                  await pool.query(
+                    `UPDATE platform.current_policy_memberships SET revoked_at=clock_timestamp()
+                      WHERE membership_id=$1`,
+                    [membership],
+                  );
+                }
+              },
+              publish,
+              setNote,
+              orderLines,
+              list,
               async widen() {
                 await publish([role('lead', 'Lead', wide)]);
                 await give(lea, 'Lead');

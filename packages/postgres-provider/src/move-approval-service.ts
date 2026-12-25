@@ -104,7 +104,14 @@ export type MoveApprovalDecisionOutcome =
   /** This person already had a part in an earlier step. */
   | 'sameDecider'
   /** The amount being approved may not be read by this person. */
-  | 'amountReadRequired';
+  | 'amountReadRequired'
+  /** It is empty or cannot be worked out now. */
+  | 'amountMissing'
+  /** Reading it failed. */
+  | 'amountUnavailable';
+
+/** How this person's own read of the record answers the amount. */
+type AmountRead = 'shown' | 'policy' | 'missing' | 'unavailable';
 
 const refuse = (code: string, message: string) =>
   new ModuleRuntimeInterpreterError(code, message);
@@ -609,12 +616,16 @@ export class PostgresMoveApprovalService {
               readRefused: state,
             };
       // APPROVE-BY-AMOUNT-1: the amount is told only to whoever may read it.
+      const amount = read.amountStep
+        ? await this.#amountRead(view, context, read)
+        : 'shown';
       const row =
-        read.amountStep && !(await this.#amountShown(view, context, read))
+        read.amountStep && amount !== 'shown'
           ? {
               ...read,
               amountStep: { ...read.amountStep, amount: null },
               amountHidden: true as const,
+              ...(amount === 'policy' ? {} : { amountUnread: amount }),
             }
           : read;
       if (!reviewedLine || row.valuesHidden) {
@@ -755,10 +766,12 @@ export class PostgresMoveApprovalService {
 
   /**
    * APPROVE-BY-AMOUNT-1: whether this person's own read of the record shows the
-   * amount its approval goes by: the read of the page, under their rights. A
-   * record whose amount cannot be worked out shows none to anybody.
+   * amount its approval goes by: the read of the page, under their rights. Only
+   * a refusal by policy, or an amount the read withholds, is "may not see it". A
+   * read that fails is this record's own answer: it never stops the other
+   * requests of a list, nor a decline.
    */
-  async #amountShown(
+  async #amountRead(
     view: RequestRuntimeView,
     context: TrustedRequestContext,
     target: {
@@ -766,14 +779,14 @@ export class PostgresMoveApprovalService {
       readonly recordId: string;
       readonly companyId?: string | null;
     },
-  ): Promise<boolean> {
+  ): Promise<AmountRead> {
     const { effect } = approvable(view, target.operationId).definition;
     const amount =
       effect.kind === 'transitionStateEffect'
         ? effect.approval?.amount
         : undefined;
     // An approval that no longer goes by an amount shows none.
-    if (!amount) return false;
+    if (!amount) return 'missing';
     const queries =
       view.principalId === context.principalId ? this.queries : undefined;
     const query = registeredQueryFromPinnedView(view, amount.queryId);
@@ -782,14 +795,14 @@ export class PostgresMoveApprovalService {
       query?.queryType !== 'get' ||
       (query.legalEntityScope && !target.companyId)
     )
-      return false;
+      return 'unavailable';
     try {
       const result = await queries.invoke(view, {
         schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
         queryId: query.queryId,
         arguments: {
           recordId: target.recordId,
-          includeArchived: false,
+          includeArchived: true,
           ...(query.legalEntityScope && target.companyId
             ? {
                 [query.legalEntityScope.operand.parameterId]: target.companyId,
@@ -798,17 +811,19 @@ export class PostgresMoveApprovalService {
         },
       });
       const record = result.records[0];
-      const value = record?.values[amount.fieldId];
-      return (
-        result.outcome === 'exact' &&
-        record?.recordId === target.recordId &&
-        record.withheldFieldIds?.includes(amount.fieldId) !== true &&
-        typeof value === 'string' &&
-        value !== ''
-      );
+      if (result.outcome !== 'exact' || record?.recordId !== target.recordId)
+        return 'unavailable';
+      if (
+        record.withheldFieldIds?.includes(amount.fieldId) ||
+        !Object.hasOwn(record.values, amount.fieldId)
+      )
+        return 'policy';
+      const value = record.values[amount.fieldId];
+      return typeof value === 'string' && value !== '' ? 'shown' : 'missing';
     } catch (error) {
-      if (error instanceof SemanticQueryPolicyDeniedError) return false;
-      throw error;
+      return error instanceof SemanticQueryPolicyDeniedError
+        ? 'policy'
+        : 'unavailable';
     }
   }
 
@@ -1453,11 +1468,12 @@ export class PostgresMoveApprovalService {
         : [];
     // APPROVE-BY-AMOUNT-1: whoever approves an amount can read it, asked again
     // here whatever the list showed; they may always decline.
-    const amountShown =
+    const amountRead =
       input.decision !== 'APPROVED' ||
       target.kind !== 'move' ||
-      !target.approval.steps?.length ||
-      (await this.#amountShown(view, context, input));
+      !target.approval.steps?.length
+        ? 'shown'
+        : await this.#amountRead(view, context, input);
     const run: ApprovalWork<MoveApprovalDecisionOutcome> = async (
       client,
       storage,
@@ -1492,7 +1508,7 @@ export class PostgresMoveApprovalService {
               ? 'readUndeclared'
               : 'readUnavailable'
           : 'notDecidable';
-      if (!amountShown)
+      if (amountRead !== 'shown')
         return (await this.#callerHolds(
           client,
           target.approval.deciderPermissionId,
@@ -1500,7 +1516,11 @@ export class PostgresMoveApprovalService {
           record.company,
           narrowing,
         ))
-          ? 'amountReadRequired'
+          ? {
+              policy: 'amountReadRequired' as const,
+              missing: 'amountMissing' as const,
+              unavailable: 'amountUnavailable' as const,
+            }[amountRead]
           : 'notDecidable';
       const step = input.amountStep?.step ?? 1;
       const { now, needed } = await this.#stepsNow(

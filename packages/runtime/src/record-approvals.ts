@@ -66,8 +66,13 @@ export interface RecordApprovalRequest {
     readonly amount: string | null;
     readonly currency: string | null;
   };
-  /** The reader may not see the amount, so they cannot approve it. */
+  /** The reader is not shown the amount, so they cannot approve it. */
   readonly amountHidden?: true;
+  /**
+   * Why, when it is not their right: `missing`: the record has no such amount
+   * now; `unavailable`: reading it failed, which concerns this request only.
+   */
+  readonly amountUnread?: 'missing' | 'unavailable';
   /** The reader could decide it, but had a part in an earlier step. */
   readonly viewerDecidedBefore?: true;
   readonly status: 'PENDING' | 'APPROVED' | 'DECLINED' | 'CONSUMED';
@@ -280,6 +285,8 @@ export interface RecordApprovalGateway {
     | 'earlierStep'
     | 'sameDecider'
     | 'amountReadRequired'
+    | 'amountMissing'
+    | 'amountUnavailable'
   >;
   /**
    * APPROVE-BY-AMOUNT-1: how many approvals the action asks for as the record is
@@ -297,6 +304,28 @@ export interface RecordApprovalGateway {
 /** APPROVE-BY-AMOUNT-1: said to an approver who may not see the amount. */
 export const APPROVAL_AMOUNT_HIDDEN_SENTENCE =
   'You may not see the amount of this record, and this approval goes by the amount, so you cannot approve it. You can decline it, or somebody who may see the amount approves it. To change this, the owner adds the permission to read the record and its lines to your staff role in Customize, and then gives you that role again.';
+/** The amount was emptied after the request, or can no longer be worked out. */
+export const APPROVAL_AMOUNT_MISSING_SENTENCE =
+  'The amount of this record is missing or cannot be worked out now, so nobody can approve it. Fill in the missing price or amount and ask for the approval again.';
+/** Any failure to read it but a policy denial; other requests are not touched. */
+export const APPROVAL_AMOUNT_UNAVAILABLE_SENTENCE =
+  'The amount of this record could not be read just now, so this request cannot be approved. Try again in a moment. A record with more than a thousand lines cannot be read at once: split it into smaller ones and ask again.';
+
+/** Why this person is offered no Approve for the amount, or null. */
+export function approvalAmountSentence(
+  request: Pick<
+    RecordApprovalRequest,
+    'amountHidden' | 'amountUnread' | 'status'
+  >,
+): string | null {
+  if (!request.amountHidden) return null;
+  if (!request.amountUnread) return APPROVAL_AMOUNT_HIDDEN_SENTENCE;
+  const why =
+    request.amountUnread === 'missing'
+      ? APPROVAL_AMOUNT_MISSING_SENTENCE
+      : APPROVAL_AMOUNT_UNAVAILABLE_SENTENCE;
+  return request.status === 'PENDING' ? `${why} You can decline it.` : why;
+}
 export const APPROVAL_DECIDED_BEFORE_SENTENCE =
   'You asked for or approved an earlier step of this, so somebody else decides this one.';
 

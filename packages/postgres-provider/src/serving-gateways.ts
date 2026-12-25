@@ -586,7 +586,11 @@ export function composeServingGateways(
         return applied.outcome;
       }
       if (decision === 'APPROVED' && item.amountHidden)
-        return 'amountReadRequired';
+        return item.amountUnread === 'missing'
+          ? 'amountMissing'
+          : item.amountUnread
+            ? 'amountUnavailable'
+            : 'amountReadRequired';
       if (decision === 'APPROVED' && item.viewerDecidedBefore)
         return 'sameDecider';
       return approvals.decide(view, context, {

@@ -96,8 +96,8 @@
       "name": "aba-amount-read",
       "claim": "Whoever may not see the amount is not told it and cannot approve it (wider rights).",
       "file": "packages/postgres-provider/src/move-approval-service.ts",
-      "original": "    // An approval that no longer goes by an amount shows none.\n    if (!amount) return false;",
-      "replacement": "    if (amount) return true;",
+      "original": "    // An approval that no longer goes by an amount shows none.\n    if (!amount) return 'missing';",
+      "replacement": "    if (amount) return 'shown';",
       "test": {
         "files": ["test/postgres/approve-by-amount-people.test.ts"],
         "namePattern": "who may approve an amount"
@@ -161,6 +161,24 @@
           "file": "test/postgres/owner-clicks-approve-by-amount.test.ts",
           "name": "an owner sets who approves from which amount by clicking, and it holds to the cent",
           "expected": "APPROVE-BY-AMOUNT-1 seat: limits by a person without the owner’s seat were let through"
+        }
+      ]
+    },
+    {
+      "name": "aba-long-order-own-row",
+      "claim": "An amount that cannot be read stops its own request only, never the whole list of approvals (nobody could approve or decline).",
+      "file": "packages/postgres-provider/src/move-approval-service.ts",
+      "original": "      return error instanceof SemanticQueryPolicyDeniedError\n        ? 'policy'\n        : 'unavailable';",
+      "replacement": "      if (error instanceof SemanticQueryPolicyDeniedError) return 'policy';\n      throw error;",
+      "test": {
+        "files": ["test/postgres/approve-by-amount.test.ts"],
+        "namePattern": "up to 1,000.00 nobody approves, above it a lead, above 10,000.00 the owner too"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approve-by-amount.test.ts",
+          "name": "an order too long to read stops its own row only",
+          "expected": "APPROVE-BY-AMOUNT-1 long: one order stopped the whole list"
         }
       ]
     }

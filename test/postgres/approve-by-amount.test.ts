@@ -37,6 +37,10 @@ test(
         waiting,
         said,
         history,
+        alsoHolds,
+        list,
+        setNote,
+        orderLines,
       }) => {
         await t.test(
           'exactly 1,000.00 needs nobody; 1,000.01 needs a lead, on an own record and a purchase order',
@@ -174,6 +178,62 @@ test(
               await decide(first(asked), await ask(asked)),
               'nextStep',
             );
+          },
+        );
+
+        await t.test(
+          'an amount emptied after the request is missing, not hidden',
+          async () => {
+            const asked = await note('5000');
+            const id = await ask(asked);
+            await setNote(asked, null);
+            const shown = (await list(people.lea)).find(
+              ({ approvalId }) => approvalId === id,
+            );
+            assert.equal(shown?.amountStep?.amount, null);
+            assert.equal(
+              shown?.amountUnread,
+              'missing',
+              'APPROVE-BY-AMOUNT-1 emptied: a missing amount reads as one the person may not see',
+            );
+            assert.equal(await decide(people.lea, id), 'amountMissing');
+            assert.equal(await decide(people.lea, id, 'DECLINED'), 'decided');
+          },
+        );
+
+        await t.test(
+          'an order too long to read stops its own row only',
+          async () => {
+            // Ada approves orders, and claims too here: both wait for her.
+            await alsoHolds('ada', 'lead', async () => {
+              const long = await order('1', '10');
+              await orderLines(long, 1100, '10');
+              const small = await claim('1200');
+              const [longId, smallId] = [await ask(long), await ask(small)];
+              const shown = await list(people.ada).catch((error: unknown) =>
+                assert.fail(
+                  `APPROVE-BY-AMOUNT-1 long: one order stopped the whole list (${String(error)})`,
+                ),
+              );
+              const row = (id: string) =>
+                shown.find(({ approvalId }) => approvalId === id);
+              assert.equal(row(longId)?.amountHidden, true);
+              assert.equal(row(longId)?.amountUnread, 'unavailable');
+              assert.equal(row(longId)?.amountStep?.amount, null);
+              assert.equal(row(smallId)?.amountHidden, undefined);
+              assert.equal(
+                await decide(people.ada, longId),
+                'amountUnavailable',
+                'APPROVE-BY-AMOUNT-1 long: an amount nobody could read was approved',
+              );
+              assert.equal(await decide(people.ada, smallId), 'decided');
+              assert.equal(await press(small), 'succeeded');
+              assert.equal(
+                await decide(people.ada, longId, 'DECLINED'),
+                'decided',
+              );
+              assert.equal(await press(long), REQUIRED);
+            });
           },
         );
       },

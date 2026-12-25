@@ -356,6 +356,8 @@ import {
   APPROVAL_READ_CHANGE_SENTENCE,
   APPROVAL_READ_UNDECLARED_SENTENCE,
   APPROVAL_AMOUNT_HIDDEN_SENTENCE,
+  APPROVAL_AMOUNT_MISSING_SENTENCE,
+  APPROVAL_AMOUNT_UNAVAILABLE_SENTENCE,
   APPROVAL_DECIDED_BEFORE_SENTENCE,
   APPROVAL_READ_UNAVAILABLE_SENTENCE,
 } from '../../../packages/runtime/src/record-approvals.js';
@@ -15601,6 +15603,8 @@ export function renderRecordApprovals(
       'An earlier step of this approval no longer counts. It is replaced first, on the record.',
     sameDecider: APPROVAL_DECIDED_BEFORE_SENTENCE,
     amountReadRequired: APPROVAL_AMOUNT_HIDDEN_SENTENCE,
+    amountMissing: APPROVAL_AMOUNT_MISSING_SENTENCE,
+    amountUnavailable: APPROVAL_AMOUNT_UNAVAILABLE_SENTENCE,
     invalid: 'Choose a decision and enter a reason of up to 1,000 characters.',
   };
   const fieldLabels = recordApprovalFieldLabels(view);

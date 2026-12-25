@@ -482,3 +482,39 @@ test('a person who may not see the amount reads why, and is offered no Approve',
     assert.match(form, /data-approval-amount-refused/u);
   }
 });
+
+test('an amount that is missing, or that could not be read, is not called a right', () => {
+  const request = {
+    approvalId: 'a',
+    kind: 'move',
+    recordId: 'r',
+    recordType: ORDER,
+    companyId: null,
+    operationId: 'o',
+    requestedBy: 'p',
+    input: null,
+    status: 'PENDING',
+    decidedBy: null,
+    decisionReason: null,
+    viewerMayDecide: true,
+    amountHidden: true,
+    amountStep: { step: 1, of: 2, amount: null, currency: 'CAD' },
+  } as const;
+  for (const [amountUnread, fact, why] of [
+    ['missing', /The amount is missing\./u, /missing or cannot be worked out/u],
+    [
+      'unavailable',
+      /it could not be read just now/u,
+      /could not be read just now, so this request cannot be approved/u,
+    ],
+  ] as const) {
+    const facts = recordApprovalFacts({ ...request, amountUnread }, new Map());
+    assert.match(facts, fact);
+    assert.doesNotMatch(facts, /you may not see/u);
+    const form = recordApprovalForm([], { ...request, amountUnread });
+    assert.match(form, why);
+    assert.match(form, /You can decline it\./u);
+    assert.doesNotMatch(form, /value="APPROVED"|You may not see/u);
+    assert.match(form, /value="DECLINED"/u);
+  }
+});
