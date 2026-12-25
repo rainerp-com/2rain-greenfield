@@ -74,7 +74,11 @@ test('a job billed while open or done', () => {
 test('finished work is reopened, also where nobody marked the stage', () => {
   for (const marks of [{ done: 'success' }, MARKS] as const) {
     const job = book(JOB, marks, [['done']]);
-    assert.equal(go(job, 'done', 'open'), null);
+    assert.equal(
+      go(job, 'done', 'open'),
+      null,
+      'opening finished work again is called turning back',
+    );
   }
   // Two stages only: the first one is where the work is done.
   const two = book(

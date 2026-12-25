@@ -266,7 +266,7 @@
         {
           "file": "test/unit/billed-moves.test.ts",
           "name": "finished work is reopened, also where nobody marked the stage",
-          "expected": "actual: 'turnsBack'"
+          "expected": "opening finished work again is called turning back"
         }
       ]
     }
