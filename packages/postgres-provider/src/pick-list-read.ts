@@ -1,0 +1,816 @@
+/**
+ * SHOP-STOCK-1: what is to be taken next, over several records, by place. The
+ * lines are read as a record's own page reads them, booked units as its
+ * booking block does. It is told by the signed-in person's own rights: a type
+ * they may not read is not offered, a record they may not open is left out,
+ * and what is held and free is told only to somebody who may read both. It
+ * writes nothing and decides nothing: Take and Hand over check again.
+ */
+import type { Pool } from 'pg';
+
+import { BookingOwnerLiveSchema } from '../../canonical-model/src/booking-binding-schema.js';
+import { BOOKING_USAGE_BINDING } from '../../canonical-model/src/booking.js';
+import {
+  decimalUnits,
+  lineStockPosition,
+  unitsDecimal,
+} from '../../canonical-model/src/line-stock.js';
+import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
+import type {
+  ImmutableJsonValue,
+  RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  registeredSemanticQueryFromPinnedView,
+  SEMANTIC_QUERY_REQUEST_VERSION,
+  SemanticQueryPolicyDeniedError,
+  type SemanticQueryGateway,
+  type SemanticRecordDto,
+} from '../../runtime/src/semantic-query-gateway.js';
+import { bookedStockRead } from './booked-stock-read.js';
+import { storageOf } from './charge-so-far.js';
+import {
+  freeOnShelves,
+  heldForLines,
+  lineStockHoldIdentityKey,
+  readLinesOf,
+  slipLinesOf,
+  type HoldLine,
+} from './line-stock-hold.js';
+import {
+  frozenLineStockBindings,
+  lineStockMachines,
+  LineStockStorage,
+} from './line-stock-guard.js';
+import {
+  fieldOf,
+  getOf,
+  inBatches,
+  queryOf,
+} from './line-stock-position-read.js';
+import { ModuleRuntimeInterpreterError } from './module-runtime-interpreter.js';
+import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
+import { datedItems } from './stock-lot-expiry.js';
+import { moduleRead, stockNumbersRead } from './stock-numbers-read.js';
+
+type Row = Record<string, unknown>;
+type Entity = StorageTargetPayloadV1['entities'][number];
+type Bound = ReturnType<typeof frozenLineStockBindings>[number];
+
+/** Records one list shows; the page says when there are more. */
+export const PICK_RECORDS = 60;
+/** Records one list looks at to find them: the reader may not open some. */
+const LOOKED_AT = 5 * PICK_RECORDS;
+
+export interface PickType {
+  readonly entityId: string;
+  readonly label: string;
+  /** Its own dates, by which "of a day" is meant. */
+  readonly days: readonly {
+    readonly fieldId: string;
+    readonly label: string;
+  }[];
+}
+export interface PickRecord {
+  readonly entityId: string;
+  readonly recordId: string;
+  readonly name: string;
+  readonly day: string | null;
+}
+export interface PickRow {
+  readonly record: PickRecord;
+  /** The place's name; null where the line or unit names none. */
+  readonly place: string | null;
+  readonly what: string;
+  readonly unit: string | null;
+  readonly take: string;
+  /** Null: not shown to this person, or not known. */
+  readonly here: string | null;
+  readonly short: string | null;
+  /** The dated lots to take first, or how the item is followed. */
+  readonly lots: string | null;
+  /** Of a booked unit: when it is to go out. */
+  readonly from: string | null;
+  /** Of a unit that is held and not confirmed: until when, where it is said. */
+  readonly held: { readonly until: string | null } | null;
+  /** Why what is here is not known, though the person may read stock. */
+  readonly unknown: 'expired' | 'unit' | 'place' | null;
+}
+export interface PickList {
+  readonly records: readonly PickRecord[];
+  /** More records match than one list reads. */
+  readonly more: boolean;
+  readonly rows: readonly PickRow[];
+  /** Held and free are not shown to this person. */
+  readonly stockWithheld: boolean;
+  /** What could not be read as this person, by record: the list may miss it. */
+  readonly unread: readonly {
+    readonly what: 'lines' | 'bookings';
+    /** Policy keeps it from this person; else the read itself failed. */
+    readonly denied: boolean;
+    readonly names: readonly string[];
+  }[];
+}
+
+const surfacesOf = (view: RequestRuntimeView) =>
+  (view.projections.surface.payload as { readonly surfaces?: readonly Row[] })
+    .surfaces ?? [];
+const words = (id: string) => {
+  const local = id
+    .replace(/^.*:(?:entity|field)\./u, '')
+    .replace(/^custom_/u, '')
+    .replaceAll('_', ' ');
+  return local.charAt(0).toUpperCase() + local.slice(1);
+};
+
+/** A field's own words, from any list or record page that shows it. */
+function fieldLabel(view: RequestRuntimeView, fieldId: string): string | null {
+  for (const surface of surfacesOf(view)) {
+    const { columns } = (surface.list ?? {}) as { columns?: readonly Row[] };
+    const { fields } = (surface.composition ?? {}) as {
+      fields?: readonly Row[];
+    };
+    for (const shown of [...(columns ?? []), ...(fields ?? [])])
+      if (shown.field === fieldId && typeof shown.label === 'string')
+        return shown.label;
+  }
+  return null;
+}
+function typeLabel(view: RequestRuntimeView, entityId: string): string {
+  const queryId = queryOf(entityId);
+  const list = surfacesOf(view).find(
+    (s) => s.surfaceRole === 'list' && s.dataSourceQueryId === queryId,
+  );
+  return typeof list?.label === 'string' ? list.label : words(entityId);
+}
+
+/** The record types that book something, each role with what it books. */
+function slotsOf(view: RequestRuntimeView) {
+  const slots = new Map<string, Map<string, string>>();
+  for (const op of parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  )) {
+    const b = (op as { booking?: Row }).booking;
+    if (
+      op.lifecycle === 'active' &&
+      b?.operation === 'hold' &&
+      typeof b.ownerEntity === 'string' &&
+      typeof b.slotId === 'string' &&
+      typeof b.resourceEntity === 'string'
+    )
+      slots.set(
+        b.ownerEntity,
+        (slots.get(b.ownerEntity) ?? new Map<string, string>()).set(
+          b.slotId,
+          b.resourceEntity,
+        ),
+      );
+  }
+  return slots;
+}
+function usageOf(view: RequestRuntimeView, entityId: string) {
+  const { queries } = view.projections.query.payload as {
+    readonly queries?: readonly {
+      readonly queryId: string;
+      readonly sourceEntityId?: string;
+      readonly lifecycle?: string;
+      readonly readModel?: {
+        readonly binding?: string;
+        readonly resultFields?: { readonly usage?: string };
+      } | null;
+    }[];
+  };
+  const found = queries?.find(
+    (query) =>
+      query.sourceEntityId === entityId &&
+      query.lifecycle === 'active' &&
+      query.readModel?.binding === BOOKING_USAGE_BINDING,
+  );
+  const field = found?.readModel?.resultFields?.usage;
+  return found && field ? { queryId: found.queryId, field } : null;
+}
+/** Where a unit is kept: as its stock says (`documentStock/v6`, effect
+ * `transfer`), else its type's one link to a place. */
+function placeOf(
+  view: RequestRuntimeView,
+  storage: StorageTargetPayloadV1,
+  entityId: string,
+): string | null {
+  for (const op of parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  )) {
+    const block = 'documentPosting' in op ? op.documentPosting : undefined;
+    if (
+      op.lifecycle === 'active' &&
+      block &&
+      'effect' in block &&
+      block.effect === 'transfer' &&
+      block.header.entity === entityId
+    )
+      return block.roles.location;
+  }
+  const links = storage.relations.filter(
+    (r) =>
+      r.sourceEntityId === entityId &&
+      r.targetEntityId === `${entityId.split(':')[0]!}:entity.location`,
+  );
+  return links.length === 1 ? links[0]!.relationId : null;
+}
+const isDay = (column: Entity['columns'][number]) =>
+  /^(?:date|timestamp)/u.test(column.postgresqlType);
+
+/** The states no move leaves, or a cancelling move enters. */
+function endedOf(view: RequestRuntimeView, entityId: string) {
+  const moves = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).flatMap((op) => {
+    const e = op.effect as unknown as Row;
+    return op.lifecycle === 'active' &&
+      e.kind === 'transitionStateEffect' &&
+      (e.entity as Row | undefined)?.targetId === entityId
+      ? [e]
+      : [];
+  });
+  const field = moves[0]?.stateFieldId;
+  const left = new Set(moves.map((e) => e.fromStateId));
+  return typeof field === 'string'
+    ? {
+        field,
+        states: [
+          ...new Set(
+            moves
+              .filter((e) => e.cancels === true || !left.has(e.toStateId))
+              .map((e) => String(e.toStateId)),
+          ),
+        ],
+      }
+    : null;
+}
+
+/** Refused, or in no company of theirs: the record is not theirs to know. */
+const notTheirs = (error: unknown): boolean =>
+  error instanceof SemanticQueryPolicyDeniedError ||
+  (error instanceof ModuleRuntimeInterpreterError &&
+    error.code === 'MODULE_LEGAL_ENTITY_READ_SCOPE_NOT_FOUND');
+
+const least = (a: bigint, b: bigint) => (a < b ? a : b);
+
+export function pickListRead(pool: Pool, queries: SemanticQueryGateway) {
+  const booked = bookedStockRead(queries).places;
+  const mayRead = async (
+    view: RequestRuntimeView,
+    company: string,
+    queryIds: readonly string[],
+  ) => {
+    for (const queryId of new Set(queryIds))
+      if (
+        !registeredSemanticQueryFromPinnedView(view, queryId) ||
+        (await queries.previewEligibility(view, queryId, company)) !==
+          'eligible'
+      )
+        return false;
+    return true;
+  };
+  const get = async (
+    view: RequestRuntimeView,
+    company: string,
+    queryId: string,
+    recordId: string,
+    more: Readonly<Record<string, ImmutableJsonValue>> = {},
+  ): Promise<SemanticRecordDto | null> => {
+    const scope = registeredSemanticQueryFromPinnedView(
+      view,
+      queryId,
+    )?.legalEntityScope;
+    const result = await queries.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId,
+      arguments: {
+        recordId,
+        ...(scope && {
+          [scope.operand.parameterId]:
+            scope.cardinality === 'exactlyOne' ? company : [company],
+        }),
+        ...more,
+      },
+    });
+    const [row] = result.records;
+    return result.outcome === 'exact' && row?.recordId === recordId
+      ? row
+      : null;
+  };
+  const boundsOf = (view: RequestRuntimeView, entityId: string) =>
+    frozenLineStockBindings(view.projections.operation.payload).filter(
+      ({ binding }) => binding.host.entity === entityId,
+    );
+  /** The lists behind a record's lines and what was taken for them. */
+  const lineReads = (
+    view: RequestRuntimeView,
+    { operationId, binding }: Bound,
+  ) => {
+    const { slip, back } = lineStockMachines(
+      view.projections.operation.payload,
+      operationId,
+      binding,
+    );
+    return [
+      getOf(binding.host.entity),
+      queryOf(binding.host.lineEntity),
+      getOf(`${binding.host.entity.split(':')[0]!}:entity.item`),
+      queryOf(slip.entityId),
+      queryOf(`${slip.entityId}_lines`),
+      queryOf(back.entityId),
+      ...(back.lines ? [queryOf(back.lines.entityId)] : []),
+    ];
+  };
+
+  /** The record types with something to take that this person may read. */
+  const types = async (
+    view: RequestRuntimeView,
+    company: string,
+  ): Promise<readonly PickType[]> => {
+    const storage = await storageOf(pool, view);
+    const found: PickType[] = [];
+    for (const entityId of new Set([
+      ...frozenLineStockBindings(view.projections.operation.payload).map(
+        ({ binding }) => binding.host.entity,
+      ),
+      ...[...slotsOf(view)].flatMap(([owner, slots]) =>
+        [...slots.values()].some((unit) => placeOf(view, storage, unit))
+          ? [owner]
+          : [],
+      ),
+    ])) {
+      const entity = storage.entities.find((e) => e.entityId === entityId);
+      if (
+        !entity?.legalEntity ||
+        !(await mayRead(view, company, [getOf(entityId), queryOf(entityId)]))
+      )
+        continue;
+      found.push({
+        entityId,
+        label: typeLabel(view, entityId),
+        days: entity.columns.flatMap((column) => {
+          const label =
+            isDay(column) && fieldLabel(view, column.canonicalFieldId);
+          return label ? [{ fieldId: column.canonicalFieldId, label }] : [];
+        }),
+      });
+    }
+    return found.sort((a, b) => a.label.localeCompare(b.label));
+  };
+
+  return {
+    types,
+    async list(
+      view: RequestRuntimeView,
+      company: string,
+      asked: {
+        readonly type: PickType;
+        /** Orders the records, and with `day` chooses them. */
+        readonly dayField: string | null;
+        readonly day: string | null;
+        /** Ticked records; none: every open one, or those of the day. */
+        readonly recordIds: readonly string[];
+      },
+    ): Promise<PickList> {
+      const target = await storageOf(pool, view);
+      const storage = new LineStockStorage(target);
+      const { entityId } = asked.type;
+      const host = storage.entity(entityId);
+      const ended = endedOf(view, entityId);
+      const dayColumn = host.columns.find(
+        (c) => c.canonicalFieldId === asked.dayField,
+      );
+      const day = !dayColumn
+        ? 'NULL::text'
+        : dayColumn.postgresqlType === 'date'
+          ? `${storage.column(host, dayColumn.canonicalFieldId)}::text`
+          : `north_star_internal.inventory_business_period(tenant_id,${storage.column(host, dayColumn.canonicalFieldId)})::text`;
+      const { rows: hosts } = await moduleRead(pool, view, (client) =>
+        client.query<{ id: string; day: string | null }>(
+          `SELECT * FROM (SELECT ${storage.id(host)}::text AS id,${day} AS day,
+                  ${storage.column(host, fieldOf(entityId, 'name'))}::text AS name
+             FROM ${storage.table(host)}
+            WHERE ${storage.company(host)}=$1::uuid AND ${storage.archived(host)} IS NULL
+              AND (cardinality($2::uuid[])=0 OR ${storage.id(host)}=ANY($2::uuid[]))
+              ${ended ? `AND ${storage.column(host, ended.field)}::text<>ALL($4::text[])` : 'AND $4::text[] IS NOT NULL'}) r
+            WHERE $3::text IS NULL OR r.day=$3
+            ORDER BY r.day NULLS LAST,r.name,r.id LIMIT ${String(LOOKED_AT)}`,
+          [company, asked.recordIds, asked.day, ended?.states ?? []],
+        ),
+      );
+      // The reader's own right to each record is asked before any is counted.
+      const open: PickRecord[] = [];
+      for (
+        let at = 0;
+        at < hosts.length && open.length <= PICK_RECORDS;
+        at += PICK_RECORDS
+      )
+        open.push(
+          ...(
+            await inBatches(
+              hosts.slice(at, at + PICK_RECORDS),
+              async ({ id, day }) => {
+                const row = await get(view, company, getOf(entityId), id).catch(
+                  (error: unknown) => {
+                    // Any other failure is the page's: a record is never left
+                    // out without a word because a read broke.
+                    if (notTheirs(error)) return null;
+                    throw error;
+                  },
+                );
+                // One whose day they may not see is left out where the day
+                // chose it.
+                const hidden =
+                  asked.dayField !== null &&
+                  row?.withheldFieldIds?.includes(asked.dayField);
+                if (!row || (hidden && asked.day !== null)) return [];
+                const name = row.values[fieldOf(entityId, 'name')];
+                return [
+                  {
+                    entityId,
+                    recordId: id,
+                    name: typeof name === 'string' && name ? name : 'Record',
+                    day: hidden ? null : day,
+                  },
+                ];
+              },
+            )
+          ).flat(),
+        );
+      const records = open.slice(0, PICK_RECORDS);
+      const of = new Map(records.map((record) => [record.recordId, record]));
+      const unread: PickList['unread'][number][] = [];
+      const everyName = records.map(({ name }) => name);
+      const ns = entityId.split(':')[0]!;
+      const rows: PickRow[] = [];
+      const placeNames = new Map<string, string>();
+      const placeName = async (id: string) => {
+        if (!placeNames.has(id))
+          for (const [key, name] of await readRecordLabels(
+            queries,
+            view,
+            `${ns}:entity.location`,
+            [id],
+            company,
+            true,
+          ))
+            placeNames.set(key, name);
+        return placeNames.get(id)!;
+      };
+
+      // Lines that take stock.
+      let stockWithheld = false;
+      const wanted: { line: HoldLine; take: bigint }[] = [];
+      const held = new Map<string, bigint>();
+      const catalog = view.projections.operation.payload;
+      const scope = {
+        tenantId: view.tenantId,
+        environmentId: view.environmentId,
+      };
+      const stock = await mayRead(view, company, [
+        queryOf(`${ns}:entity.reservation`),
+        queryOf(`${ns}:entity.posted_stock_balance`),
+      ]);
+      for (const bound of records.length ? boundsOf(view, entityId) : []) {
+        const { operationId, binding } = bound;
+        if (!(await mayRead(view, company, lineReads(view, bound)))) {
+          unread.push({ what: 'lines', denied: true, names: everyName });
+          continue;
+        }
+        const takeIn = binding.host.takeIn;
+        const { lines, slips, holds, states } = await moduleRead(
+          pool,
+          view,
+          async (client) => {
+            const ids = [...of.keys()];
+            const lines = await readLinesOf(
+              client,
+              target,
+              storage,
+              binding,
+              company,
+              { hostIds: ids },
+            );
+            return {
+              lines,
+              slips: await slipLinesOf(
+                client,
+                target,
+                storage,
+                catalog,
+                operationId,
+                binding,
+                lineStockMachines(catalog, operationId, binding),
+                ids,
+                company,
+              ),
+              holds: stock
+                ? await heldForLines(
+                    client,
+                    target,
+                    scope,
+                    company,
+                    lines.map(({ id }) => id),
+                  )
+                : new Map<string, readonly { quantity: string }[]>(),
+              states: takeIn
+                ? new Set(
+                    (
+                      await client.query<{ id: string }>(
+                        `SELECT ${storage.id(host)}::text AS id FROM ${storage.table(host)}
+                          WHERE ${storage.company(host)}=$1::uuid AND ${storage.id(host)}=ANY($2::uuid[])
+                            AND ${storage.column(host, takeIn.field)}::text=ANY($3::text[])`,
+                        [company, ids, takeIn.states],
+                      )
+                    ).rows.map(({ id }) => id),
+                  )
+                : new Set(ids),
+            };
+          },
+        );
+        const limits = binding.host.limitPerSlip;
+        const perSlip = new Map<string, string>();
+        if (limits && lines.length) {
+          const line = storage.entity(binding.host.lineEntity);
+          const { rows: found } = await moduleRead(pool, view, (client) =>
+            client.query<{ id: string; most: string }>(
+              `SELECT ${storage.id(line)}::text AS id,trim_scale(${storage.column(line, limits)})::text AS most
+                 FROM ${storage.table(line)} WHERE ${storage.company(line)}=$1::uuid
+                  AND ${storage.id(line)}=ANY($2::uuid[]) AND ${storage.column(line, limits)} IS NOT NULL`,
+              [company, lines.map(({ id }) => id)],
+            ),
+          );
+          for (const { id, most } of found) perSlip.set(id, most);
+        }
+        const position = lineStockPosition(
+          lines.map((l) => ({
+            lineId: l.id,
+            lineNumber: Number(l.number),
+            itemId: l.item,
+            stocked: l.stocked,
+            quantity: l.quantity,
+            // DROP-SHIP-1: goods the supplier delivers are on no shelf.
+            direct: l.direct,
+          })),
+          slips.filter((s) => s.slipState === 'taken'),
+        );
+        const owed = new Map(
+          position.lines.map((p) => [
+            p.lineId,
+            p.status.kind === 'toTake' ? decimalUnits(p.status.quantity) : 0n,
+          ]),
+        );
+        for (const line of lines) {
+          const most = perSlip.get(line.id);
+          const all = owed.get(line.id) ?? 0n;
+          const take =
+            most === undefined ? all : least(all, decimalUnits(most));
+          if (take <= 0n || !states.has(line.hostId)) continue;
+          wanted.push({ line, take });
+          held.set(
+            line.id,
+            (holds.get(line.id) ?? []).reduce(
+              (sum, hold) => sum + decimalUnits(hold.quantity),
+              0n,
+            ),
+          );
+        }
+      }
+      // The list's own order is the turn in which free stock is given out.
+      const turn = new Map(records.map(({ recordId }, i) => [recordId, i]));
+      wanted.sort(
+        (a, b) =>
+          turn.get(a.line.hostId)! - turn.get(b.line.hostId)! ||
+          Number(a.line.number) - Number(b.line.number),
+      );
+      const shelves = new Map(
+        wanted.flatMap(({ line: { item, location } }) =>
+          item && location
+            ? [[lineStockHoldIdentityKey(item, location), { item, location }]]
+            : [],
+        ),
+      );
+      const keptByBookings = shelves.size ? await booked(view, company) : [];
+      const free =
+        wanted.length && stock && keptByBookings !== 'withheld'
+          ? new Map(
+              [
+                ...(await moduleRead(pool, view, (client) =>
+                  freeOnShelves(client, target, scope, company, [
+                    ...shelves.values(),
+                  ]),
+                )),
+              ].map(([shelf, left]) => [shelf, decimalUnits(left)]),
+            )
+          : null;
+      if (wanted.length && !free) stockWithheld = true;
+      if (free && keptByBookings && keptByBookings !== 'withheld')
+        for (const { itemId, locationId, count } of keptByBookings) {
+          const shelf = lineStockHoldIdentityKey(itemId, locationId);
+          const left = free.get(shelf);
+          if (left !== undefined)
+            free.set(shelf, left - decimalUnits(String(count)));
+        }
+      const numbers = stockNumbersRead(pool, queries).forPage();
+      const modes = await numbers.modes(view, [
+        ...new Set(
+          wanted.flatMap(({ line }) => (line.item ? [line.item] : [])),
+        ),
+      ]);
+      const dated = modes.size
+        ? await datedItems(pool, view, company)
+        : new Set<string>();
+      /** Places where expired stock could not be told from good stock. */
+      const unsorted = new Set<string>();
+      /** What is left of each dated lot at a place, first to end first. */
+      const lots = new Map<
+        string,
+        { number: string; expires: string; left: bigint }[]
+      >();
+      for (const { line, take } of wanted) {
+        const shelf =
+          line.item && line.location
+            ? lineStockHoldIdentityKey(line.item, line.location)
+            : null;
+        const mode = (line.item && modes.get(line.item)) || 'none';
+        if (mode !== 'none' && shelf && !lots.has(shelf)) {
+          const onHand = await numbers.onHand(view, {
+            company,
+            itemId: line.item!,
+            locationId: line.location!,
+          });
+          lots.set(
+            shelf,
+            onHand === 'withheld'
+              ? []
+              : onHand.rows.flatMap((lot) =>
+                  lot.expires && !lot.expired
+                    ? [
+                        {
+                          number: lot.number,
+                          expires: lot.expires,
+                          left: decimalUnits(lot.free),
+                        },
+                      ]
+                    : [],
+                ),
+          );
+          if (onHand === 'withheld' && dated.has(line.item!))
+            unsorted.add(shelf);
+          // What is past its date is not stock to plan with.
+          if (free && onHand !== 'withheld' && onHand.expired)
+            free.set(
+              shelf,
+              (free.get(shelf) ?? 0n) - decimalUnits(onHand.expired),
+            );
+        }
+        // Counted in the item's own unit; Take refuses a line in another one.
+        const same = line.unit === null || line.unit === line.baseUnit;
+        let here: bigint | null = null;
+        if (free && shelf && same && !unsorted.has(shelf)) {
+          const mine = least(take, held.get(line.id) ?? 0n);
+          const left = free.get(shelf) ?? 0n;
+          const given = least(take - mine, left > 0n ? left : 0n);
+          free.set(shelf, left - given);
+          here = mine + given;
+        }
+        let first: string | null = null;
+        if (!same)
+          first = `Change the line to ${line.baseUnit ?? 'its unit'} first`;
+        else if (mode !== 'none' && shelf) {
+          let need = take;
+          const named: string[] = [];
+          for (const lot of lots.get(shelf)!) {
+            const given = least(need, lot.left);
+            if (given <= 0n) continue;
+            lot.left -= given;
+            need -= given;
+            named.push(
+              `${unitsDecimal(given)} of ${lot.number} (expires ${lot.expires})`,
+            );
+          }
+          // Never more than is here.
+          const rest = here === null ? need : here - (take - need);
+          if (named.length && rest > 0n)
+            named.push(`${unitsDecimal(rest)} of another lot`);
+          first = named.length
+            ? named.join(', ')
+            : mode === 'unit'
+              ? 'Choose the serial numbers'
+              : 'Choose the lot';
+        }
+        rows.push({
+          record: of.get(line.hostId)!,
+          place: line.location ? await placeName(line.location) : null,
+          what:
+            line.item && line.name
+              ? `${line.name}${line.sku ? ` (${line.sku})` : ''}`
+              : 'An item without a name',
+          unit: line.unit ?? line.baseUnit,
+          take: unitsDecimal(take),
+          here: here === null ? null : unitsDecimal(here),
+          short: here === null ? null : unitsDecimal(take - here),
+          lots: first,
+          from: null,
+          held: null,
+          unknown: !shelf
+            ? 'place'
+            : !same
+              ? 'unit'
+              : unsorted.has(shelf)
+                ? 'expired'
+                : null,
+        });
+      }
+
+      // Units that are booked and not yet out.
+      const slots = slotsOf(view).get(entityId);
+      const usage = slots && usageOf(view, entityId);
+      if (usage && records.length) {
+        if (!(await mayRead(view, company, [usage.queryId])))
+          unread.push({ what: 'bookings', denied: true, names: everyName });
+        else
+          await inBatches(records, async (record) => {
+            const row = await get(
+              view,
+              company,
+              usage.queryId,
+              record.recordId,
+              { usage: { live: true } },
+            ).catch(() => null);
+            const live = BookingOwnerLiveSchema.safeParse(
+              row?.values[usage.field],
+            );
+            if (!live.success) {
+              unread.push({
+                what: 'bookings',
+                denied: false,
+                names: [record.name],
+              });
+              return;
+            }
+            for (const booking of live.data.bookings) {
+              const unitType = slots.get(booking.slotId);
+              const link = unitType && placeOf(view, target, unitType);
+              if (booking.state === 'inUse' || !unitType || !link) continue;
+              const unitId = booking.resourceId;
+              const name = unitId
+                ? (
+                    await readRecordLabels(
+                      queries,
+                      view,
+                      unitType,
+                      [unitId],
+                      company,
+                    )
+                  ).get(unitId)!
+                : `${words(unitType)}, not chosen yet`;
+              let place: string | null = null;
+              if (unitId && name !== UNOPENABLE_RECORD) {
+                const unit = storage.entity(unitType);
+                const { rows: at } = await moduleRead(pool, view, (client) =>
+                  client.query<{ place: string | null }>(
+                    `SELECT ${storage.relation(unit, link)}::text AS place
+                       FROM ${storage.table(unit)}
+                      WHERE ${storage.id(unit)}=$1::uuid AND ${storage.company(unit)}=$2::uuid`,
+                    [unitId, company],
+                  ),
+                );
+                if (at[0]?.place) place = await placeName(at[0].place);
+              }
+              rows.push({
+                record,
+                place,
+                what: name,
+                unit: null,
+                take: '1',
+                here: null,
+                short: null,
+                lots: null,
+                from: booking.agreed.start,
+                held:
+                  booking.state === 'hold' ? { until: booking.deadline } : null,
+                unknown: null,
+              });
+            }
+          });
+      }
+      return {
+        records,
+        more: open.length > PICK_RECORDS || hosts.length === LOOKED_AT,
+        rows: rows.toSorted(
+          (a, b) =>
+            Number(a.place === null) - Number(b.place === null) ||
+            (a.place ?? '').localeCompare(b.place ?? '') ||
+            a.what.localeCompare(b.what) ||
+            turn.get(a.record.recordId)! - turn.get(b.record.recordId)!,
+        ),
+        stockWithheld,
+        unread,
+      };
+    },
+  };
+}

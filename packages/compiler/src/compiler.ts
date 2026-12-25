@@ -150,7 +150,12 @@ import { compilerDiagnostic, finalizeDiagnostics } from './diagnostics.js';
 import { billingBindingProblem } from './billing.js';
 import { documentEmailProblem } from '../../canonical-model/src/document-email.js';
 import { changeHistoryProblem } from '../../canonical-model/src/change-history.js';
+import { companyBudgetProblem } from '../../canonical-model/src/company-budget.js';
+import { monthlyBooksProblem } from '../../canonical-model/src/monthly-books.js';
+import { orderedCostProblem } from '../../canonical-model/src/ordered-cost.js';
 import { dueAgainProblem } from '../../canonical-model/src/due-again.js';
+import { firstPageProblem } from '../../canonical-model/src/first-page.js';
+import { stepDeadlineProblem } from '../../canonical-model/src/step-deadline.js';
 import { documentGenerationProblems } from '../../canonical-model/src/document-generation.js';
 import {
   WorkflowGrantBindingError,
@@ -175,6 +180,7 @@ import {
   FILTERED_AGGREGATE_QUERY_READER,
   NESTED_AGGREGATE_QUERY_READER,
   LINE_TIME_TOTAL_QUERY_READER,
+  MADE_TOTAL_QUERY_READER,
   TIME_TOTAL_QUERY_READER,
   DERIVED_CHAIN_OPERATION_READER,
   DERIVED_TOTAL_QUERY_READER,
@@ -791,6 +797,23 @@ function compileApplicationInternal(
       ],
       maximumDiagnostics,
     );
+  // BUDGET-CHARTS-1: the same check Customize apply calls.
+  const budgetProblem = companyBudgetProblem(packageRevision);
+  if (budgetProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.companyBudget',
+            budgetProblem.entityId,
+          ),
+          rule: budgetProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
   // HISTORY-1: the same check Customize apply calls.
   const historyProblem = changeHistoryProblem(packageRevision);
   if (historyProblem)
@@ -808,6 +831,40 @@ function compileApplicationInternal(
       ],
       maximumDiagnostics,
     );
+  // BOOKS-MONTH-1: the same hosts Customize offers.
+  const booksProblem = monthlyBooksProblem(packageRevision);
+  if (booksProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.monthlyBooks',
+            booksProblem.entityId,
+          ),
+          rule: booksProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // SMALL-GAPS-271: the same check Customize apply calls.
+  const orderedProblem = orderedCostProblem(packageRevision);
+  if (orderedProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.orderedCosts',
+            orderedProblem.subject,
+          ),
+          rule: orderedProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
   // SERVICE-DUE-1: the same check Customize apply calls.
   const dueProblem = dueAgainProblem(packageRevision);
   if (dueProblem)
@@ -821,6 +878,24 @@ function compileApplicationInternal(
             dueProblem.subject,
           ),
           rule: dueProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // FIRST-PAGE-1: the same two checks Customize apply calls.
+  const deadline = stepDeadlineProblem(packageRevision);
+  const page = firstPageProblem(packageRevision);
+  if (deadline || page)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            deadline ? '$.stepDeadlines' : '$.firstPages',
+            deadline?.subject ?? page!.subject,
+          ),
+          rule: deadline?.message ?? page!.rule,
         },
       ],
       maximumDiagnostics,
@@ -2381,6 +2456,7 @@ function decorateV3ProjectionPlans(
         filteredAggregates,
         nestedAggregates,
         timeAggregates,
+        madeAggregates,
         lineTimeAggregates,
       } = lineTotalsOf(packageRevision);
       const rollupsOf = (query: (typeof packageRevision.queries)[number]) => {
@@ -2440,6 +2516,7 @@ function decorateV3ProjectionPlans(
                   filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
                   nestedAggregates ? NESTED_AGGREGATE_QUERY_READER : 0,
                   timeAggregates ? TIME_TOTAL_QUERY_READER : 0,
+                  madeAggregates ? MADE_TOTAL_QUERY_READER : 0,
                   lineTimeAggregates ? LINE_TIME_TOTAL_QUERY_READER : 0,
                 ),
               },
@@ -3158,6 +3235,7 @@ function verifyCompleteness(
       ? NESTED_AGGREGATE_QUERY_READER
       : 0,
     lineTotalsOf(packageRevision).timeAggregates ? TIME_TOTAL_QUERY_READER : 0,
+    lineTotalsOf(packageRevision).madeAggregates ? MADE_TOTAL_QUERY_READER : 0,
     lineTotalsOf(packageRevision).lineTimeAggregates
       ? LINE_TIME_TOTAL_QUERY_READER
       : 0,

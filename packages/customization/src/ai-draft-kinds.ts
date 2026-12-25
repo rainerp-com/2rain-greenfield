@@ -176,7 +176,9 @@ export const DRAFTER_SELECTION_SCHEMAS = {
         'maximumLength',
         'notBeforeToday',
         'compareFields',
+        'atLeastOne',
       ]),
+      fieldIds: z.array(id).min(2).max(12).optional(),
       limit: z.string().optional(),
       message: z.string().min(1).max(240),
       operator: z
@@ -432,7 +434,7 @@ export const DRAFTER_KINDS = {
   extendLifecycle: {
     input: member('extendLifecycle'),
     guidance:
-      'Grow an existing lifecycle: new states (appended) and new actions between existing or new states, by label (cancels:true on a new action that cancels the record). Never rename, remove or reorder an existing state or action. At most twelve states in all. To say what an existing action means, send meanings alone (states and transitions empty): each names the action by its label and cancels:true when it cancels the record (its work will not go ahead), or cancels:false to take that back. Propose it only when the request says so, never from the action’s name alone. A cancelling action always releases stock the record holds, even when a later action can reopen it; declining a request for it never releases; it is refused while the record still has an open booking. On a record type whose lines take stock, say in stock (lines = the lines table’s parent relation ID) what moves do to held stock: moves lists actions by label (an existing one or one this change adds) with does holds, releases or leaves; any action not listed keeps what it does now, and a new action not listed leaves held stock as it is. A new action into a step no action leaves must release. takeIn replaces the steps (labels) where Take works; beforeApproval replaces the take steps and hold actions allowed before an approval. stock may travel with new states and actions or with meanings, so one change carries the move and its answer. Publishing holds or releases nothing: each record’s next move follows the new rule. When a record with lines must stay editable after its first stage, send editableIn alone with the labels of the further stages; a stage no action leaves cannot be opened.',
+      'Grow an existing lifecycle: new states (appended) and new actions between existing or new states, by label (cancels:true on a new action that cancels the record). Never rename, remove or reorder an existing state or action. At most twelve states in all. To say what an existing action means, send meanings alone (states and transitions empty): each names the action by its label and cancels:true when it cancels the record (its work will not go ahead), or cancels:false to take that back. Propose it only when the request says so, never from the action’s name alone. A cancelling action always releases stock the record holds, even when a later action can reopen it; declining a request for it never releases; it is refused while the record still has an open booking. On a record type whose lines take stock, say in stock (lines = the lines table’s parent relation ID) what moves do to held stock: moves lists actions by label (an existing one or one this change adds) with does holds, releases or leaves; any action not listed keeps what it does now, and a new action not listed leaves held stock as it is. A new action into a step no action leaves must release. takeIn replaces the steps (labels) where Take works; beforeApproval replaces the take steps and hold actions allowed before an approval. waitsFrom names the step (its label) from which open lines wait for stock that comes in for nobody, so that it is held for the line made first; send it only when the request says so and the lines can be ordered for, or null to take it back: without it a draft or quote never takes stock. stock may travel with new states and actions or with meanings, so one change carries the move and its answer. Publishing holds or releases nothing: each record’s next move follows the new rule. When a record with lines must stay editable after its first stage, send editableIn alone with the labels of the further stages; a stage no action leaves cannot be opened.',
   },
   requireApproval: {
     input: member('requireApproval'),
@@ -482,7 +484,7 @@ export const DRAFTER_KINDS = {
   saveListView: {
     input: member('saveListView'),
     guidance:
-      'A tab on a list from Saved view targets: columns in order including the required record title, sort by at most three sortable columns, filter by at most three of: a declared filter value, a choice or Status value listed under that list (value is the option ID or its exact label), or { field, viewer: "linkedRecord" } for a link listed as mine ("only my jobs"). "Mine" narrows the list for everyone who opens it; it is not a permission. If someone asks to let people see only their own records, say a view only narrows and cannot restrict who may open the list, and offer a mine view instead; if no worker link is listed for the list, propose addLink to People first. To show what each row has been charged so far (billed already and not yet billed), set chargeSoFar: true, only on a list that says Charge so far: available; it is shown only, never posted, and if it is not available say a price rule that drafts onto an invoice must be added to that record type first. Use empty arrays for no sort or no filters.',
+      'A tab on a list from Saved view targets: columns in order including the required record title, sort by at most three sortable columns, filter by at most three of: a declared filter value, a choice or Status value listed under that list (value is the option ID or its exact label), or { field, viewer: "linkedRecord" } for a link listed as mine ("only my jobs"), or { link, field, values, except } for a stage or choice listed as Linked: only the rows whose linked record has one of the values, or with except: true all rows but those ("open tasks, without those of jobs still in Draft"; a row without a link then stays). "Mine" narrows the list for everyone who opens it; it is not a permission. If someone asks to let people see only their own records, say a view only narrows and cannot restrict who may open the list, and offer a mine view instead; if no worker link is listed for the list, propose addLink to People first. To show what each row has been charged so far (billed already and not yet billed), set chargeSoFar: true, only on a list that says Charge so far: available; it is shown only, never posted, and if it is not available say a price rule that drafts onto an invoice must be added to that record type first. Use empty arrays for no sort or no filters.',
   },
   addMetricCard: {
     input: member('addMetricCard'),
@@ -497,7 +499,7 @@ export const DRAFTER_KINDS = {
   addValidation: {
     input: DRAFTER_SELECTION_SCHEMAS.addValidation,
     guidance:
-      'Guard create and changes to watched fields of a record type listed under validation. For a literal bound give limit as a string; for compareFields give operator and otherFieldId (a listed total may be otherFieldId); use relationId only for a listed related field. message is shown when saving. Needs its own draft.',
+      'Guard create and changes to watched fields of a record type listed under validation. For a literal bound give limit as a string; for compareFields give operator and otherFieldId (a listed total may be otherFieldId); use relationId only for a listed related field. For check atLeastOne ("a machine needs a serial or a plate") give fieldIds, two or more listed fields, the first also as fieldId; leave out a field that is always required. message is shown when saving. Needs its own draft.',
   },
   guardMove: {
     input: DRAFTER_SELECTION_SCHEMAS.guardMove,
@@ -535,7 +537,7 @@ export const DRAFTER_KINDS = {
   addReportRevision: {
     input: DRAFTER_SELECTION_SCHEMAS.addReportRevision,
     guidance:
-      'Group a listed report source by its offered field IDs and count records or sum an offered measure. Enable CSV only when requested. Use a listed active report ID when editing or retiring it. A calendar dimension groups an offered date by day, week (Monday) or month; an age dimension puts the days from the business date back to an offered date into ordered, contiguous bands (first band open below, last open above) with an absentLabel such as "No due date". A field of a linked record is chosen by its offered fieldId and via (the relation IDs listed for it). To group by the record itself, use a link dimension with its title fieldId and a single relation ID in via. On a line source (grain line), count lines, or count distinct parents with distinctTargets via the parent relation; never sum, average, min or max a field reached through via. min, max and average take an offered number or date of the source itself; distinctCount takes any offered field. Bind an approved named measure with kind approved, its measureId and contractDigest.',
+      'Group a listed report source by its offered field IDs and count records or sum an offered measure. Enable CSV only when requested. Add a chart output only when requested: bars for any groups, or line when the one group is a calendar dimension; its measureId is one of the measures of the report, and the report has no columns and no subtotals. Use a listed active report ID when editing or retiring it. A calendar dimension groups an offered date by day, week (Monday) or month; an age dimension puts the days from the business date back to an offered date into ordered, contiguous bands (first band open below, last open above) with an absentLabel such as "No due date". A field of a linked record is chosen by its offered fieldId and via (the relation IDs listed for it). To group by the record itself, use a link dimension with its title fieldId and a single relation ID in via. On a line source (grain line), count lines, or count distinct parents with distinctTargets via the parent relation; never sum, average, min or max a field reached through via. min, max and average take an offered number or date of the source itself; distinctCount takes any offered field. Bind an approved named measure with kind approved, its measureId and contractDigest.',
   },
   addMeasureRevision: {
     input: DRAFTER_SELECTION_SCHEMAS.addMeasureRevision,
@@ -681,12 +683,6 @@ export const DRAFTER_EXCEPTIONS: Readonly<
     owner: 'BOM-6b PLAN-READ',
     reason:
       'BOM-5 lands the member applied by hand (the typed change through the Customize service; the Customize screen has no form for it and only names it in the change list); its form and the choice draft over listed record types with lines, their Item links, number fields and lifecycle states come with the planner that reads flows, so the model never names an ID it was not offered (design §8).',
-  },
-  declareOpenItemCarryIn: {
-    since: '2026-12-11',
-    owner: 'OO-2b',
-    reason:
-      'OO-2a lands the carry-in declaration through Customize; OO-2b adds the executor and the capability-children entry (the assistant prepares, a person confirms), and with it the choice draft over listed posted open-item types and their money fields, so the model never names an ID it was not offered (OPENING-OPEN-ITEMS design read amendment 11).',
   },
   addTimeEntries: {
     since: '2026-12-08',
@@ -1396,6 +1392,14 @@ export const CHANGE_SET_SELECTIONS = {
             expected: z.literal(true).optional(),
           })
           .optional(),
+        direct: z
+          .strictObject({
+            address: z.string().meta({
+              description:
+                'A listed text field of that record type that holds the address to deliver to',
+            }),
+          })
+          .optional(),
         goodsBack: z
           .strictObject({
             label: settlementName.meta({
@@ -1463,7 +1467,7 @@ export const CHANGE_SET_SELECTIONS = {
           .optional(),
       }),
     guidance:
-      'To let people clock in and out on a record type that exists already, record the cost of taken stock on it, let part of a slip come back (partReturns), offer a filled-in credit note draft for billed goods that came back (returnCredit; it issues nothing), let what its lines are short of be ordered for them (orderedOn: a listed order type as recordType, with expected true for a date the order is expected on), or bill its lines on a customer invoice, draft {kind: "changeSet", selection: {kind: "recordAdditions", target, timeEntries, recordCost, partReturns, returnCredit, orderedOn, invoice}} with no patches: target is a listed record type ID; send true only for a listed box the request asks for; invoice names a new invoice type, its number prefix, a listed amount and customer pair, only when the request says in which stages to bill, stages (listed stage labels; left out, every stage except a cancelled one) and, when payments are asked for, receipt with the payment type, its own prefix and the type that applies it. A box listed as together cannot be drafted alone. Records that exist already keep everything stored on them. To let goods of an arrival go back to the supplier, send only goodsBack with two new names, on a type that lists it; nothing else goes with it. To let what a record makes go into stock at what it cost (the parts taken for it and the supplier bills that name it), send only finishedGoods with two new names, on a type that lists it, and makes when a listed pair says what it makes and how many; it posts nothing by itself.',
+      'To let people clock in and out on a record type that exists already, record the cost of taken stock on it, let part of a slip come back (partReturns), offer a filled-in credit note draft for billed goods that came back (returnCredit; it issues nothing), let what its lines are short of be ordered for them (orderedOn: a listed order type as recordType, with expected true for a date the order is expected on), or bill its lines on a customer invoice, draft {kind: "changeSet", selection: {kind: "recordAdditions", target, timeEntries, recordCost, partReturns, returnCredit, orderedOn, invoice}} with no patches: target is a listed record type ID; send true only for a listed box the request asks for; invoice names a new invoice type, its number prefix, a listed amount and customer pair, only when the request says in which stages to bill, stages (listed stage labels; left out, every stage except a cancelled one) and, when payments are asked for, receipt with the payment type, its own prefix and the type that applies it. A box listed as together cannot be drafted alone. Records that exist already keep everything stored on them. To let the supplier deliver what is ordered for its lines straight to the customer, send only direct with a listed address field, on a type that lists it; it orders and receives nothing by itself. To let goods of an arrival go back to the supplier, send only goodsBack with two new names, on a type that lists it; nothing else goes with it. To let what a record makes go into stock at what it cost (the parts taken for it and the supplier bills that name it), send only finishedGoods with two new names, on a type that lists it, and makes when a listed pair says what it makes and how many; it posts nothing by itself.',
   },
   /**
    * AI-NEW-RECORD-1: the signed-in Builder's "New record with lines". Only

@@ -125,6 +125,7 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareBookingClass',
   'declareBookingSet',
   'declareBookingSlot',
+  'declareBudget',
   'declareChangeHistory',
   'declareClockStages',
   'declareDayClock',
@@ -144,6 +145,10 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareOpenItemCarryIn',
   'declarePreparedBills',
   'declareBuyingOrders',
+  'declareMonthlyBooks',
+  'declareOrderedCost',
+  'declareMadePlan',
+  'declareCostPlan',
   'declareStartingValue',
   'declareResourceBlock',
   'declareResourceEligibility',
@@ -151,6 +156,8 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareStockCosts',
   'declareTimeCorrections',
   'declareStructure',
+  'declareFirstPage',
+  'declareStepDeadline',
   'limitBookingStates',
 ]);
 
@@ -194,7 +201,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
   untilOwnReview: {
     addRecordType: ['pricedLines'],
     declareLifecycle: ['receiveStock', 'sendStockBack', 'progress'],
-    extendLifecycle: ['stock', 'cancels'],
+    // WAITING-STOCK-1: from which step lines get free stock with nobody pressing.
+    extendLifecycle: ['stock', 'cancels', 'waitsFrom'],
     addLinkedStep: ['madeBy'],
     declareLineStock: ['beforeApproval'],
     declareDocumentGeneration: ['perLinked', 'share', 'kind=unusedTime'],
@@ -205,9 +213,16 @@ export const STAFF_PARTS_CLOSED: Readonly<
     bindRatePlan: ['pricedBy', 'gaps'],
     // CREDIT-LIMIT-2: who may agree work on credit, and who may pass the limit.
     guardMove: ['kind=creditLimit'],
+    // BUDGET-CHARTS-1: a report may open while its chart is not reviewed.
+    addReportRevision: ['kind=chart'],
+    addMeasureRevision: ['kind=chart'],
     // HIRE-CORRECT-1: booked hours that move, and use, stock and money that are
     // put right after the fact.
     addBookingSlotTasks: ['corrections', 'dates'],
+    // SMALL-GAPS-271: a list cut by the records its rows link to.
+    saveListView: ['link'],
+    // MADE-PLAN-1: what was billed so far, and what is left, as a value.
+    addDerivedValue: ['kind=made'],
   },
 });
 
@@ -220,16 +235,24 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   finishedGoods  "What it makes goes into stock" (MAKE-STOCK-1)
  *   goodsBack      "Goods can go back to the supplier" (SUPPLIER-CREDIT-1)
  *   approvalStock  an approval with the stages where Take works (PAIRS-FIX-1)
- * and BATCH-268, money, asked by the same function (last text: migration 0307):
+ * and BATCH-268, money, asked by the same function (last text: migration 0320):
  *   pricedBy       prices that differ by the record, its type or the customer
  *   fillGaps       a price that was left out comes from the price for everyone
  * and COUNT-BOOKS-1, no part of a design at all: whether a count, scrap or
  * damage may post into the books, asked by the posting itself (migration 0299):
  *   stockDifferences
+ * and MOVE-IN-1, asked by the posting too (migration 0309): opening stock at its
+ * cost against opening balance equity:
+ *   openingStock
  * and APPROVE-BY-AMOUNT-1, rights by money (migration 0300):
  *   approvalAmount who approves depends on the amount
  * and ROLE-CHOICES-1, rights (migration 0301):
  *   roleChoices    what a company ticks for a role of its own
+ * and SHOP-STOCK-1, no part of a design, asked by its own reads (migration 0306):
+ *   lotExpiry      a date on a lot, and a yes with a reason for an expired one
+ *   pickList       one list by place of what is to be taken next
+ * and DROP-SHIP-1, stock and money (migration 0311):
+ *   directDelivery the supplier delivers to the customer: goods in and out at once
  */
 export const STAFF_PARTS_OPENABLE = Object.freeze([
   'finishedGoods',
@@ -238,8 +261,12 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'pricedBy',
   'fillGaps',
   'stockDifferences',
+  'openingStock',
   'approvalAmount',
   'roleChoices',
+  'lotExpiry',
+  'pickList',
+  'directDelivery',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 
@@ -258,6 +285,13 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
         one.kind === 'extendLifecycle' && one.stock !== undefined,
     )
       ? ['approvalStock' as const]
+      : []),
+    ...(Array.isArray(members) &&
+    members.some(
+      (one: { kind?: unknown; direct?: unknown }) =>
+        one.kind === 'declareLineStock' && one.direct !== undefined,
+    )
+      ? ['directDelivery' as const]
       : []),
     ...(carries(change, 'pricedBy') ? ['pricedBy' as const] : []),
     ...(carries(change, 'gaps') ? ['fillGaps' as const] : []),

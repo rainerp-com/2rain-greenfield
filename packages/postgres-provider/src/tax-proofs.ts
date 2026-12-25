@@ -1,6 +1,6 @@
 /**
  * SALES-TAX-T5: the proofs a company holds that one customer is not charged a
- * tax, as they bear on one bill (`tax_item_proofs`, 0309). The database reads
+ * tax, as they bear on one bill (`tax_item_proofs`, 0322). The database reads
  * the customer from the stored bill; this file only asks and says it in words.
  */
 import type { Pool, PoolClient } from 'pg';
@@ -107,7 +107,7 @@ export const proofWords = (
 
 /**
  * The proofs that count for the customer of a draft, for its own page. It
- * rides on the right to read that bill (0309); any other record asks nothing.
+ * rides on the right to read that bill (0322); any other record asks nothing.
  */
 export function draftProofsRead(pool: Pool) {
   return async (

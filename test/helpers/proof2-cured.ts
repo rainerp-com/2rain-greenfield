@@ -137,7 +137,7 @@ export async function corrected(w: Workshop) {
     });
   };
   const labour = async (id: string) =>
-    /Margin after labour CAD ([\d,.]+)/u.exec(
+    /Labour \(not posted\) CAD ([\d,.]+)/u.exec(
       await w.recordPage(JOB, id),
     )?.[1] ?? '0.00';
   const owed = async () => Number((await w.ledger())['1100'] ?? 0);

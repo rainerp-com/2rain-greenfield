@@ -15,6 +15,7 @@ import {
   type DocumentGenerationDeclaration,
   type DocumentGenerationTimeLines,
 } from '../../canonical-model/src/document-generation.js';
+import { approvableAgain } from '../../canonical-model/src/clock-stages.js';
 import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import {
@@ -56,6 +57,7 @@ import {
   type PressSentence,
 } from '../../runtime/src/press-notes.js';
 import { billStop } from '../../runtime/src/bill-stages.js';
+import { pressStop, pressStopReads } from './billed-stands.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
@@ -400,6 +402,7 @@ export async function executeBillTime(
       ...told,
       ...(partyEntityId ? [partyEntityId] : []),
       ...invoiceTypes.flatMap(draftReads),
+      ...pressStopReads(r.view, storage, source.entityId),
     ],
   );
   const mutation = new PostgresTrustService(
@@ -463,6 +466,18 @@ export async function executeBillTime(
           : blank(head.cells[`fence:${bill.currency.fieldId}`]);
       if (party === null || currency === null)
         refused(`${recordName} has no customer or currency to bill.`);
+      // BILLED-STANDS-1: nor without the work it was started for, or beside
+      // an agreed price.
+      const beside = billStop(r.view, generation, state)
+        ? null
+        : await withModuleRuntimeRole(client, () =>
+            pressStop(
+              { client, storage, view: r.view, company },
+              { entityId: source.entityId, recordId: sourceId },
+              { state, name: recordName },
+              null,
+            ),
+          );
 
       // 2. The time, under the presser's own permission to see it.
       const entries = await client
@@ -708,7 +723,7 @@ export async function executeBillTime(
       const approved = time.approvedStateIds;
       // BILL-LINES-STAGE-1: not billed in this stage, and why.
       const stop = billStop(r.view, generation, state);
-      const ready = !stop;
+      const ready = !stop && !beside;
       const approvedAt =
         approved && ready
           ? await enteredAt(
@@ -756,6 +771,15 @@ export async function executeBillTime(
             }),
           )
         : [];
+      // CLOCK-CLOSED-1: where nobody can approve it again, by hand.
+      const again = approvableAgain(
+        catalog,
+        source.entityId,
+        state,
+        approved ?? [],
+      )
+        ? 'Approve it again, then press again.'
+        : `${recordName} cannot be approved again: bill that time by hand.`;
       const waiting = ready
         ? ended.length - open.length + (more.length - moreNow.length)
         : 0;
@@ -764,9 +788,9 @@ export async function executeBillTime(
           ofTime(
             `${String(waiting)} time ${waiting === 1 ? 'entry is' : 'entries are'} not approved: ${
               approvedAt === undefined
-                ? `the history of ${recordName} does not show when it was approved. Approve it again, then press again.`
+                ? `the history of ${recordName} does not show when it was approved. ${again}`
                 : late || more.length > moreNow.length
-                  ? `it ended, or was corrected, after ${recordName} was approved. Approve it again, then press again.`
+                  ? `it ended, or was corrected, after ${recordName} was approved. ${again}`
                   : `${waiting === 1 ? 'it' : 'they'} did not end before ${recordName} was approved.`
             }`,
             'Some time of this record is not approved and was not billed.',
@@ -1048,7 +1072,12 @@ export async function executeBillTime(
             'Some time of this record comes to nothing and was not billed.',
           ),
         );
-      if (stop && (ended.length || more.length || stop.ended))
+      if (beside)
+        refusals.push({
+          said: sayFor([beside], readable)[0]!.text,
+          kept: beside,
+        });
+      else if (stop && (ended.length || more.length || stop.ended))
         refusals.push(
           both(
             stop.sentence(recordName),
@@ -1070,7 +1099,9 @@ export async function executeBillTime(
         key,
         value: blank(head.cells[`fence:${key}`]),
       }));
-      const held = !holdStates?.length || holdStates.includes(state ?? '');
+      const held =
+        !beside &&
+        (holdStates?.length ? holdStates.includes(state ?? '') : !stop);
       const kept = new Set<string>();
       const withdraw: string[] = [];
       const candidates = new Set<string>();

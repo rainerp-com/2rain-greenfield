@@ -37,6 +37,7 @@ import {
 import {
   CALENDAR_MONTH_WORDS,
   calendarMonthWords,
+  MONTH_COUNT_WORDS,
   EACH_PERIOD_WORDS,
   PRICE_LENGTH_WORDS,
   PRICE_REACHED_WORDS,
@@ -57,6 +58,7 @@ import {
   inPieces,
   planFor,
   review,
+  total,
   type Prices,
   type Terms,
 } from '../helpers/rate-start.js';
@@ -855,6 +857,87 @@ test('part months by the day: 2,483.87, and no word of a month charged whole', (
   );
   assert.deepEqual(whole.bills, [1000, 1000, 1000]);
   says(whole.text, [w.cut, w.whole]);
+});
+
+test('HIRE-FAULTS-2: how a month is counted, as the engine bills it and as preview and approver say it', () => {
+  const share = { time: { combination: { rule: 'prorate' } } } as const;
+  // PROOF-2, S11: by the calendar July alone would be 930.00.
+  for (const [from, to, bills] of [
+    ['2027-06-11T00:00', '2027-08-01T00:00', [620, 940]],
+    ['2027-01-15T00:00', '2027-02-15T00:00', [510, 420]],
+    ['2027-02-15T00:00', '2027-03-15T00:00', [465, 465]],
+  ] as const) {
+    const said = billedByMonth({ month: 930 }, share, from, to);
+    assert.deepEqual(said.bills, bills);
+    assert.ok(said.text.includes(MONTH_COUNT_WORDS.own), said.text);
+    assert.ok(said.text.includes(MONTH_COUNT_WORDS.example), said.text);
+  }
+  assert.match(
+    MONTH_COUNT_WORDS.example,
+    /1,560\.00, billed as 620\.00 for June and 940\.00 for July/u,
+  );
+  // The example is of a price per month alone, charged by its share.
+  for (const [prices, terms] of [
+    [{ day: 100, month: 930 }, share],
+    [
+      { month: 930 },
+      { time: { ...share.time, cap: { rate: 'month', times: 2 } } },
+    ],
+  ] as const) {
+    const text = approverReads(
+      planFor(prices, 'calendarMonth', false, terms as Terms).plan,
+    );
+    assert.ok(text.includes(MONTH_COUNT_WORDS.own), text);
+    assert.ok(!text.includes(MONTH_COUNT_WORDS.example), text);
+  }
+  const months = approverReads(planFor({ day: 100 }, 'calendarMonth').plan);
+  assert.ok(!months.includes(MONTH_COUNT_WORDS.own), months);
+  // The form's preview, whatever the bill's own rhythm; once, not twice.
+  const preview = (schedule: 'end' | 'calendarMonth') =>
+    priceRuleSentences(
+      first.authored,
+      rule({ unit: 'month', also: [], schedule }),
+    ).join('\n');
+  assert.ok(preview('end').includes(MONTH_COUNT_WORDS.own), preview('end'));
+  assert.ok(preview('calendarMonth').includes(CALENDAR_MONTH_WORDS.whole));
+  assert.ok(!preview('calendarMonth').includes(MONTH_COUNT_WORDS.own));
+  // One stretch counts the days it charges: from 11 June, stopped from 1 to
+  // 6 July, the month ends on 16 July.
+  const stretch = priceRuleSentences(
+    first.authored,
+    rule({ unit: 'day', also: ['month'] }),
+  );
+  assert.equal(
+    stretch.filter((one) => /same date of the next month/u.test(one)).length,
+    1,
+    stretch.join('\n'),
+  );
+  assert.ok(stretch.includes(MONTH_COUNT_WORDS.stopped), stretch.join('\n'));
+  const used = (back: string) =>
+    Number(
+      total({
+        prices: { day: 50, month: 930 },
+        agreed: at('2027-06-11T00:00'),
+        out: at('2027-06-11T00:00'),
+        back: at(back),
+        eachPeriod: false,
+        pauses: [[at('2027-07-01T00:00'), at('2027-07-06T00:00')]],
+      }),
+    ) / 100;
+  assert.deepEqual(
+    [used('2027-07-16T00:00'), used('2027-07-17T00:00')],
+    [930, 980],
+  );
+  // A month that begins on the 31st ends on the last day of a shorter month.
+  assert.deepEqual(
+    billedByMonth(
+      { month: 930 },
+      share,
+      '2027-01-31T00:00',
+      '2027-02-28T00:00',
+    ).bills.reduce((a, b) => a + b),
+    930,
+  );
 });
 
 test('a price per month inside 4 weeks: 1,200.00 for January, as the approver reads', () => {

@@ -37,6 +37,45 @@ export function decideReuse({ sha, tier, runs }) {
   return { reuse: false, reason: 'no successful full run at this exact SHA' };
 }
 
+// CI-SPEED-3 shares these with pr-records-reuse.mjs. `get` takes a path under
+// /repos/<owner>/<repo>/actions/; any HTTP error throws.
+export async function readAttemptJobs(run, get) {
+  const jobs = [];
+  for (let page = 1; ; page++) {
+    const result = await get(
+      `runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100&page=${page}`,
+    );
+    jobs.push(...result.jobs);
+    if (result.jobs.length < 100) break;
+  }
+  return jobs;
+}
+
+export function repositoryGet(env = process.env) {
+  const api = env.GITHUB_API_URL ?? 'https://api.github.com';
+  return async (path) => {
+    const response = await fetch(
+      `${api}/repos/${env.GITHUB_REPOSITORY}/${path}`,
+      {
+        headers: {
+          Authorization: `Bearer ${env.GITHUB_TOKEN}`,
+          Accept: 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+        },
+      },
+    );
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.json();
+  };
+}
+
+// Quick with no selected files keeps quality, architecture and the security
+// scans (and reachability's roll-up) and skips every full-only job.
+export function reuseOutputs(runId) {
+  if (!Number.isInteger(runId)) throw new Error('reuse needs a run id');
+  return `tier=quick\nfiles=[]\nbrowser=false\npromote=false\nreused_run=${runId}\n`;
+}
+
 export async function lookupReuse(sha, tier, get) {
   const runs = [];
   if (tier === 'full') {
@@ -49,40 +88,18 @@ export async function lookupReuse(sha, tier, get) {
         runs.push(run);
         continue;
       }
-      const jobs = [];
-      for (let page = 1; ; page++) {
-        const result = await get(
-          `runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100&page=${page}`,
-        );
-        jobs.push(...result.jobs);
-        if (result.jobs.length < 100) break;
-      }
-      runs.push({ ...run, jobs });
+      runs.push({ ...run, jobs: await readAttemptJobs(run, get) });
     }
   }
   return decideReuse({ sha, tier, runs });
 }
 
 async function main() {
-  const { GITHUB_EVENT_NAME, GITHUB_REF, GITHUB_SHA, GITHUB_REPOSITORY } =
-    process.env;
+  const { GITHUB_EVENT_NAME, GITHUB_REF, GITHUB_SHA } = process.env;
   const out = (text) => appendFileSync(process.env.GITHUB_OUTPUT, text);
   if (GITHUB_EVENT_NAME !== 'push' || GITHUB_REF !== 'refs/heads/main') return;
-  const api = process.env.GITHUB_API_URL ?? 'https://api.github.com';
-  const get = async (path) => {
-    const response = await fetch(
-      `${api}/repos/${GITHUB_REPOSITORY}/actions/${path}`,
-      {
-        headers: {
-          Authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
-          Accept: 'application/vnd.github+json',
-          'X-GitHub-Api-Version': '2022-11-28',
-        },
-      },
-    );
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return response.json();
-  };
+  const repository = repositoryGet();
+  const get = (path) => repository(`actions/${path}`);
   let decision;
   try {
     decision = await lookupReuse(GITHUB_SHA, process.env.PLAN_TIER, get);
@@ -92,9 +109,7 @@ async function main() {
   }
   console.log(JSON.stringify(decision));
   if (!decision.reuse) return;
-  // Quick with no selected files keeps quality, architecture and the security
-  // scans (and reachability's roll-up) and skips every full-only job.
-  out(`tier=quick\nfiles=[]\nbrowser=false\nreused_run=${decision.runId}\n`);
+  out(reuseOutputs(decision.runId));
   appendFileSync(
     process.env.GITHUB_STEP_SUMMARY,
     `Full CI for \`${GITHUB_SHA}\` already succeeded in run ${decision.runId} (${decision.url ?? 'n/a'}); the full-only jobs are skipped here.\n`,

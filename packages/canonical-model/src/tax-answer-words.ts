@@ -1,7 +1,7 @@
 /**
  * SALES-TAX-T4A: what the company's tax rules answered for each line of a bill,
  * and what a person reads of it. The answers are the database's
- * (`tax_rule_lines`, 0308); nothing here chooses a code.
+ * (`tax_rule_lines`, 0321); nothing here chooses a code.
  */
 export interface TaxAnswer {
   readonly lineId: string;

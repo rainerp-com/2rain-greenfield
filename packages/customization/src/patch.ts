@@ -31,6 +31,7 @@ import {
   TAX_KIND_LIMIT,
 } from '../../canonical-model/src/document-tax.js';
 import { StepFieldValue } from '../../canonical-model/src/linked-step.js';
+import { MAXIMUM_LINKED_VALUES } from '../../canonical-model/src/linked-view-filter.js';
 import { MAXIMUM_LIFECYCLE_STATES } from '../../canonical-model/src/line-rows.js';
 import { MapViewRevisionSchema } from './map-revision.js';
 import { AddReportRevisionSchema } from './report-revision.js';
@@ -43,12 +44,19 @@ import { CalendarResourceRowsRevisionSchema } from './resource-rows-revision.js'
 import { TimelineViewRevisionSchema } from './timeline-view-revision.js';
 import { BookingSetPatch } from './booking-set.js';
 import { JournalTaxPatch } from './change-kinds/declare-journal-tax.js';
+import { BudgetPatch } from './change-kinds/declare-budget.js';
+import { OrderedCostPatch } from './change-kinds/declare-ordered-cost.js';
+import { FirstPagePatch } from './change-kinds/declare-first-page.js';
+import { StepDeadlinePatch } from './change-kinds/declare-step-deadline.js';
 import { ChangeHistoryPatch } from './change-kinds/declare-change-history.js';
 import { BuyingOrdersPatch } from './change-kinds/declare-buying-orders.js';
+import { CostPlanPatch } from './change-kinds/declare-cost-plan.js';
+import { MadePlanPatch } from './change-kinds/declare-made-plan.js';
 import { NumberingPatch } from './change-kinds/declare-numbering.js';
 import { DayClockPatch, TimeCorrectionsPatch } from './clock-patches.js';
 import { ClockStagesPatch } from './change-kinds/declare-clock-stages.js';
 import { PreparedBillsPatch } from './change-kinds/declare-prepared-bills.js';
+import { MonthlyBooksPatch } from './change-kinds/declare-monthly-books.js';
 import { StartingValuePatch } from './change-kinds/declare-starting-value.js';
 import { KeptWhilePatch } from './change-kinds/declare-kept-while.js';
 import { KeptLinksPatch } from './change-kinds/declare-kept-links.js';
@@ -361,12 +369,19 @@ const extendLifecycle = z
             hold: z.array(label).max(MAXIMUM_LIFECYCLE_TRANSITIONS).optional(),
           })
           .optional(),
+        /**
+         * WAITING-STOCK-1: the step (its label) from which the lines wait for
+         * stock nobody ordered for them; null takes it back, so that they wait
+         * only where a move holds.
+         */
+        waitsFrom: label.nullable().optional(),
       })
       .refine(
         (value) =>
           value.moves !== undefined ||
           value.takeIn !== undefined ||
-          value.beforeApproval !== undefined,
+          value.beforeApproval !== undefined ||
+          value.waitsFrom !== undefined,
         { message: 'a stock change names moves, take steps or both' },
       )
       .optional(),
@@ -581,6 +596,17 @@ const saveListView = z.strictObject({
         z.strictObject({
           field: canonicalId,
           viewer: z.literal('linkedRecord'),
+        }),
+        // SMALL-GAPS-271: the stage or a choice of the record a link names;
+        // `except` leaves those rows out, without it only they are kept.
+        z.strictObject({
+          field: canonicalId,
+          link: canonicalId,
+          values: z
+            .array(z.string().min(1).max(240))
+            .min(1)
+            .max(MAXIMUM_LINKED_VALUES),
+          except: z.literal(true).optional(),
         }),
       ]),
     )
@@ -891,11 +917,18 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   StartingValuePatch,
   PreparedBillsPatch,
   BuyingOrdersPatch,
+  MonthlyBooksPatch,
+  MadePlanPatch,
+  CostPlanPatch,
   NumberingPatch,
   ClockStagesPatch,
   TimeCorrectionsPatch,
   DayClockPatch,
   JournalTaxPatch,
+  BudgetPatch,
+  OrderedCostPatch,
+  FirstPagePatch,
+  StepDeadlinePatch,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
   AddMeasureRevisionSchema,
@@ -1165,7 +1198,7 @@ const changeSet = z
       !set.reuse &&
       !(
         only?.kind === 'declareLineStock' &&
-        (only.partReturns || only.orderedOn)
+        (only.partReturns || only.orderedOn || only.direct)
       )
     )
       context.addIssue({
@@ -1248,7 +1281,6 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'addUploadCategory',
   'declareOpenItem',
   'declareOpenItemApplication',
-  'declareOpenItemCarryIn',
   'declareCustomerLink',
   'addDocumentTemplateRevision',
   'retireDocumentTemplate',

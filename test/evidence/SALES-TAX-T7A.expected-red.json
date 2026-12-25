@@ -5,7 +5,7 @@
     {
       "name": "t7a-printed-ignored",
       "claim": "The tax the supplier printed is what is owed and claimed.",
-      "file": "db/migrations/0304_supplier_tax.sql",
+      "file": "db/migrations/0317_supplier_tax.sql",
       "original": "one := one || jsonb_build_object('tax', amount::text, 'recoverable', round(claimed, doc_scale)::text, 'computed', ours::text);",
       "replacement": "one := one || jsonb_build_object('computed', ours::text);",
       "test": {
@@ -37,7 +37,7 @@
     {
       "name": "t7a-over-limit",
       "claim": "A printed tax further from ours than the limit is refused.",
-      "file": "db/migrations/0304_supplier_tax.sql",
+      "file": "db/migrations/0317_supplier_tax.sql",
       "original": "IF abs(amount - ours) * power(10::numeric, doc_scale) > limit_minor THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -54,7 +54,7 @@
     {
       "name": "t7a-claimed-without-number",
       "claim": "A printed tax is never claimed without a tax number for its place.",
-      "file": "db/migrations/0304_supplier_tax.sql",
+      "file": "db/migrations/0317_supplier_tax.sql",
       "original": "WHEN tax->>'registrationId' IS NULL OR (tax->>'unrounded')::numeric = 0 THEN 0",
       "replacement": "WHEN (tax->>'unrounded')::numeric = 0 THEN 0",
       "test": {
@@ -71,7 +71,7 @@
     {
       "name": "t7a-printed-cents-split",
       "claim": "The unclaimed cents of a printed tax reach the cost, none lost.",
-      "file": "db/migrations/0304_supplier_tax.sql",
+      "file": "db/migrations/0317_supplier_tax.sql",
       "original": "IF NOT figures ? 'printed' THEN RETURN",
       "replacement": "IF true THEN RETURN",
       "test": {
@@ -98,7 +98,7 @@
     {
       "name": "t7a-goods-unclaimed",
       "claim": "Received goods billed with tax that is not claimed in full are refused in words (without this check a second one still refuses, by a code).",
-      "file": "db/migrations/0304_supplier_tax.sql",
+      "file": "db/migrations/0317_supplier_tax.sql",
       "original": "  IF FOUND THEN RAISE EXCEPTION 'billClaim.taxNotClaimed: %',unclaimed; END IF;\n",
       "replacement": "",
       "test": {
@@ -115,7 +115,7 @@
     {
       "name": "t7a-credit-printed-cent",
       "claim": "The credit that takes back the last of a bill takes exactly the rest of its tax.",
-      "file": "db/migrations/0304_supplier_tax.sql",
+      "file": "db/migrations/0317_supplier_tax.sql",
       "original": "WHEN own_direction = 'input' AND before.unrounded + g.unrounded >= k.unrounded THEN k.tax - before.tax",
       "replacement": "WHEN false THEN k.tax - before.tax",
       "test": {
@@ -132,7 +132,7 @@
     {
       "name": "t7a-credit-over-bill",
       "claim": "A credit never gives back more tax than its bill has left.",
-      "file": "db/migrations/0304_supplier_tax.sql",
+      "file": "db/migrations/0317_supplier_tax.sql",
       "original": "'overBill', before.unrounded + g.unrounded > k.unrounded",
       "replacement": "'overBill', false",
       "test": {
@@ -149,7 +149,7 @@
     {
       "name": "t7a-credit-two-bills",
       "claim": "Goods of two bills with tax are refused on one credit, in words that say what to do (without this check a second one still refuses).",
-      "file": "db/migrations/0304_supplier_tax.sql",
+      "file": "db/migrations/0317_supplier_tax.sql",
       "original": "RAISE EXCEPTION 'supplierCredit.taxTwoBills'; END IF;",
       "replacement": "NULL; END IF;",
       "test": {
@@ -166,7 +166,7 @@
     {
       "name": "t7a-credit-without-tax",
       "claim": "A credit from before tax never gives back the price and keeps the tax.",
-      "file": "db/migrations/0304_supplier_tax.sql",
+      "file": "db/migrations/0317_supplier_tax.sql",
       "original": "(t,e,north_star_internal.tax_live_assessment(company,l->>'billEntity',(l->>'billId')::uuid)) WHERE a.tax_total>0)",
       "replacement": "(t,e,north_star_internal.tax_live_assessment(company,l->>'billEntity',(l->>'billId')::uuid)) WHERE false)",
       "test": {
@@ -183,7 +183,7 @@
     {
       "name": "t7a-hand-line-unnamed",
       "claim": "A hand line on the account of a tax names it.",
-      "file": "db/migrations/0304_supplier_tax.sql",
+      "file": "db/migrations/0317_supplier_tax.sql",
       "original": "  IF NOT EXISTS (SELECT FROM north_star_internal.ledger_account_taxes(company, account)) THEN\n    IF typed",
       "replacement": "  IF typed IS NULL AND line->>'taxUse' IS NULL OR NOT EXISTS (SELECT FROM north_star_internal.ledger_account_taxes(company, account)) THEN\n    IF typed",
       "test": {
@@ -210,7 +210,7 @@
     {
       "name": "t7a-hand-use-kept",
       "claim": "What a hand line is for is kept with the entry.",
-      "file": "db/migrations/0304_supplier_tax.sql",
+      "file": "db/migrations/0317_supplier_tax.sql",
       "original": "WHERE l ? 'taxUse';",
       "replacement": "WHERE false;",
       "test": {
@@ -261,7 +261,7 @@
     {
       "name": "t7a-credit-on-the-bills-account",
       "claim": "A supplier's credit gives the tax back on the account the bill booked it on.",
-      "file": "db/migrations/0304_supplier_tax.sql",
+      "file": "db/migrations/0317_supplier_tax.sql",
       "original": "booked:=booked||jsonb_build_array(tax_leg||jsonb_build_object('accountId',kept[1]));",
       "replacement": "booked:=booked||jsonb_build_array(tax_leg);",
       "test": {
@@ -278,7 +278,7 @@
     {
       "name": "t7a-former-tax-account",
       "claim": "An account that was a tax account is never an ordinary one.",
-      "file": "db/migrations/0304_supplier_tax.sql",
+      "file": "db/migrations/0317_supplier_tax.sql",
       "original": "  IF NOT EXISTS (SELECT FROM north_star_internal.ledger_account_taxes(company, account)) THEN",
       "replacement": "  IF NOT EXISTS (SELECT FROM platform.ledger_account_bindings b WHERE (b.tenant_id, b.environment_id, b.company_id, b.account_id) = (t, e, company, account)\n      AND b.qualifier IS NOT NULL) THEN",
       "test": {
@@ -300,7 +300,7 @@
     {
       "name": "t7a-intercompany-tax-account",
       "claim": "A step between two companies never books a tax without its name.",
-      "file": "db/migrations/0304_supplier_tax.sql",
+      "file": "db/migrations/0317_supplier_tax.sql",
       "original": "    RAISE EXCEPTION 'ledger.intercompanyTaxAccount'; END IF;",
       "replacement": "    NULL; END IF;",
       "test": {
@@ -317,7 +317,7 @@
     {
       "name": "t7a-own-figure-typed",
       "claim": "Typing our own figure moves no cent.",
-      "file": "db/migrations/0304_supplier_tax.sql",
+      "file": "db/migrations/0317_supplier_tax.sql",
       "original": "          WHEN amount = ours THEN (tax->>'recoverable')::numeric\n",
       "replacement": "",
       "test": {

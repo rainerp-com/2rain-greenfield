@@ -18,7 +18,7 @@ Branch `packet/SALES-TAX-T8` from `packet/BATCH-270` `50bda0f31`. Critical: mone
 Who may open the ledger reports of that company, "Read posted books" (the owner's yes of 24 December): the engine right AND the permission of the application's own trial balance, both in this company. Asked in the database before the read and again after it, and by the menu. **Round 1 asked only the engine right, which also comes with closing the books and with entries between companies; what this record said then was not true.** A document the person may not open keeps its amount and loses its name. Without the right: no entry, and 404 for page, print and file.
 **Closed in the real sign-in:** `pilot-composition-root.ts` does not compose it. A company without tax on a type of document sees nothing new and pays no read for it.
 
-## Migration 0305 (provisional; T4A and T7A use the number too)
+## Migration 0318 (provisional; T4A and T7A use the number too)
 Five functions that only read: `tax_report_page`, `tax_report_access`, `tax_report_offered` and two inner ones. No table; no older function restated. Undo: take the commits out.
 
 ## Limits, measured with copies of an issued bill, documents included

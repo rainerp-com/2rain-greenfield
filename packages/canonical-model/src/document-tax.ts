@@ -44,20 +44,20 @@ export const DOCUMENT_TAX_CREDIT_OPERATION_READER = 224;
  * rules. A runtime below this rung would not ask them, so a release declaring
  * one is refused below it.
  */
-export const DOCUMENT_TAX_RULES_OPERATION_READER = 228;
+export const DOCUMENT_TAX_RULES_OPERATION_READER = 233;
 /**
  * SALES-TAX-T7A: a printed tax, a credit that gives back the tax of a supplier's
  * bill, or a journal that names the tax of its lines. A runtime below this rung
  * would post our own figure, or the line without its tax.
  */
-export const SUPPLIER_TAX_OPERATION_READER = 227;
+export const SUPPLIER_TAX_OPERATION_READER = 232;
 export const DOCUMENT_TAX_BINDING_VERSION = 'documentTax/v1' as const;
 /** The largest money scale the tax catalog computes at (0081: scale 0-6). */
 export const DOCUMENT_TAX_MAXIMUM_SCALE = 6;
 /** The tax catalog's code grammar (0072_tax_catalog.sql's CHECK). A
  * supplier checks a code it writes against it, exactly, never trimmed. */
 export const TAX_CODE_PATTERN = /^[A-Z0-9][A-Z0-9_-]{0,31}$/u;
-/** SALES-TAX-T4A: a kind of line as a charge or button writes it (0308). */
+/** SALES-TAX-T4A: a kind of line as a charge or button writes it (0321). */
 export const TAX_KIND_LIMIT = 120;
 export const isTaxKind = (kind: string): boolean =>
   kind === kind.trim() && kind !== '' && kind.length <= TAX_KIND_LIMIT;

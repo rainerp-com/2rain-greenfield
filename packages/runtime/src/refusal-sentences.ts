@@ -345,7 +345,7 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
     },
     'booking.stockTransferRequired': {
       sentence: (w) =>
-        `${w.unit} is stock, and this step would not have moved its stock. Nothing was changed. Use Hand over or Return on the booking.`,
+        `${w.unit} is stock, and this step would not have moved its stock. Nothing was changed. Open the booking again, then use Hand over or Return there.`,
       returnsToEntry: false,
     },
     'booking.stockLinkRemoved': {
@@ -382,8 +382,15 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
     },
     'booking.handedOverBefore': {
       sentence: (w) =>
-        `${w.unit} was handed over on this booking before, and that was taken back. It cannot be handed over on this booking a second time here. Nothing was changed. Cancel this booking and book it again.`,
+        `${w.unit} was handed over on this booking before, and that was taken back. It cannot be handed over on this booking a second time here. Nothing was changed. Somebody who may see the bookings of this ${w.owner} can hand it over again, as long as this app lets hand-overs be put right. Otherwise book it again; if its hours are not over, cancel this booking first.`,
       returnsToEntry: false,
+    },
+    // HIRE-FAULTS-2: another record's move hands it over again, earlier.
+    'booking.outBeforeTakenBack': {
+      sentence: (w) =>
+        `${w.unit} was handed over on this booking before, and that was taken back. From here it cannot be handed over at an earlier time than that one. Nothing was changed. Use Hand over on the record that booked it: that takes the earlier time.`,
+      returnsToEntry: false,
+      ofStatedTime: true,
     },
     'booking.correctionNotLast': {
       sentence: (w) =>
@@ -550,6 +557,48 @@ export interface RefusalContext {
 }
 
 /**
+ * SHOP-STOCK-1: stock dated further back than its company allows. The posting
+ * names the day typed, the day it was typed on, the limit and, where the books
+ * are closed for the day the limit gives, the first open one; the sentence says
+ * the last day possible and a way out that fits a typed day or a slip.
+ */
+export function lateStockSentence(error: unknown): string | null {
+  let refusal = error as {
+    readonly cause?: unknown;
+    readonly code?: unknown;
+    readonly details?: Readonly<Record<string, string>>;
+    readonly message: string;
+  } | null;
+  for (let depth = 0; refusal && depth < CAUSE_DEPTH; depth++) {
+    if (refusal.code === 'INVENTORY_BACKDATE_LIMIT_EXCEEDED') break;
+    refusal = (refusal.cause ?? null) as typeof refusal;
+  }
+  if (refusal?.code !== 'INVENTORY_BACKDATE_LIMIT_EXCEEDED') return null;
+  const { effectivePeriod, recordedPeriod, openFrom, prepared } =
+    refusal.details ?? {};
+  const days = /exceeds the (\d+) day backdate window$/u.exec(
+    refusal.message,
+  )?.[1];
+  const today = Date.parse(`${recordedPeriod ?? ''}T00:00:00Z`);
+  if (!effectivePeriod || days === undefined || !Number.isFinite(today))
+    return null;
+  const limit = `at most ${days} ${days === '1' ? 'day' : 'days'} late`;
+  // Nobody types the day of a prepared slip.
+  if (prepared)
+    return `This was prepared on ${effectivePeriod}, and stock can be taken or put back ${limit}, so it can no longer be confirmed. Nothing was changed. Discard it and prepare it again today.`;
+  const count =
+    'If only the quantity on hand has to be right, enter a stock count today.';
+  if (openFrom && recordedPeriod && openFrom > recordedPeriod)
+    return `Stock can be entered ${limit}, and this is for ${effectivePeriod}. The books are closed for every day that is possible today. Nothing was changed. Reopen the period first.`;
+  const last =
+    openFrom ??
+    new Date(today - Number(days) * 86_400_000).toISOString().slice(0, 10);
+  return days === '0'
+    ? `This company does not take stock entries for an earlier day, and this one is for ${effectivePeriod}. Nothing was changed. Date it today (${last}) and write the real day in its note. ${count}`
+    : `Stock can be entered ${limit}, and this is for ${effectivePeriod}. The last day possible today is ${last}${openFrom ? ', because the books are closed before it' : ''}. Nothing was changed. Date it ${last} or later and write the real day in its note. ${count}`;
+}
+
+/**
  * Generic: when a refusal carries a known code with a person-facing sentence,
  * that sentence and the details it carries; otherwise null. Booking codes read
  * BOOKING_REFUSALS, the table the page's Task refusal reads.
@@ -558,6 +607,13 @@ export function personFacingRefusal(
   error: unknown,
   context: RefusalContext = {},
 ): PersonFacingRefusal | null {
+  const late = lateStockSentence(error);
+  if (late)
+    return {
+      code: 'INVENTORY_BACKDATE_LIMIT_EXCEEDED',
+      sentence: late,
+      details: {},
+    };
   const code = refusalCode(error);
   if (!code) return null;
   const details = refusalDetails(error);

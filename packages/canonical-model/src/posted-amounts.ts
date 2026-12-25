@@ -123,6 +123,7 @@ export function postedAmountRules(
           isRecord(total) &&
           total.lineEntityId === entityId &&
           total.source !== 'timeEntries' &&
+          total.source !== 'made' &&
           typeof total.relationId === 'string'
         )
           for (const own of declaredRules(catalog, header, postingRules).filter(

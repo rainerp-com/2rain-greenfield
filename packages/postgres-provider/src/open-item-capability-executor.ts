@@ -7,7 +7,8 @@ import { taxAnswerRefusal } from '../../canonical-model/src/tax-answer-words.js'
 import { taxAnswers } from './tax-answers.js';
 import { billProofs, proofWords } from './tax-proofs.js';
 import {
-  type CARRY_IN_BINDING_VERSION,
+  cleanOldNumber,
+  CARRY_IN_BINDING_VERSION,
   countsAsCredit,
   creditUsedFor,
   holdsMoney,
@@ -16,6 +17,7 @@ import {
   isOpenItemIssueApply,
   isOpenItemTargetIssue,
   OPEN_ITEM_APPLY_CAPABILITY,
+  OPEN_ITEM_CARRY_IN_CAPABILITY,
   OPEN_ITEM_EVENT_SCHEMA_VERSION,
   OPEN_ITEM_ISSUE_CAPABILITY,
   OPEN_ITEM_UNAPPLY_CAPABILITY,
@@ -52,6 +54,7 @@ import {
   type SemanticOperationResultEnvelope,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { writeOwnMove } from './record-holds.js';
+import { openingBillSentence } from './opening-bill-words.js';
 import {
   registeredQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
@@ -85,6 +88,13 @@ import {
   returnCreditBindings,
   returnedQuantity,
 } from './return-credit-plan.js';
+import { liveStagesOf, stageFieldOf } from '../../runtime/src/bill-stages.js';
+import {
+  laterSharesStand,
+  recordName,
+  voidReadsOf,
+  workGone,
+} from './billed-stands.js';
 import { linesOfMovedTime } from './corrected-time-plan.js';
 import {
   lockUnusedTimeRecord,
@@ -317,19 +327,21 @@ const NAMED_CREDITS = 20;
 
 type Entity = StorageTargetPayloadV1['entities'][number];
 type Row = Record<string, unknown>;
-type Kind = 'issue' | 'apply' | 'void' | 'unapply';
+type Kind = 'issue' | 'apply' | 'void' | 'unapply' | 'carryIn';
 type Version = OpenItemOperationBinding['bindingVersion'];
 const CAPABILITY: Readonly<Record<Kind, string>> = Object.freeze({
   issue: OPEN_ITEM_ISSUE_CAPABILITY,
   apply: OPEN_ITEM_APPLY_CAPABILITY,
   void: OPEN_ITEM_VOID_CAPABILITY,
   unapply: OPEN_ITEM_UNAPPLY_CAPABILITY,
+  carryIn: OPEN_ITEM_CARRY_IN_CAPABILITY,
 });
 const VERSION: Readonly<Record<Kind, Version>> = Object.freeze({
   issue: 'openItem.issue/v1',
   apply: 'openItem.apply/v1',
   void: 'openItem.void/v1',
   unapply: 'openItem.unapply/v1',
+  carryIn: CARRY_IN_BINDING_VERSION,
 });
 type Bound<V extends Version> = Extract<
   OpenItemOperationBinding,
@@ -604,10 +616,7 @@ const unquote = (identifier: string) => identifier.slice(1, -1);
 
 interface Prepared {
   readonly request: Preparation;
-  readonly binding: Exclude<
-    OpenItemOperationBinding,
-    { bindingVersion: typeof CARRY_IN_BINDING_VERSION }
-  >;
+  readonly binding: OpenItemOperationBinding;
   readonly company: string;
   readonly recordId: string;
   readonly expectedRevision: number;
@@ -660,12 +669,10 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
   async prepareAuthorization(request: Preparation): Promise<Authorization> {
     const binding = request.definition.openItem;
     const input = request.input;
-    const args = object(input) ? input.arguments : undefined;
+    let args = object(input) ? input.arguments : undefined;
     const scope = request.readBackDefinition.legalEntityScope;
     if (
       !binding ||
-      // OO-2a: the carry-in binding is declared; its executor is OO-2b's.
-      isOpenItemCarryIn(binding) ||
       (this.kind === 'issue'
         ? !isOpenItemIssue(binding) &&
           !isOpenItemIssueApply(binding) &&
@@ -693,7 +700,27 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     let sourceEnd: Prepared['source'];
     let source: OpenItemTypeBinding;
     let readBackEntityId: string;
-    if (binding.bindingVersion === 'openItem.void/v1') {
+    if (isOpenItemCarryIn(binding)) {
+      // MOVE-IN-1: a draft made for it becomes the open bill, for what is left
+      // of it. The mode that takes over an item issued before the books
+      // started is the kernel's (0155) and has no door yet.
+      if (
+        Object.keys(args).some(
+          (key) => !['mode', 'number', 'outstanding'].includes(key),
+        ) ||
+        args.mode !== 'create' ||
+        typeof args.number !== 'string' ||
+        typeof args.outstanding !== 'string' ||
+        !AMOUNT.test(args.outstanding)
+      )
+        return refused();
+      // Cleaned here for whatever door it came by: this is what is stored.
+      const number = cleanOldNumber(args.number);
+      if (!number || number.length > 120) return refused();
+      args = { ...args, number };
+      source = binding.item;
+      readBackEntityId = binding.item.entityId;
+    } else if (binding.bindingVersion === 'openItem.void/v1') {
       if (Object.keys(args).length !== 0) return refused();
       source = binding.item;
       readBackEntityId = binding.item.entityId;
@@ -1155,6 +1182,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       isOpenItemIssueApply(binding) || isOpenItemTargetIssue(binding)
         ? binding.issue.item.entityId
         : isOpenItemIssue(binding) ||
+            isOpenItemCarryIn(binding) ||
             binding.bindingVersion === 'openItem.void/v1'
           ? binding.item.entityId
           : binding.source.entityId;
@@ -1172,19 +1200,26 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               ]),
             ),
           )
-        : isOpenItemIssueApply(binding)
-          ? await this.#unusedTold(
+        : binding.bindingVersion === 'openItem.void/v1' && binding.item.lines
+          ? await readableRecordTypes(
               request.view,
-              binding.issue.item,
+              this.context.queryGateway,
               prepared.company,
+              voidReadsOf(request.view, this.#storage.target),
             )
-          : !isOpenItemTargetIssue(binding) && isOpenItemIssue(binding)
+          : isOpenItemIssueApply(binding)
             ? await this.#unusedTold(
                 request.view,
-                binding.item,
+                binding.issue.item,
                 prepared.company,
               )
-            : new Set<string>();
+            : !isOpenItemTargetIssue(binding) && isOpenItemIssue(binding)
+              ? await this.#unusedTold(
+                  request.view,
+                  binding.item,
+                  prepared.company,
+                )
+              : new Set<string>();
     const mutation = new PostgresTrustService(
       this.context.pool,
     ).executeIdempotentAcceptedMutation<{
@@ -1294,28 +1329,40 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                       moves,
                       told,
                     )
-                  : await this.#unapply(
-                      client,
-                      request,
-                      prepared,
-                      binding,
-                      moves,
-                    );
+                  : isOpenItemCarryIn(binding)
+                    ? await this.#carryIn(
+                        client,
+                        request,
+                        prepared,
+                        binding,
+                        grant,
+                        moves,
+                      )
+                    : await this.#unapply(
+                        client,
+                        request,
+                        prepared,
+                        binding,
+                        moves,
+                      );
         if (
           isOpenItemIssue(binding) ||
           binding.bindingVersion === 'openItem.void/v1'
         )
           await this.#post(client, request, prepared, grant);
         for (const move of netMoves(moves)) {
-          await recordTransitions(
-            client,
-            move.entity,
-            move.column,
-            move.company,
-            move.recordId,
-            move.from,
-            move.to,
-          );
+          // MOVE-IN-1: a bill of the old system is no news: what waits for
+          // such a document to become Open does not start for it.
+          if (!isOpenItemCarryIn(binding))
+            await recordTransitions(
+              client,
+              move.entity,
+              move.column,
+              move.company,
+              move.recordId,
+              move.from,
+              move.to,
+            );
           await writeOwnMove(
             client,
             request.view,
@@ -3674,6 +3721,60 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           });
       }
     }
+    // BILLED-STANDS-1: nor of a record that was cancelled since, also where its
+    // button names no stages, nor once the work it was started for was.
+    const off = new Map<string, SuppliedLineProblem | null>();
+    for (const row of fenced.rows) {
+      const record = row.header_fence[0] ?? row.hold;
+      if (!record || !live.has(row.line_id)) continue;
+      const key = `${record.recordId} ${row.hold ? 'held' : ''}`;
+      if (!off.has(key)) {
+        const scope = {
+          client,
+          storage: this.#storage.target,
+          view: request.view,
+          company,
+        };
+        const fieldId = stageFieldOf(request.view, record.entityId);
+        const state = fieldId
+          ? await this.#sourceCell(client, request, {
+              entityId: record.entityId,
+              recordId: record.recordId,
+              key: fieldId,
+            })
+          : undefined;
+        const states =
+          row.hold || !state
+            ? null
+            : liveStagesOf(request.view, record.entityId);
+        const gone = state
+          ? await withModuleRuntimeRole(client, () =>
+              workGone(scope, record, state),
+            )
+          : null;
+        off.set(
+          key,
+          states && !states.includes(state!)
+            ? {
+                kind: 'stage',
+                entityId: record.entityId,
+                state: state!,
+                states,
+              }
+            : gone && {
+                kind: 'work',
+                entityId: record.entityId,
+                record: await withModuleRuntimeRole(client, () =>
+                  recordName(scope, record),
+                ),
+                workEntityId: gone.entityId,
+                work: gone.words,
+              },
+        );
+      }
+      const why = off.get(key);
+      if (why) changed(row, why);
+    }
     for (const { row, bill } of await this.#billedOnAnother(
       client,
       request,
@@ -4022,6 +4123,95 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
    * with nothing applied (its stored applied AND its live ledger) is voided;
    * it keeps its number, and nothing is owed on it (balance zero).
    */
+  /**
+   * MOVE-IN-1: a bill that was open when the books start. Its draft takes the
+   * old number and what is left of it as its whole amount, opens, and the
+   * kernel (0155) books that once, against opening balance equity, on the day
+   * before the books start. No line, no tax, no number of the type's series.
+   */
+  async #carryIn(
+    client: PoolClient,
+    request: Execution,
+    prepared: Prepared,
+    binding: Bound<typeof CARRY_IN_BINDING_VERSION>,
+    grant: string,
+    moves: ItemMove[],
+  ): Promise<Applied> {
+    const item = this.#storage.item(binding.item);
+    const { scale, states } = binding.item;
+    const outstanding = units(prepared.arguments.outstanding, scale);
+    if (outstanding === null || outstanding <= 0n)
+      return refused('openItemCarryIn.amountNotPositive');
+    const amount = decimal(outstanding, scale);
+    const applied = await withModuleRuntimeRole(client, async () => {
+      const counterparty = await this.#counterparty(
+        client,
+        request,
+        item,
+        prepared,
+      );
+      const row = await this.#lock(
+        client,
+        request,
+        item,
+        prepared.company,
+        prepared.recordId,
+      );
+      if (
+        Number(row.revision) !== prepared.expectedRevision ||
+        String(row[unquote(item.counterparty)]) !== counterparty
+      )
+        return refused('openItem.recordChanged');
+      if (row[unquote(item.column(binding.item.stateFieldId))] !== states.draft)
+        return refused('openItem.notDraft');
+      const figures: readonly (readonly [string, string])[] = [
+        [binding.item.numberFieldId, String(prepared.arguments.number)],
+        [binding.item.subtotalFieldId, amount],
+        [binding.item.totalFieldId, amount],
+        [binding.item.appliedFieldId, decimal(0n, scale)],
+        [binding.item.balanceFieldId, amount],
+        [binding.item.stateFieldId, states.open],
+      ];
+      const revision = await this.#update(
+        client,
+        request,
+        item,
+        prepared.recordId,
+        row,
+        moves,
+        figures.map(([fieldId, value]) => [item.column(fieldId), value]),
+      );
+      return {
+        revision,
+        changes: figures.map(([fieldId, after]) => {
+          const before = row[unquote(item.column(fieldId))];
+          return {
+            fieldId,
+            before:
+              before === null || before === undefined ? null : String(before),
+            after,
+          };
+        }),
+        metadata: { number: String(prepared.arguments.number) },
+      };
+    });
+    await client
+      .query('SELECT platform.open_item_carry_in($1,$2,$3,$4)', [
+        grant,
+        request.view.release.releaseId,
+        request.definition.operationId,
+        prepared.recordId,
+      ])
+      .catch((error: unknown) => {
+        const sentence = openingBillSentence(
+          error instanceof Error ? error.message : '',
+        );
+        if (sentence) return refusedInWords((error as Error).message, sentence);
+        throw error;
+      });
+    return applied;
+  }
+
   async #void(
     client: PoolClient,
     request: Execution,
@@ -4029,7 +4219,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     binding: Bound<'openItem.void/v1'>,
     grant: string,
     moves: ItemMove[],
-    /** The credit types this person may read, for a refusal that names one. */
+    /** The credit types, or the lists of bills, this person may read, for a
+     * refusal that names one. */
     told: ReadonlySet<string>,
   ): Promise<Applied> {
     const item = this.#storage.item(binding.item);
@@ -4054,6 +4245,24 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       ))
         if (problem !== null) return refused(sayFor([problem], told)[0]!.text);
     }
+    // BILLED-STANDS-1: shares of one agreed price are taken back last first.
+    const later = await withModuleRuntimeRole(client, () =>
+      laterSharesStand(
+        {
+          client,
+          storage: this.#storage.target,
+          view: request.view,
+          company: prepared.company,
+        },
+        prepared.recordId,
+        () => this.#counterparty(client, request, item, prepared),
+        {
+          company: () => Promise.resolve(prepared.company),
+          mayOpen: (queryId) => Promise.resolve(told.has(queryId)),
+        },
+      ),
+    );
+    if (later) return refusedInWords('openItem.notOpen', later);
     // A voided item's supplied lines are released (their supplier bills that
     // coverage again on current evidence, BILLING-1 s3b), as the serving
     // role: a refusal below rolls this back with the void.
@@ -5422,4 +5631,5 @@ export const OPEN_ITEM_CAPABILITY_EXECUTOR_FACTORIES: readonly PostgresCapabilit
     factory('apply'),
     factory('void'),
     factory('unapply'),
+    factory('carryIn'),
   ]);

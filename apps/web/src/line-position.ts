@@ -183,6 +183,14 @@ export function linePositionWords(
           ]
         : []),
       ...(position.billing ?? []).flatMap((b) => b.unnamedTotal ?? []),
+      // DROP-SHIP-1: what is owed of it never comes off a shelf.
+      ...position.lines.flatMap((line) =>
+        line.direct && decimalUnits(line.owed) > 0n
+          ? [
+              `${lineName(line)}: the supplier delivers it straight to the customer. It counts as taken when that is received; it is never taken from the shelf.`,
+            ]
+          : [],
+      ),
       // BILL-TAKEN-1: a customer charged for goods they no longer have.
       ...position.lines.flatMap((line) => {
         const out = decimalUnits(line.taken) - decimalUnits(line.putBack);

@@ -1,7 +1,12 @@
 import { taxReasonsRead } from './tax-answers.js';
 import { orderedForRead } from './ordered-for-read.js';
 import { draftProofsRead } from './tax-proofs.js';
+import { recordOrderedRead } from './record-ordered-read.js';
 import { buyingOrders } from './buying-orders.js';
+import { openingBills } from './opening-bills.js';
+import { cashFlowRead } from './cash-flow-read.js';
+import { paymentRun } from './payment-run.js';
+import { repeatingJournals } from './repeating-journals.js';
 import { supplierCreditsWaiting } from './supplier-credits-waiting.js';
 import { customCatalogOverride } from '../../runtime/src/priced-customer.js';
 import { releaseScopeLockKey } from './verification-leftovers.js';
@@ -11,6 +16,8 @@ import type { RecordImportGateway } from '../../runtime/src/record-import.js';
 import type { RecordApprovalGateway } from '../../runtime/src/record-approvals.js';
 import type { TimeClockGateway } from './time-clock.js';
 import type { DueAgainGateway } from './due-again-read.js';
+import type { HeldRolesGateway } from './held-roles-read.js';
+import type { StepLateGateway } from './step-late-read.js';
 import type { RecordChangesGateway } from './record-changes-read.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
 import type { RecordMergeGateway } from './record-merge.js';
@@ -193,6 +200,7 @@ import {
 import { recordLinkedFiguresRead } from './record-linked-figures-read.js';
 import { stockNumberTraceRead } from './stock-number-trace.js';
 import { stockNumbersRead } from './stock-numbers-read.js';
+import { dailyStockScreens } from './daily-stock-screens.js';
 import {
   stockTrackingScreens,
   type StockTrackingScreens,
@@ -330,6 +338,8 @@ export interface ComposedApplicationRuntime {
   readonly openAccounts: OpenAccountsGateway;
   /** SERVICE-DUE-1: what is due again, worked out when read. */
   readonly dueAgain: DueAgainGateway;
+  readonly stepLate: StepLateGateway;
+  readonly heldRoles: HeldRolesGateway;
   /** HISTORY-1: who changed what on a record, when, from what to what. */
   readonly recordChanges: RecordChangesGateway;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
@@ -355,6 +365,7 @@ export interface ComposedApplicationRuntime {
   readonly documentReminders: ReturnType<typeof documentReminderReader>;
   /** REPAIR-EDGES-1: a bill's stored link to its source, read both ways. */
   readonly recordInvoiced: ReturnType<typeof recordInvoicedRead>;
+  readonly recordOrdered: ReturnType<typeof recordOrderedRead>;
   readonly raisedFrom: ReturnType<typeof raisedFromRead>;
   /** BILL-LINES-STAGE-1: what a button that bills lines has not drafted. */
   readonly unbilledLines: ReturnType<typeof unbilledLinesRead>;
@@ -363,11 +374,18 @@ export interface ComposedApplicationRuntime {
   /** PART-FOR-JOB-1: what was ordered for a record, and what an order is for. */
   readonly orderedFor: ReturnType<typeof orderedForRead>;
   readonly buyingOrders: ReturnType<typeof buyingOrders>;
+  readonly openingBills: ReturnType<typeof openingBills>;
+  /** BOOKS-MONTH-1: absent where people sign in, until its own review. */
+  readonly repeatingJournals: ReturnType<typeof repeatingJournals>;
+  readonly paymentRun: ReturnType<typeof paymentRun>;
+  readonly cashFlow: ReturnType<typeof cashFlowRead>;
   readonly whoHas: ReturnType<typeof whoHasRead>;
   /** COST-MANY-1: figures of the cost-collecting records that link here. */
   readonly linkedFigures: ReturnType<typeof recordLinkedFiguresRead>;
   /** LOT-SERIAL-2: the lot and serial switch, and the item page's note. */
   readonly stockTracking: StockTrackingScreens;
+  /** SHOP-STOCK-1: the pick list and the expiry dates of lots. */
+  readonly dailyStock: ReturnType<typeof dailyStockScreens>;
   /** SALES-TAX-T2: the Sales tax page's reads and confirmed changes. */
   readonly taxSettings: TaxSettingsScreens;
   readonly taxReasons: ReturnType<typeof taxReasonsRead>;
@@ -638,6 +656,8 @@ export async function createComposedApplicationRuntime(
       viewer,
       openAccounts,
       dueAgain,
+      stepLate,
+      heldRoles,
       recordChanges,
       recordMerges,
       recordNumbers,
@@ -700,6 +720,8 @@ export async function createComposedApplicationRuntime(
       viewer,
       openAccounts,
       dueAgain,
+      stepLate,
+      heldRoles,
       recordChanges,
       recordMerges,
       recordNumbers,
@@ -734,6 +756,7 @@ export async function createComposedApplicationRuntime(
         queryGateway,
         storedInvoiceLinks(runtimePool),
       ),
+      recordOrdered: recordOrderedRead(queryGateway),
       raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(runtimePool)),
       unbilledLines: unbilledLinesRead(runtimePool, queryGateway),
       journalReversals: journalReversalsRead(runtimePool),
@@ -744,12 +767,33 @@ export async function createComposedApplicationRuntime(
         operationGateway,
         operationMediation,
       ),
+      openingBills: openingBills(
+        runtimePool,
+        operationGateway,
+        operationMediation,
+      ),
+      repeatingJournals: repeatingJournals(
+        runtimePool,
+        policy,
+        queryGateway,
+        operationGateway,
+        operationMediation,
+      ),
+      cashFlow: cashFlowRead(runtimePool, queryGateway),
+      paymentRun: paymentRun(
+        runtimePool,
+        policy,
+        queryGateway,
+        operationGateway,
+        operationMediation,
+      ),
       whoHas: whoHasRead(runtimePool, queryGateway),
       linkedFigures: recordLinkedFiguresRead(
         queryGateway,
         recordInvoicedRead(queryGateway, storedInvoiceLinks(runtimePool)),
       ),
       stockTracking: stockTrackingScreens(runtimePool),
+      dailyStock: dailyStockScreens(runtimePool, queryGateway),
       taxSettings: taxSettingsScreens(runtimePool, policy),
       taxReasons: taxReasonsRead(runtimePool),
       taxReport: createTaxReportGateway({ pool: runtimePool, queryGateway }),

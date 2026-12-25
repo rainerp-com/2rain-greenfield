@@ -5,7 +5,7 @@ CI tier: pending full
 Branch `packet/SALES-TAX-T4A` from `packet/BATCH-270` `50bda0f31` (T1, T2, T3A are in it). Critical: money. Every rate, place, kind and rule in the tests is invented (tax A 10 %, tax B 4 %). No new role, permission, ledger role, account or tax rule of ours; the table starts empty.
 
 ## What there is now
-1. **Rules** (`platform.tax_rules`, migration 0308): company, kind of line in the company's own word, place, first day, and one tax code or "no answer from this day". Only ever added to. The rule entered last counts among those that start on or before the tax date, as for rates.
+1. **Rules** (`platform.tax_rules`, migration 0321): company, kind of line in the company's own word, place, first day, and one tax code or "no answer from this day". Only ever added to. The rule entered last counts among those that start on or before the tax date, as for rates.
 2. **Entered on the page "Sales tax"**, a fifth part: list, form, a review that names every planned rule that goes out of use, the yes, the history, and "somebody else changed this". Whoever may enter the company's tax numbers may enter its rules; that right comes with "Put account".
 3. **An invoice opts in** by the ready form "Tax rules on ..." in Customize, or by the assistant: a "Kind of line" and a "Reason for another tax code" on the line, a "Place" on the invoice, and for each billed record type the text field that says its place. A charge or a button names a kind instead of a code.
 4. **One check, in the database** (`tax_rule_lines`), asked by the review, the issue and the entry, for every line however it arrived. The place is that of the record the line came from, else of the record that one is a line of, else of the invoice, else stop. Sources in two places stop too.
@@ -46,7 +46,7 @@ Closed in the real sign-in: the change kind is never opened there, and neither t
 - "Still missing" says nothing about rules. Credits with typed codes, supplier bills (T7A) and customers without tax (T5) have no rules.
 
 ## For the join
-Migration 0304 and reader number 227 here became 0308 and 228 at the join (BATCH-272), shards 487 to 489 and the rung list in `line-host.test.ts` are provisional. T7A's `open_item_post_preview` and `open_item_post` must go on calling `open_item_post_facts` (never `open_item_post_typed_facts`), and `open_item_keep_tax_rules` must still run at Issue: run `sales-tax-rules.test.ts` on the joined tree. 13 older controls (6 of T1, 7 of TAX-EVIDENCE-1) name 0304 now, because it holds the last text.
+Migration 0304 and reader number 227 here became 0321 and 233 at the join (BATCH-272), shards 487 to 489 and the rung list in `line-host.test.ts` are provisional. T7A's `open_item_post_preview` and `open_item_post` must go on calling `open_item_post_facts` (never `open_item_post_typed_facts`), and `open_item_keep_tax_rules` must still run at Issue: run `sales-tax-rules.test.ts` on the joined tree. 13 older controls (6 of T1, 7 of TAX-EVIDENCE-1) name 0304 now, because it holds the last text.
 
 ## Controls (`test/evidence/SALES-TAX-T4A.expected-red.json`)
 30, each run by the official runner: red for its declared reason, restored, green again.

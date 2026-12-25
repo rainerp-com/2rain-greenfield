@@ -5,7 +5,7 @@
     {
       "name": "t4a-kind-ignored",
       "claim": "A line has the tax code of the rule for its own kind, never that of another kind.",
-      "file": "db/migrations/0308_tax_rules.sql",
+      "file": "db/migrations/0321_tax_rules.sql",
       "original": "company, asked_place, lower(btrim(asked_kind)))",
       "replacement": "company, asked_place, x.kind_key)",
       "test": {
@@ -37,7 +37,7 @@
     {
       "name": "t4a-place-ignored",
       "claim": "A line has the tax code of the rule for its own place, never that of another place.",
-      "file": "db/migrations/0308_tax_rules.sql",
+      "file": "db/migrations/0321_tax_rules.sql",
       "original": "company, asked_place, lower(btrim(asked_kind)))",
       "replacement": "company, x.jurisdiction_id, lower(btrim(asked_kind)))",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "t4a-other-company",
       "claim": "A rule of one company never names a tax code on the bill of another.",
-      "file": "db/migrations/0308_tax_rules.sql",
+      "file": "db/migrations/0321_tax_rules.sql",
       "original": "company, asked_place, lower(btrim(asked_kind)))",
       "replacement": "x.company_id, asked_place, lower(btrim(asked_kind)))",
       "test": {
@@ -76,7 +76,7 @@
     {
       "name": "t4a-rule-before-its-day",
       "claim": "A rule counts from its first day, never before it.",
-      "file": "db/migrations/0308_tax_rules.sql",
+      "file": "db/migrations/0321_tax_rules.sql",
       "original": "        AND x.effective_from <= point AND",
       "replacement": "        AND",
       "test": {
@@ -93,7 +93,7 @@
     {
       "name": "t4a-oldest-rule",
       "claim": "Among the rules that have started, the one entered last counts.",
-      "file": "db/migrations/0308_tax_rules.sql",
+      "file": "db/migrations/0321_tax_rules.sql",
       "original": "      ORDER BY x.version DESC LIMIT 1) r",
       "replacement": "      ORDER BY x.version LIMIT 1) r",
       "test": {
@@ -115,7 +115,7 @@
     {
       "name": "t4a-bill-place-first",
       "claim": "The place of a line is that of the record it came from; the place of the bill is asked only where that has none.",
-      "file": "db/migrations/0308_tax_rules.sql",
+      "file": "db/migrations/0321_tax_rules.sql",
       "original": "coalesce(north_star_internal.tax_source_places(storage, rules->'sources', one.sources), CASE",
       "replacement": "coalesce(CASE WHEN bill_place IS NULL THEN NULL ELSE ARRAY[bill_place] END, north_star_internal.tax_source_places(storage, rules->'sources', one.sources), CASE",
       "test": {
@@ -132,7 +132,7 @@
     {
       "name": "t4a-one-of-two-places",
       "claim": "A line whose sources name two places stops; neither is chosen.",
-      "file": "db/migrations/0308_tax_rules.sql",
+      "file": "db/migrations/0321_tax_rules.sql",
       "original": "(SELECT count(DISTINCT lower(p)) FROM unnest(said) p) > 1",
       "replacement": "(SELECT count(DISTINCT lower(p)) FROM unnest(said) p) > 99",
       "test": {
@@ -149,7 +149,7 @@
     {
       "name": "t4a-change-unsaid",
       "claim": "A rule changed between the draft and Issue is refused with both codes, never taken in silence.",
-      "file": "db/migrations/0308_tax_rules.sql",
+      "file": "db/migrations/0321_tax_rules.sql",
       "original": "IF before.code <> rule.code THEN problem",
       "replacement": "IF false THEN problem",
       "test": {
@@ -166,7 +166,7 @@
     {
       "name": "t4a-code-without-reason",
       "claim": "A code other than the rule's passes only with a reason.",
-      "file": "db/migrations/0308_tax_rules.sql",
+      "file": "db/migrations/0321_tax_rules.sql",
       "original": "one.code IS NOT NULL AND one.reason IS NOT NULL AND one.code IS DISTINCT",
       "replacement": "one.code IS NOT NULL AND one.code IS DISTINCT",
       "test": {
@@ -183,7 +183,7 @@
     {
       "name": "t4a-rule-changed-in-place",
       "claim": "A rule is never changed or erased; only a newer one is added.",
-      "file": "db/migrations/0308_tax_rules.sql",
+      "file": "db/migrations/0321_tax_rules.sql",
       "original": "CREATE TRIGGER tax_rules_append_only BEFORE UPDATE OR DELETE OR TRUNCATE",
       "replacement": "CREATE TRIGGER tax_rules_append_only BEFORE TRUNCATE",
       "test": {
@@ -200,7 +200,7 @@
     {
       "name": "t4a-rules-of-all-companies",
       "claim": "The page shows the rules of one company only.",
-      "file": "db/migrations/0308_tax_rules.sql",
+      "file": "db/migrations/0321_tax_rules.sql",
       "original": "WHERE (r.tenant_id, r.environment_id, r.company_id) = (t, e, company)); END $$;",
       "replacement": "WHERE (r.tenant_id, r.environment_id) = (t, e)); END $$;",
       "test": {
@@ -227,7 +227,7 @@
     {
       "name": "t4a-rule-over-an-unseen-one",
       "claim": "A yes to a rule is refused when somebody else entered one for the same kind and place in between.",
-      "file": "db/migrations/0309_tax_customer_proofs.sql",
+      "file": "db/migrations/0322_tax_customer_proofs.sql",
       "original": "jsonb_build_object('newest', max(r.version))",
       "replacement": "jsonb_build_object('newest', 0 * max(r.version))",
       "test": {
@@ -249,7 +249,7 @@
     {
       "name": "t4a-rule-with-a-dead-code",
       "claim": "A rule never names a tax code that is not in use.",
-      "file": "db/migrations/0308_tax_rules.sql",
+      "file": "db/migrations/0321_tax_rules.sql",
       "original": "= (t, e, proposal->>'code') AND c.active;",
       "replacement": "= (t, e, proposal->>'code');",
       "test": {
@@ -305,7 +305,7 @@
     {
       "name": "t4a-rule-does-not-wait",
       "claim": "A rule entered while a bill is being issued waits for it, so one bill is never worked out by two rules.",
-      "file": "db/migrations/0308_tax_rules.sql",
+      "file": "db/migrations/0321_tax_rules.sql",
       "original": "  PERFORM pg_advisory_xact_lock(north_star_internal.tax_rule_lock(company));\n",
       "replacement": "",
       "test": {
@@ -451,7 +451,7 @@
     {
       "name": "t4a-no-rate-is-no-tax",
       "claim": "A code without a rate on the day is never shown as \"no tax\".",
-      "file": "db/migrations/0308_tax_rules.sql",
+      "file": "db/migrations/0321_tax_rules.sql",
       "original": "AND v.effective_from <= point) THEN 'noRate' END)",
       "replacement": "AND v.effective_from <= point) THEN NULL END)",
       "test": {

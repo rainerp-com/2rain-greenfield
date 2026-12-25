@@ -1,4 +1,9 @@
-import { fieldsHiddenFromRoles } from '../../runtime/src/role-reads.js';
+import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
+import {
+  fieldsHiddenFromRoles,
+  ownedLinkTarget,
+  roleReadsOfView,
+} from '../../runtime/src/role-reads.js';
 import {
   fieldsWithheldFrom,
   guardedFieldIds,
@@ -53,6 +58,8 @@ import {
   type OpenAccountsRelease,
 } from './open-accounts.js';
 import { createDueAgainGateway } from './due-again-read.js';
+import { createHeldRolesGateway } from './held-roles-read.js';
+import { createStepLateGateway } from './step-late-read.js';
 import { recordChangesRead } from './record-changes-read.js';
 import { chargesSoFar } from './charge-so-far.js';
 import { createRecordMergeGateway } from './record-merge.js';
@@ -159,6 +166,9 @@ import { receivingReadModel } from './receiving-read-model.js';
 import { inventoryCountReadModel } from './inventory-count-read-model.js';
 import { INVENTORY_POSTING_CAPABILITY_ID } from './inventory-posting-service.js';
 import { RECEIVING_CAPABILITY_ID } from './goods-receipt.js';
+
+/** The ID of no record, for a new line that names no record it belongs to. */
+const NO_RECORD = '00000000-0000-0000-0000-000000000000';
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -513,6 +523,50 @@ export function composeServingGateways(
         };
       }),
     );
+  /**
+   * LOOSE-ENDS-271: whether a record that is still to be made would be one
+   * this person may see, where their role sees only its own: it names them in
+   * the same link, or, for a line, belongs to a record of theirs.
+   */
+  const makesOwn = async (
+    view: RequestRuntimeView,
+    entityId: string,
+    companyId: string | null | undefined,
+    input: Readonly<Record<string, unknown>>,
+  ): Promise<boolean> => {
+    const mine = roleReadsOfView(view).filter(
+      (one) => one.entityId === entityId && one.own,
+    );
+    if (!mine.length) return true;
+    const links = isRecord(input.relations) ? input.relations : {};
+    for (const parent of new Set(
+      mine.flatMap(({ own }) => own!.parentRelationId ?? []),
+    )) {
+      const target = ownedLinkTarget(view, parent);
+      const id = links[parent];
+      if (
+        !target ||
+        !(await operationGateway.mayTouchRecord(
+          view as Parameters<typeof operationGateway.mayTouchRecord>[0],
+          target,
+          typeof id === 'string' ? id : NO_RECORD,
+        ))
+      )
+        return false;
+    }
+    const read = pinnedRecordReadQuery(view, entityId);
+    if (!read) return false;
+    const start = await queryGateway.previewOwnStart(
+      view as Parameters<typeof queryGateway.previewOwnStart>[0],
+      read.queryId,
+      companyId ? [companyId] : [],
+    );
+    return (
+      !start ||
+      (start.recordId !== null &&
+        start.relationIds.every((id) => links[id] === start.recordId))
+    );
+  };
   const recordApprovals: RecordApprovalGateway = {
     async submit(view, operationId, input, companyId, describe) {
       const context = trustedContextForRequestRuntimeView(view);
@@ -604,6 +658,14 @@ export function composeServingGateways(
           effect.entity.targetId,
           input.recordId,
         ))
+      )
+        return null;
+      // LOOSE-ENDS-271: one that is still to be made is asked whose it will be.
+      if (
+        effect &&
+        'entity' in effect &&
+        effect.kind === 'createRecordEffect' &&
+        !(await makesOwn(view, effect.entity.targetId, companyId, input))
       )
         return null;
       const held = new Set<string>();
@@ -757,6 +819,14 @@ export function composeServingGateways(
     queryGateway,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
   });
+  // FIRST-PAGE-1: what is late, and which roles a person holds.
+  const stepLate = createStepLateGateway({
+    pool: runtimePool,
+    queryGateway,
+    policy: async (view) => (await servingFor(view.release.releaseId)).policy,
+    storage: async (releaseId) => (await servingFor(releaseId)).storage,
+  });
+  const heldRoles = createHeldRolesGateway(runtimePool);
   // HISTORY-1: who changed what on a record, where its type asks for it.
   const recordChanges = recordChangesRead({
     pool: runtimePool,
@@ -791,6 +861,8 @@ export function composeServingGateways(
     viewer,
     openAccounts,
     dueAgain,
+    stepLate,
+    heldRoles,
     recordChanges,
     recordMerges,
     recordNumbers,
@@ -1034,6 +1106,13 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
   ): ReturnType<SemanticQueryGateway['authorizeWholeTypes']> {
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.authorizeWholeTypes(...args));
+  }
+
+  override async authorizeOwnOrWholeType(
+    ...args: Parameters<SemanticQueryGateway['authorizeOwnOrWholeType']>
+  ): ReturnType<SemanticQueryGateway['authorizeOwnOrWholeType']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.authorizeOwnOrWholeType(...args));
   }
 
   override async invokeOpenItemDetail(

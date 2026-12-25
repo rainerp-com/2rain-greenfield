@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/JOB-MARK-1` from `packet/BATCH-270` b07ff7aaa. Critical: money, one migration (0306, the join renumbers). "Job" is any record type a company marks as one that collects costs: a repair, a hire, an installation. No trade word is in the code.
+Branch `packet/JOB-MARK-1` from `packet/BATCH-270` b07ff7aaa. Critical: money, one migration (0319, the join renumbers). "Job" is any record type a company marks as one that collects costs: a repair, a hire, an installation. No trade word is in the code.
 
 ## What a person gets
 1. **A bill or invoice line that names a job and runs over months can be issued.** It was refused at Issue with the bare code `openItemPost.costObjectRole`. 1,200.00 for 12 months on job J: 1,200.00 waits in Prepaid without a job, 100.00 a month is booked on J, after a year J holds 1,200.00. The review says "booked as a cost on Record … in 12 monthly shares"; the run's review reads "6000 Expenses, for Repair 17: 100.00".
@@ -36,7 +36,7 @@ Branch `packet/JOB-MARK-1` from `packet/BATCH-270` b07ff7aaa. Critical: money, o
 
 ## Controls
 `test/evidence/JOB-MARK-1.expected-red.json`, five: `job-month-keeps-its-job`, `job-asked-at-the-issue`, `job-chosen-is-still-asked`, `job-part-comes-back`, `job-credit-names-the-same`. All five red for their declared reason and restored.
-55 older controls follow their function to 0306 (`ledger_write_entry` 0272: ACCOUNTING-1 s1a-i (15) and s1a-ii (3), OO-1 (7), ME-3a (5), REVERSE-1 (5), X22-S1A-GATES (4), POSTING-RULES-1 (3), X21-S1-COST-OBJECT (2), JOB-PROFITABILITY-1 (2), `close-route-writer`, `g12-mirror`, `train7-writer-digest-call`, `entry-outside-the-plan`, `revrec-closed-period`; from 0294: `revrec-permission`, `revrec-preview-changed`, `prepaid-credit-takes-rows-first`, `prepaid-account-at-issue`). Not run red here, for the orchestrator.
+55 older controls follow their function to 0319 (`ledger_write_entry` 0272: ACCOUNTING-1 s1a-i (15) and s1a-ii (3), OO-1 (7), ME-3a (5), REVERSE-1 (5), X22-S1A-GATES (4), POSTING-RULES-1 (3), X21-S1-COST-OBJECT (2), JOB-PROFITABILITY-1 (2), `close-route-writer`, `g12-mirror`, `train7-writer-digest-call`, `entry-outside-the-plan`, `revrec-closed-period`; from 0294: `revrec-permission`, `revrec-preview-changed`, `prepaid-credit-takes-rows-first`, `prepaid-account-at-issue`). Not run red here, for the orchestrator.
 
 ## Join
 - T5 and T7A restate `open_item_post_preview` and the inner `north_star_internal.open_item_post`; T7A also `open_item_post_claim_plan`, `_claimed`, `_credit_plan`, `_scheduled`; T4A `open_item_post_facts`. **None restates a function of this packet.** `platform.open_item_post` here is the outer one of 0294.

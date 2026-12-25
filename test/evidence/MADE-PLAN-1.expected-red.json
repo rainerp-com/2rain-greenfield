@@ -1,0 +1,628 @@
+{
+  "version": 1,
+  "packet": "MADE-PLAN-1",
+  "entries": [
+    {
+      "name": "mp-drafts-forgotten",
+      "claim": "What stands on drafts to a supplier covers the need (silent harm: the same parts ordered twice).",
+      "file": "packages/canonical-model/src/made-plan.ts",
+      "original": "      onTheWay +\n      drafted -\n",
+      "replacement": "      onTheWay -\n",
+      "test": {
+        "files": ["test/unit/made-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/made-plan.test.ts",
+          "name": "4 units of 3 of part P, 5 on hand and 2 on the way: 5 are missing",
+          "expected": "'5' !== '0'"
+        }
+      ]
+    },
+    {
+      "name": "mp-shelf-forgotten",
+      "claim": "What is on hand is taken off at every level before the next one is worked out (silent harm: parts ordered that lie on the shelf).",
+      "file": "packages/canonical-model/src/made-plan.ts",
+      "original": "      exactUnits(item.usable) +\n      onTheWay +\n",
+      "replacement": "      onTheWay +\n",
+      "test": {
+        "files": ["test/unit/made-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/made-plan.test.ts",
+          "name": "4 units of 3 of part P, 5 on hand and 2 on the way: 5 are missing",
+          "expected": "'10'"
+        },
+        {
+          "file": "test/unit/made-plan.test.ts",
+          "name": "what stands on the shelf at each level is taken off before the next",
+          "expected": "'4' !== '3'"
+        },
+        {
+          "file": "test/unit/made-plan.test.ts",
+          "name": "the latest day counts back through every level",
+          "expected": "2027-03-15"
+        },
+        {
+          "file": "test/unit/made-plan.test.ts",
+          "name": "a part nobody dated is missing too, and its day is said to be unknown",
+          "expected": "'7' !== '5'"
+        },
+        {
+          "file": "test/unit/made-plan.test.ts",
+          "name": "300 random shops equal a plan made by simple recursion",
+          "expected": "run 0"
+        }
+      ]
+    },
+    {
+      "name": "mp-on-the-way-forgotten",
+      "claim": "What is ordered or being made covers the need: 4 units of 3, 5 on hand, 2 on the way: 5 are missing (silent harm: ordered twice).",
+      "file": "packages/canonical-model/src/made-plan.ts",
+      "original": "      onTheWay +\n      drafted -\n",
+      "replacement": "      drafted -\n",
+      "test": {
+        "files": ["test/unit/made-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/made-plan.test.ts",
+          "name": "4 units of 3 of part P, 5 on hand and 2 on the way: 5 are missing",
+          "expected": "'7'"
+        }
+      ]
+    },
+    {
+      "name": "mp-lead-time-forgotten",
+      "claim": "The latest day is the day needed less the lead time of each level (silent harm: ordered too late).",
+      "file": "packages/canonical-model/src/made-plan.ts",
+      "original": "null : before(day, item.leadDays);",
+      "replacement": "null : before(day, 0);",
+      "test": {
+        "files": ["test/unit/made-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/made-plan.test.ts",
+          "name": "the latest day counts back through every level",
+          "expected": "2027-03-30"
+        },
+        {
+          "file": "test/unit/made-plan.test.ts",
+          "name": "a part nobody dated is missing too, and its day is said to be unknown",
+          "expected": "2027-03-30"
+        }
+      ]
+    },
+    {
+      "name": "mp-list-guessed",
+      "claim": "An item with two parts lists and none marked is named, and nobody picks one for the owner (silent harm: the wrong parts ordered).",
+      "file": "packages/canonical-model/src/made-plan.ts",
+      "original": "  return chosen.length > 1\n",
+      "replacement": "  return chosen.length > 99\n",
+      "test": {
+        "files": ["test/unit/made-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/made-plan.test.ts",
+          "name": "two lists for one item, or a unit nobody can count: named, not proposed",
+          "expected": "List A"
+        }
+      ]
+    },
+    {
+      "name": "mt-stage-forgotten",
+      "claim": "A draft or a voided invoice is not billed.",
+      "file": "packages/postgres-provider/src/made-totals-read.ts",
+      "original": "? `d.${billed.state}::text = ANY(${parameter(billed.states)}::text[])`",
+      "replacement": "? `${parameter(billed.states)}::text[] IS NOT NULL`",
+      "test": {
+        "files": ["test/postgres/made-totals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-totals.test.ts",
+          "name": "billed so far and left, through drafts, issues and a void",
+          "expected": "a draft invoice counts as billed"
+        }
+      ]
+    },
+    {
+      "name": "mt-right-not-asked",
+      "claim": "Who may not list the invoices is told that the total is hidden, never a figure (a wider right).",
+      "file": "packages/runtime/src/semantic-query-gateway.ts",
+      "original": "        if (!allowed) break;\n        const read = await authorizeDependentRead(",
+      "replacement": "        if (allowed) break;\n        const read = await authorizeDependentRead(",
+      "test": {
+        "files": ["test/postgres/made-totals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-totals.test.ts",
+          "name": "who may not read the invoices is told so, never a smaller figure",
+          "expected": "is told without the right to read invoice"
+        }
+      ]
+    },
+    {
+      "name": "mt-credit-forgotten",
+      "claim": "An issued credit note takes its part off what was billed: 600.00, 100.00 credited, 500.00.",
+      "file": "packages/postgres-provider/src/made-totals-read.ts",
+      "original": "credited: count ? 0n : await plan.billed.credited(client, company, ids),",
+      "replacement": "credited: count || ids.length ? 0n : 0n,",
+      "test": {
+        "files": ["test/postgres/made-totals-credited.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-totals-credited.test.ts",
+          "name": "what was billed so far less what issued credit notes took back",
+          "expected": "an issued credit note takes nothing off"
+        }
+      ]
+    },
+    {
+      "name": "cp-right-not-asked",
+      "claim": "Who may not see what items cost reads no planned and no actual cost (a wider right).",
+      "file": "db/migrations/0315_cost_plan.sql",
+      "original": "  IF NOT north_star_internal.stock_cost_right(c,released) THEN",
+      "replacement": "  IF false AND NOT north_star_internal.stock_cost_right(c,released) THEN",
+      "test": {
+        "files": ["test/postgres/cost-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-plan.test.ts",
+          "name": "who may not see costs reads neither figure",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "cp-goods-taken-off",
+      "claim": "Goods put into stock take nothing off what the record cost.",
+      "file": "db/migrations/0315_cost_plan.sql",
+      "original": "AND a.split='gathered' AND x.entry_number",
+      "replacement": "AND a.split='none' AND x.entry_number",
+      "test": {
+        "files": ["test/postgres/cost-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-plan.test.ts",
+          "name": "goods put into stock keep what they cost here",
+          "expected": "-4625"
+        },
+        {
+          "file": "test/postgres/cost-plan.test.ts",
+          "name": "opened again at other prices: still 12.25 more than the first plan",
+          "expected": "did not match"
+        },
+        {
+          "file": "test/postgres/cost-plan.test.ts",
+          "name": "what the job makes is in neither figure: 400.00 and 400.00",
+          "expected": "did not match"
+        }
+      ]
+    },
+    {
+      "name": "cp-standard-forgotten",
+      "claim": "A planned cost is the item's standard cost, and its average in stock only without one.",
+      "file": "db/migrations/0315_cost_plan.sql",
+      "original": "  IF standards ? cur THEN one",
+      "replacement": "  IF false AND standards ? cur THEN one",
+      "test": {
+        "files": ["test/postgres/cost-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-plan.test.ts",
+          "name": "opened: 24.00 and 20.00 are kept, and the work by its name",
+          "expected": "'average'"
+        },
+        {
+          "file": "test/postgres/cost-plan.test.ts",
+          "name": "opened again at other prices: still 12.25 more than the first plan",
+          "expected": "did not match"
+        }
+      ]
+    },
+    {
+      "name": "mp-company-forgotten",
+      "claim": "What another company makes covers nothing here (crossed company boundary).",
+      "file": "packages/postgres-provider/src/made-plan-read.ts",
+      "original": "${live(storage, 'h', `${storage.company(h)} = $1::uuid`)}\n                AND h.${storage.archived(h)} IS NULL\n                AND ${state}",
+      "replacement": "${live(storage, 'h', `${storage.company(h)} IS NOT DISTINCT FROM coalesce(h.${storage.company(h)}, $1::uuid)`)}\n                AND h.${storage.archived(h)} IS NULL\n                AND ${state}",
+      "test": {
+        "files": ["test/postgres/made-plan-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-plan-edges.test.ts",
+          "name": "what another company makes covers nothing here",
+          "expected": "covers this one’s need"
+        },
+        {
+          "file": "test/postgres/made-plan-edges.test.ts",
+          "name": "who may only read sees no tick for what they may not make",
+          "expected": "'34' !== '4'"
+        },
+        {
+          "file": "test/postgres/made-plan-edges.test.ts",
+          "name": "all or none: a refused job leaves no order behind",
+          "expected": "422 !== 200"
+        }
+      ]
+    },
+    {
+      "name": "mp-finished-twice",
+      "claim": "Finished goods stand in stock and are not still to come as well (silent harm: too few made).",
+      "file": "packages/postgres-provider/src/made-plan-read.ts",
+      "original": "(SELECT f.finished FROM north_star",
+      "replacement": "(SELECT 0 * f.finished FROM north_star",
+      "test": {
+        "files": ["test/postgres/made-plan-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-plan-edges.test.ts",
+          "name": "what is finished stands in stock and is not still to come",
+          "expected": "still to come"
+        },
+        {
+          "file": "test/postgres/made-plan-edges.test.ts",
+          "name": "what another company makes covers nothing here",
+          "expected": "covers this one’s need"
+        },
+        {
+          "file": "test/postgres/made-plan-edges.test.ts",
+          "name": "who may only read sees no tick for what they may not make",
+          "expected": "'0' !== '4'"
+        },
+        {
+          "file": "test/postgres/made-plan-edges.test.ts",
+          "name": "all or none: a refused job leaves no order behind",
+          "expected": "422 !== 200"
+        }
+      ]
+    },
+    {
+      "name": "mp-right-not-asked",
+      "claim": "Who may not read one of the kinds of record gets no plan, not one with holes.",
+      "file": "packages/postgres-provider/src/made-plan-read.ts",
+      "original": "          'eligible' ||\n        // Of a part",
+      "replacement": "          'eligible' &&\n        // Of a part",
+      "test": {
+        "files": ["test/postgres/made-plan-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-plan-edges.test.ts",
+          "name": "one kind of record not to be read: no plan, and it says so",
+          "expected": "200 !== 403"
+        }
+      ]
+    },
+    {
+      "name": "mp-second-form",
+      "claim": "Two people who confirm at one moment make the goods once: what is being made of an item is compared again under its key.",
+      "file": "packages/postgres-provider/src/buying-orders.ts",
+      "original": "${made ? made(itemId) : ''}`;",
+      "replacement": "${made ? '' : ''}`;",
+      "test": {
+        "files": ["test/postgres/made-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-plan.test.ts",
+          "name": "two people at one moment: one makes it",
+          "expected": "two people made the same frames twice"
+        }
+      ]
+    },
+    {
+      "name": "cp-first-plan-lost",
+      "claim": "The cost is compared with the first plan: opened again at other prices it is still 12.25 more, not 2.00 less (silent harm: an overspend disappears).",
+      "file": "db/migrations/0315_cost_plan.sql",
+      "original": "'plan',plans->0,'later',plans-0,",
+      "replacement": "'plan',plans->-1,'later','[]'::jsonb,",
+      "test": {
+        "files": ["test/postgres/cost-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-plan.test.ts",
+          "name": "opened again at other prices: still 12.25 more than the first plan",
+          "expected": "the first plan gave way"
+        }
+      ]
+    },
+    {
+      "name": "cp-work-planned",
+      "claim": "Work on the lines is no planned part, for nothing can be taken of it: 6 hours at 40.00 are no saving of 240.00.",
+      "file": "db/migrations/0315_cost_plan.sql",
+      "original": "CASE WHEN NOT n.stocked THEN",
+      "replacement": "CASE WHEN false AND NOT n.stocked THEN",
+      "test": {
+        "files": ["test/postgres/cost-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-plan.test.ts",
+          "name": "opened: 24.00 and 20.00 are kept, and the work by its name",
+          "expected": "'6'"
+        },
+        {
+          "file": "test/postgres/cost-plan.test.ts",
+          "name": "what it cost stands beside it, with the difference",
+          "expected": "did not match"
+        },
+        {
+          "file": "test/postgres/cost-plan.test.ts",
+          "name": "opened again at other prices: still 12.25 more than the first plan",
+          "expected": "did not match"
+        }
+      ]
+    },
+    {
+      "name": "cp-made-goods-planned",
+      "claim": "What the record makes is in neither figure: 400.00 and 400.00, not 160.00 less.",
+      "file": "db/migrations/0315_cost_plan.sql",
+      "original": "WHERE (l->>'item')::uuid<>ALL(kinds)",
+      "replacement": "WHERE true OR (l->>'item')::uuid<>ALL(kinds)",
+      "test": {
+        "files": ["test/postgres/cost-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-plan.test.ts",
+          "name": "what the job makes is in neither figure: 400.00 and 400.00",
+          "expected": "the plan holds what the job makes"
+        }
+      ]
+    },
+    {
+      "name": "cp-merged-apart",
+      "claim": "An item merged into another stands on one row with it, planned and used.",
+      "file": "db/migrations/0315_cost_plan.sql",
+      "original": "coalesce(north_star_internal.inventory_merged_into(t,e,plan,item->>'entityId',i),i)",
+      "replacement": "coalesce(i,north_star_internal.inventory_merged_into(t,e,plan,item->>'entityId',i))",
+      "test": {
+        "files": ["test/postgres/cost-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-plan.test.ts",
+          "name": "an item merged into another is one row with it",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "cp-boxes-as-one",
+      "claim": "2 BOX are not planned as 2 EA: the cost of that line is not known, and it is named.",
+      "file": "db/migrations/0315_cost_plan.sql",
+      "original": "WHEN n.measure IS NOT NULL THEN",
+      "replacement": "WHEN false AND n.measure IS NOT NULL THEN",
+      "test": {
+        "files": ["test/postgres/made-plan-yard.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-plan-yard.test.ts",
+          "name": "opened the long way or by the shortcut, a build keeps its plan",
+          "expected": "boxes are planned as if they were cables"
+        }
+      ]
+    },
+    {
+      "name": "mp-stage-forgotten",
+      "claim": "A record in the stage a new one starts in is on the way, as the design names it (silent harm: made twice).",
+      "file": "packages/postgres-provider/src/made-plan-read.ts",
+      "original": "plan.draft === undefined ? [] : [plan.draft]",
+      "replacement": "plan.draft === undefined ? [] : [plan.draft].slice(1)",
+      "test": {
+        "files": ["test/postgres/made-plan-yard.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-plan-yard.test.ts",
+          "name": "only the stages the design names count",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/made-plan-yard.test.ts",
+          "name": "opened the long way or by the shortcut, a build keeps its plan",
+          "expected": "Cannot read properties of null"
+        },
+        {
+          "file": "test/postgres/made-plan-yard.test.ts",
+          "name": "drafted from the plan, once",
+          "expected": "'4 EA' !== '0 EA'"
+        }
+      ]
+    },
+    {
+      "name": "mp-own-records-planned",
+      "claim": "Who sees only their own parts lists, orders or work gets no plan: it would be short without a word.",
+      "file": "packages/postgres-provider/src/made-plan-read.ts",
+      "original": "        (await queries.previewOwnRecordsOnly(view, queryId, [company]))",
+      "replacement": "        ![queryId, company].length",
+      "test": {
+        "files": ["test/unit/declare-made-plan-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-made-plan-customize.test.ts",
+          "name": "who sees only their own parts lists, or orders, gets no plan",
+          "expected": "request runtime view must be issued"
+        }
+      ]
+    },
+    {
+      "name": "mt-other-record",
+      "claim": "Only the invoices this very record was billed on count (silent harm: another order's money).",
+      "file": "db/migrations/0316_made_total.sql",
+      "original": "      AND north_star_internal.supply_key_record(s.supply_key)=record::text\n",
+      "replacement": "      AND record IS NOT NULL\n",
+      "test": {
+        "files": ["test/postgres/made-totals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-totals.test.ts",
+          "name": "billed so far and left, through drafts, issues and a void",
+          "expected": "150\\.00"
+        },
+        {
+          "file": "test/postgres/made-totals.test.ts",
+          "name": "who may not read the invoices is told so, never a smaller figure",
+          "expected": "160\\.00"
+        }
+      ]
+    },
+    {
+      "name": "mt-many-lines",
+      "claim": "An order billed on more than 5,000 lines still has its total.",
+      "file": "packages/canonical-model/src/made-totals.ts",
+      "original": "MADE_TOTAL_RECORDS = 50_000",
+      "replacement": "MADE_TOTAL_RECORDS = 5_000",
+      "test": {
+        "files": ["test/postgres/made-totals-many.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-totals-many.test.ts",
+          "name": "5,201 lines of one order among 50,000 of others: read by the order, and quickly",
+          "expected": "0 !== 1120"
+        }
+      ]
+    },
+    {
+      "name": "mt-currencies-added",
+      "claim": "An invoice in another currency is not added up; the total is empty and says why.",
+      "file": "packages/postgres-provider/src/made-totals-read.ts",
+      "original": "  if (read!.others !== '0') return 'otherCurrency';\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/made-totals-many.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-totals-many.test.ts",
+          "name": "an invoice in another currency: the record opens, and both totals say why",
+          "expected": "'600.00' !== null"
+        }
+      ]
+    },
+    {
+      "name": "mt-open-in-worker",
+      "claim": "A signed-in owner whose totals were opened cannot make one of what was billed before its own review; the worker closes it.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "    addDerivedValue: ['kind=made'],\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "every field of every kind that may ever open has an answer, open or closed",
+          "expected": "addDerivedValue has a field nobody ruled on"
+        },
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "the worker and SQL close the same parts, at any depth and for every one of them",
+          "expected": "addDerivedValue"
+        }
+      ]
+    },
+    {
+      "name": "mt-open-in-database",
+      "claim": "The same, closed by the database.",
+      "file": "db/migrations/0316_made_total.sql",
+      "original": "('saveListView','$.**.link'),\n      ('addDerivedValue','$.**.kind ? (@ == \"made\")')",
+      "replacement": "('saveListView','$.**.link')",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "the worker and SQL close the same parts, at any depth and for every one of them",
+          "expected": "addDerivedValue"
+        }
+      ]
+    },
+    {
+      "name": "cp-unit-guessed",
+      "claim": "Where the design names no unit, a field called Unit means nothing: 10 bolts typed as \"ea\" are 20.00 planned and 20.00 taken (RULE J).",
+      "file": "db/migrations/0315_cost_plan.sql",
+      "original": "WHERE k->>'canonicalFieldId'=host->>'unit';",
+      "replacement": "WHERE k->>'canonicalFieldId'=coalesce(host->>'unit',replace(host->>'lineEntity',':entity.',':field.')||'_unit');",
+      "test": {
+        "files": ["test/postgres/made-plan-yard.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-plan-yard.test.ts",
+          "name": "where the design names no unit, a field called Unit means nothing",
+          "expected": "undefined"
+        }
+      ]
+    },
+    {
+      "name": "cp-merged-goods-planned",
+      "claim": "What the record makes stays out of its plan when that item was merged into another before any was finished.",
+      "file": "db/migrations/0315_cost_plan.sql",
+      "original": "  kinds:=kinds||ARRAY(SELECT s.key::uuid FROM jsonb_each_text(stands) s WHERE s.value::uuid=ANY(kinds));\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/cost-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-plan.test.ts",
+          "name": "what it makes, merged before any was finished, stays out",
+          "expected": "the merged item is planned as a part"
+        }
+      ]
+    },
+    {
+      "name": "mt-read-by-type",
+      "claim": "What a record was billed is read through the index by the record, not through every line of its type.",
+      "file": "db/migrations/0316_made_total.sql",
+      "original": "      AND north_star_internal.supply_key_record(s.supply_key)=record::text\n",
+      "replacement": "      AND s.supply_key::jsonb->>3=record::text\n",
+      "test": {
+        "files": ["test/postgres/made-totals-many.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-totals-many.test.ts",
+          "name": "5,201 lines of one order among 50,000 of others: read by the order, and quickly",
+          "expected": "the lines of every order are walked through"
+        }
+      ]
+    },
+    {
+      "name": "mp-unit-guessed",
+      "claim": "Where the design names no unit, a field called Unit means nothing in the plan for made parts either: 2 on the line are 2, as taking it takes 2 (RULE J).",
+      "file": "packages/postgres-provider/src/made-plan-read.ts",
+      "original": "  )?.binding.host.unit;\n",
+      "replacement": "  )?.binding.host.unit ?? fieldOf(demand.lineEntityId, 'unit');\n",
+      "test": {
+        "files": ["test/postgres/made-plan-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-plan-edges.test.ts",
+          "name": "a field called Unit that the design gives no meaning changes nothing",
+          "expected": "the field is read as the unit of the line"
+        }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,6 @@
 import { roleReadsProblem } from '../../canonical-model/src/role-reads.js';
+import { firstPageProblem } from '../../canonical-model/src/first-page.js';
+import { stepDeadlineProblem } from '../../canonical-model/src/step-deadline.js';
 import { declareJournalCostObject } from './apply/ledger-cost-object.js';
 import { keepByNameFamilies } from './apply/declare-permission-by-name.js';
 import type { ReplayOrigin } from './upgrade-diagnostics.js';
@@ -68,7 +70,6 @@ import { addMetricCard } from './apply/metric-card.js';
 import {
   declareOpenItem,
   declareOpenItemApplication,
-  declareOpenItemCarryIn,
 } from './apply/open-item.js';
 import { narrowPermission } from './apply/permission.js';
 import { saveStaffRole } from './apply/staff-role.js';
@@ -432,6 +433,19 @@ export function applyCustomizationPatches(
         message: shown.rule,
         patchIndex: patches.length - 1,
       });
+    // FIRST-PAGE-1: a part, a stage or a date taken away that a first page or
+    // Late still needs, whichever came last.
+    const deadline = recorded ? null : stepDeadlineProblem(authored);
+    const page = recorded ? null : firstPageProblem(authored);
+    if (deadline || page)
+      return Object.freeze({
+        status: 'refused' as const,
+        code: deadline
+          ? ('CUSTOMIZE_STEP_DEADLINE_INVALID' as const)
+          : ('CUSTOMIZE_FIRST_PAGE_INVALID' as const),
+        message: deadline?.message ?? page!.rule,
+        patchIndex: patches.length - 1,
+      });
     // GREEN-TAG-1 (review B1): an approval, a posting, an open amount or a
     // customer's signature or decision added after its stages were opened.
     // Asked of the change being saved, not of a recorded one.
@@ -621,8 +635,6 @@ export function applyOne(
       return declareOpenItem(authored, patch);
     case 'declareOpenItemApplication':
       return declareOpenItemApplication(authored, patch);
-    case 'declareOpenItemCarryIn':
-      return declareOpenItemCarryIn(authored, patch);
     case 'declareCustomerLink':
       return applyCustomerLink(authored, patch);
     case 'addDocumentTemplateRevision':

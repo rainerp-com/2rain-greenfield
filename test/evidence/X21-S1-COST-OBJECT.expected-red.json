@@ -54,7 +54,7 @@
     {
       "name": "x21-target-lock",
       "claim": "A readable target must stay live through commit.",
-      "file": "db/migrations/0306_job_mark.sql",
+      "file": "db/migrations/0319_job_mark.sql",
       "original": " || ' FOR SHARE NOWAIT)'",
       "replacement": " || ')'",
       "test": {
@@ -105,7 +105,7 @@
     {
       "name": "x21-mirror",
       "claim": "A historical reversal keeps the stored dimension on each line.",
-      "file": "db/migrations/0306_job_mark.sql",
+      "file": "db/migrations/0319_job_mark.sql",
       "original": "THEN (original_sets->>((a->>'n')::integer-1))::uuid",
       "replacement": "THEN NULL::uuid",
       "test": {

@@ -56,6 +56,16 @@ export const LINE_STOCK_RETURN_CHOICE_OPERATION_READER = 156;
  * record's line free for anybody, and would never let such a hold go.
  */
 export const LINE_STOCK_ORDERED_ON_OPERATION_READER = 174;
+/**
+ * DROP-SHIP-1: a runtime below this rung would put on the shelf what the
+ * supplier delivered to the customer, and take it from there at the average.
+ */
+export const LINE_STOCK_DIRECT_OPERATION_READER = 229;
+/**
+ * WAITING-STOCK-1: a runtime below this rung would leave free what the owner
+ * said is held for the lines that wait from this step on.
+ */
+export const LINE_STOCK_WAITS_OPERATION_READER = 230;
 
 /** The capability the Take and Put back draft operations run on (§5.1). */
 export const LINE_STOCK_DRAFT_CAPABILITY: string = route.capabilityId;
@@ -186,6 +196,12 @@ export const LineStockBinding = z.strictObject({
      * are derived (`lineStockArrivals`) and compile derives them again.
      * `keptReleases` are the moves that ended the record before a way back was
      * added: they still let go. Absent when there is none.
+     *
+     * WAITING-STOCK-1: goods that name no line are held for a line only where
+     * the owner said that it waits: at the steps where a move of the record
+     * holds, and from the step `waits.from` on. `waits.states` is derived
+     * (`lineStockWaits`): the steps a record reaches only through that one.
+     * Absent when the owner said nothing: then no draft takes free stock.
      */
     orderedOn: z
       .strictObject({
@@ -194,7 +210,33 @@ export const LineStockBinding = z.strictObject({
         arrivalStates: z.array(id).min(1).max(64),
         releaseMoves: z.array(id).max(64),
         keptReleases: z.array(id).min(1).max(64).optional(),
+        /**
+         * DROP-SHIP-1: `field` is the line's own yes/no "the supplier delivers
+         * it to the customer". What a confirmed receipt (`receive`) brings in
+         * for such a line leaves again in the same transaction, on a slip
+         * whose line names the arrival's line by `arrivalLine`. `address` is
+         * where the order reads, and keeps, the place it is delivered to.
+         */
+        direct: z
+          .strictObject({
+            field: id,
+            address: z.strictObject({ from: id, to: id }),
+            arrivalLine: id,
+            receive: id,
+          })
+          .optional(),
+        waits: z
+          .strictObject({ from: id, states: z.array(id).min(1).max(64) })
+          .optional(),
       })
+      .optional(),
+    /**
+     * MADE-PLAN-1: the stages in which the record counts as opened. The move
+     * into one keeps what its lines were planned to cost then (migration
+     * 0315); `state` is the record's own stage field.
+     */
+    costPlan: z
+      .strictObject({ state: id, states: z.array(id).min(1).max(8) })
       .optional(),
   }),
   slip: z.strictObject({
@@ -396,6 +438,52 @@ export function lineStockKeptReleases(
     .filter((m) => moves.has(m) && !derived.has(m))
     .sort();
 }
+
+/**
+ * WAITING-STOCK-1: the steps at which a record's lines wait for free stock when
+ * the owner said "from `from` on": `from` itself, and every step a record comes
+ * to only after it, until a move lets go. A step a record may stand at without
+ * having passed `from` is no such step. Never one where nothing is held.
+ */
+export function lineStockWaits(
+  machine: unknown,
+  operations: readonly Record<string, unknown>[],
+  from: string,
+  arrivals: {
+    readonly arrivalStates: readonly string[];
+    readonly releaseMoves: readonly string[];
+  },
+): string[] {
+  const initial = record(machine) ? target(machine.initialState) : undefined;
+  if (initial === undefined) return [];
+  const into = lifecycleMoves(machine, operations)
+    .filter((m) => m.to === from)
+    .map((m) => m.id);
+  const there = new Set<string>();
+  const before = new Set<string>();
+  for (const { step } of holdWalk(
+    machine,
+    operations,
+    into,
+    arrivals.releaseMoves,
+    [{ state: initial, held: initial === from }],
+  ).values())
+    (step.held ? there : before).add(step.state);
+  return [...there]
+    .filter((st) => !before.has(st) && arrivals.arrivalStates.includes(st))
+    .sort();
+}
+
+/** The steps at which lines of this take wait for free stock. */
+export const lineStockWaitingAt = ({ host }: LineStockBinding): string[] => {
+  const { hold, orderedOn } = host;
+  if (!orderedOn) return [];
+  const said = [
+    ...(hold?.holdingStates ?? []),
+    ...(orderedOn.waits?.states ?? []),
+  ];
+  return orderedOn.arrivalStates.filter((st) => said.includes(st));
+};
 
 /**
  * One step of the walk: the state, whether the record holds there, and
@@ -913,6 +1001,39 @@ export function hasLineStockOrderedOn(value: unknown): boolean {
       record(lineStock) &&
       record(lineStock.host) &&
       Object.hasOwn(lineStock.host, 'orderedOn'),
+  );
+}
+
+/** DROP-SHIP-1: lines whose goods the supplier can deliver to the customer. */
+export function hasLineStockDirect(value: unknown): boolean {
+  return rows(value, 'operations').some(
+    ({ lineStock }) =>
+      record(lineStock) &&
+      record(lineStock.host) &&
+      record(lineStock.host.orderedOn) &&
+      Object.hasOwn(lineStock.host.orderedOn, 'direct'),
+  );
+}
+
+/** WAITING-STOCK-1: the owner said from which step lines wait. */
+export function hasLineStockWaits(value: unknown): boolean {
+  return rows(value, 'operations').some(
+    ({ lineStock }) =>
+      record(lineStock) &&
+      record(lineStock.host) &&
+      record(lineStock.host.orderedOn) &&
+      Object.hasOwn(lineStock.host.orderedOn, 'waits'),
+  );
+}
+
+/** MADE-PLAN-1: an older runtime would open a record and keep no plan. */
+export const COST_PLAN_OPERATION_READER = 231;
+export function hasCostPlan(value: unknown): boolean {
+  return rows(value, 'operations').some(
+    ({ lineStock }) =>
+      record(lineStock) &&
+      record(lineStock.host) &&
+      Object.hasOwn(lineStock.host, 'costPlan'),
   );
 }
 
@@ -1679,9 +1800,82 @@ export function lineStockDeclarationProblem(
           ) ||
         JSON.stringify(on.arrivalStates) !==
           JSON.stringify(derived.arrivalStates) ||
-        JSON.stringify(on.releaseMoves) !== JSON.stringify(derived.releaseMoves)
+        JSON.stringify(on.releaseMoves) !==
+          JSON.stringify(derived.releaseMoves) ||
+        (on.waits !== undefined &&
+          (!on.waits.states.includes(on.waits.from) ||
+            JSON.stringify(on.waits.states) !==
+              JSON.stringify(
+                lineStockWaits(machine, operations, on.waits.from, derived),
+              )))
       )
         return fail('lineStock.orderedOn');
+      // DROP-SHIP-1: the mark is an optional yes/no of these lines, both ends
+      // of the address are the same kind of text, and the receipt counts the
+      // arrival's lines in at their own cost against this very order's lines.
+      if (on.direct !== undefined) {
+        const { field: mark, address, arrivalLine, receive } = on.direct;
+        const fieldOn = (fieldId: string, owner: unknown) => {
+          const found = fields.find((f) => f.fieldId === fieldId);
+          return active(found) &&
+            target(found.entity) === owner &&
+            record(found.fieldType)
+            ? found
+            : undefined;
+        };
+        const says = fieldOn(mark, b.host.lineEntity);
+        const [from, to] = [
+          fieldOn(address.from, b.host.entity),
+          fieldOn(address.to, order),
+        ];
+        const received = operations.find((o) => o.operationId === receive);
+        const posting =
+          active(received) && record(received.documentPosting)
+            ? received.documentPosting
+            : undefined;
+        const arrived = target(
+          relation(
+            String(record(posting?.lines) ? posting.lines.relation : undefined),
+          )?.sourceEntity,
+        );
+        const slipLineEntity = String(target(slipLines.sourceEntity));
+        if (
+          (says?.fieldType as Row | undefined)?.kind !== 'booleanFieldType' ||
+          says?.presence === 'required' ||
+          (from?.fieldType as Row | undefined)?.kind !== 'textFieldType' ||
+          (to?.fieldType as Row | undefined)?.kind !== 'textFieldType' ||
+          to?.presence === 'required' ||
+          posting?.effect !== 'receive' ||
+          posting.costing !== 'actual' ||
+          issueBlock.costing !== 'movingAverage' ||
+          arrived === undefined ||
+          !relations.some(
+            (r) =>
+              active(r) &&
+              r.ownership === 'reference' &&
+              target(r.sourceEntity) === arrived &&
+              target(r.targetEntity) === orderLine,
+          ) ||
+          !link(arrivalLine, slipLineEntity, arrived)
+        )
+          return fail('lineStock.direct');
+      }
+    }
+    // MADE-PLAN-1: stages of this record's own lifecycle, never the one it
+    // starts in, which no move opens.
+    if (b.host.costPlan !== undefined) {
+      const { state, states } = b.host.costPlan;
+      const known = rows(machine, 'states').map((st) => String(st.stateId));
+      if (
+        !machine ||
+        state !==
+          String(machine.machineId).replace(':', ':derived_state_field.') ||
+        new Set(states).size !== states.length ||
+        states.some(
+          (st) => !known.includes(st) || st === target(machine.initialState),
+        )
+      )
+        return fail('lineStock.costPlan');
     }
     // APPROVAL-COMPOSES-1: the take states are states of this record's own
     // lifecycle, and the leave moves are exactly every move out of them.
@@ -1786,6 +1980,9 @@ export function limitedSlipQuantity(
 /** TAKE-QUANTITY-1: the Take step's one optional input beside the record:
  * `[{lineId, quantity}]`. A runtime input, never part of a release. */
 export const LINE_STOCK_QUANTITIES = 'quantities';
+/** DROP-SHIP-1: the arrival whose goods leave on this slip as they come; on a
+ * Put back, the document that sends them back to the supplier with it. */
+export const LINE_STOCK_DELIVERED_WITH = 'deliveredWith';
 /**
  * RETURN-PART-2: the Put back step's inputs beside the record and
  * `quantities` (which then name lines of the slip): whether what comes back is
@@ -1891,6 +2088,10 @@ export interface LineStockHostLine {
   /** The item's stocking policy is Stocked. */
   readonly stocked: boolean;
   readonly quantity: string | null;
+  /** DROP-SHIP-1: the supplier delivers it to the customer: nothing of it is
+   * taken from a shelf or held on one. Required, so that no caller forgets it
+   * and sends somebody to the shelf. */
+  readonly direct: boolean;
 }
 export interface LineStockSlipLine {
   readonly slipId: string;
@@ -1913,6 +2114,12 @@ export type LineStockStatus =
   | { readonly kind: 'taken'; readonly quantity: string }
   | {
       readonly kind: 'toTake';
+      readonly quantity: string;
+      readonly taken: string;
+    }
+  /** DROP-SHIP-1: still to come from the supplier, straight to the customer. */
+  | {
+      readonly kind: 'toDeliver';
       readonly quantity: string;
       readonly taken: string;
     }
@@ -2004,7 +2211,7 @@ export function lineStockPosition(
         ? { kind: 'waiting', slipName: waitingName }
         : outstanding > 0n
           ? {
-              kind: 'toTake',
+              kind: line.direct ? 'toDeliver' : 'toTake',
               quantity: unitsDecimal(outstanding),
               taken: unitsDecimal(taken),
             }
@@ -2080,6 +2287,8 @@ export interface LineStockFigure {
   /** Ordered less what is out and what is not sent again; below zero, that
    * much is to put back. */
   readonly owed: string;
+  /** DROP-SHIP-1: the supplier delivers the line; Take never takes it. */
+  readonly direct?: true;
   /** What Take prepares unless a person types another quantity. */
   readonly next: string;
   readonly limit: string | null;
@@ -2234,6 +2443,7 @@ export function lineStockFigures(
               ? p.status.quantity
               : (limitedSlipQuantity(p.status.quantity, line.limit) ?? '0'),
         limit: line.limit,
+        ...(line.direct && { direct: true as const }),
       },
     ];
   });

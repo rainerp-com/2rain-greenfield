@@ -1,6 +1,6 @@
 /**
  * SALES-TAX-T4A: the tax rules' answers for the lines of one bill, read from
- * the database (0308) for the issue and for the bill's own page. The words are
+ * the database (0321) for the issue and for the bill's own page. The words are
  * in `tax-answer-words.ts`.
  */
 import type { Pool, PoolClient } from 'pg';
@@ -33,7 +33,7 @@ export async function taxAnswers(
 
 /**
  * Read for the page of a taxed document only, through the right to read that
- * document (0308). Every other record type asks the database nothing.
+ * document (0321). Every other record type asks the database nothing.
  */
 export function taxReasonsRead(pool: Pool) {
   return async (

@@ -27,12 +27,17 @@ const ALONE_TITLES: Readonly<Record<string, string>> = {
   addPresentationRevision: 'Changes how a page is shown',
   finishedGoods: 'What a record makes goes into stock at what it cost',
   goodsBack: 'Goods of an arrival can go back to the supplier',
+  directDelivery: 'The supplier delivers straight to the customer',
   pricedBy: 'Prices of a rule can differ by what is billed and for whom',
   fillGaps: 'A price that was left out comes from the price for everyone',
   stockDifferences:
     'Counts, scrap and damage post into the books of a company that keeps its stock there',
+  openingStock:
+    'The stock a business already had comes into the books at its cost when they start',
   approvalAmount: 'Who approves depends on the amount',
   roleChoices: 'A company ticks what each of its own roles may see and do',
+  lotExpiry: 'A company gives the lots of an item an expiry date',
+  pickList: 'A company adds a list of what is to be taken from stock next',
   approvalStock: 'An approval says in which stages goods are taken from stock',
 };
 export const kindTitle = (kind: string): string =>

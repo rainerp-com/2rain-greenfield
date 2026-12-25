@@ -262,7 +262,7 @@ export const SQL_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       reason:
         'BOOKING-EDGES-1 re-declares the customer decision definer (0203): the same single move, which now also tells what the record has.',
     },
-    'db/migrations/0304_supplier_tax.sql': {
+    'db/migrations/0317_supplier_tax.sql': {
       updates: 1,
       machines: ['bookkeeping_draft_lifecycle'],
       names: true,
@@ -449,7 +449,7 @@ test('every SQL UPDATE of a run-time table is classified', () => {
     'db/migrations/0154_ledger_scheduled_reversals.sql',
     'db/migrations/0203_customer_decision_stock_moves.sql',
     'db/migrations/0264_record_holds.sql',
-    'db/migrations/0304_supplier_tax.sql',
+    'db/migrations/0317_supplier_tax.sql',
   ]);
   assert.deepEqual(
     found,
@@ -703,7 +703,7 @@ export const POSTING_RULE_WRITER_CENSUS: Readonly<Record<string, string>> =
       'Bookkeeping draft: postingRule.kernelMoved.',
     'db/migrations/0154_ledger_scheduled_reversals.sql':
       'Bookkeeping draft: postingRule.kernelMoved.',
-    'db/migrations/0304_supplier_tax.sql':
+    'db/migrations/0317_supplier_tax.sql':
       'Bookkeeping draft: postingRule.kernelMoved.',
     'db/migrations/0127_customer_link_decisions.sql':
       'Customer decision: postingRule.customerDecision and the compiler sentence.',

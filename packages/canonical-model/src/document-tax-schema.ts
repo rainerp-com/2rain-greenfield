@@ -82,7 +82,7 @@ export function taxReasonFieldIds(revision: unknown): ReadonlySet<string> {
   );
 }
 
-/** The highest limit a company can write down (0304 compares whole cents). */
+/** The highest limit a company can write down (0317 compares whole cents). */
 export const PRINTED_TAX_LIMIT_MAXIMUM = 9999;
 
 export function documentTaxSchemas(canonicalId: z.ZodType<string>) {

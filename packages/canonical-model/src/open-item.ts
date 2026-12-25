@@ -61,6 +61,17 @@ export const OPEN_ITEM_UNAPPLY_CAPABILITY =
 /** OO-2a: carry an item open at cut-over into the books (note §2). */
 export const OPEN_ITEM_CARRY_IN_CAPABILITY =
   'northstar.openitem:capability.open_item_carry_in';
+/**
+ * MOVE-IN-1: a number of the old system as a person sees it, for every door it
+ * comes in by: characters nobody sees are gone, and every kind of space (a
+ * no-break one of a spreadsheet too), once or in a run, is one space.
+ */
+export const cleanOldNumber = (text: string): string =>
+  text
+    .normalize('NFC')
+    .replace(/[\u200B\u2060\uFEFF]/gu, '')
+    .replace(/[\s\u0085]+/gu, ' ')
+    .trim();
 /** Every capability the core executes. */
 export const OPEN_ITEM_CAPABILITIES: readonly string[] = Object.freeze([
   OPEN_ITEM_ISSUE_CAPABILITY,

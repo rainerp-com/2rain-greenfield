@@ -1,4 +1,17 @@
 import {
+  madeLinks,
+  madeTotal,
+  madeTotalInputSql,
+  madeTotalPlan,
+  type MadeLinks,
+  type MadeTotal,
+  type MadeTotalPlan,
+} from './made-totals-read.js';
+import type {
+  CompiledMadeSource,
+  UnreadTotal,
+} from '../../canonical-model/src/made-totals.js';
+import {
   NOT_VISIBLE_TO_YOU,
   type OwnRecordsPlan,
 } from '../../canonical-model/src/role-reads.js';
@@ -18,6 +31,7 @@ import {
   type MarkUpRow,
   type StartingValue,
 } from '../../canonical-model/src/starting-value.js';
+import { passOn } from './waiting-stock.js';
 import { sendsWhereLaterIsBooked } from '../../canonical-model/src/record-hold.js';
 import type { DiaryAnswer } from '../../runtime/src/semantic-query-gateway.js';
 import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
@@ -58,6 +72,17 @@ import {
   requireNotInvoiced,
   standsOnInvoice,
 } from './docgen-invoiced-guard.js';
+import {
+  refuseBilledMove,
+  toldBefore,
+  toldOf,
+  toldReads,
+} from './billed-stands.js';
+import {
+  BILLED_REST,
+  BILLED_REST_KEPT,
+  billedRestYes,
+} from '../../canonical-model/src/billed-moves.js';
 import { linkGroupsBody } from '../../canonical-model/src/report-pivot.js';
 import {
   LINE_STOCK_HOLD_MOVE_FEEDS_LINES,
@@ -80,6 +105,15 @@ import {
   ORDERED_FOR_EXTRA,
   ORDERED_FOR_EXTRA_SENTENCE,
 } from './ordered-for-asked.js';
+import {
+  DIRECT_ORDER_REFUSED,
+  directOrderMixed,
+  lockDirectOrder,
+  markKept,
+  openPairedPress,
+  readPairedPress,
+} from './direct-delivery.js';
+import type { PairedPress } from '../../runtime/src/paired-press.js';
 import { requireAcyclicStructure } from './structure-guard.js';
 import { FOLLOW_UP_OPEN, openFollowUpOfNew } from './due-follow-up.js';
 import {
@@ -111,6 +145,8 @@ import { pricingCivilDay } from '../../runtime/src/civil-date.js';
 import { compareCodeUnits } from '../../canonical-model/src/diagnostics.js';
 import { quantityStorageProblem } from '../../compiler/src/quantity-storage.js';
 import { parseNormalizedApplicationPackageJson } from '../../canonical-model/src/index.js';
+import { readsLinkedRecords } from '../../canonical-model/src/linked-view-filter.js';
+import { DEFAULT_TIME_TOTAL_SCALE } from '../../canonical-model/src/time-totals.js';
 import {
   actionInWords,
   guardMoveDefaultMessage,
@@ -497,6 +533,7 @@ import type {
   SemanticQueryExecutionRequest,
   SemanticQueryExecutor,
   SemanticQueryResultEnvelope,
+  RunningTime,
   SemanticRecordDto,
   QueryPolicyNarrowingGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
@@ -528,6 +565,7 @@ import {
   type AuthorizedSharedListReferenceLabel,
   type AuthorizedSharedListRequest,
   type SharedListBeforeFilter,
+  type SharedListLinkedFilter,
   type SharedListViewerFilter,
   type SharedListQueryRequest,
   type SharedListCoverage,
@@ -645,6 +683,7 @@ import {
   creditedCustomers,
   issuedSequences,
   lockStepKeys,
+  sharedDrafts,
   lockStepRecords,
   slipsTaken,
   stepLockRecords,
@@ -730,6 +769,10 @@ interface RawRecord {
    * clocked time withheld in its company): shown "Hidden", never a number.
    */
   rollupWithheld?: readonly string[];
+  /** SMALL-GAPS-271: what still runs beside a total of clocked time. */
+  rollupRunning?: Readonly<Record<string, RunningTime>>;
+  /** MADE-PLAN-1: totals with no value, and why. */
+  rollupUnread?: Readonly<Record<string, UnreadTotal>>;
   revision: number;
   values: Readonly<Record<string, ImmutableJsonValue>>;
 }
@@ -1518,6 +1561,8 @@ export class PostgresModuleRuntimeInterpreter
       request.definition.queryType === 'get'
         ? (request.definition.rollups ?? []).flatMap((total) =>
             total.source === 'timeEntries' ||
+            // MADE-PLAN-1: the links and the amounts are two reads as well.
+            total.source === 'made' ||
             total.aggregandTotal?.source === 'timeEntries'
               ? [total.fieldId]
               : [],
@@ -2533,6 +2578,36 @@ export class PostgresModuleRuntimeInterpreter
         );
         for (const { definition: declared, recordId } of looked) {
           const definition = saysWhoWaits(operations, declared);
+          // BILLED-STANDS-1: what is billed, or not billed yet, where the
+          // design does not say that this move closes it or takes it back.
+          const { effect } = definition;
+          const move = effect.kind === 'transitionStateEffect' && {
+            from: effect.fromStateId,
+            to: effect.toStateId,
+            cancels: effect.cancels === true,
+          };
+          const { view, company } = request;
+          const told =
+            move &&
+            company &&
+            toldOf(view, storage, effect.entity.targetId, move);
+          if (told) {
+            const granted = await readable(
+              new Map(toldReads(view, storage).map((id) => [id, id])),
+            );
+            const said = await withModuleRuntimeRole(client, () =>
+              toldBefore(
+                { client, storage, view, company },
+                { entityId: effect.entity.targetId, recordId },
+                told,
+                {
+                  company: () => Promise.resolve(company),
+                  mayOpen: (queryId) => Promise.resolve(granted.has(queryId)),
+                },
+              ),
+            );
+            if (said) warnings.push(said);
+          }
           const credit = creditLimitsOf(definition);
           const conditions = conditionsOf(definition, 'warn').filter(
             (condition) => condition.kind !== 'creditLimit',
@@ -4594,6 +4669,16 @@ export class PostgresModuleRuntimeInterpreter
             all,
           ),
         ),
+        await under(() =>
+          sharedDrafts(
+            client,
+            storage,
+            request.view,
+            request.context,
+            company,
+            steps,
+          ),
+        ),
       );
     const records = await stepLockRecords(
       client,
@@ -4775,6 +4860,32 @@ export class PostgresModuleRuntimeInterpreter
           ? new LinkedStepRefusalError('tryAgain', first)
           : error;
       }
+    });
+  }
+
+  /**
+   * DROP-SHIP-1: what a receipt, or goods that go back, is one half of. To
+   * open it, everything both halves touch is locked here, before either posts:
+   * the stock, the press's own key, the serving release, the rows, and then the
+   * locks of both journal entries (LEDGER-ENTRIES-1). The halves are read again
+   * under those locks.
+   */
+  readPairedPress(
+    request: Parameters<
+      NonNullable<SemanticOperationExecutor['readPairedPress']>
+    >[0],
+  ): Promise<PairedPress | 'done' | null> {
+    const { view, context, open } = request;
+    return withRecordWrite(this.pool, context, async (client) => {
+      const storage = await this.#loadPinnedStorageTarget(client, request);
+      const read = () =>
+        withModuleRuntimeRole(client, () =>
+          readPairedPress(client, storage, view, request),
+        );
+      if (!open) return (await read())?.press ?? null;
+      if (!recordWriterAttempt(this.pool, context)?.whole)
+        throw new Error('A paired press needs one transaction of its own');
+      return openPairedPress(client, storage, view, request, read);
     });
   }
 
@@ -9425,6 +9536,8 @@ async function prepareMutationOnClient(
   authorizeAggregate?: AggregateReadAuthorizer,
 ): Promise<MutationPreparation> {
   let kept: KeptAfter | null = null;
+  let billed: KeptAfter | null = null;
+  let dropped: BusinessFieldChangeInput | null = null;
   const prepared = await prepareMutationBody(
     grant,
     client,
@@ -9499,6 +9612,75 @@ async function prepareMutationOnClient(
       },
       (code, message) => failure(code, message, request.definition.operationId),
     );
+    // BILLED-STANDS-1: nor is work that is billed cancelled, turned back or
+    // closed half billed, or what its bill rests on taken away.
+    if (
+      effect.kind !== 'createRecordEffect' &&
+      effect.kind !== 'restoreRecordEffect'
+    ) {
+      const company =
+        prepared.input.editCompany ??
+        (await readRecordCompany(client, entity, prepared.input.recordId));
+      const stands = await refuseBilledMove(
+        { client, storage, view: request.view, company },
+        {
+          effectKind: effect.kind,
+          entityId: entity.entityId,
+          recordId: prepared.input.recordId,
+          label: request.definition.label ?? 'This change',
+          move:
+            effect.kind === 'transitionStateEffect'
+              ? {
+                  from: effect.fromStateId,
+                  to: effect.toStateId,
+                  cancels: effect.cancels === true,
+                }
+              : undefined,
+          // Only a page shows the figures a yes is given to.
+          rest:
+            request.channel === 'UI' && isRecord(request.input)
+              ? billedRestYes(request.input[BILLED_REST])
+              : null,
+          links: {
+            ...prepared.input.relations,
+            ...(prepared.input.linkSet && {
+              [prepared.input.linkSet.relationId]:
+                prepared.input.linkSet.target,
+            }),
+          },
+        },
+        {
+          company: () => Promise.resolve(company),
+          mayOpen: (queryId, of) => grant(client, queryId, of),
+        },
+      );
+      if (stands && 'busy' in stands)
+        throw failure(
+          'DOCGEN_LINE_INVOICED',
+          stands.busy,
+          request.definition.operationId,
+        );
+      if (stands && 'refused' in stands)
+        billed = () =>
+          Promise.reject(
+            failure(
+              'DOCGEN_LINE_INVOICED',
+              stands.refused,
+              request.definition.operationId,
+            ),
+          );
+      // Who gave the yes, and when, is the change document's own.
+      else if (stands)
+        dropped = Object.freeze({
+          classification: 'INTERNAL' as const,
+          fieldId: BILLED_REST_KEPT,
+          newState: valueState(stands.kept),
+          oldState: valueState(null),
+        });
+      // The owner's own rules on an action answer first: they name each record
+      // that is open. They are asked with the write, so this waits for it.
+      if (billed && effect.kind !== 'transitionStateEffect') await billed();
+    }
     // SERVICE-DUE-1: a meter reading never goes backwards without a word.
     await requireMeterReading(
       client,
@@ -9691,7 +9873,15 @@ async function prepareMutationOnClient(
         : error;
     });
   }
-  return kept ? { ...prepared, kept } : prepared;
+  if (!kept && !billed && !dropped) return prepared;
+  return {
+    ...prepared,
+    ...(dropped && { changes: [...prepared.changes, dropped] }),
+    kept: async () => {
+      await billed?.();
+      await kept?.();
+    },
+  };
 }
 
 async function prepareMutationBody(
@@ -9818,7 +10008,7 @@ async function prepareMutationBody(
   // CUSTOM-RESERVATION-SOURCE-1: a declared hold move holds the record's
   // open lines (or refuses), a release or reopen move releases them, and a
   // line or archive write waits for the hold's release. Same transaction.
-  await applyLineStockHold(
+  const letGo = await applyLineStockHold(
     client,
     storage,
     request.view.projections.operation.payload,
@@ -9838,6 +10028,12 @@ async function prepareMutationBody(
     request.context,
     (code, message) => failure(code, message, request.definition.operationId),
   );
+  // WAITING-STOCK-1: what this move let go is held for the next in line.
+  for (const one of letGo)
+    await passOn(
+      { client, target: storage, view: request.view, scope: request.context },
+      one,
+    );
   // X5-DOCGEN slice 2 (A7): a billed line with a declared lock cannot be
   // updated or archived while it is on an invoice (or an issued one).
   await requireNotInvoiced(
@@ -11841,16 +12037,23 @@ async function settleHeldLine(
 ): Promise<void> {
   const lines = request.view.projections.operation.payload;
   if (!holdsArrivalsFor(lines, entity.entityId)) return;
-  await settleArrivedHolds(
+  const company =
+    input.editCompany ??
+    writerCompany(entity, input) ??
+    (await readRecordCompany(client, entity, input.recordId));
+  const freed = await settleArrivedHolds(
     client,
     storage,
     lines,
     entity.entityId,
     input.recordId,
     request.context,
-    input.editCompany ??
-      writerCompany(entity, input) ??
-      (await readRecordCompany(client, entity, input.recordId)),
+    company,
+  );
+  // WAITING-STOCK-1: what it gave up is held for the next in line.
+  await passOn(
+    { client, target: storage, view: request.view, scope: request.context },
+    { company, freed, by: { lineId: input.recordId } },
   );
 }
 
@@ -11888,6 +12091,22 @@ async function executeMutationOnClient(
       : null;
   const orderedFor =
     ordering && (await lockOrderedForLine(client, storage, ordering));
+  // DROP-SHIP-1: an order that delivers to the customer keeps one address.
+  const delivering = {
+    view: request.view,
+    entityId: entity.entityId,
+    recordId: input.recordId,
+    patch: input.patch,
+  };
+  const kept =
+    definition.effect.kind === 'createRecordEffect'
+      ? null
+      : await markKept(client, storage, delivering);
+  if (kept) throw failure(DIRECT_ORDER_REFUSED, kept, definition.operationId);
+  await lockDirectOrder(client, storage, {
+    ...delivering,
+    relations: input.relations,
+  });
   // EVERY-LINKED-1: what was open on a finished record already is not trapped.
   const outside =
     definition.effect.kind === 'createRecordEffect'
@@ -12053,6 +12272,8 @@ async function executeMutationOnClient(
     );
   if (definition.effect.kind !== 'createRecordEffect')
     await settleHeldLine(client, storage, entity, request, input);
+  const mixed = await directOrderMixed(client, storage, delivering);
+  if (mixed) throw failure(DIRECT_ORDER_REFUSED, mixed, definition.operationId);
   if (
     orderedFor &&
     (await asksOrderedBeyond(
@@ -14460,6 +14681,7 @@ async function executeQueryOnClient(
           definition,
           request.rollups,
           request.view.release.releaseId,
+          request.view,
         )
       : [];
   let readScope = await verifyLegalEntityReadScope(
@@ -16585,6 +16807,7 @@ async function readMapCandidates(
           views: readonly {
             viewId: string;
             filters?: readonly { field: string; value: string }[];
+            linked?: readonly unknown[];
           }[];
         }
       | undefined;
@@ -16593,6 +16816,12 @@ async function readMapCandidates(
       throw failure(
         'MODULE_LIST_FIELD_INVALID',
         'Saved Map filter is unavailable.',
+      );
+    // SMALL-GAPS-271: nor does it read the records its rows link to.
+    if (readsLinkedRecords(saved))
+      throw failure(
+        'MODULE_LIST_FIELD_INVALID',
+        'Open this saved view on the List.',
       );
     for (const filter of saved.filters ?? []) {
       // A Map reads literal filters only; a viewer-bound view is the List's.
@@ -19123,6 +19352,18 @@ async function listSharedRecords(
   };
   for (const filter of list.query.viewerFilters ?? [])
     predicates.push(viewerFilter(filter, values));
+  const linkedFilter = (filter: SharedListLinkedFilter, operands: unknown[]) =>
+    linkedFilterPredicate(
+      storage,
+      entity,
+      sourceAlias,
+      filter,
+      list.linkedTargets?.[filter.queryId],
+      readScope,
+      operands,
+    );
+  for (const filter of list.query.linkedFilters ?? [])
+    predicates.push(linkedFilter(filter, values));
   // Ahead of the count and the page window, like every filter above: a tab of
   // orders with something still to arrive, or arriving late, counts and pages
   // exactly that set.
@@ -19207,11 +19448,14 @@ async function listSharedRecords(
     );
   const countValues = [...values];
   const countColumns = (viewCounts ?? []).map(
-    ({ filters, viewerFilters }, index) => {
+    ({ filters, viewerFilters, linkedFilters }, index) => {
       const where = [
         ...filters.map((filter) => exactFilter(filter, countValues)),
         ...(viewerFilters ?? []).map((filter) =>
           viewerFilter(filter, countValues),
+        ),
+        ...(linkedFilters ?? []).map((filter) =>
+          linkedFilter(filter, countValues),
         ),
       ].join(' AND ');
       return `count(*) FILTER (WHERE ${where || 'true'})::text AS view_count_${index}`;
@@ -19294,6 +19538,9 @@ async function listSharedRecords(
           viewerFilters: list.query.viewerFilters,
           viewer: Object.freeze({ linked: viewer.linked }),
         }
+      : {}),
+    ...(list.query.linkedFilters
+      ? { linkedFilters: list.query.linkedFilters }
       : {}),
     ...(viewCounts
       ? {
@@ -19473,6 +19720,52 @@ function listFromSql(
             .join('')}`,
     ),
   ].join('\n');
+}
+
+/**
+ * SMALL-GAPS-271: rows by the stage or a choice of the record one link names.
+ * The linked record is found as its name is: in the companies the list reads,
+ * and only when it is the reader's own where they see only those. One that is
+ * not found has none of the values, whatever it holds.
+ */
+function linkedFilterPredicate(
+  storage: StorageTargetPayloadV1 | null,
+  source: StorageEntity,
+  sourceAlias: string,
+  filter: SharedListLinkedFilter,
+  authorized:
+    | NonNullable<AuthorizedSharedListRequest['linkedTargets']>[string]
+    | undefined,
+  readScope: VerifiedLegalEntityReadScope | null,
+  values: unknown[],
+): string {
+  const relation = storage?.relations.find(
+    (candidate) =>
+      candidate.relationId === filter.relationId &&
+      candidate.sourceEntityId === source.entityId &&
+      candidate.targetEntityId === authorized?.targetEntityId,
+  );
+  const target =
+    storage && relation && requiredEntity(storage, relation.targetEntityId);
+  const column = target?.columns.find(
+    (candidate) => candidate.canonicalFieldId === filter.fieldId,
+  );
+  if (!storage || !relation || !target || !column)
+    throw new SharedListContractError(
+      'LIST_FIELD_NOT_AUTHORIZED',
+      'a condition on a linked record does not match the compiled storage',
+      filter.fieldId,
+    );
+  const alias = 'table_linked_filter';
+  const own = (authorized?.own ?? []).map(
+    (plan) =>
+      `\n          AND ${ownRecordsPredicate(target, resolveOwnRecords(storage, plan), values, alias)}`,
+  );
+  return `${filter.except ? 'NOT ' : ''}EXISTS (SELECT 1 FROM north_star_module.${quoted(target.physicalTableName)} AS ${quoted(alias)}
+        WHERE ${qualified(alias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}
+          AND ${qualified(alias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}
+          AND ${qualified(alias, target.recordIdentity.column)} = ${qualified(sourceAlias, relation.relationColumn.physicalName)}${legalEntityReadScopeJoinConjunction(target, readScope, values, alias)}${own.join('')}
+          AND ${qualified(alias, column.physicalName)}::text = ANY(${parameter(values, [...filter.values])}::text[]))`;
 }
 
 function listArchivePredicates(
@@ -20336,6 +20629,21 @@ function ownRecordsPredicate(
           AND ${qualified(owner, plan.personColumn)} = ${person})`;
 }
 
+/** FIRST-PAGE-1: the same condition for a read beside this one, by a type's
+ * plan as the gateway gives it. */
+export const ownRecordsCondition = (
+  storage: StorageTargetPayloadV1,
+  plan: OwnRecordsPlan,
+  values: unknown[],
+  tableAlias: string,
+): string =>
+  ownRecordsPredicate(
+    requiredEntity(storage, plan.entityId),
+    resolveOwnRecords(storage, plan),
+    values,
+    tableAlias,
+  );
+
 function renderQueryFilterPlan(
   entity: StorageEntity,
   plan: QueryFilterLoweringPlan,
@@ -20684,11 +20992,15 @@ async function loadScopedRawRecord(
   const timeValues = rollups.some((plan) => timeTotalPlan(plan))
     ? await resolveTimeTotals(client, rollups, row)
     : undefined;
+  const madeValues = rollups.some((plan) => plan.made)
+    ? await resolveMadeTotals(client, rollups, row)
+    : undefined;
   const record = withRollupValues(
     rawRecord(entity, row),
     rollups,
     row,
     timeValues,
+    madeValues,
   );
   // The stated targets are read in the same statement as the record itself.
   return relationTargets.length
@@ -20862,6 +21174,8 @@ interface RollupReadPlan {
     readonly permissionId: string;
     readonly entityId: string;
   };
+  /** MADE-PLAN-1: `lines` is what is added; read after the record. */
+  readonly made?: MadeTotalPlan;
   /** TIME-TOTALS-1: a roll-up of clocked time reads at most this many. */
   readonly maximumLines?: number;
   readonly operator: 'sum' | 'count' | 'min' | 'max';
@@ -20890,7 +21204,8 @@ interface AggregateSpec {
   readonly fieldId: string;
   readonly lineEntityId: string;
   readonly relationId: string;
-  readonly source: 'lines' | 'link' | 'timeEntries';
+  readonly source: 'lines' | 'link' | 'timeEntries' | 'made';
+  readonly made?: CompiledMadeSource;
   readonly operator: 'sum' | 'count' | 'min' | 'max';
   /** TIME-TOTALS-1: the Time list permission a time source is read under. */
   readonly timePermissionId?: string;
@@ -20929,6 +21244,8 @@ function resolveAggregatePlan(
   entity: StorageEntity,
   spec: AggregateSpec,
   releaseId?: string,
+  /** MADE-PLAN-1: a get alone reads what a button made. */
+  view?: RequestRuntimeView,
 ): RollupReadPlan {
   const malformed = () =>
     failure(
@@ -20936,6 +21253,30 @@ function resolveAggregatePlan(
       'a total must read stored fields of the lines of a parent-scoped relation or of the records of a link',
       spec.fieldId,
     );
+  if (spec.source === 'made') {
+    if (
+      !spec.made ||
+      !view ||
+      (spec.operator !== 'sum' && spec.operator !== 'count') ||
+      spec.aggregandTotal ||
+      spec.filter ||
+      spec.window
+    )
+      throw malformed();
+    const lines = requiredEntity(storage, spec.lineEntityId);
+    const plan = madeTotalPlan(storage, entity, lines, spec.made, spec, view);
+    if (!plan) throw malformed();
+    return Object.freeze({
+      fieldId: spec.fieldId,
+      lines,
+      parentColumn: entity.recordIdentity.column,
+      aggregandColumn: null,
+      made: plan,
+      operator: spec.operator,
+      precision: spec.precision,
+      scale: spec.scale,
+    });
+  }
   // TIME-TOTALS-1: the record's own clocked time. Only a get reads it (the
   // compiler refuses it in a rule), with the release that pins its
   // permission; it reads no field, condition, window or inner total.
@@ -21071,13 +21412,20 @@ function rollupReadPlans(
   definition: SemanticQueryExecutionRequest['definition'],
   authorized: SemanticQueryExecutionRequest['rollups'],
   releaseId: string,
+  view: RequestRuntimeView,
 ): readonly RollupReadPlan[] {
   if (!definition.rollups?.length || !authorized) return [];
   const allowed = new Set(authorized.authorized);
   return definition.rollups
     .filter((rollup) => allowed.has(rollup.fieldId))
     .map((rollup) =>
-      resolveAggregatePlan(storage, entity, rollupSpec(rollup), releaseId),
+      resolveAggregatePlan(
+        storage,
+        entity,
+        rollupSpec(rollup),
+        releaseId,
+        view,
+      ),
     );
 }
 
@@ -21088,9 +21436,12 @@ function rollupSpec(rollup: CompiledRollup): AggregateSpec {
     lineEntityId: rollup.lineEntityId,
     relationId: rollup.relationId,
     source:
-      rollup.source === 'link' || rollup.source === 'timeEntries'
+      rollup.source === 'link' ||
+      rollup.source === 'timeEntries' ||
+      rollup.source === 'made'
         ? rollup.source
         : 'lines',
+    ...(rollup.made !== undefined ? { made: rollup.made } : {}),
     operator: rollup.operator ?? 'sum',
     ...(rollup.timePermissionId !== undefined
       ? { timePermissionId: rollup.timePermissionId }
@@ -21328,6 +21679,13 @@ function rollupSubquery(
   values: unknown[],
   anchorSql: WindowAnchorSql = (end) => qualified(recordAlias, end.column),
 ): string {
+  if (plan.made)
+    return madeTotalInputSql(
+      plan.made,
+      (column) => qualified(recordAlias, column),
+      qualified(recordAlias, record.recordIdentity.column),
+      companySql(recordAlias, record),
+    );
   // TIME-TOTALS-1: the record's own clocked time: the statement states the
   // record and its company; the hours are read after it, in that company.
   if (plan.time)
@@ -21469,14 +21827,33 @@ function withRollupValues(
   record: RawRecord,
   rollups: readonly RollupReadPlan[],
   row: QueryResultRow,
-  timeValues?: ReadonlyMap<string, string | null>,
+  timeValues?: ReadonlyMap<string, ReadTimeTotal | null>,
+  madeValues?: ReadonlyMap<string, MadeTotal>,
 ): RawRecord {
   if (!rollups.length) return record;
   const withheld: string[] = [];
+  const running: Record<string, RunningTime> = {};
+  // MADE-PLAN-1: the record opens, and the total says why it has no value.
+  const unread: Record<string, UnreadTotal> = {};
   const totals = Object.fromEntries(
     rollups.map((plan, index) => {
       const value = row[`rollup_total_${String(index)}`];
       if (value === null || value === undefined) return [plan.fieldId, null];
+      if (plan.made) {
+        const made = madeValues?.get(plan.fieldId);
+        if (made === undefined)
+          throw failure(
+            'MODULE_QUERY_CONTRACT_INVALID',
+            'a total of what a button made was not read',
+            plan.fieldId,
+          );
+        if (made === 'withheld') withheld.push(plan.fieldId);
+        else if (typeof made === 'string') unread[plan.fieldId] = made;
+        else if (fitsRollup(plan, made.value))
+          return [plan.fieldId, made.value];
+        else unread[plan.fieldId] = 'tooLarge';
+        return [plan.fieldId, null];
+      }
       // TIME-TOTALS-1: read (or withheld whole) by resolveTimeTotals.
       if (timeTotalPlan(plan)) {
         const time = timeValues?.get(plan.fieldId);
@@ -21490,7 +21867,9 @@ function withRollupValues(
           withheld.push(plan.fieldId);
           return [plan.fieldId, null];
         }
-        return [plan.fieldId, checkedRollupText(plan, time)];
+        if (time.running)
+          running[plan.fieldId] = Object.freeze({ ...time.running });
+        return [plan.fieldId, checkedRollupText(plan, time.value)];
       }
       const text = String(value);
       // B5: a child the filter compares is outside the evaluator's bound.
@@ -21507,6 +21886,12 @@ function withRollupValues(
     ...record,
     rollupValues: Object.freeze(totals),
     ...(withheld.length ? { rollupWithheld: Object.freeze(withheld) } : {}),
+    ...(Object.keys(running).length
+      ? { rollupRunning: Object.freeze(running) }
+      : {}),
+    ...(Object.keys(unread).length
+      ? { rollupUnread: Object.freeze(unread) }
+      : {}),
   });
 }
 
@@ -21514,15 +21899,24 @@ function withRollupValues(
  * Obligation 5: a total that does not fit its declared precision is refused
  * by name, never shown truncated.
  */
-function checkedRollupText(plan: RollupReadPlan, text: string): string {
+function fitsRollup(plan: RollupReadPlan, text: string): boolean {
   const whole = text.replace(/^-/u, '').split('.')[0]!.replace(/^0+/u, '');
-  if (whole.length > plan.precision - plan.scale)
+  return whole.length <= plan.precision - plan.scale;
+}
+function checkedRollupText(plan: RollupReadPlan, text: string): string {
+  if (!fitsRollup(plan, text))
     throw failure(
       'MODULE_ROLLUP_VALUE_OVERFLOW',
       'the total does not fit its declared precision',
       plan.fieldId,
     );
   return text;
+}
+
+/** A total of clocked time as it was read, with what still runs beside it. */
+interface ReadTimeTotal {
+  readonly value: string;
+  readonly running?: RunningTime;
 }
 
 /** TIME-TOTALS-1: the record's own clocked time, or a roll-up of it. */
@@ -21568,7 +21962,7 @@ async function resolveTimeTotals(
   memoised: PoolClient,
   rollups: readonly RollupReadPlan[],
   row: QueryResultRow,
-): Promise<ReadonlyMap<string, string | null>> {
+): Promise<ReadonlyMap<string, ReadTimeTotal | null>> {
   const asked = rollups.flatMap((plan, index) => {
     const time = timeTotalPlan(plan);
     const value = row[`rollup_total_${String(index)}`];
@@ -21588,7 +21982,7 @@ async function resolveTimeTotals(
       );
     return [{ plan, time, input }];
   });
-  const values = new Map<string, string | null>();
+  const values = new Map<string, ReadTimeTotal | null>();
   if (!asked.length) return values;
   // Never through a snapshot's statement memo: the role checks and the
   // time read reach the server (finding 1 of the TIME-TOTALS-1 review).
@@ -21610,6 +22004,15 @@ async function resolveTimeTotals(
       const counted = records.map(
         (_, position) => position < input.records.length,
       );
+      const parameters = [
+        time.releaseId,
+        time.permissionId,
+        time.entityId,
+        records,
+        companies,
+        counted,
+        plan.scale,
+      ];
       const result = await client.query<{
         returned: number;
         hours: string;
@@ -21619,15 +22022,7 @@ async function resolveTimeTotals(
                 round(coalesce(sum(time_row.seconds), 0) / 3600, $7::integer)::text AS hours,
                 coalesce(sum(time_row.entries), 0)::text AS entries
            FROM platform.time_seconds_for_records($1::uuid, $2::text, $3::text, $4::uuid[], $5::uuid[], $6::boolean[]) AS time_row`,
-        [
-          time.releaseId,
-          time.permissionId,
-          time.entityId,
-          records,
-          companies,
-          counted,
-          plan.scale,
-        ],
+        parameters,
       );
       const read = result.rows[0]!;
       // Withheld whole, never smaller: every record's time is returned (the
@@ -21642,14 +22037,26 @@ async function resolveTimeTotals(
             (company) => company === null || company !== input.parent,
           )
         );
-      values.set(
-        plan.fieldId,
-        !whole
-          ? null
-          : (plan.aggregandTotal ?? plan).operator === 'count'
-            ? read.entries
-            : read.hours,
+      if (!whole) {
+        values.set(plan.fieldId, null);
+        continue;
+      }
+      const counts = (plan.aggregandTotal ?? plan).operator === 'count';
+      // SMALL-GAPS-271: asked only once the whole total may be shown.
+      const { rows: open } = await client.query<RunningTime>(
+        `SELECT sum(running.clocks)::integer AS clocks,
+                round(sum(running.seconds) / 3600, $7::integer)::text AS hours
+           FROM platform.time_running_for_records($1::uuid, $2::text, $3::text, $4::uuid[], $5::uuid[], $6::boolean[]) AS running
+         HAVING count(*) > 0`,
+        [
+          ...parameters.slice(0, 6),
+          counts ? DEFAULT_TIME_TOTAL_SCALE : plan.scale,
+        ],
       );
+      values.set(plan.fieldId, {
+        value: counts ? read.entries : read.hours,
+        ...(open[0] && { running: open[0] }),
+      });
     }
   } catch (error) {
     // The transaction is aborted: re-assuming the role would throw and mask
@@ -21659,6 +22066,48 @@ async function resolveTimeTotals(
   } finally {
     if (!failed) await MODULE_RUNTIME_READ_ROLE.assume(client, true);
   }
+  return values;
+}
+
+/** MADE-PLAN-1: the links by the runtime login, the amounts by the module role,
+ * in the read's own snapshot. */
+async function resolveMadeTotals(
+  memoised: PoolClient,
+  rollups: readonly RollupReadPlan[],
+  row: QueryResultRow,
+): Promise<ReadonlyMap<string, MadeTotal>> {
+  const asked = rollups.flatMap((plan, index) => {
+    const value = row[`rollup_total_${String(index)}`];
+    return plan.made && value !== null && value !== undefined
+      ? [{ fieldId: plan.fieldId, plan, made: plan.made, value }]
+      : [];
+  });
+  const values = new Map<string, MadeTotal>();
+  if (!asked.length) return values;
+  const client = unmemoised(memoised);
+  const linked = new Map<string, MadeLinks>();
+  await MODULE_RUNTIME_READ_ROLE.restore(client, true);
+  let failed = false;
+  try {
+    for (const { fieldId, plan, made, value } of asked)
+      linked.set(
+        fieldId,
+        await madeLinks(client, made, value, plan.operator === 'count'),
+      );
+  } catch (error) {
+    failed = true;
+    throw error;
+  } finally {
+    if (!failed) await MODULE_RUNTIME_READ_ROLE.assume(client, true);
+  }
+  for (const { fieldId, plan, made, value } of asked)
+    values.set(
+      fieldId,
+      await madeTotal(client, made, value, linked.get(fieldId)!, {
+        count: plan.operator === 'count',
+        scale: plan.scale,
+      }),
+    );
   return values;
 }
 
@@ -21680,6 +22129,31 @@ function withoutTotals<
   };
 }
 
+/**
+ * SMALL-GAPS-271: the running time of the totals this reader may read, and
+ * which shown figures are worked out from one of them.
+ */
+function runningOf(
+  record: RawRecord,
+  authorized: readonly string[],
+  derivedTotals: readonly CompiledDerivedTotal[],
+  withheld: readonly string[],
+): Pick<SemanticRecordDto, 'runningTime'> {
+  const running: Record<string, RunningTime | null> = {};
+  for (const [fieldId, time] of Object.entries(record.rollupRunning ?? {}))
+    if (authorized.includes(fieldId)) running[fieldId] = time;
+  if (!Object.keys(running).length) return {};
+  for (const { fieldId, expression } of derivedTotals)
+    if (
+      !withheld.includes(fieldId) &&
+      [...derivedOperandIds(expression)].some((id) =>
+        Object.hasOwn(running, id),
+      )
+    )
+      running[fieldId] = null;
+  return { runningTime: Object.freeze(running) };
+}
+
 /** The get's totals: a value, absent (`null`), or withheld (named). */
 function withRollups(
   dto: SemanticRecordDto,
@@ -21691,6 +22165,7 @@ function withRollups(
   const values: Record<string, ImmutableJsonValue> = { ...dto.values };
   // TIME-TOTALS-1: a total the record's statement withheld is withheld here.
   const withheld = [...rollups.withheld];
+  const unread: Record<string, UnreadTotal> = { ...record.rollupUnread };
   for (const fieldId of rollups.authorized)
     if (record.rollupWithheld?.includes(fieldId)) withheld.push(fieldId);
     else values[fieldId] = record.rollupValues?.[fieldId] ?? null;
@@ -21725,11 +22200,20 @@ function withRollups(
         total.fieldId,
       );
     values[total.fieldId] = outcome.kind === 'value' ? outcome.value : null;
+    // What is left of a total that has no value says the same.
+    const [why] = [...derivedOperandIds(total.expression)].flatMap(
+      (operand) => unread[operand] ?? [],
+    );
+    if (why && values[total.fieldId] === null) unread[total.fieldId] = why;
   }
   return Object.freeze({
     ...dto,
     values: Object.freeze(values),
     ...(withheld.length ? { withheldFieldIds: Object.freeze(withheld) } : {}),
+    ...runningOf(record, rollups.authorized, derivedTotals, withheld),
+    ...(Object.keys(unread).length
+      ? { unreadTotals: Object.freeze(unread) }
+      : {}),
   });
 }
 
@@ -22255,7 +22739,7 @@ export const MODULE_RUNTIME_READ_ROLE: SnapshotRoleSwitch = Object.freeze({
  * is checked as `withModuleRuntimeRole` checks it. A decision that refuses
  * (throws) leaves the role as it found it too.
  */
-async function asTrustedRuntimeLogin<T>(
+export async function asTrustedRuntimeLogin<T>(
   client: PoolClient,
   read: () => Promise<T>,
 ): Promise<T> {
@@ -22444,6 +22928,8 @@ export function parseMutationInput(
         ruledSteps(definition.effect.linkedSteps).length
           ? ['ruleInputs']
           : []),
+        // BILLED-STANDS-1: a yes to closing work billed in part.
+        BILLED_REST,
         // CREDIT-LIMIT-2: the figures the yes was given to.
         ...(letsThroughCredit(definition.effect) ? [FIGURES_SEEN] : []),
       ]);

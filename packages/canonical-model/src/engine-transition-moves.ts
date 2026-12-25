@@ -126,8 +126,9 @@ export function engineTransitionMoves(
     const binding = OpenItemOperationBinding.parse(operation.openItem);
     if (OPEN_ITEM_BINDING_CAPABILITY[binding.bindingVersion] !== capability)
       continue;
-    // OO-2a: a carry-in creates its item open, or adopts an open one: it
-    // moves no state across a transition.
+    // MOVE-IN-1: a carry-in does take its draft to Open, but it tells no
+    // workflow so (the executor names no transition for it): the document was
+    // issued in the old system, and what follows an issue followed it there.
     if (isOpenItemCarryIn(binding)) continue;
     if (isOpenItemIssue(binding))
       moves.push(

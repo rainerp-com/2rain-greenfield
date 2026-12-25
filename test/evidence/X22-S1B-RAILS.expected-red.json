@@ -90,7 +90,7 @@
     {
       "name": "x22-refuse-valued",
       "claim": "An enrolled company refuses a valued adjustment before append.",
-      "file": "db/migrations/0299_stock_differences.sql",
+      "file": "db/migrations/0309_opening_stock.sql",
       "original": "    IF NOT north_star_internal.stock_differences_open(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id()) THEN\n      RAISE EXCEPTION 'stockDifference.notOpen'; END IF;\n    PERFORM north_star_internal.stock_difference_account(c);\n    IF grant_key IS NULL THEN RAISE EXCEPTION 'stockAccounting.approvalRequired'; END IF;\n    RETURN; END IF;",
       "replacement": "    RETURN; END IF;",
       "test": {
@@ -107,7 +107,7 @@
     {
       "name": "x22-refuse-uncosted-issue",
       "claim": "An enrolled company refuses goods that leave without a cost of sales account, and every effect it has no booking for.",
-      "file": "db/migrations/0299_stock_differences.sql",
+      "file": "db/migrations/0309_opening_stock.sql",
       "original": "IF effect IS DISTINCT FROM 'transfer' AND effect IS DISTINCT FROM 'receipt' THEN RAISE",
       "replacement": "IF false AND effect IS DISTINCT FROM 'transfer' AND effect IS DISTINCT FROM 'receipt' THEN RAISE",
       "test": {

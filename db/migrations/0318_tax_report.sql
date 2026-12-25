@@ -11,7 +11,7 @@
 --    day it was booked. Never by today's rates, codes or accounts.
 -- 2. Tax on sales and to claim back are ledger lines (role and tax of the
 --    line). Sales are the bills' stored evidence, a credit or a void as a
---    minus. Tax claimed back by hand (0304) has a figure of its own, beside the
+--    minus. Tax claimed back by hand (0317) has a figure of its own, beside the
 --    difference. Sales whose document has no tax answer stand apart, from their
 --    entry, and are never put under "without this tax".
 -- 3. The tie, for each tax account and currency: tax stored with the bills, on

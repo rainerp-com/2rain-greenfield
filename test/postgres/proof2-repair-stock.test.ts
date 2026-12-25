@@ -54,7 +54,7 @@ test('repair jobs, stock and finishing', { timeout: 1_500_000 }, (t) =>
     await say('S34 complete, close, reopen', days.finishing);
     await say('S34 a task is added while Complete is pressed', days.atOnce);
     await say(
-      'TODAY WRONG S36: a job on an issued invoice is cancelled, expected refused by the invoice’s number',
+      'S36 a job on an issued invoice is not cancelled, and is told its number',
       days.cancelBilled,
     );
     await say('S37 a Draft job is not billed', days.draftBill);

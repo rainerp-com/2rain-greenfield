@@ -57,6 +57,9 @@ const ASKED: Answers = {
     billing_charge_sets billing_service_coverage`),
   'stock and its cost, which moves with the part: `readMergeStock`': words(`
     inventory_cost_components inventory_movement_facts`),
+  'the expiry date of a lot, its switch and a yes to take it: an item followed by lot is never merged away, with nothing on hand either (`trackedItems`)':
+    words(`
+    stock_expired_taken stock_expired_yes stock_lot_dates stock_part_switches`),
   'a cost added to its goods later, whose cents go along with the stock: `readMergeCosts`':
     words(`
     stock_cost_shares`),
@@ -81,12 +84,15 @@ const HISTORY: Answers = {
     open_item_target_sources stock_clearing_entitlements
     stock_cost_additions stock_finish_sources stock_finishes
     supplier_credit_claims`),
+  'what its parts were planned to cost, kept once when it was opened; it keeps the name it had':
+    words('cost_plans'),
   'what happened to a booking, a link, a clock or a record; nobody acts on it again':
     words(`
     booking_class_membership_changes booking_history booking_use_revisions
     connection_attempts connection_item_actions connection_items
     connection_reconciliations contact_access_events contact_decisions
-    credit_limit_starts line_fill_claims linked_step_runs record_creation_occurrences
+    credit_limit_starts ledger_journal_repeat_drafts ledger_journal_repeats
+    line_fill_claims linked_step_runs record_creation_occurrences
     record_import_jobs staff_authentication_audit task_journal_dismissals
     task_journals trust_action_invocations work_log_entries
     work_log_records`),
@@ -322,6 +328,8 @@ const DESIGN: Readonly<Record<string, string>> = {
   stateMachines: 'asked: which stage is the last, `finishOf`',
   openItems: 'asked: finished only when nothing is owed, `finishOf`',
   openItemPostings: 'asked: held money and bills of receipts',
+  orderedCosts:
+    'asked: as the order and bill lines that link to it; worked out when read',
   openItemApplications: 'asked: as records that link to the documents',
   documentGenerations: 'asked: what a button still bills, `owedTerms`',
   billingPlans: 'asked: time that runs or is not billed, `unbilledTime`',
@@ -347,6 +355,11 @@ const DESIGN: Readonly<Record<string, string>> = {
   mapPlacements: 'an address stays with the record it is of',
   meterReadings:
     'asked: readings newer than those of the one that stays, `dueLeftBehind`',
+  firstPages: 'rules: names lists, reports and buttons; no record',
+  stepDeadlines:
+    'rules: names a stage, a date and a type of closed days; a late record is read, never kept',
+  companyBudget:
+    'rules: names the type of the budget rows; a row names an account by its code',
   changeHistories:
     'history: names a record type; the changes stay with the record they were made on',
   dueRules:
@@ -358,6 +371,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'calculatedDisplayFields',
       'canonicalizationProfileVersion',
       'capabilityRequirements',
+      'changeHistories',
       'createOnlyFields',
       'dateTimeFields',
       'derivedDecimals',
@@ -371,6 +385,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'logicBlocks',
       'logicalFields',
       'modules',
+      'monthlyBooks',
       'normalizationProfileVersion',
       'operationRoleNarrowings',
       'package',
@@ -440,6 +455,8 @@ const TAKES: Record<keyof LineStockBinding['host'], string> = {
   hold: 'asked: the reservation names the part and its record, while it is live',
   orderedOn:
     'asked: the "For" link of an order\'s line, until the order is closed',
+  costPlan:
+    'kept as planned then: it names the part of that day, as its issues do',
 };
 test('every part of a take from stock has an answer', () => {
   assert.equal(new Set(Object.values(TAKES)).size, Object.keys(TAKES).length);

@@ -1,7 +1,7 @@
 // postgres-suite: postgres-137 (estimate 16 s)
 /**
  * SALES-TAX-T4A: the one answer of the database for each line of a bill
- * (`tax_rule_lines`, 0308), asked on small tables of its own: an order with a
+ * (`tax_rule_lines`, 0321), asked on small tables of its own: an order with a
  * place, a line of it, a bill and its lines. Everything is invented, and no
  * word of a trade is in it. The same answer on the application, with amounts
  * and entries, is in sales-tax-rules.test.ts.

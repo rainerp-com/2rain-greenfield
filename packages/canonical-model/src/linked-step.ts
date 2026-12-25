@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
-import { billStagesOf, chosenBillStages } from './bill-stages.js';
+import {
+  billStagesOf,
+  chosenBillStages,
+  isCancelledEnd,
+} from './bill-stages.js';
 import {
   stepsOfMove,
   type MergedDesign,
@@ -1004,7 +1008,7 @@ export function linkableAction(
           problem: null,
           ...states(
             chosenBillStages(generation) ??
-              billStagesOf(revision, targetEntityId)
+              billStagesOf(revision, targetEntityId, isCancelledEnd)
                 .filter((stage) => !stage.cancelled)
                 .map((stage) => stage.id),
           ),

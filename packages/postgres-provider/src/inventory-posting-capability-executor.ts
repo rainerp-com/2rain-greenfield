@@ -10,6 +10,7 @@ import {
   differenceApproval,
   differenceRefusal,
   previewDifference,
+  stockOpeningAt,
   productNames,
   stockHolders,
   type DifferenceDocument,
@@ -59,6 +60,11 @@ import {
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
 import { withTrustedRequestTransaction } from './request-context.js';
+import {
+  givingWayWords,
+  leavingOf,
+  servingWords,
+} from './giving-way-review.js';
 import {
   executeStockCountChange,
   hydrateStockCount,
@@ -155,7 +161,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
 
   constructor(
     private readonly context: PostgresCapabilityOperationExecutorContext,
-    storage: StorageTargetPayloadV1,
+    private readonly storage: StorageTargetPayloadV1,
     storageContentHash: string,
   ) {
     this.#binding = inventoryDraftBinding(storage);
@@ -169,6 +175,12 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
         releaseContentHash: context.releaseContentHash,
         releaseId: context.releaseId,
         storageTarget: storage,
+        operationCatalog: context.projection(
+          PROJECTION_FAMILY_IDS.operationCatalog,
+        ).payload,
+        surfaceManifest: context.projection(
+          PROJECTION_FAMILY_IDS.surfaceManifest,
+        ).payload,
         storageTargetContentHash: storageContentHash,
       }),
       Object.freeze({ currentInstant: context.currentInstant }),
@@ -556,8 +568,23 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
       : declared;
   }
 
-  #counted(count: HydratedStockCount): DifferenceDocument {
+  async #counted(
+    request: Pick<TaskStepPreviewRequest, 'context'>,
+    count: HydratedStockCount,
+  ): Promise<DifferenceDocument> {
+    const type = count.values[this.#count!.countTypeFieldId];
+    const openingAt =
+      count.kind === 'reversal' ||
+      (count.kind === 'initial' && type === this.#count!.openingType)
+        ? await stockOpeningAt(
+            this.context,
+            request,
+            count.legalEntityId,
+            count.kind === 'reversal' ? count.supersedesStockCountId : null,
+          )
+        : null;
     return {
+      ...(openingAt && { openingAt }),
       company: count.legalEntityId,
       effect: count.kind === 'initial' ? 'count' : 'correction',
       entityId: this.#count!.count.entityId,
@@ -642,7 +669,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
       );
       if (count.state !== this.#count!.states.reviewed) return null;
       revision = count.currentRevision;
-      document = this.#counted(count);
+      document = await this.#counted(request, count);
     } else if (route === 'document') {
       const draft = await this.#readDraft(
         request,
@@ -678,7 +705,40 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
       revision !== request.expectedRevision
     )
       return null;
-    return this.#previewed(request, document);
+    const preview = await this.#previewed(request, document);
+    if (route !== 'post' || preview?.kind === 'refused') return preview;
+    // WAITING-STOCK-1: whose hold of free stock gives way to what is missing.
+    // MOVE-IN-1: and who gets what opening stock brings.
+    const leaving = leavingOf(document.lines);
+    const at = [
+      this.context,
+      request.view,
+      this.storage,
+      document.company,
+    ] as const;
+    const giving =
+      (await givingWayWords(...at, leaving)) +
+      (document.openingAt && !document.reversal
+        ? await servingWords(
+            ...at,
+            leaving.map((one) => ({ ...one, quantity: -one.quantity })),
+          )
+        : '');
+    if (!giving) return preview;
+    if (preview) return { ...preview, summary: preview.summary + giving };
+    const nameOf = productNames(this.context, request.view, document.entityId);
+    return {
+      kind: 'preview',
+      summary: giving.trim(),
+      columns: ['Line', 'Product', 'Difference'],
+      rows: await Promise.all(
+        document.lines.map(async (line) => [
+          line.number,
+          await nameOf(line.itemId),
+          `${line.quantity} ${line.unitId}`,
+        ]),
+      ),
+    };
   }
 
   /** COUNT-BOOKS-1: a count or an adjustment of a company with stock in its
@@ -722,6 +782,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
       );
     }
     const { input } = prepared;
+    const document = await this.#counted(request, count.hydrated);
     const trust =
       count.command === 'post'
         ? (
@@ -731,11 +792,9 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
                 await this.context.actorIssuer.issue(request.context),
                 stockCountPostingCommand(request, input, count.hydrated),
                 request.view.pointer,
-                await this.#approval(request, this.#counted(count.hydrated)),
+                await this.#approval(request, document),
               )
-              .catch(
-                this.#refusedDifference(request, this.#counted(count.hydrated)),
-              )
+              .catch(this.#refusedDifference(request, document))
           ).trust
         : await executeStockCountChange(
             this.context,

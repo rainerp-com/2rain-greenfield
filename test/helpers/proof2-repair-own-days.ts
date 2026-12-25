@@ -61,8 +61,8 @@ export async function works(w: W) {
   const cost = async (id: string) => {
     const page = await w.recordPage(OWN, id);
     return {
-      parts: /Cost Margin CAD [\d,.]+ ([\d,.]+)/u.exec(page)?.[1] ?? page,
-      labour: /Margin after labour CAD ([\d,.]+)/u.exec(page)?.[1] ?? page,
+      parts: /Other cost Cost CAD [\d,.]+ ([\d,.]+)/u.exec(page)?.[1] ?? page,
+      labour: /Labour \(not posted\) CAD ([\d,.]+)/u.exec(page)?.[1] ?? page,
     };
   };
   /** Both bill buttons: what each says, and the draft they made. */

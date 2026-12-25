@@ -518,7 +518,7 @@ test('declared unfiltered producers are wired to CI and their evidence paths', (
 
   // CI-SPEED-1: the full ordered comparison, derived from the tags: every
   // general shard, the longest estimate first (scripts/postgres-shards.mjs).
-  // BATCH-258: in several jobs that together hold every shard once.
+  // BATCH-258, BATCH-271: in three jobs, which together hold every shard once.
   const shardJobs = new Map(
     ciShardJobs(readGeneralShards(process.cwd())).map(({ job, shards }) => [
       job,
@@ -550,7 +550,7 @@ test('declared unfiltered producers are wired to CI and their evidence paths', (
     const job = extractWorkflowJob(workflow, id);
     return job.slice(job.indexOf('    runs-on:')).trimEnd();
   };
-  for (const id of shardJobs.keys())
+  for (const id of ['postgres-b', 'postgres-c'])
     assert.equal(
       steps(id).split('\n\n')[0],
       steps('postgres').split('\n\n')[0],

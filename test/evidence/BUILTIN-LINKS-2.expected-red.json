@@ -100,9 +100,9 @@
     {
       "name": "bl2-line-unit-checked-at-the-press",
       "claim": "Wrong quantity (review S1): a sales order line in another unit than its item (2 CS) never raises a purchase order line that counts in the item's own unit (2 each); the press reads each copied line's unit and its item's base unit and refuses, naming the line, before anything is created.",
-      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
-      "original": "      if (line.unit !== base)\n",
-      "replacement": "      if (false)\n",
+      "file": "packages/postgres-provider/src/docgen-copied-lines.ts",
+      "original": "    if (line.unit !== base)\n",
+      "replacement": "    if (false)\n",
       "kills": [
         {
           "file": "test/postgres/builtin-links-2.test.ts",

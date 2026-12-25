@@ -34,6 +34,69 @@ import type { RecordSupply } from '../../../packages/canonical-model/src/ordered
 import { reviewsRecognition } from '../../../packages/canonical-model/src/recognition.js';
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
 import type { StockNumbersGateway } from './stock-numbers.js';
+import { boundCompanyBudget } from '../../../packages/canonical-model/src/company-budget.js';
+import { readBudgetRows } from '../../../packages/runtime/src/company-budget-rows.js';
+import {
+  addedNow,
+  budgetedAlready,
+  pastedRowId,
+  readBudgetPaste,
+  readBudgetPasteAsk,
+} from './budget-paste.js';
+import {
+  declaresMonthlyBooks,
+  hasMonthlyBook,
+  MOST_BILLS,
+  MOST_PAYMENTS,
+  monthOf,
+  monthsOn,
+  type MonthlyBookPart,
+  spokenIn,
+  type RepeatedJournal,
+  type RepeatMonth,
+} from '../../../packages/canonical-model/src/monthly-books.js';
+import {
+  BILL,
+  billName,
+  BOOKS,
+  BOOKS_STEP,
+  cannotRepeat,
+  CASH,
+  beforeWords,
+  cashFlowTables,
+  closedWords,
+  dayOfMonth,
+  dueBy,
+  dueMonths,
+  firstOpenMonth,
+  isDay,
+  isMonth,
+  lastMonthOf,
+  lineWords,
+  madeWords,
+  mixedWords,
+  money,
+  monthWords,
+  MOST_MONTHS,
+  movedBy,
+  PAY,
+  payDateProblem,
+  REPEAT,
+  repeatName,
+  repeatRefusal,
+  repeatsAlready,
+  runRefusal,
+  setUpWords,
+  sumWords,
+  tickedBills,
+  typedRepeat,
+  undoneWords,
+  type BooksLink,
+  type CashFlowGateway,
+  type PaymentRunGateway,
+  type RepeatingJournalsGateway,
+} from './monthly-books.js';
+import type { OpenBill } from '../../../packages/postgres-provider/src/payment-run.js';
 import { changeHistoryOf } from '../../../packages/canonical-model/src/change-history.js';
 import { dueAgainOf } from '../../../packages/canonical-model/src/due-again.js';
 import { returnProblem } from './booking-pauses.js';
@@ -76,6 +139,34 @@ import {
   readDueAsk,
   type DuePageGateway,
 } from './due-again.js';
+import {
+  BILLED_REST,
+  BILLED_STANDS,
+  REST_REASON_LENGTH,
+  billedRestYes,
+  type BilledRestYes,
+  type RestAsked,
+} from '../../../packages/canonical-model/src/billed-moves.js';
+import {
+  REST_REASON_FIELD,
+  REST_SEEN_FIELD,
+  restBeforeMove,
+} from './billed-rest.js';
+import {
+  FIRST_PAGE_PARAMETER,
+  firstPagesFor,
+  rememberFirstPage,
+  rememberedFirstPage,
+  type HeldRolesPageGateway,
+} from './first-page.js';
+import { lateHref, type LatePageGateway } from './step-late.js';
+import {
+  declaresFirstPages,
+  firstPagePartKey,
+  type FirstPage,
+  type FirstPagePart,
+} from '../../../packages/canonical-model/src/first-page.js';
+import { declaresStepDeadlines } from '../../../packages/canonical-model/src/step-deadline.js';
 import { billedSoFar } from '../../../packages/canonical-model/src/bill-share.js';
 import type { CreditsWaiting } from '../../../packages/canonical-model/src/credits-waiting.js';
 import {
@@ -103,6 +194,7 @@ import type {
   RaisedFromGateway,
   RecordInvoicedGateway,
 } from './record-invoiced.js';
+import type { RecordOrderedGateway } from './record-ordered.js';
 import {
   distinctStaffReferences,
   isStaffStockPlan,
@@ -188,6 +280,7 @@ import { hostedCaptureAmount } from '../../../packages/runtime/src/hosted-card.j
 import { hostedBindings, hostedReviewReason } from './hosted-card.js';
 import type { HostedCardGateway } from '../../../packages/runtime/src/hosted-card.js';
 import {
+  cleanOldNumber,
   isOpenItemIssue,
   isOpenItemTargetIssue,
   OPEN_ITEM_APPLY_CAPABILITY,
@@ -232,6 +325,7 @@ import { recordInquirySection } from './record-inquiries.js';
 import {
   askedBands,
   OPEN_ACCOUNTS_WORDS,
+  groupedAmount,
   openAccountsHref,
   readOpenAccountsAsk,
   type OpenAccountsPageGateway,
@@ -285,6 +379,7 @@ import {
   displayFieldValue,
   renderCompositionPrintDocument,
   renderMyTimeEntries,
+  renderDailyStockPage,
   renderStockNumberTrace,
   renderCompositionChildren,
   taskTransportError,
@@ -327,11 +422,15 @@ import {
   workspaceSearch,
   resolveWorkspaceEntry,
   type WorkspaceEntry,
+  rememberCompany,
+  rememberedCompany,
+  workspacePrincipalKey,
 } from './workspace-entry.js';
 import { documentEditor } from './document-editor.js';
 import {
   companyParameterFor,
   launcherMetrics,
+  type FirstPageShown,
   launcherDigest,
   firstListRecord,
   launcherTiles,
@@ -342,6 +441,7 @@ import {
 import {
   declaredListArguments,
   needsWithheldName,
+  declaredLinkedFilters,
   declaredViewerFilters,
   declaredViewFilters,
   declaredListCsv,
@@ -372,6 +472,27 @@ import {
   type ReadyRow,
 } from './ready-to-bill.js';
 import { uncertainFailure } from './task-refusal-certainty.js';
+import {
+  BILLS_KEY,
+  BILLS_STEP,
+  BILLS_WORDS,
+  BLANK_ROWS as BLANK_BILLS,
+  checkedBills,
+  COLUMNS as BILLS_COLUMNS,
+  foldedName,
+  moneyWords as billMoney,
+  MOST_BILLS as MOST_OPENING_BILLS,
+  OPENING_BILLS,
+  openingCents,
+  tooLongForOnePress,
+  typedBills,
+  type OpeningBill,
+  type OpeningBillsGateway,
+  type OpeningBillsInto,
+  type OpeningBillsRead,
+  type SaidBillResult,
+  type TypedBills,
+} from './opening-bills.js';
 import {
   basisOf,
   BUY_KEY,
@@ -406,6 +527,30 @@ import {
   type ReviewedOrder,
 } from './order-from-list.js';
 import {
+  itemName,
+  keptWorks,
+  madePage,
+  MOST_ITEMS,
+  PLAN_FOR_MADE,
+  planBasis,
+  plannedRow,
+  latestWords,
+  QUANTITY,
+  startWork,
+  unclearWords,
+  WORK_FIELD,
+  typedWorks,
+  workProblems,
+  worksToMake,
+  type MadePage,
+  type MadeRow,
+  type PlanInto,
+  type PlanWords,
+  type ReviewedWork,
+} from './made-plan-page.js';
+import { madePlanDeclared } from '../../../packages/canonical-model/src/made-plan.js';
+import { UNREAD_TOTALS } from '../../../packages/canonical-model/src/made-totals.js';
+import {
   BUYING_ORDER_LIST,
   buyingOrdersDeclared,
   SHORT_ITEM_LIST,
@@ -434,6 +579,7 @@ import { reading } from '../../../packages/canonical-model/src/billing-refusals.
 import {
   RUNNING_CHARGE_PAGE_LIMIT,
   type SurfaceList,
+  runningBeside,
 } from '../../../packages/canonical-model/src/index.js';
 import {
   moveRefusalOf,
@@ -527,7 +673,11 @@ import {
   openAccountsBody,
   taxReportBody,
   duePageBody,
+  firstPageBody,
+  latePageBody,
   taxSettingsBody,
+  budgetPasteBody,
+  type BudgetPasteState,
   giveNumbersBody,
   recordMergeBody,
   openItemAccountsHtml,
@@ -592,6 +742,16 @@ import {
 import { escapeHtml, shortIdentity } from './html.js';
 import type { StockTrackingSettings } from './stock-tracking-settings.js';
 import { STOCK_NUMBER_TITLE, stockNumberHref } from './stock-number-page.js';
+import {
+  dailyStockPage,
+  leadsTo,
+  LOT_EXPIRY_TITLE,
+  lotExpiryHref,
+  PICK_LIST_TITLE,
+  pickListHref,
+  type DailyStockGateway,
+  type DailyStockShown,
+} from './daily-stock.js';
 import type {
   GuideDocument,
   GuideStep,
@@ -1110,6 +1270,8 @@ export interface SurfaceRuntimeGateways {
   readonly returnCredit?: ReturnCreditGateway;
   /** REPAIR-EDGES-1: what was invoiced from a record, beside its costs. */
   readonly recordInvoiced?: RecordInvoicedGateway;
+  /** SMALL-GAPS-271: what is ordered for a record and not billed yet. */
+  readonly recordOrdered?: RecordOrderedGateway;
   /** REPAIR-EDGES-1: the records a bill or invoice was raised from. */
   readonly raisedFrom?: RaisedFromGateway;
   /** BILL-LINES-STAGE-1: what a button that bills lines has not drafted. */
@@ -1118,6 +1280,14 @@ export interface SurfaceRuntimeGateways {
   readonly orderedFor?: OrderedForGateway;
   /** BUY-FROM-LIST-1: draft orders made from the Buying worklist. */
   readonly buyingOrders?: BuyingOrdersGateway;
+  /** MOVE-IN-1: open bills brought in at the start day. */
+  readonly openingBills?: OpeningBillsGateway;
+  /** BOOKS-MONTH-1: journals that stand ready again each month. */
+  readonly repeatingJournals?: RepeatingJournalsGateway;
+  /** BOOKS-MONTH-1: several supplier bills paid with one yes. */
+  readonly paymentRun?: PaymentRunGateway;
+  /** BOOKS-MONTH-1: the cash flow statement of one company. */
+  readonly cashFlow?: CashFlowGateway;
   /** HAS-NOW-1: who has a record now, and what it still has. */
   readonly whoHas?: (
     view: RuntimeViewContract.RequestRuntimeView,
@@ -1132,6 +1302,8 @@ export interface SurfaceRuntimeGateways {
   readonly stockNumbers?: StockNumbersGateway;
   /** LOT-SERIAL-2: the owner's switch, and what the item page says of it. */
   readonly stockTracking?: StockTrackingScreens;
+  /** SHOP-STOCK-1: the pick list and the expiry dates of lots. */
+  readonly dailyStock?: DailyStockGateway;
   /** SALES-TAX-T2: the Sales tax page; absent in the real sign-in. */
   readonly taxSettings?: TaxSettingsScreens;
   /** SALES-TAX-T4A: why each line of a bill has its tax code; as above. */
@@ -1409,6 +1581,9 @@ export interface SurfaceRuntimeGateways {
   readonly openAccounts?: OpenAccountsPageGateway;
   /** SERVICE-DUE-1: what is due again, worked out when read. */
   readonly dueAgain?: DuePageGateway;
+  /** FIRST-PAGE-1: what is late, and which roles this person holds. */
+  readonly stepLate?: LatePageGateway;
+  readonly heldRoles?: HeldRolesPageGateway;
   /** HISTORY-1: who changed what on a record; null where nobody asked for it. */
   readonly recordChanges?: RecordChangesGateway;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
@@ -1554,10 +1729,14 @@ async function besideMargin(
   const invoiced = await gateways
     .recordInvoiced?.(view, company, page)
     .catch(() => ({ status: 'withheld' }) as const);
+  const ordered = await gateways
+    .recordOrdered?.(view, company, page)
+    .catch(() => ({ status: 'withheld' }) as const);
   const linkedFigures = await gateways.linkedFigures?.(view, company, page);
   return {
     ...beside,
     ...(invoiced && { invoiced }),
+    ...(ordered && { ordered }),
     ...(linkedFigures?.types.length && { linkedFigures }),
   };
 }
@@ -1745,6 +1924,13 @@ async function renderSurfaceRuntimeWithDataInContext(
     await reads?.finishReads();
     return render();
   };
+  const first = await renderFirstPage(
+    view,
+    new URL(requestUrl, 'http://surface.local'),
+    gateways,
+    reads?.finishReads,
+  );
+  if (first) return first;
   const chosen = selectSurface(view, requestUrl);
   const selection =
     'statusCode' in chosen
@@ -2691,6 +2877,16 @@ async function renderSurfaceRuntimeWithDataInContext(
       ),
     };
   }
+  if (url.searchParams.has(BOOKS))
+    return booksPage(
+      view,
+      gateways,
+      selection,
+      binding,
+      url,
+      workspaceContext,
+      null,
+    );
   if (declaredList && url.searchParams.get(READY_TO_CHECK) === '1')
     return readyToCheck(
       view,
@@ -2700,7 +2896,17 @@ async function renderSurfaceRuntimeWithDataInContext(
       url,
       workspaceContext,
     );
-  if (declaredList && url.searchParams.get(ORDER_FROM_LIST) === '1')
+  if (declaredList && url.searchParams.get(OPENING_BILLS) === '1')
+    return bringInBills(
+      view,
+      gateways,
+      selection,
+      binding,
+      url,
+      workspaceContext,
+      null,
+    );
+  if (declaredList && url.searchParams.has(ORDER_FROM_LIST))
     return orderFromList(
       view,
       gateways,
@@ -2834,7 +3040,41 @@ async function renderSurfaceRuntimeWithDataInContext(
             selection.selected,
             legalEntitySelection,
           ),
+          ...(madePlanDeclared(view.projections.surface.payload) && {
+            planForMade: orderFromListPath(
+              view,
+              selection.selected,
+              legalEntitySelection,
+              PLAN_FOR_MADE,
+            ),
+          }),
         };
+      if (
+        data.status === 'READY' &&
+        legalEntitySelection.length === 1 &&
+        selection.selected.surfaceRole === 'list'
+      ) {
+        const into = await gateways.openingBills?.into(
+          view,
+          binding.query.sourceEntityId,
+        );
+        if (
+          into &&
+          (await gateways.operationGateway.previewTaskEligibility(
+            view,
+            into.operationIds,
+            legalEntitySelection[0]!,
+          )) === 'eligible'
+        )
+          data = {
+            ...data,
+            openingBills: openingBillsPath(
+              view,
+              selection.selected,
+              legalEntitySelection,
+            ),
+          };
+      }
       if (
         data.status === 'READY' &&
         legalEntitySelection.length === 1 &&
@@ -2882,6 +3122,20 @@ async function renderSurfaceRuntimeWithDataInContext(
           compositionScope,
         );
         if (lineOf) data = { ...data, lineOf };
+      }
+      // WAITING-STOCK-1: a hold that was let go says who has the goods now,
+      // also right after its Release.
+      if (
+        data.status === 'READY' &&
+        data.records[0]?.entityId.endsWith(':entity.reservation') &&
+        selection.selected.surfaceRole === 'record' &&
+        compositionScope &&
+        !url.searchParams.has('print')
+      ) {
+        const given = await gateways.orderedFor
+          ?.forArrival?.(view, compositionScope, data.records[0])
+          .catch(() => null);
+        if (given) data = { ...data, given };
       }
       if (
         data.status === 'READY' &&
@@ -2935,6 +3189,32 @@ async function renderSurfaceRuntimeWithDataInContext(
             data = {
               ...data,
               recordNoteHref: stockNumberHref(itemRecord.recordId),
+            };
+          // SHOP-STOCK-1: only where it leads somewhere for this reader; a
+          // serial number has no date.
+          const daily =
+            note &&
+            Object.entries(itemRecord.values).some(
+              ([field, value]) =>
+                field.endsWith(':field.item_tracking') &&
+                String(value).endsWith(':option.item_tracking_batch'),
+            )
+              ? await gateways.dailyStock
+                  ?.shown(view as never)
+                  .catch(() => undefined)
+              : undefined;
+          const dates = daily?.added.find(
+            (one) =>
+              one.item === itemRecord.recordId &&
+              (!compositionScope || one.company === compositionScope),
+          );
+          if (daily?.lotExpiry && (daily.owner || dates))
+            data = {
+              ...data,
+              recordNoteExpiry: lotExpiryHref(
+                dates?.company ?? compositionScope,
+                itemRecord.recordId,
+              ),
             };
         }
         if (
@@ -2999,12 +3279,15 @@ async function renderSurfaceRuntimeWithDataInContext(
           !url.searchParams.has('print')
         ) {
           const page = data.records[0]!;
-          const [supply, purposes] = await Promise.all([
+          const [supply, purposes, given] = await Promise.all([
             gateways.orderedFor
               .forRecord(view, compositionScope, page)
               .catch(() => null),
             gateways.orderedFor
               .forOrder(view, compositionScope, page)
+              .catch(() => null),
+            gateways.orderedFor
+              .forArrival?.(view, compositionScope, page)
               .catch(() => null),
           ]);
           data = {
@@ -3018,6 +3301,7 @@ async function renderSurfaceRuntimeWithDataInContext(
               ),
             }),
             ...(purposes && { purposes }),
+            ...(given && { given }),
           };
         }
         if (
@@ -3515,6 +3799,21 @@ async function renderSurfaceRuntimeWithDataInContext(
             ),
         };
       }
+    }
+    // BOOKS-MONTH-1: the parts beside a List or a record.
+    if (
+      data.status === 'READY' &&
+      declaresMonthlyBooks(view.projections.surface.payload) &&
+      !url.searchParams.has('print')
+    ) {
+      const books = await booksLinks(
+        view,
+        gateways,
+        selection,
+        legalEntitySelection.length === 1 ? legalEntitySelection[0]! : null,
+        data.records[0],
+      );
+      if (books.length) data = { ...data, books };
     }
   } catch (error) {
     const code = queryMessageCode(error);
@@ -4871,6 +5170,9 @@ async function declaredListData(
           filters: declaredViewFilters(list, state, candidate, true),
           ...(declaredViewerFilters(candidate).length > 0
             ? { viewerFilters: declaredViewerFilters(candidate) }
+            : {}),
+          ...(candidate.linked
+            ? { linkedFilters: declaredLinkedFilters(list, candidate) }
             : {}),
         }));
         const args = argumentsFor(
@@ -6295,7 +6597,8 @@ async function listTotals(
         return result.outcome === 'exact' ? result.records[0] : undefined;
       },
       text: (record, field) =>
-        displayFieldValue(view, record, field, record.values[field]!),
+        displayFieldValue(view, record, field, record.values[field]!) +
+        runningBeside(record.runningTime?.[field]),
     }),
   };
 }
@@ -6351,6 +6654,8 @@ export async function readListTotals({
       if (withheld(field)) return { missing: NAME_NOT_SHOWN };
       if (!record || !Object.hasOwn(record.values, field))
         return { missing: why };
+      const unread = record.unreadTotals?.[field];
+      if (unread) return { missing: UNREAD_TOTALS[unread] };
       return text(record, field);
     };
     rows.set(
@@ -7015,13 +7320,25 @@ function renderReview(
     readonly back: string;
     readonly problems?: readonly string[];
     readonly title?: string;
+    /** MADE-PLAN-1: drafts that make something, before those for suppliers. */
+    readonly works?: {
+      readonly html: string;
+      readonly making: number;
+      readonly label: string;
+    };
   },
 ): string {
   const input = (name: string, value: string, label: string, more = '') =>
     `<input name="${name}" value="${escapeHtml(value)}" aria-label="${escapeHtml(label)}"${more}>`;
   const decimal = ' inputmode="decimal" autocomplete="off"';
-  const making = keptOrders(orders).length;
-  return `${buyingHeading('Read the orders')}${buyingNotes(words.problems ?? [], words.title ?? 'Not yet')}<form method="post">${buyingHidden(BUY_KEY, key)}${orders
+  const { works } = words;
+  const buying = keptOrders(orders).length;
+  const making = buying + (works?.making ?? 0);
+  const made = [
+    ...(works?.making ? [`“${escapeHtml(works.label)}”`] : []),
+    ...(buying || !works ? [`“${escapeHtml(words.orderLabel)}”`] : []),
+  ].join(' and ');
+  return `${buyingHeading(works ? 'Read the drafts' : 'Read the orders')}${buyingNotes(words.problems ?? [], words.title ?? 'Not yet')}<form method="post">${buyingHidden(BUY_KEY, key)}${works?.html ?? ''}${orders
     .map((order) => {
       const { supplier, head, lines } = order;
       const at = `${ORDER_FIELD}${supplier.recordId}`;
@@ -7092,7 +7409,7 @@ function renderReview(
     })
     .join(
       '',
-    )}<p>${making === 0 ? 'Every line is 0, so Confirm makes nothing' : `Confirm makes ${making === 1 ? 'one draft' : `${String(making)} drafts, all of them or none`} of “${escapeHtml(words.orderLabel)}”`}. Nothing is sent to a supplier, received or posted. A quantity of 0 leaves the line out, and a supplier with only such lines gets no order.</p><p><button type="submit" name="${BUY_STEP}" value="make">Confirm: make the drafts</button> <button type="submit" class="secondary-action" name="${BUY_STEP}" value="again">Work out the amounts again</button></p></form><p><a href="${escapeHtml(words.back)}">Choose other items</a></p>`;
+    )}<p>${making === 0 ? 'Every line is 0, so Confirm makes nothing' : `Confirm makes ${making === 1 ? 'one draft' : `${String(making)} drafts, all of them or none`} of ${made}`}. Nothing is ${works ? 'started, ' : ''}sent to a supplier, received or posted. A quantity of 0 leaves the line out, and a supplier with only such lines gets no order.</p><p><button type="submit" name="${BUY_STEP}" value="make">Confirm: make the drafts</button> <button type="submit" class="secondary-action" name="${BUY_STEP}" value="again">Work out the amounts again</button></p></form><p><a href="${escapeHtml(words.back)}">Choose other items</a></p>`;
 }
 
 /** Step 3: what was made, each a link. */
@@ -7100,15 +7417,18 @@ function renderMade(
   orders: Extract<BuyingPress, { status: 'made' }>['orders'],
   names: ReadonlyMap<string, string>,
   links: BuyingLinks & { readonly again: string },
+  /** MADE-PLAN-1: each draft that makes something, as its own line. */
+  works: readonly string[] = [],
+  againLabel = 'Order more from this list',
 ): string {
-  return `${buyingHeading('Drafts made')}<section class="panel" role="status" aria-label="Drafts made"><ul>${orders
+  return `${buyingHeading('Drafts made')}<section class="panel" role="status" aria-label="Drafts made"><ul>${works.map((w) => `<li>${w}</li>`).join('')}${orders
     .map(
       (o) =>
         `<li>${buyingOrderLink(links, o.orderId, o.name)} for ${escapeHtml(names.get(o.supplierId) ?? 'its supplier')}: ${String(o.lines)} ${o.lines === 1 ? 'line' : 'lines'}</li>`,
     )
     .join(
       '',
-    )}</ul><p>They are drafts. Nothing was sent. Open one to check it and move it on.</p></section><p><a href="${escapeHtml(links.again)}">Order more from this list</a></p>`;
+    )}</ul><p>They are drafts. Nothing was sent. Open one to check it and move it on.</p></section><p><a href="${escapeHtml(links.again)}">${againLabel}</a></p>`;
 }
 
 /** The same form sent once more: nothing new was made of it. */
@@ -7134,8 +7454,407 @@ const orderFromListPath = (
   view: RuntimeViewContract.RequestRuntimeView,
   surface: CompiledSurfaceDefinition,
   legalEntitySelection: readonly string[],
+  what: '1' | typeof PLAN_FOR_MADE = '1',
 ) =>
-  `${surfaceHref(surface, undefined, false, { view, legalEntitySelection })}&${ORDER_FROM_LIST}=1`;
+  `${surfaceHref(surface, undefined, false, { view, legalEntitySelection })}&${ORDER_FROM_LIST}=${what}`;
+
+const openingBillsPath = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  legalEntitySelection: readonly string[],
+) =>
+  `${surfaceHref(surface, undefined, false, { view, legalEntitySelection })}&${OPENING_BILLS}=1`;
+
+interface BillsLinks {
+  readonly list: string;
+  readonly again: string;
+  readonly bill: (recordId: string) => string | null;
+}
+const billsHeading = (label: string) =>
+  `<header class="page-header"><h1>Open bills at the start day</h1><p>${escapeHtml(label)}</p></header>`;
+const NO_TAX =
+  'Tax inside an open bill is not worked out here: it was reported from the old system, so it does not come onto a tax return of this one.';
+
+/** What was brought in so far, and whether the books say the same. */
+function broughtInPanel(
+  read: OpeningBillsRead,
+  into: OpeningBillsInto,
+  names: ReadonlyMap<string, string>,
+  links: BillsLinks,
+  /** What the page “Who owes us” or “What we owe” says of that day. */
+  agrees: readonly string[],
+): string {
+  if (!read.bills.length)
+    return `<section class="panel" aria-label="Brought in so far"><h2>Brought in so far</h2><p>Nothing yet.</p></section>`;
+  const sums = new Map<string, bigint>();
+  for (const bill of read.bills)
+    sums.set(
+      bill.currency,
+      (sums.get(bill.currency) ?? 0n) + openingCents(bill.amount)!,
+    );
+  return `<section class="panel" aria-label="Brought in so far"><h2>Brought in so far</h2><div class="data-table-wrap"><table><thead><tr><th scope="col">${BILLS_WORDS[into.direction].who}</th><th scope="col">Number</th><th scope="col">Date</th><th scope="col">Amount left at the start</th></tr></thead><tbody>${read.bills
+    .map((bill) => {
+      const href = links.bill(bill.recordId);
+      const number = escapeHtml(bill.number);
+      return `<tr><td>${escapeHtml(names.get(bill.partyId ?? '') ?? '—')}</td><td>${href ? `<a href="${escapeHtml(href)}">${number}</a>` : number}</td><td>${escapeHtml(bill.date)}</td><td>${escapeHtml(bill.currency)} ${billMoney(openingCents(bill.amount)!)}</td></tr>`;
+    })
+    .join('')}</tbody></table></div>${[...sums]
+    .map(
+      ([currency, cents]) =>
+        `<p><strong>${escapeHtml(currency)} ${billMoney(cents)}</strong> on ${String(read.bills.filter((b) => b.currency === currency).length)} open bills.</p>`,
+    )
+    .join(
+      '',
+    )}${agrees.map((line) => `<p>${escapeHtml(line)}</p>`).join('')}<p>A wrong one is taken back with Void on its own page, while nothing is paid on it. Its number is free again then.</p></section>`;
+}
+
+const billsField = (name: string, value: string, label: string, more = '') =>
+  `<input name="${name}" value="${escapeHtml(value)}" aria-label="${escapeHtml(label)}" autocomplete="off"${more}>`;
+const problemList = (problems: readonly string[]) =>
+  problems.length
+    ? `<section class="panel" role="alert" aria-label="What to change"><p>Nothing was entered. Change this first:</p><ul>${problems.map((p) => `<li>${escapeHtml(p)}</li>`).join('')}</ul></section>`
+    : '';
+
+function renderBillsForm(
+  label: string,
+  into: OpeningBillsInto,
+  read: OpeningBillsRead,
+  links: BillsLinks,
+  soFar: string,
+  typed: TypedBills | null,
+  problems: readonly string[],
+): string {
+  const { who } = BILLS_WORDS[into.direction];
+  if (!read.start || !read.open)
+    return `${billsHeading(label)}<section class="panel" role="status"><p>${
+      read.start
+        ? `Your books start on ${read.start}. Open bills are booked on ${read.day!}, the day before, and that day is not over yet or is closed.`
+        : 'The books of this company have not started yet. Set the day they start on the company page first.'
+    }</p><p><a href="${escapeHtml(links.list)}">Back to the list</a></p></section>${soFar}`;
+  const rows = typed?.rows ?? [];
+  const count = Math.min(MOST_OPENING_BILLS, rows.length) + BLANK_BILLS;
+  return `${billsHeading(label)}${problemList(problems)}<form method="post" class="panel" data-opening-bills="read"><input type="hidden" name="${BILLS_STEP}" value="read"><p>Bills that were still open when your books start, on ${read.start}. Enter what is left to pay on each, not its whole amount. Each becomes an ordinary open document: it ages from its own due date, and is paid and credited like any other. It is booked on ${read.day!} against opening balances; no sale, cost or tax is counted again.</p><p role="note">${NO_TAX}</p><div class="form-grid"><label class="field">Currency of these bills ${billsField('billsCurrency', typed?.currency ?? '', 'Currency of these bills', ' maxlength="3" required')}</label><label class="field">Total in the old system ${billsField('billsTotal', typed?.total ?? '', 'Total in the old system', ' inputmode="decimal"')}</label></div><p class="hint">With a total, nothing is entered unless the rows add up to it.</p><div class="data-table-wrap"><table><thead><tr>${[who, 'Number', 'Date', 'Due date', 'Amount left'].map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${Array.from(
+    { length: count },
+    (_, at) =>
+      `<tr>${BILLS_COLUMNS.map((name, column) => `<td>${billsField(`bill_${String(at)}_${name}`, rows[at]?.[name] ?? '', `${[who, 'Number', 'Date', 'Due date', 'Amount left'][column]!}, row ${String(at + 1)}`, name === 'date' || name === 'due' ? ' placeholder="2026-01-31"' : '')}</td>`).join('')}</tr>`,
+  ).join(
+    '',
+  )}</tbody></table></div><label class="field">Or paste rows from a spreadsheet, with these five columns in this order<textarea name="billsPasted" rows="6"></textarea></label><button class="primary-action">Read the bills</button> <a href="${escapeHtml(links.list)}">Back to the list</a></form>${soFar}`;
+}
+
+const billsHidden = (name: string, value: string) =>
+  `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
+
+function renderBillsReview(
+  label: string,
+  into: OpeningBillsInto,
+  read: OpeningBillsRead,
+  typed: TypedBills,
+  checked: { readonly cents: bigint; readonly bills: readonly OpeningBill[] },
+  key: string,
+  grants: readonly string[],
+): string {
+  const { who, entry } = BILLS_WORDS[into.direction];
+  const kept = `${billsHidden('billsCurrency', typed.currency)}${billsHidden('billsTotal', typed.total)}${typed.rows
+    .map((row, at) =>
+      BILLS_COLUMNS.map((name) =>
+        billsHidden(`bill_${String(at)}_${name}`, row[name]),
+      ).join(''),
+    )
+    .join('')}`;
+  const sum = `${typed.currency} ${billMoney(checked.cents)}`;
+  return `${billsHeading(label)}<section class="panel" aria-label="Read before you confirm"><h2>Read before you confirm</h2><div class="data-table-wrap"><table><thead><tr>${[who, 'Number', 'Date', 'Due date', 'Amount left'].map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${typed.rows
+    .map(
+      (row, at) =>
+        `<tr><td>${escapeHtml(row.who)}</td><td>${escapeHtml(row.number)}</td><td>${escapeHtml(row.date)}</td><td>${escapeHtml(row.due || '—')}</td><td>${billMoney(openingCents(checked.bills[at]!.amount)!)}</td></tr>`,
+    )
+    .join(
+      '',
+    )}</tbody></table></div><p><strong>${escapeHtml(sum)}</strong> on ${String(checked.bills.length)} ${checked.bills.length === 1 ? 'bill' : 'bills'}${typed.total ? ', the total of the old system' : ''}.</p><p>${escapeHtml(sum)} ${entry}, against opening balances, on ${read.day!}. Each bill is one entry. No sale, cost or tax is counted.</p><p>If you have a workflow that starts when such a document is new, it starts for each of these too. One that waits for it to become Open does not.</p><p role="note">${NO_TAX}</p><form method="post" data-opening-bills="enter">${billsHidden(BILLS_STEP, 'enter')}${billsHidden(BILLS_KEY, key)}${kept}${grants.map((grant, at) => billsHidden(`grant_${String(at)}`, grant)).join('')}<button class="primary-action">Confirm: bring in ${String(checked.bills.length)} ${checked.bills.length === 1 ? 'bill' : 'bills'}</button></form><form method="post" data-opening-bills="change">${billsHidden(BILLS_STEP, 'change')}${kept}<button class="secondary-action">Change</button></form></section>`;
+}
+
+function renderBillsResult(
+  label: string,
+  typed: TypedBills,
+  results: readonly SaidBillResult[],
+  links: BillsLinks,
+  soFar: string,
+): string {
+  const entered = results.filter((r) => r.status === 'entered').length;
+  const open = results.some((r) => r.status === 'unknown');
+  return `${billsHeading(label)}<section class="panel" role="${entered === results.length ? 'status' : 'alert'}" aria-label="What happened"><h2>${
+    entered === results.length
+      ? `Brought in: ${String(entered)} ${entered === 1 ? 'bill' : 'bills'}`
+      : `Brought in: ${String(entered)} of ${String(results.length)}`
+  }</h2><ul>${results
+    .map((result, at) => {
+      const { number, who } = typed.rows[at]!;
+      const name = `${escapeHtml(who)}, ${escapeHtml(number)}`;
+      if (result.status === 'entered') {
+        const href = links.bill(result.recordId);
+        return `<li>${href ? `<a href="${escapeHtml(href)}">${name}</a>` : name}: brought in.</li>`;
+      }
+      return `<li>${name}: ${escapeHtml(
+        result.status === 'refused'
+          ? `not brought in. ${result.said}`
+          : 'whether it was brought in is not known.',
+      )}</li>`;
+    })
+    .join('')}</ul>${
+    open
+      ? '<p>Look at the table below before you type anything again. A number that is there already is never brought in a second time.</p>'
+      : entered < results.length
+        ? `<p>The others stand. Enter only the ones that were not brought in again${typed.total ? '. The total you typed was for all of them: leave it empty, or type the total of the rest' : ''}.</p>`
+        : ''
+  }<p><a href="${escapeHtml(links.again)}">Enter more</a> · <a href="${escapeHtml(links.list)}">Back to the list</a></p></section>${soFar}`;
+}
+
+/** Pages of names one search is read through before it says it cannot tell. */
+const MOST_NAME_PAGES = 20;
+
+/**
+ * MOVE-IN-1: the steps of "Open bills at the start day": type or paste, read,
+ * confirm. Every step reads again what is there, with the person's own rights;
+ * each bill's yes is the page's own confirmation of its number and amount.
+ */
+async function bringInBills(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+  workspaceContext: WorkspaceContextBar | null,
+  submission: SurfaceRuntimeSubmission | null,
+): Promise<SurfaceRuntimeResponse> {
+  const { selected, surfaces, navigation } = selection;
+  const gateway = gateways.openingBills;
+  const { sourceEntityId } = binding.query;
+  const companies = legalEntitySelectionForSurface(binding, url);
+  const into =
+    gateway && selected.surfaceRole === 'list' && companies.length === 1
+      ? await gateway.into(view, sourceEntityId)
+      : null;
+  if (!gateway || !into)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const company = companies[0]!;
+  const context = { view, legalEntitySelection: [company] };
+  const shell = (body: string, statusCode = 200) => ({
+    statusCode,
+    html: shellDocument(
+      view,
+      surfaces,
+      navigation,
+      selected,
+      body,
+      workspaceContext,
+    ),
+  });
+  if (
+    (await gateways.operationGateway.previewTaskEligibility(
+      view,
+      into.operationIds,
+      company,
+    )) !== 'eligible'
+  )
+    return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+  const page = surfaces.find(
+    (s) =>
+      s.surfaceRole === 'record' &&
+      s.lifecycle === 'active' &&
+      surfaceSourceEntityId(view, s) === sourceEntityId,
+  );
+  const links = {
+    list: surfaceHref(selected, undefined, false, context),
+    again: openingBillsPath(view, selected, [company]),
+    bill: (recordId: string) =>
+      page ? surfaceHref(page, recordId, false, context) : null,
+  };
+  const partyList = pickerListSurfaceFor(
+    view,
+    surfaces.filter((s) => s.lifecycle === 'active'),
+    into.partyEntityId,
+  );
+  const read = await gateway.read(view, company, sourceEntityId);
+  if (read === 'withheld')
+    return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+  /** What is there now, with what the ledger holds of the same day. */
+  const soFar = async (now: typeof read) => {
+    const names = new Map<string, string>();
+    for (const id of new Set(now.bills.flatMap((b) => b.partyId ?? []))) {
+      const name = await recordDisplayName(
+        view,
+        surfaces,
+        gateways,
+        into.partyEntityId,
+        id,
+        company,
+      );
+      if (name) names.set(id, name);
+    }
+    const asked =
+      now.bills.length && now.day && gateways.openAccounts
+        ? await gateways.openAccounts.read(view as never, {
+            direction: into.direction,
+            company,
+            day: now.day,
+          })
+        : null;
+    const { owed, account } = BILLS_WORDS[into.direction];
+    const agrees =
+      asked?.kind === 'accounts' && asked.ledger?.kind === 'compared'
+        ? asked.ledger.rows.map((row) =>
+            row.difference !== null && openingZero(row.difference)
+              ? `On ${asked.day}, ${row.currency ?? ''} ${groupedAmount(row.listed)} is ${owed} in all, and ${account} holds the same.`
+              : `On ${asked.day}, ${row.currency ?? ''} ${groupedAmount(row.listed)} is ${owed} in all, but ${account} holds ${row.ledger === null ? 'nothing it can compare' : groupedAmount(row.ledger)}. Open “${OPEN_ACCOUNTS_WORDS[into.direction].title}” for that day to see why.`,
+          )
+        : now.bills.length
+          ? [
+              `It was not compared with ${account}: that needs the right to read the books.`,
+            ]
+          : [];
+    return broughtInPanel(now, into, names, links, agrees);
+  };
+  const typed = submission ? typedBills(submission) : null;
+  const form = async (problems: readonly string[] = []) =>
+    shell(
+      renderBillsForm(
+        selected.label,
+        into,
+        read,
+        links,
+        await soFar(read),
+        typed,
+        problems,
+      ),
+      problems.length ? 422 : 200,
+    );
+  const step = submission?.[BILLS_STEP];
+  if (!submission || !typed || step === 'change' || !read.start || !read.open)
+    return form();
+  if (step !== 'read' && step !== 'enter')
+    return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+
+  const named = new Map<string, readonly string[] | 'withheld' | 'unread'>();
+  for (const { who } of typed.rows.slice(0, MOST_OPENING_BILLS)) {
+    const key = foldedName(who);
+    if (!key || named.has(key)) continue;
+    if (!partyList) {
+      named.set(key, 'withheld');
+      continue;
+    }
+    // Every page of what the search finds: a second one of exactly this name
+    // may stand on the last.
+    const same: string[] = [];
+    let cursor: string | null = null;
+    let pages = 0;
+    do {
+      const found = await recordNames(
+        view,
+        partyList,
+        gateways.queryGateway,
+        [company],
+        cleanOldNumber(who),
+        cursor,
+      );
+      if (found === 'withheld' || !found) {
+        named.set(key, found ?? 'unread');
+        break;
+      }
+      for (const option of found.options)
+        if (foldedName(option.label) === key) same.push(option.recordId);
+      cursor = found.nextCursor;
+      pages += 1;
+      if (cursor && pages === MOST_NAME_PAGES) {
+        named.set(key, 'unread');
+        break;
+      }
+    } while (cursor);
+    if (!named.has(key)) named.set(key, same);
+  }
+  // Sent once more: what this very form made must not stand in its own way.
+  const own = new Set(
+    step === 'enter'
+      ? await gateway.made(view, typed.key, typed.rows.length)
+      : [],
+  );
+  const checked = checkedBills(
+    typed,
+    into,
+    { ...read, bills: read.bills.filter((b) => !own.has(b.recordId)) },
+    named,
+  );
+  if (checked.problems.length) return form(checked.problems);
+  if (step === 'read') {
+    const key = randomUUID();
+    const grants = await gateway.confirmations(
+      view,
+      sourceEntityId,
+      key,
+      checked.bills,
+    );
+    const long = tooLongForOnePress(typed, grants);
+    if (long) return form([long]);
+    return shell(
+      renderBillsReview(
+        selected.label,
+        into,
+        read,
+        typed,
+        checked,
+        key,
+        grants,
+      ),
+    );
+  }
+  if (!UUID_PATTERN.test(typed.key))
+    return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+  const results = await gateway.enter(
+    view,
+    company,
+    sourceEntityId,
+    typed.key,
+    checked.bills.map((bill, at) => ({
+      ...bill,
+      grant: submission[`grant_${String(at)}`] ?? '',
+    })),
+  );
+  const now = await gateway.read(view, company, sourceEntityId);
+  return shell(
+    renderBillsResult(
+      selected.label,
+      typed,
+      results.map((result) =>
+        result.status === 'entered'
+          ? result
+          : uncertainFailure(result.error)
+            ? { status: 'unknown' as const }
+            : {
+                status: 'refused' as const,
+                said:
+                  plainRefusalSentence(result.error) ??
+                  (typeof (result.error as { sentence?: unknown }).sentence ===
+                  'string'
+                    ? (result.error as { sentence: string }).sentence
+                    : (into.operationIds
+                        .map(
+                          (id) =>
+                            validationRefusalForOperation(
+                              view,
+                              id,
+                              result.error,
+                            )?.message,
+                        )
+                        .find(Boolean) ??
+                      'Something changed since you read it. Read it again.')),
+              },
+      ),
+      links,
+      now === 'withheld' ? '' : await soFar(now),
+    ),
+    results.every((r) => r.status === 'entered') ? 200 : 422,
+  );
+}
+const openingZero = (amount: string) => /^-?0(?:\.0+)?$/u.test(amount);
 
 /** Every row a List's view keeps, up to a bound, with that List's figures. */
 async function listViewRows(
@@ -7145,6 +7864,7 @@ async function listViewRows(
   viewLocal: string,
   company: string,
   now: Date,
+  most = MOST_ROWS,
 ): Promise<{ readonly rows: SemanticRecordDto[]; readonly total: number }> {
   const list = surface.list!;
   const { query } = readCompiledSurfaceDataBinding(view, surface);
@@ -7158,11 +7878,13 @@ async function listViewRows(
     company,
   ]);
   const rows: SemanticRecordDto[] = [];
-  for (let total = 0, offset = 0; ; offset += list.pageSize) {
+  // A whole list is read by the largest page a List may have.
+  const paged = most > MOST_ROWS ? { ...list, pageSize: 100 } : list;
+  for (let total = 0, offset = 0; ; offset += paged.pageSize) {
     const result = await queryGateway.invoke(view, {
       schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
       queryId: query.queryId,
-      arguments: declaredListArguments(list, state, {
+      arguments: declaredListArguments(paged, state, {
         mode: 'page',
         now,
         pageOffset: offset,
@@ -7175,11 +7897,7 @@ async function listViewRows(
     });
     total = result.listCoverage?.totalCount ?? result.records.length;
     rows.push(...result.records);
-    if (
-      !result.records.length ||
-      rows.length >= total ||
-      rows.length >= MOST_ROWS
-    )
+    if (!result.records.length || rows.length >= total || rows.length >= most)
       return { rows, total };
   }
 }
@@ -7208,6 +7926,11 @@ async function orderFromList(
   if (!gateway || !into)
     return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
   const company = companies[0]!;
+  // MADE-PLAN-1: the same steps over what the open orders need.
+  const planning = url.searchParams.get(ORDER_FROM_LIST) === PLAN_FOR_MADE;
+  const plans = planning ? await gateway.plans(view) : null;
+  if (planning && !plans)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
   const context = { view, legalEntitySelection: [company] };
   const shell = (body: string, statusCode = 200) => ({
     statusCode,
@@ -7220,29 +7943,52 @@ async function orderFromList(
       workspaceContext,
     ),
   });
-  const typeSurface = (role: 'record' | 'list') =>
+  const typeSurface = (role: 'record' | 'list', type = into.entityId) =>
     surfaces.find(
       (s) =>
         s.surfaceRole === role &&
         s.lifecycle === 'active' &&
-        surfaceSourceEntityId(view, s) === into.entityId,
+        surfaceSourceEntityId(view, s) === type,
     );
   const page = typeSurface('record');
   const links = {
     list: surfaceHref(selected, undefined, false, context),
-    again: orderFromListPath(view, selected, [company]),
+    again: orderFromListPath(
+      view,
+      selected,
+      [company],
+      planning ? PLAN_FOR_MADE : '1',
+    ),
     order: (recordId: string) =>
       page ? surfaceHref(page, recordId, false, context) : null,
   };
   const orderLabel = typeSurface('list')?.label ?? 'orders';
+  const workPage = plans && typeSurface('record', plans.entityId);
+  const workLabel =
+    (plans && typeSurface('list', plans.entityId)?.label) ?? 'records';
+  const workLink = (recordId: string, name: string) =>
+    workPage
+      ? `<a href="${escapeHtml(surfaceHref(workPage, recordId, false, context))}">${escapeHtml(name)}</a>`
+      : escapeHtml(name);
   const mayMake =
     (await gateways.operationGateway.previewTaskEligibility(
       view,
       into.createOperationIds,
       company,
     )) === 'eligible';
+  const mayWork =
+    plans !== null &&
+    (await gateways.operationGateway.previewTaskEligibility(
+      view,
+      plans.createOperationIds,
+      company,
+    )) === 'eligible';
   const picks = submission ? pickedItems(submission) : [];
-  const typed = submission ? typedOrders(submission) : null;
+  const sentWorks = plans && submission ? typedWorks(submission) : [];
+  const typed = submission
+    ? (typedOrders(submission) ??
+      (sentWorks.length ? { lines: [], orders: [] } : null))
+    : null;
   /** The supplier whose last price is wanted for an item. */
   const priceOf = new Map(
     [...picks, ...(typed?.lines ?? [])].map((p) => [p.itemId, p.supplierId]),
@@ -7254,13 +8000,22 @@ async function orderFromList(
   const short = surfaces.find((s) =>
     s.surfaceId.endsWith(`:surface.${SHORT_ITEM_LIST}`),
   );
-  const reads = [
-    [selected, BUYING_ORDER_LIST, '_to_buy'],
-    ...(short?.list ? [[short, SHORT_ITEM_LIST, '_shortage'] as const] : []),
-  ] as const;
+  const reads = planning
+    ? short?.list
+      ? [[short, SHORT_ITEM_LIST, '_all'] as const]
+      : []
+    : ([
+        [selected, BUYING_ORDER_LIST, '_to_buy'],
+        ...(short?.list
+          ? [[short, SHORT_ITEM_LIST, '_shortage'] as const]
+          : []),
+      ] as const);
   const cut: string[] = [];
   let cutOff = false;
-  const items = new Map<string, NonNullable<ReturnType<typeof buyingItem>>>();
+  const items = new Map<
+    string,
+    NonNullable<ReturnType<typeof buyingItem>> & { readonly stocked: boolean }
+  >();
   for (const [surface, local, viewLocal] of reads) {
     const { rows, total } = await listViewRows(
       view,
@@ -7269,7 +8024,12 @@ async function orderFromList(
       viewLocal,
       company,
       now,
+      planning ? MOST_ITEMS : MOST_ROWS,
     );
+    if (planning && rows.length < total)
+      return shell(
+        `<section class="panel" role="alert"><h1>Plan for made parts</h1><p>This company has ${String(total)} items, more than the ${String(MOST_ITEMS)} one plan reads, so there is no plan: a part of it could be wrong. Archive items you no longer use.</p><p><a href="${escapeHtml(links.list)}">Back to the list</a></p></section>`,
+      );
     if (rows.length < total) {
       cutOff = true;
       cut.push(
@@ -7280,7 +8040,13 @@ async function orderFromList(
       const item = record.archived
         ? null
         : buyingItem(record, local, namespace);
-      if (item && !items.has(item.itemId)) items.set(item.itemId, item);
+      if (item && !items.has(item.itemId))
+        items.set(item.itemId, {
+          ...item,
+          stocked:
+            record.values[`${namespace}:list_figure.${local}_status`] !==
+            `${namespace}:list_band.${local}_not_stocked`,
+        });
     }
   }
   const read = await gateway.read(
@@ -7293,16 +8059,47 @@ async function orderFromList(
   );
   if (read === 'withheld')
     return shell(
-      `<section class="panel" role="alert"><h1>Order from this list</h1><p>What is on order already is part of this page, and you may not see “${escapeHtml(orderLabel)}”. Ask an owner of the business.</p><p><a href="${escapeHtml(links.list)}">Back to the list</a></p></section>`,
+      `<section class="panel" role="alert"><h1>${planning ? 'Plan for made parts' : 'Order from this list'}</h1><p>What is on order already is part of this page, and you may not see “${escapeHtml(orderLabel)}”. Ask an owner of the business.</p><p><a href="${escapeHtml(links.list)}">Back to the list</a></p></section>`,
       403,
     );
+  let made: MadePage | null = null;
+  let making: Extract<
+    Awaited<ReturnType<typeof gateway.plan>>,
+    { makes: unknown }
+  >['makes'] = [];
+  if (plans) {
+    const answer = await gateway.plan(
+      view,
+      company,
+      new Map([...items.values()].map((i) => [i.itemId, i.unit])),
+    );
+    const planned =
+      answer === 'withheld'
+        ? {
+            refused:
+              'You may not read all of the orders, the parts lists and the records this plan is made from, so it would leave something out. Ask an owner of the business.',
+          }
+        : madePage(items, read.facts, answer, plans);
+    if ('refused' in planned)
+      return shell(
+        `<section class="panel" role="alert"><h1>Plan for made parts</h1><p>There is no plan now. ${escapeHtml(planned.refused)}</p><p><a href="${escapeHtml(links.list)}">Back to the list</a></p></section>`,
+        answer === 'withheld' ? 403 : 200,
+      );
+    made = planned;
+    if (answer !== 'withheld' && 'makes' in answer) making = answer.makes;
+  }
   const rows = new Map<string, BuyingRow>(
     [...items.values()].map((item) => [
       item.itemId,
       buyingRow(item, read.facts.get(item.itemId)!),
     ]),
   );
-  if (read.leftOut.length)
+  if (made) {
+    rows.clear();
+    for (const [itemId, row] of made.rows)
+      rows.set(itemId, plannedRow(row, made));
+  }
+  if (!planning && read.leftOut.length)
     cut.push(
       `Not looked at here, though it may have to be ordered: ${read.leftOut
         .slice(0, 10)
@@ -7355,6 +8152,29 @@ async function orderFromList(
     if (name) names.set(recordId, name);
   };
 
+  const supplierSelect = (row: BuyingRow) => {
+    const chosen = picks.find((p) => p.itemId === row.itemId)?.supplierId;
+    const known = [
+      ...new Set([
+        ...(row.facts.preferredSupplierId
+          ? [row.facts.preferredSupplierId]
+          : []),
+        ...row.facts.suppliers.map((s) => s.supplierId),
+      ]),
+    ].flatMap((recordId) => {
+      const name = names.get(recordId);
+      return name === undefined ? [] : [{ recordId, name }];
+    });
+    return `<select name="${PICK_SUPPLIER}${row.itemId}" aria-label="Supplier of ${escapeHtml(row.name)}">${buyingOptions(
+      [
+        ...known,
+        ...suppliers.list.filter(
+          (s) => !known.some((k) => k.recordId === s.recordId),
+        ),
+      ],
+      chosen ?? row.supplierId,
+    )}</select>`;
+  };
   const pick = async (problems: readonly string[] = []) => {
     for (const { facts } of rows.values())
       for (const id of [
@@ -7362,6 +8182,34 @@ async function orderFromList(
         ...facts.suppliers.map((s) => s.supplierId),
       ])
         await nameSupplier(id);
+    if (made && plans)
+      return shell(
+        renderPlan(made, {
+          today: read.today,
+          workLabel,
+          orderLabel,
+          mayMake: mayWork,
+          mayOrder: mayMake,
+          neededOn: plans.neededOn,
+          cut,
+          problems,
+          chosen: picks.length ? new Set(picks.map((p) => p.itemId)) : null,
+          links: { list: links.list },
+          supplier: (row) => supplierSelect(rows.get(row.item.itemId)!),
+          step: BUY_STEP,
+          pick: PICK_ITEM,
+          making: new Map(
+            [...Map.groupBy(making, (m) => m.itemId)].map(([itemId, all]) => [
+              itemId,
+              all.map((m) => ({
+                html: `${escapeHtml(m.left)} on ${workLink(m.recordId, m.name)}${m.draft ? ' (draft)' : ''}`,
+                draft: m.draft === true,
+              })),
+            ]),
+          ),
+        }),
+        problems.length ? 422 : 200,
+      );
     return shell(
       renderPicks([...rows.values()], suppliers.list, names, {
         orderLabel,
@@ -7384,7 +8232,8 @@ async function orderFromList(
     );
   };
   if (!submission) return pick();
-  if (!mayMake) return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+  if (!mayMake && !mayWork)
+    return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
   const step = submission[BUY_STEP];
 
   const places = into.placeEntityId
@@ -7392,6 +8241,21 @@ async function orderFromList(
     : [];
   const currencyOf = (row: BuyingRow, supplierId: string) =>
     row.facts.suppliers.find((s) => s.supplierId === supplierId);
+  const workPlaces = plans?.placeEntityId
+    ? plans.placeEntityId === into.placeEntityId
+      ? places
+      : (await namesOf(plans.placeEntityId)).list
+    : [];
+  const worksIn = (works: readonly ReviewedWork[]) =>
+    made && plans
+      ? {
+          works: {
+            html: renderWorks(works, made, plans, workPlaces, workLabel),
+            making: keptWorks(works).length,
+            label: workLabel,
+          },
+        }
+      : {};
   /** What a line starts with, and where its price comes from. */
   const priced = (row: BuyingRow, supplierId: string, currency: string) => {
     const last = currencyOf(row, supplierId)?.last;
@@ -7412,6 +8276,16 @@ async function orderFromList(
     ];
     for (const { itemId, supplierId } of picks) {
       const row = rows.get(itemId);
+      const planned = made?.rows.get(itemId);
+      if (planned?.plan.act === 'make' && row?.proposed !== '0') {
+        if (!mayWork)
+          problems.push(`You may not make “${workLabel}” for ${row!.name}.`);
+        continue;
+      }
+      if (planned && !mayMake) {
+        problems.push(`You may not make “${orderLabel}” for ${row!.name}.`);
+        continue;
+      }
       const unknown = row && notProposed(row);
       if (unknown) problems.push(unknown);
       else if (!row || row.proposed === '0')
@@ -7427,7 +8301,24 @@ async function orderFromList(
         problems.push(`Choose another supplier for ${row.name}.`);
     }
     if (problems.length) return pick(problems);
-    const grouped = Map.groupBy(picks, (p) => p.supplierId);
+    const isMade = (itemId: string) =>
+      made?.rows.get(itemId)?.plan.act === 'make';
+    const works = picks
+      .filter((p) => isMade(p.itemId))
+      .map((p) =>
+        startWork(
+          made!.rows.get(p.itemId)!,
+          made!,
+          plans!,
+          read.today,
+          workPlaces,
+          rows.get(p.itemId)!.facts.mark,
+        ),
+      );
+    const grouped = Map.groupBy(
+      picks.filter((p) => !isMade(p.itemId)),
+      (p) => p.supplierId,
+    );
     const orders = [...grouped].map(([supplierId, chosen]): ReviewedOrder => {
       const own = chosen.map((p) => rows.get(p.itemId)!);
       const bought = own.flatMap((row) => currencyOf(row, supplierId) ?? []);
@@ -7462,6 +8353,7 @@ async function orderFromList(
       renderReview(orders, into, places, randomUUID(), {
         orderLabel,
         back: links.again,
+        ...worksIn(works),
       }),
     );
   }
@@ -7474,6 +8366,30 @@ async function orderFromList(
   const stale = typed.lines.filter((l) => {
     const row = rows.get(l.itemId);
     return row && basisOf(row) !== l.basis;
+  });
+  const workMark = (itemId: string) => {
+    const row = made?.rows.get(itemId);
+    return row && made
+      ? `${planBasis(row, made)}|${row.facts.mark}`
+      : undefined;
+  };
+  const staleWorks = sentWorks.filter((w) => workMark(w.itemId) !== w.basis);
+  const works = sentWorks.flatMap((w): ReviewedWork[] => {
+    const row = made?.rows.get(w.itemId);
+    if (!row || row.plan.act !== 'make' || row.plan.unclear) return [];
+    return [
+      {
+        made: row,
+        typed: staleWorks.includes(w)
+          ? {
+              ...w,
+              quantity: startWork(row, made!, plans!, '', [], '').typed
+                .quantity,
+              basis: workMark(w.itemId)!,
+            }
+          : w,
+      },
+    ];
   });
   const review = (): ReviewedOrder[] =>
     typed.orders.flatMap((head) => {
@@ -7511,12 +8427,13 @@ async function orderFromList(
     title?: string,
     nextKey = key,
   ) =>
-    orders.length
+    orders.length || works.length
       ? shell(
           renderReview(orders, into, places, nextKey, {
             orderLabel,
             back: links.again,
             problems,
+            ...worksIn(works),
             ...(title !== undefined && { title }),
           }),
           problems.length ? 422 : 200,
@@ -7530,40 +8447,79 @@ async function orderFromList(
   const CHANGED = 'Something changed while you read. Nothing was made';
   // The same form sent again names the drafts it made, as they are called now:
   // what was typed since is not taken over, and the page says so.
-  const madeIds = await gateway.made(view, key, typed.orders.length);
-  if (madeIds) {
-    const made: Named[] = [];
-    for (const recordId of madeIds) {
+  const madeIds = typed.orders.length
+    ? await gateway.made(view, key, typed.orders.length)
+    : null;
+  const workedIds = await gateway.worked(view, key, sentWorks.length);
+  if (madeIds || workedIds) {
+    const before: Named[] = [];
+    for (const [type, recordId] of [
+      ...(workedIds ?? []).map((id) => [plans!.entityId, id] as const),
+      ...(madeIds ?? []).map((id) => [into.entityId, id] as const),
+    ]) {
       const name = await recordDisplayName(
         view,
         surfaces,
         gateways,
-        into.entityId,
+        type,
         recordId,
         company,
       );
-      if (name) made.push({ recordId, name });
+      if (name) before.push({ recordId, name });
     }
-    return shell(renderMadeBefore(made, links));
+    return shell(
+      renderMadeBefore(before, {
+        ...links,
+        order: (recordId) =>
+          workPage && workedIds?.includes(recordId)
+            ? surfaceHref(workPage, recordId, false, context)
+            : links.order(recordId),
+      }),
+    );
   }
-  if (gone.length || stale.length)
+  if (gone.length || stale.length || staleWorks.length)
     return reviewed(
       [
-        ...new Set(
-          [...gone, ...stale].map((l) => changedWords(rows.get(l.itemId))),
-        ),
+        ...new Set([
+          ...[...gone, ...stale].map((l) => {
+            const planned = made?.rows.get(l.itemId);
+            return planned
+              ? `${itemName(planned)}: ${planned.plan.missing} still missing now, and that is its quantity now.`
+              : changedWords(rows.get(l.itemId));
+          }),
+          ...staleWorks.map((w) => {
+            const planned = made?.rows.get(w.itemId);
+            return planned
+              ? `${itemName(planned)}: ${planned.plan.missing} still to make now, and that is its quantity now.`
+              : 'An item you chose is not needed any more and was taken off.';
+          }),
+        ]),
       ],
       CHANGED,
     );
-  const problems = orderProblems(orders, into);
+  const problems = [
+    ...(plans ? workProblems(works, plans) : []),
+    ...(orders.length && (!plans || keptOrders(orders).length)
+      ? orderProblems(orders, into)
+      : []),
+    ...(plans && !keptOrders(orders).length && !keptWorks(works).length
+      ? ['Every line is 0, so there is no draft to make.']
+      : []),
+  ];
   if (problems.length || step === 'again') return reviewed(problems);
   try {
     const pressed = await gateway.make(
       view,
       company,
       key,
-      new Map(typed.lines.map((l) => [l.itemId, l.basis.split('|').at(-1)!])),
+      new Map(
+        [...typed.lines, ...sentWorks].map((l) => [
+          l.itemId,
+          l.basis.split('|').at(-1)!,
+        ]),
+      ),
       ordersToMake(orders, into),
+      made && plans ? worksToMake(works, made, plans) : [],
     );
     if (pressed.status === 'withheld')
       return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
@@ -7578,12 +8534,23 @@ async function orderFromList(
         workspaceContext,
         submission,
       );
-    return shell(renderMade(pressed.orders, names, links));
+    return shell(
+      renderMade(
+        pressed.orders,
+        names,
+        links,
+        (pressed.works ?? []).map(
+          (w) =>
+            `${workLink(w.recordId, w.name)}: ${String(w.lines)} ${w.lines === 1 ? 'part' : 'parts'}`,
+        ),
+        planning ? 'Back to the plan' : undefined,
+      ),
+    );
   } catch (error) {
     if (uncertainFailure(error)) throw error;
     const said =
       plainRefusalSentence(error) ??
-      into.createOperationIds
+      [...into.createOperationIds, ...(plans?.createOperationIds ?? [])]
         .map((id) => validationRefusalForOperation(view, id, error)?.message)
         .find(Boolean) ??
       ((error as { code?: unknown }).code === 'MODULE_FIELD_VALUE_INVALID'
@@ -7592,6 +8559,881 @@ async function orderFromList(
       'One of the orders was refused. Look at what you typed, or make this order on its own form to see why.';
     return reviewed([`Nothing was made. ${said}`]);
   }
+}
+
+// ---- BOOKS-MONTH-1: the parts of a normal month in the books ---------------
+/** Whether this List or record page has the part, in this release. */
+const booksPart = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  part: MonthlyBookPart,
+  surface: CompiledSurfaceDefinition,
+) => {
+  const entityId = surfaceSourceEntityId(view, surface);
+  return (
+    entityId !== null &&
+    hasMonthlyBook(view.projections.surface.payload, part, entityId)
+  );
+};
+const booksPath = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  company: string,
+  rest: Readonly<Record<string, string>>,
+  recordId?: string,
+) =>
+  `${surfaceHref(surface, recordId, false, { view, legalEntitySelection: [company] })}&${new URLSearchParams(rest).toString()}`;
+const booksPanel = (title: string, body: string) =>
+  `<section class="panel" aria-label="${escapeHtml(title)}"><h2>${escapeHtml(title)}</h2>${body}</section>`;
+const booksList = (sentences: readonly string[]) =>
+  `<ul>${sentences.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ul>`;
+
+/** The form that sets a repeating journal up, or changes it from a month on. */
+function renderRepeatForm(form: {
+  readonly step: 'setUp' | 'change';
+  readonly hidden: Readonly<Record<string, string>>;
+  readonly from: string;
+  readonly until: string;
+  readonly day: string;
+  readonly journal: RepeatedJournal;
+  readonly button: string;
+  /** It repeats already: a second one needs its own yes. */
+  readonly twice?: boolean;
+}): string {
+  const input = (name: string, label: string, value: string, more: string) =>
+    `<p><label>${escapeHtml(label)} <input name="${name}" value="${escapeHtml(value)}" ${more}></label></p>`;
+  return `<form method="post">${Object.entries(form.hidden)
+    .map(([name, value]) => buyingHidden(name, value))
+    .join(
+      '',
+    )}${input('repeatFrom', form.step === 'setUp' ? 'First month' : 'From this month on', form.from, 'type="month" required')}${input('repeatUntil', 'Last month', form.until, 'type="month" required')}${input('repeatDay', 'Day of the month', form.day, 'type="number" min="1" max="31" required')}${input('repeatMemo', 'Memo', form.journal.memo, 'maxlength="1000"')}${readyTable(
+    ['Account', 'Side', `Amount ${escapeHtml(form.journal.currency)}`],
+    form.journal.lines.map(
+      (line, at) =>
+        `<tr>${readyCell('Account', escapeHtml(line.account))}${readyCell('Side', line.side === 'D' ? 'Debit' : 'Credit')}${readyCell('Amount', `<input name="repeatAmount_${String(at)}" value="${escapeHtml(line.amount)}" inputmode="decimal" autocomplete="off" aria-label="Amount of line ${String(at + 1)}, ${escapeHtml(line.account)}">`)}</tr>`,
+    ),
+  )}<p>On its day each month stands ready as a journal. A person makes the draft and posts it. The 31st is the last day of a shorter month. Nothing is posted by itself.</p>${form.twice ? '<p><label><input type="checkbox" name="repeatTwice" value="yes" required> Yes, set up another one: while the other one runs, each month gets a second draft</label></p>' : ''}<p><button type="submit" name="${BOOKS_STEP}" value="${form.step}">${escapeHtml(form.button)}</button></p></form>`;
+}
+
+/**
+ * "Journals that repeat", beside the list of journal drafts: what is due, the
+ * press that makes the drafts, and what is set up. Each month is its own draft,
+ * so one that is refused is named and does not stop the others.
+ */
+async function repeatingJournalsPage(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+  workspaceContext: WorkspaceContextBar | null,
+  submission: SurfaceRuntimeSubmission | null,
+): Promise<SurfaceRuntimeResponse> {
+  const { selected, surfaces, navigation } = selection;
+  const gateway = gateways.repeatingJournals;
+  const companies = legalEntitySelectionForSurface(binding, url);
+  const beside =
+    gateway &&
+    selected.surfaceRole === 'list' &&
+    booksPart(view, 'repeatingJournal', selected) &&
+    companies.length === 1
+      ? await gateway.beside(view)
+      : null;
+  if (!gateway || !beside)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const company = companies[0]!;
+  const shell = (body: string, statusCode = 200) => ({
+    statusCode,
+    html: shellDocument(
+      view,
+      surfaces,
+      navigation,
+      selected,
+      body,
+      workspaceContext,
+    ),
+  });
+  const here = (rest: Readonly<Record<string, string>> = {}) =>
+    booksPath(view, selected, company, { [BOOKS]: REPEAT, ...rest });
+  const back = `<p><a href="${escapeHtml(here())}">Journals that repeat</a></p>`;
+  const record = surfaces.find(
+    (s) =>
+      s.surfaceRole === 'record' &&
+      s.lifecycle === 'active' &&
+      surfaceSourceEntityId(view, s) === beside.entityId,
+  );
+  const draftLink = (draftId: string, label: string) =>
+    record
+      ? `<a href="${escapeHtml(surfaceHref(record, draftId, false, { view, legalEntitySelection: [company] }))}">${escapeHtml(label)}</a>`
+      : escapeHtml(label);
+  const all = await gateway.read(view, company);
+  if (all === 'withheld')
+    return shell(
+      `<section class="panel" role="alert"><h1>Journals that repeat</h1><p>You may not see every journal of this company, so this page is not shown to you. Ask an owner of the business.</p></section>`,
+      403,
+    );
+  const mayMake =
+    (await gateways.operationGateway.previewTaskEligibility(
+      view,
+      beside.createOperationIds,
+      company,
+    )) === 'eligible';
+  const page = (
+    said: readonly string[] = [],
+    problems: readonly string[] = [],
+    now = all,
+  ) => {
+    const due = dueMonths(now);
+    const closed = now.repeats.flatMap((repeat) =>
+      repeat.months
+        .filter((m) => m.state === 'closed')
+        .map((month) => closedWords(repeat, month, now.closedThrough!)),
+    );
+    const early = beforeWords(now);
+    const shown = due.slice(0, MOST_MONTHS);
+    return shell(
+      `${buyingHeading('Journals that repeat')}${buyingNotes(problems, 'Not done')}${
+        said.length
+          ? `<section class="panel" role="status" aria-label="Done"><ul>${said.map((s) => `<li>${s}</li>`).join('')}</ul></section>`
+          : ''
+      }${booksPanel(
+        'Ready now',
+        shown.length
+          ? `${mayMake ? '<form method="post">' : ''}${readyTable(
+              ['Journal', 'Month', 'Date', 'Amount', 'Lines'],
+              shown.map(
+                ({ repeat, month }) =>
+                  `<tr>${readyCell('Journal', `${mayMake ? buyingHidden(`month_${repeat.repeatId}_${month.month}`, String(month.version)) : ''}${escapeHtml(month.journal.memo || repeatName(repeat))}`)}${readyCell('Month', escapeHtml(monthWords(month.month)))}${readyCell('Date', escapeHtml(month.day))}${readyCell('Amount', `<strong>${escapeHtml(movedBy(month.journal))}</strong>`)}${readyCell('Lines', lineWords(month.journal).map(escapeHtml).join('<br>'))}</tr>`,
+              ),
+            )}${due.length > shown.length ? `<p>${String(due.length - shown.length)} more stand ready after these.</p>` : ''}${
+              mayMake
+                ? `<p>Each becomes one journal draft with these lines. Nothing is posted.</p><p><button type="submit" name="${BOOKS_STEP}" value="make">${shown.length === 1 ? 'Make this draft' : `Make these ${String(shown.length)} drafts`}</button></p></form>`
+                : '<p>You may read this page but not make a journal draft.</p>'
+            }`
+          : '<p>No month is due that is not made already.</p>',
+      )}${closed.length ? booksPanel('Closed months', booksList(closed)) : ''}${early.length ? booksPanel('Before the books start', booksList(early)) : ''}${booksPanel(
+        'What is set up',
+        now.repeats.length
+          ? `${now.repeats
+              .map((repeat) => {
+                const [made, removed] = [false, true].map((gone) =>
+                  repeat.months.filter(
+                    (m) =>
+                      m.draftId !== undefined &&
+                      repeat.removed.includes(m.draftId) === gone,
+                  ),
+                ) as [RepeatMonth[], RepeatMonth[]];
+                return `<section aria-label="${escapeHtml(repeatName(repeat))}"><h3>${escapeHtml(repeatName(repeat))}</h3>${booksList(setUpWords(repeat.versions))}<p>${repeat.next ? `Next on ${escapeHtml(repeat.next)}.` : 'No month comes after these.'}${made.length ? ` Made: ${made.map((m) => draftLink(m.draftId!, monthWords(m.month))).join(', ')}.` : ''}${removed.length ? ` Removed: ${removed.map((m) => draftLink(m.draftId!, monthWords(m.month))).join(', ')}. The draft was archived, and the month is not made again.` : ''}</p>${mayMake ? `<p><a class="secondary-action" href="${escapeHtml(here({ change: repeat.repeatId }))}">Change or stop</a></p>` : ''}</section>`;
+              })
+              .join(
+                '',
+              )}${now.total > now.repeats.length ? `<p>Only the newest ${String(now.repeats.length)} of ${String(now.total)} are shown.</p>` : ''}`
+          : '<p>Nothing repeats yet. Open a journal and choose “Repeat this journal”.</p>',
+      )}<p><a href="${escapeHtml(surfaceHref(selected, undefined, false, { view, legalEntitySelection: [company] }))}">Back to ${escapeHtml(selected.label)}</a></p>`,
+      problems.length ? 422 : 200,
+    );
+  };
+
+  const denied = () => operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+  const journalId = url.searchParams.get('journal');
+  const changeId = url.searchParams.get('change');
+  const step = submission?.[BOOKS_STEP];
+  if (submission && !mayMake) return denied();
+
+  if (journalId !== null) {
+    if (!UUID_PATTERN.test(journalId) || !mayMake) return denied();
+    const found = await gateway.journal(view, company, journalId);
+    if (!found)
+      return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+    const stop = cannotRepeat(found);
+    const form = (
+      typed: Submitted,
+      problems: readonly string[],
+      now = all,
+      /** The database found one that this page does not list. */
+      twice = false,
+    ) => {
+      const after = monthsOn(monthOf(found.date || all.today), 1).slice(0, 7);
+      const already = repeatsAlready(now, journalId, typed.repeatKey);
+      const notes = [
+        ...(found.reverses
+          ? [
+              'This journal is reversed on a later day. The repeated ones are not: type “Reverse on” on each draft that needs it.',
+            ]
+          : []),
+        ...(found.leftOut.length
+          ? [
+              `Not copied, so fill it in on each draft: ${found.leftOut.map(stepFieldLabels(view)).join(', ')}.`,
+            ]
+          : []),
+      ];
+      return shell(
+        `${buyingHeading('Repeat this journal')}${buyingNotes(problems, 'Not yet')}${
+          stop
+            ? `<p>${escapeHtml(stop)}</p>`
+            : `${already.map((one) => booksPanel('This journal is set up to repeat already', `${booksList(setUpWords(one.versions))}<p><a class="secondary-action" href="${escapeHtml(here({ change: one.repeatId }))}">Change or stop</a></p>`)).join('')}${notes.length ? booksList(notes) : ''}${renderRepeatForm(
+                {
+                  step: 'setUp',
+                  twice: already.length > 0 || twice,
+                  hidden: { repeatKey: typed.repeatKey ?? randomUUID() },
+                  from: typed.repeatFrom ?? after,
+                  until: typed.repeatUntil ?? '',
+                  day: typed.repeatDay ?? dayOfMonth(found.date || all.today),
+                  journal: retyped(found.journal, typed),
+                  button: 'Repeat it each month',
+                },
+              )}`
+        }${back}`,
+        problems.length ? 422 : 200,
+      );
+    };
+    if (!submission) return form({}, []);
+    const key = submission.repeatKey ?? '';
+    if (step !== 'setUp' || stop || !UUID_PATTERN.test(key))
+      return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+    const typed = typedRepeat(submission, found.journal);
+    if ('problems' in typed) return form(submission, typed.problems);
+    if (
+      repeatsAlready(all, journalId, key).length &&
+      submission.repeatTwice !== 'yes'
+    )
+      return form(submission, [repeatRefusal(new Error('ledger.repeatTwice'))]);
+    try {
+      const put = await gateway.put(view, company, {
+        repeatId: key,
+        expected: 0,
+        source: journalId,
+        second: submission.repeatTwice === 'yes',
+        ...typed,
+      });
+      if (put === 'withheld') return denied();
+    } catch (error) {
+      if (uncertainFailure(error)) throw error;
+      // Somebody else may have set it up since the page was read.
+      const now = await gateway.read(view, company);
+      return form(
+        submission,
+        [repeatRefusal(error)],
+        now === 'withheld' ? all : now,
+        String((error as Error).message).endsWith('ledger.repeatTwice'),
+      );
+    }
+    return { statusCode: 303, html: '', location: here({ done: 'set' }) };
+  }
+
+  if (changeId !== null) {
+    const repeat = all.repeats.find((r) => r.repeatId === changeId);
+    const latest = repeat?.versions.at(-1);
+    const words = repeat?.versions.findLast((v) => v.journal);
+    if (!repeat || !latest || !words?.journal || !mayMake) return denied();
+    const first = firstOpenMonth(repeat);
+    const open = first.slice(0, 7);
+    // The accounts are those of every version: a change types only the rest.
+    const opens = spokenIn(repeat.versions, first) ?? words;
+    const form = (typed: Submitted, problems: readonly string[]) =>
+      shell(
+        `${buyingHeading(repeatName(repeat))}${buyingNotes(problems, 'Not yet')}${booksPanel(
+          'What is set up',
+          booksList(setUpWords(repeat.versions)),
+        )}${booksPanel(
+          'Change it from a month on',
+          renderRepeatForm({
+            step: 'change',
+            hidden: {
+              repeatVersion: String(latest.version),
+              repeatOpened: typed.repeatOpened ?? String(opens.version),
+            },
+            from: typed.repeatFrom ?? open,
+            until: typed.repeatUntil ?? lastMonthOf(repeat.versions, first),
+            day: typed.repeatDay ?? String(opens.day),
+            journal: retyped(opens.journal!, typed),
+            button: 'Change it from then on',
+          }),
+        )}${booksPanel(
+          'Stop it from a month on',
+          `<form method="post">${buyingHidden('repeatVersion', String(latest.version))}<p><label>Stop from this month on <input name="stopFrom" type="month" value="${escapeHtml(typed.stopFrom ?? open)}" required></label></p><p>Months before it still stand ready. Drafts that are made stay.</p><p><button type="submit" name="${BOOKS_STEP}" value="stop">Stop it</button></p></form>`,
+        )}${back}`,
+        problems.length ? 422 : 200,
+      );
+    if (!submission) return form({}, []);
+    const expected = Number(submission.repeatVersion);
+    if (
+      !['change', 'stop'].includes(step ?? '') ||
+      !Number.isSafeInteger(expected) ||
+      expected < 1
+    )
+      return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+    const typed = typedRepeat(submission, words.journal);
+    if (step === 'change' && 'problems' in typed)
+      return form(submission, typed.problems);
+    if (step === 'stop' && !isMonth(submission.stopFrom))
+      return form(submission, ['Choose the month to stop from.']);
+    if (
+      !('problems' in typed) &&
+      step === 'change' &&
+      expected === latest.version &&
+      submission.repeatYes !== 'yes'
+    ) {
+      // The figures typed over are those of the version the form showed.
+      const opened = Number(submission.repeatOpened);
+      const undone = undoneWords(
+        repeat.versions,
+        { ...typed, version: expected + 1 },
+        Number.isSafeInteger(opened) ? opened : 0,
+      );
+      if (undone.length)
+        return shell(
+          `${buyingHeading(repeatName(repeat))}<section class="panel" role="alert" aria-label="This change undoes something"><h2>This change undoes something that is set up</h2>${booksList(undone)}</section><form method="post">${Object.entries(
+            submission,
+          )
+            .filter(
+              ([name]) => name === 'repeatVersion' || REPEAT_FIELD.test(name),
+            )
+            .map(([name, value]) => buyingHidden(name, value))
+            .join(
+              '',
+            )}${buyingHidden('repeatYes', 'yes')}<p>Nothing is changed yet. To keep one of these months as it is, go back, end this change before it, and set the later months up again after it.</p><p><button type="submit" name="${BOOKS_STEP}" value="change">Yes, change these months too</button></p></form><p><a href="${escapeHtml(here({ change: repeat.repeatId }))}">Go back and change nothing</a></p>`,
+          422,
+        );
+    }
+    try {
+      const put = await gateway.put(view, company, {
+        repeatId: repeat.repeatId,
+        expected,
+        source: repeat.repeatId,
+        ...(step === 'change' && !('problems' in typed)
+          ? typed
+          : {
+              from: `${submission.stopFrom!}-01`,
+              until: null,
+              day: words.day,
+              journal: null,
+            }),
+      });
+      if (put === 'withheld') return denied();
+    } catch (error) {
+      if (uncertainFailure(error)) throw error;
+      return form(submission, [repeatRefusal(error, undefined, true)]);
+    }
+    return { statusCode: 303, html: '', location: here({ done: step! }) };
+  }
+
+  if (!submission) {
+    const done = url.searchParams.get('done');
+    return page(
+      done === 'set'
+        ? ['It repeats from now on, as it stands below.']
+        : done === 'change'
+          ? ['It is changed, as it stands below. What was made stays.']
+          : done === 'stop'
+            ? ['It is stopped, as it stands below. What was made stays.']
+            : [],
+    );
+  }
+  const wanted = Object.entries(submission).flatMap(([name, version]) => {
+    const match = /^month_([0-9a-f-]{36})_(\d{4}-\d{2}-01)$/u.exec(name);
+    return match && /^\d{1,4}$/u.test(version)
+      ? [{ repeatId: match[1]!, month: match[2]!, version: Number(version) }]
+      : [];
+  });
+  if (step !== 'make' || !wanted.length || wanted.length > MOST_MONTHS)
+    return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+  const said: string[] = [];
+  const refused: string[] = [];
+  for (const one of wanted.sort((a, b) => (a.month < b.month ? -1 : 1))) {
+    const repeat = all.repeats.find((r) => r.repeatId === one.repeatId);
+    const made = await gateway.make(view, company, one);
+    if (made === 'withheld') return denied();
+    if (made.status === 'refused' && uncertainFailure(made.error))
+      throw made.error;
+    const words = madeWords(
+      repeat ? repeatName(repeat) : 'A journal',
+      one.month,
+      made,
+    );
+    if (made.status === 'refused') refused.push(words);
+    else
+      said.push(
+        `${escapeHtml(words)} ${draftLink(made.draftId, 'Open the draft')}`,
+      );
+  }
+  const after = await gateway.read(view, company);
+  return page(said, refused, after === 'withheld' ? all : after);
+}
+type Submitted = Readonly<Record<string, string | undefined>>;
+/** What a change form sends on to its second yes. */
+const REPEAT_FIELD = /^repeat(?:From|Until|Day|Memo|Opened|Amount_\d{1,2})$/u;
+/** The lines with what was typed over them, for a form that is shown again. */
+const retyped = (journal: RepeatedJournal, typed: Submitted) => ({
+  ...journal,
+  memo: typed.repeatMemo ?? journal.memo,
+  lines: journal.lines.map((line, at) => ({
+    ...line,
+    amount: typed[`repeatAmount_${String(at)}`] ?? line.amount,
+  })),
+});
+/**
+ * "Pay several bills", beside the list of supplier payments: tick open bills,
+ * read one payment for each supplier, confirm once. The review is the press
+ * itself, undone (payment-run.ts); a bill that was paid or changed meanwhile is
+ * left out in words, and the new totals need a new yes.
+ */
+async function paymentRunPage(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+  workspaceContext: WorkspaceContextBar | null,
+  submission: SurfaceRuntimeSubmission | null,
+): Promise<SurfaceRuntimeResponse> {
+  const { selected, surfaces, navigation } = selection;
+  const gateway = gateways.paymentRun;
+  const companies = legalEntitySelectionForSurface(binding, url);
+  const entityId = surfaceSourceEntityId(view, selected);
+  const beside =
+    gateway &&
+    entityId !== null &&
+    selected.surfaceRole === 'list' &&
+    booksPart(view, 'paymentRun', selected) &&
+    companies.length === 1
+      ? await gateway.beside(view, entityId)
+      : null;
+  if (!gateway || !beside || entityId === null)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const company = companies[0]!;
+  const context = { view, legalEntitySelection: [company] };
+  const shell = (body: string, statusCode = 200) => ({
+    statusCode,
+    html: shellDocument(
+      view,
+      surfaces,
+      navigation,
+      selected,
+      body,
+      workspaceContext,
+    ),
+  });
+  const here = booksPath(view, selected, company, { [BOOKS]: PAY });
+  const list = `<p><a href="${escapeHtml(surfaceHref(selected, undefined, false, context))}">Back to ${escapeHtml(selected.label)}</a></p>`;
+  const recordLink = (type: string, recordId: string, label: string) => {
+    const page = surfaces.find(
+      (s) =>
+        s.surfaceRole === 'record' &&
+        s.lifecycle === 'active' &&
+        surfaceSourceEntityId(view, s) === type,
+    );
+    return page
+      ? `<a href="${escapeHtml(surfaceHref(page, recordId, false, context))}">${escapeHtml(label)}</a>`
+      : escapeHtml(label);
+  };
+  const open = await gateway.bills(view, company, entityId);
+  if (open === 'withheld')
+    return shell(
+      `<section class="panel" role="alert"><h1>Pay several bills</h1><p>You may not see every open bill of this company, so this page is not shown to you. Ask an owner of the business.</p></section>${list}`,
+      403,
+    );
+  const mayPay =
+    (await gateways.operationGateway.previewTaskEligibility(
+      view,
+      beside.operationIds,
+      company,
+    )) === 'eligible';
+  const names = new Map<string, string>();
+  const nameSuppliers = async (ids: readonly string[]) => {
+    for (const recordId of ids)
+      if (!names.has(recordId))
+        names.set(
+          recordId,
+          (await recordDisplayName(
+            view,
+            surfaces,
+            gateways,
+            beside.supplierEntityId,
+            recordId,
+            company,
+          )) ?? 'Supplier: name not shown',
+        );
+  };
+  const supplier = (id: string) => names.get(id) ?? 'A supplier';
+
+  const pick = async (
+    problems: readonly string[] = [],
+    ticked: ReadonlySet<string> = new Set(),
+    date = open.today,
+  ) => {
+    await nameSuppliers(open.bills.map((b) => b.supplierId));
+    const due = open.bills.filter((b) => (dueBy(b) ?? '') <= open.today);
+    const later = open.bills.filter((b) => (dueBy(b) ?? '') > open.today);
+    const table = (bills: readonly OpenBill[]) =>
+      readyTable(
+        [
+          ...(mayPay ? ['Pay'] : []),
+          'Supplier',
+          'Bill',
+          'Due',
+          'Billed',
+          'Still to pay',
+        ],
+        bills.map(
+          (bill) =>
+            `<tr>${mayPay ? readyCell('Pay', `<input type="checkbox" name="${BILL}${bill.billId}" value="${String(bill.revision)}" aria-label="${escapeHtml(`Pay ${billName(bill)} of ${supplier(bill.supplierId)}, ${money(bill.currency, bill.balance)}`)}"${ticked.has(bill.billId) ? ' checked' : ''}>`) : ''}${readyCell('Supplier', escapeHtml(supplier(bill.supplierId)))}${readyCell('Bill', recordLink(bill.entityId, bill.billId, billName(bill)))}${readyCell('Due', escapeHtml(bill.due ?? (bill.date ? `${bill.date} (its own date; it names no due date)` : 'No date')))}${readyCell('Billed', escapeHtml(money(bill.currency, bill.total)))}${readyCell('Still to pay', `<strong>${escapeHtml(money(bill.currency, bill.balance))}</strong>`)}</tr>`,
+        ),
+      );
+    const sum = (bills: readonly OpenBill[]) =>
+      escapeHtml(
+        sumWords(
+          bills.map((b) => ({ currency: b.currency, amount: b.balance })),
+        ),
+      );
+    return shell(
+      `${buyingHeading('Pay several bills')}${buyingNotes(problems, 'Nothing was paid')}${
+        open.bills.length
+          ? `${mayPay ? '<form method="post">' : ''}${booksPanel(
+              'Due now',
+              due.length
+                ? `${table(due)}<p>In all: ${sum(due)}.</p>`
+                : '<p>No open bill is due today.</p>',
+            )}${later.length ? booksPanel('Due later', `${table(later)}<p>In all: ${sum(later)}.</p>`) : ''}${open.total > open.bills.length ? `<p>Only the ${String(open.bills.length)} due first of ${String(open.total)} open bills are shown.</p>` : ''}${
+              mayPay
+                ? `<p><label>Payment date <input type="date" name="payDate" value="${escapeHtml(date)}" max="${escapeHtml(open.today)}" required></label></p><p>Tick what to pay. Each bill is paid whole. All payments of one press leave the same account: tick bills that are paid from another account in the next press. Next you read one payment for each supplier. Nothing is paid yet.</p><p><button type="submit" name="${BOOKS_STEP}" value="review">Read the payments</button></p></form>`
+                : '<p>You may read this page but not make, issue and use a payment.</p>'
+            }`
+          : booksPanel('Due now', '<p>No supplier bill is open.</p>')
+      }${list}`,
+      problems.length ? 422 : 200,
+    );
+  };
+  if (!submission) return pick();
+  if (!mayPay) return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+
+  const step = submission[BOOKS_STEP];
+  const { payDate, payKey, payDigest, payAccount } = submission;
+  const ticked = tickedBills(submission);
+  const cashAccount =
+    payAccount !== undefined && UUID_PATTERN.test(payAccount)
+      ? payAccount
+      : null;
+  if (
+    (step !== 'review' && step !== 'pay') ||
+    (step === 'pay' &&
+      (!payKey ||
+        !UUID_PATTERN.test(payKey) ||
+        !/^[0-9a-f]{64}$/u.test(payDigest ?? '')))
+  )
+    return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
+  const again = (problems: readonly string[]) =>
+    pick(
+      problems,
+      new Set(ticked.map((t) => t.billId)),
+      isDay(payDate) ? payDate : open.today,
+    );
+  if (!ticked.length) return again(['Tick the bills to pay first.']);
+  if (ticked.length > MOST_BILLS)
+    return again([`Tick at most ${String(MOST_BILLS)} bills at a time.`]);
+  const wrongDay = payDateProblem(payDate, open.today);
+  if (wrongDay !== null || payDate === undefined)
+    return again([wrongDay ?? '']);
+
+  /** The rehearsed review of these bills, or why there is none. */
+  const review = async (
+    bills: readonly { readonly billId: string; readonly revision: number }[],
+    left: readonly string[],
+    title: string,
+  ): Promise<SurfaceRuntimeResponse> => {
+    const read = await gateway.review(view, company, entityId, {
+      bills,
+      date: payDate,
+      cashAccount,
+    });
+    const hidden = (
+      kept: readonly { readonly billId: string; readonly revision: number }[],
+    ) =>
+      `${buyingHidden('payDate', payDate)}${kept.map((b) => buyingHidden(`${BILL}${b.billId}`, String(b.revision))).join('')}`;
+    if (read.status === 'account')
+      return shell(
+        `${buyingHeading('Choose the account')}${buyingNotes(left, title)}<form method="post">${hidden(bills)}<fieldset class="choice-list"><legend>This company has more than one cash account. Which one do these payments leave?</legend>${read.choices.map((c) => `<label><input type="radio" name="payAccount" value="${escapeHtml(c.accountId)}" required> ${escapeHtml(`${c.code} ${c.label}`)}</label>`).join('')}</fieldset><p><button type="submit" name="${BOOKS_STEP}" value="review">Read the payments</button></p></form><p><a href="${escapeHtml(here)}">Choose other bills</a></p>`,
+      );
+    if (read.status === 'left') {
+      const gone = leftWords(read.billIds);
+      const kept = bills.filter((b) => !read.billIds.includes(b.billId));
+      return kept.length && !left.length
+        ? review(kept, gone, 'Left out')
+        : again([...left, ...gone]);
+    }
+    if (read.status === 'tooMany')
+      return again([
+        `These bills are of ${String(read.payments)} suppliers and currencies. One press pays at most ${String(MOST_PAYMENTS)}: tick fewer.`,
+      ]);
+    if (read.status === 'withheld')
+      return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+    if (read.status === 'refused') return again([await refusedWords(read)]);
+    if (read.status !== 'ready')
+      return again(['The bills changed while they were read. Try again.']);
+    await nameSuppliers(read.payments.map((p) => p.supplierId));
+    return shell(
+      `${buyingHeading('Read the payments')}${left.length ? `<section class="panel" role="alert" aria-label="${escapeHtml(title)}"><h2>${escapeHtml(title)}</h2>${booksList(left)}</section>` : ''}<section class="panel" data-confirmation-step="preview" aria-label="Totals"><h2>${escapeHtml(`${String(read.payments.length)} ${read.payments.length === 1 ? 'payment' : 'payments'}, ${sumWords(read.payments)}`)}</h2>${readyTable(
+        ['Supplier', 'Bills', 'Payment'],
+        read.payments.map(
+          (p) =>
+            `<tr>${readyCell('Supplier', escapeHtml(supplier(p.supplierId)))}${readyCell('Bills', p.bills.map((b) => escapeHtml(`${billName(b)}: ${money(b.currency, b.balance)}`)).join('<br>'))}${readyCell('Payment', `<strong>${escapeHtml(money(p.currency, p.amount))}</strong>`)}</tr>`,
+        ),
+      )}</section>${read.payments
+        .map((p) =>
+          booksPanel(
+            `In the books: ${supplier(p.supplierId)}`,
+            `<p>${escapeHtml(p.summary)}</p>${p.rows.length ? reviewPairs(p.columns, p.rows) : ''}`,
+          ),
+        )
+        .join(
+          '',
+        )}<form method="post">${hidden(bills)}${cashAccount ? buyingHidden('payAccount', cashAccount) : ''}${buyingHidden('payKey', randomUUID())}${buyingHidden('payDigest', read.digest)}<p>${escapeHtml(`One payment for each supplier, dated ${payDate}, issued into the books and used on its bills. All of them are made, or none. No bank file is made and nothing is sent: move the money at your bank.`)}</p><p><button class="primary-action" type="submit" name="${BOOKS_STEP}" value="pay">${escapeHtml(`Confirm: pay ${sumWords(read.payments)}`)}</button></p></form><p><a href="${escapeHtml(here)}">Choose other bills</a></p>`,
+      left.length ? 422 : 200,
+    );
+  };
+  /** Bills that are not as they were read, by what stands there now. */
+  const leftWords = (billIds: readonly string[]) =>
+    billIds.map((id) => {
+      const now = open.bills.find((b) => b.billId === id);
+      return now
+        ? `${billName(now)} changed since you read it: ${money(now.currency, now.balance)} is still to pay. It is left out; tick it again to pay it.`
+        : 'A bill you ticked is not open any more: it was paid or voided meanwhile. It is left out.';
+    });
+  const refusedWords = async (read: {
+    readonly supplierId: string | null;
+    readonly error: unknown;
+  }) => {
+    if (uncertainFailure(read.error)) throw read.error;
+    if (!read.supplierId)
+      return `No payment was made: ${runRefusal(read.error)}`;
+    await nameSuppliers([read.supplierId]);
+    return `No payment was made. The one to ${supplier(read.supplierId)} was stopped: ${runRefusal(read.error)}`;
+  };
+  if (step === 'review') return review(ticked, [], 'Left out');
+
+  const paid = await gateway.pay(
+    view,
+    company,
+    entityId,
+    payKey!,
+    { bills: ticked, date: payDate, cashAccount },
+    payDigest!,
+  );
+  switch (paid.status) {
+    case 'paid':
+      await nameSuppliers(paid.payments.map((p) => p.supplierId));
+      return shell(
+        `${buyingHeading('Paid')}<section class="panel" role="status" aria-label="Paid"><h2>${escapeHtml(`${String(paid.payments.length)} ${paid.payments.length === 1 ? 'payment' : 'payments'}, ${sumWords(paid.payments)}`)}</h2><ul>${paid.payments.map((p) => `<li>${recordLink(entityId, p.paymentId, `${supplier(p.supplierId)}: ${money(p.currency, p.amount)}`)} for ${escapeHtml(p.bills.map(billName).join('; '))}</li>`).join('')}</ul><p>They are in the books and used on their bills. Nothing was sent to a bank.</p></section><p><a href="${escapeHtml(here)}">Pay more bills</a></p>${list}`,
+      );
+    case 'before':
+      return shell(
+        `${buyingHeading('Paid before')}<section class="panel" role="status" aria-label="Paid before"><p>This form was sent before and made these payments then. Nothing was paid again.</p><ul>${paid.paymentIds.map((id, at) => `<li>${recordLink(entityId, id, `Payment ${String(at + 1)}`)}</li>`).join('')}</ul></section><p><a href="${escapeHtml(here)}">Pay more bills</a></p>${list}`,
+      );
+    case 'left': {
+      const kept = ticked.filter((b) => !paid.billIds.includes(b.billId));
+      const gone = leftWords(paid.billIds);
+      return kept.length
+        ? review(
+            kept,
+            [...gone, 'Read the new totals below, then confirm again.'],
+            'Nothing was paid yet',
+          )
+        : again(gone);
+    }
+    case 'changed':
+      return review(
+        ticked,
+        [
+          'What the books would take changed since you read it. Read it again below, then confirm.',
+        ],
+        'Nothing was paid yet',
+      );
+    case 'refused':
+      return again([await refusedWords(paid)]);
+    case 'withheld':
+      return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+    default:
+      return again(['Choose the account and read the payments again.']);
+  }
+}
+
+/** "Cash flow statement" of one company, beside its record page. */
+async function cashFlowPage(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  url: URL,
+  workspaceContext: WorkspaceContextBar | null,
+): Promise<SurfaceRuntimeResponse> {
+  const { selected, surfaces, navigation } = selection;
+  const gateway = gateways.cashFlow;
+  const entityId = surfaceSourceEntityId(view, selected);
+  const company = url.searchParams.get('record') ?? '';
+  if (
+    !gateway ||
+    entityId === null ||
+    selected.surfaceRole !== 'record' ||
+    !booksPart(view, 'cashFlow', selected) ||
+    !UUID_PATTERN.test(company)
+  )
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const shell = (body: string, statusCode = 200) => ({
+    statusCode,
+    html: shellDocument(
+      view,
+      surfaces,
+      navigation,
+      selected,
+      body,
+      workspaceContext,
+    ),
+  });
+  const back = `<p><a href="${escapeHtml(surfaceHref(selected, company, false, { view, legalEntitySelection: [] }))}">Back to the company</a></p>`;
+  const [from, through] = ['from', 'through'].map(
+    (name) => url.searchParams.get(name) || undefined,
+  );
+  const wrong =
+    [from, through].some((day) => day !== undefined && !isDay(day)) ||
+    (from !== undefined && through !== undefined && from > through);
+  const flow = wrong
+    ? null
+    : await gateway.read(view, entityId, company, {
+        ...(from !== undefined && { from }),
+        ...(through !== undefined && { through }),
+      });
+  if (!wrong && flow === null)
+    return shell(
+      `<section class="panel" role="alert"><h1>Cash flow statement</h1><p>There is nothing to show: the books of this company have not started by that day, or you may not read them.</p></section>${back}`,
+      (await gateway.mayRead(view, entityId, company)) ? 200 : 403,
+    );
+  const shown = flow === null || flow === 'narrow' ? null : flow;
+  const form = `<form method="get" action="/">${[...url.searchParams]
+    .filter(([name]) => name !== 'from' && name !== 'through')
+    .map(([name, value]) => buyingHidden(escapeHtml(name), value))
+    .join(
+      '',
+    )}<p><label>From <input type="date" name="from" value="${escapeHtml(shown?.from ?? from ?? '')}"></label> <label>Through <input type="date" name="through" value="${escapeHtml(shown?.through ?? through ?? '')}"></label> <button type="submit">Show</button></p></form>`;
+  if (!shown)
+    return shell(
+      `${buyingHeading('Cash flow statement')}${buyingNotes([wrong ? 'Give the first and the last day, the first one not after the last.' : 'There are too many accounts to show at once. Choose a shorter period.'], 'Not shown')}${form}${back}`,
+      422,
+    );
+  const table = (
+    heads: readonly string[],
+    rows: readonly (readonly string[])[],
+  ) =>
+    readyTable(
+      heads,
+      rows.map(
+        (row, at) =>
+          `<tr>${row
+            .map((value, i) =>
+              readyCell(
+                heads[i]!,
+                at === rows.length - 1
+                  ? `<strong>${escapeHtml(value)}</strong>`
+                  : escapeHtml(value),
+              ),
+            )
+            .join('')}</tr>`,
+      ),
+    );
+  const tables = cashFlowTables(shown);
+  const mixed = mixedWords(shown);
+  return shell(
+    `${buyingHeading('Cash flow statement')}${form}<p>${escapeHtml(`${shown.from} to ${shown.through}. Books start ${shown.booksStart}, closed through ${shown.closedThrough ?? 'no day yet'}.`)}</p>${
+      tables.length
+        ? tables
+            .map(
+              (one) =>
+                `${booksPanel(`Money in and out, ${one.currency}`, `${table(['Kind', 'In', 'Out', 'Together'], one.kinds)}<p${one.balanced ? '' : ' role="alert"'}>${escapeHtml(one.check)}</p>`)}${booksPanel(`The accounts, ${one.currency}`, table(['Account', 'At the start', 'Movement', 'At the end'], one.accounts))}`,
+            )
+            .join('')
+        : '<p>No money moved up to this day.</p>'
+    }${mixed.length ? booksPanel('Not sorted', `<p>These entries hold money for more than one kind, so nobody can say which part was for what. They are counted under their own name.</p>${booksList(mixed)}`) : ''}<p>From the entries of the company’s own cash, bank and undeposited accounts, by the day of each entry. Money received counts on the day it is received; banking it, or moving it between own accounts, counts nowhere. A voided payment is taken off on the day it was voided, on the side where it stood.</p>${back}`,
+  );
+}
+
+/** One address for each part; another word is no page. */
+const booksPage: typeof repeatingJournalsPage = async (...at) => {
+  const part = at[4].searchParams.get(BOOKS);
+  return part === REPEAT
+    ? repeatingJournalsPage(...at)
+    : part === PAY
+      ? paymentRunPage(...at)
+      : part === CASH && at[6] === null
+        ? cashFlowPage(at[0], at[1], at[2], at[4], at[5])
+        : renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+};
+
+/** The links a List or a record page gets for the parts beside it. */
+async function booksLinks(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  /** The one company chosen; null with none or several. */
+  company: string | null,
+  record: SemanticRecordDto | undefined,
+): Promise<readonly BooksLink[]> {
+  const { selected, surfaces } = selection;
+  const links: BooksLink[] = [];
+  const entityId = surfaceSourceEntityId(view, selected);
+  // The company's own page: its record is the company.
+  if (
+    gateways.cashFlow &&
+    entityId !== null &&
+    selected.surfaceRole === 'record' &&
+    record &&
+    !record.archived &&
+    booksPart(view, 'cashFlow', selected) &&
+    (await gateways.cashFlow.mayRead(view, entityId, record.recordId))
+  )
+    links.push({
+      href: `${surfaceHref(selected, record.recordId, false, { view, legalEntitySelection: company === null ? [] : [company] })}&${BOOKS}=${CASH}`,
+      label: 'Cash flow statement',
+    });
+  if (company === null) return links;
+  if (
+    gateways.repeatingJournals &&
+    booksPart(view, 'repeatingJournal', selected)
+  ) {
+    const list = surfaces.find(
+      (s) =>
+        s.surfaceRole === 'list' &&
+        s.lifecycle === 'active' &&
+        surfaceSourceEntityId(view, s) === entityId,
+    );
+    const all = await gateways.repeatingJournals
+      .read(view, company)
+      .catch(() => 'withheld' as const);
+    if (list && all !== 'withheld') {
+      const due = dueMonths(all).length;
+      if (selected.surfaceRole === 'list')
+        links.push({
+          href: booksPath(view, list, company, { [BOOKS]: REPEAT }),
+          label: `Journals that repeat${due ? ` (${String(due)} ready now)` : ''}`,
+        });
+      else if (record && !record.archived)
+        links.push({
+          href: booksPath(view, list, company, {
+            [BOOKS]: REPEAT,
+            journal: record.recordId,
+          }),
+          label: 'Repeat this journal',
+        });
+    }
+  }
+  if (
+    gateways.paymentRun &&
+    entityId !== null &&
+    selected.surfaceRole === 'list' &&
+    booksPart(view, 'paymentRun', selected) &&
+    (await gateways.paymentRun.beside(view, entityId))
+  )
+    links.push({
+      href: booksPath(view, selected, company, { [BOOKS]: PAY }),
+      label: 'Pay several bills',
+    });
+  return links;
 }
 
 const checkPath = (
@@ -8828,6 +10670,50 @@ async function submitSurfaceRuntimeIntentInContext(
       submission,
     );
   }
+  if (Object.hasOwn(submission, BILLS_STEP)) {
+    if (!sameOrigin || fragment)
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
+    const url = new URL(requestUrl, 'http://surface-runtime.local');
+    return bringInBills(
+      view,
+      gateways,
+      selection,
+      binding,
+      url,
+      await loadWorkspaceContextBar(
+        view,
+        selection,
+        binding,
+        gateways.queryGateway,
+        legalEntitySelectionForSurface(binding, url),
+        url,
+        entry,
+      ),
+      submission,
+    );
+  }
+  if (Object.hasOwn(submission, BOOKS_STEP)) {
+    if (!sameOrigin || fragment)
+      return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
+    const url = new URL(requestUrl, 'http://surface-runtime.local');
+    return booksPage(
+      view,
+      gateways,
+      selection,
+      binding,
+      url,
+      await loadWorkspaceContextBar(
+        view,
+        selection,
+        binding,
+        gateways.queryGateway,
+        legalEntitySelectionForSurface(binding, url),
+        url,
+        entry,
+      ),
+      submission,
+    );
+  }
   if (Object.hasOwn(submission, BUY_STEP)) {
     if (!sameOrigin || fragment)
       return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
@@ -10011,6 +11897,32 @@ async function submitSurfaceRuntimeIntentInContext(
       .catch(() => null);
     return { step, declined };
   };
+  // BILLED-STANDS-1: a move that closes work billed in part asks first, on a
+  // page of its own; the answer goes along with the yes.
+  let restYes: BilledRestYes | undefined;
+  if (operation.transition && !submission.confirmationGrant) {
+    const rest = await restBeforeMove(
+      view,
+      gateways.unbilledLines,
+      operation.operationId,
+      submission.recordId,
+      legalEntitySelectionForSurface(
+        binding,
+        new URL(requestUrl, 'http://surface-runtime.local'),
+      )[0],
+    );
+    if (rest.status === 'open') {
+      restYes =
+        submission[REST_SEEN_FIELD] === rest.seen
+          ? (typedRestOf(submission) ?? undefined)
+          : undefined;
+      if (!restYes)
+        return {
+          statusCode: 200,
+          html: restQuestion(operation.label, submission, requestUrl, rest),
+        };
+    }
+  }
   const showMoveReview = async (
     note?: string,
     moveArguments?: Readonly<
@@ -10054,6 +11966,7 @@ async function submitSurfaceRuntimeIntentInContext(
         moveArguments,
         drafts.describe,
         at,
+        restYes,
       );
     try {
       let prepared = await reviewAt(stated);
@@ -10618,6 +12531,7 @@ async function submitSurfaceRuntimeIntentInContext(
         );
       return operationDiagnostic('OPERATION_CONFIRMATION_REQUIRED', 422);
     }
+    restYes = billedRestYes(input[BILLED_REST]) ?? undefined;
     // DELIVER-UNIT-1: a time that is typed is never dropped: Confirm does what
     // was reviewed only when that is what the page still says.
     const asked = linked && unreviewedTime(submission, input.linkedSteps);
@@ -11089,8 +13003,10 @@ async function submitSurfaceRuntimeIntentInContext(
       surface: selection.selected,
       surfaces: selection.surfaces,
     }) === true ||
+    // WAITING-STOCK-1: and a hold's, which says who has the goods now.
     (intent === 'command' &&
-      selection.selected.composition &&
+      (selection.selected.composition ||
+        result.readBack.entityId.endsWith(':entity.reservation')) &&
       pageRecordId === result.readBack.recordId)
   )
     // A composed record page refreshes its bound reads. Commands sent without
@@ -11464,8 +13380,17 @@ function renderSelectedSurface(
     (data.status === 'READY' && data.linksToSend
       ? `<p><a class="secondary-action" href="${escapeHtml(data.linksToSend.href)}">${LINKS_TO_SEND_TITLE} (${String(data.linksToSend.count)})</a></p>`
       : '') +
+    (data.status === 'READY' && data.openingBills
+      ? `<p><a class="secondary-action" href="${escapeHtml(data.openingBills)}">Open bills at the start day</a></p>`
+      : '') +
+    (data.status === 'READY' && data.books
+      ? `<p>${data.books.map((one) => `<a class="secondary-action" href="${escapeHtml(one.href)}">${escapeHtml(one.label)}</a>`).join(' ')}</p>`
+      : '') +
     (data.status === 'READY' && data.orderFromList
       ? `<p><a class="secondary-action" href="${escapeHtml(data.orderFromList)}">Order from this list</a></p>`
+      : '') +
+    (data.status === 'READY' && data.planForMade
+      ? `<p><a class="secondary-action" href="${escapeHtml(data.planForMade)}">Plan for made parts</a></p>`
       : '');
   const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}${withheldFieldsNote(view, selected)}${ownStartNote(selected)}${bookedDatesNote(view, selected)}${billing}
     <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}" data-surface-id="${escapeHtml(selected.surfaceId)}">
@@ -12301,11 +14226,24 @@ function labelShown(
 }
 
 async function recordPickerOptions(
+  ...asked: Parameters<typeof recordNames>
+): Promise<RecordPickerEnumeration | null> {
+  const names = await recordNames(...asked);
+  return names === 'withheld' ? null : names;
+}
+
+/** One page of the names of a list; 'withheld' when this person may see the
+ * records but not what they are called, or none at all. */
+async function recordNames(
   view: RuntimeViewContract.RequestRuntimeView,
   target: PickerListSurface,
   queryGateway: SemanticQueryGateway,
   legalEntitySelection: readonly string[],
-): Promise<RecordPickerEnumeration | null> {
+  search = '',
+  cursor: string | null = null,
+): Promise<
+  (RecordPickerEnumeration & { nextCursor: string | null }) | 'withheld' | null
+> {
   if (target.binding.query.queryType === 'aggregate') return null;
   // Labels only: a List read with per-row figures is enumerated through the
   // entity's plain list query, under that query's own company operand.
@@ -12323,12 +14261,12 @@ async function recordPickerOptions(
         arguments: {
           includeArchived: false,
           list: {
-            cursor: null,
+            cursor,
             matchMode: 'substring',
             pageSize: query.maximumResultCount,
             relationLabels: [],
             schemaVersion: SHARED_LIST_QUERY_VERSION,
-            search: '',
+            search,
             sort: [],
           },
           ...(scope
@@ -12343,7 +14281,7 @@ async function recordPickerOptions(
     if (result.outcome !== 'exact') return null;
     const shared = requireSharedListResult(result);
     const displayFieldId = target.binding.displayFieldId;
-    if (!labelShown(shared.records, displayFieldId)) return null;
+    if (!labelShown(shared.records, displayFieldId)) return 'withheld';
     const options = shared.records
       .map((record) => {
         const displayValue = displayFieldId
@@ -12367,10 +14305,11 @@ async function recordPickerOptions(
       .sort((left, right) => left.label.localeCompare(right.label));
     return Object.freeze({
       hasMore: shared.listCoverage.hasMore,
+      nextCursor: shared.listCoverage.nextCursor,
       options: Object.freeze(options),
     });
-  } catch {
-    return null;
+  } catch (error) {
+    return error instanceof SemanticQueryPolicyDeniedError ? 'withheld' : null;
   }
 }
 
@@ -12542,6 +14481,10 @@ function operationInput(
     : {
         expectedRevision,
         recordId,
+        // BILLED-STANDS-1: why the rest will never be billed, with the yes.
+        ...(operation.transition && typedRestOf(submission)
+          ? { [BILLED_REST]: { ...typedRestOf(submission)! } }
+          : {}),
         // CREDIT-LIMIT-2: the figures the page showed go along with the yes.
         ...(operation.transition &&
         typeof submission[FIGURES_SEEN] === 'string' &&
@@ -16907,6 +18850,365 @@ export async function renderDue(
   });
 }
 
+/** FIRST-PAGE-1: what is late in one company, the oldest first. */
+export async function renderLate(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: Pick<
+    SurfaceRuntimeGateways,
+    'stepLate' | 'queryGateway' | 'taxSettings'
+  >,
+): Promise<SurfaceRuntimeResponse> {
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  await loadShellMenu(view, gateways);
+  if (!gateways.stepLate || url.searchParams.getAll('company').length > 1)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const companies = await openAccountsCompanies(view, gateways.queryGateway);
+  const company =
+    url.searchParams.get('company')?.trim() ||
+    (companies.length === 1 ? companies[0]!.recordId : null);
+  const answer = company
+    ? await gateways.stepLate.read(view as never, { company })
+    : null;
+  return Object.freeze({
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      null,
+      latePageBody(company, answer, companies, {
+        surfaces: selection.surfaces,
+        view,
+        ...(company && { legalEntitySelection: [company] }),
+      }),
+      null,
+      false,
+      null,
+      'Late',
+    ),
+    statusCode:
+      !answer || answer.kind === 'late' || answer.kind === 'undeclared'
+        ? 200
+        : answer.kind === 'unavailable'
+          ? 404
+          : 503,
+  });
+}
+
+interface FirstPageGateways {
+  readonly queryGateway: SemanticQueryGateway;
+  readonly operationGateway: Pick<
+    SemanticOperationGateway,
+    'previewTaskEligibility'
+  >;
+  readonly stepLate?: LatePageGateway;
+}
+
+/** One part as this person meets it, null when it is not theirs to see, or
+ * word that it belongs to a company and none is open to them. */
+async function shownPart(
+  view: RuntimeViewContract.RequestRuntimeView,
+  part: FirstPagePart,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  company: string | null,
+  gateways: FirstPageGateways,
+  now: Date,
+): Promise<FirstPageShown | 'noCompany' | null> {
+  const key = firstPagePartKey(part);
+  if (part.kind === 'late') {
+    if (!gateways.stepLate) return null;
+    if (!company) return 'noCompany';
+    const answer = await gateways.stepLate.read(view as never, { company });
+    return answer.kind === 'unavailable' || answer.kind === 'undeclared'
+      ? null
+      : { kind: 'late', key, href: lateHref(company), answer };
+  }
+  const surface = surfaces.find((one) => one.surfaceId === part.surface);
+  if (!surface) return null;
+  const { queryGateway } = gateways;
+  const links = {
+    view,
+    ...(company && { legalEntitySelection: [company] }),
+  };
+  if (part.kind === 'report') {
+    if (!surface.report) return null;
+    if (!company) return 'noCompany';
+    if (
+      !(await queryGateway.previewReport(
+        view,
+        reportQueryId(surface.report.reportId),
+        company,
+      ))
+    )
+      return null;
+    return {
+      kind: 'report',
+      key,
+      label: surface.label,
+      href: `/?${new URLSearchParams({ surface: surface.surfaceId, collectionCompany: company }).toString()}`,
+    };
+  }
+  const binding = readCompiledSurfaceDataBinding(view, surface);
+  if (part.kind === 'create') {
+    const operation = binding.operations.find((one) => one.intent === 'create');
+    if (
+      !operation ||
+      !surfaceSupportsRuntimeIntent(view, surface, surfaces, 'create') ||
+      (await gateways.operationGateway.previewTaskEligibility(
+        view,
+        [operation.operationId],
+        company,
+      )) !== 'eligible'
+    )
+      return null;
+    return {
+      kind: 'create',
+      key,
+      label: `New ${entityLabel(surface).toLowerCase()}`,
+      href: surfaceHref(surface, undefined, false, links),
+    };
+  }
+  if (binding.query.legalEntityScope && !company) return 'noCompany';
+  // As the list page does: without the fields kept from this person, and
+  // without a view that one of them narrows. What rests on such a value would
+  // say something of it, if only that it is there.
+  const withheld = await queryGateway.previewWithheldFields(
+    view,
+    binding.query.queryId,
+    company ? [company] : [],
+  );
+  const own = withheld.size
+    ? shownInsteadOf(surface, surfaceWithoutFields(surface, withheld))
+    : surface;
+  const { list } = own;
+  const shown = list?.views.find((one) => one.viewId === part.view);
+  if (
+    !list ||
+    (part.view !== undefined && !shown) ||
+    (part.kind === 'card' &&
+      part.sumField !== undefined &&
+      withheld.has(part.sumField))
+  )
+    return null;
+  const seen = surfaces.map((one) => (one === surface ? own : one));
+  // Without a view all records are meant; a list opens its first view.
+  const inView = part.view ?? (list.views.length ? 'all' : undefined);
+  const name = shown ? `${surface.label}, ${shown.label}` : surface.label;
+  if (part.kind === 'card') {
+    const sum =
+      part.sumField === undefined
+        ? null
+        : (list.columns.find((column) => column.field === part.sumField)
+            ?.label ?? 'Sum');
+    const [card] = await launcherMetrics(
+      view,
+      [
+        {
+          metricId: key,
+          label: sum === null ? name : `${sum}: ${name}`,
+          surface: part.surface,
+          ...(inView && { view: inView }),
+          ...(part.sumField && { sumField: part.sumField }),
+        },
+      ] as never,
+      seen,
+      company,
+      queryGateway,
+      now,
+    );
+    return card
+      ? {
+          kind: 'card',
+          key,
+          label: card.label,
+          href: card.href,
+          value: card.value,
+        }
+      : null;
+  }
+  const page = findRelatedSurface(view, surface, surfaces, 'record');
+  const [tile] = await launcherTiles(
+    view,
+    {
+      kind: 'surfaceLauncher',
+      schemaVersion: 'v6',
+      tiles: [
+        {
+          tileId: key,
+          label: name,
+          description: '',
+          orderKey: 0,
+          surface: part.surface,
+          ...(inView && { view: inView }),
+          ...(page && { preview: { recordSurface: page.surfaceId } }),
+        },
+      ],
+    } as never,
+    seen,
+    company,
+    queryGateway,
+    now,
+    null,
+    true,
+    true,
+  );
+  if (!tile) return null;
+  if (page && !tile.preview) throw new Error('First page list unavailable');
+  return { kind: 'list', key, tile };
+}
+
+/** The parts of a page, in the company's order, without those that are not
+ * this person's to see. One at a time: each read takes a connection. */
+async function firstPageParts(
+  view: RuntimeViewContract.RequestRuntimeView,
+  page: FirstPage,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  company: string | null,
+  gateways: FirstPageGateways,
+  now: Date,
+): Promise<{
+  readonly parts: readonly FirstPageShown[];
+  /** A part could not be read; which one is not said. */
+  readonly failed: boolean;
+  /** A part belongs to a company, and none is open to this person. */
+  readonly noCompany: boolean;
+}> {
+  const parts: FirstPageShown[] = [];
+  let failed = false;
+  let noCompany = false;
+  for (const part of page.parts)
+    try {
+      const shown = await shownPart(
+        view,
+        part,
+        surfaces,
+        company,
+        gateways,
+        now,
+      );
+      if (shown === 'noCompany') noCompany = true;
+      else if (shown) parts.push(shown);
+    } catch {
+      // It never takes the page with it, and is never left out without a word.
+      failed = true;
+    }
+  return { parts, failed, noCompany };
+}
+
+/**
+ * FIRST-PAGE-1: the page the company made for a role of this person, at `/`
+ * and at its own address; null where Today is what opens: no role with a page,
+ * or no part of it that is theirs to see.
+ */
+async function renderFirstPage(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: SurfaceRuntimeGateways,
+  finishReads: (() => Promise<void>) | undefined,
+): Promise<SurfaceRuntimeResponse | null> {
+  const asked = url.searchParams.get(FIRST_PAGE_PARAMETER);
+  if (
+    !gateways.heldRoles ||
+    (url.search !== '' && asked === null) ||
+    !declaresFirstPages(view.projections.surface.payload)
+  )
+    return null;
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return null;
+  const companies = await openAccountsCompanies(view, gateways.queryGateway);
+  const known = (id: string | null | undefined) =>
+    companies.find(({ recordId }) => recordId === id)?.recordId;
+  const wanted = url.searchParams.get('company');
+  if (wanted && !known(wanted))
+    return renderApplicationDiagnostic(422, {
+      code: 'WORKSPACE_COMPANY_UNAVAILABLE',
+    });
+  if (wanted) rememberCompany(view, wanted);
+  const company =
+    known(wanted) ??
+    known(rememberedCompany(view)) ??
+    (companies.find(({ main }) => main) ?? companies[0])?.recordId ??
+    null;
+  const pages = firstPagesFor(
+    view,
+    await gateways.heldRoles.read(view as never, company),
+  );
+  const person = workspacePrincipalKey(view);
+  if (asked && pages.some((one) => one.roleKey === asked))
+    rememberFirstPage(person, asked);
+  const first =
+    pages.find((one) => one.roleKey === asked) ??
+    pages.find((one) => one.roleKey === rememberedFirstPage(person));
+  // The page asked for, or chosen last; the next one when nothing on it is
+  // this person's to see. One that has only word of what is missing is shown
+  // when no other has a part.
+  type Read = Awaited<ReturnType<typeof firstPageParts>>;
+  let found: (Read & { readonly page: (typeof pages)[number] }) | undefined;
+  let bare: typeof found;
+  for (const page of new Set([...(first ? [first] : []), ...pages])) {
+    const read = await firstPageParts(
+      view,
+      page,
+      selection.surfaces,
+      company,
+      gateways,
+      gateways.clock?.() ?? new Date(),
+    );
+    if (read.parts.length > 0) {
+      found = { page, ...read };
+      break;
+    }
+    if (read.failed || read.noCompany) bare ??= { page, ...read };
+  }
+  found ??= bare;
+  if (!found) return null;
+  const { page, parts } = found;
+  await loadShellMenu(view, gateways);
+  await finishReads?.();
+  const href = (roleKey: string) =>
+    '/?' +
+    new URLSearchParams({
+      [FIRST_PAGE_PARAMETER]: roleKey,
+      ...(company && { company }),
+    }).toString();
+  const landing = landingSurface(selection.navigation, selection.surfaces);
+  return Object.freeze({
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      null,
+      firstPageBody(
+        page.label,
+        pages.map(({ roleKey, label }) => ({
+          label,
+          href: href(roleKey),
+          current: roleKey === page.roleKey,
+        })),
+        parts,
+        found,
+        view,
+      ),
+      landing && company
+        ? Object.freeze({
+            options: companies,
+            parameterId: 'company',
+            preservedParameters: Object.freeze([
+              Object.freeze([FIRST_PAGE_PARAMETER, page.roleKey] as const),
+            ]),
+            selectedRecordId: company,
+            targetSurfaceId: landing.surfaceId,
+          })
+        : null,
+      false,
+      null,
+      page.label,
+    ),
+    statusCode: 200,
+  });
+}
+
 /** The record page of one record, for the merge page's links. */
 function mergeRecordLink(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -17083,6 +19385,168 @@ export async function renderRecordMerge(
   });
 }
 
+/** How long one press goes on adding pasted rows, before it says "Go on". */
+const BUDGET_PRESS_MS = 15_000;
+
+/**
+ * BUDGET-CHARTS-1: `?budgetRows=paste&company=<company>`: paste, read, yes.
+ * Every step reads the text again and compares it with what is stored; the
+ * rows are saved one by one through the type's ordinary create, with the
+ * person's own rights, and one press never stores a row twice.
+ */
+export async function renderBudgetPaste(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: Pick<
+    SurfaceRuntimeGateways,
+    'queryGateway' | 'operationGateway' | 'operationMediation'
+  >,
+  submission: Readonly<Record<string, string>> | null,
+): Promise<SurfaceRuntimeResponse> {
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  const ask = readBudgetPasteAsk(url);
+  const budget = boundCompanyBudget(view.projections.surface.payload);
+  if (!ask || !budget)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const { company } = ask;
+  const text = submission?.budgetText ?? '';
+  const style =
+    submission?.budgetStyle === 'dot' || submission?.budgetStyle === 'comma'
+      ? submission.budgetStyle
+      : null;
+  const key = submission?.budgetKey ?? randomUUID();
+  const pasted = submission ? readBudgetPaste(text, budget, style) : null;
+  const months = (pasted?.rows ?? []).map(({ month }) => month).sort();
+  const mayAdd =
+    (await gateways.operationGateway.previewTaskEligibility(
+      view,
+      [budget.createOperationId],
+      company,
+    )) === 'eligible';
+  const readStored = () =>
+    readBudgetRows(
+      { gateway: gateways.queryGateway, view },
+      budget,
+      company,
+      // Without rows to compare, one that cannot be there: rights only.
+      (months[0] ?? '9999-12') + '-01',
+    );
+  const stored = mayAdd ? await readStored() : null;
+  const list = selection.surfaces.find(
+    (s) =>
+      s.surfaceRole === 'list' &&
+      s.lifecycle === 'active' &&
+      surfaceSourceEntityId(view, s) === budget.entityId,
+  );
+  const answer = async (): Promise<BudgetPasteState> => {
+    if (stored === null) return { kind: 'notAllowed' };
+    if (!submission || !pasted) return { kind: 'start' };
+    const already =
+      stored === 'many'
+        ? {
+            done: new Set<string>(),
+            problems: [
+              'The budget has more rows than can be compared at once. Archive the rows of months you no longer compare.',
+            ],
+          }
+        : budgetedAlready(pasted.rows, stored.rows, key);
+    const problems = [...pasted.problems, ...already.problems];
+    const changed = submission.budgetRelease !== view.release.releaseId;
+    if (
+      submission.budgetStep !== 'add' ||
+      problems.length ||
+      pasted.askStyle ||
+      changed
+    )
+      return {
+        kind: 'read',
+        text,
+        pasted,
+        problems,
+        ...(changed && submission.budgetStep === 'add' && { changed: true }),
+      };
+    const until = performance.now() + BUDGET_PRESS_MS;
+    let stopped: string | undefined;
+    let saved = already.done.size;
+    for (const row of pasted.rows) {
+      const recordId = pastedRowId(key, row);
+      if (already.done.has(recordId)) continue;
+      if (performance.now() > until) break;
+      try {
+        const result = await gateways.operationGateway.invoke(
+          view,
+          {
+            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+            operationId: budget.createOperationId,
+            idempotencyKey: recordId,
+            confirmationGrant: null,
+            input: {
+              recordId,
+              legalEntityId: company,
+              values: {
+                [budget.accountFieldId]: row.account,
+                [budget.monthFieldId]: `${row.month}-01`,
+                [budget.amountFieldId]: row.amount,
+              },
+              relations: {},
+            },
+          },
+          gateways.operationMediation.issueInvocation(view, 'UI', company),
+        );
+        if (result.outcome !== 'succeeded') throw new Error(result.outcome);
+        saved += 1;
+      } catch {
+        stopped = `It stopped at line ${String(row.line)} (account ${row.account}, ${row.month}): the record was not accepted.`;
+        break;
+      }
+    }
+    // What the page says is in the budget is what stands there now.
+    return {
+      kind: 'added',
+      text,
+      pasted,
+      added: addedNow(pasted.rows, await readStored(), key, saved),
+      ...(stopped && { stopped }),
+    };
+  };
+  const state = await answer();
+  const { title, html } = budgetPasteBody(
+    ask,
+    budget,
+    (await openAccountsCompanies(view, gateways.queryGateway)).find(
+      ({ recordId }) => recordId === company,
+    )?.label ?? 'the chosen company',
+    state,
+    { key, releaseId: view.release.releaseId, style: style ?? '' },
+    list
+      ? surfaceHref(list, undefined, false, {
+          view,
+          legalEntitySelection: [company],
+        })
+      : null,
+  );
+  return Object.freeze({
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      null,
+      `<section class="panel budget-paste">${html}</section>`,
+      null,
+      true,
+      null,
+      title,
+    ),
+    statusCode:
+      state.kind === 'notAllowed'
+        ? 403
+        : state.kind === 'read' && (state.problems.length || pasted?.askStyle)
+          ? 422
+          : 200,
+  });
+}
+
 /** NUMBER-OWN-1: `?numbers=<type>&company=<company>`, and its confirmation. */
 export async function renderGiveNumbers(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -17240,7 +19704,15 @@ export async function withMergedNotice(
 async function openAccountsCompanies(
   view: RuntimeViewContract.RequestRuntimeView,
   gateway: SemanticQueryGateway,
-): Promise<readonly { recordId: string; label: string; revision: number }[]> {
+): Promise<
+  readonly {
+    recordId: string;
+    label: string;
+    revision: number;
+    /** The one the company list calls the default. */
+    main: boolean;
+  }[]
+> {
   const { queryId } = COMPANY_LIST_QUERY;
   const field = (name: string) =>
     COMPANY_LIST_QUERY.sourceEntityId.replace(':entity.', ':field.') +
@@ -17252,7 +19724,14 @@ async function openAccountsCompanies(
         const label = record.values[field('name')];
         return typeof label === 'string' &&
           String(record.values[field('status')]).endsWith('_active')
-          ? [{ recordId: record.recordId, label, revision: record.revision }]
+          ? [
+              {
+                recordId: record.recordId,
+                label,
+                revision: record.revision,
+                main: record.values[field('is_default')] === true,
+              },
+            ]
           : [];
       },
     );
@@ -17656,6 +20135,53 @@ export function renderMyTime(
   };
 }
 
+/** SHOP-STOCK-1: the pick list, or the expiry dates of lots. */
+export async function renderDailyStock(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: SurfaceRuntimeGateways,
+  form: Readonly<Record<string, string>> | null,
+): Promise<SurfaceRuntimeResponse> {
+  const denied = () =>
+    renderApplicationDiagnostic(403, { code: 'OPERATION_PERMISSION_DENIED' });
+  await loadShellMenu(view, gateways);
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection || !gateways.dailyStock) return denied();
+  const page = await dailyStockPage(
+    view as never,
+    url,
+    {
+      gateway: gateways.dailyStock,
+      companies: (await openAccountsCompanies(view, gateways.queryGateway)).map(
+        ({ recordId, label }) => ({ id: recordId, name: label }),
+      ),
+      hrefOf: (record, company) =>
+        recordPageHref(view, selection.surfaces, record, company),
+    },
+    form,
+  );
+  if (page.kind === 'absent') return denied();
+  if (page.kind === 'go')
+    return { html: '', statusCode: 303, location: page.to };
+  const body = renderDailyStockPage(page);
+  if (page.kind === 'pick' && page.print)
+    return printDocumentPage(view, page.title, body, page.status);
+  return {
+    statusCode: page.status,
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      null,
+      body,
+      null,
+      false,
+      null,
+      page.title,
+    ),
+  };
+}
+
 /** LOT-SERIAL-2 part C: the page of one lot or serial number. */
 export async function renderStockNumberPage(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -17870,6 +20396,10 @@ function shellDocument(
   const due = dueAgainOf(view.projections.surface.payload).rules.length
     ? `<a href="${escapeHtml(dueHref({ company: workspaceContext?.selectedRecordId ?? null }))}">Due</a>`
     : '';
+  // FIRST-PAGE-1.
+  const late = declaresStepDeadlines(view.projections.surface.payload)
+    ? `<a href="${escapeHtml(lateHref(workspaceContext?.selectedRecordId ?? null))}">Late</a>`
+    : '';
   // SALES-TAX-T2: named only for a person who may open it.
   const salesTax = loadedShellMenus.get(view)?.salesTax
     ? `<a href="${escapeHtml(taxHref())}">${TAX_TITLE}</a>`
@@ -17877,6 +20407,9 @@ function shellDocument(
   const taxReport = loadedShellMenus.get(view)?.taxReport
     ? `<a href="${escapeHtml(taxReportHref({ company: workspaceContext?.selectedRecordId ?? null }))}">${TAX_REPORT_TITLE}</a>`
     : '';
+  // SHOP-STOCK-1: named only where they are open.
+  const daily = loadedShellMenus.get(view)?.dailyStock;
+  const dailyStock = `${daily && leadsTo(daily, 'pickList') ? `<a href="${escapeHtml(pickListHref())}">${PICK_LIST_TITLE}</a>` : ''}${daily && leadsTo(daily, 'lotExpiry') ? `<a href="${escapeHtml(lotExpiryHref(null))}">${LOT_EXPIRY_TITLE}</a>` : ''}`;
   const sidebarHtml = renderSidebarNavigation(
     view,
     withoutUnusedList(view, sidebarNavigation(navigation, launcher)),
@@ -17917,7 +20450,7 @@ function shellDocument(
           ${launcher ? renderShellSearch(view, launcher, workspaceContext) : ''}
           <details class="shell-account"><summary aria-label="Account and diagnostics"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span></summary><div class="shell-account__menu">
           <div class="principal" aria-label="Signed-in principal">Signed in</div>
-          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${timeClock ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${due}${salesTax}${taxReport}
+          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${timeClock ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${due}${late}${salesTax}${taxReport}${dailyStock}
           <details class="shell-diagnostics"><summary>Diagnostics</summary><dl><dt>Tenant</dt><dd>${escapeHtml(view.tenantId)}</dd><dt>Environment</dt><dd>${escapeHtml(view.environmentId)}</dd><dt>Principal</dt><dd>${escapeHtml(view.principalId)}</dd><dt>Pinned release</dt><dd>${escapeHtml(view.release.releaseId)}</dd><dt>Release root</dt><dd>${escapeHtml(view.release.contentHash)}</dd><dt>Fence</dt><dd>${view.pointer.fence}</dd></dl></details>
           </div></details>
         </header>
@@ -18472,6 +21005,8 @@ interface ShellMenu {
   readonly taxReport: boolean;
   /** The built-in list of one-rate tax codes, where it has no record. */
   readonly unusedList: string | null;
+  /** SHOP-STOCK-1: absent where neither is open. */
+  readonly dailyStock?: DailyStockShown;
 }
 const loadedShellMenus = new WeakMap<object, ShellMenu>();
 /**
@@ -18484,10 +21019,13 @@ export async function loadShellMenu(
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: Pick<
     SurfaceRuntimeGateways,
-    'queryGateway' | 'taxReport' | 'taxSettings'
+    'dailyStock' | 'queryGateway' | 'taxReport' | 'taxSettings'
   >,
 ): Promise<void> {
   if (loadedShellMenus.has(view)) return;
+  const dailyStock = await gateways.dailyStock
+    ?.shown(view as never)
+    .catch(() => undefined);
   loadedShellMenus.set(view, {
     // A menu that cannot be worked out names nothing new and hides nothing.
     salesTax:
@@ -18498,6 +21036,7 @@ export async function loadShellMenu(
     unusedList: gateways.taxSettings
       ? await unusedTaxCodes(view, gateways.queryGateway).catch(() => null)
       : null,
+    ...(dailyStock && { dailyStock }),
   });
 }
 
@@ -19109,6 +21648,32 @@ interface AskedTime {
 }
 
 /** What the page posted, without the time, a confirmation or an approval. */
+/** BILLED-STANDS-1: what a person said about the rest, as the page posted it. */
+const typedRestOf = (submission: SurfaceRuntimeSubmission) =>
+  billedRestYes({
+    seen: submission[REST_SEEN_FIELD],
+    reason: submission[REST_REASON_FIELD],
+  });
+function restQuestion(
+  label: string,
+  submission: SurfaceRuntimeSubmission,
+  requestUrl: string,
+  rest: Extract<RestAsked, { status: 'open' }>,
+): string {
+  const { pathname, search } = new URL(
+    requestUrl,
+    'http://surface-runtime.local',
+  );
+  const kept = Object.entries(submission)
+    .filter(([key]) => key !== REST_REASON_FIELD && key !== REST_SEEN_FIELD)
+    .map(
+      ([key, value]) =>
+        `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
+    )
+    .join('');
+  return `<main data-billed-rest><h1>${escapeHtml(label)}</h1><p>${escapeHtml(BILLED_STANDS.rest(rest.lines))}</p><p>Bill the rest first, or say why it never will be. The reason is kept with your name.</p><form method="post" action="${escapeHtml(pathname + search)}">${kept}<input type="hidden" name="${REST_SEEN_FIELD}" value="${escapeHtml(rest.seen)}"><label class="field">${escapeHtml(BILLED_STANDS.restAsk)}<input type="text" name="${REST_REASON_FIELD}" maxlength="${String(REST_REASON_LENGTH)}" required value="${escapeHtml(submission[REST_REASON_FIELD] ?? '')}"></label><button type="submit">Go on</button></form></main>`;
+}
+
 const withoutStatedTime = (submission: SurfaceRuntimeSubmission) =>
   Object.fromEntries(
     Object.entries(submission).filter(
@@ -20416,3 +22981,165 @@ export const resolveFormFillTarget: FormFillTargetResolver = (
     claim,
     (surface, surfaces, mode) => formFieldLabels(view, surface, surfaces, mode),
   );
+
+/** MADE-PLAN-1: the page "Plan for made parts"; its figures and sentences are
+ * worked out in `made-plan-page.ts`. */
+const planCell = (label: string, html: string) =>
+  `<td data-label="${label}">${html}</td>`;
+const planTable = (heads: readonly string[], rows: readonly string[]) =>
+  `<table><thead><tr>${heads.map((head) => `<th scope="col">${head}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
+const planCount = (row: MadeRow, quantity: string) =>
+  escapeHtml(`${quantity}${row.item.unit ? ` ${row.item.unit}` : ''}`);
+const PLAN_HEADS = [
+  'Item',
+  'Needed for made parts',
+  'On hand',
+  'Promised',
+  'On the way',
+  'On drafts',
+  'Missing',
+  'Order or start by',
+];
+function renderPlan(page: MadePage, words: PlanWords): string {
+  const rows = [...page.rows.values()];
+  const open = rows.filter((r) => r.plan.missing !== '0' && !r.plan.unclear);
+  const unclear = rows.filter((r) => r.plan.unclear);
+  const covered = rows.filter((r) => r.plan.missing === '0' && !r.plan.unclear);
+  const figures = (row: MadeRow) => {
+    const making = words.making.get(row.item.itemId) ?? [];
+    return (
+      planCell('Item', escapeHtml(itemName(row))) +
+      planCell('Needed for made parts', planCount(row, row.plan.needed)) +
+      planCell('On hand', planCount(row, row.plan.onHand)) +
+      planCell('Promised', planCount(row, row.plan.promised)) +
+      planCell(
+        'On the way',
+        `${planCount(row, row.plan.onTheWay)}${making.map((m) => `<br>${m.html}`).join('')}`,
+      ) +
+      planCell('On drafts', planCount(row, row.plan.drafted)) +
+      planCell(
+        'Missing',
+        `<strong>${planCount(row, row.plan.missing)}</strong>`,
+      ) +
+      planCell('Order or start by', escapeHtml(latestWords(row, words.today)))
+    );
+  };
+  const mayDraft = (row: MadeRow) =>
+    row.plan.act === 'make' ? words.mayMake : words.mayOrder;
+  const act = (row: MadeRow) =>
+    row.plan.act === 'make'
+      ? escapeHtml(`Make: a draft of “${words.workLabel}”`)
+      : mayDraft(row)
+        ? `Buy from ${words.supplier(row)}`
+        : 'Buy';
+  const drafting = words.mayMake || words.mayOrder;
+  const body = !open.length
+    ? '<p>Nothing is missing for the open orders.</p>'
+    : planTable(
+        [...(drafting ? ['Draft'] : []), ...PLAN_HEADS, 'How'],
+        open.map(
+          (row) =>
+            `<tr>${
+              drafting
+                ? planCell(
+                    'Draft',
+                    mayDraft(row)
+                      ? `<input type="checkbox" name="${words.pick}${row.item.itemId}" value="yes" aria-label="Draft ${escapeHtml(row.item.name)}"${words.chosen?.has(row.item.itemId) ? ' checked' : ''}>`
+                      : '—',
+                  )
+                : ''
+            }${figures(row)}${planCell('How', act(row))}</tr>`,
+        ),
+      );
+  const form =
+    open.length && drafting
+      ? `<form method="post"><input type="hidden" name="${words.step}" value="review">${body}<p>Next you read the drafts and can change them. Nothing is made yet.</p><button type="submit">Read the drafts</button></form>`
+      : body;
+  const missingRight = [
+    ...(words.mayMake ? [] : [words.workLabel]),
+    ...(words.mayOrder ? [] : [words.orderLabel]),
+  ];
+  return `<header class="surface-heading"><div><h1>Plan for made parts</h1></div></header>${
+    words.problems.length
+      ? `<section class="panel" role="alert" aria-label="Not yet"><h2>Not yet</h2><ul>${words.problems.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ul></section>`
+      : ''
+  }<p>Missing = needed for made parts + promised − on hand − on the way − on drafts, for each item, through every level of the parts lists. “Promised” is what open orders and open work take themselves. What is on the way counts whatever day it comes; “${escapeHtml(words.workLabel)}” count there in the stage a new one starts in and in the stages whose lines are promised, in no other. A minimum is not looked at here: see “Order from this list”.</p>${
+    words.neededOn
+      ? ''
+      : '<p>No day of the orders is named in Customize, so no latest day is known.</p>'
+  }${words.cut.map((s) => `<p>${escapeHtml(s)}</p>`).join('')}${
+    missingRight.length
+      ? `<p>You may read this plan but not make ${missingRight.map((l) => `“${escapeHtml(l)}”`).join(' or ')}.</p>`
+      : ''
+  }<section class="panel" aria-label="Missing"><h2>Missing</h2>${form}</section>${
+    unclear.length
+      ? `<section class="panel" aria-label="Not planned"><h2>Not planned</h2>${planTable(
+          ['Item', 'Why'],
+          unclear.map(
+            (row) =>
+              `<tr>${planCell('Item', escapeHtml(itemName(row)))}${planCell('Why', escapeHtml(unclearWords(row)))}</tr>`,
+          ),
+        )}</section>`
+      : ''
+  }${
+    covered.length
+      ? `<section class="panel" aria-label="Covered"><h2>Covered</h2>${planTable(
+          PLAN_HEADS,
+          covered.map((row) => `<tr>${figures(row)}</tr>`),
+        )}</section>`
+      : ''
+  }<p>Hours are not planned here.</p><p><a href="${escapeHtml(words.links.list)}">Back to the list</a></p>`;
+}
+
+/** The drafts that make something, as the review shows them. */
+function renderWorks(
+  works: readonly ReviewedWork[],
+  page: MadePage,
+  into: PlanInto,
+  places: readonly Named[],
+  label: string,
+): string {
+  const input = (name: string, value: string, says: string, more = '') =>
+    `<input name="${name}" value="${escapeHtml(value)}" aria-label="${escapeHtml(says)}"${more}>`;
+  return works
+    .map(({ made, typed }) => {
+      const at = `${WORK_FIELD}${typed.itemId}`;
+      const { name } = made.item;
+      const field = (says: string, html: string) =>
+        `<p><label>${escapeHtml(says)} ${html}</label></p>`;
+      const parts = QUANTITY.test(typed.quantity)
+        ? page.parts(made.plan.listId!, typed.quantity)
+        : [];
+      return `<section class="panel" aria-label="${escapeHtml(`${label} for ${name}`)}"><h2>${escapeHtml(`Make ${name}`)}</h2><input type="hidden" name="${at}_basis" value="${escapeHtml(typed.basis)}">${field('Name', input(`${at}_name`, typed.name, `Name of the draft for ${name}`, ' maxlength="240"'))}${field(`How many${made.item.unit ? ` (${made.item.unit})` : ''}`, input(`${at}_quantity`, typed.quantity, `How many ${name} to make`, ' inputmode="decimal" autocomplete="off"'))}${
+        into.due
+          ? field(
+              'Needed by',
+              input(
+                `${at}_due`,
+                typed.due,
+                `Day ${name} is needed`,
+                ' type="date"',
+              ),
+            )
+          : ''
+      }${
+        into.placeEntityId
+          ? field(
+              'Place',
+              `<select name="${at}_place" aria-label="${escapeHtml(`Where ${name} is made`)}"><option value="">Choose…</option>${places.map((p) => `<option value="${p.recordId}"${p.recordId === typed.placeId ? ' selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}</select>`,
+            )
+          : ''
+      }${
+        parts.length
+          ? `<p>Its lines, for this number:</p>${planTable(
+              ['Part', 'Quantity'],
+              parts.map(
+                (p) =>
+                  `<tr>${planCell('Part', escapeHtml(p.item))}${planCell('Quantity', escapeHtml(`${p.quantity}${p.unit ? ` ${p.unit}` : ''}`))}</tr>`,
+              ),
+            )}`
+          : '<p>Its parts list has no lines, so the draft gets none.</p>'
+      }</section>`;
+    })
+    .join('');
+}

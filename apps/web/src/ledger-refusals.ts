@@ -29,7 +29,7 @@ export const LEDGER_REFUSAL_SENTENCES: Readonly<Record<string, string>> =
       'The account for a tax must be active. Switch it on, or choose another.',
     'ledger.taxUnknown':
       'This tax is not in the list. Enter it with its rate first.',
-    // SALES-TAX-T7A: a journal by hand on the account of a tax (0304).
+    // SALES-TAX-T7A: a journal by hand on the account of a tax (0317).
     'ledger.handTaxNoPlace':
       'One of these accounts is the account of a sales tax, and the lines of this journal have no place to say which tax. Add “Tax on journal lines” in Customize first.',
     'ledger.handTaxMissing':

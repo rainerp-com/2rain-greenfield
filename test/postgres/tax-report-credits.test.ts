@@ -1,4 +1,4 @@
-// postgres-suite: postgres-494 (estimate 120 s)
+// postgres-suite: postgres-516 (estimate 120 s)
 /**
  * SALES-TAX-T8 on an invoice type in use: a bill from before tax was turned on
  * stands on a line of its own, and so does its credit; a credit that names its

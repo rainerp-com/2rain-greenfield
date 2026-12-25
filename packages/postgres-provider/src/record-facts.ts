@@ -318,7 +318,9 @@ const partsFact: Answer<'partsTaken'> = async ({
   const open = position.lines.flatMap((one) => {
     const row = lines.rows.find((line) => line.id === one.lineId);
     return row &&
-      (one.status.kind === 'toTake' || one.status.kind === 'toPutBack')
+      (one.status.kind === 'toTake' ||
+        one.status.kind === 'toDeliver' ||
+        one.status.kind === 'toPutBack')
       ? [
           {
             number: row.number,

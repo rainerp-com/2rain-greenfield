@@ -106,7 +106,7 @@ test('made live through Customize, used, and rolled back while the unit is out: 
       await assert.rejects(v2.handOver(randomUUID(), revision), (error) => {
         assert.match(
           personFacingRefusal(error)?.sentence ?? '',
-          /was handed over on this booking before, and that was taken back\. .* Cancel this booking and book it again\./u,
+          /was handed over on this booking before, and that was taken back\. .* Otherwise book it again; if its hours are not over, cancel this booking first\./u,
         );
         return true;
       });

@@ -99,6 +99,10 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_DAY_CLOCK_INVALID: true,
   CUSTOMIZE_KEPT_LINKS_INVALID: true,
   CUSTOMIZE_CHANGE_HISTORY_INVALID: true,
+  CUSTOMIZE_BUDGET_INVALID: true,
+  // FIRST-PAGE-1: every refusal names what to choose instead.
+  CUSTOMIZE_FIRST_PAGE_INVALID: true,
+  CUSTOMIZE_STEP_DEADLINE_INVALID: true,
   // NUMBER-OWN-1: every refusal names what to correct.
   CUSTOMIZE_NUMBERING_INVALID: true,
   CUSTOMIZE_DUPLICATE_LABEL: true,
@@ -167,6 +171,13 @@ const EXPECTED_REPAIRABLE: Readonly<
   // BUY-FROM-LIST-1: only a listed record type and its listed fields.
   CUSTOMIZE_BUYING_ORDERS_INVALID: false,
   CUSTOMIZE_JOURNAL_TAX_INVALID: false,
+  CUSTOMIZE_OPEN_BILLS_INVALID: false,
+  // BOOKS-MONTH-1: another listed pair, or the other choice, can be right.
+  CUSTOMIZE_MONTHLY_BOOKS_INVALID: true,
+  // SMALL-GAPS-271: only a listed link, amount and stages.
+  CUSTOMIZE_ORDERED_COST_INVALID: false,
+  CUSTOMIZE_MADE_PLAN_INVALID: false,
+  CUSTOMIZE_COST_PLAN_INVALID: false,
   CUSTOMIZE_OPENED_STAGES_CONFLICT: false,
 };
 

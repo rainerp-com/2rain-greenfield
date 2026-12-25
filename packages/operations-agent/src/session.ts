@@ -3596,6 +3596,11 @@ export function compactRecord(
   selection: readonly string[] | null = null,
 ): ImmutableJsonValue {
   const values = compactValues(record.values);
+  // SMALL-GAPS-271: a total of clocked hours is what has ended; what still
+  // runs is said beside it, never left out in silence.
+  const running = Object.entries(record.runningTime ?? {}).filter(
+    ([key]) => !selection || selection.includes(key),
+  );
   return {
     recordId: record.recordId,
     ...(record.archived ? { archived: true } : {}),
@@ -3604,6 +3609,16 @@ export function compactRecord(
           Object.entries(values).filter(([key]) => selection.includes(key)),
         )
       : values,
+    ...(running.length
+      ? {
+          stillRunningNotIncluded: Object.fromEntries(
+            running.map(([key, time]) => [
+              key,
+              time && { clocks: time.clocks, hours: time.hours },
+            ]),
+          ),
+        }
+      : {}),
   };
 }
 

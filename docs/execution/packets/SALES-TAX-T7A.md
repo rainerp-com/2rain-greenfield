@@ -24,13 +24,13 @@ Branch `packet/SALES-TAX-T7A` from `packet/BATCH-270` `50bda0f31`. Critical: mon
 ## Worked amounts, each seen on PostgreSQL
 50.00: owed 57.00, cost 52.00, A paid 5.00. Printed A 5.01: 57.01, 52.00, 5.01; printed 5.03 with a limit of 2 cents: refused. No tax number: claimed 0.00, all of it cost. Goods 10 at 5.00, tax A: clearing 50.00, A 5.00, owed 55.00, void back to zero. Three thirds of 99.99 credited: 3.33, 3.34, 3.33; the middle one voided and given again: 3.34. Credited 18.00 for goods of 20.00: A 1.80 back, price difference 2.00.
 
-## Migration 0304 (provisional number)
+## Migration 0317 (provisional number)
 One table (`ledger_hand_tax_lines`), one column (`computed_tax`), ten new functions, fifteen restated. Restated from their last text: 0297 `open_item_credit_tax_lines`, `tax_compute_credit`, `tax_assess_credit` (both with one more argument that has a default), `open_item_post_preview`, `open_item_assess_tax`, `open_item_post`; 0181 `bill_issue_exact_review` and the claim plan; 0182 `open_item_post_claimed`; 0251 the credit plan and `open_item_post_scheduled`; 0154 `ledger_manual_plan`, `ledger_apply_document_post`; 0189 `ledger_intercompany_plan`; 0277 `staff_kind_never_opened`. No role, permission, ledger role, account kind or grant to a person. Operation reader 227.
 
 ## For the other lanes and the join
 - **T8:** `document_tax_component_totals.tax` and `.recoverable` are the final figures, printed ones included; `computed_tax` is ours, only where one was typed. By hand: `ledger_lines.qualifier` is the tax, `ledger_hand_tax_lines.tax_use` is `claimedBack` or `payment`; a scheduled reversal mirrors the qualifier and means what the entry in `reverses_entry_id` meant.
 - **T4A** may restate `open_item_post_preview`, `open_item_assess_tax` and `open_item_post` too: join by hand, never one side whole.
-- 37 older controls moved to 0304 with their functions. `supplier-credit-taxed` guarded "never with tax"; it now guards "together or not at all".
+- 37 older controls moved to 0317 with their functions. `supplier-credit-taxed` guarded "never with tax"; it now guards "together or not at all".
 
 ## Decisions, one line each
 - The limit is part of the change another person approves, not a setting on a page.

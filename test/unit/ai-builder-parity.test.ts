@@ -1002,6 +1002,7 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
   'screen addLineHours': { kind: 'addDerivedValue', status: { member: true } },
   'screen showTotal': { kind: 'addDerivedValue', status: { member: true } },
   'screen addTimeTotal': { kind: 'addDerivedValue', status: { member: true } },
+  'screen addMadeTotal': { kind: 'addDerivedValue', status: { member: true } },
   // UNIVERSAL-CALCULATIONS-1: the formula editor drafts addDerivedValue,
   // which the drafter emits directly (listed at the RATED-SOURCES-1 merge).
   'screen addFormula': { kind: 'addDerivedValue', status: { member: true } },
@@ -1578,6 +1579,8 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   'addPresentationRevision',
   'addCalendarResourceRowsRevision',
   'declareBookingSet',
+  // MOVE-IN-1: the declarative descriptor form; parity is asserted in
+  // opening-bills-customize.test.ts.
   'declareOpenItemCarryIn',
   'saveWorkflow',
   // ROLE-PUBLISH-SIGNED-1: the staff role composer (staff-role-draft.ts) is
@@ -1600,6 +1603,17 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // SALES-TAX-T7A: the same form; parity is asserted in
   // declare-journal-tax-customize.test.ts.
   'declareJournalTax',
+  // BOOKS-MONTH-1: the same form; parity is asserted in
+  // declare-monthly-books-customize.test.ts.
+  'declareMonthlyBooks',
+  // SMALL-GAPS-271: the same form; parity is asserted in
+  // declare-ordered-cost-customize.test.ts and case OC01.
+  'declareOrderedCost',
+  // MADE-PLAN-1: the same form; parity is asserted in
+  // declare-made-plan-customize.test.ts and case MP01.
+  'declareMadePlan',
+  // declare-cost-plan-customize.test.ts and case CP01.
+  'declareCostPlan',
   // LABOUR-COST-2: the same declarative descriptor form; form-drafter parity
   // is asserted in declare-labour-cost-customize.test.ts.
   'declareLabourCost',
@@ -1617,12 +1631,19 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // HISTORY-1: the same form, linked from the Customize page; parity is
   // asserted in declare-change-history-customize.test.ts.
   'declareChangeHistory',
+  // BUDGET-CHARTS-1: the same form, linked from the Customize page; parity is
+  // asserted in declare-budget-customize.test.ts.
+  'declareBudget',
   // NUMBER-OWN-1: the same form, linked from the Customize page; parity is
   // asserted in declare-numbering-customize.test.ts and case NB01.
   'declareNumbering',
   // READ-SCOPE-1: the same form, linked from the Customize page; parity is
   // asserted in role-reads.test.ts.
   'declareRoleReads',
+  // FIRST-PAGE-1: the same form, linked from the Customize page; parity is
+  // asserted in first-page-customize.test.ts.
+  'declareFirstPage',
+  'declareStepDeadline',
   // CLOCK-FIX-1: the same form, linked from the Customize page; parity is
   // asserted in declare-clock-stages-customize.test.ts.
   'declareClockStages',
@@ -1670,12 +1691,11 @@ test('every change kind is in the matrix, a no-builder kind, or a frozen excepti
   assert.deepEqual(missing, []);
 });
 
-test('the seven drafter exceptions are frozen, and the matrix exceptions are among them', () => {
+test('the six drafter exceptions are frozen, and the matrix exceptions are among them', () => {
   assert.deepEqual(Object.keys(DRAFTER_EXCEPTIONS).sort(), [
     'addTimeEntries',
     'addWorkLog',
     'declareItemFlow',
-    'declareOpenItemCarryIn',
     // COMPANY-RULES-1: until slice 4 the platform team takes a rule off.
     'removeCompanyRule',
     'retireSignatureSlot',

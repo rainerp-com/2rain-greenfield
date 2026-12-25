@@ -26,7 +26,7 @@ import {
 /**
  * SALES-TAX-T8: the tax of one company's bills in a period, and its tie to the
  * books. The figures and the comparison come from `platform.tax_report_page`
- * (migration 0305), under the gate of every other ledger report; this module
+ * (migration 0318), under the gate of every other ledger report; this module
  * parses them, names the documents this person may open and formats amounts.
  * The bills without an entry are counted in the same snapshot.
  */

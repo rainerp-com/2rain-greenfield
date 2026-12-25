@@ -33,7 +33,7 @@ Entering, ending and reading the list: whoever may enter this company's tax numb
 | a proof taken back while a bill is being issued | it waits; the bill is 110.00, no deadlock |
 | a type without posting (5 % and 7 % of 20.20, proof for the 7 %) | 21.21; a reason typed on a line stays for that line |
 
-## Migration 0309 (0304 on its own branch), and the join with T4A and T7A
+## Migration 0322 (0304 on its own branch), and the join with T4A and T7A
 One table, 16 new functions. Six are restated whole from their last text, each with a call or a few words more: 0296 `tax_subject_state` (two WHEN), `tax_review` (two actions, two IDs, the company check), `tax_confirm` (two WHEN, two refusals); 0297 `open_item_post_preview` (`tax_with_proofs(...)` around `exemptions`, `tax_plan_with_proofs(...)` around the plan), `open_item_assess_tax` (`tax_issue_exemptions(...)` around `exemptions`), `open_item_post` (`exemption_scope='line'` in the line check, one `PERFORM tax_require_proofs(...)`, `tax_plan_with_proofs(...)` around the plan). At the join put these calls into the text of T4A and T7A; never take one side whole.
 - The table "Crossings for the join" in `reviews/SALES-TAX-T5.md` holds, with `tax_plan_with_proofs` added in both places. T4A: `billProofs` stands after `#byTaxRules`, and the two CHECK lists of actions join. T7A: `t5-credit-follows-its-invoice` moves with `tax_compute_credit`.
 - **T8:** what a proof left untaxed is `document_tax_line_components.exemption_scope = 'party'`; the base stands in `exempt_base`.
@@ -57,7 +57,7 @@ B1 signs the paper lacks; B2 credits that name no invoice; B3 a control for the 
 
 ## Changed tests and lists
 - `document-tax-issue.test.ts` has one more case; `sales-tax-page.test.ts` gives the page the two readers it now needs; no older test is weaker.
-- 22 older controls follow their functions to 0309, for GitHub, not run again here: 1 of G12-DOCUMENT-POST, 4 of G12-S2, 2 of G12-S3, 1 of MONEY-TO-BANK-1, 6 of SALES-TAX-T1, 1 of TAX-2, 7 of TAX-EVIDENCE-1-s1.
+- 22 older controls follow their functions to 0322, for GitHub, not run again here: 1 of G12-DOCUMENT-POST, 4 of G12-S2, 2 of G12-S3, 1 of MONEY-TO-BANK-1, 6 of SALES-TAX-T1, 1 of TAX-2, 7 of TAX-EVIDENCE-1-s1.
 - One table more in the tenant list (346) and in the merge list, asked by `tax_proof_stands`. Shards 488 and 489. The schema snapshot also takes in what 0298 to 0303 had left out. `company-rule-pins.json` and the shipped release did not move.
 
 ## Controls (`test/evidence/SALES-TAX-T5.expected-red.json`)

@@ -284,7 +284,20 @@ export function reportSubmission(
     filters: Object.entries(form)
       .filter(([k, v]) => k.startsWith('filter:') && v)
       .map(([k, kind]) => ({ kind, ...filter(k.slice('filter:'.length)) })),
-    outputs: [{ kind: 'table' }, ...(form.csv ? [{ kind: 'csv' }] : [])],
+    outputs: [
+      { kind: 'table' },
+      ...(form.csv ? [{ kind: 'csv' }] : []),
+      // BUDGET-CHARTS-1: of the chosen measure, else of the first one.
+      ...(form.chart
+        ? [
+            {
+              kind: 'chart',
+              shape: form.chart,
+              measureId: form.chartMeasure || measures[0]?.measureId,
+            },
+          ]
+        : []),
+    ],
     ...(form.columns && { columns: column(form.columns) }),
     ...(form.subtotals && { subtotals: 'firstDimension' }),
   });

@@ -27,9 +27,12 @@ import {
 import type { OpenItemLedgerBinding } from '../../canonical-model/src/open-item-history.js';
 import type { RecordProfitabilityPosting } from '../../canonical-model/src/record-profitability.js';
 import type { FinishStanding } from '../../canonical-model/src/stock-finish.js';
+import type { CostPlanStanding } from '../../canonical-model/src/cost-plan.js';
+import type { UnreadTotal } from '../../canonical-model/src/made-totals.js';
 import type { CalendarCoverage } from './calendar-window.js';
 import {
   derivedOperandIds,
+  isMadeRollup,
   isTimeEntryRollup,
   parseCompiledDerivedTotals,
   parseCompiledRollups,
@@ -211,6 +214,8 @@ export interface SemanticRecordDto {
       };
   /** MAKE-STOCK-1: only on a record whose goods go into stock at its cost. */
   readonly finishedGoods?: FinishStanding;
+  /** MADE-PLAN-1: what its parts were planned to cost, beside what they did. */
+  readonly costPlan?: CostPlanStanding;
   readonly costObjectProfitAndLoss?:
     | { readonly status: 'withheld' }
     | {
@@ -284,6 +289,21 @@ export interface SemanticRecordDto {
    * person who may not read what items cost, set or not.
    */
   readonly withheldFieldIds?: readonly string[];
+  /**
+   * SMALL-GAPS-271: beside a total of clocked time, what still runs and is not
+   * in it, by the total's field. Emitted only where a clock is running and the
+   * total itself is shown. `null`: a figure worked out from such a total; the
+   * running time is not in it either, and how much of it that is, is not known.
+   */
+  readonly runningTime?: Readonly<Record<string, RunningTime | null>>;
+  /** MADE-PLAN-1: totals the reader may read that have no value, and why. */
+  readonly unreadTotals?: Readonly<Record<string, UnreadTotal>>;
+}
+
+/** Clocks that are still running, and their hours until now. */
+export interface RunningTime {
+  readonly clocks: number;
+  readonly hours: string;
 }
 
 export interface SemanticQueryResultEnvelope {
@@ -1360,6 +1380,34 @@ export class SemanticQueryGateway {
     return read && { scope };
   }
 
+  /**
+   * FIRST-PAGE-1: as `authorizeWholeTypes`, for one type, but a person kept to
+   * their own records is answered with the conditions that keep them to those.
+   * Whoever asks puts every condition into the statement.
+   */
+  async authorizeOwnOrWholeType(
+    view: IssuedRequestRuntimeView,
+    list: { readonly queryId: string; readonly entityId: string },
+    company: string,
+  ) {
+    assertRequestRuntimeView(view);
+    const scope = await issueLegalEntityReadScope(this.currentPolicy, view, [
+      company,
+    ]);
+    const own =
+      (await ownRecordsFor(this.currentPolicy, view, [company])).get(
+        list.entityId,
+      ) ?? [];
+    const read = await this.#authorizeWholeLists(
+      view,
+      [{ ...list, fields: [], party: false }],
+      company,
+      [],
+      own.length > 0,
+    );
+    return read && { scope, own };
+  }
+
   /** Every list, whole, by its own grants plus `own`; null withholds all. */
   async #authorizeWholeLists(
     view: IssuedRequestRuntimeView,
@@ -1371,11 +1419,14 @@ export class SemanticQueryGateway {
     }[],
     company: string,
     own: readonly string[],
+    /** The caller itself keeps the person to their own records. */
+    keptToOwn = false,
   ) {
     let partyCompanyIds: readonly string[] | null = null;
     let maximumFacts: number = REPORT_READER_POLICY.facts;
     const restricted = await ownRecordsFor(this.currentPolicy, view, [company]);
-    if (inputs.some(({ entityId }) => restricted.has(entityId))) return null;
+    if (!keptToOwn && inputs.some(({ entityId }) => restricted.has(entityId)))
+      return null;
     for (const input of inputs) {
       const list = registeredQueryFromPinnedView(view, input.queryId);
       if (
@@ -2989,7 +3040,8 @@ async function authorizeRollups(
       {
         // G13: the aggregand, filter and window fields of the children.
         fieldIds: rollupChildFieldIds(rollup),
-        relationIds: new Set([rollup.relationId]),
+        // MADE-PLAN-1: found by the button's own stored link, not a relation.
+        relationIds: new Set(isMadeRollup(rollup) ? [] : [rollup.relationId]),
         label: false,
       },
       scope,
@@ -3003,6 +3055,26 @@ async function authorizeRollups(
         rollup.lineQueryId,
       );
     let allowed = read.decision === 'ALLOW' && read.predicateAccepted;
+    // MADE-PLAN-1: an invoice's stage and currency are its own, so who may
+    // not list the invoices is told nothing of their lines either.
+    if (isMadeRollup(rollup) && rollup.made.kind === 'billed')
+      for (const queryId of [
+        rollup.made.documentQueryId,
+        // A count of invoices is not lowered by a credit.
+        ...(rollup.operator === 'count' ? [] : rollup.made.creditQueryIds),
+      ]) {
+        if (!allowed) break;
+        const read = await authorizeDependentRead(
+          currentPolicy,
+          view,
+          queryId,
+          { fieldIds: new Set(), relationIds: new Set(), label: false },
+          scope,
+          'registeredSemanticDependentReadPolicyInput',
+          observePredicateReceipt,
+        );
+        allowed = read.decision === 'ALLOW' && read.predicateAccepted;
+      }
     // ROLLUPS-S1: a total of totals also reads the inner total's own
     // children; withheld unless that list is readable too, never partial.
     const inner = rollup.aggregandTotal;
@@ -4020,8 +4092,67 @@ async function authorizeSharedListProjection(
       }),
     );
   }
+  // SMALL-GAPS-271: which rows answer tells the stage or choice of the record
+  // they link to, so it takes the full right to that record type's own list,
+  // for a field this person is shown there. A link to a record that is not
+  // their own is told nothing about (`ownOf`), as its name is not.
+  const linkedTargets: Record<
+    string,
+    { readonly targetEntityId: string } & ReturnType<typeof ownOf>
+  > = {};
+  for (const linked of [
+    ...(query.linkedFilters ?? []),
+    ...(query.viewCounts ?? []).flatMap((count) => count.linkedFilters ?? []),
+  ]) {
+    const target = listed(view, linked.queryId);
+    if (
+      !target ||
+      target.lifecycle !== 'active' ||
+      target.tier !== 'q0' ||
+      target.queryType !== 'list' ||
+      !target.selections.some(({ fieldId }) => fieldId === linked.fieldId)
+    )
+      throw new SharedListContractError(
+        'LIST_FIELD_NOT_AUTHORIZED',
+        'a condition on a linked record reads a field its own list shows',
+        linked.fieldId,
+      );
+    if (Object.hasOwn(linkedTargets, linked.queryId)) continue;
+    const decision = await authorizeCurrentPolicy(
+      currentPolicy,
+      view,
+      target.permissionId,
+      Object.freeze({
+        arguments: Object.freeze({
+          fieldId: linked.fieldId,
+          relationId: linked.relationId,
+          ...(scope && target.legalEntityScope !== undefined
+            ? { [scope.parameterId]: Object.freeze([...scope.members]) }
+            : {}),
+        }),
+        kind: 'registeredSemanticListRelationPolicyInput',
+        queryId: target.queryId,
+        requestId: view.requestId,
+        schemaVersion: QUERY_POLICY_INPUT_VERSION,
+      }),
+    );
+    if (decision.decision === 'DENY') {
+      await recordDenied(target.queryId, decision.policyVersion);
+      throw new SemanticQueryPolicyDeniedError(target.queryId, view);
+    }
+    const predicateReceipt = inspectPredicateForExecution(target.filter);
+    observePredicateReceiptSafely(observePredicateReceipt, predicateReceipt);
+    if (predicateReceipt.outcome !== 'accepted') return null;
+    linkedTargets[linked.queryId] = Object.freeze({
+      targetEntityId: target.sourceEntityId,
+      ...ownOf(target.sourceEntityId),
+    });
+  }
   return Object.freeze({
     query,
+    ...(Object.keys(linkedTargets).length
+      ? { linkedTargets: Object.freeze(linkedTargets) }
+      : {}),
     relationLabels: Object.freeze(relationLabels),
     ...(query.referenceLabels
       ? { referenceLabels: Object.freeze(referenceLabels) }

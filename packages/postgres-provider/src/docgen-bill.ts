@@ -34,6 +34,7 @@ import {
 } from '../../runtime/src/press-notes.js';
 import { supplyRefusalSentence } from '../../runtime/src/refusal-sentences.js';
 import { billStop } from '../../runtime/src/bill-stages.js';
+import { pressStop, pressStopReads } from './billed-stands.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
@@ -69,9 +70,12 @@ import {
   draftReads,
   heldByOtherTypes,
   lockRecordDraft,
+  lockShareDraft,
   draftWords,
   invoiceTypesOf,
   openDraftsOf,
+  openShareDraft,
+  sharesOnDrafts,
   openCredits,
   type ClaimCredit,
 } from './docgen-open-drafts.js';
@@ -83,6 +87,7 @@ import {
   auditFieldId,
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
+import { recordsAbove } from './record-above.js';
 import { mergedInto } from './record-merge-state.js';
 import {
   recordSuppliedLines,
@@ -116,6 +121,7 @@ import {
 } from './docgen-taken.js';
 import { handTypedBills } from './docgen-hand-typed.js';
 import {
+  centsText,
   changedLineSentence,
   comparedAmounts,
   type BillCredit,
@@ -659,7 +665,11 @@ export async function executeBill(
     r.view,
     ctx.queryGateway,
     company,
-    [...toldBillLines, ...[...otherTypes, ...creditTypes].flatMap(draftReads)],
+    [
+      ...toldBillLines,
+      ...[...otherTypes, ...creditTypes].flatMap(draftReads),
+      ...pressStopReads(r.view, storage, source.entityId),
+    ],
   );
   const partyTypeOf = storage.entities.find(
     (e) =>
@@ -1077,7 +1087,6 @@ export async function executeBill(
       )
         throw unbound();
       const state = blank(head.cells.state);
-      const held = !holdStates?.length || holdStates.includes(state ?? '');
       // BILL-LINES-STAGE-1: not billed in this stage, and why.
       const stop = billStop(r.view, generation, state);
       const stopped = (): PressSentence =>
@@ -1085,6 +1094,23 @@ export async function executeBill(
           stop!.sentence(recordName),
           'This record is not in a state in which it is billed.',
         );
+      // BILLED-STANDS-1: nor without the work it was started for, or beside
+      // an agreed price. What it put on a draft before goes off it.
+      const shut = stop
+        ? null
+        : await withModuleRuntimeRole(client, () =>
+            pressStop(
+              { client, storage, view: r.view, company },
+              { entityId: source.entityId, recordId: sourceId },
+              { state, name: recordName },
+              share ? 'agreed' : bill.lines.relationId,
+            ),
+          );
+      // A button that names no stages bills nothing on a cancelled record, and
+      // Issue refuses what it drafted before: it goes, so it holds no other.
+      const held =
+        !shut &&
+        (holdStates?.length ? holdStates.includes(state ?? '') : !stop);
       const fenceNow: SuppliedHeaderCell[] = fenceKeys.map((key) => ({
         entityId: source.entityId,
         recordId: sourceId,
@@ -1562,7 +1588,8 @@ export async function executeBill(
             refusals.push(reason);
         }
       }
-      if (stop && (pending.length || stop.ended)) refusals.push(stopped());
+      if (shut) refusals.push(shut);
+      else if (stop && (pending.length || stop.ended)) refusals.push(stopped());
       else if (pending.length && (party === null || currency === null))
         refusals.push(
           ofRecord(
@@ -2002,7 +2029,7 @@ export async function executeBill(
       }
       // 4. Which draft: a live draft holding this source's rows, same
       // customer, currency and company (slice 2 has no gathering).
-      const documentId = lines.length
+      const ownDraft = lines.length
         ? ([...candidates.entries()]
             .filter(
               ([, d]) =>
@@ -2025,6 +2052,47 @@ export async function executeBill(
             currency: currency ?? '',
           })))
         : undefined;
+      // SECTIONS-ONE-BILL-1: shares of records that belong to one and the same
+      // record stand on one draft; two jobs of one customer keep two.
+      let joined: string | undefined;
+      const above =
+        share && lines.length && ownDraft === undefined
+          ? (
+              await withModuleRuntimeRole(client, () =>
+                recordsAbove(
+                  client,
+                  storage,
+                  r.view,
+                  tenantScope,
+                  source.entityId,
+                  [sourceId],
+                  bill.counterpartyRelationId,
+                ),
+              )
+            ).get(sourceId)
+          : undefined;
+      if (above !== undefined) {
+        await lockShareDraft(
+          client,
+          scope,
+          company,
+          document.entityId,
+          party!,
+          currency!,
+          above,
+        );
+        joined = await openShareDraft(client, {
+          storage,
+          issue,
+          ...tenantScope,
+          company,
+          view: r.view,
+          counterpartyId: party!,
+          currency: currency!,
+          above,
+        });
+      }
+      const documentId = ownDraft ?? joined;
       // A removed draft's own line goes with it, in its own type's table.
       for (const binding of otherTypes) {
         const gone = stranded.filter(
@@ -2082,11 +2150,29 @@ export async function executeBill(
               currency: currency!,
               cents: lines.reduce((sum, l) => sum + BigInt(l.cents), 0n),
               taxed: issue.tax !== undefined,
+              grows: above !== undefined,
               instant: ctx.currentInstant(),
             }),
           }),
       });
       notes.push(...droppedWordsNotes(written.wordsDropped, invoiceLine));
+      // What else stands on the draft is issued with it, also by a list.
+      const beside = share
+        ? (
+            await sharesOnDrafts(
+              client,
+              { storage, issue, ...tenantScope, company, view: r.view },
+              written.documentId ? [written.documentId] : [],
+            )
+          ).filter((row) => row.record_id !== sourceId)
+        : [];
+      if (beside.length)
+        notes.push({
+          text: `It stands on ${await draftWords(client, storage, issue, tenantScope, written.documentId!)}. ${currency!} ${centsText(beside.reduce((sum, row) => sum + BigInt(row.minor), 0n))} of that bills other records that belong together with ${recordName}: whoever issues it issues that too.`,
+          plain:
+            'It stands on a draft that also bills other records which belong together with this one: whoever issues it issues that too.',
+          about: toldBillLines,
+        });
       notes.push(
         ...(await editedLines(
           withdraw,

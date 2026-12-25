@@ -48,6 +48,12 @@ import {
   visitCalendar,
 } from '../helpers/role-reads-fixture.js';
 import {
+  BUDGET,
+  budgetField,
+  budgetType,
+  isBudget,
+} from '../helpers/company-budget-fixture.js';
+import {
   COMES_FROM,
   LOOKED_UP,
   PERCENT,
@@ -362,7 +368,7 @@ test('a price made of a cost is shown by a tick, and the mark-up is hidden with 
   const words = roleReadLines(before.authored, authored).join('\n');
   assert.match(
     words,
-    /Access change: “Technician” sees “Item price” of [^ ]+ and what is worked out from it \(“Item amount”, “Items total”\), also without the right to see what it is made of\. The cost, the mark-up and the note of where the price came from stay hidden from this role\..* Who sees the mark-up, through another role or once it is given back, does not see the price this way.* If the price ever started from the cost itself, with no mark-up between, it stays hidden\./u,
+    /Access change: “Technician” sees “Item price” of [^ ]+ and what is worked out from it \(“Item amount”, “Items total”\), also without the right to see what it is made of\. The cost, the mark-up and the note of where the price came from stay hidden from this role\..* Who sees the mark-up, through another role or once it is given back, does not see the price this way.* If the price ever started from the cost itself, with no mark-up between, it stays hidden\. If it was once made with another mark-up table that this role reads, hide the fields of that table from the role too: until then the price stays hidden\./u,
   );
   assert.match(
     words,
@@ -608,4 +614,28 @@ test('a price shown on the own records of one role is not shown on everybody’s
   assert.equal(shows('clerk'), false);
   assert.equal(shows('clerk', 'foreman'), true);
   assert.equal(shows(), false);
+});
+
+test('a budget: an amount may be hidden from a role, its own rows alone may not stand beside it', () => {
+  const amount = budgetType();
+  // An amount a role must fill in cannot be hidden from it.
+  (amount.fields as { required?: boolean }[])[2]!.required = false;
+  const hidden = shop(amount, isBudget, {
+    ...hide('custom_budget_row', budgetField('amount')),
+  });
+  assert.equal(hidden.said, null);
+  const planner = {
+    kind: 'addLink',
+    entity: BUDGET,
+    label: 'Planner',
+    target: entity('party'),
+    required: false,
+  };
+  const own = {
+    ...hide('custom_budget_row'),
+    ownBy: relation('custom_budget_row_planner'),
+  };
+  assert.equal(shop(amount, planner, own).said, null);
+  // In either order: a part of a budget would read as all of it.
+  assert.ok(shop(amount, planner, isBudget, own).said);
 });

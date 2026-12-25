@@ -229,7 +229,7 @@ RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $
   plan := (plan - 'postingDigest') || jsonb_build_object('taxProofs', followed);
   RETURN plan || jsonb_build_object('postingDigest', encode(sha256(convert_to(plan::text, 'UTF8')), 'hex')); END $$;
 
--- 0308's three steps of a change (0296, and a tax rule), whole, with two more kinds.
+-- 0321's three steps of a change (0296, and a tax rule), whole, with two more kinds.
 CREATE OR REPLACE FUNCTION north_star_internal.tax_subject_state(t uuid, e uuid, requested_action text, proposal jsonb) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT coalesce(CASE
@@ -347,7 +347,7 @@ DECLARE
         ELSE RAISE; END CASE; END;
   RETURN done || jsonb_build_object('receiptId', receipt); END $$;
 
--- 0304's preview, whole: the customer's proofs beside the exemptions typed on lines.
+-- 0317's preview, whole: the customer's proofs beside the exemptions typed on lines.
 CREATE OR REPLACE FUNCTION platform.open_item_post_preview(released uuid, operation text, item_id uuid, company uuid) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   op jsonb; binding jsonb; facts jsonb; assessment jsonb; exemptions jsonb; tax jsonb; minor smallint; BEGIN
@@ -396,7 +396,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     -- What a person reads beside the entry: each printed figure and ours.
     || CASE WHEN assessment ? 'printed' THEN jsonb_build_object('printedTax',assessment->'printed') ELSE '{}'::jsonb END; END $$;
 
--- 0304's assessment of a confirmed issue, whole, with the same proofs.
+-- 0317's assessment of a confirmed issue, whole, with the same proofs.
 CREATE OR REPLACE FUNCTION platform.open_item_assess_tax(grant_key uuid, company uuid, entity text, record uuid, requested_direction text, requested_effect text, currency text, declared_point date, document_date date, doc_scale integer, lines jsonb, exemptions jsonb) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE g platform.open_item_approval_grants; binding jsonb; credit jsonb; storage jsonb; printed text; BEGIN
   SELECT * INTO g FROM platform.open_item_approval_grants a
@@ -429,7 +429,7 @@ DECLARE g platform.open_item_approval_grants; binding jsonb; credit jsonb; stora
   RETURN north_star_internal.tax_assess_document(company, entity, record, g.invocation_id, requested_direction,
     requested_effect, currency, declared_point, document_date, doc_scale, lines, exemptions); END $$;
 
--- 0304's posting body, whole: it asks again what was not charged, and why.
+-- 0317's posting body, whole: it asks again what was not charged, and why.
 CREATE OR REPLACE FUNCTION north_star_internal.open_item_post(grant_key uuid, released uuid, operation text, item_id uuid) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   g platform.open_item_approval_grants; binding jsonb; item jsonb; tax jsonb; storage jsonb; header jsonb; company uuid;

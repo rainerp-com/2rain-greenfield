@@ -391,14 +391,23 @@ export async function startComposedApplication(
           sender: NO_MAIL_SERVICE,
         },
         recordInvoiced: runtime.recordInvoiced,
+        recordOrdered: runtime.recordOrdered,
         raisedFrom: runtime.raisedFrom,
         unbilledLines: runtime.unbilledLines,
         journalReversals: runtime.journalReversals,
         linkedFigures: runtime.linkedFigures,
         orderedFor: runtime.orderedFor,
         buyingOrders: runtime.buyingOrders,
+        openingBills: runtime.openingBills,
+        // BOOKS-MONTH-1: the local demo only; closed in the real sign-in.
+        ...(runtime.identityMode === 'LOCAL_DEMO' && {
+          repeatingJournals: runtime.repeatingJournals,
+          paymentRun: runtime.paymentRun,
+          cashFlow: runtime.cashFlow,
+        }),
         whoHas: runtime.whoHas,
         stockTracking: runtime.stockTracking,
+        dailyStock: runtime.dailyStock as never,
         // SALES-TAX-T2 and T8: the local demo only; closed in the real sign-in.
         ...(runtime.identityMode === 'LOCAL_DEMO' && {
           taxSettings: runtime.taxSettings,
@@ -413,6 +422,8 @@ export async function startComposedApplication(
         viewer: runtime.viewer as never,
         openAccounts: runtime.openAccounts as never,
         dueAgain: runtime.dueAgain as never,
+        stepLate: runtime.stepLate as never,
+        heldRoles: runtime.heldRoles as never,
         recordChanges: runtime.recordChanges as never,
         recordMerges: runtime.recordMerges as never,
         recordNumbers: runtime.recordNumbers as never,

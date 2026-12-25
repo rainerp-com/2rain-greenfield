@@ -490,8 +490,8 @@
       "name": "read-scope-together-they-tell-the-cost",
       "claim": "What all roles of a person give together decides: who sees the mark-up through another role is not shown the price.",
       "file": "packages/runtime/src/role-reads.ts",
-      "original": "        if (markUp.every((id) => unseen.includes(id))) shown.add(fieldId);",
-      "replacement": "        if (markUp.every((id) => unseen.includes(id) || id)) shown.add(fieldId);",
+      "original": "        if (!read.includes(true)) shown.add(fieldId);",
+      "replacement": "        if (read) shown.add(fieldId);",
       "test": {
         "files": ["test/postgres/role-shown-prices.test.ts"]
       },
