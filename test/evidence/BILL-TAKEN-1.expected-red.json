@@ -38,7 +38,7 @@
     },
     {
       "name": "taken-returned-then-shipped-again",
-      "file": "db/migrations/0280_supplied_shares.sql",
+      "file": "db/migrations/0304_void_asks.sql",
       "claim": "Goods billed, put back and taken again are not billed a second time while the first bill stands (repeated billing): without the rule the customer owes for 14 after keeping 7.",
       "original": "        AND c.quantity - north_star_internal.open_item_credited(c.line_id) > o.quantity_out) THEN",
       "replacement": "        AND false) THEN",
@@ -55,7 +55,7 @@
     },
     {
       "name": "taken-billed-other-way",
-      "file": "db/migrations/0280_supplied_shares.sql",
+      "file": "db/migrations/0304_void_asks.sql",
       "claim": "A line billed whole is never billed again by slip (repeated billing): without the rule an order billed 50.00 whole is billed 35.00 more by its slip.",
       "original": "        AND w.released_at IS NULL AND w.consume_once AND w.quantity_line_id IS NULL\n",
       "replacement": "        AND false\n",

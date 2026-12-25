@@ -30,6 +30,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { billAgain, letGo } from '../helpers/let-go.js';
 import { utcDay } from '../helpers/one-day.js';
 
 const b = BILLABLE;
@@ -369,6 +370,28 @@ test(
             ).rows[0]!.value;
           const amounts = async (invoiceId: string) =>
             (await lines(invoiceId)).map((l) => l.amount);
+
+          await t.test(
+            'MONEY-ASKS-1: voided and not billed again, 150.00 stays off the next invoice and cannot be corrected; billed again and corrected, 200.00 is billed once',
+            async () => {
+              const on = day(-14);
+              const { id, invoiceId } = await issuedCharge('Waived', on);
+              await letGo(world, 'custom_invoice', invoiceId);
+              const next = await invoice(on, 'After the void');
+              assert.notEqual(await press(next), 'succeeded');
+              const dearer = () => set(id, { [f('charge_rate')]: '200' });
+              assert.match(
+                await dearer(),
+                /left it marked as not to be billed again\..*“Bill it again”/u,
+              );
+              await billAgain(world, 'custom_invoice', invoiceId);
+              assert.equal(await dearer(), 'succeeded');
+              assert.equal(await press(next), 'succeeded');
+              assert.deepEqual(await amounts(next), ['200.00']);
+              assert.equal(await issue(next, '200.00'), 'succeeded');
+              assert.equal(await billed(on), '200.00');
+            },
+          );
 
           await t.test(
             'R1: rate, quantity, currency, day, name and stage stay for a form, the assistant, an action and a linked step, and the refusal names the invoice; a note and an unchanged value may be saved',

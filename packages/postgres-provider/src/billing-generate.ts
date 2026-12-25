@@ -99,12 +99,15 @@ import {
   creditWords,
   draftsAll,
 } from '../../canonical-model/src/charge-balance.js';
+import { overOnLetGo } from '../../canonical-model/src/let-go.js';
+import { letGoLines, type LetGoLines } from './let-go.js';
 import {
   chargeBalance,
   correctedUse,
   datesCorrected,
   handMark,
   notBilledAgain,
+  oldestFirst,
   standingOf,
   type Standing,
 } from './billing-corrected.js';
@@ -1166,6 +1169,19 @@ export async function reviewChargeBinding(
           ))
         ? { id: recordId, booked: null, out: false, exchanged: false }
         : null;
+  /** MONEY-ASKS-1: which issued lines a void left as not to be billed. They
+   * are billed for every charge, and nothing for what is too much. Asked only
+   * where something is. */
+  let asked: Promise<LetGoLines> | undefined;
+  const letGo = () =>
+    (asked ??= o.onClient((client) =>
+      letGoLines(
+        client,
+        stored.lines.flatMap((l) =>
+          l.issued && !l.released ? [l.lineId] : [],
+        ),
+      ),
+    ));
   const correction = await afterCorrections();
   /** What was credited for a hand-over that was taken back is charged again with
    * the one that stands. A goodwill credit among it cannot be told apart, so the
@@ -1241,6 +1257,7 @@ export async function reviewChargeBinding(
       notBilledAgain(
         stored.lines.filter((l) => l.issued && !l.released),
         credits,
+        await letGo(),
       ),
       () =>
         billingPlannedPrice(o.pool, reviewRequest, {
@@ -1304,37 +1321,67 @@ export async function reviewChargeBinding(
           ),
         ),
       );
+    /** What of too much falls on lines that were let go: nobody's to give. */
+    const free = async (
+      over: string,
+      of: (line: BillingCoverageLine) => boolean = () => true,
+    ) => {
+      const kept = await letGo();
+      return overOnLetGo(
+        BigInt(over),
+        oldestFirst(
+          liveCoverage(coverage, current).live.filter(
+            (line) => line.issued && of(line),
+          ),
+        ).map((line) => ({
+          cents: BigInt(line.cents),
+          letGo: kept.has(line.lineId),
+        })),
+      );
+    };
+    const notTime = (line: BillingCoverageLine) =>
+      periodKind(line.occurrence) !== 'time';
     // While time goes on the next bills still take all of it off, so a credit
     // changes nothing there; once it has ended, a credit is what settles it.
     const tooMuch =
       overBilled && !overBilled.goesOn
-        ? stillTooMuch(overBilled, await credited(() => true))
+        ? stillTooMuch(
+            overBilled,
+            (await credited(() => true)) + (await free(overBilled.cents)),
+          )
         : overBilled?.ended
           ? endedStillTooMuch(
               overBilled,
-              await credited((line) => periodKind(line.occurrence) !== 'time'),
+              (await credited(notTime)) +
+                (await free(overBilled.ended, notTime)),
             )
           : overBilled;
     // BATCH-260: the same for a rule that does not say it itself: a line that
     // is too high is settled by the credits given for it.
     // CREDIT-AHEAD-1: a rule that gives time back is never refused for it.
     const unused = ahead && unusedTimeOf(reviewed.evidence, due, stored.lines);
-    const back =
+    const laid =
       unused &&
       unusedTimeCredits(
         unused.over,
         aheadLines(liveCoverage(coverage, current).live, stored.lines, ahead!),
       );
+    const kept = laid?.credits.length ? await letGo() : undefined;
+    const back = laid && {
+      ...laid,
+      credits: laid.credits.filter(({ lineId }) => !kept?.has(lineId)),
+      letGo: laid.credits.flatMap(({ lineId }) => kept?.get(lineId) ?? []),
+    };
     const over =
       overBilled || unused ? [] : tooHighAtTheEnd(reviewed.evidence, due);
     let settled = unused !== undefined || over.length > 0;
-    for (const line of over)
+    for (const line of over) {
+      const same = ({ componentId, occurrence }: BillingCoverageLine) =>
+        componentId === line.componentId && occurrence === line.occurrence;
+      const cents = -BigInt(line.differenceCents);
       settled &&=
-        -BigInt(line.differenceCents) <=
-        (await credited(
-          ({ componentId, occurrence }) =>
-            componentId === line.componentId && occurrence === line.occurrence,
-        ));
+        cents <= (await credited(same)) + (await free(String(cents), same));
+    }
     // HIRE-CORRECT-1: what a correction made too much is said with its amount
     // (`tooMuch`), and stops nothing that is still to bill.
     if (

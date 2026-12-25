@@ -40,6 +40,7 @@ import {
   suppliedClaims,
   type SuppliedClaims,
 } from './open-item-capability-executor.js';
+import { letGoLines, stillBilled } from './let-go.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 
 export interface AccountOf {
@@ -194,6 +195,11 @@ export async function readLineAccounts(
     ],
   );
   const { moved, claims, whole } = rows[0]!;
+  // MONEY-ASKS-1: what came back of a bill that was let go is settled.
+  const letGo = await letGoLines(
+    client,
+    claims.flatMap((c) => (c.issued ? [c.id] : [])),
+  );
   // On a removed draft, or as a removed line, the goods are free again.
   const drafted = claims.filter((c) => !c.issued);
   const drafts = drafted.length
@@ -224,7 +230,9 @@ export async function readLineAccounts(
           billLineId: c.id,
           lineId: c.line,
           slipLineId: c.slip,
-          quantity: c.quantity,
+          quantity: letGo.has(c.id)
+            ? stillBilled(c.quantity, moved[c.slip] ?? '0')
+            : c.quantity,
           amountMinor: c.cents,
           issued: c.issued,
           credits: c.credits,

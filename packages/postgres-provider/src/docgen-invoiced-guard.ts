@@ -11,6 +11,7 @@ import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import { CanonicalIdSchema } from '../../canonical-model/src/schemas.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import { invoiceTypesOf } from './docgen-open-drafts.js';
+import { letGoLines } from './let-go.js';
 import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
@@ -166,12 +167,7 @@ const allLetGo = async (
   lineIds: readonly string[],
 ): Promise<boolean> =>
   lineIds.length > 0 &&
-  (
-    await client.query(
-      'SELECT line_id FROM north_star_internal.open_item_lines_let_go($1::uuid[])',
-      [[...lineIds]],
-    )
-  ).rows.length === new Set(lineIds).size;
+  (await letGoLines(client, lineIds)).size === new Set(lineIds).size;
 const LET_GO_WAY_OUT =
   'Open that invoice and choose “Bill it again” first, or leave this as it is.';
 
@@ -497,24 +493,18 @@ export async function requireCollectedUnchanged(
     else if (write.stage && leavesBilled(collected, write.stage)) what = LEAVES;
     else return;
   }
+  const ids = issued.map((row) => row.line_id);
+  const letGo = await letGoLines(client, ids);
+  // One that is void already is not among those to void first.
+  const standing = ids.filter((id) => !letGo.has(id));
   const named = await invoiceNamed(
     client,
     storage,
     payloads,
-    issued.map((row) => row.line_id),
+    standing.length ? standing : ids,
     write,
   );
-  throw refuse(
-    INVOICED,
-    invoicedWords(
-      what,
-      named,
-      await allLetGo(
-        client,
-        issued.map((row) => row.line_id),
-      ),
-    ),
-  );
+  throw refuse(INVOICED, invoicedWords(what, named, !standing.length));
 }
 
 /**

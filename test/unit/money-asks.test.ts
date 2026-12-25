@@ -7,11 +7,16 @@ import test from 'node:test';
 
 import {
   letGoPanel,
-  voidAnswerWords,
   voidDueHtml,
   voidQuestionHtml,
   voidSaidPanel,
-} from '../../apps/web/src/void-asks.js';
+} from '../../apps/web/src/component-registry.js';
+import { voidAnswerWords } from '../../apps/web/src/void-asks.js';
+import { balanceWords } from '../../packages/canonical-model/src/charge-balance.js';
+import {
+  nothingToCredit,
+  overOnLetGo,
+} from '../../packages/canonical-model/src/let-go.js';
 import {
   BillAgainArguments,
   isLetGo,
@@ -298,5 +303,51 @@ test('the page: each line, their sum, and whoever may not read them is told so',
   assert.match(
     visibleText(letGoPanel(null, () => null)),
     /cannot be shown to you/u,
+  );
+});
+
+test('what is too much falls on lines that were let go only from the newest back', () => {
+  const lines = (...all: readonly (readonly [number, boolean])[]) =>
+    all.map(([cents, letGo]) => ({ cents: BigInt(cents), letGo }));
+  const free = (over: number, of: ReturnType<typeof lines>) =>
+    Number(overOnLetGo(BigInt(over), of));
+  // Month 1 let go, month 2 invoiced: 300.00 less comes off month 2.
+  assert.equal(free(30_000, lines([60_000, true], [60_000, false])), 0);
+  assert.equal(free(90_000, lines([60_000, true], [60_000, false])), 30_000);
+  // The other way round, all of it is nobody's to give.
+  assert.equal(free(30_000, lines([60_000, false], [60_000, true])), 30_000);
+  assert.equal(free(90_000, lines([60_000, false], [60_000, true])), 60_000);
+  assert.equal(free(-5, lines([60_000, true])), 0);
+  assert.equal(
+    nothingToCredit([
+      { on: '2026-05-04', by: 'Ana' },
+      { on: '2026-05-04', by: 'Ana' },
+    ]),
+    'let go on 2026-05-04 by Ana: nothing to credit',
+  );
+});
+
+test('two months of 600.00, the first let go: nothing more is owed, and nothing by hand', () => {
+  const balance = {
+    currency: 'CAD',
+    cost: '120000',
+    issued: '60000',
+    byHand: '0',
+    credits: [],
+    invoices: [{ number: 'B-2', cents: '60000' }],
+    loose: [],
+    next: '0',
+    goesOn: false,
+    mark: 'ABCD1234',
+  };
+  assert.match(balanceWords(balance).words, /bill CAD 600\.00 by hand/u);
+  const { kind, words } = balanceWords({
+    ...balance,
+    letGo: { cents: '60000', lines: [{ on: '2026-05-04', by: 'Ana' }] },
+  });
+  assert.equal(kind, 'even');
+  assert.match(
+    words,
+    /CAD 600\.00 of the cost is not to be billed: its invoice was voided and let go on 2026-05-04 by Ana: nothing to credit\. Nothing more is owed\./u,
   );
 });

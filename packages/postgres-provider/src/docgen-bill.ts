@@ -13,6 +13,7 @@ import {
   type DocumentGenerationRelationLines,
   type DocumentGenerationTakenLines,
 } from '../../canonical-model/src/document-generation.js';
+import { nothingToCredit } from '../../canonical-model/src/let-go.js';
 import { pricingFieldIds } from '../../canonical-model/src/line-pricing.js';
 import type { CompiledDerivedField } from '../../canonical-model/src/line-totals.js';
 import {
@@ -83,6 +84,7 @@ import {
   auditFieldId,
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
+import { letGoLines } from './let-go.js';
 import { mergedInto } from './record-merge-state.js';
 import {
   recordSuppliedLines,
@@ -1171,6 +1173,13 @@ export async function executeBill(
             )
           ).rows.filter((row) => !ownDrafts.has(row.line_id))
         : [];
+      // MONEY-ASKS-1: billed, so never again, and nothing to give back.
+      const letGo = await letGoLines(
+        client,
+        [...supplied, ...standing].flatMap((row) =>
+          row.issued ? [row.line_id] : [],
+        ),
+      );
       const billedOf = (lineId: string) =>
         billedShares(standing.filter((row) => row.share_line_id === lineId));
       /** The bills that hold those shares, how they are taken back, and what
@@ -1185,7 +1194,13 @@ export async function executeBill(
           const name = there?.name ?? (await billName(row.item_id));
           if (names.includes(name)) continue;
           names.push(name);
-          undo.push(row.issued ? `void ${name}` : `remove it from ${name}`);
+          undo.push(
+            letGo.has(row.line_id)
+              ? `choose “Bill it again” on ${name}`
+              : row.issued
+                ? `void ${name}`
+                : `remove it from ${name}`,
+          );
         }
         return {
           names: names.join(' and '),
@@ -1259,8 +1274,10 @@ export async function executeBill(
         const unitId = row.quantity_line_id ?? lineId;
         const unit = takenById.get(unitId);
         const out = unit?.out ?? '0';
-        const returned =
+        const cameBackOf =
           row.quantity !== null && compareDecimal(stillClaimed(row), out) > 0;
+        const free = letGo.get(row.line_id);
+        const returned = cameBackOf && !free;
         const now = states.get(row.line_id);
         const other = now ? undefined : elsewhere.get(row.line_id);
         if (!row.issued && other && !other.live) {
@@ -1277,7 +1294,7 @@ export async function executeBill(
           if (line && !taken && (row.share_percent !== null) !== !!share) {
             notes.push(
               ofLine(
-                `${nameOf(line)} is already billed ${share ? 'in full' : 'in shares'}. It is not billed here: void its bills first.`,
+                `${nameOf(line)} is already billed ${share ? 'in full' : 'in shares'}. It is not billed here: ${free ? 'choose “Bill it again” on its voided invoice' : 'void its bills'} first.`,
                 'A line of this record is already billed another way.',
               ),
             );
@@ -1287,6 +1304,13 @@ export async function executeBill(
             .filter(Boolean)
             .join(' ');
           const what = `${line ? `${nameOf(line)}: ` : ''}${claim} taken on ${unit?.slipName ?? 'a slip'}`;
+          if (free && cameBackOf)
+            notes.push(
+              ofTaken(
+                `${plainDecimal(subtractDecimal(stillClaimed(row), out))} of ${what} came back. Its bill was voided and ${nothingToCredit([free])}.`,
+                'Goods of this record came back, and nothing is to credit for a voided bill of them.',
+              ),
+            );
           if (returned) {
             const back = plainDecimal(subtractDecimal(stillClaimed(row), out));
             const bill = row.issued ? await billName(row.item_id) : '';
@@ -1358,7 +1382,9 @@ export async function executeBill(
           if (line && String(row.sources[0]?.revision) !== line.revision)
             notes.push(
               ofLine(
-                `${nameOf(line)} is already on an issued invoice. Void that invoice or add a line by hand.`,
+                free
+                  ? `${nameOf(line)} is marked as not to be billed again, by the void of its invoice. Choose “Bill it again” on that invoice, or add a line by hand.`
+                  : `${nameOf(line)} is already on an issued invoice. Void that invoice or add a line by hand.`,
                 'A line of this record changed after its invoice was issued.',
               ),
             );

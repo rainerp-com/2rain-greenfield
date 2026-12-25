@@ -240,13 +240,144 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
         =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),entity)
       AND x.company_id = ANY(companies) AND x.record_id = ANY(records) $$;
 
--- Of these billed lines, those that a void left as not to be billed again.
-CREATE FUNCTION north_star_internal.open_item_lines_let_go(lines uuid[]) RETURNS TABLE (line_id uuid)
+-- Of these billed lines, those that a void left as not to be billed again: the
+-- one question for whatever gives back, credits, or takes a deposit off.
+CREATE FUNCTION north_star_internal.open_item_lines_let_go(lines uuid[])
+RETURNS TABLE (line_id uuid, item_id uuid, recorded_on text, recorded_by text, share_minor bigint)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT s.line_id FROM platform.open_item_supplied_lines s
+  SELECT s.line_id, s.item_id, x.recorded_on || CASE WHEN x.own_day THEN '' ELSE ' (UTC)' END, x.recorded_by_name, s.share_minor
+    FROM platform.open_item_supplied_lines s
     JOIN platform.open_item_voids x ON (x.tenant_id,x.environment_id,x.record_id)=(s.tenant_id,s.environment_id,s.item_id)
     WHERE (s.tenant_id,s.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
       AND s.line_id = ANY(lines) AND s.issued_at IS NOT NULL AND s.released_at IS NULL AND NOT x.bill_again $$;
+
+-- 0280's text whole; only rule 3 has one condition more. The grants stay.
+CREATE OR REPLACE FUNCTION platform.open_item_supply_lines(supplier text, operation text, request_key uuid,
+  rows jsonb, withdrawn uuid[]) RETURNS void
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid := north_star_internal.trusted_environment_id();
+  invocation uuid := north_star_internal.open_item_supplier_invocation(operation, request_key); changed integer; BEGIN
+  IF invocation IS NULL OR supplier !~ '^northstar\.[a-z][a-z0-9]*:capability\.[a-z][a-z0-9_]*$'
+     OR supplier LIKE 'northstar.openitem:%' THEN
+    RAISE EXCEPTION 'openItem.supplyUnbound'; END IF;
+  -- Rule 5: before any row, the origins supplied here and those withdrawn.
+  PERFORM north_star_internal.open_item_lock_origins(ARRAY(
+    SELECT (r->>'originLineId')::uuid::text FROM jsonb_array_elements(rows) r WHERE r ? 'originLineId'
+    UNION ALL SELECT s->>'recordId' FROM jsonb_array_elements(rows) r, jsonb_array_elements(r->'sources') s
+      WHERE NOT r ? 'originLineId' AND coalesce((r->>'consumeOnce')::boolean, false)
+    UNION ALL SELECT s.origin_line_id::text FROM platform.open_item_supplied_lines s
+      WHERE (s.tenant_id, s.environment_id) = (tenant, environment) AND s.line_id = ANY(withdrawn)));
+  IF coalesce(array_length(withdrawn, 1), 0) > 0 THEN
+    UPDATE platform.open_item_supplied_lines s SET released_at = clock_timestamp()
+      WHERE (s.tenant_id, s.environment_id) = (tenant, environment) AND s.line_id = ANY(withdrawn)
+        AND s.supplier = open_item_supply_lines.supplier AND s.released_at IS NULL AND s.issued_at IS NULL;
+    GET DIAGNOSTICS changed = ROW_COUNT;
+    IF changed <> array_length(withdrawn, 1) THEN RAISE EXCEPTION 'openItem.supplyWithdrawRefused'; END IF; END IF;
+  <<supply>> BEGIN
+    INSERT INTO platform.open_item_supplied_lines (tenant_id, environment_id, legal_entity_id, item_id, line_id,
+        line_revision, counterparty_id, currency, supplier, supply_key, sources, use_fences, invocation_id, earned_through,
+        consume_once, header_fence, hold, declaration_digest, quantity_line_id, origin_line_id, quantity, amount_minor,
+        share_line_id, share_from, share_percent, share_agreed_minor, share_minor, share_deposit_agreed_minor, share_deposit_minor)
+      SELECT tenant, environment, (r->>'legalEntityId')::uuid, (r->>'itemId')::uuid, (r->>'lineId')::uuid,
+        (r->>'lineRevision')::bigint, (r->>'counterpartyId')::uuid, r->>'currency', supplier, r->>'supplyKey',
+        r->'sources', coalesce(r->'useFences', '[]'::jsonb), invocation,
+        CASE WHEN r ? 'earnedPeriodEnd' THEN north_star_internal.business_day(tenant, environment,
+          (r->>'legalEntityId')::uuid, (r->>'earnedPeriodEnd')::timestamptz - interval '1 microsecond')
+          ELSE north_star_internal.ledger_civil_date(r->>'earnedThrough') END,
+        coalesce((r->>'consumeOnce')::boolean, false), coalesce(r->'headerFence', '[]'::jsonb),
+        CASE WHEN jsonb_typeof(r->'hold') = 'object' THEN r->'hold' END, r->>'declarationDigest',
+        (r->>'quantityLineId')::uuid, (r->>'originLineId')::uuid, (r->>'quantity')::numeric, (r->>'amountMinor')::bigint,
+        (r->>'shareLineId')::uuid, (r->>'shareFrom')::numeric, (r->>'sharePercent')::numeric, (r->>'shareAgreedMinor')::bigint, (r->>'shareMinor')::bigint,
+        (r->>'shareDepositAgreedMinor')::bigint, (r->>'shareDepositMinor')::bigint
+      FROM jsonb_array_elements(rows) r;
+  EXCEPTION WHEN unique_violation THEN RAISE EXCEPTION 'openItem.supplyDuplicate'; END;
+  -- Rule 4, both directions, over the rows just written.
+  IF EXISTS (SELECT FROM platform.open_item_supplied_lines n
+      JOIN platform.open_item_supplied_lines w ON (w.tenant_id, w.environment_id, w.legal_entity_id)
+          = (n.tenant_id, n.environment_id, n.legal_entity_id)
+        AND w.sources @> jsonb_build_array(jsonb_build_object('recordId', n.origin_line_id::text))
+        AND w.released_at IS NULL AND w.consume_once AND w.quantity_line_id IS NULL
+      WHERE (n.tenant_id, n.environment_id) = (tenant, environment) AND n.quantity_line_id IS NOT NULL
+        AND n.line_id IN (SELECT (r->>'lineId')::uuid FROM jsonb_array_elements(rows) r))
+     OR EXISTS (SELECT FROM platform.open_item_supplied_lines n, jsonb_array_elements(n.sources) o
+      JOIN platform.open_item_supplied_lines c ON (c.tenant_id, c.environment_id) = (tenant, environment)
+        AND c.origin_line_id = (o->>'recordId')::uuid AND c.released_at IS NULL
+      WHERE (n.tenant_id, n.environment_id) = (tenant, environment) AND c.legal_entity_id = n.legal_entity_id
+        AND n.quantity_line_id IS NULL AND n.consume_once
+        AND n.line_id IN (SELECT (r->>'lineId')::uuid FROM jsonb_array_elements(rows) r)) THEN
+    RAISE EXCEPTION 'openItem.supplyBilledOtherWay'; END IF;
+  -- MANY-MAKERS-1: a line billed whole stands on one bill, whatever kind of bill it is.
+  IF EXISTS (SELECT FROM (SELECT (r->>'legalEntityId')::uuid AS company,
+          array_agg(DISTINCT r->'sources'->0->>'recordId') AS records, array_agg((r->>'lineId')::uuid) AS made
+        FROM jsonb_array_elements(rows) r WHERE coalesce((r->>'consumeOnce')::boolean, false)
+          AND NOT r ? 'originLineId' GROUP BY 1) n
+      CROSS JOIN LATERAL platform.open_item_billed_twice(n.company, n.records) t
+      WHERE t.line_id = ANY(n.made)) THEN
+    RAISE EXCEPTION 'openItem.supplyBilledElsewhere'; END IF;
+  -- Rule 2.
+  IF EXISTS (SELECT FROM platform.open_item_supplied_lines n,
+        LATERAL north_star_internal.stock_line_out(n.legal_entity_id, ARRAY[n.quantity_line_id]) o
+      WHERE (n.tenant_id, n.environment_id) = (tenant, environment) AND n.quantity_line_id IS NOT NULL
+        AND n.line_id IN (SELECT (r->>'lineId')::uuid FROM jsonb_array_elements(rows) r)
+        AND n.quantity > o.quantity_out) THEN
+    RAISE EXCEPTION 'openItem.supplyOverTaken'; END IF;
+  -- Rule 3.
+  IF EXISTS (SELECT FROM platform.open_item_supplied_lines n
+      JOIN platform.open_item_supplied_lines c ON (c.tenant_id, c.environment_id, c.legal_entity_id, c.origin_line_id)
+          = (n.tenant_id, n.environment_id, n.legal_entity_id, n.origin_line_id)
+        AND c.released_at IS NULL AND c.line_id <> n.line_id
+      CROSS JOIN LATERAL north_star_internal.stock_line_out(c.legal_entity_id, ARRAY[c.quantity_line_id]) o
+      WHERE (n.tenant_id, n.environment_id) = (tenant, environment)
+        AND n.line_id IN (SELECT (r->>'lineId')::uuid FROM jsonb_array_elements(rows) r)
+        -- MONEY-ASKS-1: a line let go charges nobody, so what came back of it is settled.
+        AND NOT EXISTS (SELECT FROM north_star_internal.open_item_lines_let_go(ARRAY[c.line_id]))
+        AND c.quantity - north_star_internal.open_item_credited(c.line_id) > o.quantity_out) THEN
+    RAISE EXCEPTION 'openItem.supplyReturnedUnsettled'; END IF;
+  -- Rule 7: a line billed in shares is billed in no other way.
+  IF EXISTS (SELECT FROM platform.open_item_supplied_lines n
+      JOIN platform.open_item_supplied_lines w ON (w.tenant_id, w.environment_id, w.legal_entity_id)
+          = (n.tenant_id, n.environment_id, n.legal_entity_id)
+        AND w.sources @> jsonb_build_array(jsonb_build_object('recordId', coalesce(n.share_line_id::text, n.sources#>>'{0,recordId}')))
+        AND w.released_at IS NULL AND w.consume_once
+        AND (w.share_line_id IS NULL) <> (n.share_line_id IS NULL)
+      WHERE (n.tenant_id, n.environment_id) = (tenant, environment) AND n.consume_once
+        AND n.line_id IN (SELECT (r->>'lineId')::uuid FROM jsonb_array_elements(rows) r)) THEN
+    RAISE EXCEPTION 'openItem.supplyBilledOtherWay'; END IF;
+  -- Rule 8: the live shares of a line, drafts and issued bills together, are
+  -- never more than 100 %, than the agreed amount or than the agreed deposit
+  -- of the share supplied now; at 100 % they are exactly the agreed amount.
+  -- Each share starts where the others end, so two presses that did not see
+  -- each other never both bill "up to 40 %".
+  IF EXISTS (SELECT FROM platform.open_item_supplied_lines n
+      WHERE (n.tenant_id, n.environment_id) = (tenant, environment) AND n.share_line_id IS NOT NULL
+        AND n.line_id IN (SELECT (r->>'lineId')::uuid FROM jsonb_array_elements(rows) r)
+        AND n.share_from <> (SELECT coalesce(sum(c.share_percent), 0) FROM platform.open_item_supplied_lines c
+          WHERE (c.tenant_id, c.environment_id, c.legal_entity_id, c.share_line_id)
+              = (n.tenant_id, n.environment_id, n.legal_entity_id, n.share_line_id)
+            AND c.released_at IS NULL AND c.line_id <> n.line_id)) THEN
+    RAISE EXCEPTION 'openItem.supplyShareMoved'; END IF;
+  -- Rule 9: the shares of a line go to one customer, in one currency.
+  IF EXISTS (SELECT FROM platform.open_item_supplied_lines n
+      JOIN platform.open_item_supplied_lines c ON (c.tenant_id, c.environment_id, c.legal_entity_id, c.share_line_id)
+          = (n.tenant_id, n.environment_id, n.legal_entity_id, n.share_line_id)
+        AND c.released_at IS NULL AND c.line_id <> n.line_id
+      WHERE (n.tenant_id, n.environment_id) = (tenant, environment) AND n.share_line_id IS NOT NULL
+        AND n.line_id IN (SELECT (r->>'lineId')::uuid FROM jsonb_array_elements(rows) r)
+        AND (c.currency <> n.currency OR north_star_internal.open_item_party_now(c.counterparty_id)
+          <> north_star_internal.open_item_party_now(n.counterparty_id))) THEN
+    RAISE EXCEPTION 'openItem.supplyOtherParty'; END IF;
+  IF EXISTS (SELECT FROM platform.open_item_supplied_lines n
+      CROSS JOIN LATERAL (SELECT sum(c.share_percent) AS percent, sum(c.share_minor) AS minor,
+            sum(coalesce(c.share_deposit_minor, 0)) AS deposit
+          FROM platform.open_item_supplied_lines c
+          WHERE (c.tenant_id, c.environment_id, c.legal_entity_id, c.share_line_id)
+              = (n.tenant_id, n.environment_id, n.legal_entity_id, n.share_line_id) AND c.released_at IS NULL) live
+      WHERE (n.tenant_id, n.environment_id) = (tenant, environment) AND n.share_line_id IS NOT NULL
+        AND n.line_id IN (SELECT (r->>'lineId')::uuid FROM jsonb_array_elements(rows) r)
+        AND (live.percent > 100 OR live.minor > n.share_agreed_minor
+          OR (live.percent = 100 AND live.minor <> n.share_agreed_minor)
+          OR live.deposit > coalesce(n.share_deposit_agreed_minor, 0))) THEN
+    RAISE EXCEPTION 'openItem.supplyOverAgreed'; END IF; END $$;
 
 REVOKE ALL ON FUNCTION north_star_internal.open_item_void_immutable() FROM PUBLIC;
 REVOKE ALL ON FUNCTION north_star_internal.open_item_void_target(uuid,uuid,uuid,text) FROM PUBLIC;

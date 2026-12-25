@@ -140,6 +140,7 @@ const read = async (w: World) => {
           lineId: l.line,
           componentId: 'time',
           cents: String(l.cents),
+          periodStart: '2026-05-04T14:00:00.000Z',
         })),
       new Map(
         w.lines.map((l) => {
@@ -147,6 +148,7 @@ const read = async (w: World) => {
           return [l.line, { own: BigInt(own), other: BigInt(other) }];
         }),
       ),
+      new Map(),
     ),
     () =>
       Promise.resolve({

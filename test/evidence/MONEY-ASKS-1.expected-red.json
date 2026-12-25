@@ -226,6 +226,91 @@
           "expected": "another company read why it was voided"
         }
       ]
+    },
+    {
+      "name": "waived-time-given-back",
+      "claim": "Clocked time whose invoice was let go is nobody's to credit when it is corrected to less.",
+      "file": "packages/postgres-provider/src/docgen-time.ts",
+      "original": "        const free = settled.takes.filter(({ lineId }) => letGo.has(lineId));\n",
+      "replacement": "        const free = settled.takes.filter(() => false);\n",
+      "test": {
+        "files": ["test/postgres/money-asks-let-go-time.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-let-go-time.test.ts",
+          "name": "clocked time after \"do not bill it again\"",
+          "expected": "waived money is asked back"
+        }
+      ]
+    },
+    {
+      "name": "waived-goods-block-the-rest",
+      "claim": "Goods that came back of a bill that was let go do not hold back what was taken since: the database too.",
+      "file": "db/migrations/0304_void_asks.sql",
+      "original": "        AND NOT EXISTS (SELECT FROM north_star_internal.open_item_lines_let_go(ARRAY[c.line_id]))\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/money-asks-let-go-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-let-go-parts.test.ts",
+          "name": "goods that came back after \"do not bill it again\"",
+          "expected": "supplyReturnedUnsettled"
+        }
+      ]
+    },
+    {
+      "name": "waived-rent-by-hand",
+      "claim": "Rent that was let go is never asked for by hand after a correction.",
+      "file": "packages/canonical-model/src/charge-balance.ts",
+      "original": "BigInt(b.cost) - stands - BigInt(b.letGo?.cents ?? '0');",
+      "replacement": "BigInt(b.cost) - stands;",
+      "test": {
+        "files": ["test/unit/money-asks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/money-asks.test.ts",
+          "name": "two months of 600.00, the first let go: nothing more is owed, and nothing by hand",
+          "expected": "even"
+        }
+      ]
+    },
+    {
+      "name": "waived-before-invoiced",
+      "claim": "What is too much comes off the newest line first, so an invoice that stands is credited before nothing is.",
+      "file": "packages/canonical-model/src/let-go.ts",
+      "original": "of lines.toReversed())",
+      "replacement": "of lines)",
+      "test": {
+        "files": ["test/unit/money-asks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/money-asks.test.ts",
+          "name": "what is too much falls on lines that were let go only from the newest back",
+          "expected": "30000 !== 0"
+        }
+      ]
+    },
+    {
+      "name": "waived-work-worth-a-deposit",
+      "claim": "Work that a void left as not to be billed is worth nothing for a deposit.",
+      "file": "packages/postgres-provider/src/held-worth.ts",
+      "original": "  worth -= letGo;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/money-asks-deposit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "work that a void left as not to be billed is worth nothing for a deposit",
+          "expected": "waived work was worth a deposit"
+        }
+      ]
     }
   ]
 }

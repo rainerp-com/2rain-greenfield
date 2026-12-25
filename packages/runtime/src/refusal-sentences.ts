@@ -241,7 +241,7 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
     },
     'booking.stopInvoiced': {
       sentence: () =>
-        'An issued invoice has settled time after that already, so the charge cannot start again from then. Choose the moment that invoice was issued, or the day it ends if that was earlier, and bill the time before by hand. Nothing was changed.',
+        'An issued invoice has settled time after that already, so the charge cannot start again from then. Choose the moment that invoice was issued, or the day it ends if that was earlier, and bill the time before by hand. If that invoice was voided and its lines left as not to be billed, press “Bill it again” on it first. Nothing was changed.',
       returnsToEntry: false,
       ofStatedTime: true,
     },

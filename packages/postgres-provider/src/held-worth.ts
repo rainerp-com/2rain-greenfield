@@ -35,6 +35,7 @@ import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operatio
 import { registeredSemanticQueryFromPinnedView } from '../../runtime/src/semantic-query-gateway.js';
 import { creditAmountText } from '../../canonical-model/src/credit-limit.js';
 import { billingPlansIn } from './billing-quote.js';
+import { letGoLines } from './let-go.js';
 import { invoiceTypesOf } from './docgen-open-drafts.js';
 import {
   fulfillmentTable,
@@ -54,7 +55,7 @@ const UNKNOWN = {
     'something is handed over with it that comes back, and the money may be a security for that',
   noAmount: 'it has no amount that is billed as agreed',
   open: 'part of it is billed by time, by what was taken or by a price rule, and that sum is not known yet',
-  tax: 'its amounts are before sales tax, and a deposit may be with it',
+  tax: 'its invoices add sales tax, which no amount on the record has yet, and a deposit may be with it',
   unfilled: 'an amount on it is not filled in',
   currency: 'its amounts are in another currency',
 } as const;
@@ -322,7 +323,6 @@ const text = (value: bigint) => {
 export interface HeldWorthAsk {
   readonly tenantId: string;
   readonly environmentId: string;
-  readonly company: string;
   readonly holdId: string;
   readonly currency: string;
   readonly amount: string;
@@ -385,7 +385,7 @@ export async function heldWorth(
       [...at, target],
     );
   let worth = 0n;
-  const lines: { entityId: string; id: string }[] = [];
+  const lines: { entityId: string; id: string; amount: bigint }[] = [];
   for (const one of plan.priced) {
     const source = entityOf(one.sourceEntityId);
     const line = entityOf(one.lineEntityId);
@@ -407,11 +407,33 @@ export async function heldWorth(
       if (row.amount === null || row.amount === '')
         return notCompared('unfilled');
       if (row.currency !== ask.currency) return notCompared('currency');
-      worth += units(row.amount);
-      lines.push({ entityId: one.lineEntityId, id: row.id });
+      const amount = units(row.amount);
+      worth += amount;
+      lines.push({ entityId: one.lineEntityId, id: row.id, amount });
     }
   }
   if (!lines.length) return notCompared('noAmount');
+  // What of them stands on issued invoices, kept lines of voided ones too.
+  const { rows: billed } = await client.query<{ source: string; id: string }>(
+    `SELECT DISTINCT l.id::text AS source, v.line_id::text AS id FROM unnest($1::text[],$2::uuid[]) l(entity,id)
+      CROSS JOIN LATERAL north_star_internal.open_item_line_invoiced(l.entity,l.id) v WHERE v.issued`,
+    [lines.map((one) => one.entityId), lines.map((one) => one.id)],
+  );
+  // Work that a void left as not to be billed is worth nothing here.
+  const waived = await letGoLines(
+    client,
+    billed.map((row) => row.id),
+  );
+  let letGo = 0n;
+  for (const { source, id } of billed) {
+    const share = waived.get(id);
+    if (share)
+      letGo +=
+        share.shareMinor === null
+          ? lines.find((one) => one.id === source)!.amount
+          : share.shareMinor * 10n ** BigInt(SCALE - 2);
+  }
+  worth -= letGo;
   /** Of each payment that was once held for this record: what of it stands on
    * bills of its work now, and never more than was held of it. */
   const usedOnBills = async (): Promise<bigint> => {
@@ -436,11 +458,6 @@ export async function heldWorth(
         once.set(payment, (once.get(payment) ?? 0n) + units(total));
     }
     if (!once.size) return 0n;
-    const { rows: billed } = await client.query<{ id: string }>(
-      `SELECT DISTINCT v.line_id::text AS id FROM unnest($1::text[],$2::uuid[]) l(entity,id)
-        CROSS JOIN LATERAL north_star_internal.open_item_line_invoiced(l.entity,l.id) v WHERE v.issued`,
-      [lines.map((one) => one.entityId), lines.map((one) => one.id)],
-    );
     if (!billed.length) return 0n;
     const paid = new Map<string, bigint>();
     for (const one of plan.uses) {
@@ -486,6 +503,7 @@ export async function heldWorth(
   const possible = worth - held - used;
   const money = (amount: bigint) => `${ask.currency} ${text(amount)}`;
   const about = plan.reads;
+  const bills = `What that record bills comes to ${money(worth)}${letGo ? `, without ${money(letGo)} that is marked as not to be billed` : ''}`;
   const already =
     (held ? `, and ${money(held)} is held for it already` : '') +
     (used
@@ -495,11 +513,11 @@ export async function heldWorth(
     return {
       refused: {
         text:
-          `What that record bills comes to ${money(worth)}${already}. ` +
+          `${bills}${already}. ` +
           (possible > 0n
             ? `So at most ${money(possible)}${held + used ? ' more' : ''} can be held for it, not ${money(now)}.`
             : 'So nothing more can be held for it.') +
-          ' Nothing was held.',
+          ' If a line is still missing on that record, add it first. Nothing was held.',
         plain:
           'That is more than the record it is held for is worth, together with what is held for it already. You may not read all of those amounts; ask someone who may. Nothing was held.',
         about,
@@ -509,7 +527,7 @@ export async function heldWorth(
   return {
     refused: null,
     said: {
-      text: `What that record bills comes to ${money(worth)}${already}. After this at most ${money(possible - now)} more can be held for it.`,
+      text: `${bills}${already}. After this at most ${money(possible - now)} more can be held for it.`,
       plain:
         'This is within what the record it is held for is worth; you may not read all of those amounts.',
       about,

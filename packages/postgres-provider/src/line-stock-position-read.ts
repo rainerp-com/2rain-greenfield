@@ -55,6 +55,7 @@ import {
 import { trustedContextForRequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { withTrustedRequestRead } from './request-context.js';
 import { storageOf } from './charge-so-far.js';
+import { letGoLines, stillBilled } from './let-go.js';
 import { handTypedBills, issueOf } from './docgen-hand-typed.js';
 import {
   amountsOf,
@@ -334,9 +335,15 @@ async function billedLines(
       company,
       rows.map((row) => row.bill),
     );
+    // MONEY-ASKS-1: nobody is charged by a bill that was let go.
+    const letGo = await letGoLines(
+      client,
+      rows.map((row) => row.bill),
+    );
     const found = new Map<string, boolean>();
     for (const { line, bill } of rows)
-      found.set(line, !!found.get(line) || credited.has(bill));
+      if (!letGo.has(bill))
+        found.set(line, !!found.get(line) || credited.has(bill));
     return found;
   });
 }
@@ -503,7 +510,7 @@ async function billedQuantities(
     pool,
     trustedContextForRequestRuntimeView(view),
     async (client) => {
-      const claims = (
+      const read = (
         await client.query<BilledClaim & { readonly revision: string }>(
           `SELECT s.line_id::text AS id, s.item_id::text AS item, s.line_revision::text AS revision, to_jsonb(s)->>'origin_line_id' AS line, s.quantity_line_id::text AS slip,
                   trim_scale((to_jsonb(s)->>'quantity')::numeric - s.credited)::text AS quantity, s.issued,
@@ -514,6 +521,20 @@ async function billedQuantities(
           [DOCGEN_CAPABILITY, company, prefix],
         )
       ).rows;
+      // MONEY-ASKS-1: what came back of a bill that was let go is settled.
+      const letGo = await letGoLines(
+        client,
+        read.flatMap((claim) => (claim.issued ? [claim.id] : [])),
+      );
+      const claims = read.map((claim) =>
+        letGo.has(claim.id) && claim.quantity !== null && claim.claimed !== null
+          ? {
+              ...claim,
+              quantity: stillBilled(claim.quantity, claim.out),
+              claimed: stillBilled(claim.claimed, claim.out),
+            }
+          : claim,
+      );
       // A live row of the line that claims no quantity bills all of it.
       const whole = await client.query<{ line: string }>(
         `SELECT DISTINCT l.id::text AS line FROM unnest($1::uuid[]) l(id)

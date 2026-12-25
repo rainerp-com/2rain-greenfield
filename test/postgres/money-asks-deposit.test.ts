@@ -7,7 +7,9 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { billAgain, letGo } from '../helpers/let-go.js';
 import {
+  BILL,
   EXTRA,
   formsOf,
   HELD,
@@ -31,7 +33,7 @@ test('a deposit and what the work is worth', { timeout: 900_000 }, (t) =>
         const money = await w.receive('20000.02');
         assert.equal(
           await said(w.hold(money, job.id, '10000.01')),
-          'What that record bills comes to CAD 10,000.00. So at most CAD 10,000.00 can be held for it, not CAD 10,000.01. Nothing was held.',
+          'What that record bills comes to CAD 10,000.00. So at most CAD 10,000.00 can be held for it, not CAD 10,000.01. If a line is still missing on that record, add it first. Nothing was held.',
           'a deposit above the worth was held',
         );
         const first = await w.hold(money, job.id, '1800');
@@ -41,7 +43,7 @@ test('a deposit and what the work is worth', { timeout: 900_000 }, (t) =>
         );
         assert.equal(
           await said(w.hold(money, job.id, '8200.01')),
-          'What that record bills comes to CAD 10,000.00, and CAD 1,800.00 is held for it already. So at most CAD 8,200.00 more can be held for it, not CAD 8,200.01. Nothing was held.',
+          'What that record bills comes to CAD 10,000.00, and CAD 1,800.00 is held for it already. So at most CAD 8,200.00 more can be held for it, not CAD 8,200.01. If a line is still missing on that record, add it first. Nothing was held.',
           'the first deposit was forgotten',
         );
         assert.equal(await w.booked('other_current_liability'), -1800);
@@ -88,7 +90,7 @@ test('a deposit and what the work is worth', { timeout: 900_000 }, (t) =>
         const more = await w.receive('9000');
         assert.equal(
           await said(w.hold(more, job.id, '8200.01')),
-          'What that record bills comes to CAD 10,000.00, and CAD 1,800.00 that was held for it is used on its bills. So at most CAD 8,200.00 more can be held for it, not CAD 8,200.01. Nothing was held.',
+          'What that record bills comes to CAD 10,000.00, and CAD 1,800.00 that was held for it is used on its bills. So at most CAD 8,200.00 more can be held for it, not CAD 8,200.01. If a line is still missing on that record, add it first. Nothing was held.',
           'money used on a bill was forgotten',
         );
         await w.hold(more, job.id, '8200');
@@ -100,6 +102,28 @@ test('a deposit and what the work is worth', { timeout: 900_000 }, (t) =>
           await said(w.hold(more, other.id, '1')),
           /comes to CAD 500\.00, and CAD 500\.00 is held for it already\. So nothing more/u,
         );
+      },
+    );
+
+    await t.test(
+      'work that a void left as not to be billed is worth nothing for a deposit',
+      async () => {
+        const job = await w.priced(JOB, 'Waived', [['Repair', '182.00']]);
+        const bill = await w.billAndIssue(JOB, job.id);
+        await letGo(w.world, BILL, bill);
+        await w.create(
+          `${JOB}_lines`,
+          { line_number: '2', work: 'Call-out', agreed: '40' },
+          { parent: job.id },
+        );
+        const money = await w.receive('200');
+        assert.match(
+          await said(w.hold(money, job.id, '41')),
+          /comes to CAD 40\.00, without CAD 182\.00 that is marked as not to be billed\. So at most CAD 40\.00 can be held/u,
+          'waived work was worth a deposit',
+        );
+        await billAgain(w.world, BILL, bill);
+        await w.hold(money, job.id, '200');
       },
     );
 
@@ -254,7 +278,7 @@ test('a deposit and what the work is worth', { timeout: 900_000 }, (t) =>
         assert.equal(refused.status, 422, 'a hold above the worth was offered');
         assert.match(
           refused.text,
-          /at most CAD 50\.00 can be held for it, not CAD 60\.00\. Nothing was held\./u,
+          /at most CAD 50\.00 can be held for it, not CAD 60\.00\. If a line is still missing on that record, add it first\. Nothing was held\./u,
         );
         assert.match(await w.page(HELD, id), /Draft/u);
       },

@@ -198,6 +198,11 @@ test('a void asks', { timeout: 900_000 }, (t) =>
           ),
           /billAgainNone/u,
         );
+        assert.match(
+          await voiding(w, bill, { reason: 'x', again: 'notBilled' }),
+          /notOpen/u,
+          'a second void names another reason than its stage',
+        );
       },
     );
 

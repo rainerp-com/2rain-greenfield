@@ -135,11 +135,12 @@ const catalog = {
 };
 const issuedLine = () =>
   ({
-    query: () =>
+    query: (text: string) =>
       Promise.resolve({
-        rows: [
-          { line_id: '00000000-0000-4000-8000-000000000003', issued: true },
-        ],
+        // MONEY-ASKS-1: its invoice stands, so no void left it unbilled.
+        rows: text.includes('open_item_lines_let_go')
+          ? []
+          : [{ line_id: '00000000-0000-4000-8000-000000000003', issued: true }],
       }),
   }) as unknown as PoolClient;
 const archive = (client: PoolClient, surface: unknown) =>

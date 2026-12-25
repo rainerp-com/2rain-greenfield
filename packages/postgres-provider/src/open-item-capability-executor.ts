@@ -1706,7 +1706,6 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     plan: ReturnType<typeof heldWorthPlan> | undefined,
     told: ReadonlySet<string>,
     hold: {
-      readonly company: string;
       readonly holdId: string;
       readonly currency: string;
       readonly amount: string;
@@ -2630,7 +2629,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               context,
               worth,
               toldWorth,
-              { company: owner, holdId: recordId, currency, amount: total },
+              { holdId: recordId, currency, amount: total },
               false,
             ),
           );
@@ -3152,7 +3151,6 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         this.#heldWorthPlan(request.view, binding),
         told,
         {
-          company: prepared.company,
           holdId: prepared.recordId,
           currency,
           amount: decimal(total, scale),
@@ -4046,8 +4044,23 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     // A voided item's supplied lines are released (their supplier bills that
     // coverage again on current evidence, BILLING-1 s3b), as the serving
     // role: a refusal below rolls this back with the void.
-    const release = () =>
-      client
+    const release = async () => {
+      // MONEY-ASKS-1: its stage is the reason, before what stands on it.
+      if (prepared.arguments.again === 'notBilled') {
+        const { rows } = await withModuleRuntimeRole(client, () =>
+          client.query<{ state: string }>(
+            `SELECT ${item.column(binding.item.stateFieldId)}::text AS state FROM ${item.table}
+              WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+            [
+              request.context.tenantId,
+              request.context.environmentId,
+              prepared.recordId,
+            ],
+          ),
+        );
+        if (rows[0]?.state === states.void) return refused('openItem.notOpen');
+      }
+      return client
         .query('SELECT platform.open_item_mark_supplied($1,$2,NULL)', [
           grant,
           prepared.recordId,
@@ -4063,6 +4076,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             return refused(error.message);
           throw error;
         });
+    };
     // A credit note takes the order lines' locks after its customer's, as its
     // issue does; any other void releases first, as before.
     const credits = binding.item.credits !== undefined;

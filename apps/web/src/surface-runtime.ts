@@ -150,13 +150,9 @@ import {
   type SendingState,
 } from './document-send.js';
 import {
-  letGoPanel,
   VOID_AGAIN_FIELD,
   VOID_REASON_FIELD,
   voidAnswerWords,
-  voidDueHtml,
-  voidQuestionHtml,
-  voidSaidPanel,
   type ItemVoidsGateway,
 } from './void-asks.js';
 import {
@@ -562,6 +558,10 @@ import {
   type SurfaceRelationPickerOption,
   type SurfaceRelationPickerState,
   formFieldLabels,
+  letGoPanel,
+  voidDueHtml,
+  voidQuestionHtml,
+  voidSaidPanel,
   type ListTotals,
 } from './component-registry.js';
 import type { FormFillTargetResolver } from './form-fill.js';

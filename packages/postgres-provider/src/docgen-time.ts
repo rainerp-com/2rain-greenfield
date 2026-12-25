@@ -16,6 +16,7 @@ import {
   type DocumentGenerationTimeLines,
 } from '../../canonical-model/src/document-generation.js';
 import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
+import { nothingToCredit } from '../../canonical-model/src/let-go.js';
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import {
   billedSeconds,
@@ -45,6 +46,7 @@ import {
   type TimeChain,
   type TimeSource,
 } from './corrected-time-plan.js';
+import { letGoLines } from './let-go.js';
 import { centsText } from './return-credit-plan.js';
 import { TIME_ENTRIES_READ_BINDING } from '../../canonical-model/src/time-clock.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
@@ -566,6 +568,11 @@ export async function executeBillTime(
       const backs = chains.length
         ? await timeBackLines(client, company, source.entityId, sourceId)
         : [];
+      // MONEY-ASKS-1: billed, so never again, and nothing to give back.
+      const letGo = await letGoLines(
+        client,
+        supplied.flatMap((row) => (row.issued ? [row.line_id] : [])),
+      );
       const more: { chain: TimeChain; cents: bigint }[] = [];
       /** Lines of a removed draft of another invoice type: free again. */
       const strandedRows: SuppliedRow[] = [];
@@ -623,6 +630,7 @@ export async function executeBillTime(
         // Settled below with the other lines of the same time.
         if (terms?.corrects !== undefined || terms?.rate !== undefined)
           continue;
+        if (letGo.has(row.line_id)) continue;
         for (const [entryId, billed] of billedBy(row)) {
           const now = current.get(entryId);
           if (!now || now.seconds === null)
@@ -648,7 +656,7 @@ export async function executeBillTime(
           chain.terms!,
         );
         if (owed === undefined) continue;
-        const { toBill, toBack } = settleTime(
+        const settled = settleTime(
           owed,
           chain.lines.map((line) => ({
             lineId: line.lineId,
@@ -657,6 +665,7 @@ export async function executeBillTime(
             other: 0n,
           })),
         );
+        const { toBill } = settled;
         const days = daysWords(now.map((one) => one.billed.day));
         const nowWords = durationWords(
           now.reduce((sum, one) => sum + one.seconds, 0),
@@ -678,6 +687,18 @@ export async function executeBillTime(
             );
           }
         }
+        const free = settled.takes.filter(({ lineId }) => letGo.has(lineId));
+        const toBack = free.reduce(
+          (sum, one) => sum - one.cents,
+          settled.toBack,
+        );
+        if (free.length)
+          notes.push(
+            ofTime(
+              `Time of ${days} is ${nowWords} now. What was billed for more was ${nothingToCredit(free.map(({ lineId }) => letGo.get(lineId)!))}.`,
+              'Time of this record was corrected, and nothing is to credit for a voided invoice of it.',
+            ),
+          );
         if (toBack > 0n) {
           const last = chain.lines.at(-1)!;
           notes.push(

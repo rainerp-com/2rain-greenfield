@@ -11,6 +11,8 @@
  * count no line made by hand, and of the credits those of their own button and
  * those on a line of a hand-over that was taken back. The rest is a person's.
  */
+import { nothingToCredit, type LetGoLine } from './let-go.js';
+
 export interface ChargeBalance {
   readonly currency: string;
   /** What the use costs: as a whole, or by now while it goes on. */
@@ -44,6 +46,12 @@ export interface ChargeBalance {
     readonly recordId: string;
     readonly cents: string;
   }[];
+  /** MONEY-ASKS-1: what of the cost stands on voided invoices that left it as
+   * not to be billed: nobody owes it, and nothing of it is given back. */
+  readonly letGo?: {
+    readonly cents: string;
+    readonly lines: readonly Pick<LetGoLine, 'on' | 'by'>[];
+  };
   /** What the charges still bill by themselves. */
   readonly next: string;
   /** Under a rule that gives time back itself: what of a sum that is too much the
@@ -63,10 +71,13 @@ const sum = (rows: readonly { readonly cents: string }[]) =>
 /** What is owed in all, and what of it no charge bills: above zero a person
  * bills it, below zero a person credits it. */
 export function owedOf(
-  b: Pick<ChargeBalance, 'cost' | 'issued' | 'byHand' | 'credits' | 'next'>,
+  b: Pick<
+    ChargeBalance,
+    'cost' | 'issued' | 'byHand' | 'credits' | 'next' | 'letGo'
+  >,
 ): { readonly stands: bigint; readonly owed: bigint; readonly byHand: bigint } {
   const stands = BigInt(b.issued) + BigInt(b.byHand) - sum(b.credits);
-  const owed = BigInt(b.cost) - stands;
+  const owed = BigInt(b.cost) - stands - BigInt(b.letGo?.cents ?? '0');
   return { stands, owed, byHand: owed - BigInt(b.next) };
 }
 
@@ -161,7 +172,10 @@ export function balanceWords(b: ChargeBalance, then = false): BalanceWords {
     };
   const { byHand, stands } = owedOf(b);
   const next = BigInt(b.next);
-  const costs = `It costs ${money(BigInt(b.cost))}${b.goesOn ? ' by now' : ''}, and ${money(stands)} stands billed.`;
+  const letGo = b.letGo
+    ? ` ${BigInt(b.letGo.cents) > 0n ? `${money(BigInt(b.letGo.cents))} of the cost` : 'What was billed for it'} is not to be billed: its invoice was voided and ${nothingToCredit(b.letGo.lines)}.`
+    : '';
+  const costs = `It costs ${money(BigInt(b.cost))}${b.goesOn ? ' by now' : ''}, and ${money(stands)} stands billed.${letGo}`;
   // Time paid ahead: the next charge asks more than what it costs by now.
   const ahead = b.goesOn && b.drafts !== undefined;
   const later =
@@ -190,6 +204,6 @@ export function balanceWords(b: ChargeBalance, then = false): BalanceWords {
   }
   return {
     kind: 'even',
-    words: `${invoiced} ${next > 0n ? `The next charge bills the ${ahead ? 'rest' : `other ${money(next)}`}.` : 'Nothing more is owed.'}${loose}`,
+    words: `${invoiced}${letGo} ${next > 0n ? `The next charge bills the ${ahead ? 'rest' : `other ${money(next)}`}.` : 'Nothing more is owed.'}${loose}`,
   };
 }
