@@ -32,7 +32,12 @@ export async function directBooks(w: PartForRecordWorld, pool: Pool) {
   return books;
 }
 
-export function directSteps(w: PartForRecordWorld, pool: Pool) {
+export function directSteps(
+  w: PartForRecordWorld,
+  pool: Pool,
+  /** What the customer pays for each unit, where the design bills it. */
+  price?: string,
+) {
   /** A job whose lines (item, needed, delivered by the supplier) are open. */
   const job = async (
     name: string,
@@ -43,6 +48,8 @@ export function directSteps(w: PartForRecordWorld, pool: Pool) {
       name,
       parts.map(([item, needed]) => [item, needed] as const),
       true,
+      'Part',
+      price,
     );
     await change(JOB, made.recordId, { [SITE]: '12 Sample Road' });
     for (const [k, [, , direct]] of parts.entries())
@@ -114,16 +121,18 @@ export function directSteps(w: PartForRecordWorld, pool: Pool) {
         [item],
       )
     ).rows.map((r) => Number(r.minor) / 100);
-  const cost = async (recordId: string) => {
-    const pl = (await w.world.read(JOB, recordId)).costObjectProfitAndLoss as
-      | {
-          status?: string;
-          totals?: readonly { cost: string; revenue?: string }[];
-        }
-      | undefined;
+  /** What the record earned, as its own page says it. */
+  const result = async (recordId: string) => {
+    const pl = (await w.world.read(JOB, recordId)).costObjectProfitAndLoss;
     assert.equal(pl?.status, 'available', JSON.stringify(pl));
-    return pl.totals?.[0]?.cost ?? '0.00';
+    const { revenue, cost, margin } = pl.totals?.[0] ?? {
+      revenue: '0.00',
+      cost: '0.00',
+      margin: '0.00',
+    };
+    return { revenue, cost, margin };
   };
+  const cost = async (recordId: string) => (await result(recordId)).cost;
   /** The slips of a job, with their stage, oldest first. */
   const slipEntity = w.storage.entities.find(
     (e) => e.entityId === STOCK.slipEntityId,
@@ -146,7 +155,18 @@ export function directSteps(w: PartForRecordWorld, pool: Pool) {
         [jobId],
       )
     ).rows;
-  return { job, change, review, confirm, moved, onHand, cents, cost, slips };
+  return {
+    job,
+    change,
+    review,
+    confirm,
+    moved,
+    onHand,
+    cents,
+    cost,
+    result,
+    slips,
+  };
 }
 
 export const refusal = async (work: Promise<unknown>) => {

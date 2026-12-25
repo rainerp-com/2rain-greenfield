@@ -119,7 +119,8 @@ test(
           } = await pool.query<{ order: string; line: string }>(
             `SELECT ol.${w.table(`${ns}entity.${ORDER}_lines`).link(`${ns}relation.${ORDER}_lines_parent`)}::text AS order,
                     ol.record_id::text AS line
-               FROM ${w.table(`${ns}entity.${ORDER}_lines`).name} ol`,
+               FROM ${w.table(`${ns}entity.${ORDER}_lines`).name} ol
+              WHERE ol.archived_at IS NULL`,
           );
           await w.move(ORDER, made!.order, 'open');
 
@@ -147,7 +148,9 @@ test(
             /the supplier delivers it straight to the customer\. It counts as taken when that is received/u,
           );
           await o.press('Bill what was taken');
+          await o.press('Review Bill what was taken');
           await o.press('Confirm Bill what was taken');
+
           const bills = async () =>
             (
               await w.world.list(`${ns}query.custom_customer_bill_lines_list`)
@@ -160,6 +163,7 @@ test(
           // Nothing is issued yet: the whole act is taken back.
           await o.visit(page(ARRIVAL, truck));
           await o.press('Send goods back');
+          await o.press('Review Send goods back');
           await o.press('Confirm Send goods back');
           const back = (await w.world.list(`${ns}query.${SENT}_list`))[0]!
             .recordId;

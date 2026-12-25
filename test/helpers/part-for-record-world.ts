@@ -248,10 +248,12 @@ async function partForRecordSteps(
     parts: readonly (readonly [string, string])[],
     draft = false,
     description = 'Part',
+    /** DROP-SHIP-1: a price for each unit, where the design bills its lines. */
+    price?: string,
   ) => {
     const { recordId } = await world.create(
       JOB,
-      { name },
+      { name, ...(price && { currency: 'CAD' }) },
       { customer, location: main },
     );
     const lines: string[] = [];
@@ -260,7 +262,15 @@ async function partForRecordSteps(
         (
           await world.create(
             `${JOB}_lines`,
-            { line_number: String(k + 1), description, needed },
+            {
+              line_number: String(k + 1),
+              description,
+              needed,
+              ...(price && {
+                price,
+                charge: String(Number(price) * Number(needed)),
+              }),
+            },
             { parent: recordId, product: productId },
           )
         ).recordId,

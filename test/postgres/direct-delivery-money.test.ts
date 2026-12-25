@@ -11,7 +11,10 @@
  * | the second delivery taken back    |     5 | 250.00 |       330.00 |         80.00 |
  * | delivered again                   |     5 | 250.00 |       410.00 |        160.00 |
  * | the supplier bills the first, 80  |     5 | 250.00 |       330.00 |        160.00 |
- * | the customer brings 1 of it back  |     6 | 330.00 |       330.00 |         80.00 |
+ * | 1 for another record, now closed  |     5 | 250.00 |       410.00 |        240.00 |
+ * | the customer brings 1 of 2 back   |     6 | 330.00 |       410.00 |        160.00 |
+ *
+ * The two are billed to the customer at 120.00 each: 240.00, profit 80.00.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -19,23 +22,34 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
-import { withDirect } from '../helpers/direct-delivery-designs.js';
+import {
+  CUSTOMER_BILL,
+  directChange,
+  withBilledLines,
+} from '../helpers/direct-delivery-designs.js';
 import {
   directBooks,
   directSteps,
   RECEIVE,
   refusal,
   SEND_BACK,
+  STOCK,
 } from '../helpers/direct-delivery-world.js';
 import { BILL, withBills } from '../helpers/part-for-record-books.js';
-import { ARRIVAL } from '../helpers/part-for-record-designs.js';
+import {
+  ARRIVAL,
+  changed,
+  JOB,
+  ns,
+} from '../helpers/part-for-record-designs.js';
 import { partForRecordWorld } from '../helpers/part-for-record-world.js';
 
 test(
   'DROP-SHIP-1: cost and delivery are one act, at the cost it came at',
   { timeout: 900_000 },
   async () => {
-    const authored = withBills(withDirect());
+    const sold = withBilledLines();
+    const authored = withBills(changed(sold, directChange(sold)));
     await withEphemeralPostgres(
       'direct-delivery-money',
       async ({ connection, pool }) => {
@@ -47,7 +61,7 @@ test(
         );
         try {
           const { ledger, issue } = await directBooks(w, pool);
-          const d = directSteps(w, pool);
+          const d = directSteps(w, pool, '120');
           const item = await w.item('CRATE');
           const shelf = await w.order('Shelf', [
             { item, quantity: '5', rate: '50' },
@@ -65,10 +79,13 @@ test(
           const order = await w.order('Order 1', [
             { item, quantity: '2', for: job.lines[0]!, rate: '80' },
           ]);
-          const truck = (name: string) =>
-            w.arrival(name, order.recordId, [
-              { item, quantity: '1', origin: order.lines[0]!, cost: '80' },
-            ]);
+          const truck = (name: string, at?: ReturnType<typeof w.now>) =>
+            w.arrival(
+              name,
+              order.recordId,
+              [{ item, quantity: '1', origin: order.lines[0]!, cost: '80' }],
+              at,
+            );
           const first = await truck('Truck 1');
           const read = await d.review(RECEIVE, first);
           assert.match(
@@ -118,7 +135,8 @@ test(
           assert.deepEqual(await ledger(), one, 'the undo is not exact');
           assert.equal(await d.onHand(item), 5);
           assert.equal(await d.cost(job.recordId), '80.00');
-          const third = await truck('Truck 3');
+          // After the goods went back: stock moves forward in time only.
+          const third = await truck('Truck 3', w.now(0));
           await d.confirm(RECEIVE, await d.review(RECEIVE, third));
           assert.deepEqual(await ledger(), both);
 
@@ -151,6 +169,75 @@ test(
             /The supplier’s bill for these goods is issued/u,
           );
           assert.deepEqual(await ledger(), billed);
+
+          // Two are delivered: two are billed to the customer, once.
+          const bill = w.succeeded(
+            await w.press(
+              `${ns}operation.${JOB}_${CUSTOMER_BILL.replace('custom_', '')}_generate`,
+              { recordId: job.recordId },
+            ),
+          ).recordId;
+          await w.posted(`${ns}operation.${CUSTOMER_BILL}_action_issue`, bill);
+          const sale = { ...billed, 1100: '240.00', 4000: '-240.00' };
+          assert.deepEqual(await ledger(), sale);
+          assert.deepEqual(await d.result(job.recordId), {
+            revenue: '240.00',
+            cost: '160.00',
+            margin: '80.00',
+          });
+          assert.match(
+            await refusal(
+              d.review(
+                SEND_BACK,
+                await w.sendBack(third, [order.lines[0]!], ['1'], w.now(0)),
+              ),
+            ),
+            /An issued invoice bills these goods to the customer of Job 1/u,
+          );
+          assert.deepEqual(await ledger(), sale);
+
+          // No mark says that a closed job is over: it gets what was ordered.
+          const closed = await d.job('Job 2', [[item, '1', true]]);
+          const late = await w.order('Order 2', [
+            { item, quantity: '1', for: closed.lines[0]!, rate: '80' },
+          ]);
+          const last = await w.arrival(
+            'Truck 4',
+            late.recordId,
+            [{ item, quantity: '1', origin: late.lines[0]!, cost: '80' }],
+            w.now(0),
+          );
+          await w.move(JOB, closed.recordId, 'close');
+          await d.confirm(RECEIVE, await d.review(RECEIVE, last));
+          assert.deepEqual(await ledger(), {
+            ...sale,
+            2100: '-410.00',
+            5000: '240.00',
+          });
+
+          // What the customer brings back lies on our shelf at its cost.
+          const [slip] = await d.slips(job.recordId);
+          await w.posted(
+            STOCK.returnOperationId,
+            w.succeeded(
+              await w.press(STOCK.putBackOperationId, { recordId: slip!.id }),
+            ).recordId,
+          );
+          assert.deepEqual(await ledger(), {
+            ...sale,
+            1200: '330.00',
+            2100: '-410.00',
+            5000: '160.00',
+          });
+          assert.equal(await d.onHand(item), 6);
+
+          // The database's own comparison of goods, costs and books.
+          const { rows } = await pool.query<{ difference: string }>(
+            'SELECT difference::text FROM north_star_internal.stock_books_reconcile($1)',
+            [w.scope[2]],
+          );
+          assert.ok(rows.length);
+          assert.deepEqual([...new Set(rows.map((r) => r.difference))], ['0']);
         } finally {
           await w.runtime.close();
         }

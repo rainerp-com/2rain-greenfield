@@ -6,6 +6,7 @@
  * halves and its yes covers both. Each half runs through its own operation,
  * with that operation's right, checks and receipt.
  */
+import { canonicalize } from '@north-star/canonical-model';
 import type { ImmutableJsonValue } from './request-runtime-view.js';
 
 export interface PairedPress {
@@ -70,6 +71,26 @@ export function pairedReview(
     columns: own.columns,
     rows: own.rows,
   };
+}
+
+/**
+ * What the pressed half must be, word for word, to be the one that was read.
+ * After another half it is worked out over movements which that one has only
+ * just written, with new IDs at every run: the digests of its basis say
+ * nothing then. It is an exact mirror of stored cents, and `told` pins every
+ * figure that was shown.
+ */
+export function pressedAsRead(
+  input: Readonly<Record<string, ImmutableJsonValue>>,
+  place: number,
+): string {
+  if (place === 0) return canonicalize(input);
+  const rest = Object.fromEntries(
+    Object.entries(
+      input.arguments as Record<string, ImmutableJsonValue>,
+    ).filter(([name]) => name !== 'costDigest' && name !== 'figuresDigest'),
+  );
+  return canonicalize({ ...input, arguments: rest });
 }
 
 type Row = Record<string, unknown>;

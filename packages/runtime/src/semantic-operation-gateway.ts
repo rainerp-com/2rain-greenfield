@@ -214,11 +214,11 @@ import {
   type StepFigures,
   StepOutcomeChanged,
 } from './step-actions.js';
-import { canonicalize } from '@north-star/canonical-model';
 import {
   otherHalves,
   PAIRED_ARGUMENT,
   pairedReview,
+  pressedAsRead,
   type PairedPress,
 } from './paired-press.js';
 import {
@@ -4976,11 +4976,12 @@ export class SemanticOperationGateway {
             false,
           );
           halves.push({ operationId: id, review });
-          // The pressed half is the very one the person read.
+          // The pressed half is the very one the person read; its figures are
+          // in `told`, as those of the other half are.
           if (
             step.do === 'pressed' &&
             own &&
-            canonicalize(review.input) !== canonicalize(own)
+            pressedAsRead(review.input, at) !== pressedAsRead(own, at)
           )
             throw new SemanticOperationConfirmationStaleError(operationId);
           const done = succeeded(
