@@ -120,19 +120,25 @@ export function calendarMonthWords(plan: TimePlan, time: TimeTerms): string[] {
   ];
 }
 
-/** How this plan counts a month; nothing where no month of a price is whole. */
-export function monthCountWords(plan: TimePlan, time: TimeTerms): string[] {
+/** How this plan counts a month; nothing where no month of a price is whole.
+ * `lengthSaid`: `PRICE_LENGTH_WORDS` stands beside it. */
+export function monthCountWords(
+  plan: TimePlan,
+  time: TimeTerms,
+  lengthSaid = false,
+): string[] {
   const { schedule, pricingWindow: window = 'month' } = plan;
   if (
     !('month' in (time.rates ?? {})) ||
     (window !== 'month' && window !== 'serviceTerm')
   )
     return [];
-  // `whole` says it already.
-  if (calendarMonthWords(plan, time).includes(CALENDAR_MONTH_WORDS.whole))
-    return [];
+  const said =
+    lengthSaid ||
+    calendarMonthWords(plan, time).includes(CALENDAR_MONTH_WORDS.whole);
   return [
-    MONTH_COUNT_WORDS.own,
+    ...(said ? [] : [MONTH_COUNT_WORDS.own]),
+    ...(window === 'serviceTerm' ? [MONTH_COUNT_WORDS.stopped] : []),
     ...(schedule.kind === 'calendarMonth' &&
     schedule.boundaryMinutes === 0 &&
     !schedule.orWhen &&
@@ -184,14 +190,17 @@ export function combinationWords(time: TimeTerms): {
 /** HIRE-FAULTS-2: how a month of a price per month is counted (ADR-0083, "How
  * a line earns its amount", 2), for the preview and the approver. */
 export const MONTH_COUNT_WORDS = {
-  own: 'A month of the price per month runs from the day it begins to the same date of the next month, not from the first to the last day of a calendar month.',
+  own: 'A month of the price per month runs from the day it begins to the same date of the next month, or to the last day of a shorter month, not by the calendar.',
+  /** One stretch counts a month in the days it charges (`continuousMonths`). */
+  stopped:
+    'Days that are not charged, such as days on which the charge is stopped, are not counted: a month then ends that much later.',
   /** Only where a month partly used is charged for its share, nothing else is
    * charged for the time, and it is billed by calendar month. */
   example:
     'So a bill for one whole calendar month can differ from the price of a month: at 930.00 a month, 11 June to 1 August is one month (930.00) and 21 of 31 days (630.00), together 1,560.00, billed as 620.00 for June and 940.00 for July.',
 } as const;
 export const PRICE_LENGTH_WORDS =
-  'A day is the time to the same clock time on the next day; a month runs from the day it begins to the same date of the next month.';
+  'A day is the time to the same clock time on the next day; a month runs from the day it begins to the same date of the next month, or to the last day of a shorter month, not by the calendar.';
 /** When a new price reaches time that is already charged, per rule: on the
  * prices page and in each publish confirmation. */
 export const priceReachWords = (

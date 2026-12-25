@@ -1529,7 +1529,7 @@ export function priceRuleSentences(
       'rates' in component
         ? [
             ...calendarMonthWords(pricePlan(choice), component),
-            ...monthCountWords(pricePlan(choice), component),
+            ...monthCountWords(pricePlan(choice), component, units.length > 1),
           ]
         : [],
     ),

@@ -14,7 +14,9 @@ import {
   type CompiledLinkedStep,
   type ReviewedLinkedStep,
 } from '../../canonical-model/src/linked-step.js';
+import { BookingOwnerLiveSchema } from '../../canonical-model/src/booking-binding-schema.js';
 import type { TrustedActorEnvelope } from '../../platform-runtime/src/trust/contracts.js';
+import { ownerBookingsQuery } from '../../runtime/src/booking-dates.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
@@ -140,11 +142,6 @@ export async function readStepStock(
   const again = phase === 'out' && last?.back === true;
   if (again && !booked.corrects)
     throw new CustodyBookingRefused('booking.handedOverBefore');
-  // HIRE-FAULTS-2: a step moves the unit once. Before the time that was taken
-  // back it would be out twice at once in stock: the button on the record tells
-  // stock each stretch of it, a step cannot.
-  if (again && at !== null && Date.parse(at) < Date.parse(last.at))
-    throw new CustodyBookingRefused('booking.outBeforeTakenBack');
   const subject = unitStockSubject(binding, transaction, {
     company,
     unitId,
@@ -160,6 +157,42 @@ export async function readStepStock(
     subject,
   );
   return image && { binding, subject, image };
+}
+
+/**
+ * HIRE-FAULTS-2: whether stock says of this very unit, on this booking, that it
+ * moved after `at`: a hand-over of a later time was taken back. A step moves a
+ * unit once, so stock would have it out twice at once and the database refuses
+ * the press; the button on the record tells stock each stretch. A unit that
+ * took the place of the other one has not moved and goes out. By the person's
+ * own read of the bookings; false where they have none, and the database
+ * decides. Outside the module role.
+ */
+export async function movedAfter(
+  client: PoolClient,
+  view: View,
+  owner: { readonly entityId: string; readonly recordId: string },
+  bookingId: string,
+  at: string,
+): Promise<boolean> {
+  const queryId = ownerBookingsQuery(view, owner.entityId);
+  if (!queryId) return false;
+  await client.query('SAVEPOINT linked_step_moved');
+  try {
+    const { rows } = await client.query<{ usage: unknown }>(
+      'SELECT platform.booking_owner_live($1,$2,$3,$4) AS usage',
+      [view.release.releaseId, view.pointer.fence, queryId, owner.recordId],
+    );
+    const { stock } = BookingOwnerLiveSchema.parse(rows[0]!.usage);
+    const steps = stock?.find((s) => s.bookingId === bookingId)?.steps ?? [];
+    return steps.some((step) => Date.parse(step.at) > Date.parse(at));
+  } catch (error) {
+    if ((error as { code?: unknown }).code !== 'P0001') throw error;
+    await client.query('ROLLBACK TO SAVEPOINT linked_step_moved');
+    return false;
+  } finally {
+    await client.query('RELEASE SAVEPOINT linked_step_moved');
+  }
 }
 
 /**

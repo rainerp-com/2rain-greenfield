@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { FAULT_STEPS, lateHires } from '../helpers/hire-faults-world.js';
+import { FAULT_STEPS, iso, lateHires } from '../helpers/hire-faults-world.js';
 import { HIRE, refusal } from '../helpers/proof-hire-stock.js';
 import { withProofWorld } from '../helpers/proof-world.js';
 
@@ -126,6 +126,76 @@ test(
             assert.equal(await y.pieces(), '3/0');
             await s.billed(one, ['270.00']);
           }
+        },
+      );
+
+      await t.test(
+        'the same press sent twice moves the pump once, also another pump after an exchange',
+        async () => {
+          for (const exchanged of [false, true]) {
+            const y = await s.pumps();
+            const one = await y.booked(alder, y.p1, d(1), d(exchanged ? 8 : 4));
+            await s.takenBack(one);
+            if (exchanged) {
+              await one.step(
+                'exchange',
+                {
+                  ...(await s.read(one.id)),
+                  replacementResourceId: y.p2,
+                  reason: 'It broke',
+                },
+                y.p2,
+              );
+              await w.clock(d(9));
+            }
+            const [first, second] = await s.pressTwice(
+              one,
+              d(3),
+              await s.read(one.id),
+            );
+            assert.deepEqual(second, first);
+            assert.equal(await y.pieces(), '2/1');
+            await s.back(one, d(4));
+            assert.equal(await y.pieces(), '3/0');
+            await s.billed(one, ['90.00']);
+            await w.clock(Date.now());
+          }
+        },
+      );
+
+      await t.test(
+        'it was down before the take-back: that goes with it, 270.00',
+        async () => {
+          const y = await s.pumps();
+          const one = await y.booked(alder, y.p1);
+          await one.out(iso(d(1)));
+          await s.pauses.down({ recordId: one.id }, iso(d(2)), iso(d(3)));
+          await s.neverHappened(one.id);
+          assert.equal(await y.pieces(), '3/0');
+          await s.press(one, d(1), await s.read(one.id));
+          assert.equal(await y.pieces(), '2/1');
+          await s.back(one, d(4));
+          await s.billed(one, ['270.00']);
+        },
+      );
+
+      await t.test(
+        'exchanged, then a job’s Delivered earlier than what was taken back: 2/1',
+        async () => {
+          const y = await s.pumps();
+          const one = await y.booked(alder, y.p1, d(1), d(8));
+          await s.takenBack(one, d(3));
+          await one.step(
+            'exchange',
+            {
+              ...(await s.read(one.id)),
+              replacementResourceId: y.p2,
+              reason: 'It broke',
+            },
+            y.p2,
+          );
+          await s.delivered(one.id, d(2));
+          assert.equal(await y.pieces(), '2/1');
         },
       );
 

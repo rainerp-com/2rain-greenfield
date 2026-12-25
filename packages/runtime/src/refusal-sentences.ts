@@ -382,7 +382,7 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
     },
     'booking.handedOverBefore': {
       sentence: (w) =>
-        `${w.unit} was handed over on this booking before, and that was taken back. It cannot be handed over on this booking a second time here. Nothing was changed. Somebody who may see the bookings of this ${w.owner} can hand it over again, as long as this app lets hand-overs be put right. Otherwise: Cancel this booking and book it again.`,
+        `${w.unit} was handed over on this booking before, and that was taken back. It cannot be handed over on this booking a second time here. Nothing was changed. Somebody who may see the bookings of this ${w.owner} can hand it over again, as long as this app lets hand-overs be put right. Otherwise book it again; if its hours are not over, cancel this booking first.`,
       returnsToEntry: false,
     },
     // HIRE-FAULTS-2: another record's move hands it over again, earlier.

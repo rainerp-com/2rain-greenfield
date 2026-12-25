@@ -10,9 +10,14 @@ import {
   draftSlotCorrections,
   slotCorrectionsTargets,
 } from '../../packages/customization/src/booking-slot-corrections.js';
+import {
+  draftSlotPause,
+  slotPauseTargets,
+} from '../../packages/customization/src/booking-slot-pause.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { put } from './hire-corrections.js';
+import { pauseSteps } from './pause-steps.js';
 import { later } from './proof-hire-price.js';
 import {
   deliveredHandsOver,
@@ -32,6 +37,14 @@ export const FAULT_STEPS: readonly Step[] = [
     draft: (authored) =>
       draftSlotCorrections(slotCorrectionsTargets(authored), {
         action: 'allowCorrections',
+        slotId: SLOT,
+      }),
+  },
+  {
+    name: 'Down time of the pump on a hire',
+    draft: (authored) =>
+      draftSlotPause(slotPauseTargets(authored), {
+        action: 'recordDownTime',
         slotId: SLOT,
       }),
   },
@@ -117,6 +130,39 @@ export async function lateHires(w: ProofWorld) {
       effectiveAt: iso(civil),
       reason: 'It did leave',
     });
+  /** The same press sent twice, as a browser that lost the answer does. */
+  const pressTwice = async (
+    one: One,
+    civil: string,
+    given: Awaited<ReturnType<typeof read>>,
+  ) => {
+    const operation = `${ROLE}_start`;
+    const moves = await w.world.runtime.entry.run(manager, (view) =>
+      w.world.runtime.operationGateway.previewUnitStock(
+        view,
+        `${N}operation.${operation}`,
+        one.id,
+        given.bookingId,
+        COMPANY,
+      ),
+    );
+    const input = await w.onRecord(HIRE, one.id, {
+      ...given,
+      effectiveAt: iso(civil),
+      reason: 'It did leave',
+      ...moves?.arguments,
+    });
+    const idempotencyKey = randomUUID();
+    const send = async () => {
+      const done = await w.world.invoke(operation, input as never, {
+        idempotencyKey,
+      });
+      assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+      return done.capabilityResult;
+    };
+    return [await send(), await send()];
+  };
+  const pauses = pauseSteps(w as never, { local: HIRE, tools: 'Pump' });
   /** Handed over, taken back; still with the page as it was read then. */
   const takenBack = async (one: One, civil = d(1)) => {
     await one.out(iso(civil));
@@ -174,6 +220,8 @@ export async function lateHires(w: ProofWorld) {
     d,
     pumps,
     press,
+    pressTwice,
+    pauses,
     takenBack,
     back,
     delivered,

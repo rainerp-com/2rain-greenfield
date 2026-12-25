@@ -58,6 +58,7 @@ import {
   inPieces,
   planFor,
   review,
+  total,
   type Prices,
   type Terms,
 } from '../helpers/rate-start.js';
@@ -900,6 +901,43 @@ test('HIRE-FAULTS-2: how a month is counted, as the engine bills it and as previ
   assert.ok(preview('end').includes(MONTH_COUNT_WORDS.own), preview('end'));
   assert.ok(preview('calendarMonth').includes(CALENDAR_MONTH_WORDS.whole));
   assert.ok(!preview('calendarMonth').includes(MONTH_COUNT_WORDS.own));
+  // One stretch counts the days it charges: from 11 June, stopped from 1 to
+  // 6 July, the month ends on 16 July.
+  const stretch = priceRuleSentences(
+    first.authored,
+    rule({ unit: 'day', also: ['month'] }),
+  );
+  assert.equal(
+    stretch.filter((one) => /same date of the next month/u.test(one)).length,
+    1,
+    stretch.join('\n'),
+  );
+  assert.ok(stretch.includes(MONTH_COUNT_WORDS.stopped), stretch.join('\n'));
+  const used = (back: string) =>
+    Number(
+      total({
+        prices: { day: 50, month: 930 },
+        agreed: at('2027-06-11T00:00'),
+        out: at('2027-06-11T00:00'),
+        back: at(back),
+        eachPeriod: false,
+        pauses: [[at('2027-07-01T00:00'), at('2027-07-06T00:00')]],
+      }),
+    ) / 100;
+  assert.deepEqual(
+    [used('2027-07-16T00:00'), used('2027-07-17T00:00')],
+    [930, 980],
+  );
+  // A month that begins on the 31st ends on the last day of a shorter month.
+  assert.deepEqual(
+    billedByMonth(
+      { month: 930 },
+      share,
+      '2027-01-31T00:00',
+      '2027-02-28T00:00',
+    ).bills.reduce((a, b) => a + b),
+    930,
+  );
 });
 
 test('a price per month inside 4 weeks: 1,200.00 for January, as the approver reads', () => {
