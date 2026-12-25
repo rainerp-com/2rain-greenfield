@@ -12,6 +12,8 @@ import { templateFieldIds } from '../../packages/canonical-model/src/document-te
 import {
   LINKED_PAPER_SURFACE_READER,
   paperPathsOf,
+  workedFiguresOf,
+  workedRefusal,
 } from '../../packages/canonical-model/src/linked-paper.js';
 import {
   applyCustomizationPatches,
@@ -28,8 +30,18 @@ import { exactSum } from '../../packages/postgres-provider/src/document-linked-s
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { renderDocumentPdf } from '../../packages/postgres-provider/src/document-pdf.js';
+import { catalogDefinition } from '../../packages/customization/src/catalog-definition.js';
+import { DOCGEN_BILL } from '../helpers/docgen-fixture.js';
 import { documentPdfText } from '../helpers/document-pdf-text.js';
 import { installableRelease } from '../helpers/combined-business.js';
+import {
+  BILLED,
+  LEFT,
+  madeTotalsDesign,
+  RAISED,
+  WHOLE_AMOUNT,
+} from '../helpers/made-totals-fixture.js';
+import { designed } from '../helpers/many-makers-fixture.js';
 import { normalized } from '../helpers/three-in-one-setup.js';
 import {
   JOB,
@@ -216,6 +228,35 @@ test('what a paper cannot show truthfully is refused in words', () => {
     const figure = layout.find((block) => block.kind === 'worked')!;
     figure.fieldId = JOB.partField('price');
   }, /a total or a worked-out field that the record already shows/u);
+});
+
+test('BATCH-273: a total of what a button made is refused in words, also inside a worked-out total', () => {
+  const design = designed(madeTotalsDesign());
+  const v6 = catalogDefinition(design as never) as never as Parameters<
+    typeof workedRefusal
+  >[0];
+  const get = v6.queries.find(
+    ({ queryType, sourceEntity }) =>
+      queryType === 'get' && sourceEntity.targetId === DOCGEN_BILL.order,
+  )!;
+  const figures = workedFiguresOf(v6, get);
+  assert.ok(typeof figures !== 'string', String(figures));
+  const why = (fieldId: string) =>
+    workedRefusal(v6, get, figures, fieldId, null);
+  assert.equal(why(WHOLE_AMOUNT), null);
+  // Left to bill is the whole amount less what was billed so far.
+  for (const fieldId of [BILLED, LEFT, RAISED])
+    assert.match(
+      String(why(fieldId)),
+      /^what a button made or billed cannot be printed yet/u,
+      `a paper may print ${fieldId}, and every press then ends in “unavailable”`,
+    );
+  const offered = JSON.stringify(
+    paperTargets(design).find(({ entityId }) => entityId === DOCGEN_BILL.order),
+  );
+  assert.ok(offered.includes(WHOLE_AMOUNT));
+  for (const fieldId of [BILLED, LEFT, RAISED])
+    assert.ok(!offered.includes(fieldId), `${fieldId} is offered for a paper`);
 });
 
 test('an amount in another currency than the paper is refused in words, wherever it stands', () => {

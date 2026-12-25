@@ -55,6 +55,24 @@
           "expected": "“Bill it again” freed a share while a later share of the same price stands"
         }
       ]
+    },
+    {
+      "name": "b273-made-total-on-a-paper",
+      "file": "packages/canonical-model/src/linked-paper.ts",
+      "claim": "A total of what a button made or billed is refused for a paper when it is drafted: approved, every press would end in “unavailable”, and a company would sign papers it cannot make.",
+      "original": "  if (countsWhatWasMade(figures, fieldId))",
+      "replacement": "  if (false as boolean)",
+      "test": {
+        "files": ["test/unit/linked-paper.test.ts"],
+        "namePattern": "^BATCH-273: a total of what a button made is refused in words, also inside a worked-out total$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/linked-paper.test.ts",
+          "name": "BATCH-273: a total of what a button made is refused in words, also inside a worked-out total",
+          "expected": "a paper may print northstar\\.app:field\\.custom_work_order_billed_so_far"
+        }
+      ]
     }
   ]
 }

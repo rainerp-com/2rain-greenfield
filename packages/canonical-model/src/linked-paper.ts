@@ -22,6 +22,7 @@ import {
   bindLineTotals,
   currencyBindingOf,
   derivedOperandIds,
+  isMadeRollup,
   isTimeEntryRollup,
   readsRollups,
   rollupChildFieldIds,
@@ -128,6 +129,15 @@ export const countsClockedTime = (
       isTimeEntryRollup(total) ||
       (total.aggregandTotal !== undefined &&
         isTimeEntryRollup(total.aggregandTotal)),
+  );
+
+/** What a button made or billed (MADE-PLAN-1): no link leads to it. */
+const countsWhatWasMade = (figures: WorkedFigures, fieldId: string): boolean =>
+  (totalsBehind(figures, fieldId) ?? []).some(
+    (total) =>
+      isMadeRollup(total) ||
+      (total.aggregandTotal !== undefined &&
+        isMadeRollup(total.aggregandTotal)),
   );
 
 /** The declared decimals of a total of this get; null for no total of it. */
@@ -379,6 +389,8 @@ export function workedRefusal(
   if (problem) return problem;
   if (countsClockedTime(figures, fieldId))
     return 'clocked time cannot be printed yet, because a paper could not tell later whether it changed.';
+  if (countsWhatWasMade(figures, fieldId))
+    return 'what a button made or billed cannot be printed yet, because a paper could not tell later whether it changed.';
   if (total)
     return open([
       ...rollupChildFieldIds(total),
