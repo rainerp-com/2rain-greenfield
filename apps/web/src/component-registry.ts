@@ -11851,7 +11851,11 @@ function recordInquiryContent(
       .filter(([k]) => k.startsWith(inquiryPrefix))
       .map(([k, v]) => [k.slice(inquiryPrefix.length), v]),
   );
-  const form = inquiryUrl(url, queryId, {});
+  const form = inquiryUrl(url, queryId, report.keep ?? {});
+  const views = (report.links ?? []).map(({ label, parameters }) => {
+    const href = inquiryUrl(url, queryId, parameters);
+    return `<a href="${escapeHtml(href.pathname + href.search)}">${escapeHtml(label)}</a>`;
+  });
   // Changing the window starts an ordinary inquiry. A link keeps its explicit basis until edited.
   const inputs = report.inputs
     .map(
@@ -11868,12 +11872,13 @@ function recordInquiryContent(
               '<tr>' +
               r.cells
                 .map((c, i) => {
-                  const link =
-                    r.drill &&
-                    i === r.drill.column &&
-                    allowed.has(r.drill.queryId)
-                      ? inquiryUrl(url, r.drill.queryId, r.drill.parameters)
-                      : null;
+                  const drill = [
+                    ...(r.drill ? [r.drill] : []),
+                    ...(r.drills ?? []),
+                  ].find((d) => d.column === i && allowed.has(d.queryId));
+                  const link = drill
+                    ? inquiryUrl(url, drill.queryId, drill.parameters)
+                    : null;
                   return (
                     (t.pairs
                       ? `<td data-column-label="${escapeHtml(t.columns[i] ?? '')}">`
@@ -11893,7 +11898,7 @@ function recordInquiryContent(
   const next = report.next
     ? inquiryUrl(url, queryId, { ...current, cursor: report.next })
     : null;
-  return `<section><h3>${escapeHtml(report.title)}</h3><form method="get">${[...form.searchParams].map(([k, v]) => hidden(k, v)).join('')}${inputs} <button>Run report</button></form>${report.notes.map((n) => '<p>' + escapeHtml(n) + '</p>').join('')}${tables}${next ? `<a href="${escapeHtml(next.pathname + next.search)}">Next page</a>` : ''}</section>`;
+  return `<section><h3>${escapeHtml(report.title)}</h3><form method="get">${[...form.searchParams].map(([k, v]) => hidden(k, v)).join('')}${inputs} <button>Run report</button></form>${views.length ? '<p>' + views.join(' · ') + '</p>' : ''}${report.notes.map((n) => '<p>' + escapeHtml(n) + '</p>').join('')}${tables}${next ? `<a href="${escapeHtml(next.pathname + next.search)}">Next page</a>` : ''}</section>`;
 }
 
 function renderRecordInquirySection(section?: RecordInquirySection): string {

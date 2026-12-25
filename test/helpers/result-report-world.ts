@@ -1,0 +1,217 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import {
+  RecordInquirySchema,
+  type RecordInquiry,
+} from '../../packages/runtime/src/record-inquiry.js';
+import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
+import type { MarksWorld } from './result-marks-world.js';
+
+/** SHOP-RESULT-1B: the income statement of a marks world, read as a person. */
+const NS = 'northstar.app:';
+const LOCAL = 'bookkeeping_income_statement';
+export const STATEMENT = `${NS}query.${LOCAL}`;
+export const PERIOD = { from: '2025-01-01', asOf: '2025-12-31' };
+export type Ask = Readonly<Record<string, string>>;
+
+/** A money cell as whole cents. */
+export const cents = (cell: string) => Number(cell.replace('.', ''));
+
+export async function reportOf(w: MarksWorld) {
+  const [tenant, environment] = w.scope as [string, string];
+  const role = randomUUID();
+  await w.pool.query(
+    "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES($1,$2,$3,'reads-books')",
+    [tenant, environment, role],
+  );
+  await w.pool.query(
+    "INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id) VALUES($1,$2,$3,'northstar.ledger:permission.journal_read','northstar.ledger:capability.journal')",
+    [tenant, environment, role],
+  );
+  await w.pool.query(
+    'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES($1,$2,gen_random_uuid(),$3,$4,NULL)',
+    [tenant, environment, w.principal, role],
+  );
+  const report = async (
+    owner: string,
+    ask: Ask,
+    actor = 'manager',
+  ): Promise<RecordInquiry | null> =>
+    w.app.entry.run(
+      { headers: { cookie: `northstar-demo-actor=${actor}` } },
+      async (view) => {
+        const result = await w.app.queryGateway.invoke(view, {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: STATEMENT,
+          arguments: {
+            recordId: owner,
+            [`${NS}parameter.${LOCAL}_legal_entity_scope`]: owner,
+            inquiry: ask,
+          },
+        });
+        return result.outcome === 'exact'
+          ? RecordInquirySchema.parse(
+              result.records[0]!.values[`${NS}metric.${LOCAL}`],
+            )
+          : null;
+      },
+    );
+  /** Each account and each bottom line, by column. */
+  const byShop = async (owner: string, ask: Ask = PERIOD) => {
+    const found = await report(owner, { ...ask, by: 'shop' });
+    assert.ok(found, 'the report by shop was hidden');
+    const [table] = found.tables;
+    const names = table!.columns.slice(4);
+    return {
+      found,
+      table: table!,
+      names,
+      line: (label: string) => {
+        const row = table!.rows.find((r) =>
+          [`${r.cells[1]!} ${r.cells[3]!}`.trim(), r.cells[2]].includes(label),
+        );
+        assert.ok(row, `there is no line ${label}`);
+        return Object.fromEntries(
+          names.flatMap((name, i) =>
+            row.cells[4 + i] ? [[name, row.cells[4 + i]!]] : [],
+          ),
+        );
+      },
+    };
+  };
+  /**
+   * The promise of the report: the whole is the income statement to the cent,
+   * account by account, and every row adds up to it.
+   */
+  const agrees = async (owner: string, after: string, ask: Ask = PERIOD) => {
+    const statement = (await report(owner, ask))!;
+    const { found, table } = await byShop(owner, ask);
+    const now = statement.tables[0]!.rows.map(({ cells }) => [
+      cells[2],
+      cells[4],
+    ]).filter(([, amount]) => amount !== '0.00');
+    const accounts = table.rows.filter(({ cells }) => cells[2] !== '');
+    assert.deepEqual(
+      accounts
+        .map(({ cells }) => [cells[2], cells.at(-1)])
+        .filter(([, amount]) => amount !== '0.00'),
+      now,
+      `the whole is not the income statement ${after}`,
+    );
+    for (const { cells } of accounts)
+      assert.equal(
+        cells.slice(4, -1).reduce((sum, cell) => sum + cents(cell), 0),
+        cents(cells.at(-1)!),
+        `a row does not add up ${after}`,
+      );
+    assert.equal(
+      table.rows.at(-1)?.cells.at(-1),
+      statement.tables[1]!.rows.at(-1)?.cells[2],
+      `the result is not the income statement's ${after}`,
+    );
+    return found;
+  };
+  /** Every amount that opens something opens lines that add up to it. */
+  const opens = async (owner: string, found: RecordInquiry) => {
+    let opened = 0;
+    for (const { cells, drills = [] } of found.tables[0]!.rows)
+      for (const { column, queryId, parameters } of drills) {
+        if (queryId !== STATEMENT) continue;
+        let page = await report(owner, parameters);
+        assert.ok(page, 'an amount opens nothing');
+        const rows = [...page.tables[0]!.rows];
+        while (page.next) {
+          page = (await report(owner, { ...parameters, cursor: page.next }))!;
+          rows.push(...page.tables[0]!.rows);
+        }
+        const net = rows.reduce(
+          (sum, { cells: c }) => sum + cents(c[5]!) - cents(c[6]!),
+          0,
+        );
+        assert.equal(
+          cells[1] === 'Revenue' ? 0 - net : net,
+          cents(cells[column]!),
+          `the entries behind ${found.tables[0]!.columns[column]!} are not its amount`,
+        );
+        opened += 1;
+      }
+    return opened;
+  };
+  const accountOf = async (owner: string, code: string, kind: string) => {
+    const { rows } = await w.pool.query<{ id: string }>(
+      `INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label)
+         VALUES ($1,$2,$3,gen_random_uuid(),$4,$5,true,$6) RETURNING account_id AS id`,
+      [tenant, environment, owner, code, `northstar.ledger:role.${kind}`, kind],
+    );
+    return rows[0]!.id;
+  };
+  let revision = 0;
+  /**
+   * The one writer, called with the provenance that the bank (0199) and a
+   * delivery of goods (0202) give it: neither can name a shop yet.
+   */
+  const book = async (
+    owner: string,
+    door: 'bank.fee' | 'stock.issue',
+    debit: string,
+    credit: string,
+    amount: number,
+    day = '2025-03-05',
+  ) => {
+    revision += 1;
+    const [released] = await w.trusted<{ id: string }>([
+      [
+        'SELECT release_id AS id FROM platform.active_release_pointers WHERE (tenant_id,environment_id)=($1,$2)',
+        w.scope,
+      ],
+    ]);
+    const legs = [
+      [debit, 'D'],
+      [credit, 'C'],
+    ].map(([id, side]) => ({ accountId: id, side, amount }));
+    const bank = door === 'bank.fee';
+    const { rows } = await w.pool.query<{ id: string; role: string }>(
+      'SELECT account_id AS id,kind_role_id AS role FROM platform.ledger_accounts WHERE company_id=$1',
+      [owner],
+    );
+    await w.trusted([
+      [
+        "SELECT north_star_internal.ledger_write_entry($1,$2,$3,$4,'CAD',$5,$6,NULL)",
+        [
+          released!.id,
+          owner,
+          bank ? 'manual' : 'posting',
+          JSON.stringify(
+            bank ? { civil: day } : { instant: `${day}T18:00:00.000000Z` },
+          ),
+          JSON.stringify(
+            bank
+              ? legs
+              : legs.map((leg) => ({
+                  ...leg,
+                  roleId: rows.find(({ id }) => id === leg.accountId)!.role,
+                })),
+          ),
+          JSON.stringify(
+            bank
+              ? {
+                  operationReceiptId: randomUUID(),
+                  entryOrdinal: 1,
+                  reasonCode: door,
+                }
+              : {
+                  sourceTypeId: 'northstar.stock:transaction',
+                  recordId: randomUUID(),
+                  sourceHeaderRevision: revision,
+                  sourceLineSetVersion: 1,
+                  ruleId: 'stockAccounting/v1',
+                  ruleVersion: 1,
+                  reasonCode: door,
+                },
+          ),
+        ],
+      ],
+    ]);
+  };
+  return { report, byShop, agrees, opens, accountOf, book };
+}

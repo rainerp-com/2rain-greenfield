@@ -138,6 +138,36 @@ function labelQuery(
   }
 }
 
+/** The query that reads one record of the type, with its title or code. */
+export const typeReadQuery = (
+  view: IssuedRequestRuntimeView,
+  entityId: string,
+) => labelQuery(view, entityId, recordLabelFields(view, entityId));
+
+/**
+ * SHOP-RESULT-1B: whether this person may read every record of a type in the
+ * company, and not only names or their own. Asked without reading any.
+ */
+export async function mayReadWholeList(
+  gateway: Pick<
+    SemanticQueryGateway,
+    'previewEligibility' | 'previewOwnRecordsOnly'
+  >,
+  view: IssuedRequestRuntimeView,
+  read: ReturnType<typeof typeReadQuery>,
+  company: string,
+): Promise<boolean> {
+  return (
+    read !== undefined &&
+    (await gateway.previewEligibility(
+      view,
+      read.queryId,
+      read.legalEntityScope ? company : null,
+    )) === 'eligible' &&
+    !(await gateway.previewOwnRecordsOnly(view, read.queryId, [company]))
+  );
+}
+
 /**
  * MERGE-RECORDS-1: the title and code this person may read, asked through one
  * record. A field withheld from the person is left out, so nothing they are
