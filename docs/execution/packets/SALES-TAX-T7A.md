@@ -42,9 +42,9 @@ Offers only: "Tax on journal lines" on Customize; for the assistant that kind an
 
 ## Checks in this lane
 - PostgreSQL: cost 12, goods 5, credits 8, journal 6, clicks 4, intercompany 12 and its gateway 10; and 16 older files of the restated functions: all pass.
-- Controls: 17 of this packet and `supplier-credit-taxed` ran red and restored; 7214 entries validate.
-- Unit and compiler: 184 related files; architecture. Red here and on the base too, not touched: "one top-level object a provider accepts" (`amount`), "every part of a design has an answer to what a merge does" (`changeHistories`), "each refusal still says what the list says" (part pairs). Six architecture tests need Docker or a user that is not root.
-- Not run here: the moved older controls one by one, full CI. The second copy of the code lock, in `tax_assess_printed`, has no control (`tax2-code-share-lock` covers 0085 only).
+- Controls: 17 of this packet and `supplier-credit-taxed` ran red and restored; 30 of the 37 older ones that moved to 0304 too. Every entry validates. Not run: `exact-full-quantity`, `exact-supplier`, `exact-claims-confirmed`, `exact-claims-hidden`, `exact-saved-amount`, `exact-unit-price`, `exact-order-currency`.
+- Unit and compiler: 184 related files, the ones touched after them again; the two compile budgets, alone; architecture. Typecheck, eslint, prettier, boundaries, app release, regen-shared, shard layout: clean. Red here and on the base too, not touched: "one top-level object a provider accepts" (`amount`), "every part of a design has an answer to what a merge does" (`changeHistories`), "each refusal still says what the list says" (part pairs). Six architecture tests need Docker or a user that is not root.
+- Not run here: full CI. The second copy of the code lock, in `tax_assess_printed`, has no control (`tax2-code-share-lock` covers 0085 only).
 
 ## Test it yourself
 1. Customize, "Sales tax on Supplier bills": type 2 as the limit, preview, approve, activate. Then "Tax on journal lines" the same way.
