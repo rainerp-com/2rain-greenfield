@@ -346,15 +346,12 @@ export async function whatFollows(o: Office) {
   await o.move(WORK, work, 'reopen');
   await o.move(WORK, work, 'finish_before_the_next');
   assert.equal(await works(), 1);
+  // Undo: a person makes another, once (SECTIONS-ONE-BILL-1). The rule on the
+  // section asks that EVERY work order is live, so beside a cancelled one the
+  // section is not marked as in work, and a cancelled one with tasks is not
+  // put away.
+  await o.makeWork(south!.id);
   assert.match(await refused(o.makeWork(south!.id)), /already raised one/u);
-  // Undo: started by hand. The rule on the section asks that EVERY work order
-  // is live, so beside a cancelled one the section is not marked as in work,
-  // and a cancelled one with tasks is not put away.
-  await o.create(
-    WORK,
-    { name: `${name} South` },
-    { section: south!.id, project: deal.id },
-  );
   assert.equal(await works(), 2);
   assert.match(
     await refused(o.move(SECTION, south!.id, 'start_what_is_ready')),

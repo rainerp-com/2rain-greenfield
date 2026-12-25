@@ -1,4 +1,4 @@
-// postgres-suite: postgres-360 (estimate 600 s)
+// postgres-suite: postgres-492 (estimate 600 s)
 /**
  * PROOF-2, SCENARIOS-MAKE.md 2, 12, 22 to 28, 36, 38 and 41: a workshop whose
  * work orders take parts, clock time, order what is missing and put what they

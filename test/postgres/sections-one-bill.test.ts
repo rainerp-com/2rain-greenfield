@@ -1,4 +1,4 @@
-// postgres-suite: postgres-490 (estimate 200 s)
+// postgres-suite: postgres-487 (estimate 200 s)
 /**
  * SECTIONS-ONE-BILL-1 on PostgreSQL: work agreed in sections, as PROOF-2 sets
  * it up with the changes of Customize. What is billed in shares stands on one

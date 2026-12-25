@@ -1,4 +1,4 @@
-// postgres-suite: postgres-365 (estimate 300 s)
+// postgres-suite: postgres-490 (estimate 300 s)
 /**
  * PROOF-2, SCENARIOS-REPAIR.md S14, S26, S27, S29, S33, S34, S36, S37 and S41:
  * parts an open job holds, other costs on the same invoice, finishing and

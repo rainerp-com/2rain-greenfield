@@ -1,4 +1,4 @@
-// postgres-suite: postgres-367 (estimate 345 s)
+// postgres-suite: postgres-497 (estimate 345 s)
 /**
  * PROOF-2, SCENARIOS-REPAIR.md S3 to S7, S10, S16 to S18, S20, S39 and S40:
  * machines, estimates, tasks and prices, on PostgreSQL, and the scenarios no

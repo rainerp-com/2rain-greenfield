@@ -1,4 +1,4 @@
-// postgres-suite: postgres-366 (estimate 325 s)
+// postgres-suite: postgres-451 (estimate 325 s)
 /**
  * PROOF-2, SCENARIOS-REPAIR.md S1 h, S18, S21, S34 and S36 as they are clicked:
  * the owner is told of an invoice typed by hand before the yes, and a

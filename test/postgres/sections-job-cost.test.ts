@@ -1,4 +1,4 @@
-// postgres-suite: postgres-491 (estimate 300 s)
+// postgres-suite: postgres-488 (estimate 300 s)
 /**
  * SECTIONS-ONE-BILL-1 on PostgreSQL: a job's page says what suppliers still
  * have to deliver or bill for it, as an amount, and one margin: billed less all
@@ -126,6 +126,48 @@ test(
             // Received and not billed: it is still to be billed.
             await order.receive();
             assert.deepEqual(await open(job.id), ['CAD 102.00']);
+          },
+        );
+
+        await t.test(
+          'who may not read the orders, or a kind of supplier bill, is told no amount',
+          async () => {
+            const wax = await w.item('WAX', {
+              inventory_policy: `${N}option.item_inventory_policy_non_stocked`,
+            });
+            const job = await w.job('Waxed', [[wax, '1']], {}, {}, false);
+            await w.buy([[wax, '1', '61.5']], { forLine: job.lines[0]! });
+            const without = async (type: string, run: () => Promise<void>) => {
+              const id = `${N}permission.${type}_read`;
+              const taken = await w.pool.query(
+                'UPDATE platform.current_policy_permission_grants SET revoked_at=now() WHERE permission_id=$1 AND revoked_at IS NULL',
+                [id],
+              );
+              assert.ok(taken.rowCount, `nobody held ${id}`);
+              try {
+                await run();
+              } finally {
+                await w.pool.query(
+                  'UPDATE platform.current_policy_permission_grants SET revoked_at=NULL WHERE permission_id=$1',
+                  [id],
+                );
+              }
+            };
+            assert.deepEqual(await open(job.id), ['CAD 61.50']);
+            await without(OUTSIDE, async () => {
+              assert.deepEqual(
+                await open(job.id),
+                ['withheld'],
+                'an amount is told to somebody who may not read the bills',
+              );
+              const shown = await page(job.id);
+              assert.match(shown, /1 EA — 0 EA Not shown to you/u);
+              assert.doesNotMatch(shown, /61\.50|Suppliers still have/u);
+            });
+            await without(ORDER, async () => {
+              assert.doesNotMatch(await page(job.id), /61\.50/u);
+            });
+            assert.deepEqual(await open(job.id), ['CAD 61.50']);
           },
         );
 

@@ -184,9 +184,9 @@
     {
       "name": "docgen1-line-cap-cut",
       "claim": "C2 (lost lines): a source over the 100-line cap is refused by name; reading only 100 lines silently cuts the 101st.",
-      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
-      "original": "                    ORDER BY ${order} LIMIT ${String(DOCGEN_LINE_CAP + 1)}`,\n",
-      "replacement": "                    ORDER BY ${order} LIMIT ${String(DOCGEN_LINE_CAP)}`,\n",
+      "file": "packages/postgres-provider/src/docgen-copied-lines.ts",
+      "original": "      WHERE place <= ${String(DOCGEN_LINE_CAP + 1)} ORDER BY source, place`,\n",
+      "replacement": "      WHERE place <= ${String(DOCGEN_LINE_CAP)} ORDER BY source, place`,\n",
       "test": {
         "files": ["test/postgres/docgen-raise.test.ts"]
       },
@@ -202,8 +202,8 @@
       "name": "docgen1-line-link-dropped",
       "claim": "C3/P2 (lost value): a link mapped on lines is copied into each raised line.",
       "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
-      "original": "                if (isRelation(to)) links[to] = raw;\n",
-      "replacement": "                if (isRelation(to)) return;\n",
+      "original": "          if (isRelation(to)) links[to] = raw;\n",
+      "replacement": "          if (isRelation(to)) continue;\n",
       "test": {
         "files": ["test/postgres/docgen-raise.test.ts"]
       },

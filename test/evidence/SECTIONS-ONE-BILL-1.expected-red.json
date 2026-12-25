@@ -1,0 +1,230 @@
+{
+  "version": 1,
+  "packet": "SECTIONS-ONE-BILL-1",
+  "entries": [
+    {
+      "name": "sob-drafts-apart",
+      "claim": "Shares of one customer and currency stand on one draft. The mutant never looks for the draft of another record.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "if (share && lines.length && ownDraft === undefined) {",
+      "replacement": "if (false && share && lines.length && ownDraft === undefined) {",
+      "test": {
+        "files": ["test/postgres/sections-one-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sections-one-bill.test.ts",
+          "name": "2,400.00 and 1,500.00 make one draft of 3,900.00, 700.00 more makes 4,600.00, and pressed again nothing",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "sob-two-at-once",
+      "claim": "Two people who bill two records of one customer at the same moment make one draft. The mutant takes no key for it.",
+      "file": "packages/postgres-provider/src/docgen-bill.ts",
+      "original": "        await lockShareDraft(\n          client,\n          scope,\n          company,\n          document.entityId,\n          party!,\n          currency!,\n        );\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/sections-one-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sections-one-bill.test.ts",
+          "name": "two people bill two sections at the same moment: one draft",
+          "expected": "presses at the same moment made more than one draft"
+        }
+      ]
+    },
+    {
+      "name": "sob-typed-draft-joined",
+      "claim": "A draft that only a person filled is never joined. The mutant takes any draft of the customer.",
+      "file": "packages/postgres-provider/src/docgen-open-drafts.ts",
+      "original": "  if (!drafts.length) return undefined;\n",
+      "replacement": "  if (drafts.length >= 0) return drafts[0]?.id;\n",
+      "test": {
+        "files": ["test/postgres/sections-one-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sections-one-bill.test.ts",
+          "name": "a draft that a person typed is not joined; a share taken off it leaves the others",
+          "expected": "a typed draft was joined"
+        }
+      ]
+    },
+    {
+      "name": "sob-another-customers-draft",
+      "claim": "A share never lands on the draft of another customer. The mutant looks for a draft of any customer.",
+      "file": "packages/postgres-provider/src/docgen-open-drafts.ts",
+      "original": "          AND ${at.relation(document, item.counterpartyRelationId)}=$4::uuid\n",
+      "replacement": "          AND $4::uuid IS NOT NULL\n",
+      "test": {
+        "files": ["test/postgres/sections-one-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sections-one-bill.test.ts",
+          "name": "2,400.00 and 1,500.00 make one draft of 3,900.00, 700.00 more makes 4,600.00, and pressed again nothing",
+          "expected": "openItem.supplyTargetChanged"
+        }
+      ]
+    },
+    {
+      "name": "sob-lines-not-copied",
+      "claim": "One press copies the lines the own button of each record copies. The mutant makes the further records bare.",
+      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
+      "original": "        rows: (line?.copies ?? []).map(lineRow),\n",
+      "replacement": "        rows: [],\n",
+      "test": {
+        "files": ["test/postgres/sections-one-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sections-one-bill.test.ts",
+          "name": "one press makes two work orders with 2 and 1 tasks, says which section gets none, and names them before the yes",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "sob-ended-is-cancelled",
+      "claim": "Only a record cancelled for good makes room for another one: one that is finished, or in an end nobody marked, still stands, for the press and in the database. The mutant lets the database take every end for a cancelled one.",
+      "file": "db/migrations/0304_raised_over.sql",
+      "original": "      AND ((SELECT bool_and(coalesce((o->>'cancels')::boolean, false))\n",
+      "replacement": "      AND ((SELECT bool_and(true)\n",
+      "test": {
+        "files": ["test/postgres/sections-cancelled-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sections-cancelled-again.test.ts",
+          "name": "the database lets go of a cancelled one only, whoever asks",
+          "expected": "the database let go of a work order that stands"
+        }
+      ]
+    },
+    {
+      "name": "sob-room-by-any-end",
+      "claim": "The press itself asks for the mark too. The mutant takes a finished record for a cancelled one.",
+      "file": "packages/runtime/src/bill-stages.ts",
+      "original": "    isCancelledEnd(state, moves, hasStageMeaning(surfaces, state, 'blocked')),\n  );\n}\n\n/** SECTIONS",
+      "replacement": "    !moves.some(({ from }) => from === state),\n  );\n}\n\n/** SECTIONS",
+      "test": {
+        "files": ["test/postgres/sections-cancelled-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sections-cancelled-again.test.ts",
+          "name": "cancelled: another one, once; done or only shut: none",
+          "expected": "docgen.releaseRefused"
+        }
+      ]
+    },
+    {
+      "name": "sob-back-beside-another",
+      "claim": "A cancelled record that a later design lets back never stands beside the one made in its place. The mutant does not ask.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  if (leavesCancelled(view, entity.entityId, effect)) {\n",
+      "replacement": "  if (false && leavesCancelled(view, entity.entityId, effect)) {\n",
+      "test": {
+        "files": ["test/postgres/sections-cancelled-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sections-cancelled-again.test.ts",
+          "name": "a design that takes a cancelled one up again: refused while another stands, and never two",
+          "expected": "two work orders stand for one section"
+        }
+      ]
+    },
+    {
+      "name": "sob-void-bill-counts",
+      "claim": "A draft or void bill takes nothing off what is on order. The mutant counts a void bill.",
+      "file": "packages/postgres-provider/src/ordered-for-amount.ts",
+      "original": "      state === item.states.void\n",
+      "replacement": "      state === undefined\n",
+      "test": {
+        "files": ["test/postgres/sections-job-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sections-job-cost.test.ts",
+          "name": "102.00 on order; a draft bill leaves it, the issued one takes it off, and its void brings it back",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "sob-amount-told",
+      "claim": "Who may not read a kind of supplier bill is told no amount. The mutant does not ask for that right.",
+      "file": "packages/postgres-provider/src/ordered-for-amount.ts",
+      "original": "        'eligible'\n      )\n        return 'withheld' as const;\n",
+      "replacement": "        'eligible' && false\n      )\n        return 'withheld' as const;\n",
+      "test": {
+        "files": ["test/postgres/sections-job-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sections-job-cost.test.ts",
+          "name": "who may not read the orders, or a kind of supplier bill, is told no amount",
+          "expected": "an amount is told to somebody who may not read the bills"
+        }
+      ]
+    },
+    {
+      "name": "sob-labour-not-in-margin",
+      "claim": "The one margin is billed less all cost, labour included. The mutant leaves labour out.",
+      "file": "apps/web/src/record-invoiced.ts",
+      "original": "      combined([billed, zero], [spent, time]),\n",
+      "replacement": "      combined([billed, zero], [spent]),\n",
+      "test": {
+        "files": ["test/unit/record-invoiced-words.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-invoiced-words.test.ts",
+          "name": "SECTIONS-ONE-BILL-1: 600.00 less 127.00 and 85.50 of labour is one margin of 387.50",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "sob-revenue-twice",
+      "claim": "An invoice that is posted to the record is in the margin once. The mutant adds the invoices and the books.",
+      "file": "apps/web/src/record-invoiced.ts",
+      "original": "  return combined([above(sent, byInvoice), revenue], [byInvoice]);\n",
+      "replacement": "  return combined([sent, revenue]);\n",
+      "test": {
+        "files": ["test/unit/record-invoiced-words.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-invoiced-words.test.ts",
+          "name": "SECTIONS-ONE-BILL-1: an invoice that is posted to the record counts once, other revenue beside it",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "sob-hidden-labour-in-margin",
+      "claim": "Labour that is kept from the person leaves no margin. The mutant shows one without it.",
+      "file": "apps/web/src/record-invoiced.ts",
+      "original": "  if (labour?.status === 'withheld')\n",
+      "replacement": "  if (false && labour?.status === 'withheld')\n",
+      "test": {
+        "files": ["test/unit/record-invoiced-words.test.ts"],
+        "namePattern": "."
+      },
+      "kills": [
+        {
+          "file": "test/unit/record-invoiced-words.test.ts",
+          "name": "SECTIONS-ONE-BILL-1: a part nobody may see, or an hour without a rate, leaves no margin and no figure",
+          "expected": "a hidden part still gives a margin"
+        }
+      ]
+    }
+  ]
+}

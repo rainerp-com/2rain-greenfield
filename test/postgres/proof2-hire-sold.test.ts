@@ -1,4 +1,4 @@
-// postgres-suite: postgres-358 (estimate 420 s)
+// postgres-suite: postgres-496 (estimate 420 s)
 /**
  * PROOF-2, SCENARIOS-HIRE.md S31, by clicking: a pump of the fleet that is free
  * is sold for 5,200.00 at the cost it was bought for, and taken back; one that

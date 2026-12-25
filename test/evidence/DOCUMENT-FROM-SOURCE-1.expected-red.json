@@ -39,9 +39,9 @@
     {
       "name": "dfs-line-company-dropped",
       "claim": "Crossed company: only the source record company's own lines are copied; a line stored in another company under the same parent is never read into the new document.",
-      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
-      "original": "                      AND ${identifier(sourceLines.legalEntity!.column)}=$4\n",
-      "replacement": "                      AND $4::uuid IS NOT NULL\n",
+      "file": "packages/postgres-provider/src/docgen-copied-lines.ts",
+      "original": "          AND ${identifier(entity.legalEntity.column)}=$4\n",
+      "replacement": "          AND $4::uuid IS NOT NULL\n",
       "kills": [
         {
           "file": "test/postgres/document-from-source.test.ts",
@@ -56,9 +56,9 @@
     {
       "name": "dfs-shortfall-not-subtracted",
       "claim": "Wrong quantity: a short line is ordered for what it lacks (needed less have), never for its whole need.",
-      "file": "packages/postgres-provider/src/docgen-capability-executor.ts",
-      "original": "                  `(COALESCE(${needed},0) - COALESCE(${have},0))`,\n",
-      "replacement": "                  `(COALESCE(${needed},0))`,\n",
+      "file": "packages/postgres-provider/src/docgen-copied-lines.ts",
+      "original": "    cells.push(`(COALESCE(${needed},0) - COALESCE(${have},0))`);\n",
+      "replacement": "    cells.push(`(COALESCE(${needed},0))`);\n",
       "kills": [
         {
           "file": "test/postgres/document-from-source.test.ts",

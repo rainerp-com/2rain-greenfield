@@ -388,7 +388,7 @@ test('preview: the Raise button in plain words', () => {
   }).text;
   assert.ok(
     text.includes(
-      '“Raise repair order” on “Inspection”: creates one “Repair order” linked back to it, copying “Name”, and up to 100 “Findings” lines into “Lines” (copying “Part”, “Hours” and “Rate”), each calculated and checked as if a person added it. Pressing it again names the “Repair order” it made. Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the first one.',
+      '“Raise repair order” on “Inspection”: creates one “Repair order” linked back to it, copying “Name”, and up to 100 “Findings” lines into “Lines” (copying “Part”, “Hours” and “Rate”), each calculated and checked as if a person added it. Pressing it again names the “Repair order” it made; once that is archived, or cancelled for good, it makes another. Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the first one.',
     ),
     text,
   );
@@ -560,7 +560,7 @@ test('X5-DOCGEN-3a preview: one record per line, the cap, and pressing again', (
   }).text;
   assert.ok(
     text.includes(
-      '“Raise work tickets” on “Inspection”: creates one “Work ticket” for each line of “Findings”, linked back to it, copying “Part”, “Hours” and “Name”. A press raises up to 25 lines in line order, all or none; pressing again raises only lines not raised yet and says how many are left. A line is raised once while its “Work ticket” is live.',
+      '“Raise work tickets” on “Inspection”: creates one “Work ticket” for each line of “Findings”, linked back to it, copying “Part”, “Hours” and “Name”. A press raises up to 25 lines in line order, all or none; pressing again raises only lines not raised yet and says how many are left. A line is raised once while its “Work ticket” is live and not cancelled for good.',
     ),
     text,
   );

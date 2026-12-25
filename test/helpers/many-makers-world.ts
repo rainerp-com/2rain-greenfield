@@ -510,8 +510,7 @@ export async function arranged(
       );
     }
   };
-  /** So many more phases like this one, written at once. */
-  /** So many phases more like this one, each with its task. */
+  /** So many phases more like this one, each with its task, written at once. */
   const copyPhase = async (id: string, times: number) => {
     const columns = async (type: string) =>
       (

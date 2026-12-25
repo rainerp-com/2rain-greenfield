@@ -22,7 +22,7 @@
     {
       "name": "docgen3-release-live",
       "claim": "I1 (repeated record): a raised record frees its line only once it is archived; the store releases nothing the definer does not itself read as archived.",
-      "file": "db/migrations/0160_docgen_raised_records.sql",
+      "file": "db/migrations/0304_raised_over.sql",
       "original": "  IF archived <> (SELECT count(DISTINCT x) FROM unnest(ids) x) THEN RAISE EXCEPTION 'docgen.releaseRefused'; END IF;\n",
       "replacement": "  IF archived < 0 THEN RAISE EXCEPTION 'docgen.releaseRefused'; END IF;\n",
       "kills": [
@@ -453,8 +453,8 @@
       "name": "docgen3-restore-reraise-allowed",
       "claim": "I1 (fix round finding 7, repeated record): restoring an archived raised record refuses while its line has a live re-raise; without the refusal one finding has two live tickets.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "    if (raised.rows[0]?.restored !== true)\n",
-      "replacement": "    if (raised.rows[0]?.restored === undefined)\n",
+      "original": "    if (raised.rows[0]?.restored !== true)\n      throw failure(\n        'MODULE_OPERATION_PRECONDITION_REFUSED',\n        'This record was raised again from",
+      "replacement": "    if (raised.rows[0]?.restored === undefined)\n      throw failure(\n        'MODULE_OPERATION_PRECONDITION_REFUSED',\n        'This record was raised again from",
       "kills": [
         {
           "file": "test/postgres/docgen-raise.test.ts",
@@ -469,7 +469,7 @@
     {
       "name": "docgen3-release-table-untied",
       "claim": "I1 (fix round finding 8): docgen_release_raised proves 'archived' only in the named type's own table; untied, an archived record of another table carrying a raised ticket's ID releases the live ticket's line.",
-      "file": "db/migrations/0160_docgen_raised_records.sql",
+      "file": "db/migrations/0304_raised_over.sql",
       "original": "  IF target_table IS DISTINCT FROM (SELECT v->>'physicalTableName'\n",
       "replacement": "  IF target_table IS NULL AND target_table IS DISTINCT FROM (SELECT v->>'physicalTableName'\n",
       "kills": [

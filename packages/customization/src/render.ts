@@ -4476,7 +4476,7 @@ const shareWords = (
   amountFieldId: string,
   named: (id: string) => string,
 ): string =>
-  `A line is billed in shares: at each press a person types up to which percent of its ${named(amountFieldId)} is billed, and the ${document} takes that much, less what the bills of the line charge already, to the cent, half a cent up. So the same press twice bills nothing more, and at 100 % the bills are exactly the ${named(amountFieldId)}. More than 100 % over all buttons and kinds of bill is refused. Each ${document} line keeps the percent and the amounts it was made from, and says them in ${named(share.describeFieldId)}. To bill a share again, void its ${document}; a credit note gives no share back.` +
+  `A line is billed in shares: at each press a person types up to which percent of its ${named(amountFieldId)} is billed, and the ${document} takes that much, less what the bills of the line charge already, to the cent, half a cent up. So the same press twice bills nothing more, and at 100 % the bills are exactly the ${named(amountFieldId)}. More than 100 % over all buttons and kinds of bill is refused. Each ${document} line keeps the percent and the amounts it was made from, and says them in ${named(share.describeFieldId)}. To bill a share again, void its ${document}; a credit note gives no share back. What is billed in shares for one customer in one currency stands on one draft ${document}, whichever record it comes from, until that one is issued.` +
   (share.depositFieldId
     ? ` The same part of the line's ${named(share.depositFieldId)} is kept with each bill as the deposit to take off it. It does not lower the ${document}, its tax or what it posts, and nothing is taken off by itself: a person applies that much of the customer's payment to the ${document} after it is issued, as a second step.`
     : '');
@@ -4989,18 +4989,33 @@ function documentGenerationSentence(
   // MANY-MAKERS-1: one record per record that names this one.
   if (target.perLinked) {
     const { relationId, stateIds } = target.perLinked;
-    const linked = entity(
-      String(
-        (
-          to.relations?.find((r) => r.relationId === relationId)
-            ?.sourceEntity as Json | undefined
-        )?.targetId,
-      ),
+    const linkedId = String(
+      (
+        to.relations?.find((r) => r.relationId === relationId)?.sourceEntity as
+          Json | undefined
+      )?.targetId,
     );
+    const linked = entity(linkedId);
+    // SECTIONS-ONE-BILL-1: it copies what the linked record's own button copies.
+    const own = (
+      (to as { documentGenerations?: readonly DocumentGenerationDeclaration[] })
+        .documentGenerations ?? []
+    ).filter(
+      (g) =>
+        g.sourceEntityId === linkedId &&
+        g.target.kind === 'create' &&
+        g.target.entityId === target.entityId &&
+        !g.target.perLine &&
+        !g.target.perLinked &&
+        g.target.lines,
+    );
+    const lines = own.length
+      ? ` With each go the lines that ${own.map((g) => `“${g.label}”`).join(' and ')} on that ${linked} copies; a ${linked} without such lines gets none and is named.`
+      : '';
     return (
       `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${entity(target.entityId)} for each ${linked} that names it through “${linkLabel(relationId)}”, is ${stateIds.map((one) => stateNames([one])).join(' or ')} and has none yet, linked back to that ${linked}` +
       (copies.length ? `, copying ${and(copies)}` : '') +
-      `. The person reads them by name first and confirms. All are made, or none when one is refused; more than ${String(DOCGEN_PER_LINKED_CAP)} is refused. Pressing again makes only the missing ones. One that was made another way counts, also by hand. A ${linked} the person may not see is counted, never named, and gets none.` +
+      `. The person reads them by name first and confirms. All are made, or none when one is refused; more than ${String(DOCGEN_PER_LINKED_CAP)} is refused. Pressing again makes only the missing ones. One that was made another way counts, also by hand; one that was archived, or cancelled for good, does not.${lines} A ${linked} the person may not see is counted, never named, and gets none.` +
       ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the first one.'
     );
   }
@@ -5008,7 +5023,7 @@ function documentGenerationSentence(
     return (
       `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${entity(target.entityId)} for each line of ${lineTable(target.perLine.relationId)}, linked back to it` +
       (copies.length ? `, copying ${and(copies)}` : '') +
-      `. A press raises up to ${String(DOCGEN_PER_LINE_CAP)} lines in line order, all or none; pressing again raises only lines not raised yet and says how many are left. A line is raised once while its ${entity(target.entityId)} is live.` +
+      `. A press raises up to ${String(DOCGEN_PER_LINE_CAP)} lines in line order, all or none; pressing again raises only lines not raised yet and says how many are left. A line is raised once while its ${entity(target.entityId)} is live and not cancelled for good.` +
       ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the first one.'
     );
   return (
@@ -5037,7 +5052,7 @@ function documentGenerationSentence(
       : '') +
     '. ' +
     (target.repeat === 'once'
-      ? `Pressing it again names the ${entity(target.entityId)} it made.`
+      ? `Pressing it again names the ${entity(target.entityId)} it made; once that is archived, or cancelled for good, it makes another.`
       : `Each press creates another ${entity(target.entityId)}.`) +
     // Fix round 1 (n7): the button has its own permission; holding the new
     // record's create permission alone does not give it.

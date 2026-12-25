@@ -221,7 +221,7 @@
     {
       "name": "mm-restored-beside",
       "claim": "A job taken away cannot come back beside the one made since, whichever button made it. The mutant's restore looks for nothing.",
-      "file": "db/migrations/0274_docgen_raised_apart.sql",
+      "file": "db/migrations/0304_raised_over.sql",
       "original": "      AND d.released_at IS NULL AND north_star_internal.docgen_raised_repeats(claim, d) LOOP\n",
       "replacement": "      AND false AND north_star_internal.docgen_raised_repeats(claim, d) LOOP\n",
       "test": {
