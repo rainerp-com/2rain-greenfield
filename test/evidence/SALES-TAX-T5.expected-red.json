@@ -517,12 +517,12 @@
         {
           "file": "test/unit/tax-proofs.test.ts",
           "name": "a proof is entered with the first day that no longer counts",
-          "expected": "strictly|assert"
+          "expected": "strictly deep-equal"
         },
         {
           "file": "test/unit/tax-proofs.test.ts",
           "name": "two proofs for one tax never share a day; the next one starts the day after",
-          "expected": "strictly|assert"
+          "expected": "it was taken"
         }
       ]
     }
