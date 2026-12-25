@@ -2180,6 +2180,7 @@ export class PostgresModuleRuntimeInterpreter
               request.parentGuards,
               view.projections.operation.payload,
             );
+            generated.push(id);
             // TAKEN-LINE-1: a copied line is held as an added one is.
             await settleHeldLine(
               client,
@@ -2188,7 +2189,6 @@ export class PostgresModuleRuntimeInterpreter
               writer,
               prepared.input,
             );
-            generated.push(id);
           }
           const entity = requiredEntity(scope.storage, binding.targetEntity);
           const revision = quoted(entity.optimisticRevision.column);
