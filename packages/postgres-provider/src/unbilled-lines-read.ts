@@ -27,6 +27,7 @@ import { timeSupplyKeyPrefix } from '../../canonical-model/src/time-billing.js';
 import {
   billButtonsOf,
   collectButtonsOf,
+  liveStagesOf,
   stageFieldOf,
 } from '../../runtime/src/bill-stages.js';
 import {
@@ -42,6 +43,8 @@ import {
   sharesOf,
   type LineShares,
 } from './billed-shares-read.js';
+import type { RestAsked } from '../../canonical-model/src/billed-moves.js';
+import { agreedPriceOf, opensEach, restAsked } from './billed-stands.js';
 import { billKeyPrefix } from './docgen-bill.js';
 import { takenCents, takenSource, type TakenUnit } from './docgen-taken.js';
 import {
@@ -620,8 +623,22 @@ export function unbilledLinesRead(
     ): Promise<UnbilledLines> {
       try {
         const { target, sourceEntityId } = button;
-        if (target.kind !== 'bill' || target.lines.kind === 'time')
-          return { status: 'withheld' };
+        if (target.kind !== 'bill') return { status: 'withheld' };
+        // BILLED-STANDS-1: an agreed price covers it, so nothing is left.
+        if (
+          !(target.lines.kind === 'relation' && target.lines.share) &&
+          (await reading(view, (client, storage) =>
+            withModuleRuntimeRole(client, () =>
+              agreedPriceOf(
+                { client, storage, view, company },
+                { entityId: sourceEntityId, recordId },
+                target.lines.kind === 'time' ? null : target.lines.relationId,
+              ),
+            ),
+          ))
+        )
+          return { status: 'none' };
+        if (target.lines.kind === 'time') return { status: 'withheld' };
         const { relationId } = target.lines;
         const taken = target.lines.kind === 'taken' ? target.lines : undefined;
         const lineEntityId = relationId
@@ -727,6 +744,32 @@ export function unbilledLinesRead(
       }
     },
 
+    /** BILLED-STANDS-1: what is not billed of the agreed prices of a record
+     * that this move closes, or of what belongs to it. */
+    async rest(
+      view: RequestRuntimeView,
+      company: string,
+      record: RecordKey,
+      move: {
+        readonly from: string;
+        readonly to: string;
+        readonly cancels: boolean;
+      },
+    ): Promise<RestAsked> {
+      try {
+        const { asked, reads } = await reading(view, (client, storage) =>
+          withModuleRuntimeRole(client, () =>
+            restAsked({ client, storage, view, company }, record, move),
+          ),
+        );
+        return (await opensEach(reads, (id) => mayRead(view, company, [id])))
+          ? asked
+          : { status: 'withheld' };
+      } catch {
+        return { status: 'withheld' };
+      }
+    },
+
     /** The live drafts of a record that can be issued in some stages only. */
     async drafts(
       view: RequestRuntimeView,
@@ -752,8 +795,14 @@ export function unbilledLinesRead(
         };
         items.set(row.item_id, of);
         of.lines.push(row.line_id);
-        if (row.hold?.recordId === record.recordId)
-          of.holds.push(new Set(row.hold.states));
+        // One of a button without stages is held to those not called off.
+        const states =
+          row.hold?.recordId === record.recordId
+            ? row.hold.states
+            : row.header_fence?.length
+              ? liveStagesOf(view, record.entityId)
+              : null;
+        if (states) of.holds.push(new Set(states));
       }
       const drafts: LimitedDraft[] = [];
       for (const [recordId, { item, lines, holds }] of items) {
@@ -898,10 +947,11 @@ export function unbilledLinesRead(
               if (lines.has(line_id)) madeBy.set(line_id, operationId);
           }
           const parts = new Map<string, DraftSource['parts'][number]>();
+          const live = liveStagesOf(view, entityId);
           for (const [lineId, hold] of lines) {
             const part = {
               operationId: madeBy.get(lineId) ?? null,
-              states: hold?.recordId === recordId ? hold.states : null,
+              states: hold?.recordId === recordId ? hold.states : live,
               changed: changed.has(lineId),
             };
             parts.set(JSON.stringify(part), part);

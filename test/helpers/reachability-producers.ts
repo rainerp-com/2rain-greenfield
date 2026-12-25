@@ -230,6 +230,7 @@ export const reachabilityProducers = [
     'test/unit/credit-limit.test.ts',
     'test/unit/time-corrections.test.ts',
     'test/unit/report-chart.test.ts',
+    'test/unit/billed-moves.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/part-pairs-3.test.ts',

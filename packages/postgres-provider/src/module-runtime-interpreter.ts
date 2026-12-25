@@ -58,6 +58,12 @@ import {
   requireNotInvoiced,
   standsOnInvoice,
 } from './docgen-invoiced-guard.js';
+import { refuseBilledMove } from './billed-stands.js';
+import {
+  BILLED_REST,
+  BILLED_REST_KEPT,
+  billedRestYes,
+} from '../../canonical-model/src/billed-moves.js';
 import { linkGroupsBody } from '../../canonical-model/src/report-pivot.js';
 import {
   LINE_STOCK_HOLD_MOVE_FEEDS_LINES,
@@ -9436,6 +9442,8 @@ async function prepareMutationOnClient(
   authorizeAggregate?: AggregateReadAuthorizer,
 ): Promise<MutationPreparation> {
   let kept: KeptAfter | null = null;
+  let billed: KeptAfter | null = null;
+  let dropped: BusinessFieldChangeInput | null = null;
   const prepared = await prepareMutationBody(
     grant,
     client,
@@ -9510,6 +9518,75 @@ async function prepareMutationOnClient(
       },
       (code, message) => failure(code, message, request.definition.operationId),
     );
+    // BILLED-STANDS-1: nor is work that is billed cancelled, turned back or
+    // closed half billed, or what its bill rests on taken away.
+    if (
+      effect.kind !== 'createRecordEffect' &&
+      effect.kind !== 'restoreRecordEffect'
+    ) {
+      const company =
+        prepared.input.editCompany ??
+        (await readRecordCompany(client, entity, prepared.input.recordId));
+      const stands = await refuseBilledMove(
+        { client, storage, view: request.view, company },
+        {
+          effectKind: effect.kind,
+          entityId: entity.entityId,
+          recordId: prepared.input.recordId,
+          label: request.definition.label ?? 'This change',
+          move:
+            effect.kind === 'transitionStateEffect'
+              ? {
+                  from: effect.fromStateId,
+                  to: effect.toStateId,
+                  cancels: effect.cancels === true,
+                }
+              : undefined,
+          // Only a page shows the figures a yes is given to.
+          rest:
+            request.channel === 'UI' && isRecord(request.input)
+              ? billedRestYes(request.input[BILLED_REST])
+              : null,
+          links: {
+            ...prepared.input.relations,
+            ...(prepared.input.linkSet && {
+              [prepared.input.linkSet.relationId]:
+                prepared.input.linkSet.target,
+            }),
+          },
+        },
+        {
+          company: () => Promise.resolve(company),
+          mayOpen: (queryId, of) => grant(client, queryId, of),
+        },
+      );
+      if (stands && 'busy' in stands)
+        throw failure(
+          'DOCGEN_LINE_INVOICED',
+          stands.busy,
+          request.definition.operationId,
+        );
+      if (stands && 'refused' in stands)
+        billed = () =>
+          Promise.reject(
+            failure(
+              'DOCGEN_LINE_INVOICED',
+              stands.refused,
+              request.definition.operationId,
+            ),
+          );
+      // Who gave the yes, and when, is the change document's own.
+      else if (stands)
+        dropped = Object.freeze({
+          classification: 'INTERNAL' as const,
+          fieldId: BILLED_REST_KEPT,
+          newState: valueState(stands.kept),
+          oldState: valueState(null),
+        });
+      // The owner's own rules on an action answer first: they name each record
+      // that is open. They are asked with the write, so this waits for it.
+      if (billed && effect.kind !== 'transitionStateEffect') await billed();
+    }
     // SERVICE-DUE-1: a meter reading never goes backwards without a word.
     await requireMeterReading(
       client,
@@ -9702,7 +9779,15 @@ async function prepareMutationOnClient(
         : error;
     });
   }
-  return kept ? { ...prepared, kept } : prepared;
+  if (!kept && !billed && !dropped) return prepared;
+  return {
+    ...prepared,
+    ...(dropped && { changes: [...prepared.changes, dropped] }),
+    kept: async () => {
+      await billed?.();
+      await kept?.();
+    },
+  };
 }
 
 async function prepareMutationBody(
@@ -22455,6 +22540,8 @@ export function parseMutationInput(
         ruledSteps(definition.effect.linkedSteps).length
           ? ['ruleInputs']
           : []),
+        // BILLED-STANDS-1: a yes to closing work billed in part.
+        BILLED_REST,
         // CREDIT-LIMIT-2: the figures the yes was given to.
         ...(letsThroughCredit(definition.effect) ? [FIGURES_SEEN] : []),
       ]);

@@ -59,6 +59,7 @@ import {
   type PressSentence,
 } from '../../runtime/src/press-notes.js';
 import { billStop } from '../../runtime/src/bill-stages.js';
+import { pressStop, pressStopReads } from './billed-stands.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
@@ -403,6 +404,7 @@ export async function executeBillTime(
       ...told,
       ...(partyEntityId ? [partyEntityId] : []),
       ...invoiceTypes.flatMap(draftReads),
+      ...pressStopReads(r.view, storage, source.entityId),
     ],
   );
   const mutation = new PostgresTrustService(
@@ -466,6 +468,18 @@ export async function executeBillTime(
           : blank(head.cells[`fence:${bill.currency.fieldId}`]);
       if (party === null || currency === null)
         refused(`${recordName} has no customer or currency to bill.`);
+      // BILLED-STANDS-1: nor without the work it was started for, or beside
+      // an agreed price.
+      const beside = billStop(r.view, generation, state)
+        ? null
+        : await withModuleRuntimeRole(client, () =>
+            pressStop(
+              { client, storage, view: r.view, company },
+              { entityId: source.entityId, recordId: sourceId },
+              { state, name: recordName },
+              null,
+            ),
+          );
 
       // 2. The time, under the presser's own permission to see it.
       const entries = await client
@@ -730,7 +744,7 @@ export async function executeBillTime(
       const approved = time.approvedStateIds;
       // BILL-LINES-STAGE-1: not billed in this stage, and why.
       const stop = billStop(r.view, generation, state);
-      const ready = !stop;
+      const ready = !stop && !beside;
       const approvedAt =
         approved && ready
           ? await enteredAt(
@@ -1079,7 +1093,12 @@ export async function executeBillTime(
             'Some time of this record comes to nothing and was not billed.',
           ),
         );
-      if (stop && (ended.length || more.length || stop.ended))
+      if (beside)
+        refusals.push({
+          said: sayFor([beside], readable)[0]!.text,
+          kept: beside,
+        });
+      else if (stop && (ended.length || more.length || stop.ended))
         refusals.push(
           both(
             stop.sentence(recordName),
@@ -1101,7 +1120,9 @@ export async function executeBillTime(
         key,
         value: blank(head.cells[`fence:${key}`]),
       }));
-      const held = !holdStates?.length || holdStates.includes(state ?? '');
+      const held =
+        !beside &&
+        (holdStates?.length ? holdStates.includes(state ?? '') : !stop);
       const kept = new Set<string>();
       const withdraw: string[] = [];
       const candidates = new Set<string>();

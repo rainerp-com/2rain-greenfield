@@ -9,6 +9,7 @@
  * confirmed at this moment is not missed. A slip that waits to be confirmed
  * counts as not settled.
  */
+import { agreedPriceOf } from './billed-stands.js';
 import {
   MOVE_CONDITION_SENTENCES,
   type CompiledMoveCondition,
@@ -128,8 +129,17 @@ export async function partsOutFact({
         billed.set(unit, (billed.get(unit) ?? 0n) + decimalUnits(quantity));
     }
   }
+  // BILLED-STANDS-1: an agreed price covers them, and no button bills them
+  // beside it. What waits on a slip is still asked.
+  const covered =
+    condition.kind === 'partsBilled' &&
+    (await agreedPriceOf(
+      { client, storage: target, view, company },
+      { entityId: given.entityId, recordId },
+      null,
+    )) !== null;
   const byLine = new Map<string, { units: bigint; unit: string }>();
-  for (const one of units) {
+  for (const one of covered ? [] : units) {
     const left = decimalUnits(one.out) - (billed.get(one.id) ?? 0n);
     if (left <= 0n) continue;
     const had = byLine.get(one.lineId);
