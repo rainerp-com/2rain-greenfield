@@ -1,5 +1,34 @@
 Verdict: ACCEPT
-3be53e63a52945ccfb2e8e2a5f18c34a06e1ad9c
+b675e11f1ca3d0918a6ee1f6e5387a3c73cb7e5e
+
+# Round 2: the repairs of part B on packet/FIX-271
+
+Read: only the difference from `081c3616a` to `b675e11f1` (newer than the `ce94e0a0e` I was sent), and in it only the points of part B. By reading; no test was run by me. No product defect, and no repair made anything of part B weaker.
+
+**1. The first stage: repaired.**
+- `isCalledOff` takes the first stage and never calls it cancelled while an action leads on from it. The press, Issue, the time button, the total, the moves of billed work and the raised records all give it. The database (0308) and the code read it from the same place, the default of the stage column, and say the same for every stage.
+- Billed twice: no. A call at New stays the one that was made; a press again is refused, and a dropped call cannot come back beside it.
+- Never billed, or newly refused: no. A record at New is billed and its draft can be issued, also by a button that names no stages.
+- Not weaker: "Call off" back to New is still refused while an issued bill stands, because that asks the mark on the action itself. A dropped record with a way back still makes room and still bills nothing.
+- A page does not know the first stage. For a cancelled stage without the mark Blocked that can be brought back, it no longer says why nothing is billed; the press refuses with the reason.
+
+**2. The recorded opening-bills change: repaired.** One without a due date goes through the old code alone: no field added, nothing asked. The form and the assistant both write a date or `new`. Its unit test has a type that already holds "Due date" and one with a field that must be filled in.
+
+**3. Opening bills with the payment run and the cash flow: done.** 450.00 brought in moves no cash; paid in a run, payable is 0.00, the bank -450.00, opening balances stay 450.00, and the cash flow shows -450.00 under suppliers.
+
+**4. The note on a draft whose section moved: right.** 1,400.00 stand on the draft, 400.00 of them for the other section, "that do not all belong together with" it. The move of that comparison into `sharesTogether` left the choice of the shared draft as it was.
+
+**5. "Billed so far" beside the page's panel: NOT done yet.** `test/postgres/batch-271-sections.test.ts:97` and `:116` only print both figures; nothing compares them. I still find the product right by reading: both use `storedInvoiceLinesSql`.
+
+## Filed
+- Point 5: put asserts in place of the two `console.log`: South 800.00 and North nothing after the first bill; South 2,000.00 and East 500.00 after the second; total equal to panel each time. The record already says this test exists.
+- The record still holds `@@RAN@@`.
+- A first stage that is itself marked Blocked, with only a cancelling action back to it: the page hides the bill button, the press would bill. No design here has it.
+- All 388 controls on files this difference changes match their text exactly once.
+
+---
+
+# Round 1, at 3be53e63a52945ccfb2e8e2a5f18c34a06e1ad9c: ACCEPT
 
 # BATCH-271, join review part B: billing, prices, the books, papers
 
