@@ -45,13 +45,22 @@ export interface JobLine {
   readonly job?: string;
   readonly from?: string;
   readonly months?: number;
+  /** BATCH-272: its tax code, where the bill has tax. */
+  readonly code?: string;
 }
 
-function application(side: 'bill' | 'invoice') {
+function application(side: 'bill' | 'invoice', printedTax?: number) {
   const { authored, bindings } = openItemAuthored({
     posting: true,
     ...(side === 'bill'
-      ? { payable: true, spreadCosts: 'prepaid_expense' as const }
+      ? {
+          payable: true,
+          spreadCosts: 'prepaid_expense' as const,
+          ...(printedTax !== undefined && {
+            tax: 'payable' as const,
+            printedTax,
+          }),
+        }
       : { recognition: 'periods' as const }),
     extraPatches: [
       {
@@ -87,9 +96,11 @@ export async function withJobMonths(
   tenantSlug: string,
   side: 'bill' | 'invoice',
   body: (world: Awaited<ReturnType<typeof build>>['steps']) => Promise<void>,
+  /** BATCH-272: bills with tax, as the supplier prints it within so many cents. */
+  printedTax?: number,
 ) {
   await withEphemeralPostgres(tenantSlug, async ({ connection: c, pool }) => {
-    const { app, steps } = await build(tenantSlug, side, c, pool);
+    const { app, steps } = await build(tenantSlug, side, c, pool, printedTax);
     try {
       await body(steps);
     } finally {
@@ -105,6 +116,7 @@ async function build(
   side: 'bill' | 'invoice',
   c: Database['connection'],
   pool: Database['pool'],
+  printedTax?: number,
 ) {
   const databaseUrl = `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`;
   const app = await createComposedApplicationRuntime({
@@ -114,7 +126,7 @@ async function build(
       ...OPEN_ITEM_CAPABILITY_EXECUTOR_FACTORIES,
       ...LEDGER_CAPABILITY_EXECUTOR_FACTORIES,
     ],
-    compiledApplication: application(side),
+    compiledApplication: application(side, printedTax),
     databaseUrl,
     tenantSlug,
     migrationsDirectory,
@@ -259,6 +271,7 @@ async function build(
     day: string,
     lines: readonly JobLine[],
     invoice?: string,
+    printed?: string,
   ) => {
     const field = type === 'fee_note' ? note : credit;
     const recordId = randomUUID();
@@ -270,6 +283,7 @@ async function build(
           [field('name')]: 'Paper',
           [field('currency')]: 'CAD',
           [field('document_date')]: day,
+          ...(printed && { [field('tax_as_printed')]: printed }),
         },
         relations: {
           [`${NS}relation.custom_${type}_account`]: party,
@@ -293,6 +307,7 @@ async function build(
               type === 'credit_note'
                 ? 'Credit'
                 : role(side === 'bill' ? 'expense' : 'revenue'),
+            ...(line.code && { [field('lines_tax_code')]: line.code }),
             ...(line.from && { [field('lines_recognize_from')]: line.from }),
             ...(line.months !== undefined && {
               [field('lines_recognition_periods')]: String(line.months),
