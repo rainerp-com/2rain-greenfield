@@ -5,7 +5,7 @@
     {
       "name": "finish-own-product",
       "claim": "A finished unit sold on its own record is that sale's cost, never the cost of the next one.",
-      "file": "db/migrations/0288_stock_finish.sql",
+      "file": "db/migrations/0326_goods_marks.sql",
       "original": "AND m.effect IN ('issue','return') AND m.item_id<>ALL(made)),0)",
       "replacement": "AND m.effect IN ('issue','return')),0)",
       "test": {
@@ -22,7 +22,7 @@
     {
       "name": "finish-closed-sources",
       "claim": "An entry that names the record and is no part and no supplier bill is not counted.",
-      "file": "db/migrations/0288_stock_finish.sql",
+      "file": "db/migrations/0326_goods_marks.sql",
       "original": "ELSE 0 END\n    FROM named n",
       "replacement": "ELSE n.net END\n    FROM named n",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "finish-company",
       "claim": "The cost of a record is read in its own company only.",
-      "file": "db/migrations/0288_stock_finish.sql",
+      "file": "db/migrations/0326_goods_marks.sql",
       "original": "WHERE (s.tenant_id,s.environment_id,s.company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c)\n      AND s.members @>",
       "replacement": "WHERE (s.tenant_id,s.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())\n      AND s.members @>",
       "test": {
@@ -56,7 +56,7 @@
     {
       "name": "finish-share",
       "claim": "Two of five take two fifths of the cost, not all of it.",
-      "file": "db/migrations/0288_stock_finish.sql",
+      "file": "db/migrations/0326_goods_marks.sql",
       "original": "round(h.net*quantity/divisor) AS share",
       "replacement": "round(h.net) AS share",
       "test": {
@@ -98,7 +98,7 @@
     {
       "name": "finish-used-for",
       "claim": "The person's own count of how many the cost was for is what divides it.",
-      "file": "db/migrations/0288_stock_finish.sql",
+      "file": "db/migrations/0326_goods_marks.sql",
       "original": "divisor:=coalesce(used,remaining);",
       "replacement": "divisor:=remaining;",
       "test": {
@@ -137,7 +137,7 @@
     {
       "name": "finish-parts-wait",
       "claim": "Parts whose cost is not in the journal yet are not left out in silence.",
-      "file": "db/migrations/0288_stock_finish.sql",
+      "file": "db/migrations/0326_goods_marks.sql",
       "original": "m.transaction_id))))) THEN RAISE EXCEPTION 'stockFinish.partsWait'; END IF;",
       "replacement": "m.transaction_id))))) THEN NULL; END IF;",
       "test": {
@@ -329,7 +329,7 @@
     {
       "name": "finish-review-binds",
       "claim": "The database books only the figure the person read.",
-      "file": "db/migrations/0288_stock_finish.sql",
+      "file": "db/migrations/0326_goods_marks.sql",
       "original": "  IF plan->>'digest' IS DISTINCT FROM a.reviewed->>'gathered' THEN RAISE EXCEPTION 'stockFinish.reviewChanged'; END IF;\n  at:=date_trunc",
       "replacement": "  at:=date_trunc",
       "test": {
@@ -346,7 +346,7 @@
     {
       "name": "finish-day-before-cost",
       "claim": "A finish is not dated before a cost it takes.",
-      "file": "db/migrations/0288_stock_finish.sql",
+      "file": "db/migrations/0326_goods_marks.sql",
       "original": "IF day<latest THEN RAISE EXCEPTION 'stockFinish.beforeCost: %',latest; END IF;",
       "replacement": "",
       "test": {
@@ -436,7 +436,7 @@
     {
       "name": "finish-taxed",
       "claim": "A taxed bill does not enter the value of stock.",
-      "file": "db/migrations/0288_stock_finish.sql",
+      "file": "db/migrations/0326_goods_marks.sql",
       "original": "THEN RAISE EXCEPTION 'stockFinish.taxed'; END IF;",
       "replacement": "THEN NULL; END IF;",
       "test": {

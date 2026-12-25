@@ -40,7 +40,7 @@
     },
     {
       "name": "repair-click-part-cost-not-on-job",
-      "file": "db/migrations/0202_stock_issue_cost_object.sql",
+      "file": "db/migrations/0326_goods_marks.sql",
       "claim": "The cost of parts taken for a job reaches the job: were the cost of sales posted without its record, the owner's job page shows no CAD 7.50 of parts and the journey fails there.",
       "original": "named ? m.operation_id AND m.cost_object_record_id IS NOT NULL",
       "replacement": "false",

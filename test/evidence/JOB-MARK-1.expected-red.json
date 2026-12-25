@@ -59,9 +59,9 @@
     {
       "name": "job-chosen-is-still-asked",
       "claim": "Only a mark the ledger itself proves to be copied is not asked again; one a person chose on an invoice line is refused when its record is archived.",
-      "file": "db/migrations/0325_result_marks.sql",
-      "original": "          AND d.members @> jsonb_build_array(member))\n    ELSE false END",
-      "replacement": "          AND d.members @> jsonb_build_array(member))\n    ELSE true END",
+      "file": "db/migrations/0326_goods_marks.sql",
+      "original": "              AND d.members @> jsonb_build_array(q.taken_from->'gathered') AND d.members @> jsonb_build_array(member))))\n    ELSE false END",
+      "replacement": "              AND d.members @> jsonb_build_array(q.taken_from->'gathered') AND d.members @> jsonb_build_array(member))))\n    ELSE true END",
       "test": {
         "files": ["test/postgres/open-item-line-cost-object.test.ts"]
       },
@@ -76,7 +76,7 @@
     {
       "name": "job-part-comes-back",
       "claim": "Part of the goods comes back from an archived job at the cents and on the job it went out with.",
-      "file": "db/migrations/0325_result_marks.sql",
+      "file": "db/migrations/0326_goods_marks.sql",
       "original": "              (provenance->>'recordId')::uuid, 'return')",
       "replacement": "              (provenance->>'recordId')::uuid, 'never')",
       "test": {

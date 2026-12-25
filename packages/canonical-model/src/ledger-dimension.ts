@@ -1,3 +1,4 @@
+import routes from './stock-accounting-routes.json' with { type: 'json' };
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 
 /** ME-3a: a release declaring ledger dimension kinds or a v3 journal binding. */
@@ -54,11 +55,13 @@ export function goodsMarkSources(
       ? [block]
       : [];
   });
-  const books = live.flatMap(({ stockBinding }) => {
-    const binding = stockBinding as Record<string, unknown> | undefined;
-    return binding && !['receipt', 'transfer'].includes(String(binding.effect))
-      ? [String(binding.familyId)]
-      : [];
+  // The built-in documents that book goods as a cost, each by its own route.
+  const books = live.flatMap(({ operationId }) => {
+    const [ns, local] = String(operationId).split(':operation.');
+    const route = [routes.shipment, routes.count, routes.adjustment].find(
+      ({ operation }) => operation === local,
+    );
+    return route ? [`${ns!}:entity.${route.family}`] : [];
   });
   for (const block of takes) {
     const lines = relation(block.lines?.relation);

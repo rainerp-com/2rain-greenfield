@@ -66,7 +66,7 @@
     {
       "name": "late-cost-once",
       "claim": "One charge is not added to stock twice.",
-      "file": "db/migrations/0261_stock_cost_additions.sql",
+      "file": "db/migrations/0326_goods_marks.sql",
       "original": "IF amount>src.amount-src.used THEN",
       "replacement": "IF amount>src.amount THEN",
       "test": {
@@ -91,7 +91,7 @@
     {
       "name": "late-cost-typed-total",
       "claim": "Typed amounts that do not add up to the amount are refused.",
-      "file": "db/migrations/0261_stock_cost_additions.sql",
+      "file": "db/migrations/0326_goods_marks.sql",
       "original": "FROM unnest(weights) w)<>amount THEN",
       "replacement": "FROM unnest(weights) w)<>amount AND false THEN",
       "test": {
@@ -108,9 +108,9 @@
     {
       "name": "late-cost-closed-month",
       "claim": "A cost is never dated into a closed month.",
-      "file": "db/migrations/0261_stock_cost_additions.sql",
-      "original": "IF books.closed_through IS NOT NULL AND day<=books.closed_through THEN",
-      "replacement": "IF false THEN",
+      "file": "db/migrations/0326_goods_marks.sql",
+      "original": "IF books.closed_through IS NOT NULL AND day<=books.closed_through THEN\n    RAISE EXCEPTION 'stockCost.closed: % %'",
+      "replacement": "IF false THEN\n    RAISE EXCEPTION 'stockCost.closed: % %'",
       "test": {
         "files": ["test/postgres/stock-cost-additions.test.ts"]
       },
@@ -265,7 +265,7 @@
     {
       "name": "late-cost-review-stands",
       "claim": "What was reviewed is what is written: goods that moved since ask for a new review.",
-      "file": "db/migrations/0261_stock_cost_additions.sql",
+      "file": "db/migrations/0326_goods_marks.sql",
       "original": "plan:=north_star_internal.stock_cost_plan(released,c,entity,record,args);\n  IF digest IS DISTINCT FROM plan->>'digest' THEN",
       "replacement": "plan:=north_star_internal.stock_cost_plan(released,c,entity,record,args);\n  IF false THEN",
       "test": {
@@ -299,7 +299,7 @@
     {
       "name": "late-cost-tax-refused",
       "claim": "A bill with sales tax is refused: whether tax belongs in the cost is the owner’s decision.",
-      "file": "db/migrations/0261_stock_cost_additions.sql",
+      "file": "db/migrations/0326_goods_marks.sql",
       "original": "AND a.tax_total<>0) THEN",
       "replacement": "AND false) THEN",
       "test": {
@@ -316,7 +316,7 @@
     {
       "name": "late-cost-other-currency",
       "claim": "A cost is never spread over goods costed in another currency.",
-      "file": "db/migrations/0261_stock_cost_additions.sql",
+      "file": "db/migrations/0326_goods_marks.sql",
       "original": "IF r.currency<>src.currency THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -384,7 +384,7 @@
     {
       "name": "late-cost-on-its-record",
       "claim": "The cost of goods taken for a record counts on that record.",
-      "file": "db/migrations/0261_stock_cost_additions.sql",
+      "file": "db/migrations/0326_goods_marks.sql",
       "original": "CROSS JOIN LATERAL (SELECT m.effect='issue' AND m.cost_object_record_id IS NOT NULL AND",
       "replacement": "CROSS JOIN LATERAL (SELECT false AND",
       "test": {
@@ -511,7 +511,7 @@
     {
       "name": "late-cost-units-differ",
       "claim": "Pieces and kilograms are never added up to spread a cost.",
-      "file": "db/migrations/0261_stock_cost_additions.sql",
+      "file": "db/migrations/0326_goods_marks.sql",
       "original": "IF split='quantity' AND (SELECT count(DISTINCT u) FROM unnest(units) u)>1 THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -545,7 +545,7 @@
     {
       "name": "late-cost-charge-line",
       "claim": "A charge is its journal line: the record it was booked on is the one that is credited.",
-      "file": "db/migrations/0261_stock_cost_additions.sql",
+      "file": "db/migrations/0326_goods_marks.sql",
       "original": "s WHERE args->>'charge' IS NULL OR s.line_number::text=args->>'charge';",
       "replacement": "s WHERE args->>'charge' IS NULL OR args->>'charge' IN (SELECT o.line_number::text FROM north_star_internal.stock_cost_sources(c,entity,record) o) ORDER BY s.line_number LIMIT 1;",
       "test": {
@@ -775,7 +775,7 @@
     {
       "name": "late-cost-undo-withheld",
       "claim": "Who may not read what items cost reads only the bill's own amount when they undo.",
-      "file": "db/migrations/0261_stock_cost_additions.sql",
+      "file": "db/migrations/0326_goods_marks.sql",
       "original": "THEN plan ELSE plan-'stocked' END); END",
       "replacement": "THEN plan ELSE plan END); END",
       "test": {

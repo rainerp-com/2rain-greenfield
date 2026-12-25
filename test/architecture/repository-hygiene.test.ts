@@ -232,6 +232,7 @@ const suiteDefinitions = [
       'test/unit/g16-linked-reads-s2.test.ts',
       'test/unit/g16-linked-reads.test.ts',
       'test/unit/given-text.test.ts',
+      'test/unit/goods-marks-customize.test.ts',
       'test/unit/guard-move-customize.test.ts',
       'test/unit/hire-correct-customize.test.ts',
       'test/unit/hire-correct-one-sum.test.ts',
