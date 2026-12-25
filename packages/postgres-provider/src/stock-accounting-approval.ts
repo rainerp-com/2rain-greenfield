@@ -44,5 +44,7 @@ export type LegacyStockApproval =
       readonly difference?: StockDifferenceInput;
       /** Which confirmation the stored yes of a difference was. */
       readonly confirmationId?: string;
+      /** MOVE-IN-1: opening stock, or its undo: the instant it is booked at. */
+      readonly openingAt?: string;
     })
   | undefined;

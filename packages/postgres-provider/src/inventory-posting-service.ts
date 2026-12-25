@@ -101,7 +101,7 @@ import type { Pool, PoolClient } from 'pg';
 import { INVENTORY_CONTRACT_V1 } from '../../domain/src/inventory/contracts.js';
 import { stockCostSentence } from '../../canonical-model/src/stock-cost.js';
 import { lockFinishedRecord } from './document-stock-finish.js';
-import { stockDifferenceSentence } from './stock-difference.js';
+import { openingItem, stockDifferenceSentence } from './stock-difference.js';
 import { stockFinishSentence } from '../../canonical-model/src/stock-finish.js';
 import {
   canonicalStockTrackingNumber,
@@ -2399,7 +2399,11 @@ export class PostgresInventoryPostingService {
           command: {
             ...posting.command,
             countedAt: posting.command.effectiveAt,
-            effectiveAt: latest(recordedAt, posting.command.effectiveAt),
+            // MOVE-IN-1: opening stock stands at the end of the day before the
+            // books start, so all that is dated later comes after it.
+            effectiveAt:
+              legacyApproval.openingAt ??
+              latest(recordedAt, posting.command.effectiveAt),
           },
         };
       parsed = posting.command;
@@ -2793,7 +2797,9 @@ export class PostgresInventoryPostingService {
         trackingModes,
       );
       enforceReasonAndApproval(configuration, actorEnvelope.actor, posting);
-      enforceBackdate(configuration, businessPeriod, recordedPeriod);
+      // MOVE-IN-1: nobody types the day of opening stock; it is the company's.
+      if (!legacyApproval?.openingAt)
+        enforceBackdate(configuration, businessPeriod, recordedPeriod);
       await enforcePeriodLock(
         client,
         this.#binding,
@@ -2815,7 +2821,11 @@ export class PostgresInventoryPostingService {
              FROM north_star_internal.stock_check_fresh($1,$2,$3)`,
           [
             parsed.legalEntityId,
-            legacyApproval ? stockEffect : posting.postingRole,
+            legacyApproval?.openingAt
+              ? 'opening'
+              : legacyApproval
+                ? stockEffect
+                : posting.postingRole,
             legacyApproval?.grantId ?? null,
             action,
           ],
@@ -2886,6 +2896,7 @@ export class PostgresInventoryPostingService {
             foundCosts: legacyApproval.difference.foundCosts,
           }),
           ...('countedAt' in parsed && { countedAt: parsed.countedAt }),
+          ...(legacyApproval.openingAt && { opening: true }),
           ...(legacyApproval.confirmationId && {
             confirmation: legacyApproval.confirmationId,
           }),
@@ -13570,11 +13581,13 @@ export function translateInventoryPostingError(error: unknown): unknown {
         ? { reason: 'costRecordUnavailable' }
         : named === 'stockAccounting.costOrder'
           ? { reason: 'costOrder' }
-          : // BOOKING-TIMES-1: a stated time the booking page answers itself.
-            postgresErrorProperty(error, 'message') ===
-              'stockAccounting.beforeBooks'
-            ? { reason: 'beforeBooks' }
-            : {},
+          : openingItem(named)
+            ? { reason: 'openingItem', itemId: openingItem(named)! }
+            : // BOOKING-TIMES-1: a stated time the booking page answers itself.
+              postgresErrorProperty(error, 'message') ===
+                'stockAccounting.beforeBooks'
+              ? { reason: 'beforeBooks' }
+              : {},
     );
   if (
     code === 'P0001' &&

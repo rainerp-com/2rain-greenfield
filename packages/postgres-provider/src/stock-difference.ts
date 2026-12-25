@@ -50,6 +50,8 @@ export interface DifferenceDocument {
   /** Takes back an earlier count whole: nothing is valued anew. */
   readonly reversal: boolean;
   readonly opening: boolean;
+  /** MOVE-IN-1: a count of opening stock, or its undo: when it is booked. */
+  readonly openingAt?: string;
   readonly lines: readonly {
     readonly id: string;
     readonly number: string;
@@ -62,7 +64,7 @@ export interface DifferenceDocument {
 }
 
 const OPENING =
-  'This company keeps its stock in the books, so opening stock cannot be entered as an adjustment. Nothing was changed.';
+  'This company keeps its stock in the books, so opening stock cannot be entered as an adjustment. Nothing was changed. Enter it as a stock count of the type “Opening inventory”, which asks what each item costs.';
 
 const SENTENCES: Readonly<Record<string, string>> = {
   'stockDifference.notOpen':
@@ -89,7 +91,24 @@ const SENTENCES: Readonly<Record<string, string>> = {
     'Something was found that has no known cost, and only a person who may see what items cost can state one. Nothing was posted and stock did not change. Ask somebody with that right to post this.',
   'stockDifference.leftSince':
     'Stock that was found on this count has left since, so the count cannot be reversed. Nothing was changed. Count these products again instead.',
+  'stockOpening.notOpen':
+    'Bringing opening stock into the books is not open here yet. Nothing was changed. The owner can ask whoever set this system up to open it.',
+  'stockOpening.noAccount':
+    'This company has no account for opening balances yet, so nothing was posted and stock did not change. On the company page, use Put account to add one of the kind opening_balance, for example 3900 Opening balance equity.',
+  'stockOpening.manyAccounts':
+    'This company has more than one active account for opening balances, so nothing was posted and stock did not change. On the company page, use Put account to switch off all but one.',
+  'stockOpening.costNeeded':
+    'Opening stock needs what one costs for every line. Nothing was posted and stock did not change. Open Post again and enter it.',
+  'stockOpening.onlyAdds':
+    'Opening stock only adds stock. Nothing was posted and stock did not change.',
+  'stockOpening.sealed':
+    'The start of the books is closed for opening amounts. Nothing was posted and stock did not change.',
 };
+
+const OPENING_ITEM = /^stockOpening\.(moved|followed): ([0-9a-f-]{36})$/u;
+/** MOVE-IN-1: the item an opening refusal names, for its name in words. */
+export const openingItem = (message: string): string | null =>
+  OPENING_ITEM.exec(message)?.[2] ?? null;
 
 /** The database's refusal in words, or null when it is not one of these. */
 export function stockDifferenceSentence(message: string): string | null {
@@ -100,6 +119,16 @@ export function stockDifferenceSentence(message: string): string | null {
   const currency = /^stockDifference\.otherCurrency: ([A-Z or]+)$/u.exec(
     message,
   );
+  const opening = OPENING_ITEM.exec(message);
+  if (opening)
+    return opening[1] === 'moved'
+      ? '{item} has moved already in this company, so it can no longer be brought in as opening stock. Nothing was posted and stock did not change. Take it off this count, and count it with a count of another type: the difference is booked at once.'
+      : '{item} moved after this opening stock was brought in, so it cannot be taken back. Nothing was changed. Count it again with a count of another type instead.';
+  const reached = /^stockOpening\.notReached: (\d{4}-\d{2}-\d{2})$/u.exec(
+    message,
+  );
+  if (reached)
+    return `Opening stock is booked on ${reached[1]!}, the day before your books start, and that day is not over yet. Nothing was posted and stock did not change.`;
   if (currency)
     return `This product is kept in ${currency[1]!}, so what one costs has to be stated in ${currency[1]!}. Nothing was posted and stock did not change.`;
   if (closed)
@@ -121,6 +150,27 @@ const inBooks = (
     withModuleRuntimeRole(client, () => stockInBooks(client, company)),
   );
 export const companyKeepsStockInBooks = inBooks;
+
+/** MOVE-IN-1: the instant a count of opening stock is booked at, or null when
+ * it is none: outside the books, or not opened here. `source`: the count that
+ * is taken back, which is asked for what it was. */
+export const stockOpeningAt = (
+  context: PostgresCapabilityOperationExecutorContext,
+  request: Pick<TaskStepPreviewRequest, 'context'>,
+  company: string,
+  source: string | null,
+): Promise<string | null> =>
+  withTrustedRequestTransaction(
+    context.pool,
+    request.context,
+    async (client) =>
+      (
+        await client.query<{ at: Date | null }>(
+          'SELECT platform.stock_opening_at($1,$2) AS at',
+          [company, source],
+        )
+      ).rows[0]!.at?.toISOString() ?? null,
+  );
 
 /** The person's yes for one document, or undefined outside the books. */
 export async function differenceApproval(
@@ -169,8 +219,11 @@ export async function differenceApproval(
       familyId: document.entityId,
       effect: document.effect,
       assetRole: 'northstar.ledger:role.inventory_asset',
-      counterRole: 'northstar.ledger:role.stock_differences',
+      counterRole: document.openingAt
+        ? 'northstar.ledger:role.opening_balance'
+        : 'northstar.ledger:role.stock_differences',
     },
+    ...(document.openingAt && { openingAt: document.openingAt }),
     difference: said,
   };
 }
@@ -201,15 +254,38 @@ export async function differenceRefusal(
     line
       ? `Line ${line.number}, ${await nameOf(line.itemId)}${trackingNumber ? ` number ${trackingNumber}` : ''}`
       : 'A product';
+  // Stock that is gone already is the plainest sign that something followed.
+  if (
+    document.openingAt &&
+    document.reversal &&
+    error.code === 'INVENTORY_STOCK_NEGATIVE'
+  ) {
+    const said = 'stockOpening.followed: 00000000-0000-0000-0000-000000000000';
+    const words = stockDifferenceSentence(said)!.replace(
+      '{item}',
+      await named(),
+    );
+    return new InventoryPostingError(error.code, words, {
+      ...error.details,
+      sentence: words,
+    });
+  }
   const sentence =
-    error.details.reason === 'costOrder' ||
-    error.code === 'INVENTORY_COUNT_EXPECTED_STALE'
-      ? `Stock of a product on this document moved ${counts ? 'at this place after it was counted' : 'after the time it states'}. Nothing was posted and stock did not change. ${again}`
-      : error.code === 'FULFILLMENT_RESERVATION_SHORTAGE'
-        ? `${await named()}: fewer would be left than are held for ${await holders(error)}. Nothing was posted and stock did not change. Let go of that first, then post again.`
-        : error.code === 'INVENTORY_STOCK_ACCOUNTING_REFUSED'
-          ? error.message.slice(error.code.length + 2)
-          : null;
+    error.details.reason === 'openingItem'
+      ? error.message
+          .slice(error.code.length + 2)
+          .replace(
+            '{item}',
+            typeof itemId === 'string' ? await nameOf(itemId) : 'A product',
+          )
+      : error.details.reason === 'costOrder' ||
+          error.code === 'INVENTORY_COUNT_EXPECTED_STALE'
+        ? `Stock of a product on this document moved ${counts ? 'at this place after it was counted' : 'after the time it states'}. Nothing was posted and stock did not change. ${again}`
+        : error.code === 'FULFILLMENT_RESERVATION_SHORTAGE'
+          ? `${await named()}: fewer would be left than are held for ${await holders(error)}. Nothing was posted and stock did not change. Let go of that first, then post again.`
+          : error.code === 'INVENTORY_STOCK_ACCOUNTING_REFUSED'
+            ? error.message.slice(error.code.length + 2)
+            : null;
   return sentence
     ? new InventoryPostingError(error.code, sentence, {
         ...error.details,
@@ -223,7 +299,7 @@ interface Previewed {
   readonly needed: readonly string[];
   readonly currency: string | null;
   /** By line that needs a cost: the one currency its product has. */
-  readonly currencies: Readonly<Record<string, string>>;
+  readonly currencies?: Readonly<Record<string, string>>;
   readonly day: string;
   readonly mayState: boolean;
   readonly withheld?: true;
@@ -264,6 +340,11 @@ export async function previewDifference(
 ): Promise<TaskStepPreview | null> {
   if (!(await inBooks(context, request, document.company))) return null;
   if (document.opening) return { kind: 'refused', message: OPENING };
+  // MOVE-IN-1: what was there when the books started, at a stated cost.
+  const opens = document.openingAt !== undefined;
+  const wants = opens
+    ? 'needs what one costs'
+    : 'was found and has no known cost';
   const different = document.lines.filter(
     (l) => !/^-?0(?:\.0+)?$/u.test(l.quantity),
   );
@@ -285,14 +366,15 @@ export async function previewDifference(
       async (client) =>
         (
           await client.query<{ preview: Previewed | null }>(
-            'SELECT platform.stock_difference_preview($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb) AS preview',
+            opens
+              ? 'SELECT platform.stock_opening_preview($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb) AS preview'
+              : 'SELECT platform.stock_difference_preview($1,$2,$3,$4,$5,$8,$6::jsonb,$7::jsonb) AS preview',
             [
               request.view.release.releaseId,
               request.view.pointer.fence,
               request.definition.operationId,
               document.company,
               document.entityId,
-              document.effectiveAt ?? context.currentInstant(),
               JSON.stringify(
                 lines.map((l) => ({
                   line: l.id,
@@ -303,6 +385,9 @@ export async function previewDifference(
                 })),
               ),
               JSON.stringify(stated),
+              ...(opens
+                ? []
+                : [document.effectiveAt ?? context.currentInstant()]),
             ],
           )
         ).rows[0]!.preview,
@@ -320,16 +405,18 @@ export async function previewDifference(
     throw error;
   };
   if (document.reversal) {
-    // Asked with no lines: whether it is open here and has its account.
+    // Asked with no lines: whether it is open here and has its account. The
+    // undo of opening stock is asked with them: whether something followed.
     try {
-      if (!(await ask({}, []))) return null;
+      if (!(await ask({}, opens ? document.lines : []))) return null;
     } catch (error) {
       return said(error);
     }
     return {
       kind: 'preview',
-      summary:
-        'This takes back the entry of the count it reverses, to the cent, on the same accounts.',
+      summary: opens
+        ? 'This takes back the opening entry of the count it reverses, to the cent, on the same accounts and the same day.'
+        : 'This takes back the entry of the count it reverses, to the cent, on the same accounts.',
       columns: ['Line', 'Product', 'Difference'],
       rows: different.map((l) => [l.number, label(l), quantity(l)]),
     };
@@ -340,7 +427,7 @@ export async function previewDifference(
     preview = await ask({});
     if (!preview) return null;
     if (preview.needed.length) {
-      const { currencies } = preview;
+      const currencies = preview.currencies ?? {};
       const currencyOf = (line: string) =>
         currencies[line] ?? preview!.currency;
       const asked = document.lines.filter((l) =>
@@ -349,11 +436,11 @@ export async function previewDifference(
       if (!preview.mayState)
         return {
           kind: 'refused',
-          message: `${asked.map((l) => `Line ${l.number}, ${label(l)}, was found and has no known cost.`).join(' ')} Only a person who may see what items cost can state one: ask somebody with that right to post this. Until then it waits. Nothing was posted and stock did not change.`,
+          message: `${asked.map((l) => `Line ${l.number}, ${label(l)}, ${wants}.`).join(' ')} Only a person who may see what items cost can state one: ask somebody with that right to post this. Until then it waits. Nothing was posted and stock did not change.`,
         };
       const asks = asked.map((l) => ({
         id: l.id,
-        label: `Line ${l.number} · ${label(l)} · ${quantity(l)} found, no known cost · what one costs${currencyOf(l.id) ? ` in ${currencyOf(l.id)!}` : ', with its currency, such as CAD 3.25'}`,
+        label: `Line ${l.number} · ${label(l)} · ${quantity(l)}${opens ? '' : ' found, no known cost'} · what one costs${currencyOf(l.id) ? ` in ${currencyOf(l.id)!}` : ', with its currency, such as CAD 3.25'}`,
       }));
       const missing: string[] = [];
       for (const line of asked) {
@@ -367,7 +454,7 @@ export async function previewDifference(
               ? !currency && STATED_COST.test(typed)
                 ? `Line ${line.number}, ${label(line)}: “${typed}” needs its currency, such as CAD ${typed}.`
                 : `Line ${line.number}, ${label(line)}: “${typed}” is not a cost.`
-              : `Line ${line.number}, ${label(line)}, was found and has no known cost.`,
+              : `Line ${line.number}, ${label(line)}, ${wants}.`,
           );
       }
       if (missing.length)
@@ -397,18 +484,20 @@ export async function previewDifference(
   const more = different.some((l) => !l.quantity.startsWith('-'));
   const summary = !different.length
     ? 'Nothing is different, so no entry is booked.'
-    : [
-        less &&
-          `${sums ? sums.out : 'The cost of what is gone'} goes from Inventory to ${account}.`,
-        more &&
-          `${sums ? sums.in : 'The cost of what was found'} goes from ${account} to Inventory.`,
-        preview.withheld && 'The amounts are not shown to you.',
-        document.countedAt
-          ? `Counted ${document.countedAt.slice(0, 16).replace('T', ' ')} UTC, booked on the day you post it.`
-          : `Booked on ${preview.day}, the day this document states.`,
-      ]
-        .filter(Boolean)
-        .join(' ');
+    : opens
+      ? `${sums?.in ?? 'Nothing'} comes into Inventory against ${account}. Booked on ${preview.day}, the day before your books start. Sales, purchases and tax are not touched.`
+      : [
+          less &&
+            `${sums ? sums.out : 'The cost of what is gone'} goes from Inventory to ${account}.`,
+          more &&
+            `${sums ? sums.in : 'The cost of what was found'} goes from ${account} to Inventory.`,
+          preview.withheld && 'The amounts are not shown to you.',
+          document.countedAt
+            ? `Counted ${document.countedAt.slice(0, 16).replace('T', ' ')} UTC, booked on the day you post it.`
+            : `Booked on ${preview.day}, the day this document states.`,
+        ]
+          .filter(Boolean)
+          .join(' ');
   const input: StockDifferenceInput = {
     ...(Object.keys(foundCosts).length && { foundCosts }),
     ...(preview.digest && { digest: preview.digest }),
@@ -505,6 +594,7 @@ export function stockDifferenceRead(
             booked: {
               readonly bookedOn: string;
               readonly countedOn: string | null;
+              readonly opening: boolean;
               readonly withheld?: true;
               readonly entry?: number | null;
               readonly by?: string | null;
@@ -545,6 +635,13 @@ export function stockDifferenceRead(
         `Line ${line.line}, ${await nameOf(line.item)}: ${line.quantity.startsWith('-') ? '' : '+'}${line.quantity}, ${money(BigInt(line.minor), line.scale, line.currency)}.${stated ? ` The cost of ${stated.currency} ${stated.unitCost} each was stated by ${booked.by ?? 'the person who posted it'}.` : ''}`,
       );
     }
+    if (booked.opening)
+      return [
+        booked.entry
+          ? `This opening stock was booked on ${booked.bookedOn} as journal entry ${String(booked.entry)}.`
+          : `This opening stock counts from ${booked.bookedOn}, and there was nothing to book.`,
+        ...lines,
+      ];
     return [
       booked.entry
         ? `Its difference was booked on ${booked.bookedOn} as journal entry ${String(booked.entry)}${counted}.`

@@ -31,6 +31,8 @@ const ALONE_TITLES: Readonly<Record<string, string>> = {
   fillGaps: 'A price that was left out comes from the price for everyone',
   stockDifferences:
     'Counts, scrap and damage post into the books of a company that keeps its stock there',
+  openingStock:
+    'The stock a business already had comes into the books at its cost when they start',
   approvalAmount: 'Who approves depends on the amount',
   roleChoices: 'A company ticks what each of its own roles may see and do',
   approvalStock: 'An approval says in which stages goods are taken from stock',
