@@ -1,4 +1,4 @@
-// postgres-suite: postgres-465 (estimate 150 s)
+// postgres-suite: postgres-488 (estimate 300 s)
 /**
  * MADE-PLAN-1, part 1, on PostgreSQL: goods that are partly finished, parts
  * that are partly taken, lists inside lists, another company's records, and
@@ -308,7 +308,10 @@ test(
           await t.test(
             'who may only read sees no tick for what they may not make',
             async () => {
+              // 4 frames now, 8 subs, 24 tubes and 20 on hand: 4 to buy.
+              await m.sale('Sale 2', [[frame, '1']], companyDay(60));
               const open = await p.open();
+              assert.equal(figures(open, 'TUBE')[5], '4');
               await right(`${JOB}_create`, false);
               const page = await p.open();
               assert.match(

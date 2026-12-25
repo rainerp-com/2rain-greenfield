@@ -1,4 +1,4 @@
-// postgres-suite: postgres-465 (estimate 150 s)
+// postgres-suite: postgres-487 (estimate 230 s)
 /**
  * MADE-PLAN-1 clicked in a real browser: from the Buying worklist to the plan
  * for made parts, a job and an order drafted from it, the job opened on its own
@@ -11,10 +11,10 @@ import test from 'node:test';
 import { type Browser, chromium } from '@playwright/test';
 import { COMPANY } from '../agent/agent-world.js';
 import { buyingPages } from '../helpers/buying-orders-pages.js';
-import { enrolBuilderBooks } from '../helpers/builder-stock-books.js';
 import { KEEPING, PLANNING_DAYS, withoutPlan } from '../helpers/made-plan.js';
 import { madeSteps } from '../helpers/made-plan-world.js';
 import { ownerClicks } from '../helpers/owner-clicks.js';
+import { partForRecordBooks } from '../helpers/part-for-record-books.js';
 import { companyDay, ns } from '../helpers/part-for-record-designs.js';
 import { partForRecordService } from '../helpers/part-for-record-world.js';
 import {
@@ -39,7 +39,7 @@ test(
         let browser: Browser | undefined;
         try {
           await w.publish(KEEPING);
-          await enrolBuilderBooks(pool, [...w.scope], false, 'receive');
+          await partForRecordBooks(w, pool);
           const m = madeSteps(w);
           const frame = await w.item('FRAME', { lead_time_days: '5' });
           const part = await w.item('PART', {

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-431 (estimate 242 s)
+// postgres-suite: postgres-490 (estimate 220 s)
 /**
  * MADE-PLAN-1, part 3, clicked in a real browser: an owner asks on Customize
  * for the total of what a work order's button bills, and what is left of its
@@ -44,10 +44,10 @@ test(
           'Draft this total',
           async (form) => {
             await form
-              .getByLabel('Of what')
+              .locator('select[name="of"]')
               .selectOption({ label: 'Work order: Invoice, amount billed' });
             await form
-              .getByLabel('Also show what is left of')
+              .locator('select[name="leftOf"]')
               .selectOption({ label: 'Work order: Whole amount' });
           },
         );

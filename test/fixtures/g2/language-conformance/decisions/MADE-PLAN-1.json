@@ -1,0 +1,16 @@
+{
+  "packet": "MADE-PLAN-1",
+  "rationale": {
+    "unobserved": "MADE-PLAN-1: what the plan for made parts reads (`list.madePlan`) is written only by declareMadePlan for an owner-built record type that makes something, and the stages that keep a planned cost (`lineStock.host.costPlan`) only by declareCostPlan; no coverage sample binds either. test/unit/declare-made-plan-customize.test.ts and test/unit/declare-cost-plan-customize.test.ts declare them with and without their optional fields and take them off; test/postgres/made-plan*.test.ts and test/postgres/cost-plan.test.ts use them."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].lineStock.host.costPlan.$presence",
+    "authoredLanguage:$.surfaces[].list.madePlan.$presence",
+    "authoredLanguage:$.surfaces[].list.madePlan.description.$presence",
+    "authoredLanguage:$.surfaces[].list.madePlan.due.$presence",
+    "authoredLanguage:$.surfaces[].list.madePlan.neededOn.$presence",
+    "authoredLanguage:$.surfaces[].list.madePlan.partsList.$presence",
+    "authoredLanguage:$.surfaces[].list.madePlan.place.$presence",
+    "authoredLanguage:$.surfaces[].list.madePlan.unit.$presence"
+  ]
+}

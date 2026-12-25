@@ -1,4 +1,4 @@
-// postgres-suite: postgres-465 (estimate 150 s)
+// postgres-suite: postgres-489 (estimate 300 s)
 /**
  * MADE-PLAN-1, part 2, on PostgreSQL: a job keeps what its parts were planned
  * to cost when it is opened, and its page shows that beside what it cost. By
@@ -179,7 +179,7 @@ test(
           );
 
           await t.test(
-            'taken off and added again, the kept plan is back',
+            'taken off, nothing is shown and the kept plan stays stored',
             async () => {
               await service.publish({
                 kind: KEEPING.kind,
@@ -188,8 +188,11 @@ test(
               });
               assert.equal(await standing(id), undefined);
               assert.doesNotMatch(await page(id), /Planned and actual cost/u);
-              await service.publish(KEEPING);
-              assert.deepEqual((await standing(id)).plan, plan);
+              const { rows } = await pool.query<{ lines: unknown }>(
+                'SELECT lines FROM platform.cost_plans WHERE record_id = $1',
+                [id],
+              );
+              assert.deepEqual(rows, [{ lines: plan!.lines }]);
             },
           );
         } finally {

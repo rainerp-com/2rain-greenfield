@@ -1,4 +1,4 @@
-// postgres-suite: postgres-343 (estimate 195 s)
+// postgres-suite: postgres-488 (estimate 130 s)
 /**
  * MADE-PLAN-1, part 3, on PostgreSQL: an order of 1,000.00 is billed 600.00 by
  * its button, then the rest. The totals read the records that this very order's

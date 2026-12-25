@@ -1,4 +1,4 @@
-// postgres-suite: postgres-465 (estimate 150 s)
+// postgres-suite: postgres-487 (estimate 230 s)
 /**
  * MADE-PLAN-1 on PostgreSQL, through the pages: what open orders still need,
  * through the parts lists, and the drafts a person ticks. Every figure is

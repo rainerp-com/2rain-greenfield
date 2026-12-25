@@ -135,6 +135,7 @@ export const reachabilityProducers = [
     'test/unit/declare-buying-orders-customize.test.ts',
     'test/unit/role-choices.test.ts',
     'test/unit/declare-clock-stages-customize.test.ts',
+    'test/unit/made-plan.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-1.test.ts',
@@ -227,6 +228,7 @@ export const reachabilityProducers = [
     'test/unit/stock-difference-live-bodies.test.ts',
     'test/unit/credit-limit.test.ts',
     'test/unit/time-corrections.test.ts',
+    'test/unit/made-totals.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/part-pairs-3.test.ts',
@@ -318,6 +320,7 @@ export const reachabilityProducers = [
     'test/unit/sales-tax-form.test.ts',
     'test/unit/stock-difference.test.ts',
     'test/unit/role-reads.test.ts',
+    'test/unit/cost-plan.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-4.test.ts',
@@ -409,6 +412,7 @@ export const reachabilityProducers = [
     'test/unit/declare-change-history-customize.test.ts',
     'test/unit/declare-numbering-customize.test.ts',
     'test/unit/starting-values.test.ts',
+    'test/unit/declare-cost-plan-customize.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-6.test.ts',
@@ -500,6 +504,7 @@ export const reachabilityProducers = [
     'test/unit/record-changes.test.ts',
     'test/unit/approve-by-amount.test.ts',
     'test/unit/day-clock.test.ts',
+    'test/unit/declare-made-plan-customize.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
