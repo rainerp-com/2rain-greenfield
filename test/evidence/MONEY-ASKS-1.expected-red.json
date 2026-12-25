@@ -140,7 +140,7 @@
         {
           "file": "test/postgres/money-asks-hire.test.ts",
           "name": "held money above the price, where the design does not forbid it",
-          "expected": "can be held for it"
+          "expected": "openItem.holdAboveWorth"
         }
       ]
     },
