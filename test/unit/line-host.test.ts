@@ -14,7 +14,10 @@ import {
   CORRECTED_TIME_SURFACE_READER,
 } from '../../packages/canonical-model/src/clock-stages.js';
 import { LINKED_PAPER_SURFACE_READER } from '../../packages/canonical-model/src/linked-paper.js';
-import { HELD_PRICE_OPERATION_READER } from '../../packages/canonical-model/src/open-item.js';
+import {
+  HELD_PRICE_OPERATION_READER,
+  RESULT_MARK_OPERATION_READER,
+} from '../../packages/canonical-model/src/open-item.js';
 import { COMPANY_RULE_OPERATION_READER } from '../../packages/canonical-model/src/company-rule.js';
 import {
   BILLING_REACHED_PERCENTAGE_SURFACE_READER,
@@ -284,6 +287,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     234,
     // MONEY-ASKS-1, in the family of operations.
     HELD_PRICE_OPERATION_READER,
+    // SHOP-RESULT-1A, in the family of operations.
+    RESULT_MARK_OPERATION_READER,
     LINKED_PAPER_SURFACE_READER,
   ];
   const highest = [

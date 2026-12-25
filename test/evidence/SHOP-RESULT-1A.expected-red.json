@@ -128,7 +128,7 @@
         {
           "file": "test/postgres/result-marks-bill.test.ts",
           "name": "who may see the list of shops and who may not post the same bill to North",
-          "expected": "."
+          "expected": "ledger\\.dimensionUnavailable"
         },
         {
           "file": "test/postgres/result-marks-bill.test.ts",
