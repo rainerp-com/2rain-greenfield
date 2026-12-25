@@ -142,7 +142,7 @@
         {
           "file": "test/postgres/direct-delivery-doors.test.ts",
           "name": "who may receive and not take delivers nothing",
-          "expected": "a delivery is shown to who may not take"
+          "expected": "what the job still needs is told"
         }
       ]
     },
