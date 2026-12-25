@@ -155,14 +155,18 @@ export function resultMarkSources(
   const goods = relations.flatMap((link): ResultMarkSource[] => {
     const paper = idOf(link.sourceEntity);
     const as = from.get(paper);
+    const id = String(link.relationId);
+    const list = idOf(link.targetEntity);
+    // Only a link the owner added, and never to what goods name anyway: the
+    // record they are for, their document, another place.
     if (
       as === undefined ||
+      !isTenantId(id) ||
+      from.has(list) ||
       link.ownership !== 'reference' ||
       link.cardinality !== 'manyToOne'
     )
       return [];
-    const id = String(link.relationId);
-    const list = idOf(link.targetEntity);
     const says = `“${typeof link.label === 'string' ? link.label : nameOf(list)}”`;
     const kind = kinds.find((k) =>
       ((k.goodsLinks ?? []) as string[]).includes(id),
