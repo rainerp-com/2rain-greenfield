@@ -218,11 +218,12 @@ export function declareLineStock(
       : patch.orderedOn
         ? upgradeToOrderedOn(authored, patch, recorded, recordLabel)
         : patch.partReturns
-        ? upgradeToPartReturns(authored, patch, recorded, recordLabel)
-        : addCostObjectLink(authored, patch, recorded, recordLabel);
+          ? upgradeToPartReturns(authored, patch, recorded, recordLabel)
+          : addCostObjectLink(authored, patch, recorded, recordLabel);
     if (edit !== undefined) return edit;
   }
-  if (patch.direct) return invalid(LINE_STOCK_SENTENCES.directFirst(recordLabel));
+  if (patch.direct)
+    return invalid(LINE_STOCK_SENTENCES.directFirst(recordLabel));
   // ---- L3
   const link = (relationId: string, source: string, family: string) => {
     const relation = relations.find((r) => r.relationId === relationId);

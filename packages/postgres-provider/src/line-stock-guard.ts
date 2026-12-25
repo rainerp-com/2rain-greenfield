@@ -358,6 +358,18 @@ export function frozenLineStockBindings(
   return bindings;
 }
 
+/** DROP-SHIP-1: whether the supplier delivers this line to the customer. */
+export function lineDeliveredSql(
+  storage: LineStockStorage,
+  binding: LineStockBinding,
+  alias: string,
+): string {
+  const mark = binding.host.orderedOn?.direct?.field;
+  return mark === undefined
+    ? 'false'
+    : `COALESCE(${alias}.${storage.column(storage.entity(binding.host.lineEntity), mark)}, false)`;
+}
+
 /**
  * HOLD-WRITERS-1 (review M3): does this write on a line table change what a
  * "Lines take stock" binding holds or slips by (its quantity, unit or

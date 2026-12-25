@@ -213,6 +213,13 @@ import {
   type StepFigures,
   StepOutcomeChanged,
 } from './step-actions.js';
+import { canonicalize } from '@north-star/canonical-model';
+import {
+  mayBePaired,
+  PAIRED_ARGUMENT,
+  pairedReview,
+  type PairedPress,
+} from './paired-press.js';
 import {
   CompanyRuleStop,
   entriesOfList,
@@ -852,6 +859,17 @@ export interface SemanticOperationExecutor {
       readonly reviewed: ReviewedStep;
     }[];
   }): Promise<'new' | 'done'>;
+  /** DROP-SHIP-1: the two halves of this press, or null for an ordinary one.
+   * `open`: inside the press's own transaction, everything both halves touch
+   * is locked first; `done` says that this very press was carried out before. */
+  readPairedPress?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly operationId: string;
+    readonly recordId: string;
+    readonly company: string;
+    readonly open?: { readonly idempotencyKey: string };
+  }): Promise<PairedPress | 'done' | null>;
   /** STEPS-1 (c): what the engine action pressed under this key just drafted. */
   readStepDraft?(request: {
     readonly view: IssuedRequestRuntimeView;
@@ -925,6 +943,15 @@ interface OpeningStep {
   readonly step: RegisteredOperationDefinition;
   readonly opens: OpenedRecordDefinition;
   readonly stepId?: string;
+}
+
+/** DROP-SHIP-1: a confirmed press of two halves, apart from what it told. */
+interface PairedAsked {
+  readonly request: SemanticOperationRequestEnvelope;
+  readonly own: Record<string, ImmutableJsonValue>;
+  readonly told: string;
+  readonly recordId: string;
+  readonly company: string;
 }
 
 /** Presentation values and grant arguments are produced by one governed read. */
@@ -2997,6 +3024,30 @@ export class SemanticOperationGateway {
     );
     if (!readBackDefinition || !executor?.prepareIssueReview)
       throw new SemanticOperationConfirmationRequiredError(operationId);
+    // DROP-SHIP-1: `rendered` is false for a half of such a press itself.
+    if (
+      rendered &&
+      (await this.#pairedPress(view, operationId, recordId, company))
+    ) {
+      const both = await this.#reviewPaired(
+        view,
+        definition,
+        recordId,
+        company,
+      );
+      return {
+        review: both,
+        grant: await this.mediation.renderConfirmationGrant(
+          view,
+          this.mediation.issueConfirmationGrant(
+            view,
+            operationId,
+            both.input,
+            reviewedGrant,
+          ),
+        ),
+      };
+    }
     const review = await executor.prepareIssueReview({
       ...(access && application
         ? {
@@ -3741,6 +3792,14 @@ export class SemanticOperationGateway {
         definition!,
         openings,
       );
+    // DROP-SHIP-1: goods that leave with the arrival that brings them, or the
+    // undo of that. The person's yes names both halves; without it the press
+    // is refused, never carried out by half.
+    if (definition && definition.lifecycle === 'active') {
+      const paired = await this.#pairedAsked(view, definition, requestInput);
+      if (paired)
+        return this.#invokePaired(view, definition, paired, invocation);
+    }
     // STEPS-1 (c): a list with an engine action is one commit around the
     // ordinary door of each. No release has one that also opens a record.
     return definition &&
@@ -4726,6 +4785,287 @@ export class SemanticOperationGateway {
       idempotencyKey: request.idempotencyKey,
       steps,
     });
+  }
+
+  /** DROP-SHIP-1: the halves of this press; null in every release without. */
+  async #pairedPress(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    company: string,
+  ): Promise<PairedPress | null> {
+    if (!mayBePaired(view.projections.operation.payload, operationId))
+      return null;
+    if (!this.executor?.readPairedPress)
+      throw new NoSuchRegisteredOperationError(operationId, view);
+    const found = await this.executor.readPairedPress({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      operationId,
+      recordId,
+      company,
+    });
+    return found === 'done' ? null : found;
+  }
+
+  /** The request of such a press, with what the person read of both halves. */
+  async #pairedAsked(
+    view: IssuedRequestRuntimeView,
+    definition: RegisteredOperationDefinition,
+    requestInput: unknown,
+  ): Promise<PairedAsked | null> {
+    if (
+      !mayBePaired(view.projections.operation.payload, definition.operationId)
+    )
+      return null;
+    const request = parseSemanticOperationRequest(requestInput);
+    const input = isRecord(request.input) ? request.input : {};
+    const given = isRecord(input.arguments) ? input.arguments : {};
+    const { [PAIRED_ARGUMENT]: told, ...own } = given;
+    const { recordId } = input;
+    const { company } = own;
+    if (typeof recordId !== 'string' || typeof company !== 'string')
+      return null;
+    if (told === undefined) {
+      // Read as an ordinary one, and it is none any more.
+      if (
+        await this.#pairedPress(view, definition.operationId, recordId, company)
+      )
+        throw new SemanticOperationConfirmationStaleError(
+          definition.operationId,
+        );
+      return null;
+    }
+    if (typeof told !== 'string')
+      throw new SemanticOperationConfirmationStaleError(definition.operationId);
+    return {
+      request,
+      own: { ...input, arguments: own } as Record<string, ImmutableJsonValue>,
+      told,
+      recordId,
+      company,
+    };
+  }
+
+  /**
+   * DROP-SHIP-1: both halves in one transaction, each through the call its own
+   * button makes: the right, the review and the receipt of that operation. What
+   * they show together is what the person's yes binds; anything else undoes
+   * all of it. With `shown` the same run is undone whole, for the review.
+   */
+  async #runPaired(
+    view: IssuedRequestRuntimeView,
+    definition: RegisteredOperationDefinition,
+    invocation: TrustedSemanticOperationInvocation,
+    asked: {
+      readonly recordId: string;
+      readonly company: string;
+      readonly idempotencyKey: string;
+      /** Null in a review: the pressed half is read there. */
+      readonly own: Record<string, ImmutableJsonValue> | null;
+      readonly told: string | null;
+    },
+  ): Promise<{
+    readonly result: SemanticOperationResultEnvelope;
+    readonly halves: readonly {
+      readonly operationId: string;
+      readonly review: OperationReview;
+    }[];
+    readonly press: PairedPress | null;
+    readonly told: string;
+  }> {
+    const { recordId, company, idempotencyKey, own, told } = asked;
+    const { executor } = this;
+    const { operationId } = definition;
+    if (!executor?.readPairedPress || !executor.withStepRequest)
+      throw new NoSuchRegisteredOperationError(operationId, view);
+    const press = await executor.readPairedPress({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      operationId,
+      recordId,
+      company,
+      open: { idempotencyKey },
+    });
+    const invoke = (
+      asker: IssuedRequestRuntimeView,
+      id: string,
+      input: ImmutableJsonValue,
+      key: string,
+      confirm: boolean,
+    ) =>
+      this.#invokeOne(
+        asker,
+        Object.freeze({
+          confirmationGrant: confirm
+            ? this.mediation.issueConfirmationGrant(
+                asker,
+                id,
+                input,
+                reviewedGrant,
+              )
+            : null,
+          idempotencyKey: key,
+          input,
+          operationId: id,
+          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+        }),
+        this.mediation.issueInvocation(
+          asker,
+          invocation.channel,
+          invocation.recordCompanyId,
+        ),
+        true,
+      );
+    // This very press was carried out before: what it did is said again.
+    if (press === 'done' && own)
+      return {
+        result: await invoke(view, operationId, own, idempotencyKey, true),
+        halves: [],
+        press: null,
+        told: told!,
+      };
+    if (press === null || press === 'done')
+      throw new SemanticOperationConfirmationStaleError(operationId);
+    const halves: { operationId: string; review: OperationReview }[] = [];
+    let result: SemanticOperationResultEnvelope | undefined;
+    let made: string | undefined;
+    const succeeded = (one: SemanticOperationResultEnvelope) => {
+      if (one.outcome !== 'succeeded')
+        throw new SemanticOperationExecutionFailedError();
+      return one;
+    };
+    for (const [at, step] of press.steps.entries()) {
+      const name = `paired-${String(at)}`;
+      const key =
+        step.do === 'pressed'
+          ? idempotencyKey
+          : stepRequestKey(idempotencyKey, name);
+      await executor.withStepRequest(
+        view,
+        stepRequestId(idempotencyKey, name),
+        async (asker) => {
+          if (step.do === 'make') {
+            made = succeeded(
+              await invoke(asker, step.operationId, step.input, key, false),
+            ).readBack?.recordId;
+            return;
+          }
+          const id = step.do === 'pressed' ? operationId : step.operationId;
+          const source = step.do === 'pressed' ? recordId : made;
+          if (!source) throw new SemanticOperationExecutionFailedError();
+          const { review } = await this.prepareIssueConfirmation(
+            asker,
+            id,
+            source,
+            company,
+            undefined,
+            undefined,
+            // The press's own yes covers it: no token of its own leaves here.
+            false,
+          );
+          halves.push({ operationId: id, review });
+          // The pressed half is the very one the person read.
+          if (
+            step.do === 'pressed' &&
+            own &&
+            canonicalize(review.input) !== canonicalize(own)
+          )
+            throw new SemanticOperationConfirmationStaleError(operationId);
+          const done = succeeded(
+            await invoke(asker, id, review.input, key, true),
+          );
+          if (step.do === 'pressed') result = done;
+        },
+      );
+    }
+    const now = halves
+      .map(({ operationId: id, review }) =>
+        figuresDigest(review, id, press.told),
+      )
+      .join('.');
+    if (!result) throw new SemanticOperationExecutionFailedError();
+    if (told !== null && now !== told)
+      throw new SemanticOperationConfirmationStaleError(operationId);
+    return { result, halves, press, told: now };
+  }
+
+  /** DROP-SHIP-1: both halves carried out and undone, to be read. */
+  async #reviewPaired(
+    view: IssuedRequestRuntimeView,
+    definition: RegisteredOperationDefinition,
+    recordId: string,
+    company: string,
+  ): Promise<OperationReview> {
+    const together = this.executor?.rehearseTogether?.bind(this.executor);
+    if (!together)
+      throw new NoSuchRegisteredOperationError(definition.operationId, view);
+    const idempotencyKey = randomUUID();
+    const { halves, press, told } = await together(
+      trustedContextForRequestRuntimeView(view),
+      attemptIdOf([idempotencyKey]),
+      () =>
+        this.#runPaired(
+          view,
+          definition,
+          this.mediation.issueInvocation(view, 'UI', company),
+          { recordId, company, idempotencyKey, own: null, told: null },
+        ),
+    );
+    return pairedReview(press!, definition.operationId, halves, told);
+  }
+
+  /** DROP-SHIP-1: the confirmed press: both halves are committed, or none. */
+  async #invokePaired(
+    view: IssuedRequestRuntimeView,
+    definition: RegisteredOperationDefinition,
+    asked: PairedAsked,
+    invocation: TrustedSemanticOperationInvocation,
+  ): Promise<SemanticOperationResultEnvelope> {
+    const together = this.executor?.runTogether?.bind(this.executor);
+    if (!together)
+      throw new NoSuchRegisteredOperationError(definition.operationId, view);
+    this.mediation.assertInvocation(view, invocation);
+    const { request, own, told, recordId, company } = asked;
+    try {
+      await this.mediation.resolveConfirmationGrant(
+        view,
+        request.confirmationGrant,
+      );
+      this.mediation.assertConfirmationGrant(
+        view,
+        definition,
+        request.input,
+        request.confirmationGrant,
+      );
+      const { idempotencyKey } = request;
+      const { result } = await together(
+        trustedContextForRequestRuntimeView(view),
+        attemptIdOf([idempotencyKey]),
+        () =>
+          this.#runPaired(view, definition, invocation, {
+            recordId,
+            company,
+            idempotencyKey,
+            own,
+            told,
+          }),
+      );
+      return result;
+    } catch (error) {
+      // What a half recorded went back with the rest: say it again.
+      const denied = error instanceof SemanticOperationPolicyDeniedError;
+      await this.#recordNonAccepted(
+        view,
+        invocation,
+        definition.operationId,
+        denied ? 'DENIED' : 'FAILED',
+        stableFailureCode(error),
+        denied ? 'DENY' : 'ALLOW',
+        view.entryPolicyVersion,
+      );
+      throw typedOperationFailure(error);
+    }
   }
 
   /**

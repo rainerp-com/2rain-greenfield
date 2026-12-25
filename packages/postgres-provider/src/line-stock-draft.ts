@@ -70,6 +70,7 @@ import type {
 import {
   LineStockStorage,
   lineStockMachines,
+  lineDeliveredSql,
   slipLineBackSql,
   requireLineStockIsolation,
   waitingSlipNames,
@@ -90,7 +91,15 @@ import { lineStockHoldsLive, lineStockRecordHolds } from './line-stock-hold.js';
 import { requireHeldBackPlace } from './document-stock.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
 import { lineStockStepRefusal } from '../../runtime/src/line-stock-step-words.js';
-import { withRecordWrite } from './record-writer-transaction.js';
+import {
+  recordWriterAttempt,
+  withRecordWrite,
+} from './record-writer-transaction.js';
+import {
+  readDelivery,
+  receivedNow,
+  type DeliveredLine,
+} from './direct-delivery.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 
@@ -106,6 +115,10 @@ export class LineStockDraftRefusal extends Error {
     this.name = 'LineStockDraftRefusal';
   }
 }
+/** DROP-SHIP-1: the arrival whose goods a slip takes to the customer. */
+const DELIVERED_WITH = 'deliveredWith';
+const ONLY_WITH_ITS_ARRIVAL =
+  'Goods leave straight for the customer only with the arrival that brings them. Receive that arrival instead.';
 const refuse = (message: string): never => {
   throw new LineStockDraftRefusal(message);
 };
@@ -240,6 +253,9 @@ interface DraftInput {
   readonly environmentId: string;
   /** TAKE-QUANTITY-1: what to take per line; absent, all that is owed. */
   readonly quantities?: ReadonlyMap<string, readonly TakenPart[]>;
+  /** DROP-SHIP-1: the arrival, received in this very transaction, whose goods
+   * leave for the customer on this slip: exactly its lines, nothing else. */
+  readonly delivered?: readonly DeliveredLine[];
   /** RETURN-PART-2: answers of a Put back whose return has its own lines. */
   readonly back?: {
     readonly sendAgain: boolean | undefined;
@@ -368,6 +384,7 @@ export async function readTakePosition(
     number: string;
     item: string | null;
     stocked: boolean;
+    direct: boolean;
     quantity: string | null;
     limit_per_slip: string | null;
     location: string | null;
@@ -380,6 +397,7 @@ export async function readTakePosition(
             l.${storage.column(line, names.lineNumber)}::text AS number,
             l.${storage.relation(line, binding.host.item)}::text AS item,
             COALESCE(i.${itemColumn(names.itemPolicy)} = $2, false) AS stocked,
+            ${lineDeliveredSql(storage, binding, 'l')} AS direct,
             trim_scale(l.${storage.column(line, binding.host.quantity)})::text AS quantity,
             ${limit} AS limit_per_slip,
             ${lineLocation} AS location,
@@ -430,6 +448,7 @@ export async function readTakePosition(
     lineNumber: Number(row.number),
     itemId: row.item,
     stocked: row.stocked,
+    direct: row.direct,
     quantity: row.quantity,
   }));
   const slipLines: LineStockSlipLine[] = taken.rows.map((row) => ({
@@ -613,11 +632,32 @@ async function draftTake(
         );
     if (typeof scale !== 'number') return malformed();
   }
-  const toTake = position.lines.flatMap((p) => {
+  const { delivered } = input;
+  type TakenRow = (typeof lines.rows)[number] & {
+    readonly outstanding: string;
+    readonly trackingNumber: string | null;
+    readonly arrivalLine?: string;
+  };
+  const toTake = position.lines.flatMap((p): readonly TakenRow[] => {
+    // DROP-SHIP-1: one slip line for each line that arrived, at its place.
+    if (delivered)
+      return delivered
+        .filter((d) => d.hostLineId === p.lineId)
+        .map((d): TakenRow => ({
+          ...lines.rows.find((r) => r.id === p.lineId)!,
+          outstanding: d.quantity,
+          trackingNumber: null,
+          location: d.location,
+          arrivalLine: d.arrivalLineId,
+        }));
     const parts = chosen?.get(p.lineId);
     if (chosen) {
       if (parts === undefined) return [];
       const row = lines.rows.find((r) => r.id === p.lineId)!;
+      if (row.direct)
+        return refuse(
+          `Line ${row.number}: the supplier delivers this line to the customer, so nothing of it is taken from the shelf. Take “Supplier delivers it” off the line first if it comes from the shelf after all.`,
+        );
       const mode = tracking?.modeOf(row.tracking) ?? 'none';
       const bounds = {
         owed: p.status.kind === 'toTake' ? p.status.quantity : '0',
@@ -669,7 +709,11 @@ async function draftTake(
       `${sentence(noun)} slips here were set up before lot and serial numbers and have no place for one, so an item followed by number cannot be taken with them. Ask whoever changes the app to set up a new lines table that takes stock.`,
     );
   if (toTake.length === 0)
-    refuse(`Nothing on this record is left to take from stock.`);
+    refuse(
+      position.lines.some((p) => p.status.kind === 'toDeliver')
+        ? `Nothing on this record is left to take from stock. What is still open is delivered by the supplier: receive it on its order.`
+        : `Nothing on this record is left to take from stock.`,
+    );
   for (const row of toTake) {
     const location = row.location ?? record.location;
     if (!location)
@@ -736,6 +780,27 @@ async function draftTake(
   for (const [index, row] of toTake.entries()) {
     const lineId = randomUUID();
     slipLineIds.push(lineId);
+    const more: readonly (readonly [string, string | null])[] = [
+      ...(numberField === undefined
+        ? []
+        : [
+            [
+              storage.column(slipLine, numberField),
+              row.trackingNumber,
+            ] as const,
+          ]),
+      ...(row.arrivalLine !== undefined
+        ? [
+            [
+              storage.relation(
+                slipLine,
+                binding.host.orderedOn!.direct!.arrivalLine,
+              ),
+              row.arrivalLine,
+            ] as const,
+          ]
+        : []),
+    ];
     await client.query(
       `INSERT INTO ${storage.table(slipLine)}
          (tenant_id, environment_id, ${storage.company(slipLine)}, ${storage.id(slipLine)},
@@ -746,8 +811,8 @@ async function draftTake(
           ${storage.column(slipLine, issue.roles.unit!)},
           ${storage.relation(slipLine, issue.roles.item!)},
           ${storage.relation(slipLine, issue.roles.location!)},
-          ${storage.relation(slipLine, binding.slip.hostLine)}${numberField === undefined ? '' : `, ${storage.column(slipLine, numberField)}`})
-       VALUES ($1, $2, $3, $4, 1, NULL, $5, $6, $7::numeric, $8, $9, $10, $11${numberField === undefined ? '' : ', $12'})`,
+          ${storage.relation(slipLine, binding.slip.hostLine)}${more.map(([column]) => `, ${column}`).join('')})
+       VALUES ($1, $2, $3, $4, 1, NULL, $5, $6, $7::numeric, $8, $9, $10, $11${more.map((_, at) => `, $${String(at + 12)}`).join('')})`,
       [
         ...scope,
         company,
@@ -759,7 +824,7 @@ async function draftTake(
         row.item,
         row.location ?? record.location,
         row.id,
-        ...(numberField === undefined ? [] : [row.trackingNumber]),
+        ...more.map(([, value]) => value),
       ],
     );
   }
@@ -1209,7 +1274,7 @@ function draftExecutor(
         (key) =>
           key !== 'recordId' &&
           !(take
-            ? key === LINE_STOCK_QUANTITIES
+            ? key === LINE_STOCK_QUANTITIES || key === DELIVERED_WITH
             : parts && LINE_STOCK_PUT_BACK_KEYS.includes(key)),
       ) ||
       typeof (input as { recordId?: unknown }).recordId !== 'string'
@@ -1380,6 +1445,18 @@ function draftExecutor(
         machines.back.lines !== undefined,
       );
       const quantities = quantitiesOf(r.input);
+      const deliveredWith = (r.input as Record<string, unknown>)[
+        DELIVERED_WITH
+      ];
+      if (
+        deliveredWith !== undefined &&
+        (originalGet ||
+          quantities ||
+          typeof deliveredWith !== 'string' ||
+          !binding.host.orderedOn?.direct ||
+          !recordWriterAttempt(ctx.pool, r.context)?.whole)
+      )
+        return refuse(ONLY_WITH_ITS_ARRIVAL);
       const answers =
         originalGet && machines.back.lines ? answersOf(r.input) : undefined;
       const company = r.authorization.legalEntityReadScopeIds[0];
@@ -1487,11 +1564,36 @@ function draftExecutor(
             ...(quantities && { quantities }),
             ...(answers && { back: answers }),
           };
-          drafted = await withModuleRuntimeRole(client, () =>
-            originalGet
-              ? draftPutBack(client, input, sourceId)
-              : draftTake(client, input),
-          );
+          drafted = await withModuleRuntimeRole(client, async () => {
+            if (originalGet) return draftPutBack(client, input, sourceId);
+            if (typeof deliveredWith !== 'string')
+              return draftTake(client, input);
+            const delivery = await readDelivery(
+              client,
+              target,
+              catalog,
+              binding.host.orderedOn!.direct!.receive,
+              deliveredWith,
+              company,
+            );
+            const at =
+              delivery?.hostId === hostId
+                ? await receivedNow(
+                    client,
+                    target,
+                    delivery.bound,
+                    deliveredWith,
+                    company,
+                  )
+                : null;
+            if (!delivery || !at) return refuse(ONLY_WITH_ITS_ARRIVAL);
+            return draftTake(client, {
+              ...input,
+              // The goods leave at the moment they came.
+              now: at,
+              delivered: delivery.lines,
+            });
+          });
           const metadata = {
             companyId: { classification: 'INTERNAL' as const, value: company },
             slipId: {

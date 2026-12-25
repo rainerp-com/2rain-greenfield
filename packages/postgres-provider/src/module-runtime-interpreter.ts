@@ -80,6 +80,8 @@ import {
   ORDERED_FOR_EXTRA,
   ORDERED_FOR_EXTRA_SENTENCE,
 } from './ordered-for-asked.js';
+import { openPairedPress, readPairedPress } from './direct-delivery.js';
+import type { PairedPress } from '../../runtime/src/paired-press.js';
 import { requireAcyclicStructure } from './structure-guard.js';
 import { FOLLOW_UP_OPEN, openFollowUpOfNew } from './due-follow-up.js';
 import {
@@ -4776,6 +4778,32 @@ export class PostgresModuleRuntimeInterpreter
           ? new LinkedStepRefusalError('tryAgain', first)
           : error;
       }
+    });
+  }
+
+  /**
+   * DROP-SHIP-1: what a receipt, or goods that go back, is one half of. To
+   * open it, everything both halves touch is locked here, before either posts:
+   * the stock, the press's own key, the serving release, the rows, and then the
+   * locks of both journal entries (LEDGER-ENTRIES-1). The halves are read again
+   * under those locks.
+   */
+  readPairedPress(
+    request: Parameters<
+      NonNullable<SemanticOperationExecutor['readPairedPress']>
+    >[0],
+  ): Promise<PairedPress | 'done' | null> {
+    const { view, context, open } = request;
+    return withRecordWrite(this.pool, context, async (client) => {
+      const storage = await this.#loadPinnedStorageTarget(client, request);
+      const read = () =>
+        withModuleRuntimeRole(client, () =>
+          readPairedPress(client, storage, view, request),
+        );
+      if (!open) return (await read())?.press ?? null;
+      if (!recordWriterAttempt(this.pool, context)?.whole)
+        throw new Error('A paired press needs one transaction of its own');
+      return openPairedPress(client, storage, view, request, read);
     });
   }
 

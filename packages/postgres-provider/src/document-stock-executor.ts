@@ -111,8 +111,23 @@ export class DocumentStockExecutor {
     private readonly storage: StorageTargetPayloadV1,
     private readonly storageHash: string,
   ) {}
-  #binding(def: RegisteredCapabilityOperationDefinition) {
-    return documentStockBinding(this.storage, def);
+  #binding(
+    def: RegisteredCapabilityOperationDefinition,
+    view: Preparation['view'],
+  ): DocumentStockBinding {
+    const binding = documentStockBinding(this.storage, def);
+    if (binding.block.effect !== 'issue') return binding;
+    // DROP-SHIP-1: a slip's line can name the arrival its goods came with.
+    const link = frozenLineStockBindings(
+      view.projections.operation.payload,
+    ).find(({ binding: b }) => b.slip.issueOperation === def.operationId)
+      ?.binding.host.orderedOn?.direct?.arrivalLine;
+    const column = this.storage.relations.find(
+      ({ relationId }) => relationId === link,
+    )?.relationColumn.physicalName;
+    return column === undefined
+      ? binding
+      : { ...binding, deliveredWith: column };
   }
   async #discover(
     request: ReadRequest,
@@ -338,7 +353,7 @@ export class DocumentStockExecutor {
   async prepareIssueReview(
     request: IssueReviewRequest,
   ): Promise<OperationReview> {
-    const binding = this.#binding(request.definition);
+    const binding = this.#binding(request.definition, request.view);
     const { image: found, header } = await this.#discover(
       request,
       binding,
@@ -678,7 +693,7 @@ export class DocumentStockExecutor {
     };
   }
   async prepareAuthorization(request: Preparation): Promise<Authorization> {
-    const binding = this.#binding(request.definition);
+    const binding = this.#binding(request.definition, request.view);
     const v = request.input;
     if (
       !object(v) ||

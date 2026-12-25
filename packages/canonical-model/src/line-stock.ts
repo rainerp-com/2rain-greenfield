@@ -1738,9 +1738,7 @@ export function lineStockDeclarationProblem(
             : undefined;
         const arrived = target(
           relation(
-            String(
-              record(posting?.lines) ? posting.lines.relation : undefined,
-            ),
+            String(record(posting?.lines) ? posting.lines.relation : undefined),
           )?.sourceEntity,
         );
         const slipLineEntity = String(target(slipLines.sourceEntity));

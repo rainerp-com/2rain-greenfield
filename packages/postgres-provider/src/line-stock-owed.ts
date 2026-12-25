@@ -106,6 +106,7 @@ async function factsOf(
       lineNumber: Number(l.number),
       itemId: l.item,
       stocked: l.stocked,
+      direct: l.direct,
       quantity: l.quantity,
     })),
     slips.filter((line) => line.slipState === 'taken'),

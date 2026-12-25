@@ -354,6 +354,64 @@ export async function stockCostUnseen(
   return rows[0]?.unseen !== false;
 }
 
+/**
+ * DROP-SHIP-1: for each line that goes straight to the customer, the movement
+ * that brought it in. Both belong to this very transaction, so nobody ever had
+ * the goods on a shelf, and what they cost is what they came at. A slip that
+ * names an arrival posted earlier is refused: its goods lie in stock.
+ */
+async function arrivedWith(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  ctx: TrustedRequestContext,
+  { history }: BookInputs,
+  lines: readonly DocumentStockLine[],
+): Promise<ReadonlyMap<string, string> | undefined> {
+  const named = lines.filter((line) => line.deliveredWith !== undefined);
+  if (!named.length) return undefined;
+  const refused = () => {
+    throw new InventoryPostingError(
+      'INVENTORY_DELIVERY_REFUSED',
+      'These goods leave straight for the customer only with the arrival that brings them. Receive that arrival instead. Nothing was changed.',
+    );
+  };
+  if (named.length !== lines.length) return refused();
+  const arrived = new Map(
+    history
+      .filter(
+        (m) =>
+          m.sourceType === 'documentStock' &&
+          m.reversal === null &&
+          exact(m.quantity).n > 0n,
+      )
+      .map((m) => [m.sourceLine, m]),
+  );
+  const movement = storage.entities.find((e) => e.factStorage);
+  if (!movement) return unavailable();
+  const pairs = new Map<string, string>();
+  for (const line of named) {
+    const from = arrived.get(line.deliveredWith!);
+    const [mine, came] = [exact(line.quantity), exact(from?.quantity ?? '0')];
+    if (
+      from?.item !== line.itemId ||
+      from.unit !== line.unitId ||
+      mine.n * came.d !== came.n * mine.d
+    )
+      return refused();
+    pairs.set(line.id, from.id);
+  }
+  const { rows } = await client.query<{ id: string }>(
+    `SELECT record_id::text AS id FROM north_star_module.${quote(movement.physicalTableName)}
+      WHERE tenant_id=$1 AND environment_id=$2 AND record_id=ANY($3::uuid[])
+        AND xmin=pg_current_xact_id()::xid`,
+    [ctx.tenantId, ctx.environmentId, [...pairs.values()]],
+  );
+  return rows.length === new Set(pairs.values()).size &&
+    rows.length === pairs.size
+    ? pairs
+    : refused();
+}
+
 export async function readStockCosts(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
@@ -433,7 +491,12 @@ export async function readStockCosts(
             ]),
           ),
         )
-      : freezeStockCosts(inputsForBook, proposed, positions);
+      : freezeStockCosts(
+          inputsForBook,
+          proposed,
+          positions,
+          await arrivedWith(client, storage, ctx, inputsForBook, lines),
+        );
   return {
     ...boundCosts(snapshot, costs),
     // SUPPLIER-CREDIT-1: what stays, shown before a return is confirmed.

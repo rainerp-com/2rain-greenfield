@@ -249,6 +249,7 @@ export async function supplyFacts(
       lineNumber: Number(l.number),
       itemId: l.item,
       stocked: l.stocked,
+      direct: l.direct,
       quantity: l.quantity,
     })),
     slips.filter((s) => s.slipState === 'taken'),
@@ -270,7 +271,7 @@ export async function supplyFacts(
         needed,
         fromStock,
         owed: fromStock
-          ? at?.status.kind === 'toTake'
+          ? at?.status.kind === 'toTake' || at?.status.kind === 'toDeliver'
             ? at.status.quantity
             : '0'
           : line.item === null
@@ -312,7 +313,9 @@ export function misfitOf(
     (line.unit !== null && line.unit !== line.baseUnit)
   )
     return 'unit';
-  return ordered.place !== null &&
+  // DROP-SHIP-1: what goes to the customer lies at no place of ours.
+  return !line.direct &&
+    ordered.place !== null &&
     line.location !== null &&
     ordered.place !== line.location
     ? 'place'

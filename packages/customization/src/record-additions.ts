@@ -1008,10 +1008,10 @@ export function savedRecordAdditions(
             : delivered?.kind === 'declareLineStock'
               ? delivered.recordType
               : bill?.kind === 'declareDocumentGeneration'
-              ? bill.source
-              : back?.kind === 'declareDocumentGeneration'
-                ? back.source
-                : undefined;
+                ? bill.source
+                : back?.kind === 'declareDocumentGeneration'
+                  ? back.source
+                  : undefined;
   if (!entityId) return undefined;
   const boxes: RecordAdditions = {
     ...(time && { timeEntries: true as const }),

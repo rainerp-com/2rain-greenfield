@@ -408,6 +408,9 @@ export function freezeStockCosts(
   proposed: CostMovement[],
   /** SUPPLIER-CREDIT-1: goods sent back or taken in again, by source line. */
   positions?: ReadonlyMap<string, BackPosition>,
+  /** DROP-SHIP-1: by source line, the movement these very goods came in with;
+   * they leave at its cents, whatever else of the item lies in stock. */
+  arrived?: ReadonlyMap<string, string>,
 ) {
   const ordered = [...proposed].sort(compareCostMovements);
   const first = ordered[0]!;
@@ -454,6 +457,15 @@ export function freezeStockCosts(
       costs[m.sourceLine] = cost;
       stored.set(m.id, storedEffect(cost));
       if (cost.coverageReason === invalidPool) poisoned.add(m.id);
+      continue;
+    }
+    const came = arrived?.get(m.sourceLine);
+    if (came !== undefined) {
+      const brought = inputs.facts.get(came);
+      if (!brought) throw badReturn();
+      const cost = mirror(brought);
+      costs[m.sourceLine] = cost;
+      stored.set(m.id, storedEffect(cost));
       continue;
     }
     if (!state?.complete || state.quantity.n <= 0n || after.n < 0n) {
