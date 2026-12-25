@@ -19,3 +19,12 @@ All were run red for the declared text and restored, in the sandbox, unless it s
 - **12 proof2-finish-undone-while-out.** As declared.
 - **13** READ-SCOPE-1's lane finished its own record (8bc192818).
 - **14 x22-refuse-valued.** Breaks the whole first branch now. That alone stayed green: the booking refuses later with the same code. So the test also asks `stock_check_fresh` itself. New `x22-refuse-uncosted-issue` for line 784, with a test (shipment without a cost of sales account, supplier return).
+
+## Gates (sandbox: Node 22.22.2, PostgreSQL 16)
+- 45 controls red as declared and restored: all that were touched, and every other one that runs `credit-limit-together` or `credit-limit-again`. Some ran on an earlier commit of this branch, before later changes to texts of other controls.
+- PostgreSQL files whole and green: credit-limit-together 11 and -again 9 subtests, stock-accounting-rails, clock-corrections 15, role-reads 12, role-choices-stock 10, receivables, customer-credit; with the changed clock helper also time-billing, time-billing-invoice-type, bill-stages, customer-own-rate, merge-clocked-time, bill-taken-drafts.
+- typecheck, eslint, prettier, `regen-shared --check`, `expected-red validate`, unit credit-limit, commercial-amounts, stock-difference-live-bodies: green.
+- NOT verified: full CI, any run on GitHub, the cause of the second red in point 11. After the note "no more test changes" came four test or evidence commits, each because a control was wrong (x22, other-customer, own-apart, page-writes-zero-back); no product change.
+
+## Test it yourself
+`PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node test/helpers/expected-red.mjs run credit-limit-built-in-same-id-invoice` (about 5 minutes): it takes the repair out, sees the wrong 0.00, and puts it back.
