@@ -1,5 +1,58 @@
-Verdict: REVISE
-3b68a810f38a0006c199acdc9ed0321adb48710e
+Verdict: ACCEPT
+9f317ac4a26350e0a1f3f9732ad580f863696ebe
+
+# Round 2: the difference 3b68a810f..9f317ac4a
+
+Read only: I ran no test, control or gate. Both blocking points are repaired, and I found no new wrong quantity, wider right or RULE J fault. What is left is words in the record and tests for the join.
+
+## The points of round 1
+| Point | Now | Where |
+|---|---|---|
+| B1 declined approval | done | `line-stock-hold.ts` 2316 `holdsForSavedLines`, asked at 2413 and again under the locks at 2421 |
+| B2 unmarked stage | done | `line-stock-hold.ts` 1270-1283: every way out of the base is back, so nothing is refused here that the base saved |
+| 1 partly held without a word | done | `held-in-part.ts`, shown on the record's page to who may read every list it is made of |
+| 2 "It stays on the order" | done | `ordered-for.ts` `stillToComeSentence` |
+| 3 "what came", removal with a receipt | done | `still-to-come.ts` `removes`; `ordered-for-read.ts` `receipted` |
+| 5 lock order | done for copied lines and calculated lines; one rest, below | `module-runtime-interpreter.ts` 1953 `#lockCopiedStock`; `line-stock-hold.ts` 1048 `savedRecordIdentities` |
+| 6 reads of all lines | done | `holdSavedLine` reads its one line |
+| 4, 7, 8, 9, 10 | named as limits, as asked | the record |
+| 11 record | partly: refusals and limits are there; `@@CONTROLS@@` and `@@GATES@@` are still empty | the record |
+| two weak controls | done, whole sentences | `TAKEN-LINE-1.expected-red.json` |
+
+## On paper
+- **Declined approval that waits.** Shelf 2 straps and 3 bolts. Submit: 2 and 3 held. Declined: 0 and 0. The straps line's own step: still 0 and 0. Approved Start: 2 and 3, and the decline is answered. A line added while it waits holds nothing, and Start holds for it too.
+- **Unmarked stage (Paused), 5 held.** Lowered to 3: saved, 3 held, 2 free. Removed: 0 held, 5 free. In Open, which the design marks as holding, the older refusal stands.
+- **Two copies at once.** Each takes all its stock in one sorted plan, then its request key, the company, and the records. The second waits at the stock and holds nothing the first needs.
+- **A copy beside a Take, a receipt or an added line.** All take the stock first, so one waits there. The copy still locks the company before the headers and only then writes new lines: ADR-0094 point 9 is untouched. What changed between the plan and the locks is refused as a stale preview, as before.
+- **Held twice or never let go:** no. A save holds need less taken less held, at most what is free, read under the stock lock. A lowered line gives back the rest; the release moves let go of every reason.
+- **Rights:** the new panel needs the record, its lines, item, slips, put-backs and reservations. The copy's early read only locks; it tells nothing.
+
+## Tests and controls
+- 476 controls on files changed in this round match exactly once, the four new ones included; every test they name is still there.
+- The four new controls would each turn red for their own reason. `copied-lines-lock-late` is a true deadlock, since the company row is locked exclusively.
+- No older test was made weaker. The kit case was only moved into a helper and expects the same figure.
+
+## Left, none blocks
+1. **Record:** fill in controls and gates, and the status.
+2. **One rest of the lock order:** a line added, typed or copied, in an unmarked stage while other lines are held (Paused) still locks its stock after the record, because `savedLineIdentities` plans only for the marked stages. Beside a Take the database can end one; it is retried once. No wrong quantity. One line under Limits.
+3. **Older, not this lane's:** goods that arrive for one line, or are put back, while a declined approval waits are held at once (`applyPutBackHold` does not ask `declinePending`). The approved Start then sees a live hold and holds nothing for the other lines. The base does the same. It is the fault of B1 by another door, so repair or name it when 273 is joined.
+
+## Crossings with BATCH-271 (7e3792592) that need a joined test
+A trial merge conflicts in `line-stock-hold.ts`, `module-runtime-interpreter.ts`, `ordered-for-read.ts`, `semantic-operation-gateway.ts`, `component-registry.ts`, `surface-runtime.ts` and the generated lists.
+- **WAITING-STOCK-1, order in `settleHeldLine`:** `settleArrivedHolds` (not on create), then `holdSavedLine` (not on archive), then `passOn` with what was freed. Tests:
+  - An open or paused job goes from 5 to 3: the 2 go to the oldest waiting line, once, and never back to the same line.
+  - One change of a record lowers line 1 and raises line 2 of the same item: say which gets the parts, the job itself or the oldest waiting line. `passOn` runs per line, so the first line's parts leave before the second asks.
+  - Two jobs are lowered at once and each passes to the other: both are saved.
+  - A declined job waits: `passOn` skips it, a save holds nothing, Start holds all; and an arrival for one of its lines (point 3 above).
+  - Keep one `declinePending`, and `letGoByPerson` only for archive and place, not for lines.
+- **DROP-SHIP-1:** `lineStockPosition` needs `direct` in three places of this lane: `line-stock-out.ts`, `holdSavedLine` and the new `held-in-part.ts`. In `executeMutationOnClient`, `settleHeldLine` must run on create too, then `directOrderMixed`. Tests: a direct line added to an open job holds 0; a delivered direct line is not lowered below what was delivered, and the refusal does not name a put-back that does not exist; at Close the words "What arrives is free stock" are not said of direct goods, and an order line with a confirmed delivery is not offered for removal.
+- **MADE-PLAN-1:** no conflict of its own in these files. Test: a job that needs 5 and holds 2 counts as 5 needed once, not 7 and not 3; after "take it off the order" the 2 are missing or not needed, never still on the way.
+- **SHOP-STOCK-1:** test the pick list with that partly held job: 5 needed, 2 here, 3 short, and the 2 held are not offered to another job.
+- **BILLED-STANDS-1** (also in 271): keep both warnings before a move, and both helpers in the gateway. In `ordered-for-read.ts` keep the `stillToPayOf` import and drop `lineStockMachines`.
+
+---
+
+# Round 1: REVISE at 3b68a810f38a0006c199acdc9ed0321adb48710e
 
 Full review of TAKEN-LINE-1 against base 50bda0f31 (BATCH-270). Read only: I ran no test, control or gate. No design read existed for this lane.
 
