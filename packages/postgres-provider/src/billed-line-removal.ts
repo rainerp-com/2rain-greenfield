@@ -59,6 +59,13 @@ export const customerOfLines = (
     (plan) => lineTableOf(storage, plan)?.recordEntityId === entityId,
   )?.bindings!.agreedInterval!.customerFieldId;
 
+/** The lines of whatever invoice type a rule drafted onto when they were made. */
+const draftLineTypes = (operation: unknown, storage: Storage) =>
+  invoiceTypesOf(operation, '').flatMap(
+    ({ item }) =>
+      storage.entities.find((e) => e.entityId === item.lines!.entityId) ?? [],
+  );
+
 /** Its lines on drafts, each with the draft; the database's own answer. */
 const drafted = async (
   client: PoolClient,
@@ -75,19 +82,25 @@ const drafted = async (
     )
   ).rows;
 
-/** Before the line is written: the locks of Generate and of Issue, in their
- * order (the record's coverage, then the draft, then the line). */
+/**
+ * Before the line is written: the record's coverage, as Generate takes it, and
+ * then its lines on drafts. Their drafts are left to the caller (what this
+ * returns), who takes the company in between where the press needs it: an
+ * existing line, then the company, then the header (ADR-0094 point 9), as an
+ * edit of such a line and a line typed beside it do.
+ */
 export async function holdBilledLine(
   client: PoolClient,
-  surface: unknown,
+  payloads: { readonly surface: unknown; readonly operation: unknown },
   storage: Storage,
   scope: { readonly tenantId: string; readonly environmentId: string },
   entityId: string,
   recordId: string,
-): Promise<void> {
-  const plan = ruleOf(surface, storage, entityId);
+): Promise<() => Promise<void>> {
+  const none = () => Promise.resolve();
+  const plan = ruleOf(payloads.surface, storage, entityId);
   const table = plan && lineTableOf(storage, plan);
-  if (!table) return;
+  if (!table) return none;
   const at = [scope.tenantId, scope.environmentId];
   const { rows } = await withModuleRuntimeRole(client, () =>
     client.query<{ record: string; company: string }>(
@@ -96,7 +109,7 @@ export async function holdBilledLine(
       [...at, recordId],
     ),
   );
-  if (!rows[0]) return;
+  if (!rows[0]) return none;
   const { generateOperationId, documentEntityId } = plan.bindings!.drafts!;
   await client.query(
     'SELECT * FROM platform.billing_coverage_lock($1,$2,$3,$4)',
@@ -110,19 +123,28 @@ export async function holdBilledLine(
   const invoices = storage.entities.find(
     (e) => e.entityId === documentEntityId,
   );
-  const items = [
-    ...new Set(
-      (await drafted(client, entityId, recordId)).map((row) => row.item_id),
-    ),
-  ];
-  if (invoices && items.length)
+  // Generate, which alone puts lines of this record on a draft or takes them
+  // off, waits for the coverage; so these are all of them until the end.
+  const lines = await drafted(client, entityId, recordId);
+  if (!lines.length) return none;
+  for (const type of draftLineTypes(payloads.operation, storage))
     await withModuleRuntimeRole(client, () =>
       client.query(
-        `SELECT 1 FROM ${fulfillmentTable(invoices)} WHERE tenant_id=$1 AND environment_id=$2 AND record_id=ANY($3::uuid[])
-          ORDER BY record_id FOR SHARE`,
-        [...at, items],
+        `SELECT 1 FROM ${fulfillmentTable(type)} WHERE tenant_id=$1 AND environment_id=$2 AND record_id=ANY($3::uuid[])
+          ORDER BY record_id FOR NO KEY UPDATE`,
+        [...at, lines.map((row) => row.line_id)],
       ),
     );
+  return async () => {
+    if (invoices)
+      await withModuleRuntimeRole(client, () =>
+        client.query(
+          `SELECT 1 FROM ${fulfillmentTable(invoices)} WHERE tenant_id=$1 AND environment_id=$2 AND record_id=ANY($3::uuid[])
+            ORDER BY record_id FOR SHARE`,
+          [...at, [...new Set(lines.map((row) => row.item_id))]],
+        ),
+      );
+  };
 }
 
 /** After the receipt of the removal: its lines come off their drafts and are
@@ -141,12 +163,7 @@ export async function takeOffDrafts(
   const lines = await drafted(client, entityId, recordId);
   if (!lines.length) return;
   const ids = lines.map((row) => row.line_id);
-  // Of whatever invoice type the rule drafted onto when they were made.
-  for (const { item } of invoiceTypesOf(payloads.operation, '')) {
-    const type = storage.entities.find(
-      (e) => e.entityId === item.lines!.entityId,
-    );
-    if (!type) continue;
+  for (const type of draftLineTypes(payloads.operation, storage))
     await withModuleRuntimeRole(client, () =>
       client.query(
         `UPDATE ${fulfillmentTable(type)} SET archived_at=clock_timestamp(), revision=revision+1
@@ -154,7 +171,6 @@ export async function takeOffDrafts(
         [scope.tenantId, scope.environmentId, ids],
       ),
     );
-  }
   await client.query(
     "SELECT platform.open_item_supply_lines($1,$2,$3,'[]'::jsonb,$4::uuid[])",
     [BILLING_GENERATE_CAPABILITY, by.operationId, by.requestKey, ids],

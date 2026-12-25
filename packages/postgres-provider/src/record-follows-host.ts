@@ -486,8 +486,9 @@ export async function lockFollows(
     readonly steps: readonly ListedStep[];
   },
   lockCompany: (company: string) => Promise<unknown>,
-  /** What the press itself takes before any row. */
-  lockFirst?: () => Promise<unknown>,
+  /** What the press itself takes before the company; what it returns is taken
+   * after it, before the rows. */
+  lockFirst?: () => Promise<() => Promise<unknown>>,
 ): Promise<void> {
   const { client, storage, view } = scope;
   const { company, records, entries, operationId } = press;
@@ -504,7 +505,7 @@ export async function lockFollows(
       reviewed: { targetRecordId: recordId },
     }) as unknown as ListedStep;
   const listed = press.steps.filter(({ compiled }) => !compiled.madeBy);
-  await lockFirst?.();
+  let lockThen: (() => Promise<unknown>) | undefined;
   const own = records[0]?.recordId;
   if (company) {
     // The series of all that may be made, also for a record not there yet.
@@ -563,9 +564,13 @@ export async function lockFollows(
         'SELECT platform.lock_record_allocations($1,$2)',
         owner,
       );
+    // After every key: no other press asks for one of these keys while it
+    // holds a coverage row (Generate takes none), so the two never cross.
+    lockThen = await lockFirst?.();
     await under(() => lockCompany(company));
     await take([...new Set([...sequences, ...ownSeries])].sort());
-  }
+  } else lockThen = await lockFirst?.();
+  await lockThen?.();
   // Read again under the keys: a button may have made one meanwhile.
   const { rows } = await plan();
   const acted =

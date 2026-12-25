@@ -2522,23 +2522,28 @@ export class PostgresModuleRuntimeInterpreter
         { ...press, company },
         (id) => lockActiveCompany(client, storage, id),
         // SEVERAL-UNITS-1: what the removal of a line takes by itself comes
-        // before every row here too, as Generate, Issue and a booking do.
+        // before its row here too, as in Generate and a booking; the draft it
+        // comes off is taken after the company, as by whoever types a line.
         async () => {
-          if (!own || definition?.effect.kind !== 'archiveRecordEffect') return;
-          const surface = view.projections.surface.payload;
-          if (billsLines(surface))
-            await holdBilledLine(
-              client,
-              surface,
-              storage,
-              context,
-              own.entityId,
-              own.recordId,
-            );
+          const none = () => Promise.resolve();
+          if (!own || definition?.effect.kind !== 'archiveRecordEffect')
+            return none;
+          const { surface, operation } = view.projections;
+          const holdDrafts = billsLines(surface.payload)
+            ? await holdBilledLine(
+                client,
+                { surface: surface.payload, operation: operation.payload },
+                storage,
+                context,
+                own.entityId,
+                own.recordId,
+              )
+            : none;
           await client.query('SELECT platform.lock_record_allocations($1,$2)', [
             own.entityId,
             own.recordId,
           ]);
+          return holdDrafts;
         },
       );
       return 'new';
@@ -4486,10 +4491,14 @@ export class PostgresModuleRuntimeInterpreter
           (request.definition.effect.kind === 'archiveRecordEffect'
             ? async (client) => {
                 const surface = request.view.projections.surface.payload;
+                let holdDrafts: (() => Promise<void>) | undefined;
                 if (billsLines(surface))
-                  await holdBilledLine(
+                  holdDrafts = await holdBilledLine(
                     client,
-                    surface,
+                    {
+                      surface,
+                      operation: request.view.projections.operation.payload,
+                    },
                     await this.#loadPinnedStorageTarget(client, request),
                     request.context,
                     request.definition.effect.entity.targetId,
@@ -4502,6 +4511,7 @@ export class PostgresModuleRuntimeInterpreter
                     parsedInput.recordId,
                   ],
                 );
+                await holdDrafts?.();
               }
             : linkedPlan?.steps.length
               ? async (client) => {

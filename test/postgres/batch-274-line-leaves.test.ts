@@ -11,6 +11,7 @@ import test from 'node:test';
 
 import pg from 'pg';
 
+import { withModuleRuntimeRole } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { COLLECTION, collectionSteps } from '../helpers/line-follower-steps.js';
@@ -19,6 +20,7 @@ import { later } from '../helpers/proof-hire-price.js';
 import { field } from '../helpers/proof-names.js';
 import { N, withProofWorld } from '../helpers/proof-world.js';
 import {
+  INVOICE,
   OPEN_STEPS,
   ORDER,
   UNIT,
@@ -28,6 +30,7 @@ import {
   endWriters,
   openWriter,
   untilItWaits,
+  type Writer,
 } from '../helpers/two-connections.js';
 
 const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
@@ -176,82 +179,168 @@ test('a unit leaves its order', { timeout: 1_200_000 }, (t) =>
           );
         },
       );
+      /** A removal that waits for what `held` takes on a connection of its own;
+       * `free`: what that one can still take, as the other writer goes on. */
+      const beside = async (
+        start: string,
+        held: (g: Writer, of: Taken) => Promise<unknown>,
+        free: (g: Writer, of: Taken) => Promise<unknown>,
+      ) => {
+        const { id, a } = await drafted(start);
+        const [charge] = await w.charges(a, INVOICE);
+        const of = {
+          order: id,
+          line: a,
+          draft: charge!.invoice,
+          billed: charge!.line,
+        };
+        const { yes } = await remove(a);
+        const context = await runtime.entry.run(MANAGER, (view) =>
+          Promise.resolve(trustedContextForRequestRuntimeView(view)),
+        );
+        const { host, port, database } = w.pool.options;
+        const login = new pg.Pool({
+          host,
+          port,
+          database,
+          user: 'north_star_runtime',
+          max: 3,
+        } as pg.PoolConfig);
+        const stopped = async () =>
+          (
+            await w.pool.query<{ n: string }>(
+              'SELECT deadlocks::text AS n FROM pg_stat_database WHERE datname=current_database()',
+            )
+          ).rows[0]!.n;
+        const before = await stopped();
+        try {
+          const g = await openWriter(login, w.pool, context);
+          await held(g, of);
+          const gone = yes();
+          await untilItWaits(
+            async () =>
+              (
+                await w.pool.query(
+                  `SELECT 1 FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid)) > 0`,
+                )
+              ).rowCount! > 0,
+            gone,
+          ).catch(async (error: unknown) => {
+            const ended = await Promise.race([
+              gone,
+              new Promise<null>((r) => setTimeout(r, 500, null)),
+            ]);
+            throw new Error(
+              `${String(error)}: ${ended ? plain(ended.html).slice(0, 700) : 'still open'}`,
+            );
+          });
+          await free(g, of);
+          await g.commit();
+          const done = await gone;
+          assert.ok(done.status < 400, plain(done.html).slice(0, 900));
+          assert.deepEqual(
+            [await s.cents(a), await stageOf(a)],
+            [[], ['not_needed']],
+          );
+          assert.equal(await stopped(), before, 'PostgreSQL ended one of them');
+        } finally {
+          await endWriters();
+          await login.end();
+        }
+        return of;
+      };
+      const rowOf = async (g: Writer, record: string, lock: string) => {
+        for (const table of await tablesOf(w.pool, record)) {
+          const got = await g.step((c) =>
+            withModuleRuntimeRole(c, () =>
+              c.query(`SELECT FROM ${table} WHERE record_id=$1 ${lock}`, [
+                record,
+              ]),
+            ),
+          );
+          assert.equal(got.rowCount, 1, `${lock}: somebody holds it`);
+        }
+      };
+
       await t.test(
         'beside Generate, which holds the order and then its lines: the removal waits and holds none of them',
         async () => {
-          const { id, a } = await drafted('2027-08-03T09:00');
-          const { yes } = await remove(a);
-          const context = await runtime.entry.run(MANAGER, (view) =>
-            Promise.resolve(trustedContextForRequestRuntimeView(view)),
-          );
-          const { host, port, database } = w.pool.options;
-          const login = new pg.Pool({
-            host,
-            port,
-            database,
-            user: 'north_star_runtime',
-            max: 3,
-          } as pg.PoolConfig);
-          try {
-            const g = await openWriter(login, w.pool, context);
-            await g.step((c) =>
-              c.query(
-                'SELECT * FROM platform.billing_coverage_lock($1,$2,$3,$4)',
-                [
-                  COMPANY,
-                  `${N}entity.${ORDER}`,
-                  id,
-                  `${N}operation.${ORDER}_billing_generate`,
-                ],
+          await beside(
+            '2027-08-03T09:00',
+            (g, { order }) =>
+              g.step((c) =>
+                c.query(
+                  'SELECT * FROM platform.billing_coverage_lock($1,$2,$3,$4)',
+                  [
+                    COMPANY,
+                    `${N}entity.${ORDER}`,
+                    order,
+                    `${N}operation.${ORDER}_billing_generate`,
+                  ],
+                ),
               ),
-            );
-            const gone = yes();
-            await untilItWaits(
-              async () =>
-                (
-                  await w.pool.query(
-                    `SELECT 1 FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid)) > 0`,
-                  )
-                ).rowCount! > 0,
-              gone,
-            );
-            // The line and the order are free: Generate takes them next.
-            for (const record of [a, id])
-              assert.equal(await freeRow(w.pool, record), true);
-            await g.commit();
-            const done = await gone;
-            assert.ok(done.status < 400, plain(done.html).slice(0, 900));
-            assert.deepEqual(await stageOf(a), ['not_needed']);
-          } finally {
-            await endWriters();
-            await login.end();
-          }
+            async (g, { line, order }) => {
+              for (const record of [line, order])
+                await rowOf(g, record, 'FOR SHARE SKIP LOCKED');
+            },
+          );
+        },
+      );
+      // ADR-0094 point 9: an existing line, then the company, then the header.
+      await t.test(
+        'beside a line typed on its draft, or lines filled in: company, then draft',
+        async () => {
+          const { draft } = await beside(
+            '2027-09-06T09:00',
+            (g) => rowOf(g, COMPANY, 'FOR NO KEY UPDATE'),
+            (g, of) => rowOf(g, of.draft, 'FOR UPDATE SKIP LOCKED'),
+          );
+          await w.create(
+            `${INVOICE}_lines`,
+            { line_number: '99', item: 'Care plan', amount: '90' },
+            { parent: draft },
+          );
+        },
+      );
+      await t.test(
+        'beside an edit of its line on the draft: that line, then the draft',
+        async () => {
+          await beside(
+            '2027-10-04T09:00',
+            (g, { billed }) => rowOf(g, billed, 'FOR NO KEY UPDATE'),
+            (g, of) => rowOf(g, of.draft, 'FOR NO KEY UPDATE SKIP LOCKED'),
+          );
         },
       );
     },
   ),
 );
 
-async function tableOf(pool: pg.Pool, id: string): Promise<string> {
+interface Taken {
+  readonly order: string;
+  readonly line: string;
+  readonly draft: string;
+  /** Its line on that draft. */
+  readonly billed: string;
+}
+
+/** Every table that has a row of this record. */
+async function tablesOf(pool: pg.Pool, id: string): Promise<string[]> {
   const { rows } = await pool.query<{ name: string }>(
     `SELECT table_name AS name FROM information_schema.columns
       WHERE table_schema='north_star_module' AND column_name='record_id'`,
   );
+  const found = [];
   for (const { name } of rows) {
     const table = `north_star_module."${name}"`;
-    if (
-      (await pool.query(`SELECT FROM ${table} WHERE record_id=$1`, [id]))
-        .rowCount
-    )
-      return table;
-  }
-  throw new Error('no table holds the record');
-}
-/** Whether nobody holds this record's row for a change. */
-const freeRow = async (pool: pg.Pool, id: string): Promise<boolean> =>
-  (
-    await pool.query(
-      `SELECT FROM ${await tableOf(pool, id)} WHERE record_id=$1 FOR SHARE SKIP LOCKED`,
+    const { rowCount } = await pool.query(
+      `SELECT FROM ${table} WHERE record_id=$1`,
       [id],
-    )
-  ).rowCount === 1;
+    );
+    if (rowCount) found.push(table);
+  }
+  assert.ok(found.length, 'no table holds the record');
+  return found;
+}
+const tableOf = async (pool: pg.Pool, id: string) =>
+  (await tablesOf(pool, id))[0]!;
