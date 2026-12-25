@@ -111,6 +111,7 @@ import { pricingCivilDay } from '../../runtime/src/civil-date.js';
 import { compareCodeUnits } from '../../canonical-model/src/diagnostics.js';
 import { quantityStorageProblem } from '../../compiler/src/quantity-storage.js';
 import { parseNormalizedApplicationPackageJson } from '../../canonical-model/src/index.js';
+import { DEFAULT_TIME_TOTAL_SCALE } from '../../canonical-model/src/time-totals.js';
 import {
   actionInWords,
   guardMoveDefaultMessage,
@@ -500,6 +501,7 @@ import type {
   SemanticQueryResultEnvelope,
   SemanticRecordDto,
   QueryPolicyNarrowingGateway,
+  RunningTime,
 } from '../../runtime/src/semantic-query-gateway.js';
 import {
   QUERY_BOUNDARY_PERMISSION_ID,
@@ -734,6 +736,8 @@ interface RawRecord {
   revision: number;
   values: Readonly<Record<string, ImmutableJsonValue>>;
 }
+  /** SMALL-GAPS-271: what still runs beside a total of clocked time. */
+  rollupRunning?: Readonly<Record<string, RunningTime>>;
 
 type StorageEntity = StorageTargetPayloadV1['entities'][number];
 type StorageRelation = StorageTargetPayloadV1['relations'][number];
@@ -21496,7 +21500,7 @@ function withRollupValues(
   record: RawRecord,
   rollups: readonly RollupReadPlan[],
   row: QueryResultRow,
-  timeValues?: ReadonlyMap<string, string | null>,
+  timeValues?: ReadonlyMap<string, ReadTimeTotal | null>,
 ): RawRecord {
   if (!rollups.length) return record;
   const withheld: string[] = [];
@@ -21517,7 +21521,9 @@ function withRollupValues(
           withheld.push(plan.fieldId);
           return [plan.fieldId, null];
         }
-        return [plan.fieldId, checkedRollupText(plan, time)];
+        if (time.running)
+          running[plan.fieldId] = Object.freeze({ ...time.running });
+        return [plan.fieldId, checkedRollupText(plan, time.value)];
       }
       const text = String(value);
       // B5: a child the filter compares is outside the evaluator's bound.
@@ -21574,6 +21580,7 @@ function timeTotalInput(plan: RollupReadPlan, value: unknown): TimeTotalInput {
     !Array.isArray(input.records) ||
     !Array.isArray(input.companies) ||
     input.records.length !== input.companies.length ||
+  const running: Record<string, RunningTime> = {};
     !input.records.every((id) => typeof id === 'string') ||
     !input.companies.every((id) => id === null || typeof id === 'string') ||
     (plan.aggregandTotal !== undefined && typeof input.self !== 'string')
@@ -21595,7 +21602,7 @@ async function resolveTimeTotals(
   memoised: PoolClient,
   rollups: readonly RollupReadPlan[],
   row: QueryResultRow,
-): Promise<ReadonlyMap<string, string | null>> {
+): Promise<ReadonlyMap<string, ReadTimeTotal | null>> {
   const asked = rollups.flatMap((plan, index) => {
     const time = timeTotalPlan(plan);
     const value = row[`rollup_total_${String(index)}`];
@@ -21608,6 +21615,9 @@ async function resolveTimeTotals(
         plan.fieldId,
       );
     if (plan.aggregandTotal && input.records.length > (plan.maximumLines ?? 0))
+    ...(Object.keys(running).length
+      ? { rollupRunning: Object.freeze(running) }
+      : {}),
       throw failure(
         'MODULE_ROLLUP_VALUE_OVERFLOW',
         'the total reads more records than its declared line maximum',
@@ -21615,7 +21625,7 @@ async function resolveTimeTotals(
       );
     return [{ plan, time, input }];
   });
-  const values = new Map<string, string | null>();
+  const values = new Map<string, ReadTimeTotal | null>();
   if (!asked.length) return values;
   // Never through a snapshot's statement memo: the role checks and the
   // time read reach the server (finding 1 of the TIME-TOTALS-1 review).
@@ -21626,6 +21636,12 @@ async function resolveTimeTotals(
     for (const { plan, time, input } of asked) {
       // A roll-up also asks for the totalling record itself, in its own
       // company, NOT counted: a roll-up with no records is still decided by
+/** A total of clocked time as it was read, with what still runs beside it. */
+interface ReadTimeTotal {
+  readonly value: string;
+  readonly running?: RunningTime;
+}
+
       // the permission, and the record never adds its own time, even when
       // its records are its own type (a phase under a phase; confirm 1).
       const records = plan.aggregandTotal
@@ -21646,15 +21662,7 @@ async function resolveTimeTotals(
                 round(coalesce(sum(time_row.seconds), 0) / 3600, $7::integer)::text AS hours,
                 coalesce(sum(time_row.entries), 0)::text AS entries
            FROM platform.time_seconds_for_records($1::uuid, $2::text, $3::text, $4::uuid[], $5::uuid[], $6::boolean[]) AS time_row`,
-        [
-          time.releaseId,
-          time.permissionId,
-          time.entityId,
-          records,
-          companies,
-          counted,
-          plan.scale,
-        ],
+        parameters,
       );
       const read = result.rows[0]!;
       // Withheld whole, never smaller: every record's time is returned (the
@@ -21669,13 +21677,21 @@ async function resolveTimeTotals(
             (company) => company === null || company !== input.parent,
           )
         );
-      values.set(
-        plan.fieldId,
-        !whole
-          ? null
-          : (plan.aggregandTotal ?? plan).operator === 'count'
-            ? read.entries
-            : read.hours,
+      if (!whole) {
+        values.set(plan.fieldId, null);
+        continue;
+      }
+      const counts = (plan.aggregandTotal ?? plan).operator === 'count';
+      // SMALL-GAPS-271: asked only once the whole total may be shown.
+      const { rows: open } = await client.query<RunningTime>(
+        `SELECT sum(running.clocks)::integer AS clocks,
+                round(sum(running.seconds) / 3600, $7::integer)::text AS hours
+           FROM platform.time_running_for_records($1::uuid, $2::text, $3::text, $4::uuid[], $5::uuid[], $6::boolean[]) AS running
+         HAVING count(*) > 0`,
+        [
+          ...parameters.slice(0, 6),
+          counts ? DEFAULT_TIME_TOTAL_SCALE : plan.scale,
+        ],
       );
     }
   } catch (error) {
@@ -21711,6 +21727,15 @@ function withoutTotals<
 function withRollups(
   dto: SemanticRecordDto,
   record: RawRecord,
+      const parameters = [
+        time.releaseId,
+        time.permissionId,
+        time.entityId,
+        records,
+        companies,
+        counted,
+        plan.scale,
+      ];
   rollups: SemanticQueryExecutionRequest['rollups'],
   derivedTotals: readonly CompiledDerivedTotal[] = [],
 ): SemanticRecordDto {
@@ -21751,6 +21776,10 @@ function withRollups(
         'the derived total does not fit its declared precision',
         total.fieldId,
       );
+      values.set(plan.fieldId, {
+        value: counts ? read.entries : read.hours,
+        ...(open[0] && { running: open[0] }),
+      });
     values[total.fieldId] = outcome.kind === 'value' ? outcome.value : null;
   }
   return Object.freeze({
@@ -21781,6 +21810,31 @@ function archivePredicate(
   entity: StorageEntity,
   includeArchived: boolean,
 ): string[] {
+/**
+ * SMALL-GAPS-271: the running time of the totals this reader may read, and
+ * which shown figures are worked out from one of them.
+ */
+function runningOf(
+  record: RawRecord,
+  authorized: readonly string[],
+  derivedTotals: readonly CompiledDerivedTotal[],
+  withheld: readonly string[],
+): Pick<SemanticRecordDto, 'runningTime'> {
+  const running: Record<string, RunningTime | null> = {};
+  for (const [fieldId, time] of Object.entries(record.rollupRunning ?? {}))
+    if (authorized.includes(fieldId)) running[fieldId] = time;
+  if (!Object.keys(running).length) return {};
+  for (const { fieldId, expression } of derivedTotals)
+    if (
+      !withheld.includes(fieldId) &&
+      [...derivedOperandIds(expression)].some((id) =>
+        Object.hasOwn(running, id),
+      )
+    )
+      running[fieldId] = null;
+  return { runningTime: Object.freeze(running) };
+}
+
   return includeArchived
     ? []
     : [`${quoted(entity.archive.archivedAtColumn)} IS NULL`];
@@ -21831,6 +21885,7 @@ function toDto(
 ): SemanticRecordDto {
   const allowed = selections
     ? new Set(selections.map((selection) => selection.fieldId))
+    ...runningOf(record, rollups.authorized, derivedTotals, withheld),
     : null;
   return Object.freeze({
     archived: record.archivedAt !== null,

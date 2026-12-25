@@ -284,6 +284,19 @@ export interface SemanticRecordDto {
    * person who may not read what items cost, set or not.
    */
   readonly withheldFieldIds?: readonly string[];
+  /**
+   * SMALL-GAPS-271: beside a total of clocked time, what still runs and is not
+   * in it, by the total's field. Emitted only where a clock is running and the
+   * total itself is shown. `null`: a figure worked out from such a total; the
+   * running time is not in it either, and how much of it that is, is not known.
+   */
+  readonly runningTime?: Readonly<Record<string, RunningTime | null>>;
+}
+
+/** Clocks that are still running, and their hours until now. */
+export interface RunningTime {
+  readonly clocks: number;
+  readonly hours: string;
 }
 
 export interface SemanticQueryResultEnvelope {

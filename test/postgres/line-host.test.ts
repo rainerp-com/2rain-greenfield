@@ -121,9 +121,31 @@ async function read(
     return {
       values: record.values as Record<string, unknown>,
       withheld: record.withheldFieldIds ?? [],
+      running: record.runningTime,
     };
   });
 }
+
+/** What the database itself tells Ben of a clock that runs on the line. */
+const runningRows = (w: TimeWorld, recordId: string) =>
+  w.asRuntime(
+    'buyer',
+    async (client, view) =>
+      (
+        await client.query<{ record: string; clocks: string; seconds: string }>(
+          `SELECT record::text, clocks::text, seconds::text
+             FROM platform.time_running_for_records($1,$2,$3,$4,$5,$6)`,
+          [
+            view.release.releaseId,
+            ENTRIES_PERMISSION(TASK),
+            `${NS}:entity.${TASK}`,
+            [recordId],
+            [COMPANY],
+            [true],
+          ],
+        )
+      ).rows,
+  );
 
 /** Moves the person to a role with every demo grant except `permission`. */
 async function without(
@@ -252,6 +274,62 @@ test('an open clock on a line is not counted, and one person has one clock at a 
   );
   await w.settle();
   assert.equal((await read(w, 'manager', JOB, job)).values[JOB_LINES], '0.50');
+});
+
+test('SMALL-GAPS-271: hours that still run are said beside the total, of the line, of the record and of a figure made of them', async () => {
+  const at = await world();
+  const { w } = at;
+  const job = await w.record(JOB, 'J-RUNNING');
+  const weld = await task(w, job, 'Weld');
+  const grind = await task(w, job, 'Grind');
+  await clocked(at, TASK, weld, 90);
+  await clocked(at, TASK, grind, 45);
+  const running = async (actor: DemoActor, local: string, recordId: string) =>
+    (await read(w, actor, local, recordId)).running;
+  assert.equal(await running('manager', JOB, job), undefined);
+  await at.at(1);
+  assert.equal((await w.clockIn(w.ana, TASK, weld)).state, 'open');
+  await at.at(30);
+  const shown = await read(w, 'manager', JOB, job);
+  assert.equal(shown.values[JOB_LINES], '2.25', 'a running clock was added');
+  const half = { clocks: 1, hours: '0.50' };
+  assert.deepEqual(
+    shown.running,
+    // "All hours" is worked out from the hours of the lines.
+    { [JOB_LINES]: half, [JOB_ALL]: null },
+    'the total left out a running clock without a word',
+  );
+  assert.deepEqual(await running('manager', TASK, weld), {
+    [TASK_HOURS]: half,
+  });
+  assert.equal(await running('manager', TASK, grind), undefined);
+  const restore = await without(w, w.ben, ENTRIES_PERMISSION(TASK));
+  try {
+    for (const [local, recordId] of [
+      [JOB, job],
+      [TASK, weld],
+    ] as const)
+      assert.equal(
+        await running('buyer', local, recordId),
+        undefined,
+        'a running clock was told to somebody who may not see the time',
+      );
+    // The database says nothing either, behind the first check.
+    assert.deepEqual(
+      await runningRows(w, weld),
+      [],
+      'the database told a running clock to somebody without the right',
+    );
+  } finally {
+    await restore();
+  }
+  assert.deepEqual(await runningRows(w, weld), [
+    { record: weld, clocks: '1', seconds: '1800' },
+  ]);
+  await w.settle();
+  const after = await read(w, 'manager', JOB, job);
+  assert.equal(after.values[JOB_LINES], '2.75');
+  assert.equal(after.running, undefined);
 });
 
 /** What Ben reads of a job without `permission`, then with it again. */

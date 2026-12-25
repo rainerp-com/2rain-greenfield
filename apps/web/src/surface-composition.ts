@@ -129,8 +129,8 @@ import {
   SavedDateTimeSchema,
 } from '../../../packages/canonical-model/src/date-time-field.js';
 import {
-  LINE_TIME_TOTAL_NOTE,
-  TIME_TOTAL_OPEN_NOTE,
+  RUNNING_NOT_IN_FIGURE,
+  timeTotalNote,
 } from '../../../packages/canonical-model/src/time-totals.js';
 import { operationMessageRef } from './gateway-error-codes.js';
 import { plainRefusalSentence } from './plain-refusals.js';
@@ -1584,6 +1584,7 @@ export async function loadSurfaceComposition(
         composition.fields,
         data.fields.cells,
         record.withheldFieldIds ?? [],
+        record.runningTime,
       ),
     };
   } catch {
@@ -3136,8 +3137,9 @@ export function lineRemovalWords(
   const hours = line.values[hoursFieldId];
   if (line.withheldFieldIds?.includes(hoursFieldId))
     return `You may not see the time of this line. If hours are clocked on it: ${after[0]!.toLowerCase()}${after.slice(1)}`;
-  return typeof hours === 'string' && /[1-9]/u.test(hours)
-    ? `${hours} hours are clocked on this line. ${after}`
+  const running = line.runningTime?.[hoursFieldId];
+  return typeof hours === 'string' && (running || /[1-9]/u.test(hours))
+    ? `${hours} hours are clocked on this line${running ? ` and ${running.hours} are still running` : ''}. ${after}`
     : null;
 }
 
@@ -9264,7 +9266,8 @@ export async function withTimeClockIndicator<
 /**
  * TIME-TOTALS-1: the record page's cells of totals over clocked time (the
  * record's own, or a roll-up of them): "Hidden" when withheld (never a
- * number), otherwise the value and the note that open clocks are not counted.
+ * number), otherwise the value and the note that open clocks are not counted,
+ * or, while some run, how much runs on them.
  */
 export function clockedTotalCells(
   rollups: readonly {
@@ -9275,6 +9278,7 @@ export function clockedTotalCells(
   columns: readonly { readonly columnId: string; readonly field: string }[],
   cells: Readonly<Record<string, string>>,
   withheld: readonly string[],
+  running: SemanticRecordDto['runningTime'] = {},
 ): Readonly<Record<string, string>> {
   const clocked = new Map(
     rollups
@@ -9286,13 +9290,17 @@ export function clockedTotalCells(
       // LINE-HOST-1: over the record's own lines, a removed line is out too.
       .map((rollup) => [
         rollup.fieldId,
-        rollup.aggregandTotal && rollup.source === undefined
-          ? LINE_TIME_TOTAL_NOTE
-          : TIME_TOTAL_OPEN_NOTE,
+        timeTotalNote(
+          running[rollup.fieldId] ?? undefined,
+          !!rollup.aggregandTotal && rollup.source === undefined,
+        ),
       ]),
   );
   const out: Record<string, string> = { ...cells };
   for (const column of columns) {
+    if (running[column.field] === null && column.columnId in out)
+      out[column.columnId] =
+        `${out[column.columnId]!} · ${RUNNING_NOT_IN_FIGURE}`;
     if (!clocked.has(column.field) || !(column.columnId in out)) continue;
     out[column.columnId] = withheld.includes(column.field)
       ? 'Hidden'

@@ -270,6 +270,7 @@ export function recordWithoutFields(
     ...(record.displayValues
       ? { displayValues: shown(record.displayValues) }
       : {}),
+    ...(record.runningTime ? { runningTime: shown(record.runningTime) } : {}),
     withheldFieldIds: Object.freeze([
       ...new Set([...(record.withheldFieldIds ?? []), ...fieldIds]),
     ]),

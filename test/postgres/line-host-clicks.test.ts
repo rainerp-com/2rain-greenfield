@@ -97,6 +97,26 @@ test('Ana opens a task from the job, clocks in there, writes what was done, and 
       await page.locator('body').innerText(),
       /Clocked in · Paint the frame/u,
     );
+    // SMALL-GAPS-271: what still runs is said on the line, the job and the list.
+    await w.clock('2031-05-06T08:30:00Z');
+    await o.visit(address);
+    assert.match(
+      await o.text(),
+      /Actual hours 0\.00 · 0\.50 still running on 1 open clock, not counted yet\./u,
+    );
+    await o.visit(record);
+    assert.match(
+      await o.text(),
+      /Hours on tasks 0\.00 · 0\.50 still running on 1 open clock, not counted yet\. Removed lines are not counted\. All hours 0 · A clock is still running; its time is not in this yet\./u,
+      'the record leaves out a running clock without a word',
+    );
+    await list('Job');
+    assert.match(
+      await o.text(),
+      /0\.00 \(\+ 0\.50 running\)/u,
+      'the list leaves out a running clock without a word',
+    );
+    await o.visit(address);
     await w.clock('2031-05-06T14:30:00Z');
     await task(o, 'Clock out as Ana Ruiz', { Note: 'Two coats of primer.' });
     await o.visit(address);

@@ -447,4 +447,20 @@ test('TIME-TOTALS-1 record page: a clocked total reads its value and the open-cl
     ),
     { c1: 'Hidden', c2: 'Hidden', c3: 'Unavailable' },
   );
+  // SMALL-GAPS-271: while clocks run the total says how much, also what is
+  // worked out from it; what is hidden says nothing of a clock.
+  const running = {
+    own: { clocks: 1, hours: '0.5' },
+    rolled: { clocks: 2, hours: '1.3' },
+    plain: null,
+  };
+  assert.deepEqual(clockedTotalCells(rollups, columns, cells, [], running), {
+    c1: '1.0 · 0.5 still running on 1 open clock, not counted yet.',
+    c2: '2.5 · 1.3 still running on 2 open clocks, not counted yet.',
+    c3: '7 · A clock is still running; its time is not in this yet.',
+  });
+  assert.equal(
+    clockedTotalCells(rollups, columns, cells, ['own'], running).c1,
+    'Hidden',
+  );
 });
