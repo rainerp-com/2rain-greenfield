@@ -5,6 +5,11 @@ import {
   withoutLeading,
   withoutTrailing,
 } from '../../packages/canonical-model/src/linear-text.js';
+import {
+  exactDecimal,
+  exactUnits,
+} from '../../packages/canonical-model/src/buying-orders.js';
+import { inputValue } from '../../packages/postgres-provider/src/docgen-capability-executor.js';
 import { compareDecimal } from '../../packages/canonical-model/src/document-generation.js';
 import { canonicalDecimalText } from '../../packages/canonical-model/src/line-totals.js';
 import { logicalUnitId } from '../../packages/canonical-model/src/logical-field.js';
@@ -167,4 +172,45 @@ test('the linear forms stay fast on long input', () => {
       'a linear form took ' + String(performance.now() - started) + ' ms',
     );
   }
+});
+
+// SCAN-CLEAN-1: the same trim now serves exact amounts on the server.
+test('exact amounts keep their value, to the character', () => {
+  for (const text of ['-0', '-0.00', '0.00', '10', '100.50', '7', ''])
+    assert.equal(withoutTrailing(text, '0'), text.replace(/0+$/u, ''), text);
+  const amount = {
+    columns: [
+      {
+        canonicalFieldId: 'amount',
+        fieldContract: { fieldKind: 'moneyFieldType' },
+      },
+    ],
+  } as unknown as Parameters<typeof inputValue>[0];
+  for (const [stored, value] of [
+    ['-0', '-0'],
+    ['-0.00', '0'],
+    ['0.00', '0'],
+    ['10', '10'],
+    ['10.00', '10'],
+    ['100.50', '100.5'],
+    ['7', '7'],
+    ['', ''],
+  ] as const)
+    assert.equal(inputValue(amount, 'amount', stored), value, stored);
+  for (const [given, kept] of [
+    ['-0', '0'],
+    ['0.00', '0'],
+    ['10', '10'],
+    ['100.50', '100.5'],
+    ['-2.000', '-2'],
+  ] as const)
+    assert.equal(exactDecimal(exactUnits(given)), kept, given);
+});
+
+test('a long run of zeros is trimmed at once', () => {
+  const zeros = '0'.repeat(200_000);
+  const started = performance.now();
+  assert.equal(withoutTrailing(`1.${zeros}1`, '0'), `1.${zeros}1`);
+  assert.equal(withoutTrailing(`1.${zeros}`, '0'), '1.');
+  assert.ok(performance.now() - started < 500);
 });

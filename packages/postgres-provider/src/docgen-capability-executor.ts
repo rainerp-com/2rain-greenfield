@@ -4,6 +4,7 @@ import {
 } from '../../canonical-model/src/due-again.js';
 import { dateTimeWriteAt } from '../../canonical-model/src/date-time-field.js';
 import { createHash } from 'node:crypto';
+import { withoutTrailing } from '../../canonical-model/src/linear-text.js';
 
 import { givesTimeBack } from '../../canonical-model/src/document-generation-schema.js';
 import type { PoolClient } from 'pg';
@@ -137,7 +138,7 @@ export function inputValue(
       kind === 'quantityFieldType') &&
     value.includes('.')
   ) {
-    const trimmed = value.replace(/0+$/u, '').replace(/\.$/u, '');
+    const trimmed = withoutTrailing(value, '0').replace(/\.$/u, '');
     return trimmed === '-0' ? '0' : trimmed;
   }
   return value;

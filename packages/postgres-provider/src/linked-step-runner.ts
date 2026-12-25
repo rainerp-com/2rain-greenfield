@@ -137,7 +137,8 @@ export class LinkedStepRefusalError extends Error {
   }
 }
 
-/** RFC 4122 name-based UUID (version 5, SHA-1) under a UUID namespace. */
+/** RFC 4122 name-based UUID (version 5, SHA-1) under a UUID namespace.
+ * This is a stored name, not a secret or a signature: it must not change. */
 export function uuidV5(namespace: string, name: string): string {
   const ns = Buffer.from(namespace.replace(/-/gu, ''), 'hex');
   if (ns.length !== 16) throw new TypeError('namespace is not a UUID');
