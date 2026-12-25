@@ -148,6 +148,14 @@ test(
           [tenantId, environmentId, f.principalId, permission, resource],
         );
       const discloseOf = customerDisclosePermission;
+      /** Going live gave the right to show each field a link names. */
+      const forbid = async (field: string) => {
+        const { rowCount } = await f.pool.query(
+          'DELETE FROM platform.current_policy_permission_grants WHERE (tenant_id,environment_id,permission_id)=($1,$2,$3)',
+          [tenantId, environmentId, discloseOf(field)],
+        );
+        assert.ok(rowCount, `nobody could show ${field}`);
+      };
       for (const paper of [signed, answered])
         for (const field of templateFieldIds(paper as never))
           await grant(discloseOf(field), field);
@@ -242,10 +250,7 @@ test(
             job.record,
             version,
           );
-          await f.pool.query(
-            'DELETE FROM platform.current_policy_permission_grants WHERE (tenant_id,environment_id,permission_id)=($1,$2,$3)',
-            [tenantId, environmentId, discloseOf(JOB.agreed)],
-          );
+          await forbid(JOB.agreed);
           assert.equal(
             (await f.read(invite.handle)).rows.length,
             0,
@@ -307,7 +312,8 @@ test(
                 [],
               ),
             );
-          assert.ok((await bundle()).bytes.length);
+          // Who sees all of it gets as far as the seal, which this test has not.
+          await assert.rejects(bundle(), /has no verified seal/u);
           const read = (at: string) =>
             f.pool.query(
               `UPDATE platform.current_policy_permission_grants SET revoked_at=${at} WHERE permission_id=$1`,
@@ -613,6 +619,7 @@ test(
             stagedLink,
           );
           const field = stageField(hire.part);
+          await forbid(field);
           assert.equal(
             (await f.read(seen.handle)).rows.length,
             0,
