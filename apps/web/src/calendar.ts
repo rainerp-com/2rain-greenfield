@@ -199,8 +199,7 @@ export async function calendarSlots(
     listState,
     slots: {
       title: `<h1>${h(surface.label)}</h1>`,
-      savedViews: owner.list.views
-        .filter((v) => !v.open && !v.band && !v.supply && !v.before)
+      savedViews: calendarTabs(owner.list.views)
         .map((v) => link(v.label, { view: v.viewId }))
         .join(' '),
       dateNavigator: nav,
@@ -208,6 +207,16 @@ export async function calendarSlots(
     },
   };
 }
+
+type SavedView = NonNullable<
+  CompiledSurfaceDefinition['list']
+>['views'][number];
+/** The list's views a Calendar can read; another one would end in an error. */
+export const calendarTabs = (views: readonly SavedView[]) =>
+  views.filter(
+    (v) =>
+      !v.open && !v.band && !v.supply && !v.before && !readsLinkedRecords(v),
+  );
 
 async function resourceRowSlots(
   view: RequestRuntimeView,
@@ -548,8 +557,7 @@ async function resourceRowSlots(
     listState: readDeclaredListState(owner.list, url),
     slots: {
       title: '<h1>' + h(surface.label) + '</h1>',
-      savedViews: owner.list.views
-        .filter((v) => !v.open && !v.band && !v.supply && !v.before)
+      savedViews: calendarTabs(owner.list.views)
         .map((v) => link(v.label, { view: v.viewId }))
         .join(' '),
       dateNavigator: nav,
