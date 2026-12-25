@@ -151,6 +151,8 @@ import { billingBindingProblem } from './billing.js';
 import { documentEmailProblem } from '../../canonical-model/src/document-email.js';
 import { changeHistoryProblem } from '../../canonical-model/src/change-history.js';
 import { dueAgainProblem } from '../../canonical-model/src/due-again.js';
+import { firstPageProblem } from '../../canonical-model/src/first-page.js';
+import { stepDeadlineProblem } from '../../canonical-model/src/step-deadline.js';
 import { documentGenerationProblems } from '../../canonical-model/src/document-generation.js';
 import {
   WorkflowGrantBindingError,
@@ -821,6 +823,24 @@ function compileApplicationInternal(
             dueProblem.subject,
           ),
           rule: dueProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // FIRST-PAGE-1: the same two checks Customize apply calls.
+  const deadline = stepDeadlineProblem(packageRevision);
+  const page = firstPageProblem(packageRevision);
+  if (deadline || page)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            deadline ? '$.stepDeadlines' : '$.firstPages',
+            deadline?.subject ?? page!.subject,
+          ),
+          rule: deadline?.message ?? page!.rule,
         },
       ],
       maximumDiagnostics,

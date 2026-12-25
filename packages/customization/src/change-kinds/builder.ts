@@ -64,6 +64,14 @@ export function changeKindFormInput(
         .map((o) => o.value);
       continue;
     }
+    if (field.control === 'ordered') {
+      // An empty place is left out; the others keep their order.
+      values[field.name] = Array.from(
+        { length: field.places ?? 0 },
+        (_, at) => form[`${field.name}:${String(at + 1)}`] ?? '',
+      ).filter((value) => value !== '');
+      continue;
+    }
     // A browser sends the line breaks of a text box as CRLF.
     const value =
       field.control === 'textarea'

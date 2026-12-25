@@ -81,6 +81,8 @@ import { openItemSchemas } from './open-item-schema.js';
 import { documentEmailSchemas } from './document-email-schema.js';
 import { changeHistorySchemas } from './change-history.js';
 import { dueAgainSchemas } from './due-again-schema.js';
+import { firstPageSchemas } from './first-page.js';
+import { stepDeadlineSchemas } from './step-deadline.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
 import { documentMatchSchemas } from './document-match-schema.js';
 import { postingRuleSchemas } from './posting-rule-schema.js';
@@ -3683,6 +3685,8 @@ const documentMatches = documentMatchSchemas(CanonicalIdSchema);
 // X5-DOCGEN: one record raises another (declared generations).
 const documentGenerations = documentGenerationSchemas(CanonicalIdSchema);
 const dueAgain = dueAgainSchemas(CanonicalIdSchema);
+const firstPages = firstPageSchemas(CanonicalIdSchema);
+const stepDeadlines = stepDeadlineSchemas(CanonicalIdSchema);
 // HISTORY-1: the record types whose page lists its changes.
 const changeHistory = changeHistorySchemas(CanonicalIdSchema);
 // SEND-MAIL-1: which documents can be sent by email.
@@ -4213,6 +4217,8 @@ const v6NormalizedShape = {
   ...documentMatches,
   ...documentGenerations,
   ...dueAgain,
+  ...firstPages,
+  ...stepDeadlines,
   ...changeHistory,
   ...documentEmails,
   ...postingRules,
@@ -4405,6 +4411,8 @@ const v6AuthoredShape = {
   ...documentMatches,
   ...documentGenerations,
   ...dueAgain,
+  ...firstPages,
+  ...stepDeadlines,
   ...changeHistory,
   ...documentEmails,
   ...postingRules,

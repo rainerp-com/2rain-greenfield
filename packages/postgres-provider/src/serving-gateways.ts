@@ -53,6 +53,8 @@ import {
   type OpenAccountsRelease,
 } from './open-accounts.js';
 import { createDueAgainGateway } from './due-again-read.js';
+import { createHeldRolesGateway } from './held-roles-read.js';
+import { createStepLateGateway } from './step-late-read.js';
 import { recordChangesRead } from './record-changes-read.js';
 import { chargesSoFar } from './charge-so-far.js';
 import { createRecordMergeGateway } from './record-merge.js';
@@ -756,6 +758,14 @@ export function composeServingGateways(
     queryGateway,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
   });
+  // FIRST-PAGE-1: what is late, and which roles a person holds.
+  const stepLate = createStepLateGateway({
+    pool: runtimePool,
+    queryGateway,
+    policy: async (view) => (await servingFor(view.release.releaseId)).policy,
+    storage: async (releaseId) => (await servingFor(releaseId)).storage,
+  });
+  const heldRoles = createHeldRolesGateway(runtimePool);
   // HISTORY-1: who changed what on a record, where its type asks for it.
   const recordChanges = recordChangesRead({
     pool: runtimePool,
@@ -790,6 +800,8 @@ export function composeServingGateways(
     viewer,
     openAccounts,
     dueAgain,
+    stepLate,
+    heldRoles,
     recordChanges,
     recordMerges,
     recordNumbers,
@@ -1033,6 +1045,13 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
   ): ReturnType<SemanticQueryGateway['authorizeWholeTypes']> {
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.authorizeWholeTypes(...args));
+  }
+
+  override async authorizeOwnOrWholeType(
+    ...args: Parameters<SemanticQueryGateway['authorizeOwnOrWholeType']>
+  ): ReturnType<SemanticQueryGateway['authorizeOwnOrWholeType']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.authorizeOwnOrWholeType(...args));
   }
 
   override async invokeOpenItemDetail(

@@ -801,6 +801,44 @@ function declaresPrimaryAction(surface: CompiledSurfaceDefinition): boolean {
   );
 }
 
+/** The first rows of the list a tile opens; a tile without them is its link. */
+export function renderQueuePreview(
+  tile: LauncherTile,
+  present?: Parameters<typeof declaredCellText>[2],
+): string {
+  if (!tile.preview)
+    return `<section class="panel launcher-queue-preview" aria-label="${h(tile.label)}"><header class="panel__heading"><h2>${h(tile.label)}</h2><a href="${h(tile.href)}">View queue</a></header></section>`;
+  const preview = tile.preview!;
+  // RUNNING-CHARGE: a queue preview reads no charge, and no total.
+  const columns = orderedColumns(preview.list, preview.viewId).filter(
+    (column) => !column.charge && !column.total,
+  );
+  const body =
+    preview.rows === null
+      ? '<p role="status">Queue rows are unavailable. Open the queue to try again.</p>'
+      : preview.rows.length === 0
+        ? '<p>No work is waiting in this queue.</p>'
+        : `<div class="data-table-wrap"><table><thead><tr>${columns.map((column) => `<th scope="col">${h(column.label)}</th>`).join('')}</tr></thead><tbody>${preview.rows
+            .map(
+              ({ record, href }) =>
+                `<tr data-record-id="${h(record.recordId)}">${columns
+                  .map((column) => {
+                    const value = h(
+                      declaredCellText(
+                        column,
+                        record,
+                        present,
+                        preview.withoutLabels,
+                      ) ?? '—',
+                    );
+                    return `<td data-column-label="${h(column.label)}">${column.role === 'title' ? `<a class="record-link" href="${h(href)}">${value}</a>` : value}</td>`;
+                  })
+                  .join('')}</tr>`,
+            )
+            .join('')}</tbody></table></div>`;
+  return `<section class="panel launcher-queue-preview" aria-label="${h(tile.label)}"><header class="panel__heading"><h2>${h(tile.label)}</h2><a href="${h(tile.href)}">View queue</a></header>${body}</section>`;
+}
+
 /** The decision: one large tile per declared destination, with its count. */
 export function renderLauncherTiles(
   surface: CompiledSurfaceDefinition,
@@ -816,37 +854,7 @@ export function renderLauncherTiles(
   );
   const previews = data.tiles
     .filter((tile) => tile.preview)
-    .map((tile) => {
-      const preview = tile.preview!;
-      // RUNNING-CHARGE: a queue preview reads no charge, and no total.
-      const columns = orderedColumns(preview.list, preview.viewId).filter(
-        (column) => !column.charge && !column.total,
-      );
-      const body =
-        preview.rows === null
-          ? '<p role="status">Queue rows are unavailable. Open the queue to try again.</p>'
-          : preview.rows.length === 0
-            ? '<p>No work is waiting in this queue.</p>'
-            : `<div class="data-table-wrap"><table><thead><tr>${columns.map((column) => `<th scope="col">${h(column.label)}</th>`).join('')}</tr></thead><tbody>${preview.rows
-                .map(
-                  ({ record, href }) =>
-                    `<tr data-record-id="${h(record.recordId)}">${columns
-                      .map((column) => {
-                        const value = h(
-                          declaredCellText(
-                            column,
-                            record,
-                            present,
-                            preview.withoutLabels,
-                          ) ?? '—',
-                        );
-                        return `<td data-column-label="${h(column.label)}">${column.role === 'title' ? `<a class="record-link" href="${h(href)}">${value}</a>` : value}</td>`;
-                      })
-                      .join('')}</tr>`,
-                )
-                .join('')}</tbody></table></div>`;
-      return `<section class="panel launcher-queue-preview" aria-label="${h(tile.label)}"><header class="panel__heading"><h2>${h(tile.label)}</h2><a href="${h(tile.href)}">View queue</a></header>${body}</section>`;
-    })
+    .map((tile) => renderQueuePreview(tile, present))
     .join('');
   const starter = data.starter ? starterInvitePanel(data.starter) : '';
   // Every tile left out: the page says so instead of showing nothing.

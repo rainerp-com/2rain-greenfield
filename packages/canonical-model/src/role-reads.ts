@@ -59,6 +59,8 @@ const WITHHELD: readonly RegExp[] = [
   // A report that reads it is withheld whole; this is what a report may use.
   /^entities\[\]\.reportSource\.amounts\[\]\.(?:fieldId|currency\.fieldId)$/u,
   /^surfaces\[\]\.report\.body\.(?:dimensions|operands|filters)\[\]\.fieldId$/u,
+  // FIRST-PAGE-1: Late leaves out a rule by a date this person may not see.
+  /^stepDeadlines\[\]\.by\.fieldId$/u,
 ];
 
 /** Values worked out from a field: hidden with it, wherever they stand. */
@@ -90,6 +92,8 @@ const OWN_PARTS: ReadonlySet<string> = new Set([
   'relations',
   'rollups',
   'stateMachines',
+  // FIRST-PAGE-1: Late asks whose the record is, in its SQL.
+  'stepDeadlines',
   'storageMappings',
   'surfaces',
 ]);
@@ -230,6 +234,7 @@ const PART_WORDS: Readonly<Record<string, string>> = {
   documentTemplateRevisions: 'a printed paper',
   dueRules: 'a rule for what is due again',
   entities: 'the figures offered to reports',
+  firstPages: 'the first page of a role',
   formulaRules: 'a check made when a record is saved',
   ledgerDimensions: 'the books',
   lineFills: 'lines filled from a list',
@@ -247,6 +252,7 @@ const PART_WORDS: Readonly<Record<string, string>> = {
   queries: 'the search for records',
   resolvedValues: 'a price or value looked up on another record',
   stateMachines: 'an action, its condition or its approval',
+  stepDeadlines: 'the day a stage must be done by',
   workflows: 'an automatic step',
 };
 

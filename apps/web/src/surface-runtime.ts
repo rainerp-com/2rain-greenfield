@@ -72,6 +72,17 @@ import {
   readDueAsk,
   type DuePageGateway,
 } from './due-again.js';
+import {
+  FIRST_PAGE_PARAMETER,
+  firstPageParts,
+  firstPagesFor,
+  rememberFirstPage,
+  rememberedFirstPage,
+  type HeldRolesPageGateway,
+} from './first-page.js';
+import { lateHref, type LatePageGateway } from './step-late.js';
+import { declaresFirstPages } from '../../../packages/canonical-model/src/first-page.js';
+import { declaresStepDeadlines } from '../../../packages/canonical-model/src/step-deadline.js';
 import { billedSoFar } from '../../../packages/canonical-model/src/bill-share.js';
 import type { CreditsWaiting } from '../../../packages/canonical-model/src/credits-waiting.js';
 import {
@@ -316,6 +327,9 @@ import {
   workspaceSearch,
   resolveWorkspaceEntry,
   type WorkspaceEntry,
+  rememberCompany,
+  rememberedCompany,
+  workspacePrincipalKey,
 } from './workspace-entry.js';
 import { documentEditor } from './document-editor.js';
 import {
@@ -515,6 +529,8 @@ import {
   mergedNoticeHtml,
   openAccountsBody,
   duePageBody,
+  firstPageBody,
+  latePageBody,
   taxSettingsBody,
   giveNumbersBody,
   recordMergeBody,
@@ -1383,6 +1399,9 @@ export interface SurfaceRuntimeGateways {
   readonly openAccounts?: OpenAccountsPageGateway;
   /** SERVICE-DUE-1: what is due again, worked out when read. */
   readonly dueAgain?: DuePageGateway;
+  /** FIRST-PAGE-1: what is late, and which roles this person holds. */
+  readonly stepLate?: LatePageGateway;
+  readonly heldRoles?: HeldRolesPageGateway;
   /** HISTORY-1: who changed what on a record; null where nobody asked for it. */
   readonly recordChanges?: RecordChangesGateway;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
@@ -1719,6 +1738,13 @@ async function renderSurfaceRuntimeWithDataInContext(
     await reads?.finishReads();
     return render();
   };
+  const first = await renderFirstPage(
+    view,
+    new URL(requestUrl, 'http://surface.local'),
+    gateways,
+    reads?.finishReads,
+  );
+  if (first) return first;
   const chosen = selectSurface(view, requestUrl);
   const selection =
     'statusCode' in chosen
@@ -16625,6 +16651,151 @@ export async function renderDue(
   });
 }
 
+/** FIRST-PAGE-1: what is late in one company, the oldest first. */
+export async function renderLate(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: Pick<
+    SurfaceRuntimeGateways,
+    'stepLate' | 'queryGateway' | 'taxSettings'
+  >,
+): Promise<SurfaceRuntimeResponse> {
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  await loadShellMenu(view, gateways);
+  if (!gateways.stepLate || url.searchParams.getAll('company').length > 1)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const companies = await openAccountsCompanies(view, gateways.queryGateway);
+  const company =
+    url.searchParams.get('company')?.trim() ||
+    (companies.length === 1 ? companies[0]!.recordId : null);
+  const answer = company
+    ? await gateways.stepLate.read(view as never, { company })
+    : null;
+  return Object.freeze({
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      null,
+      latePageBody(company, answer, companies, {
+        surfaces: selection.surfaces,
+        view,
+        ...(company && { legalEntitySelection: [company] }),
+      }),
+      null,
+      false,
+      null,
+      'Late',
+    ),
+    statusCode:
+      !answer || answer.kind === 'late' || answer.kind === 'undeclared'
+        ? 200
+        : answer.kind === 'unavailable'
+          ? 404
+          : 503,
+  });
+}
+
+/**
+ * FIRST-PAGE-1: the page the company made for a role of this person, at `/`
+ * and at its own address; null where Today is what opens: no role with a page,
+ * or no part of it that is theirs to see.
+ */
+async function renderFirstPage(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: SurfaceRuntimeGateways,
+  finishReads: (() => Promise<void>) | undefined,
+): Promise<SurfaceRuntimeResponse | null> {
+  const asked = url.searchParams.get(FIRST_PAGE_PARAMETER);
+  if (
+    !gateways.heldRoles ||
+    (url.search !== '' && asked === null) ||
+    !declaresFirstPages(view.projections.surface.payload)
+  )
+    return null;
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return null;
+  const companies = await openAccountsCompanies(view, gateways.queryGateway);
+  const known = (id: string | null | undefined) =>
+    companies.find(({ recordId }) => recordId === id)?.recordId;
+  const wanted = url.searchParams.get('company');
+  if (wanted && !known(wanted))
+    return renderApplicationDiagnostic(422, {
+      code: 'WORKSPACE_COMPANY_UNAVAILABLE',
+    });
+  if (wanted) rememberCompany(view, wanted);
+  const company =
+    known(wanted) ??
+    known(rememberedCompany(view)) ??
+    companies[0]?.recordId ??
+    null;
+  const pages = firstPagesFor(
+    view,
+    await gateways.heldRoles.read(view as never, company),
+  );
+  const person = workspacePrincipalKey(view);
+  if (asked && pages.some((one) => one.roleKey === asked))
+    rememberFirstPage(person, asked);
+  const page =
+    pages.find((one) => one.roleKey === asked) ??
+    pages.find((one) => one.roleKey === rememberedFirstPage(person)) ??
+    pages[0];
+  if (!page) return null;
+  const parts = await firstPageParts(
+    view,
+    page,
+    selection.surfaces,
+    company,
+    gateways,
+    gateways.clock?.() ?? new Date(),
+  );
+  if (parts.length === 0) return null;
+  await loadShellMenu(view, gateways);
+  await finishReads?.();
+  const href = (roleKey: string) =>
+    '/?' +
+    new URLSearchParams({
+      [FIRST_PAGE_PARAMETER]: roleKey,
+      ...(company && { company }),
+    }).toString();
+  const landing = landingSurface(selection.navigation, selection.surfaces);
+  return Object.freeze({
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      null,
+      firstPageBody(
+        page.label,
+        pages.map(({ roleKey, label }) => ({
+          label,
+          href: href(roleKey),
+          current: roleKey === page.roleKey,
+        })),
+        parts,
+        view,
+      ),
+      landing && company
+        ? Object.freeze({
+            options: companies,
+            parameterId: 'company',
+            preservedParameters: Object.freeze([
+              Object.freeze([FIRST_PAGE_PARAMETER, page.roleKey] as const),
+            ]),
+            selectedRecordId: company,
+            targetSurfaceId: landing.surfaceId,
+          })
+        : null,
+      false,
+      null,
+      page.label,
+    ),
+    statusCode: 200,
+  });
+}
+
 /** The record page of one record, for the merge page's links. */
 function mergeRecordLink(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -17588,6 +17759,10 @@ function shellDocument(
   const due = dueAgainOf(view.projections.surface.payload).rules.length
     ? `<a href="${escapeHtml(dueHref({ company: workspaceContext?.selectedRecordId ?? null }))}">Due</a>`
     : '';
+  // FIRST-PAGE-1.
+  const late = declaresStepDeadlines(view.projections.surface.payload)
+    ? `<a href="${escapeHtml(lateHref(workspaceContext?.selectedRecordId ?? null))}">Late</a>`
+    : '';
   // SALES-TAX-T2: named only for a person who may open it.
   const salesTax = loadedShellMenus.get(view)?.salesTax
     ? `<a href="${escapeHtml(taxHref())}">${TAX_TITLE}</a>`
@@ -17632,7 +17807,7 @@ function shellDocument(
           ${launcher ? renderShellSearch(view, launcher, workspaceContext) : ''}
           <details class="shell-account"><summary aria-label="Account and diagnostics"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span></summary><div class="shell-account__menu">
           <div class="principal" aria-label="Signed-in principal">Signed in</div>
-          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${timeClock ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${due}${salesTax}
+          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${timeClock ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${due}${late}${salesTax}
           <details class="shell-diagnostics"><summary>Diagnostics</summary><dl><dt>Tenant</dt><dd>${escapeHtml(view.tenantId)}</dd><dt>Environment</dt><dd>${escapeHtml(view.environmentId)}</dd><dt>Principal</dt><dd>${escapeHtml(view.principalId)}</dd><dt>Pinned release</dt><dd>${escapeHtml(view.release.releaseId)}</dd><dt>Release root</dt><dd>${escapeHtml(view.release.contentHash)}</dd><dt>Fence</dt><dd>${view.pointer.fence}</dd></dl></details>
           </div></details>
         </header>

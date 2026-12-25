@@ -707,6 +707,22 @@ function normalizeParsed(
           }))
           .sort((left, right) => compareCodeUnits(left.id, right.id)),
       }),
+    // FIRST-PAGE-1: emitted only when declared; the order of the parts is the
+    // company's own and stays.
+    ...(authored.languageVersion === 'v6' &&
+      authored.firstPages && {
+        firstPages: [...authored.firstPages].sort((left, right) =>
+          compareCodeUnits(left.roleKey, right.roleKey),
+        ),
+      }),
+    ...(authored.languageVersion === 'v6' &&
+      authored.stepDeadlines && {
+        stepDeadlines: [...authored.stepDeadlines].sort(
+          (left, right) =>
+            compareCodeUnits(left.entityId, right.entityId) ||
+            compareCodeUnits(left.stateId, right.stateId),
+        ),
+      }),
     // HISTORY-1: emitted only when declared, so omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&
       authored.changeHistories && {

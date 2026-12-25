@@ -195,13 +195,15 @@ export const BLOCKS = {
       'unNarrowPermission',
       'saveStaffRole',
       'declareRoleReads',
+      'declareFirstPage',
     ],
     engines: [],
   },
   assist: { label: 'Assistant', kinds: [], engines: [] },
   due: {
     label: 'Due again and meters',
-    kinds: ['addMeterReading', 'declareDue'],
+    // FIRST-PAGE-1: by when a stage must be done is worked out as this is.
+    kinds: ['addMeterReading', 'declareDue', 'declareStepDeadline'],
     engines: [],
   },
 } as const satisfies Record<string, Block>;

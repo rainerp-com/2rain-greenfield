@@ -1360,6 +1360,34 @@ export class SemanticQueryGateway {
     return read && { scope };
   }
 
+  /**
+   * FIRST-PAGE-1: as `authorizeWholeTypes`, for one type, but a person kept to
+   * their own records is answered with the conditions that keep them to those.
+   * Whoever asks puts every condition into the statement.
+   */
+  async authorizeOwnOrWholeType(
+    view: IssuedRequestRuntimeView,
+    list: { readonly queryId: string; readonly entityId: string },
+    company: string,
+  ) {
+    assertRequestRuntimeView(view);
+    const scope = await issueLegalEntityReadScope(this.currentPolicy, view, [
+      company,
+    ]);
+    const own =
+      (await ownRecordsFor(this.currentPolicy, view, [company])).get(
+        list.entityId,
+      ) ?? [];
+    const read = await this.#authorizeWholeLists(
+      view,
+      [{ ...list, fields: [], party: false }],
+      company,
+      [],
+      own.length > 0,
+    );
+    return read && { scope, own };
+  }
+
   /** Every list, whole, by its own grants plus `own`; null withholds all. */
   async #authorizeWholeLists(
     view: IssuedRequestRuntimeView,
@@ -1371,11 +1399,14 @@ export class SemanticQueryGateway {
     }[],
     company: string,
     own: readonly string[],
+    /** The caller itself keeps the person to their own records. */
+    keptToOwn = false,
   ) {
     let partyCompanyIds: readonly string[] | null = null;
     let maximumFacts: number = REPORT_READER_POLICY.facts;
     const restricted = await ownRecordsFor(this.currentPolicy, view, [company]);
-    if (inputs.some(({ entityId }) => restricted.has(entityId))) return null;
+    if (!keptToOwn && inputs.some(({ entityId }) => restricted.has(entityId)))
+      return null;
     for (const input of inputs) {
       const list = registeredQueryFromPinnedView(view, input.queryId);
       if (

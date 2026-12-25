@@ -10,6 +10,8 @@ import { calendarView } from './calendar-view.js';
 import { resourceRowsView } from './resource-rows-view.js';
 import { timelineView } from './timeline-view.js';
 import { bookingSet } from './booking-set.js';
+import { firstPageKind } from './declare-first-page.js';
+import { stepDeadlineKind } from './declare-step-deadline.js';
 import { changeHistoryKind } from './declare-change-history.js';
 import { buyingOrdersKind } from './declare-buying-orders.js';
 import { numberingKind } from './declare-numbering.js';
@@ -32,6 +34,8 @@ import { roleReadsKind } from './declare-role-reads.js';
 export * from './descriptor.js';
 export * from './builder.js';
 export { boardView, calendarView, resourceRowsView, timelineView, bookingSet };
+export { firstPageKind } from './declare-first-page.js';
+export { stepDeadlineKind } from './declare-step-deadline.js';
 export { changeHistoryKind } from './declare-change-history.js';
 export { buyingOrdersKind } from './declare-buying-orders.js';
 export { numberingKind } from './declare-numbering.js';
@@ -80,6 +84,8 @@ export const CHANGE_KINDS = Object.freeze([
   clockStagesKind,
   timeCorrectionsKind,
   dayClockKind,
+  firstPageKind,
+  stepDeadlineKind,
 ] as const);
 
 export type DescribedChangeKind = (typeof CHANGE_KINDS)[number]['kind'];

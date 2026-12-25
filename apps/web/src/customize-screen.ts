@@ -8534,6 +8534,19 @@ export function renderChangeKindForm(
               `<label><input type="checkbox" name="${h(`${field.name}:${o.value}`)}" value="yes"> ${h(o.label)}</label>`,
           )
           .join('')}</fieldset>`;
+      if (field.control === 'ordered') {
+        const now = field.chosen?.(offer) ?? [];
+        return `<fieldset><legend>${h(field.label)}</legend>${Array.from(
+          { length: field.places ?? 0 },
+          (_, at) =>
+            `<label>${String(at + 1)}. <select name="${h(`${field.name}:${String(at + 1)}`)}"><option value="">Nothing</option>${options
+              .map(
+                (o) =>
+                  `<option value="${h(o.value)}"${o.value === now[at] ? ' selected' : ''}>${h(o.label)}</option>`,
+              )
+              .join('')}</select></label>`,
+        ).join('')}</fieldset>`;
+      }
       if (field.control === 'select')
         return `<label>${h(field.label)} <select name="${h(field.name)}"${field.required ? ' required' : ''}><option value="">Choose…</option>${options
           .map((o) => `<option value="${h(o.value)}">${h(o.label)}</option>`)

@@ -1620,6 +1620,10 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // READ-SCOPE-1: the same form, linked from the Customize page; parity is
   // asserted in role-reads.test.ts.
   'declareRoleReads',
+  // FIRST-PAGE-1: the same form, linked from the Customize page; parity is
+  // asserted in first-page-customize.test.ts.
+  'declareFirstPage',
+  'declareStepDeadline',
   // CLOCK-FIX-1: the same form, linked from the Customize page; parity is
   // asserted in declare-clock-stages-customize.test.ts.
   'declareClockStages',

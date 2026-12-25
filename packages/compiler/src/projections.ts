@@ -16,6 +16,17 @@ import {
   declaresDueAgain,
 } from '../../canonical-model/src/due-again.js';
 import {
+  FIRST_PAGE_SURFACE_READER,
+  declaresFirstPages,
+  firstPageRoles,
+  firstPagesOf,
+} from '../../canonical-model/src/first-page.js';
+import {
+  STEP_DEADLINE_SURFACE_READER,
+  bindStepDeadlines,
+  declaresStepDeadlines,
+} from '../../canonical-model/src/step-deadline.js';
+import {
   compiledMoveConditions,
   doneByOwnStep,
   type MoveConditionDefinition,
@@ -1220,6 +1231,25 @@ export function lowerBaseProjectionPayloads(
     surface.payload = {
       ...(surface.payload as object),
       dueAgain: bindDueAgain(verificationPackageRevision),
+    };
+  }
+  // FIRST-PAGE-1: the pages of the roles, and the days stages are due by.
+  if (
+    declaresFirstPages(verificationPackageRevision) ||
+    declaresStepDeadlines(verificationPackageRevision)
+  ) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      ...(declaresFirstPages(verificationPackageRevision) && {
+        firstPages: firstPagesOf(verificationPackageRevision),
+        firstPageRoles: firstPageRoles(verificationPackageRevision),
+      }),
+      ...(declaresStepDeadlines(verificationPackageRevision) && {
+        stepDeadlines: bindStepDeadlines(verificationPackageRevision),
+      }),
     };
   }
   // HISTORY-1: the types whose page lists its changes, with every name the
@@ -2450,6 +2480,9 @@ function surfaceManifestPayload(
       : 0,
     // BUY-FROM-LIST-1: an older reader refuses the List's new key.
     buyingOrdersDeclared(original) ? BUYING_ORDER_SURFACE_READER : 0,
+    // FIRST-PAGE-1: an older reader would open Today and count nothing late.
+    declaresFirstPages(original) ? FIRST_PAGE_SURFACE_READER : 0,
+    declaresStepDeadlines(original) ? STEP_DEADLINE_SURFACE_READER : 0,
     hidesFillFromFile(original.surfaces) ? LAYOUT_FILL_SURFACE_READER : 0,
     original.surfaces.some((s) => s.archetype === 'board')
       ? BOARD_READER

@@ -1866,6 +1866,30 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
   },
+  // FIRST-PAGE-1: a list the destination took away cannot stand on a page.
+  declareFirstPage: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: {
+      kind: 'declareFirstPage',
+      roleKey: 'mechanic-driver',
+      parts: [`list ${id('surface.custom_repair_order_list')}`],
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('surface.custom_repair_order_list'),
+  },
+  declareStepDeadline: {
+    source: clockedRepairOrders,
+    conflict: retiredClockedRepairOrders,
+    change: {
+      kind: 'declareStepDeadline',
+      entity: id('entity.custom_repair_order'),
+      state: id('state.custom_repair_order_open'),
+      days: '2',
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
+  },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 
 test('booking rules replay active and retired over label edits, a new field and a list arrangement', async () => {

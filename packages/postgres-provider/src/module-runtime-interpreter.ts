@@ -20363,6 +20363,21 @@ function ownRecordsPredicate(
           AND ${qualified(owner, plan.personColumn)} = ${person})`;
 }
 
+/** FIRST-PAGE-1: the same condition for a read beside this one, by a type's
+ * plan as the gateway gives it. */
+export const ownRecordsCondition = (
+  storage: StorageTargetPayloadV1,
+  plan: OwnRecordsPlan,
+  values: unknown[],
+  tableAlias: string,
+): string =>
+  ownRecordsPredicate(
+    requiredEntity(storage, plan.entityId),
+    resolveOwnRecords(storage, plan),
+    values,
+    tableAlias,
+  );
+
 function renderQueryFilterPlan(
   entity: StorageEntity,
   plan: QueryFilterLoweringPlan,

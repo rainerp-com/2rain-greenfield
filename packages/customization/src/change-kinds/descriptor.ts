@@ -68,13 +68,17 @@ export interface ChangeKindBuilderField {
   /** The drafter input key the field fills. */
   readonly name: string;
   readonly label: string;
-  readonly control: 'text' | 'textarea' | 'select' | 'checkboxes';
+  /** `ordered`: so many choices, one under the other, kept in that order. */
+  readonly control: 'text' | 'textarea' | 'select' | 'checkboxes' | 'ordered';
   readonly required?: boolean;
   readonly maxLength?: number;
   /** For select and checkboxes: the listed choices of one target offer. */
   readonly options?: (
     offer: unknown,
   ) => readonly { readonly value: string; readonly label: string }[];
+  /** For ordered: how many places, and what stands in them now. */
+  readonly places?: number;
+  readonly chosen?: (offer: unknown) => readonly string[];
 }
 
 /** A target key and the offers of exactly that key's type. */

@@ -1,0 +1,399 @@
+/**
+ * FIRST-PAGE-1: what is late, worked out when somebody looks. Reads only, in
+ * one READ ONLY snapshot; no job, no stored date and no message, so a
+ * corrected date, a closed day entered later or a changed stage corrects the
+ * answer at once.
+ *
+ * - Who sees what: the right to the list of the type, and to the list of the
+ *   closed days a rule counts with. A role kept to its own records gets those
+ *   alone, in the statement. A rule by a date hidden from the person is left
+ *   out. What is left out is counted, never named.
+ * - When a stage began: the latest accepted change that brought the record
+ *   into the stage it is in; a record that never moved began when it was made.
+ */
+import type { Pool, PoolClient } from 'pg';
+
+import {
+  LATE_PAGE,
+  boundStepDeadlines,
+  daysBetween,
+  lateParts,
+  stepDueDay,
+  type BoundStepDeadline,
+  type ClosedDays,
+  type LateAnswer,
+  type LateRow,
+} from '../../canonical-model/src/step-deadline.js';
+import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
+import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
+import { fieldsWithheldFrom } from '../../runtime/src/agreed-prices.js';
+import { REPORT_READER_POLICY } from '../../runtime/src/declared-report.js';
+import {
+  legalEntityIdsFromIssuedReadScope,
+  trustedContextForRequestRuntimeView,
+  type CurrentPolicyGateway,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
+import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import { currentPolicyVersionOf } from './current-policy.js';
+import { activeReportCompany } from './grouped-report.js';
+import { dueStorage } from './meter-readings.js';
+import {
+  auditFieldId,
+  ownRecordsCondition,
+  verifyReportAuthority,
+  withModuleRuntimeRole,
+} from './module-runtime-interpreter.js';
+import { companyAccountHorizon } from './open-item-detail.js';
+import { withReportReadSnapshot } from './report-read-snapshot.js';
+import { withTrustedRequestTransaction } from './request-context.js';
+
+export interface StepLateGateway {
+  read(
+    view: RequestRuntimeView,
+    request: { readonly company: string },
+  ): Promise<LateAnswer>;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+/** Records of one stage, and closed days, read at most: with more nothing is
+ * told, never a part shown as the whole. */
+const RECORDS = 20_000;
+const CLOSED_DAYS = 5_000;
+
+const tooLate = (error: unknown) =>
+  error instanceof Error && 'code' in error && error.code === '57014';
+class Withheld extends Error {}
+class TooMany extends Error {}
+
+interface Waiting {
+  readonly id: string;
+  readonly title: string | null;
+  readonly day: string | null;
+}
+
+/** The records of one stage; by a date only those that day has come for, and
+ * those without one. */
+async function waitingIn(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  rule: BoundStepDeadline,
+  own: readonly OwnRecordsPlan[],
+  company: string,
+  today: string,
+): Promise<readonly Waiting[]> {
+  const at = dueStorage(storage, rule.entityId);
+  const day =
+    rule.by.kind === 'field'
+      ? `r.${at.column(rule.by.fieldId)}::date`
+      : 'NULL::date';
+  const values: unknown[] = [company, rule.stateId];
+  const conditions = own.map(
+    (plan) => ` AND ${ownRecordsCondition(storage, plan, values, 'r')}`,
+  );
+  if (rule.by.kind === 'field') {
+    values.push(today);
+    conditions.push(
+      ` AND (${day} IS NULL OR ${day} <= $${String(values.length)}::date)`,
+    );
+  }
+  const { rows } = await client.query<Waiting>(
+    `SELECT r.${at.id}::text AS id, r.${at.column(rule.titleFieldId)}::text AS title,
+            to_char(${day}, 'YYYY-MM-DD') AS day
+       FROM ${at.table} r
+      WHERE ${at.live('r')} AND r.${at.column(rule.stateFieldId)} = $2${conditions.join('')}
+      LIMIT ${String(RECORDS + 1)}`,
+    values,
+  );
+  if (rows.length > RECORDS) throw new TooMany();
+  return rows;
+}
+
+async function closedDays(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  closed: {
+    entityId: string;
+    fromFieldId: string;
+    toFieldId?: string | undefined;
+  },
+  company: string,
+): Promise<readonly ClosedDays[]> {
+  const at = dueStorage(storage, closed.entityId);
+  const text = (id: string) =>
+    `to_char(r.${at.column(id)}::date, 'YYYY-MM-DD')`;
+  const { rows } = await client.query<ClosedDays>(
+    `SELECT ${text(closed.fromFieldId)} AS "from", ${closed.toFieldId === undefined ? 'NULL' : text(closed.toFieldId)} AS "to"
+       FROM ${at.table} r
+      WHERE ${at.live('r')} AND r.${at.column(closed.fromFieldId)} IS NOT NULL
+      LIMIT ${String(CLOSED_DAYS + 1)}`,
+    [company],
+  );
+  if (rows.length > CLOSED_DAYS) throw new TooMany();
+  return rows;
+}
+
+/** The company's day on which each record came into the stage it is in. */
+async function beganOn(
+  client: PoolClient,
+  view: RequestRuntimeView,
+  rule: BoundStepDeadline,
+  recordIds: readonly string[],
+  calendar: { readonly zone: string; readonly boundary: string },
+): Promise<ReadonlyMap<string, string>> {
+  const { rows } = await client.query<{ id: string; day: string | null }>(
+    `SELECT asked.id,
+            to_char(((CASE WHEN moved.state = $5 THEN moved.at
+                           WHEN moved.at IS NULL THEN made.at END)
+                     AT TIME ZONE $6 - $7::time)::date, 'YYYY-MM-DD') AS day
+       FROM unnest($4::text[]) asked(id)
+       LEFT JOIN LATERAL (
+         SELECT d.recorded_at AS at, c#>>'{newState,value}' AS state
+           FROM platform.trust_business_change_documents d
+          CROSS JOIN LATERAL jsonb_array_elements(d.changes) c
+          WHERE d.tenant_id = $1 AND d.environment_id = $2 AND d.record_type = $3
+            AND d.record_id = asked.id AND d.invocation_outcome = 'SUCCEEDED'
+            AND c->>'fieldId' = $8
+            AND c#>>'{newState,value}' IS DISTINCT FROM c#>>'{oldState,value}'
+          ORDER BY d.revision DESC LIMIT 1) moved ON true
+       LEFT JOIN LATERAL (
+         SELECT d.recorded_at AS at
+           FROM platform.trust_business_change_documents d
+          WHERE d.tenant_id = $1 AND d.environment_id = $2 AND d.record_type = $3
+            AND d.record_id = asked.id AND d.invocation_outcome = 'SUCCEEDED'
+            AND d.revision = 1
+          LIMIT 1) made ON true`,
+    [
+      view.tenantId,
+      view.environmentId,
+      rule.entityId,
+      recordIds,
+      rule.stateId,
+      calendar.zone,
+      calendar.boundary,
+      auditFieldId(rule.stateFieldId),
+    ],
+  );
+  return new Map(
+    rows.flatMap(({ id, day }) => (day === null ? [] : [[id, day] as const])),
+  );
+}
+
+export function createStepLateGateway(options: {
+  readonly pool: Pool;
+  readonly queryGateway: SemanticQueryGateway;
+  readonly policy: (view: RequestRuntimeView) => Promise<CurrentPolicyGateway>;
+  readonly storage: (
+    releaseId: string,
+  ) => Promise<StorageTargetPayloadV1 | null>;
+}): StepLateGateway {
+  const { pool, queryGateway } = options;
+  const read = async (
+    view: RequestRuntimeView,
+    { company }: { readonly company: string },
+  ): Promise<LateAnswer> => {
+    const declared = boundStepDeadlines(view.projections.surface.payload);
+    if (declared.length === 0) return { kind: 'undeclared' };
+    if (!UUID.test(company)) return { kind: 'unavailable' };
+    const policy = await options.policy(view);
+    // Each list is asked about once, without recording a denial.
+    const open = new Map<string, Promise<boolean>>();
+    const mayOpen = (queryId: string) => {
+      const known =
+        open.get(queryId) ??
+        queryGateway
+          .previewEligibility(view as never, queryId, company)
+          .then((answer) => answer === 'eligible');
+      open.set(queryId, known);
+      return known;
+    };
+    const rules: {
+      readonly rule: BoundStepDeadline;
+      readonly own: readonly OwnRecordsPlan[];
+    }[] = [];
+    for (const rule of declared) {
+      const { by, closedListQueryId } = rule;
+      if (
+        !(await mayOpen(rule.listQueryId)) ||
+        (closedListQueryId && !(await mayOpen(closedListQueryId)))
+      )
+        continue;
+      if (
+        by.kind === 'field' &&
+        (
+          await fieldsWithheldFrom(policy, view, [by.fieldId], undefined, [
+            company,
+          ])
+        ).has(by.fieldId)
+      )
+        continue;
+      const allowed = await queryGateway.authorizeOwnOrWholeType(
+        view as never,
+        { queryId: rule.listQueryId, entityId: rule.entityId },
+        company,
+      );
+      // Closed days of which the person sees only some would give another day.
+      const days =
+        by.kind === 'workingDays' && by.closed && closedListQueryId
+          ? await queryGateway.authorizeWholeTypes(
+              view as never,
+              [{ queryId: closedListQueryId, entityId: by.closed.entityId }],
+              company,
+            )
+          : allowed;
+      if (
+        !allowed ||
+        !days ||
+        [allowed, days].some(
+          ({ scope }) =>
+            scope.policyVersion !== view.entryPolicyVersion ||
+            legalEntityIdsFromIssuedReadScope(scope, view)[0] !== company,
+        )
+      )
+        continue;
+      rules.push({ rule, own: allowed.own });
+    }
+    const withheld = declared.length - rules.length;
+    if (rules.length === 0) return { kind: 'unavailable' };
+    const storage = await options.storage(view.release.releaseId);
+    if (!storage) return { kind: 'failed' };
+    const context = trustedContextForRequestRuntimeView(view);
+    const end = performance.now() + REPORT_READER_POLICY.deadlineMs;
+    const remaining = () => Math.max(1, Math.floor(end - performance.now()));
+    const answer = await withReportReadSnapshot(
+      pool,
+      context,
+      async (client, held): Promise<LateAnswer> => {
+        if (
+          currentPolicyVersionOf(held.policyVersion) !== view.entryPolicyVersion
+        )
+          return { kind: 'unavailable' };
+        await client.query("SELECT set_config('statement_timeout',$1,true)", [
+          String(REPORT_READER_POLICY.statementMs),
+        ]);
+        const calendar = await companyAccountHorizon(client, company);
+        const today = calendar.businessDate;
+        const stored = await withModuleRuntimeRole(client, async () => {
+          if (
+            !(await activeReportCompany(
+              client,
+              storage.entities,
+              view.tenantId,
+              view.environmentId,
+              company,
+            ))
+          )
+            return null;
+          const found = [];
+          for (const { rule, own } of rules)
+            found.push({
+              rule,
+              waiting: await waitingIn(
+                client,
+                storage,
+                rule,
+                own,
+                company,
+                today,
+              ),
+              closed:
+                rule.by.kind === 'workingDays' && rule.by.closed
+                  ? await closedDays(client, storage, rule.by.closed, company)
+                  : [],
+            });
+          return found;
+        });
+        if (!stored) return { kind: 'unavailable' };
+        const all: LateRow[] = [];
+        for (const { rule, waiting, closed } of stored) {
+          const { by } = rule;
+          const began =
+            by.kind === 'field' || waiting.length === 0
+              ? new Map<string, string>()
+              : await beganOn(
+                  client,
+                  view,
+                  rule,
+                  waiting.map(({ id }) => id),
+                  calendar,
+                );
+          // Records that began on one day are due on one day.
+          const due = new Map<string, string | null>();
+          for (const { id, title, day } of waiting) {
+            const start = began.get(id) ?? null;
+            if (by.kind !== 'field' && start !== null && !due.has(start))
+              due.set(start, stepDueDay(start, by, closed));
+            const dueOn =
+              by.kind === 'field'
+                ? day
+                : start === null
+                  ? null
+                  : due.get(start)!;
+            const daysLate = dueOn === null ? null : daysBetween(dueOn, today);
+            if (daysLate !== null && daysLate < 0) continue;
+            all.push({
+              entityId: rule.entityId,
+              entityLabel: rule.entityLabel,
+              recordId: id,
+              title: title ?? '',
+              stage: rule.stateLabel,
+              dueOn,
+              daysLate,
+              began: start,
+              gap:
+                dueOn !== null
+                  ? null
+                  : by.kind === 'field'
+                    ? 'noDate'
+                    : start === null
+                      ? 'noBegin'
+                      : 'noDay',
+              ...(rule.fieldLabel !== undefined && {
+                fieldLabel: rule.fieldLabel,
+              }),
+            });
+          }
+        }
+        const { late, dueToday, unknown } = lateParts(all);
+        return {
+          kind: 'late',
+          today,
+          company,
+          counts: {
+            late: late.length,
+            today: dueToday.length,
+            unknown: unknown.length,
+          },
+          late: late.slice(0, LATE_PAGE),
+          dueToday: dueToday.slice(0, LATE_PAGE),
+          unknown: unknown.slice(0, LATE_PAGE),
+          withheld,
+        };
+      },
+    );
+    // Nothing is shown to a person whose right ended while it was read.
+    if (answer.kind === 'late')
+      await withTrustedRequestTransaction(
+        pool,
+        context,
+        (client) => verifyReportAuthority(client, view as never, remaining),
+        remaining,
+      ).catch((error: unknown) => {
+        if (tooLate(error)) throw error;
+        throw new Withheld('Not authorized');
+      });
+    return answer;
+  };
+  return {
+    async read(view, request) {
+      try {
+        return await read(view, request);
+      } catch (error) {
+        if (tooLate(error) || error instanceof TooMany)
+          return { kind: 'narrow' };
+        if (error instanceof Withheld) return { kind: 'unavailable' };
+        return { kind: 'failed' };
+      }
+    },
+  };
+}

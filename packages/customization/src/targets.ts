@@ -25,6 +25,8 @@ import {
 } from './document-match-targets.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import type { BookingSetTarget } from './booking-set.js';
+import type { FirstPageOffer } from './change-kinds/declare-first-page.js';
+import type { StepDeadlineOffer } from './change-kinds/declare-step-deadline.js';
 import type { ChangeHistoryOffer } from './change-kinds/declare-change-history.js';
 import type { BuyingOrdersOffer } from './change-kinds/declare-buying-orders.js';
 import type { NumberingOffer } from './change-kinds/declare-numbering.js';
@@ -410,6 +412,8 @@ export interface CustomizationTargets {
   readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
+  readonly firstPageOffers?: readonly FirstPageOffer[];
+  readonly stepDeadlineOffers?: readonly StepDeadlineOffer[];
   readonly changeHistoryOffers?: readonly ChangeHistoryOffer[];
   readonly buyingOrdersOffers?: readonly BuyingOrdersOffer[];
   readonly numberingOffers?: readonly NumberingOffer[];

@@ -610,6 +610,12 @@ details[open]>.action-overflow__menu{position:absolute;z-index:20;right:0;top:ca
 .launcher-scan__message{margin-top:10px}
 .launcher-action button{min-height:44px}
 .launcher-empty{grid-column:1/-1;margin:24px 0 0;color:var(--muted);font-size:13px;text-align:center}
+/* FIRST-PAGE-1: a role's own page: its parts one under the other. */
+.first-page{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gap)}
+.first-page__choice,.first-page__links{display:flex;flex-wrap:wrap;gap:8px;margin:0}
+.first-page__choice a{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid var(--rule);border-radius:4px}
+.first-page__choice a[aria-current]{font-weight:600;background:var(--sunk)}
+.first-page__links a{display:inline-flex;align-items:center;min-height:44px}
 /* The find box's button sits beside it, at the input's line (LOOK-1 round 2). */
 @container ledger (min-width:801px){
 .surface-grid:has(.launcher-scan):has(.launcher-action) .launcher-scan{grid-column:1/12}
