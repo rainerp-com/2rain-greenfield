@@ -162,7 +162,7 @@
     {
       "name": "booking-archive-check-unscoped",
       "claim": "An active allocation refuses archive of its owner whatever the archiving caller can see.",
-      "file": "db/migrations/0303_clock_fix.sql",
+      "file": "db/migrations/0307_loose_ends.sql",
       "original": "AND ((d.entity_id,d.record_id)=(entity,record) OR (o.entity_id,o.record_id)=(entity,record))",
       "replacement": "AND ((d.entity_id,d.record_id)=(entity,record) OR ((o.entity_id,o.record_id)=(entity,record) AND EXISTS (SELECT FROM platform.current_policy_memberships m JOIN platform.current_policy_permission_grants g USING (tenant_id,environment_id,role_id) WHERE (m.tenant_id,m.environment_id,m.principal_id,g.resource_id)=(o.tenant_id,o.environment_id,nullif(current_setting('north_star.principal_id',true),'')::uuid,o.entity_id) AND (m.legal_entity_id IS NULL OR m.legal_entity_id=o.company_id))))",
       "test": {
@@ -598,7 +598,7 @@
     {
       "name": "usage-owner-permission",
       "claim": "The owner usage read and fence require the owner permission in the stored owner company.",
-      "file": "db/migrations/0304_several_units.sql",
+      "file": "db/migrations/0325_several_units.sql",
       "original": "PERFORM north_star_internal.booking_require_permission(t,e,principal,company,owner_query->>'permissionId',owner_query->>'sourceEntityId');",
       "replacement": "NULL;",
       "test": {
@@ -615,7 +615,7 @@
     {
       "name": "usage-usage-permission",
       "claim": "The owner usage read and fence require the usage permission in the stored owner company.",
-      "file": "db/migrations/0304_several_units.sql",
+      "file": "db/migrations/0325_several_units.sql",
       "original": "PERFORM north_star_internal.booking_require_permission(t,e,principal,company,usage_query->>'permissionId',owner_query->>'sourceEntityId');",
       "replacement": "NULL;",
       "test": {

@@ -1,7 +1,11 @@
+import { VOID_REFUSALS } from '../../../packages/canonical-model/src/open-item-void.js';
 import { costSpreadSentence } from '../../../packages/canonical-model/src/recognition.js';
 import { stockCostSentence } from '../../../packages/canonical-model/src/stock-cost.js';
 import { stockFinishSentence } from '../../../packages/canonical-model/src/stock-finish.js';
-import { supplyRefusalSentence } from '../../../packages/runtime/src/refusal-sentences.js';
+import {
+  lateStockSentence,
+  supplyRefusalSentence,
+} from '../../../packages/runtime/src/refusal-sentences.js';
 import { ledgerRefusalSentence } from './ledger-refusals.js';
 import { documentTaxRefusal } from './document-tax-refusals.js';
 
@@ -69,6 +73,9 @@ export const PLAIN_STOCK_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // OWNER-DISTRIBUTION-1: a receipt or slip dated before stock of the item
   // that already moved at a cost. One fixed sentence, naming no record.
   'INVENTORY_DOCUMENT_COST_ORDER',
+  // DROP-SHIP-1: why a delivery to the customer cannot be recorded or taken
+  // back. It names the customer's record only to who may do both halves.
+  'INVENTORY_DELIVERY_REFUSED',
   'INVENTORY_STOCK_ACTION_NOT_ENABLED',
   // RETURN-PART-1: more put back than is out. The two quantities it names are
   // the one the person typed and what is out on the slip they are putting back.
@@ -77,6 +84,8 @@ export const PLAIN_STOCK_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // MERGE-RECORDS-1: an item that was merged away. One fixed sentence.
   'INVENTORY_ITEM_MERGED',
   'INVENTORY_RETURN_NOT_CARRIED',
+  // SHOP-STOCK-1: a lot past its date. The lot is the one the person took.
+  'INVENTORY_LOT_EXPIRED',
   // BOOKED-STOCK-1: a booked unit's stock. Three fixed sentences, no record.
   'INVENTORY_STOCK_BOOKED',
   // BOOKED-STOCK-1: a unit's Hand over or Return that a reservation stops. It
@@ -105,6 +114,12 @@ export function plainRefusalSentence(error: unknown): string | null {
   // BILL-TAKEN-1: a billed quantity the database refused, by its fixed words.
   const supply = supplyRefusalSentence(error);
   if (supply) return supply;
+  // SHOP-STOCK-1: stock typed in later than the company allows: days only.
+  const late = lateStockSentence(error);
+  if (late) return late;
+  // MONEY-ASKS-1: what a void may not say, by its fixed words.
+  if (error instanceof Error && Object.hasOwn(VOID_REFUSALS, error.message))
+    return VOID_REFUSALS[error.message]!;
   if (
     error instanceof Error &&
     (error as { code?: unknown }).code === 'FULFILLMENT_RESERVATION_SHORTAGE' &&
@@ -138,6 +153,10 @@ export function plainRefusalSentence(error: unknown): string | null {
       'openItem.notOpen',
       // SALES-TAX-T3A: the lines of this very document that have no tax code.
       'openItem.lineTaxCodeMissing',
+      // MONEY-ASKS-1: a deposit above what its record is worth.
+      'openItem.holdAboveWorth',
+      // SALES-TAX-T4A: those the company's tax rules have no answer for.
+      'openItem.lineTaxAnswer',
     ].includes(error.message) &&
     error.code === 'SEMANTIC_OPERATION_INPUT_INVALID' &&
     'sentence' in error &&
@@ -180,10 +199,19 @@ export function plainRefusalSentence(error: unknown): string | null {
     code === 'DOCGEN_LINE_INVOICED'
   )
     return message;
+  // TAKEN-LINE-1: a line whose parts are out. It names the line the person is
+  // changing, its item, how many are out, and the record's own slip.
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    code === 'LINE_STOCK_PARTS_OUT'
+  )
+    return message;
   // PART-FOR-JOB-1: asked once, in one fixed sentence that tells no figure.
   if (
     error.name === 'ModuleRuntimeInterpreterError' &&
-    code === 'ORDERED_FOR_EXTRA'
+    (code === 'ORDERED_FOR_EXTRA' ||
+      // DROP-SHIP-1: one address on an order; two fixed sentences.
+      code === 'MODULE_DIRECT_ORDER_REFUSED')
   )
     return message;
   if (

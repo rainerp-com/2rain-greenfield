@@ -84,6 +84,7 @@ import {
   FILTERED_AGGREGATE_QUERY_READER,
   NESTED_AGGREGATE_QUERY_READER,
   LINE_TIME_TOTAL_QUERY_READER,
+  MADE_TOTAL_QUERY_READER,
   TIME_TOTAL_QUERY_READER,
   DERIVED_CHAIN_OPERATION_READER,
   DERIVED_TOTAL_QUERY_READER,
@@ -139,6 +140,10 @@ import {
   REPORT_MEASURE_READER,
 } from '../../canonical-model/src/declared-report-v2.js';
 import { REPORT_PIVOT_SURFACE_READER } from '../../canonical-model/src/report-pivot.js';
+import {
+  declaresReportChart,
+  REPORT_CHART_SURFACE_READER,
+} from '../../canonical-model/src/report-chart.js';
 import { PRESENTATION_READER } from '../../canonical-model/src/surface-presentation-schema.js';
 import {
   LINE_LOGICAL_FIELD_READER,
@@ -1034,6 +1039,15 @@ function verifyCompiledRelease(
     throw integrity(
       'REPORT_ANALYSIS_READER_MISMATCH',
       'Pivot reports and the surface reader floor disagree.',
+    );
+  if (
+    declaresReportChart(declaredSurfaces)
+      ? surfaceFloor < REPORT_CHART_SURFACE_READER
+      : surfaceFloor === REPORT_CHART_SURFACE_READER
+  )
+    throw integrity(
+      'REPORT_ANALYSIS_READER_MISMATCH',
+      'Reports with a chart and the surface reader floor disagree.',
     );
   const hasMeasure = declaredSurfaces.some((s) => isRecord(s) && s.measure);
   if (
@@ -1973,6 +1987,7 @@ function verifyFormulaProjectionReference(
           filteredAggregates: false,
           nestedAggregates: false,
           timeAggregates: false,
+          madeAggregates: false,
           lineTimeAggregates: false,
           aggregateGates: false,
         };
@@ -1988,6 +2003,7 @@ function verifyFormulaProjectionReference(
     lineTotals.filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
     lineTotals.nestedAggregates ? NESTED_AGGREGATE_QUERY_READER : 0,
     lineTotals.timeAggregates ? TIME_TOTAL_QUERY_READER : 0,
+    lineTotals.madeAggregates ? MADE_TOTAL_QUERY_READER : 0,
     lineTotals.lineTimeAggregates ? LINE_TIME_TOTAL_QUERY_READER : 0,
     lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
     hasBookingWindow(normalized) ? BOOKING_WINDOW_QUERY_READER : 0,
@@ -2692,6 +2708,7 @@ function lineTotalsFloors(
   readonly filteredAggregates: boolean;
   readonly nestedAggregates: boolean;
   readonly timeAggregates: boolean;
+  readonly madeAggregates: boolean;
   readonly lineTimeAggregates: boolean;
   readonly aggregateGates: boolean;
 } {

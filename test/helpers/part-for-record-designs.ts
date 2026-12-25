@@ -65,8 +65,11 @@ export function withoutOrderingFor(
   holding = false,
   /** HOLDS-HOME-1: the application they are made on. */
   application: unknown = firstPartyAuthored,
+  /** DROP-SHIP-1: the same jobs with more of the form's own choices. */
+  more: Partial<Parameters<typeof draftLinkedDocument>[4]> = {},
 ): Json {
   const jobs = drafted(application, 'Jobs', {
+    ...more,
     linesLabel: 'Parts',
     valueLabel: 'Needed',
     headerReference: { label: 'Customer', target: entity('party') },
@@ -190,3 +193,14 @@ export function withOrderingFor(
   const base = withoutOrderingFor(holding, application);
   return changed(base, orderingChange(base));
 }
+
+/** WAITING-STOCK-1: the owner says that lines wait from this step on. */
+export const waitsChange = (step: string | null, record = JOB) => ({
+  kind: 'extendLifecycle',
+  entity: entity(record),
+  states: [],
+  transitions: [],
+  stock: { lines: relation(`${record}_lines_parent`), waitsFrom: step },
+});
+export const withWaits = (authored: Json, step = 'Draft'): Json =>
+  changed(authored, waitsChange(step));

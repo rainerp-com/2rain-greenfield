@@ -109,8 +109,9 @@ export interface CorrectedRecordWords {
   readonly typeLabel: string;
   /** The stage the record is in now, when it has one. */
   readonly stage: string | null;
-  /** The time is billed only once it is approved. */
-  readonly approved: boolean;
+  /** The time is billed only once it is approved: whether that can still
+   * happen, or nobody can approve the record again; null: no approval. */
+  readonly approval: 'again' | 'never' | null;
   /** It is a person's whole day, no hours of a job. */
   readonly day: boolean;
 }
@@ -129,14 +130,23 @@ export const correctionNotes = (
       ]
     : [
         `The hours and the labour cost of this ${about.typeLabel} change at once.${act === 'add' ? '' : ' The entry as it was stays readable.'}`,
-        act === 'add'
-          ? 'An issued invoice does not change: the added time goes on the next bill.'
-          : 'A draft invoice that billed this time cannot be issued until its billing button is pressed again. An issued invoice does not change: more time goes on the next bill, and less can be credited.',
-        ...(about.approved && act !== 'remove'
+        ...(about.approval === 'never' && act !== 'remove'
           ? [
-              `${act === 'add' ? 'Added' : 'Corrected'} time is billed only once it is approved again.`,
+              `This ${about.typeLabel} cannot be approved again, so no button bills the ${act === 'add' ? 'added' : 'corrected'} time, and nothing will remind you of it.`,
+              act === 'add'
+                ? 'Bill it by hand: type an invoice for its customer.'
+                : 'Settle it by hand. Bill what an issued invoice does not hold yet: type an invoice for the customer. Credit what an issued invoice holds too much. A draft invoice that billed this time cannot be issued any more: bill all of it by hand.',
             ]
-          : []),
+          : [
+              act === 'add'
+                ? 'An issued invoice does not change: the added time goes on the next bill.'
+                : 'A draft invoice that billed this time cannot be issued until its billing button is pressed again. An issued invoice does not change: more time goes on the next bill, and less can be credited.',
+              ...(about.approval === 'again' && act !== 'remove'
+                ? [
+                    `${act === 'add' ? 'Added' : 'Corrected'} time is billed only once it is approved again.`,
+                  ]
+                : []),
+            ]),
       ]),
 ];
 

@@ -1,0 +1,73 @@
+# BATCH-272 — the tax pieces joined, and one last text of each function they share
+
+Status: BUILDING (all pieces of both batches joined; 271's review repairs and the last gates follow)
+CI tier: pending full
+Branch `packet/BATCH-272` from `packet/BATCH-270` `8622e48a0`; batch 270 merged up to `f68c14308`, batch 271 at `081c3616a` (the second join). Integrator lane. Both batches land as one pull request from this branch; batch 271 keeps its own record. The three `-try` branches are not to be merged.
+
+## Pieces, each in its BUILT state
+| Piece | Joined at | Migration, reader | For the owner |
+|---|---|---|---|
+| SALES-TAX-T7A | `10ce765fa` | 0317, reader 232 | A supplier's bill takes its tax, also as the paper prints it, within a limit you type. Goods sent back give back exactly the tax of their bill. |
+| SALES-TAX-T8 | `b81ee97d4` | 0318 | One page shows the tax of a period and compares it with your books. What does not agree is named. |
+| JOB-MARK-1 | `b7c7a5b2b` | 0319 | A cost spread over months keeps its job. Part of the goods comes back from an archived job too. |
+| this lane | | 0320 | Income spread over months waits for a review of its own in the real sign-in. Costs over months did already. |
+| SALES-TAX-T4A | `ff49482ba` | 0321, reader 233 | Your own rules say which tax code a kind of line gets in a place. The invoice's page shows why, and nothing is guessed. |
+| SALES-TAX-T5 | `8a9fb5f67` | 0322 | A customer with a proof is not charged that tax, and the invoice prints why. The proof ends on its day by itself. |
+
+## One last text of each shared function (0322 holds them all)
+| Function | Piece | What it adds |
+|---|---|---|
+| `tax_subject_state`, `tax_review`, `tax_confirm`, the two CHECK lists of actions | T4A | `putRule`; a rule's company is asked for |
+| the same | T5 | `putProof`, `endProof`; four kinds of ID in one spelling; an overlap is told by its table |
+| `open_item_post_facts` | T4A | wraps the older text and gives each line the code its rule answered. T5 and T7A read it, never `open_item_post_typed_facts` |
+| `open_item_post_preview` | T7A | printed tax, tax parts of a credit for goods, `printedTax` beside the entry |
+| | T5 | `tax_with_proofs` around the exemptions; `tax_plan_with_proofs` around the plan, inside T7A's `printedTax` |
+| `open_item_assess_tax` | T7A | the bill's own type for a credit, the printed tax read from the draft |
+| | T5 | `tax_issue_exemptions` BEFORE both ways on, so the printed one passes it too |
+| `open_item_post` (inner) | T7A | the credit of a supplier's bill |
+| | T5 | `exemption_scope='line'`, `tax_require_proofs`, `tax_plan_with_proofs` |
+| `tax_compute_credit`, `tax_assess_credit` | T7A | one more argument; the 0297 ones are dropped |
+| `ledger_manual_plan`, `ledger_apply_document_post`, `ledger_intercompany_plan`, `staff_kind_never_opened`, the claim and credit plans | T7A | alone |
+| `ledger_write_entry`, `platform.open_item_post` (not the inner one), the plans of the months | JOB-MARK-1 | alone |
+| `staff_part_waits` | this lane | batch 271's text (0311) and one row, income over months (0320) |
+`open_item_post_claimed` and `open_item_post_scheduled` compare a digest without proofs. That is right: they do so only for suppliers, and a proof is only for customers.
+
+## Crossings and notes, answered
+1. **T7A with T8, given to this lane:** the column "Tax to claim back, entered by hand", also in print, spreadsheet and behind its figure. A payment is not in it; a reversal takes it back. It stands beside the difference, not in it; the page names that as the accountant's question.
+2. **T7A with T8:** billed on 1300, the account is now 1320, credited: 1300 is back, 1320 untouched, the report ties; a printed 5.01 is 5.01 there. Test for 1 and 2: `batch-272-joined`.
+3. **T7A with JOB-MARK-1:** printed tax, 1,200.00 over twelve months and 100.00 at once, both for one job. Tax not claimed back stays on the job for the line at once, and is refused in words for the line over months. Test `batch-272-printed-months`.
+4. **T4A with T5 and T8:** the rule names the code, the proof takes tax B away: 1,210.00, not 1,250.00; the credit gives back 1,210.00 after both changed; the paper prints the proof; the report ties. Test `batch-272-rules-proofs`. On a type without posting 105.00 is reviewed and issued, not 112.00: `batch-272-rules-no-posting`. The notes ask for the rule's reason on the paper too: T4A shows it on the page only, and nothing was added here.
+5. **Income over months** (0320): no ready form for staff writes `recognizeOverTime` today. A set with it is refused by the worker and the database; in the builder's trial it works (`job-months-invoice`). A test walks every field of that kind.
+6. **T8's last SQL** (the longest period that is named) came after its second review; the notes call it read and right.
+7. **Older controls** that named a replaced text follow it, among them `t1-registration-overlap`, `tax-company-live-review`, `t4a-rule-over-an-unseen-one`, `t5-credit-follows-its-invoice`. No control is gone.
+8. **T7A's copy of a lock** (`tax_assess_printed`, from 0085) has its control now: a new rate waits for the printed bill that is being issued, then is refused.
+
+## The second join: batch 271 under batch 272
+Migrations 0317 to 0322 and readers 232, 233 stand behind 271's. One function is restated by both, `staff_part_waits`; `ledger_entry_planned`, the stock functions and `staff_member_closed_part` are 271's alone. By hand, on PostgreSQL:
+| Crossing | Amounts | Test |
+|---|---|---|
+| Sections on one draft, rules, two places, a proof | 400.00 + 1,000.00 + 500.00: total 2,146.00; one section leaves: 1,006.00; with a proof for B: 990.00 | `batch-272-sections` |
+| The Void check before tax | the first bill cannot go before the second (684.00); the refused Void moves no tax, no entry | the same |
+| Shares and rounding | tax is worked out bill by bill: 66.10 whole has 6.61, in two halves 3.31 + 3.31 = 6.62. The cent is named, not hidden | the same |
+| Proof and income over months | 1,320.00 owed, A 120.00, 1,200.00 waits and is earned in full | `batch-272-proof-months` |
+| Direct delivery with tax | 80.00 and 8.00: the job costs 80.00, shelf 0, both taken back to zero; tax not claimed back is refused | `batch-272-direct` |
+| Open bills brought in | 1,500.00 and 450.00: no rule asked, no tax kept, the report stays, also after the Void | `batch-272-opening` |
+| One payment for several taxed bills | 110.00 + 57.00 = 167.00 with one yes; the payment entry has two lines and no tax | `batch-272-monthly` |
+| A journal with tax that repeats | the tax is not copied, the page says so, and the draft is not posted before a person fills it in | the same |
+- **Fault found and cured:** that page named the two fields by their internal IDs. `stepFieldLabels` knows the fields of a form's lines now. A wording, so a test and no control.
+- **Margin:** it reads line amounts, so what was billed before tax. Income over months counts when it is billed, not when it is earned.
+- **Shares and months:** a share drafts a line without months; a person types them on that line, so a later share starts only its own.
+
+## The general rule: does a compile check become stricter for something that could be live?
+T7A: no. A supplier's bill and its credit for goods were refused with any tax; now only when one of them has it. T4A: no. A code beside a charge became optional, and the new refusals need the new `rules`. T8, T5, JOB-MARK-1 and this lane: no compile check.
+
+## Customer B
+Compared kind by kind with batch 270: `declareDocumentTax` (T7A, T4A), the new `declareJournalTax` (T7A) and their names in `changeSet`. One new offer in Customize: "Tax on journal lines" (T7A). Release, prompt and the approver's text did not move.
+
+## Controls
+- **Run red and restored here:** `b272-payment-told-from-claimed-back`, `b272-reversal-means-its-entry`, `b272-income-months-open-in-sign-in`, `b272-income-months-open-in-sql`, `b272-untaxed-line-shown-as-taxed`, `b272-printed-tax-does-not-hold-the-code`, `t8-hand-not-collected`, `t5-the-post-asks`.
+- **For GitHub, new:** all of SALES-TAX-T7A (17), T8 (33), T4A (30), T5 (28), JOB-MARK-1 (5). T8's were to be run on the joined tree: only the one above was.
+- **For GitHub, changed or re-pointed (113):** every entry that names a file 0317 to 0322, and `batch-258-shard-in-no-job`.
+
+## Gates
+Running; written here when they are over.

@@ -54,7 +54,7 @@ Running.
 - Units that are stock are not booked by kind beside a name (slice 3); payment rhythm by customer is slice 4.
 
 ## Decisions
-- The migration is `0304_several_units`, not 0310: the runner refuses a gap in the numbers. The join renumbers. It adds one read (`billing_used_units`) and restates `billing_prepare_runs`, `staff_member_closed_part`, `staff_part_waits`, `booking_projection` and `booking_usage_owner` from their last texts; the last two only read the released design once instead of twice.
+- The migration is `0325_several_units`, not 0310: the runner refuses a gap in the numbers. The join renumbers. It adds one read (`billing_used_units`) and restates `billing_prepare_runs`, `staff_member_closed_part`, `staff_part_waits`, `booking_projection` and `booking_usage_owner` from their last texts; the last two only read the released design once instead of twice.
 - Within one press the lines share the reads that are the same for all (prices of one rule and customer). Every booking is compared again under its lock before anything is written.
 - The stages a line is billed in are those its booking rule names and what follows them, as BOOKED-STAGES-1 does for a record; the owner reads them before the yes. Without such a rule every stage is billed.
 - Closed for signed-in owners until its own review, in the worker and in SQL; no name opens it.

@@ -4,7 +4,10 @@ import {
   RETURN_VALUE_SENTENCE,
   VOID_VALUE_SENTENCE,
 } from './document-stock-back-cost.js';
-import { readStockCosts } from './document-stock-cost-inputs.js';
+import {
+  afterItsArrival,
+  readStockCosts,
+} from './document-stock-cost-inputs.js';
 import type { FrozenCost } from './document-stock-cost.js';
 import type { CostMovement } from './inventory-valuation.js';
 import { ModuleRuntimeInterpreterError } from './module-runtime-interpreter.js';
@@ -47,6 +50,7 @@ import {
   type CustodySubject,
 } from './document-stock-custody.js';
 import type { UnitTransferHost } from './unit-stock-transfer.js';
+import { expiredLotRefusal, takeExpiredLots } from './stock-lot-expiry.js';
 import { bookedStockRefusal } from './booked-stock-refusal.js';
 import { currentPolicyVersionOf } from './current-policy.js';
 import {
@@ -54,9 +58,20 @@ import {
   noteLostCommit,
 } from '../../runtime/src/operation-fault.js';
 import { runWriteCheck, setTrustedIdentity } from './request-context.js';
-import { writerConnection } from './record-writer-transaction.js';
+import {
+  recordWriterAttempt,
+  writerConnection,
+} from './record-writer-transaction.js';
+import { passesThrough } from './direct-delivery.js';
 import { recordCreations } from './record-creation-occurrences.js';
 import { ExchangeMoveRefused } from './record-holds.js';
+import {
+  givingHosts,
+  holdForWaiting,
+  leftForWaiting,
+  planGivingWay,
+  waitingHosts,
+} from './waiting-stock.js';
 import {
   applyLineStockHoldRelief,
   lineStockHoldIdentityKey,
@@ -64,11 +79,13 @@ import {
   holdReliefEnds,
   lineStockHoldReliefAt,
   lockArrivalHosts,
+  lockWaitingHosts,
   lockLineStockHost,
   planLineStockArrivals,
   planLineStockHoldRelief,
   planLineStockPutBackHold,
   planLineStockSentBack,
+  type FreedStock,
   type LineStockHoldRelief,
   type LineStockHoldReliefWrite,
 } from './line-stock-hold.js';
@@ -101,7 +118,7 @@ import type { Pool, PoolClient } from 'pg';
 import { INVENTORY_CONTRACT_V1 } from '../../domain/src/inventory/contracts.js';
 import { stockCostSentence } from '../../canonical-model/src/stock-cost.js';
 import { lockFinishedRecord } from './document-stock-finish.js';
-import { stockDifferenceSentence } from './stock-difference.js';
+import { openingItem, stockDifferenceSentence } from './stock-difference.js';
 import { stockFinishSentence } from '../../canonical-model/src/stock-finish.js';
 import {
   canonicalStockTrackingNumber,
@@ -467,6 +484,10 @@ export interface InventoryPostingRegistrationV1 {
   readonly releaseId: string;
   readonly storageTarget: StorageTargetPayloadV1;
   readonly storageTargetContentHash: string;
+  /** WAITING-STOCK-1: what a count reads to know whose hold gives way. */
+  readonly operationCatalog?: unknown;
+  /** And, with it, which lines wait for opening stock. */
+  readonly surfaceManifest?: unknown;
 }
 
 export interface InventoryPostingAuthorizationV1 {
@@ -2367,7 +2388,7 @@ export class PostgresInventoryPostingService {
       // UNIT-STOCK-2: with no stated time, a hand-over's stock moves at the
       // booking event's own instant, never at a second clock's: near midnight
       // two clocks could name two business days.
-      const recordedAt =
+      let recordedAt =
         booking &&
         isUnitTransfer(posting) &&
         posting.unit.subject.effectiveAt === null
@@ -2379,6 +2400,22 @@ export class PostgresInventoryPostingService {
               ),
               isMerge(posting) ? posting.merge.carry?.recordedAt : undefined,
             );
+      const goesBack = posting.postingRole === 'sendBack';
+      if (
+        documentImage &&
+        (goesBack || documentImage.lines.some((line) => line.deliveredWith))
+      ) {
+        await assumeModuleRole(client);
+        recordedAt = await afterItsArrival(
+          client,
+          this.registration.storageTarget,
+          context,
+          documentImage.lines,
+          goesBack,
+          recordedAt,
+        );
+        await resetModuleRole(client);
+      }
       if (isUnitTransfer(posting) && posting.unit.subject.effectiveAt === null)
         posting = {
           ...posting,
@@ -2400,6 +2437,16 @@ export class PostgresInventoryPostingService {
             ...posting.command,
             countedAt: posting.command.effectiveAt,
             effectiveAt: latest(recordedAt, posting.command.effectiveAt),
+          },
+        };
+      // MOVE-IN-1: opening stock stands at the end of the day before the books
+      // start, so all that is dated later comes after it.
+      if (isStockCountPosting(posting) && legacyApproval?.openingAt)
+        posting = {
+          ...posting,
+          command: {
+            ...posting.command,
+            effectiveAt: legacyApproval.openingAt,
           },
         };
       parsed = posting.command;
@@ -2590,14 +2637,121 @@ export class PostgresInventoryPostingService {
       enforceForwardDate(posting.postingRole, businessPeriod, recordedPeriod);
       // The record whose stock a slip or put-back moves, before the item rows:
       // the order a unit's hand-over takes them in (UNIT-STOCK-1).
+      // WAITING-STOCK-1: what comes in or back is held for the lines that wait
+      // for it, below; their records are locked with these, in one order. What
+      // is set aside is nobody's, and what a supplier delivers straight to the
+      // customer (DROP-SHIP-1) never lies here.
+      const straight =
+        isDocumentPosting(posting) && this.#binding.holds !== null
+          ? await passesThrough(
+              client,
+              this.registration.storageTarget,
+              posting.binding.view.projections.operation.payload,
+              {
+                effect: posting.binding.block.effect,
+                operationId: posting.request.operationId,
+                original:
+                  posting.request.image.original?.record ??
+                  posting.request.recordId,
+                company: posting.request.company,
+                together:
+                  recordWriterAttempt(this.pool, context)?.whole === true,
+              },
+            )
+          : false;
+      // MOVE-IN-1: opening stock is goods that become free, as an arrival's
+      // are; its undo is a count that takes them away again, below.
+      const opening =
+        isStockCountPosting(posting) &&
+        this.#binding.holds !== null &&
+        !!legacyApproval?.openingAt;
+      const freeing =
+        isDocumentPosting(posting) &&
+        ['receive', 'takeBack', 'return'].includes(
+          posting.binding.block.effect,
+        ) &&
+        this.#binding.holds &&
+        !straight
+          ? {
+              at: {
+                client,
+                target: this.registration.storageTarget,
+                view: posting.binding.view,
+                scope: context,
+                company: posting.request.company,
+              },
+              stock: posting.request.image.lines
+                .filter((line) => !line.returnPlace)
+                .map((line) => ({
+                  item: line.itemId,
+                  location: line.locationId,
+                  quantity: fulfillmentQuantity(line.quantity),
+                })),
+            }
+          : opening
+            ? {
+                at: {
+                  client,
+                  target: this.registration.storageTarget,
+                  view: {
+                    projections: {
+                      operation: {
+                        payload: this.registration.operationCatalog,
+                      },
+                      surface: { payload: this.registration.surfaceManifest },
+                    },
+                  },
+                  scope: context,
+                  company: parsed.legalEntityId,
+                },
+                stock: leavingStock(ordered).map((one) => ({
+                  ...one,
+                  quantity: -one.quantity,
+                })),
+              }
+            : null;
+      const waiting = freeing
+        ? await waitingHosts(freeing.at, freeing.stock)
+        : [];
+      // And goods that must leave: a return to the supplier, or what a count
+      // did not find. Holds of free stock give way to them.
+      const leaving =
+        this.#binding.holds &&
+        !straight &&
+        (isStockCountPosting(posting) || posting.postingRole === 'sendBack')
+          ? {
+              at: {
+                client,
+                target: this.registration.storageTarget,
+                catalog: isDocumentPosting(posting)
+                  ? posting.binding.view.projections.operation.payload
+                  : this.registration.operationCatalog,
+                scope: context,
+                company: parsed.legalEntityId,
+              },
+              stock: leavingStock(ordered),
+            }
+          : null;
+      const giving = leaving
+        ? await givingHosts(leaving.at, leaving.stock)
+        : [];
+      let hosts: ReadonlySet<string> = new Set();
+      if (!isDocumentPosting(posting) && giving.length + waiting.length)
+        hosts = await lockWaitingHosts(
+          client,
+          this.registration.storageTarget,
+          parsed.legalEntityId,
+          [...giving, ...waiting],
+        );
       if (isDocumentPosting(posting) && this.#binding.holds)
-        await lockLineStockHost(
+        hosts = await lockLineStockHost(
           client,
           this.registration.storageTarget,
           posting.binding.view.projections.operation.payload,
           posting.request.operationId,
           posting.request.company,
           posting.request.image.original?.record ?? posting.request.recordId,
+          posting.binding.block.effect === 'return' ? waiting : [],
         );
       // PART-FOR-JOB-1: and the records a receipt brings something in for, or
       // whose goods go back to the supplier or come in from there again. The
@@ -2618,6 +2772,7 @@ export class PostgresInventoryPostingService {
             incoming.request.operationId,
             incoming.request.company,
             incoming.request.image.lines.map((line) => line.id),
+            [...waiting, ...giving],
           )
         : null;
       if (isDocumentPosting(posting))
@@ -2723,7 +2878,7 @@ export class PostgresInventoryPostingService {
       // PART-FOR-JOB-1: what a receipt brings in, or takes in again, for the
       // lines of records its order was made for is held for them, in this
       // transaction; what goes back to the supplier takes its hold with it.
-      const holdReliefs = incoming
+      const namedReliefs = incoming
         ? await (
             incoming.binding.block.effect === 'sendBack'
               ? planLineStockSentBack
@@ -2747,6 +2902,79 @@ export class PostgresInventoryPostingService {
         : holdRelief
           ? [holdRelief]
           : [];
+      const holdReliefs = leaving
+        ? (
+            await planGivingWay(
+              leaving.at,
+              leaving.stock,
+              namedReliefs,
+              posting.postingRole === 'sendBack'
+                ? 'Gave way: the goods went back to the supplier'
+                : 'Gave way: a count did not find the goods',
+              awaiting ?? new Set(giving.map(({ recordId }) => recordId)),
+            )
+          ).reliefs
+        : namedReliefs;
+      // What a record whose declined approval waits gets of it: not held, and
+      // given to nobody else, for the approved move holds it.
+      const staysFree: FreedStock[] = [];
+      const applyReliefs = async () => {
+        const kept: LineStockHoldReliefWrite[] = [];
+        for (const relief of holdReliefs) {
+          const prior = await priorHoldRows(
+            client,
+            this.#binding,
+            context,
+            relief,
+          );
+          const written = await applyLineStockHoldRelief(
+            client,
+            relief,
+            staysFree,
+          );
+          kept.push(...written);
+          await verifyLineStockHoldRelief(
+            client,
+            this.#binding,
+            context,
+            relief,
+            prior,
+            written,
+            coverage,
+          );
+        }
+        return kept;
+      };
+      // WAITING-STOCK-1: the rest, for the lines that wait longest.
+      const serve = async (
+        kept: readonly LineStockHoldReliefWrite[],
+        locked: ReadonlySet<string>,
+        arrivalId: string,
+      ) => {
+        for (const { relief, written } of freeing
+          ? await holdForWaiting(
+              freeing.at,
+              [
+                ...leftForWaiting(freeing.stock, kept),
+                ...staysFree.map((stock) => ({
+                  ...stock,
+                  quantity: -stock.quantity,
+                })),
+              ],
+              locked,
+              arrivalId,
+            )
+          : [])
+          await verifyLineStockHoldRelief(
+            client,
+            this.#binding,
+            context,
+            relief,
+            await priorHoldRows(client, this.#binding, context, relief),
+            written,
+            coverage,
+          );
+      };
       // RETURN-PART-2: what a return's "No" closes is decided at its confirm,
       // under the lock of the record it belongs to.
       const closing =
@@ -2792,8 +3020,35 @@ export class PostgresInventoryPostingService {
         judged,
         trackingModes,
       );
+      // SHOP-STOCK-1: a lot past its date leaves only on this person's yes.
+      if (
+        posting.postingRole === 'shipment' ||
+        (isDocumentPosting(posting) && posting.binding.block.effect === 'issue')
+      )
+        await takeExpiredLots(
+          client,
+          parsed.legalEntityId,
+          { type: parsed.sourceType, id: parsed.sourceId },
+          // The day it leaves, not the day its document states.
+          recordedPeriod,
+          ordered.filter(({ itemId }) => trackingModes.get(itemId) === 'batch'),
+        );
       enforceReasonAndApproval(configuration, actorEnvelope.actor, posting);
-      enforceBackdate(configuration, businessPeriod, recordedPeriod);
+      // MOVE-IN-1: nobody types the day of opening stock; it is the company's.
+      if (!legacyApproval?.openingAt) {
+        await sayLateStock(
+          client,
+          this.#binding,
+          context,
+          parsed.legalEntityId,
+          configuration,
+          businessPeriod,
+          recordedPeriod,
+          isDocumentPosting(posting) &&
+            ['issue', 'return'].includes(posting.binding.block.effect),
+        );
+        enforceBackdate(configuration, businessPeriod, recordedPeriod);
+      }
       await enforcePeriodLock(
         client,
         this.#binding,
@@ -2815,7 +3070,11 @@ export class PostgresInventoryPostingService {
              FROM north_star_internal.stock_check_fresh($1,$2,$3)`,
           [
             parsed.legalEntityId,
-            legacyApproval ? stockEffect : posting.postingRole,
+            legacyApproval?.openingAt
+              ? 'opening'
+              : legacyApproval
+                ? stockEffect
+                : posting.postingRole,
             legacyApproval?.grantId ?? null,
             action,
           ],
@@ -2886,6 +3145,7 @@ export class PostgresInventoryPostingService {
             foundCosts: legacyApproval.difference.foundCosts,
           }),
           ...('countedAt' in parsed && { countedAt: parsed.countedAt }),
+          ...(legacyApproval.openingAt && { opening: true }),
           ...(legacyApproval.confirmationId && {
             confirmation: legacyApproval.confirmationId,
           }),
@@ -3140,16 +3400,7 @@ export class PostgresInventoryPostingService {
           ? await closeReturnedLines(client, closing)
           : [])
           coverage.observed(closeReturnedLines, written);
-        for (const relief of holdReliefs)
-          await verifyLineStockHoldRelief(
-            client,
-            this.#binding,
-            context,
-            relief,
-            await priorHoldRows(client, this.#binding, context, relief),
-            await applyLineStockHoldRelief(client, relief),
-            coverage,
-          );
+        await serve(await applyReliefs(), awaiting ?? hosts, r.recordId);
         await verifyDocumentCompanions(
           client,
           this.#binding,
@@ -3159,6 +3410,8 @@ export class PostgresInventoryPostingService {
           coverage,
         );
       }
+      if (isStockCountPosting(posting))
+        await serve(await applyReliefs(), hosts, parsed.sourceId);
       if (isUnitTransfer(posting)) {
         // The unit's own row is not written: its transition is the booking
         // event, outside the module schema, which the deferred pairing check
@@ -6331,6 +6584,49 @@ function enforceReasonAndApproval(
   }
 }
 
+/**
+ * SHOP-STOCK-1: the refusal of `enforceBackdate`, with what its sentence needs
+ * beside the days: the first day still open where the limit alone would name a
+ * closed one, and that nobody types the day of a prepared slip.
+ */
+async function sayLateStock(
+  client: PoolClient,
+  binding: PostingStorageBinding,
+  context: TrustedRequestContext,
+  legalEntityId: string,
+  configuration: InventoryPostingConfiguration,
+  effectivePeriod: string,
+  recordedPeriod: string,
+  prepared: boolean,
+): Promise<void> {
+  const days = configuration.maximumBackdateDays;
+  if (dateOrdinal(recordedPeriod) - dateOrdinal(effectivePeriod) <= days)
+    return;
+  const { rows } = await client.query<{ open: string | null }>(
+    `SELECT greatest(
+              (SELECT max(north_star_internal.inventory_business_period($1,${quoted(binding.periodLockClosedThroughColumn)}+interval '1 millisecond'))
+                 FROM ${table(binding, binding.periodLock)}
+                WHERE tenant_id=$1 AND environment_id=$2 AND ${quoted(binding.periodLock.legalEntityColumn!)}=$3
+                  AND ${quoted(binding.periodLock.archiveColumn)} IS NULL),
+              north_star_internal.stock_books_closed_through($3)+1)::text AS open`,
+    [context.tenantId, context.environmentId, legalEntityId],
+  );
+  const open = rows[0]!.open;
+  const closed =
+    open !== null && dateOrdinal(recordedPeriod) - dateOrdinal(open) < days;
+  if (closed || prepared)
+    throw postingError(
+      'INVENTORY_BACKDATE_LIMIT_EXCEEDED',
+      `effective period ${effectivePeriod} exceeds the ${String(days)} day backdate window`,
+      {
+        effectivePeriod,
+        recordedPeriod,
+        ...(closed && { openFrom: open }),
+        ...(prepared && { prepared: 'slip' }),
+      },
+    );
+}
+
 function enforceBackdate(
   configuration: InventoryPostingConfiguration,
   effectivePeriod: string,
@@ -6416,6 +6712,22 @@ async function enforcePeriodLock(
       { closedThrough: lock, effectiveAt, legalEntityId },
     );
   }
+}
+
+/** WAITING-STOCK-1: what leaves each place in all, of the movements posted. */
+function leavingStock(movements: readonly PlannedMovement[]) {
+  return [
+    ...Map.groupBy(movements, (m) =>
+      lineStockHoldIdentityKey(m.itemId, m.locationId),
+    ).values(),
+  ].map((moved) => ({
+    item: moved[0]!.itemId,
+    location: moved[0]!.locationId,
+    quantity: -moved.reduce(
+      (sum, m) => sum + fulfillmentQuantity(m.quantityDelta),
+      0n,
+    ),
+  }));
 }
 
 async function enforceNegativeStock(
@@ -13478,6 +13790,8 @@ const STOCK_BOOKS_REFUSALS: Readonly<Record<string, string>> = {
     'Choose a stock posting date on or after the release of the earlier stock journal.',
   'stockAccounting.receiptInUse':
     'Return outstanding shipments and release held postings for these items before reversing the receipt.',
+  'stockAccounting.deliveredCost':
+    'Goods that go straight to the customer leave at exactly what they came at, in the step that receives them. Read the arrival again and confirm it again.',
   'stockAccounting.costHoldRefused':
     'Enter the actual unit cost and one known currency for every line before receiving into the books.',
   'stockAccounting.partialReversal':
@@ -13532,6 +13846,8 @@ export function translateInventoryPostingError(error: unknown): unknown {
   const code = postgresCode(error);
   const booked = bookedStockRefusal(error);
   if (booked) return booked;
+  const expired = expiredLotRefusal(error);
+  if (expired) return expired;
   if (
     code === 'P0001' &&
     postgresErrorProperty(error, 'message') === 'stockAccounting.incomplete'
@@ -13570,11 +13886,13 @@ export function translateInventoryPostingError(error: unknown): unknown {
         ? { reason: 'costRecordUnavailable' }
         : named === 'stockAccounting.costOrder'
           ? { reason: 'costOrder' }
-          : // BOOKING-TIMES-1: a stated time the booking page answers itself.
-            postgresErrorProperty(error, 'message') ===
-              'stockAccounting.beforeBooks'
-            ? { reason: 'beforeBooks' }
-            : {},
+          : openingItem(named)
+            ? { reason: 'openingItem', itemId: openingItem(named)! }
+            : // BOOKING-TIMES-1: a stated time the booking page answers itself.
+              postgresErrorProperty(error, 'message') ===
+                'stockAccounting.beforeBooks'
+              ? { reason: 'beforeBooks' }
+              : {},
     );
   if (
     code === 'P0001' &&

@@ -1,7 +1,7 @@
 # NUMBER-OWN-1 — Records an owner builds number themselves: J-0101, J-0102, each once
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51752988199
 Branch `packet/NUMBER-OWN-1` from `origin/main` 28e63b0b0. Critical: identity of a record, two people at once, two companies. No migration, permission, grant, account or tax.
 
 ## Start (exists / missing / slice / follow-ups)

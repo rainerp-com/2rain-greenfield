@@ -1,3 +1,4 @@
+import type { ClockedHours } from '../../../packages/canonical-model/src/cost-plan.js';
 import {
   NOT_SHOWN_FOR_ROLE,
   NOT_VISIBLE_TO_YOU,
@@ -8,7 +9,12 @@ import { labelOrName } from '../../../packages/canonical-model/src/called-by-num
 import { guardedFieldIds } from '../../../packages/runtime/src/agreed-prices.js';
 import { resolveTypedEntry } from '../../../packages/canonical-model/src/date-time-field.js';
 import { givesTimeBack } from '../../../packages/canonical-model/src/document-generation-schema.js';
-import { billStopSentences } from './bill-stage-words.js';
+import { agreedPriceStop, billStopSentences } from './bill-stage-words.js';
+import {
+  approvableAgain,
+  overStagesOf,
+  stageMovesOf,
+} from '../../../packages/canonical-model/src/clock-stages.js';
 import { endedAs } from '../../../packages/canonical-model/src/record-fact.js';
 import {
   correctionNotes,
@@ -129,8 +135,8 @@ import {
   SavedDateTimeSchema,
 } from '../../../packages/canonical-model/src/date-time-field.js';
 import {
-  LINE_TIME_TOTAL_NOTE,
-  TIME_TOTAL_OPEN_NOTE,
+  RUNNING_NOT_IN_FIGURE,
+  timeTotalNote,
 } from '../../../packages/canonical-model/src/time-totals.js';
 import { operationMessageRef } from './gateway-error-codes.js';
 import { plainRefusalSentence } from './plain-refusals.js';
@@ -233,6 +239,9 @@ import {
 } from './take-quantities.js';
 import {
   bookingsNote,
+  expiryWords,
+  numbersText,
+  SharedLots,
   notFree as numbersNotFree,
   readNumbers,
   CHOSEN,
@@ -253,6 +262,15 @@ import {
   type StockNumberTraceView,
   type TracedRecord,
 } from './stock-number-page.js';
+import {
+  bookedWords,
+  LOT_EXPIRY_PARAMETER,
+  lotExpiryHref,
+  PICK_LIST_PARAMETER,
+  type LotExpiryShown,
+  type PickListShown,
+  type PickRecordView,
+} from './daily-stock.js';
 import { canonicalStockTrackingNumber } from '../../../packages/canonical-model/src/stock-tracking.js';
 import type { ReturnCreditOffer } from '../../../packages/canonical-model/src/return-credit.js';
 import {
@@ -276,6 +294,7 @@ import {
   duration,
   entityWords,
   hours,
+  clockOverSentence,
   clockStageSentence,
   timeClockSentence,
   wallDay,
@@ -422,6 +441,8 @@ export interface CompositionData {
   selectedDatasetId: string | null;
   url: string;
   scope: string | null;
+  /** MADE-PLAN-1: the hours clocked on it, where it has such a total. */
+  clocked?: ClockedHours;
   /** LINE-HOST-1: the record this line belongs to; absent on a record. */
   lineOf?: LineRecord;
   /** BILL-LINES-STAGE-1: why it is not billed in the stage it is in. */
@@ -1061,8 +1082,22 @@ async function clockStageStop(
   );
   const clock =
     clockIn && 'timeClock' in clockIn ? clockIn.timeClock : undefined;
-  if (clock?.operation !== 'clockIn' || !clock.stages) return null;
-  for (const rule of clock.stages) {
+  if (clock?.operation !== 'clockIn') return null;
+  // LOOSE-ENDS-271: the owner's choice first, then where the work is over.
+  const operations = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  const { surfaces } = view.projections.surface.payload as {
+    readonly surfaces?: unknown;
+  };
+  const rules = [
+    ...(clock.stages ?? []).map((rule) => ({ ...rule, over: false })),
+    ...[record.entityId, data.lineOf?.entityId].flatMap((type) => {
+      const rule = type && overStagesOf(operations, surfaces, type);
+      return rule ? [{ ...rule, over: true }] : [];
+    }),
+  ];
+  for (const rule of rules) {
     const own = rule.entityId === record.entityId;
     let values: SemanticRecordDto['values'] | undefined = record.values;
     if (!own) {
@@ -1081,7 +1116,11 @@ async function clockStageStop(
         .catch(() => undefined);
     }
     const stage = values?.[rule.stateFieldId];
-    if (typeof stage !== 'string' || rule.stateIds.includes(stage)) continue;
+    if (
+      typeof stage !== 'string' ||
+      rule.stateIds.includes(stage) !== rule.over
+    )
+      continue;
     const field = presentedField(view, rule.stateFieldId);
     const nameOf = (id: string) =>
       field?.kind === 'enumFieldType'
@@ -1089,6 +1128,20 @@ async function clockStageStop(
         : undefined;
     const allowed = rule.stateIds.map(nameOf);
     const here = nameOf(stage);
+    if (rule.over) {
+      if (here === undefined) continue;
+      return {
+        operationId: clockIn!.operationId,
+        sentence: clockOverSentence({
+          typeLabel: entityWords(record.entityId),
+          recordLabel: own ? null : entityWords(rule.entityId),
+          stage: here,
+          leadsOn: stageMovesOf(operations, rule.entityId).some(
+            (move) => move.from === stage && move.to !== stage,
+          ),
+        }),
+      };
+    }
     if (here === undefined || allowed.includes(undefined)) continue;
     return {
       operationId: clockIn!.operationId,
@@ -1340,17 +1393,27 @@ export async function loadSurfaceComposition(
       }),
   );
   data.offeredActionIds = offeredActionIds;
-  data.billStops = billStopSentences(
+  const offers = (operationId: string) =>
+    composition.actions.some(
+      (action) =>
+        offeredActionIds.has(action.actionId) &&
+        action.steps.some((step) => step.operation.targetId === operationId),
+    );
+  data.billStops = billStopSentences(view, record, ownerLabel(surface), offers);
+  const agreed = await agreedPriceStop(
     view,
+    gateways.unbilledLines,
     record,
+    scope,
     ownerLabel(surface),
-    (operationId) =>
-      composition.actions.some(
-        (action) =>
-          offeredActionIds.has(action.actionId) &&
-          action.steps.some((step) => step.operation.targetId === operationId),
-      ),
+    offers,
   );
+  if (agreed) {
+    data.billStops = [...data.billStops, agreed.sentence];
+    for (const action of composition.actions)
+      if (agreed.operationIds.has(action.steps[0]?.operation.targetId ?? ''))
+        offeredActionIds.delete(action.actionId);
+  }
   const clockStop = await clockStageStop(view, record, scope, gateways, data);
   if (clockStop) {
     const waiting = composition.actions.filter(
@@ -1577,6 +1640,16 @@ export async function loadSurfaceComposition(
       view,
       surface.dataSourceQueryId,
     );
+    const hours =
+      read?.queryType === 'get'
+        ? read.rollups?.find(
+            (r) => r.source === 'timeEntries' && r.operator !== 'count',
+          )?.fieldId
+        : undefined;
+    const label = composition.fields.find((c) => c.field === hours)?.label;
+    const worked = hours === undefined ? undefined : record.values[hours];
+    if (label && typeof worked === 'string')
+      data.clocked = { label, hours: worked };
     data.fields = {
       ...data.fields,
       cells: clockedTotalCells(
@@ -1584,6 +1657,7 @@ export async function loadSurfaceComposition(
         composition.fields,
         data.fields.cells,
         record.withheldFieldIds ?? [],
+        record.runningTime,
       ),
     };
   } catch {
@@ -2081,6 +2155,15 @@ export function correctedRecordWords(
       };
     }[];
   };
+  const stage = field && values[field];
+  /** The stages at which each button that bills time counts it as approved. */
+  const approvals = documentGenerations.flatMap(({ sourceEntityId, target }) =>
+    sourceEntityId === entityId &&
+    target.lines?.kind === 'time' &&
+    target.lines.approvedStateIds?.length
+      ? [target.lines.approvedStateIds]
+      : [],
+  );
   return {
     typeLabel: entityWords(entityId),
     stage: label
@@ -2091,12 +2174,18 @@ export function correctedRecordWords(
       'timeClock' in operation &&
       operation.timeClock?.operation === 'correct' &&
       operation.timeClock.day === true,
-    approved: documentGenerations.some(
-      ({ sourceEntityId, target }) =>
-        sourceEntityId === entityId &&
-        target.lines?.kind === 'time' &&
-        !!target.lines.approvedStateIds?.length,
-    ),
+    approval: !approvals.length
+      ? null
+      : approvals.some((approved) =>
+            approvableAgain(
+              parsePinnedOperationCatalog(payload),
+              entityId,
+              typeof stage === 'string' ? stage : null,
+              approved,
+            ),
+          )
+        ? 'again'
+        : 'never',
   };
 }
 /** Whether an action states recorded time (Add time): its times are then the
@@ -3136,8 +3225,9 @@ export function lineRemovalWords(
   const hours = line.values[hoursFieldId];
   if (line.withheldFieldIds?.includes(hoursFieldId))
     return `You may not see the time of this line. If hours are clocked on it: ${after[0]!.toLowerCase()}${after.slice(1)}`;
-  return typeof hours === 'string' && /[1-9]/u.test(hours)
-    ? `${hours} hours are clocked on this line. ${after}`
+  const running = line.runningTime?.[hoursFieldId];
+  return typeof hours === 'string' && (running || /[1-9]/u.test(hours))
+    ? `${hours} hours are clocked on this line${running ? ` and ${running.hours} are still running` : ''}. ${after}`
     : null;
 }
 
@@ -6454,6 +6544,8 @@ async function submitTaskStage(
     if (taskRowsDeclared) {
       const entered = enteredRows();
       const numbers = await loadNumbers(collected, entered);
+      // SHOP-STOCK-1: two lines never take the same goods of one lot.
+      const sharedLots = new SharedLots();
       for (const rowId of current.rowIds) {
         const row = frozenRow(rowId);
         const values = entered[rowId]!;
@@ -6512,7 +6604,9 @@ async function submitTaskStage(
               ? read.problem
               : onHand === 'withheld'
                 ? NUMBERS_WITHHELD
-                : onHand && numbersNotFree(read.entries, onHand);
+                : onHand &&
+                  (numbersNotFree(read.entries, onHand) ??
+                    sharedLots.take(read.entries, onHand));
           if (problem)
             rowErrors.set(rowField(numbersInput.inputId, rowId), problem);
           else if ('entries' in read) entries = read.entries;
@@ -8010,6 +8104,31 @@ async function submitTaskStage(
         input.inputId,
         await loadOneNumber(input, current.inputs),
       );
+  // SHOP-STOCK-1: the first time a row's lots are offered, the ones that end
+  // first are filled in, each only as far as the rows before left of it. What
+  // a person left empty after that stays empty.
+  const startingLots = new Map<string, string>();
+  if (numbersPlan) {
+    const shared = new SharedLots();
+    const offered = (rowId: string) =>
+      Object.keys(submission).some((name) =>
+        name.startsWith(rowField(numbersInput!.inputId, rowId) + CHOSEN),
+      );
+    // What was chosen already comes off first, whichever row it is on.
+    for (const chosen of [true, false])
+      for (const [rowId, { mode, onHand }] of shownNumbers) {
+        if (mode !== 'batch' || !onHand || onHand === 'withheld') continue;
+        const row = current.rowInputs[rowId];
+        const quantity =
+          canonicalDecimal(row?.[numbersPlan.quantity] ?? '') ?? '0';
+        const value = row?.[numbersInput!.inputId] ?? '';
+        if (offered(rowId) || value) {
+          const read = readNumbers(value, mode, quantity);
+          if (chosen && 'entries' in read) shared.take(read.entries, onHand);
+        } else if (!chosen)
+          startingLots.set(rowId, numbersText(shared.first(onHand, quantity)));
+      }
+  }
   return taskDocument(() => {
     // Focus opens on the first input with a problem (autofocus without the
     // script), so the operator lands where the correction is needed.
@@ -8197,7 +8316,7 @@ async function submitTaskStage(
                   mode: 'none' as const,
                   onHand: null,
                 };
-                return `<td data-cell-role="input" data-column-label="${h(input.label)}">${renderNumbers({ key, label: `${input.label}, ${name}${context}`, mode, onHand, value: current.rowInputs[rowId]?.[input.inputId] ?? '', attributes: problem ? ` aria-invalid="true" aria-describedby="${h(described)}"${focus(problem) ? ' data-task-initial-focus autofocus' : ''}` : '' })}${message}</td>`;
+                return `<td data-cell-role="input" data-column-label="${h(input.label)}">${renderNumbers({ key, label: `${input.label}, ${name}${context}`, mode, onHand, value: (current.rowInputs[rowId]?.[input.inputId] ?? '') || (startingLots.get(rowId) ?? ''), attributes: problem ? ` aria-invalid="true" aria-describedby="${h(described)}"${focus(problem) ? ' data-task-initial-focus autofocus' : ''}` : '' })}${message}</td>`;
               }
               const numeric = numericRowInput(input);
               return `<td data-cell-role="input" data-column-label="${h(input.label)}"${numeric ? ' data-cell-kind="number"' : ''}><input name="${h(key)}" value="${h(current.rowInputs[rowId]?.[input.inputId] ?? '')}" aria-label="${h(`${input.label}, ${name}${context}`)}"${numeric ? ' inputmode="decimal" autocomplete="off"' : ''}${problem ? ` aria-invalid="true" aria-describedby="${h(described)}"${focus(problem) ? ' data-task-initial-focus autofocus' : ''}` : ''}>${message}</td>`;
@@ -8781,12 +8900,17 @@ export function depositChangedSentence(error: unknown): string | null {
  * what each step produced.
  */
 function withoutLabour(record: SemanticRecordDto): SemanticRecordDto {
-  const kept: { labourCost?: unknown; finishedGoods?: unknown } = {
+  const kept: {
+    labourCost?: unknown;
+    finishedGoods?: unknown;
+    costPlan?: unknown;
+  } = {
     ...record,
   };
   delete kept.labourCost;
   // MAKE-STOCK-1: nor what a record's goods cost.
   delete kept.finishedGoods;
+  delete kept.costPlan;
   return kept as unknown as SemanticRecordDto;
 }
 /** What a Task's journal stores of a step's read-back. */
@@ -9028,8 +9152,8 @@ export function renderOneNumber(
   const rows = onHand.rows.filter((row) => row.free !== '0');
   const more = moreNumbers(onHand);
   const unchecked = uncheckedNote(onHand);
-  const words = ({ free }: StockNumberOnHand) =>
-    `${canonicalDecimal(free) ?? free} free`;
+  const words = (row: StockNumberOnHand) =>
+    `${canonicalDecimal(row.free) ?? row.free} free${expiryWords(row)}`;
   if (more)
     return `<input name="${h(name)}" value="${h(value)}" list="${h(name)}-listed" autocomplete="off" data-stock-numbers="searched"${attributes}><datalist id="${h(name)}-listed">${rows.map((row) => `<option value="${h(row.number)}">${h(words(row))}</option>`).join('')}</datalist> <small data-stock-numbers-more>${h(more)}</small>${unchecked}`;
   return `<select name="${h(name)}" data-stock-numbers="chosen"${attributes}><option value="">${rows.length ? 'Select…' : 'No number is free here'}</option>${rows.map((row) => `<option value="${h(row.number)}"${row.number === canonicalStockTrackingNumber(value) ? ' selected' : ''}>${h(row.number)} (${h(words(row))})</option>`).join('')}</select>${unchecked}`;
@@ -9075,12 +9199,13 @@ export function renderNumbers(options: {
   );
   const more = moreNumbers(onHand);
   return `<div data-stock-numbers="chosen">${rows
-    .map(({ number, free }, index) => {
+    .map((row, index) => {
+      const { number, free } = row;
       const name = `name="${h(key + CHOSEN + number)}"`;
       const first = index === 0 ? attributes : '';
       return mode === 'unit'
         ? `<label class="stock-number"><input type="checkbox" ${name} value="1"${chosen.has(number) ? ' checked' : ''}${first}> ${h(number)}</label>`
-        : `<label class="stock-number">${h(number)} <small>${h(canonicalDecimal(free) ?? free)} free</small> <input ${name} value="${h(chosen.get(number) ?? '')}" inputmode="decimal" autocomplete="off" aria-label="${h(`${label}, ${number}`)}"${first}></label>`;
+        : `<label class="stock-number">${h(number)} <small>${h(canonicalDecimal(free) ?? free)} free${h(expiryWords(row))}</small> <input ${name} value="${h(chosen.get(number) ?? '')}" inputmode="decimal" autocomplete="off" aria-label="${h(`${label}, ${number}`)}"${first}></label>`;
     })
     .join(
       '',
@@ -9128,6 +9253,180 @@ export function renderStockNumberTrace(
       : `<p class="panel" data-stock-number-none>${h(`No stock ever moved under ${asked.number}${asked.itemId ? ' for this item' : ''}.`)}</p>`;
   return `${form}${none}${sections}${withheld}${trace.more ? '<p class="panel">Only the first 500 movements are listed.</p>' : ''}`;
 }
+
+/* SHOP-STOCK-1: the pages of daily stock (`daily-stock.ts` decides them). */
+const stockHidden = (values: Readonly<Record<string, string>>) =>
+  Object.entries(values)
+    .map(
+      ([name, value]) =>
+        `<input type="hidden" name="${h(name)}" value="${h(value)}">`,
+    )
+    .join('');
+const stockAlert = (problem: string | null) =>
+  problem
+    ? `<p class="panel" role="alert" data-daily-stock-refused>${h(problem)}</p>`
+    : '';
+const stockTable = (heads: readonly string[], rows: string) =>
+  `<div class="table-scroll print-table"><table><thead><tr>${heads.map((head) => `<th scope="col">${h(head)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
+const stockFigure = (value: string) =>
+  `<td data-cell-kind="number">${value}</td>`;
+
+function stockCompanyForm(
+  page: LotExpiryShown | PickListShown,
+  parameter: string,
+  rest: Readonly<Record<string, string>> = {},
+): string {
+  return page.companies.length < 2
+    ? ''
+    : `<form class="panel" method="get">${stockHidden({ [parameter]: '', ...rest })}<label>Company <select name="company">${page.companies.map((c) => `<option value="${h(c.id)}"${c.id === page.company ? ' selected' : ''}>${h(c.name)}</option>`).join('')}</select></label> <button type="submit">Show</button></form>`;
+}
+
+function renderLotExpiry(page: LotExpiryShown): string {
+  const { title, company, days, read, problem } = page;
+  const heading = `<h1>${h(title)}</h1>`;
+  if (read === 'withheld')
+    return `${heading}${stockCompanyForm(page, LOT_EXPIRY_PARAMETER)}<p class="panel" data-lot-expiry-withheld>You may not see the stock movements of this company, so its lots are not shown to you.</p>`;
+  const dayOf = (lot: { expires: string | null; expired: boolean }) =>
+    lot.expires
+      ? `${h(lot.expires)}${lot.expired ? ' <strong data-lot-expired>Expired</strong>' : ''}`
+      : 'No date';
+  const { item } = read;
+  if (!item) {
+    const rows = read.lots
+      .map(
+        (lot) =>
+          `<tr data-lot="${h(lot.lot)}"><td>${dayOf(lot)}</td><td><a href="${h(lotExpiryHref(company, lot.itemId))}">${h(lot.item)}</a></td><td>${h(lot.lot)}</td><td>${h(lot.place)}</td>${stockFigure(h(lot.quantity))}</tr>`,
+      )
+      .join('');
+    return `${heading}${stockCompanyForm(page, LOT_EXPIRY_PARAMETER, { days: String(days) })}<form class="panel" method="get">${stockHidden({ [LOT_EXPIRY_PARAMETER]: '', company })}<label>Expires within <input name="days" value="${String(days)}" inputmode="numeric" size="4"> days</label> <button type="submit">Show</button></form>${
+      read.lots.length
+        ? `<section class="panel print-section" data-lots-expiring>${stockTable(['Expires', 'Item', 'Lot', 'Place', 'On hand'], rows)}</section>`
+        : `<p class="panel" data-lots-none>Nothing on hand expires within ${String(days)} days, and nothing on hand is expired.</p>`
+    }<p class="panel">Only lots that have a date are listed. A lot gets its date on the page of its item: open the item, then “${h(title)}”.</p>`;
+  }
+  const switchForm = page.owner
+    ? `<form method="post">${stockHidden({ act: item.on ? 'off' : 'on' })}<button type="submit" class="secondary-action">${item.on ? 'Turn off for this item' : 'Turn on for this item'}</button></form>`
+    : '<p>Only the owner can change this.</p>';
+  const lots = [...new Map(read.lots.map((lot) => [lot.lot, lot])).values()];
+  const quantityOf = (lot: string) =>
+    read.lots
+      .filter((one) => one.lot === lot)
+      .map((one) => `${one.quantity} at ${one.place}`)
+      .join(', ');
+  const dates = item.on
+    ? `<section class="panel print-section" data-lot-dates><h2>Lots on hand</h2>${
+        lots.length
+          ? stockTable(
+              ['Lot', 'On hand', 'Expires'],
+              lots
+                .map(
+                  (lot) =>
+                    `<tr data-lot="${h(lot.lot)}"><td>${h(lot.lot)}</td><td>${h(quantityOf(lot.lot))}</td><td>${dayOf(lot)}${
+                      read.mayDate
+                        ? ` <form method="post">${stockHidden({ act: 'date', lot: lot.lot })}<input type="date" name="expires" value="${h(lot.expires ?? '')}" aria-label="${h(`Lot ${lot.lot} expires on`)}"> <button type="submit">Save the date</button></form>`
+                        : ''
+                    }</td></tr>`,
+                )
+                .join(''),
+            )
+          : '<p>No lot of this item is on hand.</p>'
+      }<p>A lot is good to the end of its day. Leave the day empty to take a date off.${read.mayDate ? '' : ' Dates are entered by a person who may bring stock in here.'}</p></section>`
+    : '';
+  const expired = lots.filter((lot) => lot.expired);
+  const allow = expired.length
+    ? `<section class="panel" data-lot-allow><h2>Take an expired lot</h2><p>An expired lot is not shipped or taken until you say yes here. Your yes is for one shipment or slip that you confirm yourself within a day, and stays on this page with your name.</p>${expired
+        .map(
+          (lot) =>
+            `<form method="post" data-lot-yes="${h(lot.lot)}">${stockHidden({ act: 'allow', lot: lot.lot, shown: lot.expires! })}<p><strong>Lot ${h(lot.lot)}</strong>, expired ${h(lot.expires!)}</p><label>How many${item.unit ? ` ${h(item.unit)}` : ' (in its own unit)'} <input name="quantity" inputmode="decimal" autocomplete="off" required></label> <label>Why <input name="reason" minlength="3" maxlength="300" autocomplete="off" required></label> <button type="submit">Yes, I take it although it is expired</button></form>`,
+        )
+        .join('')}</section>`
+    : '';
+  const yeses = item.yeses.length
+    ? `<section class="panel print-section" data-lot-yeses><h2>Expired lots that were allowed</h2>${stockTable(
+        ['Lot', 'Expired', 'Allowed', 'By', 'When', 'Why', 'Taken'],
+        item.yeses
+          .map(
+            (yes) =>
+              `<tr><td>${h(yes.lot)}</td><td>${h(yes.expires)}</td>${stockFigure(h(yes.quantity))}<td>${h(yes.by ?? 'A person without a name here')}</td><td>${h(yes.at.slice(0, 16).replace('T', ' '))} UTC</td><td>${h(yes.reason)}</td><td>${yes.taken ? h(`${yes.taken} on ${yes.takenOn!}`) : 'Not used'}</td></tr>`,
+          )
+          .join(''),
+      )}</section>`
+    : '';
+  const history = item.dates.length
+    ? `<details class="panel print-section" data-lot-date-history><summary>Who entered these dates</summary>${stockTable(
+        ['Lot', 'Expires', 'By', 'When'],
+        item.dates
+          .map(
+            (one) =>
+              `<tr><td>${h(one.lot)}</td><td>${h(one.expires ?? 'Taken off')}</td><td>${h(one.by ?? 'A person without a name here')}</td><td>${h(one.at.slice(0, 16).replace('T', ' '))} UTC</td></tr>`,
+          )
+          .join(''),
+      )}</details>`
+    : '';
+  return `${heading}${stockAlert(problem)}<section class="panel" data-lot-expiry-item><h2>${h(item.label)}</h2><p>${
+    item.mode === 'batch'
+      ? item.on
+        ? 'Its lots can have an expiry date in this company. The one that ends first is offered first.'
+        : 'Its lots have no expiry date in this company.'
+      : 'Only an item followed by lot can have expiry dates.'
+  }</p>${item.mode === 'batch' || item.on ? switchForm : ''}</section>${dates}${allow}${yeses}${history}<p class="panel"><a href="${h(lotExpiryHref(company))}">Everything that expires soon</a></p>`;
+}
+
+function renderPickList(page: PickListShown): string {
+  const { title, company, chosen, print, problem } = page;
+  const heading = `<h1>${h(title)}</h1>`;
+  const choose = stockCompanyForm(page, PICK_LIST_PARAMETER);
+  if (page.offered)
+    return `${heading}${stockAlert(problem)}${choose}<section class="panel" data-pick-list-off><p>One list by place of what is to be taken from stock next, to print. This company does not have it yet.</p><form method="post">${stockHidden({ act: 'on' })}<button type="submit" class="primary-action">Add the pick list to this company</button></form></section>`;
+  const off = page.owner
+    ? `<form class="panel" method="post">${stockHidden({ act: 'off' })}<button type="submit" class="secondary-action">Take the pick list off this company</button></form>`
+    : '';
+  if (!chosen)
+    return `${heading}${stockAlert(problem)}${choose}<p class="panel" data-pick-list-none>No record you may read takes something from stock or books a unit that is kept at a place.</p>${off}`;
+  const { types, type, dayField, day, ticked, list, said, hrefs } = chosen;
+  const link = (record: PickRecordView) => {
+    const href = hrefs.get(record.recordId);
+    return href ? `<a href="${h(href)}">${h(record.name)}</a>` : h(record.name);
+  };
+  const places = Map.groupBy(list.rows, (row) => row.place ?? '');
+  const sections = [...places]
+    .map(
+      ([place, rows]) =>
+        `<section class="${print ? '' : 'panel '}print-section" data-pick-place="${h(place)}"><h2>${h(place || 'No place named')}</h2>${stockTable(
+          ['Take', 'What', 'For', 'Here', 'Short', 'Which first', 'Taken'],
+          rows
+            .map(
+              (row) =>
+                `<tr data-pick-for="${h(row.record.name)}">${stockFigure(`${h(row.take)}${row.unit ? ` ${h(row.unit)}` : ''}`)}<td>${h(row.what)}</td><td>${link(row.record)}${row.record.day ? ` <small>${h(row.record.day)}</small>` : ''}</td>${stockFigure(h(row.here ?? (row.from ? '' : 'Not known')))}${stockFigure(row.short === null ? (row.from ? '' : 'Not known') : row.short === '0' ? '0' : `<strong data-pick-short>${h(row.short)}</strong>`)}<td>${h(row.lots ?? (row.from ? bookedWords(row.from, row.held) : ''))}</td><td aria-label="Tick by hand">☐</td></tr>`,
+            )
+            .join(''),
+        )}</section>`,
+    )
+    .join('');
+  const facts = `<p class="${print ? 'print-note' : 'panel'}" data-pick-said>${h(said)}</p>`;
+  if (print)
+    return `<article class="print-document"><header class="print-header"><h1>${h(title)}</h1><p>${h(page.companies.find(({ id }) => id === company)!.name)} · ${h(type.label)}</p></header>${facts}${sections}</article>`;
+  const at = {
+    [PICK_LIST_PARAMETER]: '',
+    company,
+    type: type.entityId,
+    ...(dayField && { by: dayField.fieldId }),
+  };
+  const printHref = new URLSearchParams([
+    ...Object.entries(at),
+    ...(day && !ticked.length ? [['day', day]] : []),
+    ...ticked.map((id) => ['record', id]),
+    ['print', '1'],
+  ]).toString();
+  const chooser = `<form class="panel" method="get" data-pick-day>${stockHidden({ [PICK_LIST_PARAMETER]: '', company })}<label>Records <select name="type">${types.map((one) => `<option value="${h(one.entityId)}"${one === type ? ' selected' : ''}>${h(one.label)}</option>`).join('')}</select></label>${dayField ? ` <label>Their day <select name="by">${type.days.map((one) => `<option value="${h(one.fieldId)}"${one === dayField ? ' selected' : ''}>${h(one.label)}</option>`).join('')}</select></label> <label>Day (empty: all that are open) <input type="date" name="day" value="${h(day ?? '')}"></label>` : ''} <button type="submit">Show</button></form>`;
+  const ticks = `<form class="panel" method="get" data-pick-ticks>${stockHidden(at)}<fieldset><legend>Only these records</legend>${list.records.map((record) => `<label class="stock-number"><input type="checkbox" name="record" value="${h(record.recordId)}"${ticked.includes(record.recordId) ? ' checked' : ''}> ${h(record.name)}${record.day ? ` <small>${h(record.day)}</small>` : ''}</label>`).join('')}</fieldset><button type="submit">Show only the ticked</button></form>`;
+  return `${heading}${stockAlert(problem)}${choose}${chooser}${facts}${list.rows.length ? `<p class="panel"><a class="primary-action" href="/?${h(printHref)}">Page to print</a> Take with the buttons of each record.</p>` : ''}${sections}${list.records.length ? ticks : ''}${off}`;
+}
+
+export const renderDailyStockPage = (
+  page: LotExpiryShown | PickListShown,
+): string =>
+  page.kind === 'expiry' ? renderLotExpiry(page) : renderPickList(page);
 
 /** What was put right on a record: every version stays readable. */
 export function renderCorrections(
@@ -9264,7 +9563,8 @@ export async function withTimeClockIndicator<
 /**
  * TIME-TOTALS-1: the record page's cells of totals over clocked time (the
  * record's own, or a roll-up of them): "Hidden" when withheld (never a
- * number), otherwise the value and the note that open clocks are not counted.
+ * number), otherwise the value and the note that open clocks are not counted,
+ * or, while some run, how much runs on them.
  */
 export function clockedTotalCells(
   rollups: readonly {
@@ -9275,6 +9575,7 @@ export function clockedTotalCells(
   columns: readonly { readonly columnId: string; readonly field: string }[],
   cells: Readonly<Record<string, string>>,
   withheld: readonly string[],
+  running: SemanticRecordDto['runningTime'] = {},
 ): Readonly<Record<string, string>> {
   const clocked = new Map(
     rollups
@@ -9286,13 +9587,17 @@ export function clockedTotalCells(
       // LINE-HOST-1: over the record's own lines, a removed line is out too.
       .map((rollup) => [
         rollup.fieldId,
-        rollup.aggregandTotal && rollup.source === undefined
-          ? LINE_TIME_TOTAL_NOTE
-          : TIME_TOTAL_OPEN_NOTE,
+        timeTotalNote(
+          running[rollup.fieldId] ?? undefined,
+          !!rollup.aggregandTotal && rollup.source === undefined,
+        ),
       ]),
   );
   const out: Record<string, string> = { ...cells };
   for (const column of columns) {
+    if (running[column.field] === null && column.columnId in out)
+      out[column.columnId] =
+        `${out[column.columnId]!} · ${RUNNING_NOT_IN_FIGURE}`;
     if (!clocked.has(column.field) || !(column.columnId in out)) continue;
     out[column.columnId] = withheld.includes(column.field)
       ? 'Hidden'
@@ -9350,10 +9655,14 @@ export function stepFieldLabels(
     view?.projections.surface.payload as
       { surfaces?: readonly CompiledSurfaceDefinition[] } | undefined
   )?.surfaces;
-  for (const surface of surfaces ?? [])
+  for (const surface of surfaces ?? []) {
     for (const field of surface.fields ?? [])
       for (const { optionId, label } of 'options' in field ? field.options : [])
         labels.set(optionId, label);
+    // BATCH-272: a field that only the lines of a document's form show.
+    for (const { fieldId, label } of surface.documentEditor?.lineFields ?? [])
+      if (!labels.has(fieldId)) labels.set(fieldId, label);
+  }
   return (id) => labels.get(id) ?? stateLabelFromId(id);
 }
 

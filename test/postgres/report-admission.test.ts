@@ -138,6 +138,26 @@ test('release admission refuses an analysed report or a named measure whose rele
   assert.equal(pivot.body.version, 'grouped-report/v4');
   const { REPORT_PIVOT_SURFACE_READER } =
     await import('../../packages/canonical-model/src/report-pivot.js');
+  // BUDGET-CHARTS-1: the ages as bars need the reader that draws them.
+  const chart = draftReport(
+    target,
+    'Inspection ages as bars',
+    ReportChoicesSchema.parse({
+      dimensions: aging.body.dimensions,
+      filters: aging.body.filters,
+      measures: aging.body.measures,
+      outputs: [
+        { kind: 'table' },
+        {
+          kind: 'chart',
+          shape: 'bars',
+          measureId: 'northstar.app:measure.custom_count',
+        },
+      ],
+    }),
+  );
+  const { REPORT_CHART_SURFACE_READER } =
+    await import('../../packages/canonical-model/src/report-chart.js');
   const trial = draftMeasure(target, 'Inspections', 'trial', {
     kind: 'count',
   });
@@ -172,6 +192,12 @@ test('release admission refuses an analysed report or a named measure whose rele
       pivot,
       REPORT_PIVOT_SURFACE_READER,
       REPORT_PIVOT_SURFACE_READER - 1,
+      'REPORT_ANALYSIS_READER_MISMATCH',
+    ],
+    [
+      chart,
+      REPORT_CHART_SURFACE_READER,
+      REPORT_CHART_SURFACE_READER - 1,
       'REPORT_ANALYSIS_READER_MISMATCH',
     ],
   ] as const) {

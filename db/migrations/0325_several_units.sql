@@ -6,7 +6,7 @@
 --    for whoever may see the prices of that Generate charges in that company.
 -- 2. billing_prepare_runs, 0291's text (its last), with one condition: a press that drafts the
 --    lines of a record has dealt with that record too, whose charges are kept by line.
--- 3. staff_member_closed_part (0302's text) and staff_part_waits (0303's), each its last: a price
+-- 3. staff_member_closed_part (0324's text) and staff_part_waits (0320's), each its last: a price
 --    on a line stays closed for a signed-in owner until its own review. STAFF_PARTS_CLOSED and
 --    `onNoForm` in staff-review-kinds.ts hold the same.
 -- 4. booking_projection (0091) and booking_usage_owner (0291), each its last text, read the released
@@ -104,6 +104,8 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('declareLifecycle','$.**.progress'),
       ('extendLifecycle','$.**.stock'),
       ('extendLifecycle','$.**.cancels'),
+      -- WAITING-STOCK-1: lines that get free stock with nobody pressing.
+      ('extendLifecycle','$.**.waitsFrom'),
       ('addLinkedStep','$.**.madeBy'),
       ('declareLineStock','$.**.beforeApproval'),
       ('declarePreparedBills','$.**.prepare'),
@@ -115,8 +117,15 @@ LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
       ('bindRatePlan','$.**.gaps'),
       ('bindRatePlan','$.**.within'),
       ('guardMove','$.**.kind ? (@ == "creditLimit")'),
+      -- PAPERS-LINKED-1: what stands on linked records, printed.
+      ('addDocumentTemplateRevision','$.**.kind ? (@ == "linkedTable")'),
+      ('addDocumentTemplateRevision','$.**.kind ? (@ == "worked")'),
+      ('addReportRevision','$.**.kind ? (@ == "chart")'),
+      ('addMeasureRevision','$.**.kind ? (@ == "chart")'),
       ('addBookingSlotTasks','$.**.corrections'),
-      ('addBookingSlotTasks','$.**.dates')
+      ('addBookingSlotTasks','$.**.dates'),
+      ('saveListView','$.**.link'),
+      ('addDerivedValue','$.**.kind ? (@ == "made")')
     ) closed(kind,part) WHERE closed.kind=member->>'kind' AND jsonb_path_exists(member,closed.part::jsonpath))
 $$;
 
@@ -130,6 +139,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
       ('pricedBy',jsonb_path_exists(change,'$.**.pricedBy')),
       ('fillGaps',jsonb_path_exists(change,'$.**.gaps')),
       ('approvalAmount',jsonb_path_exists(change,'$.** ? (@.kind == "requireApproval").steps')),
+      ('directDelivery',jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareLineStock").direct')),
       ('roleChoices',jsonb_path_exists(change,'$.role.choices'))) part(name,stands)
     WHERE part.stands AND part.name<>ALL(north_star_internal.staff_open_change_kinds(t,e)))
     -- Parts of kinds the forms use that no form writes (0277, 0283): one press
@@ -146,6 +156,8 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
     OR jsonb_path_exists(change,'$.patches[*]
       ? (@.kind == "bindRatePlan" || @.kind == "addRatePlanVersion").**.within')
     OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareOpenItemPosting").spreadCosts')
+    -- BATCH-272: nor income booked over months.
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareOpenItemPosting").recognizeOverTime')
     -- LINK-DAYS-1: a customer link that stays open for days.
     OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareCustomerLink" && @.maximumLifetimeHours > 24)')
 $$;

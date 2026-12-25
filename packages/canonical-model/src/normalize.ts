@@ -707,6 +707,44 @@ function normalizeParsed(
           }))
           .sort((left, right) => compareCodeUnits(left.id, right.id)),
       }),
+    // BUDGET-CHARTS-1: emitted only when declared; omission keeps every byte.
+    ...(authored.languageVersion === 'v6' &&
+      authored.companyBudget && { companyBudget: authored.companyBudget }),
+    // BOOKS-MONTH-1: emitted only when declared, so omission keeps every byte.
+    ...(authored.languageVersion === 'v6' &&
+      authored.monthlyBooks && {
+        monthlyBooks: [...authored.monthlyBooks].sort((left, right) =>
+          compareCodeUnits(
+            `${left.part} ${left.entityId}`,
+            `${right.part} ${right.entityId}`,
+          ),
+        ),
+      }),
+    // SMALL-GAPS-271: emitted only when declared, so omission keeps every byte.
+    ...(authored.languageVersion === 'v6' &&
+      authored.orderedCosts && {
+        orderedCosts: authored.orderedCosts
+          .map((cost) => ({ ...cost, stateIds: sortedStrings(cost.stateIds) }))
+          .sort((left, right) =>
+            compareCodeUnits(left.relationId, right.relationId),
+          ),
+      }),
+    // FIRST-PAGE-1: emitted only when declared; the order of the parts is the
+    // company's own and stays.
+    ...(authored.languageVersion === 'v6' &&
+      authored.firstPages && {
+        firstPages: [...authored.firstPages].sort((left, right) =>
+          compareCodeUnits(left.roleKey, right.roleKey),
+        ),
+      }),
+    ...(authored.languageVersion === 'v6' &&
+      authored.stepDeadlines && {
+        stepDeadlines: [...authored.stepDeadlines].sort(
+          (left, right) =>
+            compareCodeUnits(left.entityId, right.entityId) ||
+            compareCodeUnits(left.stateId, right.stateId),
+        ),
+      }),
     // HISTORY-1: emitted only when declared, so omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&
       authored.changeHistories && {

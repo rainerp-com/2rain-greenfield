@@ -1,7 +1,7 @@
 import {
   chosenBillStages,
   hasStageMeaning,
-  isCancelledEnd,
+  isCalledOff,
   listOr,
 } from '../../canonical-model/src/bill-stages.js';
 import type { DocumentGenerationDeclaration } from '../../canonical-model/src/document-generation-schema.js';
@@ -79,16 +79,67 @@ const movesOf = (view: View, entityId: string) =>
   );
 
 /**
+ * SECTIONS-ONE-BILL-1: the stages in which a record of this type is cancelled,
+ * by the batch's one rule (`isCalledOff`); `first` is the one it starts in, as
+ * its storage fills it (`firstStageOf`), undefined where it is not known. One
+ * that is brought back stands again. The database reads them by the same rule
+ * (`docgen_raised_over`, 0308).
+ */
+export function cancelledStagesOf(
+  view: View,
+  entityId: string,
+  first: string | undefined,
+): readonly string[] {
+  const surfaces = (view.projections.surface.payload as Json | null)?.surfaces;
+  const moves = movesOf(view, entityId);
+  return [...new Set(moves.map(({ to }) => to))].filter((state) =>
+    isCalledOff(
+      state,
+      moves,
+      hasStageMeaning(surfaces, state, 'blocked'),
+      first,
+    ),
+  );
+}
+
+/**
+ * BILLED-STANDS-1: the stages in which a line of a button that names none can
+ * be billed and issued: all but those that are called off. Null for a type
+ * without such a stage.
+ */
+export function liveStagesOf(
+  view: View,
+  entityId: string,
+  first: string | undefined,
+): readonly string[] | null {
+  const moves = movesOf(view, entityId);
+  const surfaces = (view.projections.surface.payload as Json | null)?.surfaces;
+  const all = [...new Set(moves.flatMap(({ from, to }) => [from, to]))];
+  const live = all.filter(
+    (state) =>
+      !isCalledOff(
+        state,
+        moves,
+        hasStageMeaning(surfaces, state, 'blocked'),
+        first,
+      ),
+  );
+  return live.length < all.length ? live : null;
+}
+
+/**
  * BILL-LINES-STAGE-1: whether this button bills a record that is in this
  * stage, and the words when it does not; `null` when it does. The page, its
  * confirmation, the press (by page, assistant or direct request) and the
  * confirmation of a move all ask this one function. It reads the released
- * design and grants nothing.
+ * design and grants nothing. The press knows the first stage (`first`) and
+ * decides; a page does not, and says less rather than something untrue.
  */
 export function billStop(
   view: View,
   button: DocumentGenerationDeclaration,
   state: string | null,
+  first?: string,
 ): BillStop | null {
   const { sourceEntityId } = button;
   const chosen = chosenBillStages(button);
@@ -96,14 +147,19 @@ export function billStop(
   const moves = movesOf(view, sourceEntityId);
   const cancelled =
     state !== null &&
-    isCancelledEnd(state, moves, hasStageMeaning(surfaces, state, 'blocked'));
+    isCalledOff(
+      state,
+      moves,
+      hasStageMeaning(surfaces, state, 'blocked'),
+      first,
+    );
   if (chosen ? chosen.includes(state ?? '') : !cancelled) return null;
 
   const { is, names, way } = stageRoute(
     view,
     sourceEntityId,
     state,
-    chosen ?? [],
+    chosen ?? liveStagesOf(view, sourceEntityId, first) ?? [],
   );
   const ended = cancelled && !way;
   const time =

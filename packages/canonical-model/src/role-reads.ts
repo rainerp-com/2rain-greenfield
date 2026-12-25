@@ -54,15 +54,21 @@ const WITHHELD: readonly RegExp[] = [
   /^queries\[\]\.selections\[\]\.field\.targetId$/u,
   // A page, its columns, saved lists and forms.
   /^surfaces\[\]\.list\.columns\[\]\.field$/u,
-  /^surfaces\[\]\.list\.views\[\]\.(?:filters|before)\[\]\.field$/u,
+  /^surfaces\[\]\.list\.views\[\]\.(?:filters|before|linked)\[\]\.field$/u,
   /^surfaces\[\]\.form\.fields\[\]\.fieldId$/u,
   /^surfaces\[\]\.composition\.fields\[\]\.field$/u,
   /^surfaces\[\]\.composition\.children\[\]\.columns\[\]\.field$/u,
   /^surfaces\[\]\.composition\.children\[\]\.sort\[\]\.fieldId$/u,
   /^surfaces\[\]\.documentEditor\.(?:header|line)Fields\[\]\.fieldId$/u,
+  // BUDGET-CHARTS-1: the statement then shows this reader no budget at all.
+  /^companyBudget\.(?:account|month|amount)FieldId$/u,
+  // SMALL-GAPS-271: what is ordered is withheld whole without it.
+  /^orderedCosts\[\]\.amountFieldId$/u,
   // A report that reads it is withheld whole; this is what a report may use.
   /^entities\[\]\.reportSource\.amounts\[\]\.(?:fieldId|currency\.fieldId)$/u,
   /^surfaces\[\]\.report\.body\.(?:dimensions|operands|filters)\[\]\.fieldId$/u,
+  // FIRST-PAGE-1: Late leaves out a rule by a date this person may not see.
+  /^stepDeadlines\[\]\.by\.fieldId$/u,
 ];
 
 /** Values worked out from a field: hidden with it, wherever they stand. */
@@ -94,6 +100,8 @@ const OWN_PARTS: ReadonlySet<string> = new Set([
   'relations',
   'rollups',
   'stateMachines',
+  // FIRST-PAGE-1: Late asks whose the record is, in its SQL.
+  'stepDeadlines',
   'storageMappings',
   'surfaces',
 ]);
@@ -234,6 +242,7 @@ const PART_WORDS: Readonly<Record<string, string>> = {
   documentTemplateRevisions: 'a printed paper',
   dueRules: 'a rule for what is due again',
   entities: 'the figures offered to reports',
+  firstPages: 'the first page of a role',
   formulaRules: 'a check made when a record is saved',
   ledgerDimensions: 'the books',
   lineFills: 'lines filled from a list',
@@ -244,6 +253,7 @@ const PART_WORDS: Readonly<Record<string, string>> = {
   openItemPostings: 'the books',
   openItems: 'an open amount',
   operations: 'an action',
+  orderedCosts: 'what is ordered for a record and not billed',
   postingRules: 'the books',
   progressLinks: 'a count of what is done',
   progressMeasures: 'a count of what is done',
@@ -251,6 +261,7 @@ const PART_WORDS: Readonly<Record<string, string>> = {
   queries: 'the search for records',
   resolvedValues: 'a price or value looked up on another record',
   stateMachines: 'an action, its condition or its approval',
+  stepDeadlines: 'the day a stage must be done by',
   workflows: 'an automatic step',
 };
 

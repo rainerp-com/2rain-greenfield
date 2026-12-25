@@ -123,7 +123,7 @@
     {
       "name": "link-days-closed-in-sql",
       "claim": "The real sign-in keeps days closed in the database.",
-      "file": "db/migrations/0304_several_units.sql",
+      "file": "db/migrations/0325_several_units.sql",
       "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"declareCustomerLink\" && @.maximumLifetimeHours > 24)')\n",
       "replacement": "",
       "test": {

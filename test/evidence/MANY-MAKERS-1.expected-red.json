@@ -5,7 +5,7 @@
     {
       "name": "mm-line-on-two-types",
       "claim": "A line billed whole stands on one bill, whatever type of invoice: the database refuses the second when two buttons have both read that nobody bills it. The mutant asks for no other bill.",
-      "file": "db/migrations/0280_supplied_shares.sql",
+      "file": "db/migrations/0323_void_asks.sql",
       "original": "      WHERE t.line_id = ANY(n.made)) THEN\n",
       "replacement": "      WHERE false AND t.line_id = ANY(n.made)) THEN\n",
       "test": {
@@ -221,7 +221,7 @@
     {
       "name": "mm-restored-beside",
       "claim": "A job taken away cannot come back beside the one made since, whichever button made it. The mutant's restore looks for nothing.",
-      "file": "db/migrations/0274_docgen_raised_apart.sql",
+      "file": "db/migrations/0308_raised_over.sql",
       "original": "      AND d.released_at IS NULL AND north_star_internal.docgen_raised_repeats(claim, d) LOOP\n",
       "replacement": "      AND false AND north_star_internal.docgen_raised_repeats(claim, d) LOOP\n",
       "test": {

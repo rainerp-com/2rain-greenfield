@@ -96,7 +96,7 @@
       "name": "gt-parts-not-asked",
       "file": "packages/postgres-provider/src/record-facts.ts",
       "claim": "A repair does not finish while parts it asked for are not taken: the cost would be missing and the work unfinished.",
-      "original": "      (one.status.kind === 'toTake' || one.status.kind === 'toPutBack')",
+      "original": "      (one.status.kind === 'toTake' ||\n        one.status.kind === 'toDeliver' ||\n        one.status.kind === 'toPutBack')",
       "replacement": "      one.status.kind === 'toPutBack'",
       "test": {
         "files": ["test/postgres/returned-unit-rules.test.ts"],

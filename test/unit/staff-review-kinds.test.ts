@@ -28,7 +28,8 @@ import {
 import { patchFieldNames } from '../helpers/patch-field-names.js';
 
 const FORMS_MIGRATION = 'db/migrations/0277_staff_change_admissions.sql';
-const PARTS_MIGRATION = 'db/migrations/0289_staff_ready_form_parts.sql';
+/** The last text of the list of kinds that are never opened. */
+const NEVER_MIGRATION = 'db/migrations/0317_supplier_tax.sql';
 const RULING = "the owner's yes of 2026-12-23, Q1";
 
 const partsClosed = (kind: string) =>
@@ -45,7 +46,7 @@ test('every change kind is openable, waits for its own review or is never opened
     'a new change kind must be put on one of the three lists',
   );
   const list = /kind=ANY\(ARRAY\[([^\]]*)\]\)\) IS NOT FALSE/u.exec(
-    readFileSync(PARTS_MIGRATION, 'utf8'),
+    readFileSync(NEVER_MIGRATION, 'utf8'),
   );
   assert.deepEqual(
     [...list![1]!.matchAll(/'(\w+)'/gu)].map((m) => m[1]).sort(),
@@ -176,6 +177,35 @@ test('prices that differ wait for a name of their own in a price rule set, and w
       true,
       `${choice} are taken`,
     );
+});
+
+test('every field of the posting of a ready form has an answer: only months wait', () => {
+  // The kind is never opened alone; the ready forms' sets hold it by its kind.
+  const OPEN =
+    'allowedRoleIds costObjectLink creditsInvoiceRelationId defaultRoleId direction entity itemFieldId lineChoosesAccount lineEntityId lineRoleFieldId orderAccountRelationId orderUnitPriceFieldId quantityFieldId receiptComparison receiptLink ruleId shape side stockLines';
+  const names = new Set(
+    patchFieldNames()
+      .get('declareOpenItemPosting')!
+      .map((name) => name.split('=')[0]!),
+  );
+  const waits = (name: string) =>
+    partWaits(
+      {
+        kind: 'changeSet',
+        patches: [{ kind: 'declareOpenItemPosting', [name]: 'x' }],
+      },
+      openedKinds(['declareOpenItemPosting', name]),
+    );
+  assert.deepEqual(
+    [...names].filter(waits).sort(),
+    ['recognizeOverTime', 'spreadCosts'],
+    'income or costs over months are taken inside a set',
+  );
+  assert.deepEqual(
+    [...names].filter((name) => !waits(name)).sort(),
+    OPEN.split(' '),
+    'the posting has a field nobody ruled on',
+  );
 });
 
 test('the walk reads a second object that looks like the first and differs further down', () => {

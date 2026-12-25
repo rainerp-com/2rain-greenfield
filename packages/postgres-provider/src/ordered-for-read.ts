@@ -14,19 +14,24 @@
  */
 import type { Pool } from 'pg';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
+import { wayToEdit } from '../../runtime/src/way-to-edit.js';
 import {
   decimalUnits,
+  endsOrderedFor,
   unitsDecimal,
   type LineStockBinding,
 } from '../../canonical-model/src/line-stock.js';
 import {
+  type ArrivalGiven,
   comingOn,
   heldOnArrival,
   orderedByForm,
   stillNeeded,
   stillToOrder,
   type ExtraOrdered,
+  type HeldInPart,
   type OfferedOrderLine,
+  type OrderedAtEnd,
   type OrderLinePurpose,
   type OrderLinesAsked,
   type OrderLineToSave,
@@ -50,13 +55,23 @@ import {
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { bookedStockRead } from './booked-stock-read.js';
+import { cancelledStates } from './direct-delivery.js';
 import { storageOf } from './charge-so-far.js';
 import {
   freeOnShelves,
+  readLinesOf,
   lineStockHoldIdentityKey,
   lineStockHoldLetsGo,
+  linesWait,
 } from './line-stock-hold.js';
-import { lineStockMachines, LineStockStorage } from './line-stock-guard.js';
+import { stillToPayOf } from './ordered-for-amount.js';
+import { heldInPart } from './held-in-part.js';
+import {
+  cameOnOrderLineSql,
+  lineStockMachines,
+  LineStockStorage,
+  type SupplyRead,
+} from './line-stock-guard.js';
 import { extraAsked, extraKey, type ExtraAsked } from './ordered-for-asked.js';
 import {
   comingBeside,
@@ -75,7 +90,17 @@ import {
   queryOf,
   readable,
 } from './line-stock-position-read.js';
+import {
+  comingFor,
+  comingReads,
+  coverReads,
+  endedBound,
+  hostReads,
+  orderReads,
+  returnReads,
+} from './ordered-for-end.js';
 import { moduleRead } from './stock-numbers-read.js';
+import { heldFromArrival } from './waiting-stock.js';
 
 type Row = Record<string, unknown>;
 type Queries = Pick<SemanticQueryGateway, 'invoke' | 'previewEligibility'>;
@@ -102,6 +127,36 @@ function stateLabel(
           [])
           if (option.optionId === optionId) return String(option.label);
   return null;
+}
+
+/** Whether a line carries money that no formula works out again. */
+function typesMoney(
+  view: RequestRuntimeView,
+  storage: StorageTargetPayloadV1,
+  lineEntityId: string,
+): boolean {
+  const { operations } = view.projections.operation.payload as {
+    readonly operations?: readonly Row[];
+  };
+  const derived = new Set(
+    (operations ?? []).flatMap((o) => {
+      const effect = o.effect as Row | undefined;
+      const contract = o.inputContract as
+        | { readonly derivedFields?: readonly { readonly fieldId: string }[] }
+        | undefined;
+      return effect?.kind === 'updateRecordEffect' &&
+        (effect.entity as Row | undefined)?.targetId === lineEntityId
+        ? (contract?.derivedFields ?? []).map(({ fieldId }) => fieldId)
+        : [];
+    }),
+  );
+  return (
+    storage.entities.find((e) => e.entityId === lineEntityId)?.columns ?? []
+  ).some(
+    ({ canonicalFieldId, fieldContract }) =>
+      (fieldContract as { readonly fieldKind?: string } | null)?.fieldKind ===
+        'moneyFieldType' && !derived.has(canonicalFieldId),
+  );
 }
 
 /** The machine's state field of a take's record, as its binding needs it. */
@@ -133,6 +188,10 @@ interface HostFact {
   readonly archived: boolean;
 }
 
+/** WAITING-STOCK-1: whether lines of any record wait for free stock. */
+const waitsIn = (view: RequestRuntimeView): { readonly waits?: true } =>
+  linesWait(view.projections.operation.payload) ? { waits: true } : {};
+
 /** The unit an order's line is made in: the line's own, else its item's. */
 const unitOf = (line: SupplyFact) => line.unit ?? line.baseUnit;
 const itemOf = (line: SupplyFact) => line.name ?? line.sku;
@@ -158,45 +217,6 @@ export function orderedForRead(
         return false;
     return true;
   };
-  /** The lists a record's name and lines are read from. */
-  const hostReads = ({ binding }: OrderedForBound) => [
-    getOf(binding.host.entity),
-    getOf(binding.host.lineEntity),
-    queryOf(binding.host.lineEntity),
-    getOf(`${binding.host.entity.split(':')[0]!}:entity.item`),
-  ];
-  const orderReads = (order: OrderShape) => [
-    getOf(order.entityId),
-    queryOf(order.lineEntityId),
-  ];
-  /** The lists behind what is still to take and what came on an order. */
-  const coverReads = (
-    view: RequestRuntimeView,
-    { operationId, binding, order }: OrderedForBound,
-  ) => {
-    const { slip, back } = lineStockMachines(
-      view.projections.operation.payload,
-      operationId,
-      binding,
-    );
-    return [
-      queryOf(slip.entityId),
-      queryOf(`${slip.entityId}_lines`),
-      queryOf(back.entityId),
-      ...(back.lines ? [queryOf(back.lines.entityId)] : []),
-      ...(order.receipt
-        ? [
-            getOf(order.receipt.slipEntityId),
-            queryOf(order.receipt.lineEntityId),
-          ]
-        : []),
-    ];
-  };
-  /** What went back to the supplier is not here any more. */
-  const returnReads = ({ order }: OrderedForBound) =>
-    [order.receipt?.sentBack, order.receipt?.takenBack].flatMap((own) =>
-      own ? [own.queryId, own.lineQueryId] : [],
-    );
   /** Held and free are told only to somebody who may read both lists. */
   const stockReads = ({ binding }: OrderedForBound) =>
     ['reservation', 'posted_stock_balance'].map((local) =>
@@ -277,8 +297,8 @@ export function orderedForRead(
         storage,
         scopeOf(view),
         company,
-        lines.flatMap(({ item, location, owed, fromStock }) =>
-          fromStock && item && location && owed !== '0'
+        lines.flatMap(({ item, location, owed, fromStock, direct }) =>
+          fromStock && !direct && item && location && owed !== '0'
             ? [{ item, location }]
             : [],
         ),
@@ -343,7 +363,12 @@ export function orderedForRead(
     view: RequestRuntimeView,
     { binding }: OrderedForBound,
     line: SupplyFact,
-  ) => (lineStockHoldLetsGo(binding) ? (line.holds ?? []) : []);
+    /** The record stands where a move of its own holds. */
+    holding: boolean,
+  ) =>
+    (line.holds ?? [])
+      .filter(lineStockHoldLetsGo(binding, holding))
+      .map(({ recordId, quantity }) => ({ recordId, quantity }));
 
   /** One record's lines, or null when the person may not read them. */
   const supplyOf = async (
@@ -353,6 +378,8 @@ export function orderedForRead(
     bound: OrderedForBound,
     bounds: readonly OrderedForBound[],
     hostId: string,
+    /** Only a record's page tells what is still to pay. */
+    withAmounts = false,
   ) => {
     if (
       !(await mayRead(view, company, [
@@ -374,16 +401,34 @@ export function orderedForRead(
       stock,
     );
     const free = stock ? await shelvesOf(view, company, storage, lines) : null;
+    const host = (await hostsOf(view, company, storage, bound, [hostId])).get(
+      hostId,
+    );
+    const holding = (bound.binding.host.hold?.holdingStates ?? []).includes(
+      String(host?.state),
+    );
     const toOrder = stillToOrder(
       lines.map((line) => ({
         ...line,
         shelf:
-          line.item && line.location
+          line.item && line.location && !line.direct
             ? lineStockHoldIdentityKey(line.item, line.location)
             : null,
       })),
       free ?? new Map<string, string>(),
     );
+    const toPay =
+      withAmounts && returnsRead
+        ? await stillToPayOf(
+            pool,
+            queries,
+            view,
+            company,
+            storage,
+            bound.order,
+            lines.flatMap(({ orders }) => orders),
+          )
+        : undefined;
     return {
       returnsRead,
       shelfRead: free !== null,
@@ -397,14 +442,43 @@ export function orderedForRead(
         owed: line.owed,
         held: line.holds ? line.held : null,
         toOrder: toOrder[k]!,
+        ...(line.direct && { direct: true as const }),
         followed: line.followed,
-        letGo: letGoIds(view, bound, line),
-        orders: line.orders.map(({ orderLineId: _line, ...order }) => {
-          void _line;
-          return order;
+        letGo: letGoIds(view, bound, line, holding),
+        orders: line.orders.map(({ orderLineId, ...order }) => {
+          const open = toPay?.get(orderLineId);
+          return { ...order, ...(open !== undefined && { open }) };
         }),
       })),
     };
+  };
+
+  /** DROP-SHIP-1: where the customer wants it, by the person's own read. */
+  const addressOf = async (
+    view: RequestRuntimeView,
+    company: string,
+    { binding, on }: OrderedForBound,
+    recordId: string,
+  ): Promise<string | null> => {
+    const queryId = getOf(binding.host.entity);
+    const scope = registeredSemanticQueryFromPinnedView(
+      view,
+      queryId,
+    )?.legalEntityScope;
+    const read = await queries.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId,
+      arguments: {
+        recordId,
+        includeArchived: false,
+        ...(scope && {
+          [scope.operand.parameterId]:
+            scope.cardinality === 'exactlyOne' ? company : [company],
+        }),
+      },
+    });
+    const [row] = read.records;
+    return row ? readable(row, on.direct!.address.from) : null;
   };
 
   const boundsFor = async (view: RequestRuntimeView) => {
@@ -413,6 +487,21 @@ export function orderedForRead(
   };
 
   return {
+    /** TAKEN-LINE-1: the lines of a record that hold less than they need. */
+    heldInPart: (
+      view: RequestRuntimeView,
+      company: string,
+      record: RecordKey,
+    ): Promise<readonly HeldInPart[]> =>
+      heldInPart(
+        pool,
+        () => storageOf(pool, view),
+        (queryIds) => mayRead(view, company, queryIds),
+        view,
+        company,
+        record,
+      ),
+
     /** The record's own page; null when nothing can be ordered for it. */
     async forRecord(
       view: RequestRuntimeView,
@@ -439,6 +528,7 @@ export function orderedForRead(
           bound,
           bounds,
           record.recordId,
+          true,
         );
         if (!supply) return withheld;
         // BATCH-260: no figure that needs the returns, and nothing offered on
@@ -464,14 +554,20 @@ export function orderedForRead(
         const hosts = await hostsOf(view, company, storage, bound, [
           record.recordId,
         ]);
+        const open = standsOpen(hosts.get(record.recordId), bound);
         const offered =
-          standsOpen(hosts.get(record.recordId), bound) &&
-          supply.lines.some((line) => line.toOrder !== '0');
+          open &&
+          supply.lines.some((line) => !line.direct && line.toOrder !== '0');
+        const deliverable =
+          open &&
+          supply.lines.some((line) => line.direct && line.toOrder !== '0');
         return {
           orderEntityId,
           status: 'ready',
           offered,
+          ...(deliverable && { deliverable: true as const }),
           shelfRead: supply.shelfRead,
+          ...waitsIn(view),
           lines: supply.lines,
           drafts: offered
             ? await draftsOf(view, company, bound.order).catch(() => [])
@@ -482,12 +578,116 @@ export function orderedForRead(
       }
     },
 
+    /**
+     * TAKEN-LINE-1 (d): what is still to come for a record this move ends,
+     * with the order line behind each and why it cannot be changed there;
+     * null when nothing is, or not all of it is this person's to see.
+     */
+    async endsWith(
+      view: RequestRuntimeView,
+      company: string,
+      operationId: string,
+      recordId: string,
+    ): Promise<OrderedAtEnd | null> {
+      if (!endsOrderedFor(view.projections.operation.payload, operationId))
+        return null;
+      const { storage } = await boundsFor(view);
+      const bound = endedBound(view, storage, operationId);
+      if (!bound || !(await mayRead(view, company, comingReads(view, bound))))
+        return null;
+      const { order } = bound;
+      const lines = await moduleRead(pool, view, async (client) => {
+        const coming = await comingFor(
+          client,
+          storage,
+          view,
+          bound,
+          company,
+          recordId,
+          operationId,
+        );
+        if (!coming.length) return [];
+        const at = new LineStockStorage(storage);
+        const line = at.entity(order.lineEntityId);
+        const header = at.entity(order.entityId);
+        const values: unknown[] = [
+          coming.map(({ orderLineId }) => orderLineId),
+          company,
+        ];
+        // What its receipts brought, whatever went back of it afterwards.
+        const { sentBack, takenBack, ...receipt } = order.receipt ?? {};
+        void [sentBack, takenBack];
+        const brought = order.receipt
+          ? `${cameOnOrderLineSql(
+              at,
+              receipt as SupplyRead,
+              `ol.${at.id(line)}`,
+              '$2::uuid',
+              (value) => `$${String(values.push(value))}`,
+            )} > 0`
+          : 'false';
+        const { rows } = await client.query<{
+          id: string;
+          number: string;
+          revision: number;
+          state: string;
+          receipted: boolean;
+        }>(
+          `SELECT ol.${at.id(line)}::text AS id,
+                  ol.${at.column(line, fieldOf(order.lineEntityId, 'line_number'))}::text AS number,
+                  ol.${at.revision(line)}::int AS revision,
+                  o.${at.column(header, order.stateField)}::text AS state,
+                  ${brought} AS receipted
+             FROM ${at.table(line)} ol
+             JOIN ${at.table(header)} o
+               ON o.${at.id(header)} = ol.${at.relation(line, order.parent)}
+              AND o.${at.company(header)} = ol.${at.company(line)}
+            WHERE ol.${at.id(line)} = ANY($1::uuid[])
+              AND ol.${at.company(line)} = $2::uuid`,
+          values,
+        );
+        const byId = new Map(rows.map((row) => [row.id, row]));
+        return coming.map((fact) => {
+          const row = byId.get(fact.orderLineId)!;
+          const way = wayToEdit(view, order.entityId, {
+            [order.stateField]: row.state,
+          });
+          return {
+            ...fact,
+            orderLineNumber: Number(row.number),
+            revision: row.revision,
+            receipted: row.receipted,
+            closedTo:
+              way === null
+                ? null
+                : {
+                    state:
+                      stateLabel(view, order.stateField, row.state) ??
+                      'in another stage',
+                    actions: way,
+                  },
+          };
+        });
+      });
+      return lines.length
+        ? {
+            lineEntityId: order.lineEntityId,
+            quantity: order.quantity,
+            typedMoney: typesMoney(view, storage, order.lineEntityId),
+            lines,
+          }
+        : null;
+    },
+
     /** The lines a form for `orderEntityId` starts with for one record. */
     async offer(
       view: RequestRuntimeView,
       company: string,
       orderEntityId: string,
-      record: RecordKey,
+      record: RecordKey & {
+        /** DROP-SHIP-1: only what the supplier delivers, with the address. */
+        readonly deliver?: true;
+      },
     ): Promise<OrderOffer | null> {
       if (!mayOrderFor(view)) return null;
       const { storage, bounds } = await boundsFor(view);
@@ -514,7 +714,12 @@ export function orderedForRead(
       const { order, on } = bound;
       const lines = supply.lines.flatMap((line, k): OfferedOrderLine[] => {
         const { item } = supply.facts[k]!;
-        if (line.toOrder === '0' || !item) return [];
+        if (
+          line.toOrder === '0' ||
+          !item ||
+          (line.direct ?? false) !== (record.deliver ?? false)
+        )
+          return [];
         return [
           {
             lineNumber: line.lineNumber,
@@ -533,13 +738,20 @@ export function orderedForRead(
       const places = new Set(
         supply.facts.flatMap(({ location }) => location ?? []),
       );
+      const address =
+        record.deliver && on.direct
+          ? await addressOf(view, company, bound, record.recordId)
+          : null;
       return {
         record: host.name,
+        ...(record.deliver && { delivers: address ? 'filled' : 'empty' }),
         lines,
-        header:
-          order.place?.on === 'header' && places.size === 1
+        header: {
+          ...(order.place?.on === 'header' && places.size === 1
             ? { [order.place.relation]: [...places][0]! }
-            : {},
+            : {}),
+          ...(address && { [on.direct!.address.to]: address }),
+        },
       };
     },
 
@@ -558,6 +770,7 @@ export function orderedForRead(
           return { status: 'withheld' };
         return {
           status: 'ready',
+          ...waitsIn(view),
           lines: await purposesOf(
             view,
             company,
@@ -569,6 +782,106 @@ export function orderedForRead(
       } catch {
         return { status: 'withheld' };
       }
+    },
+
+    /** WAITING-STOCK-1: the page of an arrival or a put-back: what of it was
+     * held for lines that waited; null when nothing was. */
+    async forArrival(
+      view: RequestRuntimeView,
+      company: string,
+      record: RecordKey,
+    ): Promise<ArrivalGiven | null> {
+      if (!mayOrderFor(view)) return null;
+      const { storage: target, bounds } = await boundsFor(view);
+      const rows = await moduleRead(pool, view, (client) =>
+        heldFromArrival(
+          client,
+          target,
+          view.projections.operation.payload,
+          scopeOf(view),
+          company,
+          record,
+        ),
+      );
+      if (!rows.length) return null;
+      const readable = [];
+      for (const bound of bounds)
+        if (
+          await mayRead(view, company, [
+            ...hostReads(bound),
+            stockReads(bound)[0]!,
+          ])
+        )
+          readable.push(bound);
+      if (!readable.length) return { status: 'withheld' };
+      const named = new Map<
+        string,
+        {
+          record: OrderLinePurpose['record'];
+          item: string | null;
+          /** The person may read the slip that took it, and so its name. */
+          slips: boolean;
+        }
+      >();
+      for (const bound of readable) {
+        const { binding, operationId } = bound;
+        const slips = await mayRead(view, company, [
+          queryOf(
+            lineStockMachines(
+              view.projections.operation.payload,
+              operationId,
+              binding,
+            ).slip.entityId,
+          ),
+        ]);
+        const lines = await moduleRead(pool, view, (client) =>
+          readLinesOf(
+            client,
+            target,
+            new LineStockStorage(target),
+            binding,
+            company,
+            { lineIds: rows.map((row) => row.line) },
+          ),
+        );
+        const hosts = await hostsOf(view, company, target, bound, [
+          ...new Set(lines.map((line) => line.hostId)),
+        ]);
+        for (const line of lines) {
+          const host = hosts.get(line.hostId);
+          if (host)
+            named.set(line.id, {
+              record: {
+                entityId: binding.host.entity,
+                recordId: host.recordId,
+                name: host.name,
+                lineNumber: Number(line.number),
+              },
+              item: line.name ?? line.sku,
+              slips,
+            });
+        }
+      }
+      return {
+        status: 'ready',
+        letGo: record.entityId.endsWith(':entity.reservation'),
+        // Of a record this person may not open: that there is one, no more.
+        holds: rows.map((row) => {
+          const line = named.get(row.line);
+          return line
+            ? {
+                quantity: row.quantity,
+                unit: row.unit,
+                item: line.item,
+                record: line.record,
+                ended:
+                  row.ended?.startsWith('Taken on ') && !line.slips
+                    ? 'Taken from stock'
+                    : row.ended,
+              }
+            : null;
+        }),
+      };
     },
 
     /**
@@ -828,10 +1141,20 @@ export function orderedForRead(
     /** The person may read what the line still needs. */
     full: boolean,
   ): OrderLinePurpose['says'] {
-    if (host.archived || fact.archived) return { kind: 'over', state: null };
-    if (!on.arrivalStates.includes(String(host.state)))
+    const over = fact.direct ? { direct: true as const } : {};
+    if (host.archived || fact.archived)
+      return { kind: 'over', state: null, ...over };
+    // Goods for the customer are over only where their receipt refuses them.
+    if (
+      fact.direct
+        ? cancelledStates(view.projections.operation.payload, binding).has(
+            String(host.state),
+          )
+        : !on.arrivalStates.includes(String(host.state))
+    )
       return {
         kind: 'over',
+        ...over,
         state: stateLabel(
           view,
           hostStateField(view, binding) ?? '',
@@ -859,6 +1182,14 @@ export function orderedForRead(
             coming: unitsDecimal(coming + comingBeside(fact, orderLineId)),
           }
         : { kind: 'notStocked', needs: null, coming: null };
+    if (fact.direct)
+      return {
+        kind: 'delivered',
+        needs: full ? fact.owed : null,
+        coming: full
+          ? unitsDecimal(coming + comingBeside(fact, orderLineId))
+          : null,
+      };
     if (fact.followed) return { kind: 'followed' };
     if (fact.location === null) return { kind: 'noPlace' };
     if (!full) return { kind: 'upTo' };

@@ -63,6 +63,7 @@ const line = (n: number, more: object = {}) => ({
   baseUnit: 'EA',
   lineUnit: null,
   stocked: true,
+  direct: false,
   quantity: '10',
   limit: null,
   ...more,

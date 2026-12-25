@@ -258,7 +258,7 @@
     {
       "name": "su-closed-in-sql",
       "claim": "Nor by the database (silent harm: the same, through a worker that does not ask).",
-      "file": "db/migrations/0304_several_units.sql",
+      "file": "db/migrations/0325_several_units.sql",
       "original": " || @.kind == \"addRatePlanVersion\").**.within')",
       "replacement": " || @.kind == \"addRatePlanVersion\").**.within_')",
       "test": {
@@ -275,7 +275,7 @@
     {
       "name": "su-units-need-the-prices",
       "claim": "Which units were out for an order is told only to whoever may see its prices in that company (silent harm: another company reads who hires what).",
-      "file": "db/migrations/0304_several_units.sql",
+      "file": "db/migrations/0325_several_units.sql",
       "original": "  IF NOT north_star_internal.prepared_bills_readable(released, company, generate) THEN RAISE insufficient_privilege; END IF;\n  IF billed",
       "replacement": "  IF billed",
       "test": {

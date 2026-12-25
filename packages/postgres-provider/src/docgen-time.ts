@@ -15,7 +15,9 @@ import {
   type DocumentGenerationDeclaration,
   type DocumentGenerationTimeLines,
 } from '../../canonical-model/src/document-generation.js';
+import { approvableAgain } from '../../canonical-model/src/clock-stages.js';
 import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
+import { nothingToCredit } from '../../canonical-model/src/let-go.js';
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import {
   billedSeconds,
@@ -45,6 +47,7 @@ import {
   type TimeChain,
   type TimeSource,
 } from './corrected-time-plan.js';
+import { letGoLines } from './let-go.js';
 import { centsText } from './return-credit-plan.js';
 import { TIME_ENTRIES_READ_BINDING } from '../../canonical-model/src/time-clock.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
@@ -56,6 +59,8 @@ import {
   type PressSentence,
 } from '../../runtime/src/press-notes.js';
 import { billStop } from '../../runtime/src/bill-stages.js';
+import { pressStop, pressStopReads } from './billed-stands.js';
+import { firstStageOf } from './first-stage.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
@@ -400,6 +405,7 @@ export async function executeBillTime(
       ...told,
       ...(partyEntityId ? [partyEntityId] : []),
       ...invoiceTypes.flatMap(draftReads),
+      ...pressStopReads(r.view, storage, source.entityId),
     ],
   );
   const mutation = new PostgresTrustService(
@@ -463,6 +469,19 @@ export async function executeBillTime(
           : blank(head.cells[`fence:${bill.currency.fieldId}`]);
       if (party === null || currency === null)
         refused(`${recordName} has no customer or currency to bill.`);
+      // BILLED-STANDS-1: nor without the work it was started for, or beside
+      // an agreed price.
+      const first = firstStageOf(source, stateFieldId);
+      const beside = billStop(r.view, generation, state, first)
+        ? null
+        : await withModuleRuntimeRole(client, () =>
+            pressStop(
+              { client, storage, view: r.view, company },
+              { entityId: source.entityId, recordId: sourceId },
+              { state, name: recordName },
+              null,
+            ),
+          );
 
       // 2. The time, under the presser's own permission to see it.
       const entries = await client
@@ -566,6 +585,11 @@ export async function executeBillTime(
       const backs = chains.length
         ? await timeBackLines(client, company, source.entityId, sourceId)
         : [];
+      // MONEY-ASKS-1: billed, so never again, and nothing to give back.
+      const letGo = await letGoLines(
+        client,
+        supplied.flatMap((row) => (row.issued ? [row.line_id] : [])),
+      );
       const more: { chain: TimeChain; cents: bigint }[] = [];
       /** Lines of a removed draft of another invoice type: free again. */
       const strandedRows: SuppliedRow[] = [];
@@ -623,6 +647,7 @@ export async function executeBillTime(
         // Settled below with the other lines of the same time.
         if (terms?.corrects !== undefined || terms?.rate !== undefined)
           continue;
+        if (letGo.has(row.line_id)) continue;
         for (const [entryId, billed] of billedBy(row)) {
           const now = current.get(entryId);
           if (!now || now.seconds === null)
@@ -648,7 +673,7 @@ export async function executeBillTime(
           chain.terms!,
         );
         if (owed === undefined) continue;
-        const { toBill, toBack } = settleTime(
+        const settled = settleTime(
           owed,
           chain.lines.map((line) => ({
             lineId: line.lineId,
@@ -657,6 +682,7 @@ export async function executeBillTime(
             other: 0n,
           })),
         );
+        const { toBill } = settled;
         const days = daysWords(now.map((one) => one.billed.day));
         const nowWords = durationWords(
           now.reduce((sum, one) => sum + one.seconds, 0),
@@ -678,6 +704,18 @@ export async function executeBillTime(
             );
           }
         }
+        const free = settled.takes.filter(({ lineId }) => letGo.has(lineId));
+        const toBack = free.reduce(
+          (sum, one) => sum - one.cents,
+          settled.toBack,
+        );
+        if (free.length)
+          notes.push(
+            ofTime(
+              `Time of ${days} is ${nowWords} now. What was billed for more was ${nothingToCredit(free.map(({ lineId }) => letGo.get(lineId)!))}.`,
+              'Time of this record was corrected, and nothing is to credit for a voided invoice of it.',
+            ),
+          );
         if (toBack > 0n) {
           const last = chain.lines.at(-1)!;
           notes.push(
@@ -707,8 +745,8 @@ export async function executeBillTime(
       // 3. What may be billed now.
       const approved = time.approvedStateIds;
       // BILL-LINES-STAGE-1: not billed in this stage, and why.
-      const stop = billStop(r.view, generation, state);
-      const ready = !stop;
+      const stop = billStop(r.view, generation, state, first);
+      const ready = !stop && !beside;
       const approvedAt =
         approved && ready
           ? await enteredAt(
@@ -756,6 +794,15 @@ export async function executeBillTime(
             }),
           )
         : [];
+      // CLOCK-CLOSED-1: where nobody can approve it again, by hand.
+      const again = approvableAgain(
+        catalog,
+        source.entityId,
+        state,
+        approved ?? [],
+      )
+        ? 'Approve it again, then press again.'
+        : `${recordName} cannot be approved again: bill that time by hand.`;
       const waiting = ready
         ? ended.length - open.length + (more.length - moreNow.length)
         : 0;
@@ -764,9 +811,9 @@ export async function executeBillTime(
           ofTime(
             `${String(waiting)} time ${waiting === 1 ? 'entry is' : 'entries are'} not approved: ${
               approvedAt === undefined
-                ? `the history of ${recordName} does not show when it was approved. Approve it again, then press again.`
+                ? `the history of ${recordName} does not show when it was approved. ${again}`
                 : late || more.length > moreNow.length
-                  ? `it ended, or was corrected, after ${recordName} was approved. Approve it again, then press again.`
+                  ? `it ended, or was corrected, after ${recordName} was approved. ${again}`
                   : `${waiting === 1 ? 'it' : 'they'} did not end before ${recordName} was approved.`
             }`,
             'Some time of this record is not approved and was not billed.',
@@ -1048,7 +1095,12 @@ export async function executeBillTime(
             'Some time of this record comes to nothing and was not billed.',
           ),
         );
-      if (stop && (ended.length || more.length || stop.ended))
+      if (beside)
+        refusals.push({
+          said: sayFor([beside], readable)[0]!.text,
+          kept: beside,
+        });
+      else if (stop && (ended.length || more.length || stop.ended))
         refusals.push(
           both(
             stop.sentence(recordName),
@@ -1070,7 +1122,9 @@ export async function executeBillTime(
         key,
         value: blank(head.cells[`fence:${key}`]),
       }));
-      const held = !holdStates?.length || holdStates.includes(state ?? '');
+      const held =
+        !beside &&
+        (holdStates?.length ? holdStates.includes(state ?? '') : !stop);
       const kept = new Set<string>();
       const withdraw: string[] = [];
       const candidates = new Set<string>();

@@ -31,7 +31,7 @@ const lines = async (w: W, invoice: string) =>
     .sort();
 /** "Parts", "Other cost" and "Cost" of the job's own page. */
 const margin = async (w: W, id: string) =>
-  /Currency Revenue Parts Other cost Cost Margin CAD [\d,.]+ ([\d,.]+) ([\d,.]+) ([\d,.]+)/u
+  /Currency Revenue Parts Other cost Cost CAD [\d,.]+ ([\d,.]+) ([\d,.]+) ([\d,.]+)/u
     .exec(await w.recordPage(JOB, id))
     ?.slice(1) ?? ['0.00', '0.00', '0.00'];
 
@@ -267,7 +267,7 @@ export async function atOnce(w: W) {
     );
   }
 }
-/** S36: a job on an issued invoice is cancelled without a word. */
+/** S36: a job on an issued invoice is not cancelled. */
 export async function cancelBilled(w: W) {
   const { id } = await w.job('S36', []);
   await w.create(
@@ -277,20 +277,26 @@ export async function cancelBilled(w: W) {
   );
   const bill = (await w.button(id, COSTS)).documentId!;
   await w.issue(BILL, bill);
-  assert.equal(await w.said(w.move(JOB, id, 'cancel')), 'done');
+  assert.match(
+    await w.said(w.move(JOB, id, 'cancel')),
+    /“Cancel” cannot go ahead: issued job invoice JI-\d+ stands on this record/u,
+  );
   assert.equal(await w.state(BILL, bill), 'open', 'issued, and not void');
+  // Void, and it is cancelled.
+  assert.equal(await w.voided(BILL, bill), 'done');
+  assert.equal(await w.said(w.move(JOB, id, 'cancel')), 'done');
   assert.match(await w.said(w.button(id, COSTS)), /Cancelled/u);
   // A new job with nothing on it can be archived.
   const empty = await w.job('S36 empty', [], { open: false });
   assert.equal(await w.archive(JOB, empty.id), 'succeeded');
 }
-/** S26: a part added to an open job is not held. */
+/** S26: a part added to an open job is held at once. */
 export async function asksForAPart(w: W) {
   const filter = await w.item('Filter S26');
   await w.buy(filter, '20', '7.5');
   const { id } = await w.job('S26', []);
   const line = await w.line(id, 1, { item: filter, needed: '2' });
-  assert.equal(await held(w, line), 0);
+  assert.equal(await held(w, line), 2);
   // And a part nobody has in the catalogue cannot be asked for.
   assert.match(
     await w.said(
@@ -310,6 +316,7 @@ export async function asksForAPart(w: W) {
   );
   // Undo: she removes the line.
   assert.equal(await w.archive(PART_LINE, line), 'succeeded');
+  assert.equal(await held(w, line), 0);
   assert.equal(await w.shelf(filter), '20 / 150.00');
 }
 /** S37: a Draft job is not billed. */

@@ -142,7 +142,7 @@
         {
           "file": "test/postgres/role-reads.test.ts",
           "name": "lists, counts and searches cover the person’s own records, and lines follow",
-          "expected": "Bravo"
+          "expected": "\\+\\s+counted: 3,"
         }
       ]
     },
@@ -297,14 +297,13 @@
       "original": "        (await asRead(view, [item])).some((read) => read.withheldFieldIds)",
       "replacement": "        (await asRead(view, [])).some((read) => read.withheldFieldIds)",
       "test": {
-        "files": ["test/postgres/role-reads-approvals.test.ts"],
-        "namePattern": "a request tells no hidden value"
+        "files": ["test/postgres/starting-values-agreed.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/role-reads-approvals.test.ts",
-          "name": "a request tells no hidden value, and who does not see it cannot say yes",
-          "expected": "current policy denied operation"
+          "file": "test/postgres/starting-values-agreed.test.ts",
+          "name": "nobody approves that a price goes which they may not see",
+          "expected": "\\+ 'decided'\\s+- 'valueHidden'"
         }
       ]
     },
@@ -491,8 +490,8 @@
       "name": "read-scope-together-they-tell-the-cost",
       "claim": "What all roles of a person give together decides: who sees the mark-up through another role is not shown the price.",
       "file": "packages/runtime/src/role-reads.ts",
-      "original": "        if (markUp.every((id) => unseen.includes(id))) shown.add(fieldId);",
-      "replacement": "        if (markUp.every((id) => unseen.includes(id) || id)) shown.add(fieldId);",
+      "original": "        if (!read.includes(true)) shown.add(fieldId);",
+      "replacement": "        if (read) shown.add(fieldId);",
       "test": {
         "files": ["test/postgres/role-shown-prices.test.ts"]
       },

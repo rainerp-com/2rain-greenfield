@@ -4,7 +4,10 @@ import {
   randomUUID,
   timingSafeEqual,
 } from 'node:crypto';
-import { isViewerBoundView } from '@north-star/canonical-model';
+import {
+  isViewerBoundView,
+  readsLinkedRecords,
+} from '@north-star/canonical-model';
 import { renderViewTabs, surfaceHref } from './component-registry.js';
 import { displayFieldValue } from './field-value-format.js';
 import type { BoardMove, SurfaceBoard } from '@north-star/canonical-model';
@@ -164,7 +167,14 @@ function viewFilters(c: BoardContext) {
 function compatible(
   v: NonNullable<CompiledSurfaceDefinition['list']>['views'][number],
 ) {
-  return !v.open && !v.supply && !v.before && !v.band && !isViewerBoundView(v);
+  return (
+    !v.open &&
+    !v.supply &&
+    !v.before &&
+    !v.band &&
+    !isViewerBoundView(v) &&
+    !readsLinkedRecords(v)
+  );
 }
 function bindingKey(c: BoardContext, purpose: string) {
   return JSON.stringify([
@@ -439,6 +449,8 @@ export async function boardTask(
   form: SurfaceRuntimeSubmission,
   /** What a person reads above Confirm when the card still holds money. */
   heldWarning: (operationId: string) => Promise<string | undefined>,
+  /** TAKEN-LINE-1: what is asked beside Confirm, sent along with it. */
+  asked: (operationId: string) => Promise<string>,
 ): Promise<BoardTaskResult> {
   const { body } = c.board;
   const stages = c.stages;
@@ -555,6 +567,7 @@ export async function boardTask(
         formStart('confirm', key, seal(frame, [...intent, opId])) +
         hidden('operationId', opId) +
         (grant ? hidden('confirmationGrant', grant) : '') +
+        (await asked(operation.operationId)) +
         `<button>Confirm ${h(c.moveLabel(move))}</button></form>`,
     );
   }

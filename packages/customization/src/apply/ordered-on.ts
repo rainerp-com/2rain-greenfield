@@ -6,6 +6,7 @@
 import {
   lineStockArrivals,
   lineStockKeptReleases,
+  lineStockWaits,
 } from '../../../canonical-model/src/line-stock.js';
 import { type Json, list } from './shared.js';
 
@@ -17,9 +18,14 @@ export function orderedOnDerived(
   recordType: string,
   host: Json,
   ended: readonly string[] = [],
+  /** WAITING-STOCK-1: the step lines wait from; by default as it was said. */
+  from: string | null | undefined = (
+    (host.orderedOn as Json | undefined)?.waits as Json | undefined
+  )?.from as string | undefined,
 ):
   | (ReturnType<typeof lineStockArrivals> & {
       readonly keptReleases?: string[];
+      readonly waits?: { readonly from: string; readonly states: string[] };
     })
   | null {
   const machine = list(work, 'stateMachines').find(
@@ -40,7 +46,16 @@ export function orderedOnDerived(
     ...kept,
   ]);
   return derived.arrivalStates.length
-    ? { ...derived, ...(kept.length && { keptReleases: kept }) }
+    ? {
+        ...derived,
+        ...(kept.length && { keptReleases: kept }),
+        ...(from != null && {
+          waits: {
+            from,
+            states: lineStockWaits(machine, operations, from, derived),
+          },
+        }),
+      }
     : null;
 }
 
@@ -49,7 +64,7 @@ export function withOrderedOn(
   orderedOn: Json,
   derived: NonNullable<ReturnType<typeof orderedOnDerived>>,
 ): Json {
-  const { keptReleases: _before, ...stated } = orderedOn;
-  void _before;
+  const { keptReleases: _before, waits: _waits, ...stated } = orderedOn;
+  void [_before, _waits];
   return { ...stated, ...derived };
 }

@@ -36,6 +36,7 @@ import {
   frozenLineStockBindings,
   LineStockStorage,
 } from './line-stock-guard.js';
+import { firstToExpireFirst, lotDatesOf } from './stock-lot-expiry.js';
 import {
   MODULE_RUNTIME_READ_ROLE,
   withModuleRuntimeRole,
@@ -54,6 +55,9 @@ export interface StockNumberOnHand {
   readonly free: string;
   /** What booking keeps it, of an asked number: "is booked for ... from ...". */
   readonly booked?: string;
+  /** SHOP-STOCK-1: the day a lot is good to, and whether that day is over. */
+  readonly expires?: string;
+  readonly expired?: boolean;
 }
 
 /** The first numbers free at a place, every asked one, and how many are free. */
@@ -64,6 +68,10 @@ export interface StockNumbersAtPlace {
   readonly booked?: number;
   /** Bookings of this item could not be read: a booked number may be listed. */
   readonly bookingsUnknown?: true;
+  /** SHOP-STOCK-1: how much of what is free is past its date, if any. */
+  readonly expired?: string;
+  /** The item and place they are of, for lines that share them. */
+  readonly shelf?: string;
 }
 const NOTHING_HERE: StockNumbersAtPlace = { rows: [], total: 0 };
 
@@ -433,17 +441,32 @@ function onePageNumbers(
         for (const { number } of booked)
           if (free.has(number))
             free.set(number, free.get(number)! - fulfillmentQuantity('1'));
-        const open = [...free].filter(([, quantity]) => quantity > 0n);
+        // SHOP-STOCK-1: what ends first is listed first; without a date nothing
+        // changes place.
+        const dates = await lotDatesOf(client, where.company, where.itemId);
+        const open = firstToExpireFirst(
+          [...free].flatMap(([number, quantity]) =>
+            quantity > 0n ? [{ number, quantity }] : [],
+          ),
+          dates,
+        ).map(({ number, quantity }) => [number, quantity] as const);
         const bookedAway = new Set(
           booked.flatMap(({ number }) =>
             (free.get(number) ?? 1n) > 0n ? [] : [number],
           ),
         ).size;
+        const over = open.reduce(
+          (sum, [number, quantity]) =>
+            dates.get(number)?.expired ? sum + quantity : sum,
+          0n,
+        );
         const listed = open.slice(0, LISTED_STOCK_NUMBERS);
         const shown = new Set(listed.map(([number]) => number));
         return {
+          shelf: `${where.itemId}/${where.locationId}`.toLowerCase(),
           total: open.length,
           ...(bookedAway && { booked: bookedAway }),
+          ...(over > 0n && { expired: fulfillmentDecimal(over) }),
           ...(unknown && { bookingsUnknown: true as const }),
           rows: [
             ...listed,
@@ -454,6 +477,7 @@ function onePageNumbers(
             number,
             free: fulfillmentDecimal(quantity > 0n ? quantity : 0n),
             ...(keptFor.has(number) && { booked: keptFor.get(number)! }),
+            ...dates.get(number),
           })),
         };
       });

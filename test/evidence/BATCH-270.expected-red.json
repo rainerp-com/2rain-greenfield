@@ -193,6 +193,24 @@
           "expected": "nothing was refused"
         }
       ]
+    },
+    {
+      "name": "b270-download-without-a-limit",
+      "claim": "A download of the code that crawls is given up after 60 seconds and fetched again, instead of using up its job's time.",
+      "file": ".github/workflows/ci.yml",
+      "original": "  GIT_HTTP_LOW_SPEED_TIME: '60'\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/architecture/main-push.test.ts"],
+        "namePattern": "a download that crawls is given up and fetched again, in every workflow that downloads the code"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/main-push.test.ts",
+          "name": "a download that crawls is given up and fetched again, in every workflow that downloads the code",
+          "expected": "ci: no longest crawl"
+        }
+      ]
     }
   ]
 }

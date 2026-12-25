@@ -214,6 +214,8 @@ export const RECORD_MERGE_GUARDS: Readonly<Record<string, string>> = {
     'A connected system keeps this record up to date. Disconnect it there first.',
   agreedPrices:
     'It has prices agreed for it, and agreed prices cannot move to another record.',
+  taxProof:
+    'Your company holds a proof that this customer is not charged a tax, and a proof cannot move to another record. Enter its last day on the page Sales tax, and enter it for the one that stays. The merge works from the day after the last day.',
   fixedAsset:
     'It is a fixed asset that is still in the books, and its cost cannot move to another record. Dispose of it there first.',
   held: 'Another record has it now, or it has another record itself, as a job has the unit it took. Finish or cancel the record that has the other one first.',
@@ -270,6 +272,8 @@ export function mergeReason(
               overBilled:
                 'the customer was billed more than its time costs, and has to be credited',
               time: 'time clocked on it is not on an issued invoice yet',
+              timeUnapproved:
+                'its history does not show when it was approved, so its button may never bill the time clocked on it: press that button once, bill by hand what it leaves, then archive this record',
               credit: 'the supplier still has to credit goods that went back',
               out: 'what it booked is still out',
               booked: 'it has a booking that is held or confirmed',

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-494 (estimate 345 s)
+// postgres-suite: postgres-513 (estimate 345 s)
 /**
  * PROOF-2, SCENARIOS-REPAIR.md S3 to S7, S10, S16 to S18, S20, S39 and S40:
  * machines, estimates, tasks and prices, on PostgreSQL, and the scenarios no
@@ -28,12 +28,13 @@ for (const [name, run] of [
     'S22, S24: not by the rules of the time clock itself, but by changes of their own',
     clockRules,
   ],
-  ['S3: one of several texts', oneOfSeveral],
   ['S5: two links are not compared', twoLinks],
   ['S19: a link for 21 days', aDayAtMost],
   ['S37, S38: Complete does not bill, Void does not wait', noStep],
 ] as const)
   test(`CANNOT BE SET UP ${name}`, run);
+
+test('S3: at least one of several texts', oneOfSeveral);
 
 test('repair records', { timeout: 1_500_000 }, (t) =>
   withRepairWorld(

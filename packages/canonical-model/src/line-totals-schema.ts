@@ -281,7 +281,11 @@ export interface RollupDeclaration {
    * TIME-TOTALS-1 (FAB-GAPS-3 F4): the closed time entries clocked on this
    * record, in place of `relationId`; `sum` is hours, `count` is entries.
    */
-  readonly source?: { readonly kind: 'timeEntries' } | undefined;
+  readonly source?:
+    | { readonly kind: 'timeEntries' }
+    /** MADE-PLAN-1: the records of this type that this record's button made. */
+    | { readonly kind: 'made'; readonly entityId: string }
+    | undefined;
   /** TIME-TOTALS-1: the hours' decimal places (0-4); a time source only. */
   readonly scale?: number | undefined;
   readonly operator: AggregateOperator;
@@ -725,7 +729,12 @@ export function lineTotalsSchemas(
     entityId: canonicalId,
     label,
     relationId: canonicalId.optional(),
-    source: z.strictObject({ kind: z.literal('timeEntries') }).optional(),
+    source: z
+      .union([
+        z.strictObject({ kind: z.literal('timeEntries') }),
+        z.strictObject({ kind: z.literal('made'), entityId: canonicalId }),
+      ])
+      .optional(),
     scale: z.int().min(0).max(MAXIMUM_TIME_TOTAL_SCALE).optional(),
     operator: z.enum(AGGREGATE_OPERATORS),
     aggregandFieldId: canonicalId.optional(),

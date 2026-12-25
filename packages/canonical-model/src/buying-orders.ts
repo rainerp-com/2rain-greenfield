@@ -1,5 +1,6 @@
 import { roundHalfEvenRatio } from './fixed-asset-depreciation.js';
 import { itemFlowsOf, type ItemFlowRead } from './item-flow.js';
+import { withoutTrailing } from './linear-text.js';
 
 /**
  * BUY-FROM-LIST-1: draft orders made from the Buying worklist. One key on that
@@ -74,7 +75,7 @@ export function exactDecimal(units: bigint): string {
   const digits = (units < 0n ? -units : units)
     .toString()
     .padStart(PLACES + 1, '0');
-  const fraction = digits.slice(-PLACES).replace(/0+$/u, '');
+  const fraction = withoutTrailing(digits.slice(-PLACES), '0');
   return `${units < 0n ? '-' : ''}${digits.slice(0, -PLACES)}${fraction && `.${fraction}`}`;
 }
 
@@ -219,6 +220,12 @@ export type BuyingPress =
       readonly orders: readonly {
         readonly orderId: string;
         readonly supplierId: string;
+        readonly name: string;
+        readonly lines: number;
+      }[];
+      /** MADE-PLAN-1: the records to make something, of the same press. */
+      readonly works?: readonly {
+        readonly recordId: string;
         readonly name: string;
         readonly lines: number;
       }[];

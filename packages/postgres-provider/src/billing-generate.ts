@@ -72,7 +72,12 @@ import {
   storedPressNotes,
 } from '../../runtime/src/press-notes.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
-import { droppedWordsNotes, NOTHING_DROPPED } from './supplied-line-words.js';
+import {
+  alsoDropped,
+  anythingDropped,
+  droppedWordsNotes,
+  NOTHING_DROPPED,
+} from './supplied-line-words.js';
 import { zoneOffsetSeconds } from '../../canonical-model/src/date-time-field.js';
 import { POLICY_DECISION_EVIDENCE_VERSION } from '../../platform-runtime/src/trust/contracts.js';
 import {
@@ -101,6 +106,12 @@ import {
   creditWords,
   draftsAll,
 } from '../../canonical-model/src/charge-balance.js';
+import {
+  WAIVED_UNTOLD,
+  type LetGoLine,
+  type WaivedAsk,
+} from '../../canonical-model/src/let-go.js';
+import { letGoLines } from './let-go.js';
 import {
   chargeBalance,
   correctedUse,
@@ -586,6 +597,7 @@ async function draftLineClassifications(
   (componentId: string) => {
     readonly roleId?: string | undefined;
     readonly taxCode?: string | null | undefined;
+    readonly taxKind?: string | undefined;
   }
 > {
   const fields = [
@@ -625,11 +637,12 @@ async function draftLineClassifications(
     return {
       roleId: entry?.roleId,
       taxCode:
-        code === undefined
+        code === undefined || 'kind' in code
           ? undefined
           : 'code' in code
             ? code.code
             : (stored.get(code.fieldId) ?? null),
+      ...(code && 'kind' in code && { taxKind: code.kind }),
     };
   };
 }
@@ -1247,19 +1260,71 @@ export async function reviewChargeBinding(
             // SALES-TAX-T3A: a charge that names no code leaves it to a person.
             (issued.tax !== undefined &&
               classify(line.componentId).taxCode !== undefined &&
-              now.taxCode !== classify(line.componentId).taxCode)),
+              // SALES-TAX-T4A: another code that stands with a person's reason
+              // is no edit of what the button claimed.
+              now.taxReason === null &&
+              now.taxCode !== classify(line.componentId).taxCode) ||
+            (classify(line.componentId).taxKind !== undefined &&
+              now.taxKind !== classify(line.componentId).taxKind)),
         fence: line.fence,
       };
     }),
   };
-  const coverage: BillingCoverage = {
+  const pinned: BillingCoverage = {
     ...kept,
     termPins: usablePins(kept, current, first.evidence.tables),
   };
+  const customerId = first.evidence.customerId;
+  /** MONEY-ASKS-1: which issued lines a void left as not to be billed. They
+   * count as billed for what their own days cost now, never for more: that is
+   * nobody's to give back, on no bill and on no credit. Where that cannot be
+   * told they count nothing: what the other bills are too high is then sure,
+   * and what is left to bill is not, so none of it is drafted (`untold`). */
+  const issuedNow = stored.lines.filter((l) => l.issued && !l.released);
+  const letGo = issuedNow.length
+    ? await o.onClient((client) =>
+        letGoLines(
+          client,
+          issuedNow.map((l) => l.lineId),
+        ),
+      )
+    : new Map<string, LetGoLine>();
+  const waived: WaivedAsk | undefined = letGo.size
+    ? {
+        lines: liveCoverage(pinned, current).live.map((line) => ({
+          ...line,
+          waived: letGo.has(line.lineId),
+        })),
+      }
+    : undefined;
+  if (waived)
+    await billingServiceReview(
+      o.pool,
+      reviewRequest,
+      coverageEvidence(pinned, current, first.evidence.anchor, customerId),
+      issuedFrom,
+      undefined,
+      waived,
+    );
+  const countsAs = (line: BillingCoverageLine) => {
+    const now = waived?.counted?.get(line.lineId);
+    return now === undefined ? line.cents : String(now ?? 0n);
+  };
+  const coverage: BillingCoverage = waived
+    ? {
+        ...pinned,
+        lines: pinned.lines.map((line) => ({ ...line, cents: countsAs(line) })),
+      }
+    : pinned;
+  const untold = [...(waived?.counted?.values() ?? [])].includes(null);
+  const waivedLess = pinned.lines.flatMap((line) =>
+    countsAs(line) === line.cents || waived?.counted?.get(line.lineId) === null
+      ? []
+      : (letGo.get(line.lineId) ?? []),
+  );
   // Before any "nothing due": BATCH-251L B1.
   if (unaccountedLines(liveCoverage(coverage, current).live, plan).length)
     throw versionUnknown(plan.id);
-  const customerId = first.evidence.customerId;
   const storedIds = new Set(stored.lines.map((line) => line.lineId));
   const digest = billingPlanDigest(plan);
   const presses: ReadonlySet<string> = new Set(
@@ -1356,6 +1421,7 @@ export async function reviewChargeBinding(
       notBilledAgain(
         stored.lines.filter((l) => l.issued && !l.released),
         credits,
+        letGo,
       ),
       () =>
         billingPlannedPrice(o.pool, reviewRequest, {
@@ -1438,7 +1504,13 @@ export async function reviewChargeBinding(
       unused &&
       unusedTimeCredits(
         unused.over,
-        aheadLines(liveCoverage(coverage, current).live, stored.lines, ahead!),
+        aheadLines(
+          liveCoverage(coverage, current).live.filter(
+            (line) => !letGo.has(line.lineId),
+          ),
+          stored.lines,
+          ahead!,
+        ),
       );
     const over =
       overBilled || unused ? [] : tooHighAtTheEnd(reviewed.evidence, due);
@@ -1478,7 +1550,7 @@ export async function reviewChargeBinding(
         (overBilled?.goesOn ? overBilled.ended : overBilled?.cents) ?? '0',
       );
     const paused = !!reviewed.notCharged?.pauses.length;
-    const set = chargeSetOf(
+    const asked = chargeSetOf(
       due?.quote.lines ?? [],
       closed,
       coverage,
@@ -1490,6 +1562,9 @@ export async function reviewChargeBinding(
       },
       settled || waits || overBilled !== undefined,
     );
+    // MONEY-ASKS-1: more is left to bill, or it is the waived days: not told.
+    const blocked = untold && asked.status === 'draft' && !!asked.lines.length;
+    const set = blocked ? ({ status: 'nothingDue' } as const) : asked;
     if (set.status === 'refused') refused('billing.negativeDifference');
     const quantity = reviewed.evidence.bands[0]?.quantity;
     const again = invoicedForOther(plan, coverage, set, quantity);
@@ -1561,7 +1636,11 @@ export async function reviewChargeBinding(
               })
             : undefined),
       unused: unused && { ...unused, ...back! },
-      byHand: correction.said.join(' ') || undefined,
+      /** MONEY-ASKS-1: lines that were let go whose days cost less now. */
+      waivedLess,
+      byHand:
+        [...correction.said, ...(blocked ? [WAIVED_UNTOLD] : [])].join(' ') ||
+        undefined,
       creditDrafts: correction.creditDrafts,
       chargedAgain: chargedAgain(set.status === 'draft' ? set.lines : []),
       /** The same of each draft that stands, for the list that shows it. */
@@ -1583,7 +1662,7 @@ export async function reviewChargeBinding(
         }),
       ),
       /** There is something to do that is no charge. */
-      toDo: !!(correction.tooMuch ?? correction.said.length),
+      toDo: blocked || !!(correction.tooMuch ?? correction.said.length),
       /** The issued lines of an earlier booking of this record. */
       earlier: new Set(earlier.map((line) => line.lineId)),
       /** PAUSE-RENT-1: a credit beside down time, which no bill counts; after a
@@ -2060,6 +2139,34 @@ const replacedCharge = (
         names,
       }
     : undefined;
+};
+/**
+ * SALES-TAX-T4A: the one withdrawn line of the same charge whose time the new
+ * line bills too, where its days changed (a return put right, an agreed end
+ * moved). Two of them say nothing: no tax code is chosen between them.
+ */
+export const chargeGoesOnFrom = (
+  line: {
+    readonly componentId: string;
+    readonly periodStart: string;
+    readonly periodEnd: string;
+  },
+  withdrawn: readonly string[],
+  stored: readonly {
+    readonly lineId: string;
+    readonly componentId: string;
+    readonly periodStart: string;
+    readonly periodEnd: string;
+  }[],
+): string | undefined => {
+  const was = stored.filter(
+    (x) =>
+      withdrawn.includes(x.lineId) &&
+      x.componentId === line.componentId &&
+      Date.parse(x.periodStart) < Date.parse(line.periodEnd) &&
+      Date.parse(line.periodStart) < Date.parse(x.periodEnd),
+  );
+  return was.length === 1 ? was[0]!.lineId : undefined;
 };
 /** EARLY-OUT-1: a plan whose service starts at an early hand-over. */
 const chargesFromHandOver = (plan: ChargePlan) =>
@@ -2677,6 +2784,25 @@ function generateExecutor(
               ),
             ),
           ]);
+          // MONEY-ASKS-1: a line a void let go keeps its unit billed and was
+          // charged to nobody, so it stops no other unit.
+          const letGo = together
+            ? await letGoLines(
+                client,
+                all.flatMap(({ lines }) =>
+                  lines.flatMap((line) =>
+                    line.issued && !line.released ? [line.lineId] : [],
+                  ),
+                ),
+              )
+            : new Map<string, LetGoLine>();
+          const standsIssued = (
+            lines: readonly {
+              readonly lineId: string;
+              readonly issued: boolean;
+              readonly released: boolean;
+            }[],
+          ) => stillIssued(lines.filter((line) => !letGo.has(line.lineId)));
           const billed = members.flatMap(({ recordId: id, line }) =>
             line === undefined ? [] : [{ recordId: id, name: line }],
           );
@@ -2844,7 +2970,7 @@ function generateExecutor(
                 );
               } catch (error) {
                 throw m.line !== undefined &&
-                  leftOutWhy(error, null, stillIssued(allLines)) !== null
+                  leftOutWhy(error, null, standsIssued(allLines)) !== null
                   ? error
                   : named(error, binding.plan.id);
               }
@@ -2956,7 +3082,7 @@ function generateExecutor(
               const why = leftOutWhy(
                 error,
                 stoppedSentence(error),
-                stillIssued(stored.flatMap(({ lines }) => lines)),
+                standsIssued(stored.flatMap(({ lines }) => lines)),
               );
               if (why === null) throw lineRefused(error, name);
               // It holds up nobody: what stands of it on a draft comes off,
@@ -3146,7 +3272,9 @@ function generateExecutor(
                   quantity,
                 }) =>
                   lines.map((line) => {
-                    const { roleId, taxCode } = classify(line.componentId);
+                    const { roleId, taxCode, taxKind } = classify(
+                      line.componentId,
+                    );
                     // A blank stored code is refused by name, nothing drafted.
                     if (taxCode === null) {
                       const blank = refusal('billing.lineTaxCodeMissing');
@@ -3176,8 +3304,14 @@ function generateExecutor(
                         // SEVERAL-UNITS-1: a line's words say which unit.
                         m.line !== undefined,
                       ),
+                      goesOnFrom: chargeGoesOnFrom(
+                        line,
+                        set.withdraw,
+                        storedLines,
+                      ),
                       ...(roleId !== undefined && { roleId }),
                       ...(taxCode !== undefined && { taxCode }),
+                      ...(taxKind !== undefined && { taxKind }),
                       ...(wordsFields.length && {
                         cells: wordsFields.map((fieldId) => ({
                           fieldId,
@@ -3291,10 +3425,7 @@ function generateExecutor(
                 ]),
                 documentDate,
               });
-              dropped = {
-                anew: [...dropped.anew, ...written.wordsDropped.anew],
-                gone: [...dropped.gone, ...written.wordsDropped.gone],
-              };
+              dropped = alsoDropped(dropped, written.wordsDropped);
               for (const [lineId, words] of written.said)
                 said.set(lineId, words);
               for (const supply of invoice.supplies)
@@ -3510,10 +3641,7 @@ function generateExecutor(
               recordId,
               status,
               documentId,
-              ...((dropped.anew.length ||
-                dropped.gone.length ||
-                other.size ||
-                leftOut.length) &&
+              ...((anythingDropped(dropped) || other.size || leftOut.length) &&
                 storedPressNotes([
                   // Named after the press too: nobody takes it for billed.
                   ...sayFor(

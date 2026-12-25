@@ -121,11 +121,24 @@ async function placesWhereRead(
   entityId: string,
   companies: AskedCompanies,
 ): Promise<(held: (roleKeys: readonly string[]) => boolean) => boolean> {
+  const heldRoleGroups = await rolesThatRead(policy, view, entityId);
+  return heldRoleGroups
+    ? (held) => somewhereHeld(heldRoleGroups, companies, held)
+    : () => true;
+}
+
+/** The person's roles that read the type, in their groups; none when it is not
+ * known. */
+async function rolesThatRead(
+  policy: CurrentPolicyGateway,
+  view: RequestRuntimeView,
+  entityId: string,
+): Promise<readonly (readonly HeldRole[])[] | undefined> {
   // READ-RIGHT-1: the query that reads a record of the type, never another one
   // of it (its bookings) that asks another right. Customize refuses a choice
   // on a type without one, so nobody loses anything by the stricter answer.
   const read = pinnedRecordReadQuery(view, entityId);
-  if (!read) return () => true;
+  if (!read) return undefined;
   const { heldRoleGroups } = await authorizeCurrentPolicy(
     policy,
     view,
@@ -138,9 +151,46 @@ async function placesWhereRead(
       schemaVersion: QUERY_POLICY_INPUT_VERSION,
     }),
   );
-  return heldRoleGroups
-    ? (held) => somewhereHeld(heldRoleGroups, companies, held)
-    : () => true;
+  return heldRoleGroups;
+}
+
+/**
+ * MARKUP-UNSEEN-1: whether some role of the person reads this type where the
+ * read is about. A table that no role of theirs reads (the mark-ups of last
+ * year) tells them nothing, though no entry hides it. Not known: yes.
+ */
+async function mayReadType(
+  policy: CurrentPolicyGateway,
+  view: RequestRuntimeView,
+  entityId: string | undefined,
+  companies: AskedCompanies,
+): Promise<boolean> {
+  if (entityId === undefined) return true;
+  const { queries } = view.projections.query.payload as {
+    readonly queries: readonly { readonly lifecycle?: string }[];
+  };
+  // A type the release no longer reads at all is read by nobody.
+  if (
+    !namesField(
+      queries.filter(({ lifecycle }) => lifecycle === 'active'),
+      new Set([entityId]),
+    )
+  )
+    return false;
+  const groups = await rolesThatRead(policy, view, entityId);
+  return (
+    !groups ||
+    groups.some((roles) =>
+      roles.some(
+        ({ legalEntityId }) =>
+          legalEntityId === null ||
+          companies.length === 0 ||
+          companies.some(
+            (id) => id.toLowerCase() === legalEntityId.toLowerCase(),
+          ),
+      ),
+    )
+  );
 }
 
 /** The rule itself, over the roles that read the type. */
@@ -294,10 +344,16 @@ export async function pricesShownToRoles(
         const unseen = await fieldsHiddenFromRoles(
           policy,
           view,
-          markUp,
+          [...markUp.keys()],
           companies,
         );
-        if (markUp.every((id) => unseen.includes(id))) shown.add(fieldId);
+        const seen = [...markUp].filter(([id]) => !unseen.includes(id));
+        const read = await Promise.all(
+          [...new Set(seen.map(([, type]) => type))].map((type) =>
+            mayReadType(policy, view, type, companies),
+          ),
+        );
+        if (!read.includes(true)) shown.add(fieldId);
       }
   }
   return shown;

@@ -1073,12 +1073,16 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/docgen-time.ts',
     // NUMBER-OWN-1: when a record was made, for “the oldest first”.
     'packages/postgres-provider/src/give-numbers.ts',
+    // MONEY-ASKS-1: which action issued a hold; see below.
+    'packages/postgres-provider/src/held-worth.ts',
     'packages/postgres-provider/src/inventory-posting-service.ts',
     'packages/postgres-provider/src/open-accounts.ts',
     // HISTORY-1: the list of changes itself; see below.
     'packages/postgres-provider/src/record-changes-read.ts',
     'packages/postgres-provider/src/record-merge-state.ts',
     'packages/postgres-provider/src/return-credit-plan.ts',
+    // FIRST-PAGE-1: on which day a record came into its stage; see below.
+    'packages/postgres-provider/src/step-late-read.ts',
     'packages/postgres-provider/src/step-notes.ts',
     // STEPS-2: which presses posted, by their operation and key only.
     'packages/postgres-provider/src/step-postings.ts',
@@ -1087,6 +1091,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/supplied-line-words.ts',
     'packages/postgres-provider/src/trust/postgres-trust-service.ts',
     'packages/postgres-provider/src/verification-leftovers.ts',
+    // WAITING-STOCK-1: when a line was made, for “the one that waits longest”.
+    'packages/postgres-provider/src/waiting-stock.ts',
     'packages/postgres-provider/src/workflow-consumer.ts',
     'packages/postgres-provider/src/workflow-execution.ts',
   ]);
@@ -1108,6 +1114,52 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     corrected,
     /`SELECT 1 FROM platform\.trust_business_change_documents d\n/u,
     'the correction of a bill returns something of a change document',
+  );
+  // FIRST-PAGE-1: it compares the stage field, chosen by a parameter, with the
+  // stage the record is in now, and answers with a day and the record's ID.
+  const late = source('step-late-read');
+  assert.deepEqual(
+    [late.match(/\bd\.changes\b[^\n]*/gu), late.match(/c->>'fieldId'[^\n]*/gu)],
+    [['d.changes) c'], ["c->>'fieldId' = $8"]],
+    'Late reads a change document’s values elsewhere',
+  );
+  assert.match(
+    late,
+    /`SELECT asked\.id,\n\s+to_char\(\(\(CASE WHEN moved\.state = \$5 THEN moved\.at\n[\s\S]{0,160}'YYYY-MM-DD'\) AS day\n\s+FROM unnest/u,
+    'Late returns something of a change document but a day',
+  );
+  // MONEY-ASKS-1: it finds the action that issued a hold and takes the
+  // sentence that action wrote, no value of the document; the figures in it
+  // only for one who may read every list they come from.
+  const held = source('held-worth');
+  assert.doesNotMatch(held, /\bchanges\b|\b(?:oldState|newState)\b/u);
+  assert.deepEqual(
+    held.match(/SELECT [^\n]*trust_business_change_documents[^\n]*/gu),
+    [
+      "SELECT i.metadata->$3->>'value' AS said FROM platform.trust_business_change_documents d",
+    ],
+    'what a hold says reads more of a change document than its action',
+  );
+  assert.match(
+    held,
+    /about\.length && about\.every\(\(one\) => told\.has\(one\)\)\n\s+\? rows\[0\]\.said/u,
+    'what a hold says is told before asking for the right',
+  );
+  // WAITING-STOCK-1: the day and hour a line or its record was made, no more.
+  const waiting = source('waiting-stock');
+  assert.deepEqual(
+    [
+      waiting.match(/\bd\.changes\b|\b(?:oldState|newState)\b/gu),
+      waiting.match(/SELECT (?:min\()?d\.[^\n]*/gu),
+    ],
+    [
+      null,
+      [
+        'SELECT min(d.recorded_at) AS made',
+        'SELECT min(d.recorded_at) AS made',
+      ],
+    ],
+    'the order of waiting lines reads more of a change document than its time',
   );
   // HISTORY-1: the one reader that shows values. It takes them out in one
   // place, and only after asking whether this person's own read of the record,

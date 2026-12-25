@@ -1,4 +1,6 @@
 import {
+  type ArrivalGiven,
+  type GivenHoldShown,
   comingOn,
   stillNeeded,
   type ExtraOrdered,
@@ -15,6 +17,10 @@ import {
   decimalUnits,
   unitsDecimal,
 } from '../../../packages/canonical-model/src/line-stock.js';
+import type {
+  HeldInPart,
+  OrderedAtEnd,
+} from '../../../packages/canonical-model/src/ordered-for.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 
 /**
@@ -27,6 +33,10 @@ interface RecordKey {
   readonly entityId: string;
   readonly recordId: string;
 }
+/** DROP-SHIP-1: `deliver`: the order the supplier takes to the customer. */
+interface OrderForKey extends RecordKey {
+  readonly deliver?: true;
+}
 export interface OrderedForGateway {
   readonly forRecord: (
     view: RequestRuntimeView,
@@ -38,12 +48,31 @@ export interface OrderedForGateway {
     company: string,
     record: RecordKey,
   ) => Promise<OrderPurposes | null>;
+  /** WAITING-STOCK-1: what an arrival brought for lines that waited. */
+  readonly forArrival?: (
+    view: RequestRuntimeView,
+    company: string,
+    record: RecordKey,
+  ) => Promise<ArrivalGiven | null>;
   readonly offer: (
     view: RequestRuntimeView,
     company: string,
     orderEntityId: string,
-    record: RecordKey,
+    record: OrderForKey,
   ) => Promise<OrderOffer | null>;
+  /** TAKEN-LINE-1: the lines of a record that hold less than they need. */
+  readonly heldInPart: (
+    view: RequestRuntimeView,
+    company: string,
+    record: RecordKey,
+  ) => Promise<readonly HeldInPart[]>;
+  /** TAKEN-LINE-1: what is still to come for a record this move ends. */
+  readonly endsWith: (
+    view: RequestRuntimeView,
+    company: string,
+    operationId: string,
+    recordId: string,
+  ) => Promise<OrderedAtEnd | null>;
   /** What a form will order beyond what is still to order. */
   readonly beyond: (
     view: RequestRuntimeView,
@@ -58,11 +87,19 @@ export interface OrderedForGateway {
 
 /** The query of an order's form that starts with a record's short lines. */
 export const ORDER_FOR = 'orderFor';
-export const orderForValue = ({ entityId, recordId }: RecordKey) =>
-  `${entityId}~${recordId}`;
-export function readOrderFor(value: string | null): RecordKey | null {
-  const match = /^([^~]{1,180})~([0-9a-f-]{36})$/u.exec(value ?? '');
-  return match ? { entityId: match[1]!, recordId: match[2]! } : null;
+export const orderForValue = (
+  { entityId, recordId }: RecordKey,
+  deliver = false,
+) => `${entityId}~${recordId}${deliver ? '~deliver' : ''}`;
+export function readOrderFor(value: string | null): OrderForKey | null {
+  const match = /^([^~]{1,180})~([0-9a-f-]{36})(~deliver)?$/u.exec(value ?? '');
+  return match
+    ? {
+        entityId: match[1]!,
+        recordId: match[2]!,
+        ...(match[3] && { deliver: true }),
+      }
+    : null;
 }
 
 const named = (line: {
@@ -78,6 +115,8 @@ export interface SupplyWords {
     readonly cells: readonly string[];
   }[];
   readonly notes: readonly string[];
+  /** The orders keep a price: the last column is shown. */
+  readonly amounts?: boolean;
 }
 export const SUPPLY_COLUMNS = [
   'Line',
@@ -85,7 +124,67 @@ export const SUPPLY_COLUMNS = [
   'Ordered',
   'Expected on',
   'Received',
+  'Still to deliver or bill',
 ] as const;
+/** SECTIONS-ONE-BILL-1: an amount, or why there is none. */
+const openCell = (open: OrderedForLine['open']) =>
+  open === undefined || open === null
+    ? '—'
+    : open === 'withheld'
+      ? 'Not shown to you'
+      : open === 'otherCurrency'
+        ? 'Billed in another currency'
+        : money(open);
+const money = (one: {
+  readonly currency: string | null;
+  readonly amount: string;
+}) =>
+  `${one.currency ? `${one.currency} ` : ''}${one.amount.replace(/\B(?=(?:\d{3})+(?=\.))/gu, ',')}`;
+
+/** What suppliers still have to deliver or bill, one sum for each currency. An
+ * order that is not sent yet is not in it; one amount that is kept from the
+ * person leaves no sum. */
+function openNotes(orders: readonly OrderedForLine[]): string[] {
+  const sent = orders.filter(
+    ({ status, open }) =>
+      (status === 'open' || status === 'closed') && open !== undefined,
+  );
+  if (!sent.length || sent.some(({ open }) => open === 'withheld')) return [];
+  const sums = new Map<string | null, bigint>();
+  for (const { open } of sent)
+    if (open && open !== 'withheld' && open !== 'otherCurrency')
+      sums.set(
+        open.currency,
+        (sums.get(open.currency) ?? 0n) + decimalUnits(open.amount),
+      );
+  const said = [...sums]
+    .sort(([a], [b]) => String(a).localeCompare(String(b)))
+    .filter(([, units]) => units > 0n)
+    .map(([currency, units]) => {
+      const [whole, cents = ''] = unitsDecimal(units).split('.');
+      return money({ currency, amount: `${whole!}.${cents.padEnd(2, '0')}` });
+    });
+  const unknown = [
+    ...new Set(
+      sent.flatMap(({ order, open }) =>
+        open === 'otherCurrency' ? [order] : [],
+      ),
+    ),
+  ];
+  const leftOut = unknown.length
+    ? [
+        `${unknown.join(' and ')} ${unknown.length === 1 ? 'is' : 'are'} left out of that: a bill of it is in another currency and names no quantity, so what is still to come is not known.`,
+      ]
+    : [];
+  return [
+    ...(said.length
+      ? [
+          `Suppliers still have to deliver or bill ${said.join(' and ')} for this record, before tax. An order that is not sent yet is not in it, and neither is a bill that names no line of the order.`,
+        ]
+      : []),
+    ...leftOut,
+  ];
+}
 
 /** A quantity with its line's unit. */
 export const count = (line: Pick<RecordSupplyLine, 'unit'>, quantity: string) =>
@@ -116,6 +215,15 @@ function comingNotes(line: RecordSupplyLine): string[] {
   );
   const coming = line.orders.reduce((sum, order) => sum + comingOn(order), 0n);
   if (coming === 0n) return notes;
+  if (line.direct)
+    return [
+      ...notes,
+      `${named(line)}: the supplier delivers ${count(line, unitsDecimal(coming))} straight to the customer. When you receive it, it counts as taken at once; nothing is put in stock.${
+        coming > stillNeeded({ owed: line.owed, held: '0' })
+          ? ` The line still needs ${count(line, line.owed)}, so more is ordered than it can take.`
+          : ''
+      }`,
+    ];
   if (!line.fromStock)
     return [
       ...notes,
@@ -150,6 +258,11 @@ const heldNotes = (
         `${named(line)}: ${count(line, line.held)} here and held for this record. Nobody else can take it.`,
       ];
 
+/** WAITING-STOCK-1: where lines wait, what is left over may be held for one. */
+const OR_HELD = 'free stock, or held for the next line that waits';
+const orHeld = (sentence: string, waits: boolean | undefined) =>
+  waits ? sentence.replace('free stock', OR_HELD) : sentence;
+
 export function supplyWords(supply: RecordSupply): SupplyWords | null {
   if (supply.status === 'withheld')
     return { rows: [], notes: ['Not shown to you.'] };
@@ -171,6 +284,8 @@ export function supplyWords(supply: RecordSupply): SupplyWords | null {
         'What came and what is still to order is not shown to you, because you may not see what went back to the supplier.',
       ],
     };
+  const orders = supply.lines.flatMap((line) => line.orders);
+  const amounts = orders.some(({ open }) => open !== undefined);
   const rows = supply.lines.flatMap((line) =>
     line.orders.map((order) => ({
       line: named(line),
@@ -179,6 +294,7 @@ export function supplyWords(supply: RecordSupply): SupplyWords | null {
         `${count(line, order.ordered)}${STATUS[order.status]}`,
         order.expected ?? '—',
         count(line, order.received),
+        ...(amounts ? [openCell(order.open)] : []),
       ],
     })),
   );
@@ -186,26 +302,43 @@ export function supplyWords(supply: RecordSupply): SupplyWords | null {
     ...heldNotes(line),
     ...(line.toOrder === '0'
       ? []
-      : [
-          `${named(line)}: ${count(line, line.toOrder)} still to order${supply.shelfRead || !line.fromStock ? '' : ' at most; what is free in stock is not shown to you'}.`,
-        ]),
-    ...comingNotes(line),
+      : line.direct
+        ? [
+            `${named(line)}: ${count(line, line.toOrder)} still to order; the supplier delivers it to the customer.`,
+          ]
+        : [
+            `${named(line)}: ${count(line, line.toOrder)} still to order${supply.shelfRead || !line.fromStock ? '' : ' at most; what is free in stock is not shown to you'}.`,
+          ]),
+    ...comingNotes(line).map((note) => orHeld(note, supply.waits)),
   ]);
-  return rows.length || notes.length ? { rows, notes } : null;
+  notes.unshift(...openNotes(orders));
+  return rows.length || notes.length
+    ? { rows, notes, ...(amounts && { amounts }) }
+    : null;
 }
 
 /** What an order's page says of one line that was bought for a record. */
-export function purposeWords(line: OrderLinePurpose): string {
+export const purposeWords = (line: OrderLinePurpose, waits?: boolean): string =>
+  orHeld(purposeSentence(line), waits);
+function purposeSentence(line: OrderLinePurpose): string {
   const free = line.stocked
     ? 'What arrives is free stock.'
     : 'What arrives is not for it, and this item is not kept in stock.';
   switch (line.says.kind) {
     case 'waits':
       return 'What arrives is held for it.';
+    case 'delivered':
+      return `The supplier delivers it straight to the customer; nothing is put in stock.${
+        line.says.needs !== null &&
+        line.says.coming !== null &&
+        decimalUnits(line.says.coming) > decimalUnits(line.says.needs)
+          ? ` That line still needs ${line.says.needs}, and ${line.says.coming} are coming: receive no more than it needs, or raise it.`
+          : ''
+      }`;
     case 'hidden':
       return 'For a record you cannot open.';
     case 'over':
-      return `No longer needed there: ${line.says.state === null ? 'the record or its line was removed' : `the record is ${line.says.state}`}. ${free}`;
+      return `No longer needed there: ${line.says.state === null ? 'the record or its line was removed' : `the record is ${line.says.state}`}. ${line.says.direct ? 'The supplier was to deliver it to the customer, so it cannot be received like this: open that record again, or take the line off this order.' : free}`;
     case 'less':
       return line.says.needs === '0'
         ? 'It needs no more. What arrives is free stock.'
@@ -240,6 +373,24 @@ export function purposeWords(line: OrderLinePurpose): string {
 }
 export const purposeName = named;
 
+/** WAITING-STOCK-1: of one hold on the page of the arrival it came with. */
+export const givenIntro = (letGo: boolean) =>
+  letGo
+    ? {
+        title: 'Held for the next in line',
+        text: 'What was let go is held for the lines that waited longest.',
+      }
+    : {
+        title: 'Held from what came here',
+        text: 'It was ordered for no record, so it is held for the lines that waited longest.',
+      };
+export const givenWhat = (hold: GivenHoldShown) =>
+  `${count(hold, hold.quantity)}${hold.item ? ` ${hold.item}` : ''}`;
+export const givenSince = (hold: GivenHoldShown) =>
+  hold.ended === null
+    ? 'Nobody else can take it.'
+    : `Since then: ${hold.ended}.`;
+
 /** The record was moved on, or this person may not read what it needs. */
 export const ORDER_FOR_UNREAD =
   'What the record still needs could not be filled in: it may have moved on, or you may not be able to open it. Nothing was filled in.';
@@ -247,6 +398,8 @@ export const ORDER_FOR_UNREAD =
 /** Above the order's form that starts with a record's lines. */
 export function offerNotice(offer: OrderOffer): string {
   const lines = offer.lines.length;
+  if (offer.delivers && lines)
+    return `${String(lines)} ${lines === 1 ? 'line is' : 'lines are'} filled in for ${offer.record}: what the supplier delivers straight to the customer and is not ordered yet. ${offer.delivers === 'filled' ? 'The address was filled in from the record; check it.' : 'The record has no address you can see: fill in where to deliver.'} Put nothing else on this order. Nothing is ordered until you save.`;
   return lines
     ? `${String(lines)} ${lines === 1 ? 'line is' : 'lines are'} filled in for ${offer.record}: what it still needs and is neither held, free in stock nor ordered yet. Check them, choose the rest and save. Nothing is ordered until you do.`
     : `Nothing of ${offer.record} is short now: everything it needs is held, free in stock or already ordered. No line was filled in.`;

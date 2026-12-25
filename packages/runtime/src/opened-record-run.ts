@@ -249,11 +249,14 @@ export const WORDED: ReadonlySet<string> = new Set([
   'DOCGEN_LINE_INVOICED',
   'MODULE_NAMED_RECORD_MERGED',
   'MODULE_MERGE_STOCK_MOVED',
+  'MODULE_DIRECT_ORDER_REFUSED',
   'ORDERED_FOR_EXTRA',
   'INVENTORY_STOCK_BOOKED',
   'LINE_STOCK_SLIP_WAITING',
   'LINE_STOCK_HOLD_REFUSED',
   'LINE_STOCK_DRAFT_REFUSED',
+  // TAKEN-LINE-1: parts are out for the line; says how many and the way back.
+  'LINE_STOCK_PARTS_OUT',
   'MODULE_RECORD_STILL_HELD',
   // HAS-NOW-1: the opened record would finish with something still out.
   'MODULE_RECORD_STILL_HAS',

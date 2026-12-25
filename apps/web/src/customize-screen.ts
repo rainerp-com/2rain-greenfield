@@ -1,3 +1,13 @@
+import {
+  draftTaxRules,
+  taxRulesSentences,
+} from '../../../packages/customization/src/tax-rules-draft.js';
+import {
+  taxRulesForms,
+  taxRulesSubmission,
+} from './customize-tax-rules-form.js';
+import { reportChartOf } from '../../../packages/canonical-model/src/report-chart.js';
+import { draftMadeTotal } from '../../../packages/customization/src/made-totals-draft.js';
 import { creditLimitSubmission } from './credit-limit-form.js';
 import {
   recordFactForms,
@@ -291,6 +301,7 @@ import { acceptedContentTypes } from '../../../packages/customization/src/field-
 import {
   fieldComparisonValidationDraft,
   literalValidationDraft,
+  oneOfSeveralValidationDraft,
   UNANSWERED_COUNTS_AS_NO,
   VALIDATION_COMPARISONS,
   type LiteralValidationTarget,
@@ -361,6 +372,7 @@ interface CustomizationTargets {
   readonly wordedButtons?: ServiceTargets['wordedButtons'];
   readonly timeBilling?: ServiceTargets['timeBilling'];
   readonly salesTax?: ServiceTargets['salesTax'];
+  readonly taxRules?: ServiceTargets['taxRules'];
   readonly collect?: ServiceTargets['collect'];
   readonly documentGenerations?: ServiceTargets['documentGenerations'];
   readonly bookingSlotTasks?: ServiceTargets['bookingSlotTasks'];
@@ -376,6 +388,7 @@ interface CustomizationTargets {
   readonly workLogs?: ServiceTargets['workLogs'];
   readonly structures?: ServiceTargets['structures'];
   readonly childLifecycles?: ServiceTargets['childLifecycles'];
+  readonly madeTotals?: ServiceTargets['madeTotals'];
   readonly timeEntries?: ServiceTargets['timeEntries'];
   readonly clockedLines?: ServiceTargets['clockedLines'];
   readonly timeClockRules?: ServiceTargets['timeClockRules'];
@@ -474,6 +487,13 @@ interface CustomizationTargets {
         readonly field: string;
         readonly label: string;
         readonly status: boolean;
+        readonly options: readonly { value: string; label: string }[];
+      }[];
+      readonly linked?: readonly {
+        readonly link: string;
+        readonly linkLabel: string;
+        readonly field: string;
+        readonly label: string;
         readonly options: readonly { value: string; label: string }[];
       }[];
       readonly mine?: readonly {
@@ -1360,6 +1380,24 @@ export async function renderCustomizeScreen(
             `<section class="panel" aria-label="What the moves mean preview">${moveKindSentences(
               targets.find((t) => t.entity === entity)!,
               member.meanings,
+            )
+              .map((line) => `<p>${escapeHtml(line)}</p>`)
+              .join('')}</section>`,
+          );
+        }
+        // SALES-TAX-T4A: the company's own rules name the code of each line.
+        if (
+          submission.kind === 'declareDocumentTax' &&
+          submission.taxRules === 'yes'
+        ) {
+          const targets = (await loadTargets()).taxRules ?? [];
+          const choice = taxRulesSubmission(submission);
+          const patch = draftTaxRules(targets, choice);
+          return drafted(
+            await service.draft(patch, 'visualBuilder', undefined, actor),
+            `<section class="panel" aria-label="Tax rules preview">${taxRulesSentences(
+              targets.find((t) => t.invoice === choice.invoice)!,
+              choice,
             )
               .map((line) => `<p>${escapeHtml(line)}</p>`)
               .join('')}</section>`,
@@ -2300,6 +2338,33 @@ export async function renderCustomizeScreen(
             )}</p></section>`,
           );
         }
+        // MADE-PLAN-1: what the record's own buttons made, on the record.
+        if (submission.kind === 'addMadeTotal') {
+          const [entityId = '', madeEntityId = '', measure = ''] = String(
+            submission.of ?? '',
+          ).split('|');
+          const change = draftMadeTotal(
+            (await loadTargets()).madeTotals ?? [],
+            {
+              entityId,
+              madeEntityId,
+              measure,
+              label: String(submission.label ?? ''),
+              ...(submission.leftOf && {
+                leftOf: String(submission.leftOf).split('|').at(-1)!,
+                leftLabel: String(submission.leftLabel ?? ''),
+              }),
+              ...shownOn(submission),
+            },
+          );
+          if (!change)
+            return failure(
+              'Name the total, and choose what it is left of from the same record type. Open Customize again if a button changed.',
+            );
+          return drafted(
+            await service.draft(change, 'visualBuilder', undefined, actor),
+          );
+        }
         // LINE-HOST-1: the hours of a record's clocked lines, on the record.
         if (submission.kind === 'addLineHours') {
           const lines = (await loadTargets()).clockedLines?.find(
@@ -2861,6 +2926,7 @@ function overviewGroups(
         stageTotalPicker(targets) +
         lineHoursForm(targets) +
         timeTotalForm(targets) +
+        madeTotalForm(targets) +
         workLogForm(targets) +
         guardMoveForms(targets) +
         listedChangeKindForms(targets) +
@@ -2936,6 +3002,7 @@ function overviewGroups(
       content: [
         ratePlanForms(targets.ratePlanBindings),
         salesTaxForms(targets.salesTax ?? []),
+        taxRulesForms(targets.taxRules ?? []),
         documentFieldForm(targets),
         signatureSlotForms(targets),
         consentChangeForms(targets),
@@ -3955,7 +4022,13 @@ function validationForm(
     target.fields.length > 1 || related
       ? `<form method="post" data-customize-form="compareValidationFields">${subject}<input type="hidden" name="check" value="compareFields"><fieldset class="panel"><legend>Compare fields</legend><label>Field to check <select name="fieldId" required>${fields}</select></label><label>Comparison <select name="operator" required>${comparisons}</select></label><label>Other field <select name="otherField" required><option value="">Choose a field</option><optgroup label="This record">${fields}</optgroup>${related ? `<optgroup label="Related record">${related}</optgroup>` : ''}</select></label>${related ? '<p class="hint">A comparison with a related record is checked only when the link is set: a record with no related record passes.</p>' : ''}${target.fields.some((f) => f.valueType.kind === 'boolean') ? `<p class="hint">${escapeHtml(UNANSWERED_COUNTS_AS_NO)}</p>` : ''}<label>Message when the comparison fails <input name="message" maxlength="240" required></label><p><button class="primary-action">Draft field comparison</button></p></fieldset></form>`
       : '';
-  return `${pageHeading('Add validation for ' + target.label)}${literal}${comparison}${backLink()}`;
+  // SMALL-GAPS-271: at least one of several fields.
+  const several = target.fields.filter((f) => f.valueType.kind !== 'boolean');
+  const oneOf =
+    several.length > 1
+      ? `<form method="post" data-customize-form="oneOfSeveral">${subject}<input type="hidden" name="check" value="atLeastOne"><fieldset class="panel"><legend>At least one of several fields</legend><p class="hint">Tick two or more. A record that has none of them is not saved. Leave out a field that must always be filled in: with it the rule would never refuse anything.</p>${several.map((f) => `<label><input type="checkbox" name="one_of:${escapeHtml(f.fieldId)}" value="on"> ${escapeHtml(f.label)}</label>`).join(' ')}<label>Message when none is filled in <input name="message" maxlength="240" required></label><p><button class="primary-action">Draft this rule</button></p></fieldset></form>`
+      : '';
+  return `${pageHeading('Add validation for ' + target.label)}${literal}${comparison}${oneOf}${backLink()}`;
 }
 
 function permissionForm(targets: CustomizationTargets): string {
@@ -4101,12 +4174,43 @@ async function savedViewForm(
         `<label for="saved-view-mine-${index}"><input type="checkbox" id="saved-view-mine-${index}" name="view_mine:${escapeHtml(link.field)}" value="on"> Only records where ${escapeHtml(link.label)} is the person looking</label>`,
     )
     .join(' ');
+  // SMALL-GAPS-271: by the stage or a choice of the records its links name.
+  const linked = (view.linked ?? [])
+    .map((choice, index) => {
+      const key = `${choice.link}|${choice.field}`;
+      const id = `saved-view-linked-${index}`;
+      return `<fieldset class="panel"><legend>${escapeHtml(`${choice.linkLabel}: ${choice.label}`)}</legend><label for="${id}">Show</label> <select id="${id}" name="view_linked:${escapeHtml(key)}"><option value="only">only these</option><option value="except">all but these</option></select> ${choice.options.map((option) => `<label><input type="checkbox" name="view_linked_value:${escapeHtml(`${key}|${option.value}`)}" value="on"> ${escapeHtml(option.label)}</label>`).join(' ')}</fieldset>`;
+    })
+    .join('');
   // RUNNING-CHARGE-2: a record type a price rule bills can show each row's
   // charge so far.
   const charge = view.chargeSoFar
     ? `<fieldset class="panel"><legend>Charge so far</legend><label for="saved-view-charge"><input type="checkbox" id="saved-view-charge" name="view_charge" value="on"> Show the charge so far (before tax) on each row</label><p class="muted">Each row shows what is already on an invoice, drafts included, and what Generate charges would still draft, for people allowed to see the prices and the invoices. It is shown only, never posted. This list then shows at most ${String(RUNNING_CHARGE_PAGE_LIMIT)} rows a page.</p></fieldset>`
     : '';
-  return `${pageHeading('Save a view for ' + list.label)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><label>View name <input name="label" required maxlength="80"></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide'], rows, true)}</fieldset>${sorts}${filters || choices || mine ? `<fieldset class="panel"><legend>Filters</legend>${filters} ${choices}${mine ? `<p class="muted">"Mine" shows each person the records linked to them. It narrows the list; it does not change who may open it.</p>${mine}` : ''}</fieldset>` : ''}${charge}<p><button class="primary-action">Draft view</button></p></form>${backLink()}`;
+  return `${pageHeading('Save a view for ' + list.label)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><label>View name <input name="label" required maxlength="80"></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide'], rows, true)}</fieldset>${sorts}${filters || choices || mine ? `<fieldset class="panel"><legend>Filters</legend>${filters} ${choices}${mine ? `<p class="muted">"Mine" shows each person the records linked to them. It narrows the list; it does not change who may open it.</p>${mine}` : ''}</fieldset>` : ''}${linked ? `<fieldset class="panel"><legend>By the record a link names</legend><p class="muted">Tick nothing and it does not matter. “Only these” leaves out a record without that link, “all but these” keeps it. Who may not see the linked records cannot open the view.</p>${linked}</fieldset>` : ''}${charge}<p><button class="primary-action">Draft view</button></p></form>${backLink()}`;
+}
+
+/** One condition on a linked record, when a value of it was ticked. */
+function linkedFromForm(
+  form: CustomizeScreenSubmission,
+  key: string,
+  shows: unknown,
+) {
+  const [link = '', field = ''] = key.split('|');
+  const ticked = `view_linked_value:${key}|`;
+  const values = Object.keys(form)
+    .filter((name) => name.startsWith(ticked) && form[name] === 'on')
+    .map((name) => name.slice(ticked.length));
+  return values.length
+    ? [
+        {
+          field,
+          link,
+          values,
+          ...(shows === 'except' && { except: true as const }),
+        },
+      ]
+    : [];
 }
 
 /** The typed patch a form describes; the service validates it. */
@@ -4349,6 +4453,13 @@ export function patchFromForm(
           message: String(form.message ?? ''),
         });
       }
+      if (form.check === 'atLeastOne')
+        return oneOfSeveralValidationDraft(validationTarget, {
+          fieldIds: Object.keys(form)
+            .filter((name) => name.startsWith('one_of:') && form[name] === 'on')
+            .map((name) => name.slice('one_of:'.length)),
+          message: String(form.message ?? ''),
+        });
       return literalValidationDraft(validationTarget, {
         fieldId: String(form.fieldId ?? ''),
         check: String(form.check ?? ''),
@@ -4516,6 +4627,12 @@ export function patchFromForm(
         filters: Object.entries(form).flatMap<
           | { field: string; value: string }
           | { field: string; viewer: 'linkedRecord' }
+          | {
+              field: string;
+              link: string;
+              values: string[];
+              except?: true;
+            }
         >(([key, value]) =>
           key.startsWith('view_filter:') && value
             ? [{ field: key.slice('view_filter:'.length), value }]
@@ -4526,7 +4643,9 @@ export function patchFromForm(
                     viewer: 'linkedRecord' as const,
                   },
                 ]
-              : [],
+              : key.startsWith('view_linked:')
+                ? linkedFromForm(form, key.slice('view_linked:'.length), value)
+                : [],
         ),
         ...(form.view_charge === 'on' && { chargeSoFar: true }),
       };
@@ -5727,8 +5846,16 @@ function documentTemplateForm(
         ] as const,
     ),
   );
+  const firstTable =
+    current?.layout.findIndex(
+      ({ kind }) =>
+        kind === 'table' || kind === 'linkedTable' || kind === 'worked',
+    ) ?? -1;
   const fields =
-    current?.layout.filter((block) => block.kind === 'field') ?? [];
+    (firstTable < 0
+      ? current?.layout
+      : current?.layout.slice(0, firstTable)
+    )?.filter((block) => block.kind === 'field') ?? [];
   const fieldSlots = Array.from(
     { length: Math.max(6, fields.length) },
     (_, index) =>
@@ -5755,6 +5882,7 @@ function documentTemplateForm(
     </select></label>`,
       ).join('')
     : '';
+  const linkedPart = linkedTemplateFields(target, current, headerOptions);
   const heading = current?.layout.find((block) => block.kind === 'heading');
   const text = current?.layout.find((block) => block.kind === 'text');
   const value = (value: string | undefined) => escapeHtml(value ?? '');
@@ -5781,6 +5909,7 @@ function documentTemplateForm(
       ${options(tableOptions, table?.currencyFieldId ? [table.queryId, table.parentRelationId, table.currencyFieldId].join('/') : undefined)}</select></label></details>`
         : ''
     }
+    ${linkedPart}
     <label>Locale <select name="locale">${options(locale, current?.format.locale)}</select></label>
     <label>Time zone <input name="timeZone" required maxlength="64" value="${escapeHtml(current?.format.timeZone ?? 'UTC')}"></label>
     <label>Currency <select name="currency">${plainOptions(['CAD', 'USD', 'EUR', 'GBP'], current?.format.currency)}</select></label>
@@ -5789,6 +5918,146 @@ function documentTemplateForm(
     <label><input type="checkbox" name="numberGrouping"${current?.format.numberGrouping !== false ? ' checked' : ''}> Group digits</label>
     <label><input type="checkbox" name="pageNumbers"${current?.pageNumbers !== false ? ' checked' : ''}> Page numbers</label>
     <button class="primary-action">Draft template revision</button></fieldset></form><a href="/?customize">Back to Customize</a>`;
+}
+
+/** PAPERS-LINKED-1: records that link here, and what stands under the tables. */
+function linkedTemplateFields(
+  target: DocumentTemplateTarget,
+  current: DocumentTemplateTarget['templates'][number] | undefined,
+  headerOptions: readonly (readonly [string, string])[],
+): string {
+  const table = current?.layout.find((block) => block.kind === 'linkedTable');
+  const at = (...parts: (string | undefined)[]) =>
+    parts.every((part) => part !== undefined) ? parts.join('/') : undefined;
+  const linkedOptions = (target.linked ?? []).flatMap((entry) =>
+    entry.fields.map(
+      ({ fieldId, label }) =>
+        [
+          `${entry.queryId}/${entry.relationId}/${fieldId}`,
+          `${entry.label} · ${label}`,
+        ] as const,
+    ),
+  );
+  const lineOptions = (target.linked ?? []).flatMap((entry) =>
+    entry.lines.flatMap((line) =>
+      line.fields.map(
+        ({ fieldId, label }) =>
+          [
+            `${entry.queryId}/${entry.relationId}/${line.queryId}/${line.relationId}/${fieldId}`,
+            `${entry.label} · ${line.label} · ${label}`,
+          ] as const,
+      ),
+    ),
+  );
+  const own = (fieldId: string | undefined) =>
+    at(table?.queryId, table?.relationId, fieldId);
+  const line = (fieldId: string | undefined) =>
+    at(
+      table?.queryId,
+      table?.relationId,
+      table?.lines?.queryId,
+      table?.lines?.relationId,
+      fieldId,
+    );
+  const select = (
+    label: string,
+    name: string,
+    empty: string,
+    choices: readonly (readonly [string, string])[],
+    selected: string | undefined,
+  ) =>
+    `<label>${label} <select name="${name}"><option value="">${empty}</option>${options(choices, selected)}</select></label>`;
+  const direction = (label: string, name: string, chosen: string | undefined) =>
+    `<label>${label} <select name="${name}">${options(
+      [
+        ['ascending', 'Lowest or earliest first'],
+        ['descending', 'Highest or latest first'],
+      ],
+      chosen,
+    )}</select></label>`;
+  const slots = (label: string, name: string, each: (i: number) => string) =>
+    Array.from({ length: 6 }, (_, index) =>
+      each(index)
+        .replace('@@', `${label} ${index + 1}`)
+        .replace('##', name + index),
+    ).join('');
+  const leaveOptions = (target.linked ?? []).flatMap((entry) =>
+    (entry.stages ?? []).map(
+      ({ stateId, label }) =>
+        [
+          `${entry.queryId}/${entry.relationId}/${stateId}`,
+          `${entry.label} · ${label}`,
+        ] as const,
+    ),
+  );
+  const lineLeaveOptions = (target.linked ?? []).flatMap((entry) =>
+    entry.lines.flatMap((under) =>
+      (under.stages ?? []).map(
+        ({ stateId, label }) =>
+          [
+            `${entry.queryId}/${entry.relationId}/${under.queryId}/${under.relationId}/${stateId}`,
+            `${entry.label} · ${under.label} · ${label}`,
+          ] as const,
+      ),
+    ),
+  );
+  /** Nothing is guessed from a stage: the owner names what is not printed. */
+  const leaveOut = (
+    name: string,
+    choices: readonly (readonly [string, string])[],
+    chosen: readonly (string | undefined)[],
+  ) =>
+    choices.length
+      ? `<fieldset><legend>Leave out records in these stages</legend><p>Choose none and every record is printed, cancelled ones too, each with its stage beside it.</p>${slots('Stage', name, (index) => select('@@', '##', 'None', choices, chosen[index]))}</fieldset>`
+      : '';
+  const workedOptions = target.queries.flatMap((query) =>
+    (query.worked ?? []).map(
+      ({ fieldId, label }) =>
+        [
+          `${query.queryId}/${fieldId}`,
+          `${label}, worked out (${queryTitle(query.queryId)})`,
+        ] as const,
+    ),
+  );
+  const start =
+    current?.layout.findIndex(
+      ({ kind }) =>
+        kind === 'table' || kind === 'linkedTable' || kind === 'worked',
+    ) ?? -1;
+  const under =
+    start < 0
+      ? []
+      : current!.layout
+          .slice(start)
+          .flatMap((block) =>
+            block.kind === 'field' || block.kind === 'worked'
+              ? [`${current!.headerQueryId}/${block.fieldId}`]
+              : [],
+          );
+  const linked = linkedOptions.length
+    ? `<details${table ? ' open' : ''}><summary>Records that link here</summary>
+      <p>Prints every record that links to this one through the link you choose. A person who may not see them is told so before the paper is made.</p>
+      <label>Table heading <input name="linkedLabel" maxlength="80" value="${escapeHtml(table?.label ?? '')}"></label>
+      ${slots('Column', 'linked_', (index) => select('@@', '##', 'Leave empty', linkedOptions, own(table?.columns[index]?.fieldId)))}
+      ${select('In order of', 'linkedOrder', 'The first column', linkedOptions, own(table?.order?.fieldId))}
+      ${direction('Order', 'linkedOrderDirection', table?.order?.direction)}
+      ${leaveOut('linkedLeave_', leaveOptions, (table?.leaveOut ?? []).map(own))}
+      ${select('Add up', 'linkedSum', 'Nothing', linkedOptions, own(table?.sum?.fieldId))}
+      <label>Name of the sum <input name="linkedSumLabel" maxlength="80" value="${escapeHtml(table?.sum?.label ?? '')}" placeholder="Total"></label>
+      ${
+        lineOptions.length
+          ? `<fieldset><legend>Under each of them</legend>
+      ${slots('Line column', 'linkedLine_', (index) => select('@@', '##', 'Leave empty', lineOptions, line(table?.lines?.columns[index]?.fieldId)))}
+      ${select('Lines in order of', 'linkedLineOrder', 'The line number, or the first column', lineOptions, line(table?.lines?.order?.fieldId))}
+      ${leaveOut('linkedLineLeave_', lineLeaveOptions, (table?.lines?.leaveOut ?? []).map(line))}
+      ${direction('Order of the lines', 'linkedLineOrderDirection', table?.lines?.order?.direction)}</fieldset>`
+          : ''
+      }</details>`
+    : '';
+  return `${linked}
+    <details${under.length ? ' open' : ''}><summary>Under the tables</summary>
+      <p>A worked-out figure prints as the record’s page shows it.</p>
+      ${slots('Figure', 'under_', (index) => select('@@', '##', 'Leave empty', [...workedOptions, ...headerOptions], under[index]))}</details>`;
 }
 
 function queryTitle(id: string) {
@@ -6202,7 +6471,16 @@ function reportEditor(target: ReportTarget, reportId: string | null) {
   );
   const grain =
     target.grain === 'line' ? 'One row per line' : 'One row per record';
-  return `${pageHeading(previous ? 'Edit report' : 'Add report')}${existing && '<nav aria-label="Reports">' + existing + '</nav>'}<form class="panel" method="post">${hidden('action', 'draft')}${hidden('kind', 'addReportRevision')}${hidden('surface', target.source.listSurfaceId)}${hidden('reportId', reportId ?? '')}${hidden('prior', previous?.revision.revisionId ?? '')}<p>${escapeHtml(grain)}</p><label>Report name <input name="label" value="${escapeHtml(previous?.label ?? '')}" required maxlength="240"></label><fieldset class="panel"><legend>Group by</legend>${groups}${pivot}<label>Age band edges in days <input name="ageEdges" value="${escapeHtml(edges)}" maxlength="80"></label></fieldset><fieldset class="panel"><legend>Measures</legend>${measures.map((m, i) => `<label><input type="checkbox" name="measure${i}" value="${escapeHtml(JSON.stringify(m.value))}"${chosen.has(m) ? ' checked' : ''}>${escapeHtml(m.label)}</label>`).join('')}</fieldset><details><summary>Filter parameters</summary>${filters}</details><label><input type="checkbox" name="csv"${!body || body.outputs.some((o) => o.kind === 'csv') ? ' checked' : ''}>Allow audited CSV</label><button class="primary-action" name="status" value="active">Draft report</button>${previous ? '<button class="secondary-action" name="status" value="retired">Draft retirement</button>' : ''}</form>${measureEditor(target)}`;
+  return `${pageHeading(previous ? 'Edit report' : 'Add report')}${existing && '<nav aria-label="Reports">' + existing + '</nav>'}<form class="panel" method="post">${hidden('action', 'draft')}${hidden('kind', 'addReportRevision')}${hidden('surface', target.source.listSurfaceId)}${hidden('reportId', reportId ?? '')}${hidden('prior', previous?.revision.revisionId ?? '')}<p>${escapeHtml(grain)}</p><label>Report name <input name="label" value="${escapeHtml(previous?.label ?? '')}" required maxlength="240"></label><fieldset class="panel"><legend>Group by</legend>${groups}${pivot}<label>Age band edges in days <input name="ageEdges" value="${escapeHtml(edges)}" maxlength="80"></label></fieldset><fieldset class="panel"><legend>Measures</legend>${measures.map((m, i) => `<label><input type="checkbox" name="measure${i}" value="${escapeHtml(JSON.stringify(m.value))}"${chosen.has(m) ? ' checked' : ''}>${escapeHtml(m.label)}</label>`).join('')}</fieldset><details><summary>Filter parameters</summary>${filters}</details><label><input type="checkbox" name="csv"${!body || body.outputs.some((o) => o.kind === 'csv') ? ' checked' : ''}>Allow audited CSV</label>${chartChoice(body, measures)}<button class="primary-action" name="status" value="active">Draft report</button>${previous ? '<button class="secondary-action" name="status" value="retired">Draft retirement</button>' : ''}</form>${measureEditor(target)}`;
+}
+
+/** BUDGET-CHARTS-1: a chart beside the table, of one of its measures. */
+function chartChoice(
+  body: ReportTarget['reports'][number]['revision']['body'] | undefined,
+  measures: ReturnType<typeof measureChoices>,
+) {
+  const chart = body && reportChartOf(body);
+  return `<fieldset class="panel"><legend>Chart</legend><label>Chart beside the table<select name="chart">${option('', 'No chart', !chart)}${option('bars', 'Bars, one for each group', chart?.shape === 'bars')}${option('line', 'Line over time (one group, by day, week or month)', chart?.shape === 'line')}</select></label><label>Of the measure<select name="chartMeasure">${option('', 'The first one chosen above', !chart)}${measures.map((m) => option(String(m.value.measureId), m.label, chart?.measureId === m.value.measureId)).join('')}</select></label></fieldset>`;
 }
 
 /** Trial a named measure on authorized data, then approve exactly that. */
@@ -6577,6 +6855,46 @@ function timeTotalForm(targets: CustomizationTargets): string {
   );
   if (!offers.length) return '';
   return `<form method="post" data-customize-form="addTimeTotal"><fieldset class="panel"><legend>Add a total</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addTimeTotal"><label>Of what <select name="entityId">${offers.map((t) => `<option value="${escapeHtml(t.entityId)}">Time clocked on this ${escapeHtml(hostName(t))}</option>`).join('')}</select></label><label>Name <input name="label" maxlength="80" required value="Actual hours"></label><label>Show <select name="measure"><option value="hours" selected>Hours</option><option value="entries">Number of entries</option></select></label><label>Decimal places (hours) <input name="scale" type="number" min="0" max="4" value="${String(DEFAULT_TIME_TOTAL_SCALE)}"></label><p class="hint">${escapeHtml(TIME_TOTAL_OPEN_NOTE)} People who cannot see a record's time see Hidden.</p>${SHOW_TOTAL_BOXES}<button class="primary-action">Draft this total</button></fieldset></form>`;
+}
+
+/**
+ * MADE-PLAN-1: "Total of what its button made": billed so far, and what is left
+ * of an amount of the record, in one change.
+ */
+function madeTotalForm(targets: CustomizationTargets): string {
+  const offers = targets.madeTotals ?? [];
+  if (!offers.length) return '';
+  const option = (value: string, label: string) =>
+    `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`;
+  const all = offers.flatMap((offer) =>
+    offer.makes.map((made) => ({ offer, made })),
+  );
+  const left = all.flatMap(({ offer, made }) =>
+    made.leftOf.map((l) =>
+      option(`${offer.entityId}|${l.label}`, `${offer.label}: ${l.label}`),
+    ),
+  );
+  return `<form method="post" data-customize-form="addMadeTotal"><fieldset class="panel"><legend>Total of what its button made</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addMadeTotal"><label>Of what <select name="of">${all
+    .flatMap(({ offer, made }) => {
+      const at = `${offer.entityId}|${made.entityId}|`;
+      const named = `${offer.label}: ${made.label}`;
+      return [
+        ...(made.billed
+          ? [option(`${at}amount`, `${named}, amount billed`)]
+          : []),
+        ...made.fields.map((f) =>
+          option(`${at}${f.id}`, `${named}, ${f.label}`),
+        ),
+        option(`${at}count`, `${named}, how many`),
+      ];
+    })
+    .join(
+      '',
+    )}</select></label><label>Name <input name="label" maxlength="80" required value="Billed so far"></label>${
+    left.length
+      ? `<label>Also show what is left of <select name="leftOf"><option value="">Nothing</option>${[...new Set(left)].join('')}</select></label><label>Name of what is left <input name="leftLabel" maxlength="80" value="Left to bill"></label>`
+      : ''
+  }<p class="hint">Invoices count once they are issued and no longer when they are voided; a draft counts nothing, and an issued credit note takes its part off. Other records count until they are archived or cancelled.</p>${SHOW_TOTAL_BOXES}<button class="primary-action">Draft this total</button></fieldset></form>`;
 }
 
 /**
@@ -7513,7 +7831,11 @@ export function lineStockEditForms(
             )
             .join('')}</fieldset>`
         : '';
-      return `<form method="post" data-customize-form="editLineStock"><fieldset class="panel"><legend>How ${escapeHtml(t.label)} holds stock for its ${escapeHtml(t.linesLabel)}</legend><p>Say what each move does to the stock the record holds. A move you do not change keeps what it does now; a hold is never dropped unless you choose it. ${escapeHtml(HOLD_EDIT_SENTENCES.inFlightCard)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="editLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}">${moveRows}<fieldset><legend>Take only while the record is</legend>${steps}</fieldset>${early}<button class="primary-action">Review how stock is held</button></fieldset></form>`;
+      // WAITING-STOCK-1: said beside the step that holds, never guessed.
+      const waits = t.waits
+        ? `<input type="hidden" name="shown_waits_from" value="${escapeHtml(t.waits.from ?? '')}"><label>Its lines wait for stock from this step on <select name="waits_from"><option value="">Only where a move holds stock</option>${t.waits.steps.map((step) => `<option value="${escapeHtml(step)}"${step === t.waits!.from ? ' selected' : ''}>${escapeHtml(step)}</option>`).join('')}</select></label><p>Goods that come in for nobody are then held for the line that was made first. Leave it as it is where a first step is an offer: an offer takes no stock.</p>`
+        : '';
+      return `<form method="post" data-customize-form="editLineStock"><fieldset class="panel"><legend>How ${escapeHtml(t.label)} holds stock for its ${escapeHtml(t.linesLabel)}</legend><p>Say what each move does to the stock the record holds. A move you do not change keeps what it does now; a hold is never dropped unless you choose it. ${escapeHtml(HOLD_EDIT_SENTENCES.inFlightCard)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="editLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}">${moveRows}<fieldset><legend>Take only while the record is</legend>${steps}</fieldset>${early}${waits}<button class="primary-action">Review how stock is held</button></fieldset></form>`;
     })
     .join('');
 }
@@ -7550,6 +7872,10 @@ export function lineStockEditSubmission(
     shown: pick('shown:'),
     ...((takeIn.length || takeShown) && { takeIn }),
     ...(takeShown && { shownTakeIn: ticked('shown_take:') }),
+    ...(typeof form.waits_from === 'string' && {
+      waitsFrom: form.waits_from || null,
+      shownWaitsFrom: String(form.shown_waits_from ?? '') || null,
+    }),
     ...(form.before_shown === '1' && {
       beforeApproval: {
         take: ticked('take_early:'),
@@ -7909,7 +8235,7 @@ function documentGenerationForms(
       (t) =>
         `<form method="post"><fieldset class="panel"><legend>A button on ${escapeHtml(t.sourceLabel)} creates a ${escapeHtml(t.entityLabel)}${t.forEach ? ` for each ${escapeHtml(t.forEach.entityLabel)}` : ''}</legend>${
           t.forEach
-            ? `<p>A person presses it on a ${escapeHtml(t.sourceLabel)} to create a ${escapeHtml(t.entityLabel)} for every ${escapeHtml(t.forEach.entityLabel)} that names it through ${escapeHtml(t.forEach.linkLabel)} and has none yet. The names are shown first. All are made or none, at most 50 in one press; pressing again makes only the missing ones. One the person may not see is counted, never named.</p><input type="hidden" name="forEachLink" value="${escapeHtml(t.forEach.link)}">`
+            ? `<p>A person presses it on a ${escapeHtml(t.sourceLabel)} to create a ${escapeHtml(t.entityLabel)} for every ${escapeHtml(t.forEach.entityLabel)} that names it through ${escapeHtml(t.forEach.linkLabel)} and has none yet. The names are shown first. All are made or none, at most 50 in one press; pressing again makes only the missing ones. One the person may not see is counted, never named. Where a ${escapeHtml(t.forEach.entityLabel)} has a button of its own that creates a ${escapeHtml(t.entityLabel)} with lines, the same lines go with each. One without lines, in a stage where that button is not available, or whose button the person may not press gets none and is named with the reason.</p><input type="hidden" name="forEachLink" value="${escapeHtml(t.forEach.link)}">`
             : `<p>A person presses it on a ${escapeHtml(t.sourceLabel)} to create a ${escapeHtml(t.entityLabel)}${t.builtIn ? '' : ' that links back'}, with the values below copied. It never sets an amount you did not copy.</p>`
         }${t.beside === undefined ? '' : `<p>“${escapeHtml(t.beside)}” is there already. This second button copies lines of its own, each button once per ${escapeHtml(t.sourceLabel)}.</p>`}<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareDocumentGeneration"><input type="hidden" name="raiseFrom" value="${escapeHtml(t.source)}"><input type="hidden" name="creates" value="${escapeHtml(t.entity)}"><label>Button name <input name="label" maxlength="60" required value="${escapeHtml(t.forEach ? forEachName(t) : t.beside === undefined ? `Create ${t.entityLabel.toLowerCase()}` : secondButtonName(t, t.lineTables[0]))}"></label>${
           // DOCUMENT-FROM-SOURCE-1: a built-in document needs no link back;
@@ -8534,6 +8860,19 @@ export function renderChangeKindForm(
               `<label><input type="checkbox" name="${h(`${field.name}:${o.value}`)}" value="yes"> ${h(o.label)}</label>`,
           )
           .join('')}</fieldset>`;
+      if (field.control === 'ordered') {
+        const now = field.chosen?.(offer) ?? [];
+        return `<fieldset><legend>${h(field.label)}</legend>${Array.from(
+          { length: field.places ?? 0 },
+          (_, at) =>
+            `<label>${String(at + 1)}. <select name="${h(`${field.name}:${String(at + 1)}`)}"><option value="">Nothing</option>${options
+              .map(
+                (o) =>
+                  `<option value="${h(o.value)}"${o.value === now[at] ? ' selected' : ''}>${h(o.label)}</option>`,
+              )
+              .join('')}</select></label>`,
+        ).join('')}</fieldset>`;
+      }
       if (field.control === 'select')
         return `<label>${h(field.label)} <select name="${h(field.name)}"${field.required ? ' required' : ''}><option value="">Choose…</option>${options
           .map((o) => `<option value="${h(o.value)}">${h(o.label)}</option>`)

@@ -90,6 +90,7 @@ import {
   standingOf,
 } from './billing-corrected.js';
 import { creditsByLine, type CreditReads } from './billing-credited.js';
+import { letGoLines } from './let-go.js';
 import { billingPageFacts } from './billing-page-facts.js';
 import {
   askingWhatItComesTo,
@@ -271,7 +272,7 @@ export function leftOpen(
     error instanceof Error &&
     error.message === 'billing.negativeDifference'
   )
-    return 'credit';
+    return charges.length && !stillIssued(charges) ? 'nothing' : 'credit';
   if (
     rules > 1 ||
     !(error instanceof BillingReviewRefusal) ||
@@ -494,7 +495,7 @@ export function chargesSoFar(
       )
         return 'withheld';
       const mark = handMark(id, planId);
-      const [standing, credits] = await withTrustedRequestRead(
+      const [standing, credits, letGo] = await withTrustedRequestRead(
         pool,
         trustedContextForRequestRuntimeView(view),
         async (client) => [
@@ -518,6 +519,10 @@ export function chargesSoFar(
             },
             lines,
           ),
+          await letGoLines(
+            client,
+            lines.map((line) => line.lineId),
+          ),
         ],
       );
       if (!standing.invoices.length) continue;
@@ -530,7 +535,7 @@ export function chargesSoFar(
           mark,
         },
         standing,
-        notBilledAgain(lines, credits),
+        notBilledAgain(lines, credits, letGo),
         rule.price,
       );
       // Time paid ahead and not used yet is no matter of the dates.
@@ -682,6 +687,19 @@ export function chargesSoFar(
             ),
           )
         : null;
+    const withoutLetGo = async (charges: readonly StoredCharge[]) => {
+      const letGo = await withTrustedRequestRead(pool, context, (client) =>
+        letGoLines(
+          client,
+          charges.flatMap((line) =>
+            line.issued && !line.released ? [line.lineId] : [],
+          ),
+        ),
+      );
+      return charges.map((line) =>
+        letGo.has(line.lineId) ? { ...line, released: true } : line,
+      );
+    };
     const work = pageWork(now);
     const readRow = async (
       recordId: string,
@@ -887,12 +905,14 @@ export function chargesSoFar(
           error instanceof ReadSnapshotScopeError
         )
           throw error;
+        // MONEY-ASKS-1: what a void let go was charged to nobody.
+        const kept = input.together ? await withoutLetGo(charges) : charges;
         const why =
           input.together &&
-          leftOutWhy(error, stoppedSentence(error), stillIssued(charges));
+          leftOutWhy(error, stoppedSentence(error), stillIssued(kept));
         if (why) {
           const sum = (issued: boolean) =>
-            charges
+            kept
               .filter((line) => !line.released && line.issued === issued)
               .reduce((total, line) => total + BigInt(line.cents), 0n);
           input.together!({
@@ -937,7 +957,8 @@ export function chargesSoFar(
             ? leftOpen(
                 error,
                 group.reduce((sum, { plan }) => sum + partsOf(plan), 0),
-                charges,
+                // MONEY-ASKS-1: what was let go is nobody's to credit.
+                await withoutLetGo(charges),
                 chargeStagesOf(precondition) !== undefined,
               )
             : undefined,

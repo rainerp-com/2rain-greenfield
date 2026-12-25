@@ -13,6 +13,7 @@ import {
 import type { SurfaceList } from './schemas.js';
 import { ageBandProblem } from './grouped-aggregate-v2.js';
 import { pivotChoicesProblem } from './report-pivot-choices.js';
+import { chartChoiceProblem } from './report-chart.js';
 import {
   baseReportOffer,
   type ReportCatalogSource,
@@ -363,6 +364,23 @@ export function resolveReportChoicesV2(
     const problem = measureOperator(inner.operator);
     if (problem) return problem;
   }
+  const chartProblem = chartChoiceProblem(choices, (measureId) => {
+    const measure = choices.measures.find((m) => m.measureId === measureId);
+    const inner =
+      measure?.kind === 'inline'
+        ? measure
+        : offer.measures.find((a) => a.measureId === measureId)?.body
+            .measures[0];
+    if (inner?.kind !== 'inline') return false;
+    const { operator } = inner;
+    return (
+      (operator.kind !== 'min' && operator.kind !== 'max') ||
+      ['decimal', 'integer', 'quantity'].includes(
+        fields.get(operandKey(operator))?.type ?? '',
+      )
+    );
+  });
+  if (chartProblem) return chartProblem;
   // Typed zero rows for finite dimensions count toward the group ceiling
   // (R8 with R3): a declaration that always fills past it is refused while it
   // is authored. Option counts are live, not pinned, so a stored body is never

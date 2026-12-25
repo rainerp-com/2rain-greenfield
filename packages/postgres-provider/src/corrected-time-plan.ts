@@ -10,6 +10,7 @@ import {
   DOCGEN_CAPABILITY,
   documentGenerationSchemas,
 } from '../../canonical-model/src/document-generation.js';
+import { nothingToCredit } from '../../canonical-model/src/let-go.js';
 import { CanonicalIdSchema } from '../../canonical-model/src/schemas.js';
 import {
   daysWords,
@@ -27,6 +28,7 @@ import {
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import type { PressSentence } from '../../runtime/src/press-notes.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import { letGoLines } from './let-go.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
   centsText,
@@ -359,6 +361,10 @@ export async function planCorrectedTime(
       ],
     };
   const own = await timeBackLines(client, company, source, recordId);
+  const letGo = await letGoLines(
+    client,
+    chains.flatMap((chain) => chain.lines.map((line) => line.lineId)),
+  );
   return withModuleRuntimeRole(client, async () => {
     const standing = await lineCredits(
       r,
@@ -392,6 +398,8 @@ export async function planCorrectedTime(
     );
     /** Billed on another type of invoice, which this button cannot credit. */
     let elsewhere = 0n;
+    /** MONEY-ASKS-1: on a voided invoice, and not to be billed again. */
+    const freed: string[] = [];
     const found = chains.flatMap((chain) => {
       const now = nowOf(chain.entries, current);
       const owed = timeCents(
@@ -424,6 +432,10 @@ export async function planCorrectedTime(
               given: settled.before - settled.toBack,
               takes: settled.takes.flatMap(({ lineId, cents }) => {
                 const line = chain.lines.find((one) => one.lineId === lineId)!;
+                if (letGo.has(lineId)) {
+                  freed.push(lineId);
+                  return [];
+                }
                 if (onType.has(line.itemId))
                   return [{ line, toBack: cents, chain, now }];
                 elsewhere += cents;
@@ -472,6 +484,13 @@ export async function planCorrectedTime(
         said(
           [...about, credit.entityId, credit.lines.entityId],
           `${currency ?? ''} ${centsText(given)} was credited on these invoice lines by hand already and is taken off.`.trim(),
+        ),
+      );
+    if (freed.length)
+      notes.push(
+        said(
+          about,
+          `What was billed too much for time that was corrected since was ${nothingToCredit(freed.map((lineId) => letGo.get(lineId)!))}.`,
         ),
       );
     if (elsewhere > 0n)

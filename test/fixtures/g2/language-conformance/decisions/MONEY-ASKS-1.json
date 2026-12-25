@@ -1,0 +1,10 @@
+{
+  "packet": "MONEY-ASKS-1",
+  "rationale": {
+    "unobserved": "Whether held money is a part of the price of the record it is held for is an owner's choice, written only by declareHeldMoney on a kind of held money built in Customize; no first-party type states it. test/unit/declare-held-money-customize.test.ts puts it on and takes it off, and test/postgres/money-asks-deposit.test.ts refuses by it."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.openItems[].heldAs",
+    "authoredLanguage:$.openItems[].heldAs.$presence"
+  ]
+}

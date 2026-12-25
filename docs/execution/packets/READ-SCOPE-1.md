@@ -1,7 +1,7 @@
 # READ-SCOPE-1 — a company hides a field from a role, lets a role see only its own records, and shows a price without its cost
 
 Status: BUILT, round 2, all three parts (gates green in lane as listed; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51752988199
 Branch `packet/READ-SCOPE-1` from `origin/main` 28e63b0b0, with `packet/LOOKUP-KEEP-1` as BUILT (19d1ad936) in it, because part 3 shows that packet's price: **the two join as one.** Critical: rights. Every choice is the company's own, in Customize, on its own roles, off until made, read in words by the approver.
 
 ## What it is

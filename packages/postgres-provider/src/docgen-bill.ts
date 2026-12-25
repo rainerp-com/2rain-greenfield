@@ -13,6 +13,7 @@ import {
   type DocumentGenerationRelationLines,
   type DocumentGenerationTakenLines,
 } from '../../canonical-model/src/document-generation.js';
+import { nothingToCredit } from '../../canonical-model/src/let-go.js';
 import { pricingFieldIds } from '../../canonical-model/src/line-pricing.js';
 import type { CompiledDerivedField } from '../../canonical-model/src/line-totals.js';
 import {
@@ -34,6 +35,8 @@ import {
 } from '../../runtime/src/press-notes.js';
 import { supplyRefusalSentence } from '../../runtime/src/refusal-sentences.js';
 import { billStop } from '../../runtime/src/bill-stages.js';
+import { pressStop, pressStopReads } from './billed-stands.js';
+import { firstStageOf } from './first-stage.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
@@ -69,9 +72,13 @@ import {
   draftReads,
   heldByOtherTypes,
   lockRecordDraft,
+  lockShareDraft,
   draftWords,
   invoiceTypesOf,
   openDraftsOf,
+  openShareDraft,
+  sharesOnDrafts,
+  sharesTogether,
   openCredits,
   type ClaimCredit,
 } from './docgen-open-drafts.js';
@@ -83,6 +90,8 @@ import {
   auditFieldId,
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
+import { recordsAbove } from './record-above.js';
+import { letGoLines } from './let-go.js';
 import { mergedInto } from './record-merge-state.js';
 import {
   recordSuppliedLines,
@@ -116,6 +125,7 @@ import {
 } from './docgen-taken.js';
 import { handTypedBills } from './docgen-hand-typed.js';
 import {
+  centsText,
   changedLineSentence,
   comparedAmounts,
   type BillCredit,
@@ -659,7 +669,11 @@ export async function executeBill(
     r.view,
     ctx.queryGateway,
     company,
-    [...toldBillLines, ...[...otherTypes, ...creditTypes].flatMap(draftReads)],
+    [
+      ...toldBillLines,
+      ...[...otherTypes, ...creditTypes].flatMap(draftReads),
+      ...pressStopReads(r.view, storage, source.entityId),
+    ],
   );
   const partyTypeOf = storage.entities.find(
     (e) =>
@@ -1077,14 +1091,31 @@ export async function executeBill(
       )
         throw unbound();
       const state = blank(head.cells.state);
-      const held = !holdStates?.length || holdStates.includes(state ?? '');
       // BILL-LINES-STAGE-1: not billed in this stage, and why.
-      const stop = billStop(r.view, generation, state);
+      const first = firstStageOf(source, stateFieldId);
+      const stop = billStop(r.view, generation, state, first);
       const stopped = (): PressSentence =>
         ofRecord(
           stop!.sentence(recordName),
           'This record is not in a state in which it is billed.',
         );
+      // BILLED-STANDS-1: nor without the work it was started for, or beside
+      // an agreed price. What it put on a draft before goes off it.
+      const shut = stop
+        ? null
+        : await withModuleRuntimeRole(client, () =>
+            pressStop(
+              { client, storage, view: r.view, company },
+              { entityId: source.entityId, recordId: sourceId },
+              { state, name: recordName },
+              share ? 'agreed' : bill.lines.relationId,
+            ),
+          );
+      // A button that names no stages bills nothing on a cancelled record, and
+      // Issue refuses what it drafted before: it goes, so it holds no other.
+      const held =
+        !shut &&
+        (holdStates?.length ? holdStates.includes(state ?? '') : !stop);
       const fenceNow: SuppliedHeaderCell[] = fenceKeys.map((key) => ({
         entityId: source.entityId,
         recordId: sourceId,
@@ -1171,6 +1202,13 @@ export async function executeBill(
             )
           ).rows.filter((row) => !ownDrafts.has(row.line_id))
         : [];
+      // MONEY-ASKS-1: billed, so never again, and nothing to give back.
+      const letGo = await letGoLines(
+        client,
+        [...supplied, ...standing].flatMap((row) =>
+          row.issued ? [row.line_id] : [],
+        ),
+      );
       const billedOf = (lineId: string) =>
         billedShares(standing.filter((row) => row.share_line_id === lineId));
       /** The bills that hold those shares, how they are taken back, and what
@@ -1185,7 +1223,13 @@ export async function executeBill(
           const name = there?.name ?? (await billName(row.item_id));
           if (names.includes(name)) continue;
           names.push(name);
-          undo.push(row.issued ? `void ${name}` : `remove it from ${name}`);
+          undo.push(
+            letGo.has(row.line_id)
+              ? `choose “Bill it again” on ${name}`
+              : row.issued
+                ? `void ${name}`
+                : `remove it from ${name}`,
+          );
         }
         return {
           names: names.join(' and '),
@@ -1259,8 +1303,10 @@ export async function executeBill(
         const unitId = row.quantity_line_id ?? lineId;
         const unit = takenById.get(unitId);
         const out = unit?.out ?? '0';
-        const returned =
+        const cameBackOf =
           row.quantity !== null && compareDecimal(stillClaimed(row), out) > 0;
+        const free = letGo.get(row.line_id);
+        const returned = cameBackOf && !free;
         const now = states.get(row.line_id);
         const other = now ? undefined : elsewhere.get(row.line_id);
         if (!row.issued && other && !other.live) {
@@ -1277,7 +1323,7 @@ export async function executeBill(
           if (line && !taken && (row.share_percent !== null) !== !!share) {
             notes.push(
               ofLine(
-                `${nameOf(line)} is already billed ${share ? 'in full' : 'in shares'}. It is not billed here: void its bills first.`,
+                `${nameOf(line)} is already billed ${share ? 'in full' : 'in shares'}. It is not billed here: ${free ? 'choose “Bill it again” on its voided invoice' : 'void its bills'} first.`,
                 'A line of this record is already billed another way.',
               ),
             );
@@ -1287,6 +1333,13 @@ export async function executeBill(
             .filter(Boolean)
             .join(' ');
           const what = `${line ? `${nameOf(line)}: ` : ''}${claim} taken on ${unit?.slipName ?? 'a slip'}`;
+          if (free && cameBackOf)
+            notes.push(
+              ofTaken(
+                `${plainDecimal(subtractDecimal(stillClaimed(row), out))} of ${what} came back. Its bill was voided and ${nothingToCredit([free])}.`,
+                'Goods of this record came back, and nothing is to credit for a voided bill of them.',
+              ),
+            );
           if (returned) {
             const back = plainDecimal(subtractDecimal(stillClaimed(row), out));
             const bill = row.issued ? await billName(row.item_id) : '';
@@ -1358,7 +1411,9 @@ export async function executeBill(
           if (line && String(row.sources[0]?.revision) !== line.revision)
             notes.push(
               ofLine(
-                `${nameOf(line)} is already on an issued invoice. Void that invoice or add a line by hand.`,
+                free
+                  ? `${nameOf(line)} is marked as not to be billed again, by the void of its invoice. Choose “Bill it again” on that invoice, or add a line by hand.`
+                  : `${nameOf(line)} is already on an issued invoice. Void that invoice or add a line by hand.`,
                 'A line of this record changed after its invoice was issued.',
               ),
             );
@@ -1562,7 +1617,8 @@ export async function executeBill(
             refusals.push(reason);
         }
       }
-      if (stop && (pending.length || stop.ended)) refusals.push(stopped());
+      if (shut) refusals.push(shut);
+      else if (stop && (pending.length || stop.ended)) refusals.push(stopped());
       else if (pending.length && (party === null || currency === null))
         refusals.push(
           ofRecord(
@@ -1764,7 +1820,7 @@ export async function executeBill(
           }
           const code = bill.lines.taxCode;
           const taxCode =
-            code === undefined
+            code === undefined || 'kind' in code
               ? undefined
               : 'code' in code
                 ? code.code
@@ -1828,6 +1884,7 @@ export async function executeBill(
             cents: amount.toString(),
             ...(roleId !== undefined && { roleId }),
             ...(taxCode !== undefined && { taxCode }),
+            ...(code && 'kind' in code && { taxKind: code.kind }),
             ...(copied.length && { cells: copied }),
             replaces: replaced(line, unit),
             sourceLine: line.record_id,
@@ -2001,7 +2058,7 @@ export async function executeBill(
       }
       // 4. Which draft: a live draft holding this source's rows, same
       // customer, currency and company (slice 2 has no gathering).
-      const documentId = lines.length
+      const ownDraft = lines.length
         ? ([...candidates.entries()]
             .filter(
               ([, d]) =>
@@ -2024,6 +2081,49 @@ export async function executeBill(
             currency: currency ?? '',
           })))
         : undefined;
+      // SECTIONS-ONE-BILL-1: shares of records that belong to one and the same
+      // record stand on one draft; two jobs of one customer keep two.
+      let joined: string | undefined;
+      const aboveNow = async () =>
+        (
+          await withModuleRuntimeRole(client, () =>
+            recordsAbove(
+              client,
+              storage,
+              r.view,
+              tenantScope,
+              source.entityId,
+              [sourceId],
+              bill.counterpartyRelationId,
+            ),
+          )
+        ).get(sourceId);
+      const above =
+        share && lines.length && ownDraft === undefined
+          ? await aboveNow()
+          : undefined;
+      if (above !== undefined) {
+        await lockShareDraft(
+          client,
+          scope,
+          company,
+          document.entityId,
+          party!,
+          currency!,
+          above,
+        );
+        joined = await openShareDraft(client, {
+          storage,
+          issue,
+          ...tenantScope,
+          company,
+          view: r.view,
+          counterpartyId: party!,
+          currency: currency!,
+          above,
+        });
+      }
+      const documentId = ownDraft ?? joined;
       // A removed draft's own line goes with it, in its own type's table.
       for (const binding of otherTypes) {
         const gone = stranded.filter(
@@ -2081,11 +2181,40 @@ export async function executeBill(
               currency: currency!,
               cents: lines.reduce((sum, l) => sum + BigInt(l.cents), 0n),
               taxed: issue.tax !== undefined,
+              grows: above !== undefined,
               instant: ctx.currentInstant(),
             }),
           }),
       });
       notes.push(...droppedWordsNotes(written.wordsDropped, invoiceLine));
+      // What else stands on the draft is issued with it, also by a list.
+      const onDraft = { storage, issue, ...tenantScope, company, view: r.view };
+      const beside = share
+        ? (
+            await sharesOnDrafts(
+              client,
+              onDraft,
+              written.documentId ? [written.documentId] : [],
+            )
+          ).filter((row) => row.record_id !== sourceId)
+        : [];
+      if (beside.length) {
+        // One that was moved since keeps the draft it had: nothing untrue.
+        const together = await sharesTogether(
+          client,
+          onDraft,
+          beside,
+          above ?? (await aboveNow()),
+        );
+        const others = beside.every((row) => together.has(row.record_id))
+          ? ['that belong together with', 'which belong together with']
+          : ['that do not all belong together with', 'beside'];
+        notes.push({
+          text: `It stands on ${await draftWords(client, storage, issue, tenantScope, written.documentId!)}. ${currency!} ${centsText(beside.reduce((sum, row) => sum + BigInt(row.minor), 0n))} of that bills other records ${others[0]!} ${recordName}: whoever issues it issues that too.`,
+          plain: `It stands on a draft that also bills other records ${others[1]!} this one: whoever issues it issues that too.`,
+          about: toldBillLines,
+        });
+      }
       notes.push(
         ...(await editedLines(
           withdraw,

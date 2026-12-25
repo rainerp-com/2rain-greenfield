@@ -198,7 +198,9 @@ test(
         ]);
         const slip = async (quantity: string) =>
           w.draft(quantity, undefined, false, item);
-        const NO_AMOUNT = /7\.098|28\.39|2839|7\.10|"710"/u;
+        // 2839 as a figure, signed or not: a random ID may hold these digits.
+        const NO_AMOUNT =
+          /7\.098|28\.39|(?<![0-9a-f]|[0-9a-f]-)2839(?![0-9a-f])|7\.10|"710"/u;
         const first = await slip('4');
 
         await t.test('without the ticks the take is refused', async () => {

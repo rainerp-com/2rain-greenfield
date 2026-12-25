@@ -24,11 +24,12 @@ export interface Page {
 
 const plain = (html: string) =>
   html
-    .replace(/<(?:style|script)[\s\S]*?<\/(?:style|script)>/gu, ' ')
+    .replace(/<(?:style|script)\b[\s\S]*?<\/(?:style|script)\b[^>]*>/giu, ' ')
     .replace(/<[^>]+>/gu, ' ')
-    .replaceAll('&amp;', '&')
     .replaceAll('&quot;', '"')
     .replaceAll('&#39;', "'")
+    // Last, so that an escaped entity is decoded once, not twice.
+    .replaceAll('&amp;', '&')
     .replace(/\s+/gu, ' ');
 const attribute = (tag: string, name: string) =>
   new RegExp(` ${name}="([^"]*)"`, 'u').exec(tag)?.[1];
@@ -57,7 +58,8 @@ export function stageColumn(w: Pick<World, 'storage'>): string {
     stored.derivedStateFields.find((d) => d.fieldId === stage))!.physicalName;
 }
 
-export function buyingPages(w: World, pool: Pool) {
+/** `what`: that page, or MADE-PLAN-1's plan beside it. */
+export function buyingPages(w: World, pool: Pool, what: '1' | 'plan' = '1') {
   const url = new URL('/', w.origin);
   url.searchParams.set('surface', `${ns}surface.item_buying_list`);
   url.searchParams.set(
@@ -65,7 +67,7 @@ export function buyingPages(w: World, pool: Pool) {
     COMPANY,
   );
   const orderUrl = new URL(url);
-  orderUrl.searchParams.set('order', '1');
+  orderUrl.searchParams.set('order', what);
   const answer = async (
     at: URL,
     body?: Record<string, string>,

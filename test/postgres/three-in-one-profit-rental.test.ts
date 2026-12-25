@@ -120,12 +120,12 @@ test('a rental shows its own profit, and its unit shows it beside a repair', asy
         await o.visit(address);
         return {
           invoiced: await rowsOf(o, 'Invoiced from this record'),
-          less: /Invoiced less cost: ([^.]*\.\d+)/u.exec(await o.text())?.[1],
+          margin: (await rowsOf(o, 'Margin'))?.[0]?.at(-1),
         };
       };
       assert.deepEqual(
         await figures(rental.address),
-        { invoiced: [['CAD', '50.00', '0.00', '2.50']], less: 'CAD 47.50' },
+        { invoiced: [['CAD', '50.00', '0.00', '2.50']], margin: '47.50' },
         'the rental does not show its own profit',
       );
       await o.sidebar('Fleet units');

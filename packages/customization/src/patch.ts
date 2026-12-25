@@ -24,8 +24,14 @@ import {
 } from './open-item-posting.js';
 import { TemplateBindingPatchSchema } from './record-template-binding.js';
 import { BillingPlanSchema } from '../../canonical-model/src/billing.js';
-import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
+import {
+  isTaxKind,
+  PRINTED_TAX_LIMIT_MAXIMUM,
+  TAX_CODE_PATTERN,
+  TAX_KIND_LIMIT,
+} from '../../canonical-model/src/document-tax.js';
 import { StepFieldValue } from '../../canonical-model/src/linked-step.js';
+import { MAXIMUM_LINKED_VALUES } from '../../canonical-model/src/linked-view-filter.js';
 import { MAXIMUM_LIFECYCLE_STATES } from '../../canonical-model/src/line-rows.js';
 import { MapViewRevisionSchema } from './map-revision.js';
 import { AddReportRevisionSchema } from './report-revision.js';
@@ -37,12 +43,21 @@ import { CalendarViewRevisionSchema } from './calendar-revision.js';
 import { CalendarResourceRowsRevisionSchema } from './resource-rows-revision.js';
 import { TimelineViewRevisionSchema } from './timeline-view-revision.js';
 import { BookingSetPatch } from './booking-set.js';
+import { JournalTaxPatch } from './change-kinds/declare-journal-tax.js';
+import { BudgetPatch } from './change-kinds/declare-budget.js';
+import { OrderedCostPatch } from './change-kinds/declare-ordered-cost.js';
+import { FirstPagePatch } from './change-kinds/declare-first-page.js';
+import { StepDeadlinePatch } from './change-kinds/declare-step-deadline.js';
+import { HeldMoneyPatch } from './change-kinds/declare-held-money.js';
 import { ChangeHistoryPatch } from './change-kinds/declare-change-history.js';
 import { BuyingOrdersPatch } from './change-kinds/declare-buying-orders.js';
+import { CostPlanPatch } from './change-kinds/declare-cost-plan.js';
+import { MadePlanPatch } from './change-kinds/declare-made-plan.js';
 import { NumberingPatch } from './change-kinds/declare-numbering.js';
 import { DayClockPatch, TimeCorrectionsPatch } from './clock-patches.js';
 import { ClockStagesPatch } from './change-kinds/declare-clock-stages.js';
 import { PreparedBillsPatch } from './change-kinds/declare-prepared-bills.js';
+import { MonthlyBooksPatch } from './change-kinds/declare-monthly-books.js';
 import { StartingValuePatch } from './change-kinds/declare-starting-value.js';
 import { KeptWhilePatch } from './change-kinds/declare-kept-while.js';
 import { KeptLinksPatch } from './change-kinds/declare-kept-links.js';
@@ -355,12 +370,19 @@ const extendLifecycle = z
             hold: z.array(label).max(MAXIMUM_LIFECYCLE_TRANSITIONS).optional(),
           })
           .optional(),
+        /**
+         * WAITING-STOCK-1: the step (its label) from which the lines wait for
+         * stock nobody ordered for them; null takes it back, so that they wait
+         * only where a move holds.
+         */
+        waitsFrom: label.nullable().optional(),
       })
       .refine(
         (value) =>
           value.moves !== undefined ||
           value.takeIn !== undefined ||
-          value.beforeApproval !== undefined,
+          value.beforeApproval !== undefined ||
+          value.waitsFrom !== undefined,
         { message: 'a stock change names moves, take steps or both' },
       )
       .optional(),
@@ -576,6 +598,17 @@ const saveListView = z.strictObject({
           field: canonicalId,
           viewer: z.literal('linkedRecord'),
         }),
+        // SMALL-GAPS-271: the stage or a choice of the record a link names;
+        // `except` leaves those rows out, without it only they are kept.
+        z.strictObject({
+          field: canonicalId,
+          link: canonicalId,
+          values: z
+            .array(z.string().min(1).max(240))
+            .min(1)
+            .max(MAXIMUM_LINKED_VALUES),
+          except: z.literal(true).optional(),
+        }),
       ]),
     )
     .max(3),
@@ -661,6 +694,42 @@ export const DeclareDocumentTaxSchema = z.strictObject({
     .describe(
       'Add optional "Exemption reason" and "Exempt components" text fields on each line.',
     ),
+  printedTax: z
+    .strictObject({
+      limitCents: z
+        .int()
+        .min(0)
+        .max(PRINTED_TAX_LIMIT_MAXIMUM)
+        .describe(
+          'How far a printed tax may differ, in cents, as the person said.',
+        ),
+    })
+    .optional()
+    .describe(
+      'Only for a supplier\'s bill (input tax): add an optional "Tax as printed" text on the document, where a person types each tax as the paper prints it.',
+    ),
+  rules: z
+    .strictObject({
+      places: z
+        .array(
+          z.strictObject({
+            entity: canonicalId.describe(
+              'A record type that lines of this document are drafted from.',
+            ),
+            field: canonicalId.describe(
+              'Its own text field that says the place, such as where it is handed over.',
+            ),
+          }),
+        )
+        .max(16)
+        .describe(
+          'Where the place of a line comes from, for each record type the person named; empty when the place is only typed on the document.',
+        ),
+    })
+    .optional()
+    .describe(
+      'Let the company\'s own tax rules name the code of each line, by its kind and its place. Adds a "Kind of line" and a "Reason for another tax code" on each line and a "Place" on the document. Only for an invoice to a customer, and only when the person asked for tax rules. The rules themselves are entered on the Sales tax page, never here.',
+    ),
   lineCodes: z
     .array(
       z.strictObject({
@@ -672,7 +741,17 @@ export const DeclareDocumentTaxSchema = z.strictObject({
         code: z
           .string()
           .regex(TAX_CODE_PATTERN)
+          .optional()
           .describe('The tax catalog code the person named for its lines.'),
+        kind: z
+          .string()
+          .min(1)
+          .max(TAX_KIND_LIMIT)
+          .refine(isTaxKind)
+          .optional()
+          .describe(
+            'Instead of a code, on a document with tax rules: what kind of line it drafts, in the word the rules use.',
+          ),
       }),
     )
     .min(1)
@@ -839,10 +918,19 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   StartingValuePatch,
   PreparedBillsPatch,
   BuyingOrdersPatch,
+  MonthlyBooksPatch,
+  MadePlanPatch,
+  CostPlanPatch,
   NumberingPatch,
   ClockStagesPatch,
   TimeCorrectionsPatch,
   DayClockPatch,
+  JournalTaxPatch,
+  BudgetPatch,
+  OrderedCostPatch,
+  FirstPagePatch,
+  HeldMoneyPatch,
+  StepDeadlinePatch,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
   AddMeasureRevisionSchema,
@@ -1112,7 +1200,7 @@ const changeSet = z
       !set.reuse &&
       !(
         only?.kind === 'declareLineStock' &&
-        (only.partReturns || only.orderedOn)
+        (only.partReturns || only.orderedOn || only.direct)
       )
     )
       context.addIssue({
@@ -1195,7 +1283,6 @@ export const CUSTOMIZATION_PATCH_KINDS = Object.freeze([
   'addUploadCategory',
   'declareOpenItem',
   'declareOpenItemApplication',
-  'declareOpenItemCarryIn',
   'declareCustomerLink',
   'addDocumentTemplateRevision',
   'retireDocumentTemplate',

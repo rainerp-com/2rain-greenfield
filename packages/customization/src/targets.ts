@@ -4,6 +4,7 @@ import {
   type SalesTaxLineMaker,
   type SalesTaxTarget,
 } from './document-tax-draft.js';
+import { taxRulesTargets, type TaxRulesTarget } from './tax-rules-draft.js';
 import type { StartingValueOffer } from './starting-value-offers.js';
 import type { RecordAdditionOffers } from './record-additions.js';
 import { collectTargets, type CollectTarget } from './collect-draft.js';
@@ -25,13 +26,24 @@ import {
 } from './document-match-targets.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import type { BookingSetTarget } from './booking-set.js';
+import type { JournalTaxOffer } from './change-kinds/declare-journal-tax.js';
+import type { BudgetOffer } from './change-kinds/declare-budget.js';
+import type { OrderedCostOffer } from './change-kinds/declare-ordered-cost.js';
+import type { FirstPageOffer } from './change-kinds/declare-first-page.js';
+import type { StepDeadlineOffer } from './change-kinds/declare-step-deadline.js';
+import type { HeldMoneyOffer } from './change-kinds/declare-held-money.js';
 import type { ChangeHistoryOffer } from './change-kinds/declare-change-history.js';
 import type { BuyingOrdersOffer } from './change-kinds/declare-buying-orders.js';
+import type { OpeningBillsOffer } from './apply/opening-bills.js';
+import { madeTotalOffers, type MadeTotalOffer } from './made-totals-draft.js';
+import type { CostPlanOffer } from './change-kinds/declare-cost-plan.js';
+import type { MadePlanOffer } from './change-kinds/declare-made-plan.js';
 import type { NumberingOffer } from './change-kinds/declare-numbering.js';
 import type { TimeCorrectionsOffer } from './change-kinds/declare-time-corrections.js';
 import type { DayClockOffer } from './change-kinds/declare-day-clock.js';
 import type { ClockStagesOffer } from './change-kinds/declare-clock-stages.js';
 import type { PreparedBillsOffer } from './change-kinds/declare-prepared-bills.js';
+import type { MonthlyBooksOffer } from './change-kinds/declare-monthly-books.js';
 import type { KeptWhileOffer } from './change-kinds/declare-kept-while.js';
 import type { RoleReadsOffer } from './change-kinds/declare-role-reads.js';
 import type { KeptLinksOffer } from './change-kinds/declare-kept-links.js';
@@ -45,7 +57,13 @@ import type { PermissionByNameOffer } from './change-kinds/declare-permission-by
 import type { ResourceRowsTarget } from './resource-rows-revision.js';
 import type { TimelineViewTarget } from './timeline-view-revision.js';
 import { CHANGE_KINDS, changeKindTargets } from './change-kinds/index.js';
-import { templateFieldIds } from '../../canonical-model/src/document-template-schema.js';
+import {
+  paperFieldIds,
+  stagesOf,
+  workedFiguresOf,
+  workedRefusal,
+  type PaperDefinition,
+} from '../../canonical-model/src/linked-paper.js';
 import { customerDecisionStaffOnly } from '../../canonical-model/src/line-stock.js';
 import { clockedLines, lineHours, type ClockedLines } from './line-hours.js';
 import {
@@ -64,6 +82,7 @@ import {
 import { guardMoveTargets, type GuardMoveTarget } from './guard-move.js';
 import {
   activeSignatureSlots,
+  relationLinkLabel,
   signatureTargets,
   type ActiveSignatureSlot,
   type SignatureTarget,
@@ -208,7 +227,11 @@ import {
   linkTarget,
   listColumnId,
 } from './apply.js';
-import { draftingQuotes } from './apply/list-view.js';
+import {
+  draftingQuotes,
+  linkedViewChoices,
+  type LinkedViewChoice,
+} from './apply/list-view.js';
 import type { LiteralValidationTarget } from './validation-draft.js';
 
 /**
@@ -224,19 +247,35 @@ export interface DocumentTemplateChoice {
   readonly kind: string;
 }
 
+export interface DocumentTemplateTable {
+  readonly queryId: string;
+  readonly relationId: string;
+  readonly label: string;
+  readonly fields: readonly DocumentTemplateChoice[];
+  /** PAPERS-LINKED-1: the stages of linked records, which may be left out. */
+  readonly stages?: readonly {
+    readonly stateId: string;
+    readonly label: string;
+  }[];
+}
+
 export interface DocumentTemplateTarget {
   readonly entityId: string;
   readonly label: string;
   readonly queries: ReadonlyArray<{
     readonly queryId: string;
     readonly fields: readonly DocumentTemplateChoice[];
+    /** PAPERS-LINKED-1: the figures this read works out, when it has any. */
+    readonly worked?: readonly DocumentTemplateChoice[];
   }>;
-  readonly tables: ReadonlyArray<{
-    readonly queryId: string;
-    readonly relationId: string;
-    readonly label: string;
-    readonly fields: readonly DocumentTemplateChoice[];
-  }>;
+  readonly tables: readonly DocumentTemplateTable[];
+  /**
+   * PAPERS-LINKED-1: the records that link here, one entry a link and list,
+   * with what can stand under each of them.
+   */
+  readonly linked?: ReadonlyArray<
+    DocumentTemplateTable & { readonly lines: readonly DocumentTemplateTable[] }
+  >;
   readonly templates: readonly DocumentTemplateRevision[];
   readonly linkedPublications?: readonly {
     revisionId: string;
@@ -290,6 +329,8 @@ export interface CustomizationTargets {
   readonly timeBilling?: readonly TimeBillingTarget[];
   /** SALES-TAX-T3A: invoices the sales tax form can turn on, with their credits. */
   readonly salesTax?: readonly SalesTaxTarget[];
+  /** SALES-TAX-T4A: taxed invoices whose lines the company's rules can answer. */
+  readonly taxRules?: readonly TaxRulesTarget[];
   /** RATED-SOURCES-1: invoice types a collect button can be put on. */
   readonly collect?: readonly CollectTarget[];
   readonly documentGenerations?: readonly DocumentGenerationTarget[];
@@ -410,14 +451,26 @@ export interface CustomizationTargets {
   readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
+  readonly journalTaxOffers?: readonly JournalTaxOffer[];
+  readonly budgetOffers?: readonly BudgetOffer[];
+  readonly orderedCostOffers?: readonly OrderedCostOffer[];
+  readonly firstPageOffers?: readonly FirstPageOffer[];
+  readonly stepDeadlineOffers?: readonly StepDeadlineOffer[];
+  readonly heldMoneyOffers?: readonly HeldMoneyOffer[];
   readonly changeHistoryOffers?: readonly ChangeHistoryOffer[];
   readonly buyingOrdersOffers?: readonly BuyingOrdersOffer[];
+  readonly openingBillsOffers?: readonly OpeningBillsOffer[];
+  readonly madePlanOffers?: readonly MadePlanOffer[];
+  readonly costPlanOffers?: readonly CostPlanOffer[];
+  /** MADE-PLAN-1: what a record's buttons make, to total on the record. */
+  readonly madeTotals?: readonly MadeTotalOffer[];
   readonly numberingOffers?: readonly NumberingOffer[];
   readonly startingValueOffers?: readonly StartingValueOffer[];
   readonly clockStagesOffers?: readonly ClockStagesOffer[];
   readonly dayClockOffers?: readonly DayClockOffer[];
   readonly timeCorrectionsOffers?: readonly TimeCorrectionsOffer[];
   readonly preparedBillsOffers?: readonly PreparedBillsOffer[];
+  readonly monthlyBooksOffers?: readonly MonthlyBooksOffer[];
   readonly keptWhileOffers?: readonly KeptWhileOffer[];
   readonly roleReadsOffers?: readonly RoleReadsOffer[];
   readonly keptLinksOffers?: readonly KeptLinksOffer[];
@@ -626,6 +679,8 @@ export interface CustomizationTargets {
         readonly field: string;
         readonly label: string;
       }[];
+      /** SMALL-GAPS-271: stages and choices of the records its links name. */
+      readonly linked?: readonly LinkedViewChoice[];
       /** RUNNING-CHARGE-2: a price rule bills this record type onto an
        * invoice, so a view can show each row's charge so far. */
       readonly chargeSoFar?: true;
@@ -849,6 +904,97 @@ export function documentOffers(
       ((query.parameters ?? []) as Json[]).length ===
         (query.legalEntityScope ? 1 : 0),
   );
+  // PAPERS-LINKED-1: what a get works out, offered as the compiler admits it.
+  const workedChoices = (query: Json): DocumentTemplateChoice[] => {
+    const v6 = definition as unknown as Parameters<typeof workedFiguresOf>[0];
+    const read = query as unknown as Parameters<typeof workedFiguresOf>[1] & {
+      readonly queryId: string;
+    };
+    const declared = [
+      v6.rollups,
+      v6.derivedTotals,
+      v6.calculatedDisplayFields,
+    ].flatMap((all) =>
+      (all ?? []).filter(
+        ({ entityId }) => entityId === read.sourceEntity.targetId,
+      ),
+    );
+    if (!declared.length) return [];
+    const figures = workedFiguresOf(v6, read);
+    return typeof figures === 'string'
+      ? []
+      : declared
+          .filter(
+            ({ fieldId }) =>
+              workedRefusal(v6, read, figures, fieldId, null) === null,
+          )
+          .map(({ fieldId, label }) => ({ fieldId, label, kind: 'worked' }));
+  };
+  const listsOf = (
+    relation: Json,
+    company: boolean | null,
+    name: (childId: string) => string,
+  ): DocumentTemplateTable[] => {
+    const childId = String((relation.sourceEntity as Json).targetId);
+    const stages = stagesOf(
+      {
+        stateMachines: definition.stateMachines ?? [],
+      } as unknown as Parameters<typeof stagesOf>[0],
+      childId,
+    )?.states;
+    return recordQueries
+      .filter(
+        (query) =>
+          query.queryType === 'list' &&
+          (query.sourceEntity as Json).targetId === childId &&
+          (company === null || Boolean(query.legalEntityScope) === company),
+      )
+      .map((query) => ({
+        ...queryChoices(query),
+        relationId: String(relation.relationId),
+        label: name(childId),
+        ...(stages && { stages }),
+      }))
+      .filter(({ fields }) => fields.length);
+  };
+  const linkedTables = (
+    entityId: string,
+  ): NonNullable<DocumentTemplateTarget['linked']> => {
+    const company = recordQueries.some(
+      (query) =>
+        query.queryType === 'get' &&
+        (query.sourceEntity as Json).targetId === entityId &&
+        query.legalEntityScope,
+    );
+    const to = (target: string, owned: boolean) =>
+      (definition.relations ?? []).filter(
+        (relation) =>
+          relation.lifecycle === 'active' &&
+          (relation.targetEntity as Json).targetId === target &&
+          (relation.ownership === 'reference' ||
+            (owned && relation.ownership === 'parentScopedChild')),
+      );
+    return to(entityId, false).flatMap((relation) =>
+      listsOf(
+        relation,
+        company,
+        (childId) =>
+          `${entityLabel.get(childId) ?? childId} (${relationLinkLabel(definition, String(relation.relationId))})`,
+      ).map((table) => ({
+        ...table,
+        lines: to(
+          String((relation.sourceEntity as Json).targetId),
+          true,
+        ).flatMap((under) =>
+          listsOf(
+            under,
+            company,
+            (childId) => entityLabel.get(childId) ?? childId,
+          ),
+        ),
+      })),
+    );
+  };
   const documentTemplateTargets: DocumentTemplateTarget[] =
     definition.languageVersion === 'v6'
       ? definition.entities.flatMap((entity) => {
@@ -872,7 +1018,13 @@ export function documentOffers(
                 query.queryType === 'get' &&
                 (query.sourceEntity as Json).targetId === entityId,
             )
-            .map(queryChoices)
+            .map((query) => {
+              const worked = workedChoices(query);
+              return {
+                ...queryChoices(query),
+                ...(worked.length && { worked }),
+              };
+            })
             .filter(({ fields }) =>
               fields.some(
                 ({ kind }) =>
@@ -880,6 +1032,7 @@ export function documentOffers(
               ),
             );
           if (!queries.length) return [];
+          const linked = linkedTables(entityId);
           const tables = (definition.relations ?? []).flatMap((relation) => {
             if (
               relation.ownership !== 'parentScopedChild' ||
@@ -926,6 +1079,7 @@ export function documentOffers(
               label,
               queries,
               tables,
+              ...(linked.length && { linked }),
               templates,
               ...(linkedPublications.length ? { linkedPublications } : {}),
             },
@@ -969,10 +1123,17 @@ export function documentOffers(
             ? { moves: decisionMoves(definition, target.entityId) }
             : {}),
           ...signatureSlots(definition, target.entityId, t.templateId),
-          fields: templateFieldIds(t).map((id) => ({
+          fields: paperFieldIds(
+            definition as unknown as PaperDefinition,
+            t,
+          ).map((id) => ({
             id,
             label: String(
-              definition.fields.find((f) => f.fieldId === id)?.label ?? id,
+              definition.fields.find((f) => f.fieldId === id)?.label ??
+                target.queries
+                  .flatMap(({ worked }) => worked ?? [])
+                  .find(({ fieldId }) => fieldId === id)?.label ??
+                id,
             ),
           })),
         }));
@@ -1692,6 +1853,11 @@ export function customizationTargets(definition: {
           ? [{ field: String(column.field), label: String(column.label) }]
           : [];
       });
+      const linked = linkedViewChoices(
+        definition as unknown as Json,
+        String(entity),
+        (declaredColumns ?? []) as Json[],
+      );
       const charged =
         draftingQuotes(definition as unknown as Json, String(entity)).length >
         0;
@@ -1708,6 +1874,7 @@ export function customizationTargets(definition: {
                 filters,
                 choices,
                 mine,
+                ...(linked.length && { linked }),
                 ...(charged && { chargeSoFar: true as const }),
               },
             }
@@ -2149,7 +2316,9 @@ function formOffers(definition: unknown): {
   wordedButtons?: readonly WordedButton[];
   timeBilling?: readonly TimeBillingTarget[];
   collect?: readonly CollectTarget[];
+  taxRules?: readonly TaxRulesTarget[];
   salesTax?: readonly SalesTaxTarget[];
+  madeTotals?: readonly MadeTotalOffer[];
   documentGenerations?: readonly DocumentGenerationTarget[];
   bookingSlotTasks?: readonly BookingSlotTasksTarget[];
   bookingSlotStock?: readonly SlotStockTarget[];
@@ -2233,6 +2402,11 @@ function formOffers(definition: unknown): {
     () => wordedButtons(definition),
     [],
   );
+  const madeTotals = safe(
+    'totals of what a button made',
+    () => madeTotalOffers(definition),
+    [],
+  );
   const timeBilling = safe(
     'clocked time billing',
     () => timeBillingTargets(definition),
@@ -2240,6 +2414,7 @@ function formOffers(definition: unknown): {
   );
   const collect = safe('collect', () => collectTargets(definition), []);
   const salesTax = safe('sales tax', () => salesTaxTargets(definition), []);
+  const taxRules = safe('tax rules', () => taxRulesTargets(definition), []);
   const documentGenerations = safe(
     'document generation',
     () => documentGenerationTargets(definition),
@@ -2290,8 +2465,10 @@ function formOffers(definition: unknown): {
     ...(shareBilling.length ? { shareBilling } : {}),
     ...(worded.length ? { wordedButtons: worded } : {}),
     ...(timeBilling.length ? { timeBilling } : {}),
+    ...(madeTotals.length ? { madeTotals } : {}),
     ...(collect.length ? { collect } : {}),
     ...(salesTax.length ? { salesTax } : {}),
+    ...(taxRules.length ? { taxRules } : {}),
     ...(documentGenerations.length ? { documentGenerations } : {}),
     ...(bookingSlotTasks.length ? { bookingSlotTasks } : {}),
     ...(bookingSlotStock.length ? { bookingSlotStock } : {}),

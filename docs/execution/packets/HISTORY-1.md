@@ -1,7 +1,7 @@
 # HISTORY-1 — a record's page lists its changes: who, when, which field, from what to what
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51752988199
 Branch `packet/HISTORY-1` from `origin/main` 28e63b0b0. Map part 3 (EVERYDAY-MAP). Critical by content: one migration with a column and a function that gives names. No table, role, permission, table grant, ledger role or account kind. One EXECUTE grant, named below. Reads only: it posts, sends and stores nothing.
 
 ## Start (exists / missing / slice / follow-ups)

@@ -3,6 +3,7 @@ import {
   buyingOrdersOf,
   type BuyingOrdersDeclaration,
 } from '../../../canonical-model/src/buying-orders.js';
+import { madePlanDeclared } from '../../../canonical-model/src/made-plan.js';
 import {
   itemFlowsOf,
   type ItemFlowRead,
@@ -51,7 +52,7 @@ const fieldOf = (entityId: string, local: string) =>
   `${entityId.replace(':entity.', ':field.')}_${local}`;
 
 /** Fields a person writes: the platform fills the others itself. */
-function writable(def: Row, entityId: string) {
+export function writable(def: Row, entityId: string) {
   const written = new Set(
     ['derivedDecimals', 'derivedTotals', 'rollups'].flatMap((key) =>
       ((def[key] ?? []) as readonly Row[]).map((d) => String(d.fieldId)),
@@ -153,6 +154,10 @@ export function applyBuyingOrders(
     });
     return null;
   };
+  if (patch.ordering === 'no' && madePlanDeclared(authored))
+    return fail(
+      `The plan for made parts orders into ${host.label}. Take that plan off first.`,
+    );
   if (patch.ordering === 'no')
     return host.ordering
       ? write(undefined)

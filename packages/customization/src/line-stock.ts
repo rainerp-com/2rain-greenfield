@@ -170,6 +170,13 @@ export const DeclareLineStockSchema = z
     orderedOn: z
       .strictObject({ recordType: id, expected: z.literal(true).optional() })
       .optional(),
+    /**
+     * DROP-SHIP-1: the supplier can deliver what is ordered for these lines
+     * straight to the customer. The lines gain a yes/no, the order a "Deliver
+     * to" filled from `address`, a text field of the record. Only on lines
+     * that can be ordered for already, every recorded choice repeated.
+     */
+    direct: z.strictObject({ address: id }).optional(),
     /** Moves that need every line settled first (slice 2). */
     settledOn: z.array(id).optional(),
     /** Moves that need everything back first (slice 4). */

@@ -1,3 +1,10 @@
+import {
+  printsLinkedRecords,
+  stagesOf,
+  type PaperDefinition,
+} from '../../canonical-model/src/linked-paper.js';
+import { partlySeenFigures } from './linked-paper-words.js';
+import type { DocumentTaxRulesDeclaration } from '../../canonical-model/src/document-tax-schema.js';
 import { staysOpenForDays } from '../../canonical-model/src/documents.js';
 import { documentTaxLineMakers } from './apply/document-tax.js';
 import { compiledApprovalAmount } from '../../canonical-model/src/approval-amount.js';
@@ -8,7 +15,14 @@ import {
   stepsOfMove,
   type RuleOfStep,
 } from '../../canonical-model/src/merged-steps.js';
-import { orderedOnSentence } from './ordered-on-words.js';
+import { directSentence, orderedOnSentence } from './ordered-on-words.js';
+import { directNames } from './record-additions.js';
+import {
+  linkedFilterMeaning,
+  linkedFilterWords,
+  type LinkedViewFilter,
+} from '../../canonical-model/src/linked-view-filter.js';
+import { linkedViewChoices } from './apply/list-view.js';
 import { PART_RETURNS_SENTENCE } from '../../canonical-model/src/line-stock.js';
 import { billStageChanges } from './bill-stage-words.js';
 import { chargeStagesSentence, lineStagesSentence } from './charge-stages.js';
@@ -163,12 +177,22 @@ import {
 } from './existing-record-cautions.js';
 import { stockActionStopSentences } from './stock-action-meaning.js';
 import { preparedBillsSentences } from './apply/declare-prepared-bills.js';
+import { orderedCostSentences } from './apply/declare-ordered-cost.js';
 import { buyingOrdersSentences } from './apply/declare-buying-orders.js';
+import { openingBillsSentences } from './apply/opening-bills.js';
+import { madeTotalOffers, madeTotalWords } from './made-totals-draft.js';
+import { costPlanSentences } from './apply/declare-cost-plan.js';
+import { madePlanSentences } from './apply/declare-made-plan.js';
 import { stockCostChangeSentences } from './stock-cost-words.js';
 import { lineFillSentences } from './line-fill.js';
 import { documentEmailChangeSentences } from './document-email-offers.js';
 import { changeHistorySentences } from './change-kinds/declare-change-history.js';
+import { reportChartOf } from '../../canonical-model/src/report-chart.js';
+import { budgetSentences } from './change-kinds/declare-budget.js';
+import { monthlyBooksSentences } from './change-kinds/declare-monthly-books.js';
+import { heldMoneySentences } from './change-kinds/declare-held-money.js';
 import { dueAgainChangeSentences } from './due-again-offers.js';
+import { firstPageSentences } from './first-page-words.js';
 import { numberingChangeSentences } from './own-numbering.js';
 import { lineStockChangeSentences } from './line-stock-edit-draft.js';
 import {
@@ -209,6 +233,7 @@ import { EARLY_START_EFFECTS } from './early-start-words.js';
 import {
   calendarMonthWords,
   combinationWords,
+  monthCountWords,
   PERCENTAGES_REMADE_WORDS,
   PRICE_REACHED_WORDS,
   PRICING_WINDOW_WORDS,
@@ -347,6 +372,9 @@ export interface DiffDefinition extends LayoutDefinition {
     readonly lineExemptComponentsFieldId?: string | undefined;
     readonly taxPointFieldId?: string | undefined;
     readonly taxTotalFieldId: string;
+    readonly rules?: DocumentTaxRulesDeclaration | undefined;
+    readonly printedTaxFieldId?: string | undefined;
+    readonly printedTaxLimitMinor?: number | undefined;
   }[];
   readonly entities: readonly Json[];
   readonly fields: readonly Json[];
@@ -446,6 +474,23 @@ const NO_TAX_CODE =
   ', without a tax code: whoever issues it is stopped until one is typed on the line';
 
 /** The charges and buttons of one definition that draft lines of a taxed type of `to`. */
+/** What whoever approves reads when tax rules are turned on. */
+function taxRulesSentence(
+  labels: {
+    readonly field: (fieldId: string) => string;
+    readonly entity: (entityId: string) => string;
+  },
+  entityId: string,
+  rules: DocumentTaxRulesDeclaration,
+): string {
+  const name = (fieldId: string) => `“${labels.field(fieldId)}”`;
+  const places = (rules.sources ?? []).map(
+    (source) =>
+      `${name(source.fieldId)} of the “${labels.entity(source.entityId)}” it was drafted from`,
+  );
+  return `Each line of “${labels.entity(entityId)}” takes its tax code from the company's own tax rules, by its kind in ${name(rules.lineKindFieldId)} and its place: ${[...places, `${name(rules.placeFieldId)} of the document`].join(', else ')}. The rules are entered on the Sales tax page and start empty. A line without an answer stops the issue, by name; nothing is guessed. A person may choose another code only with a reason in ${name(rules.lineReasonFieldId)}. The rule or the reason is kept with the issued document, and whoever may read the document reads it, with the place. What is issued already stays as it is; open drafts are asked the rules.`;
+}
+
 function taxLineCodes(within: DiffDefinition, to: DiffDefinition) {
   return (to.documentTaxes ?? []).flatMap(({ entityId }) =>
     documentTaxLineMakers(
@@ -454,6 +499,14 @@ function taxLineCodes(within: DiffDefinition, to: DiffDefinition) {
     ).map((one) => ({ ...one, type: entityId })),
   );
 }
+
+const paperStages = (definition: DiffDefinition, entityId: string) =>
+  stagesOf(
+    {
+      stateMachines: definition.stateMachines ?? [],
+    } as unknown as PaperDefinition,
+    entityId,
+  );
 
 export function renderReleaseDiff(input: {
   readonly diff: ReleaseDiffEnvelope;
@@ -719,7 +772,7 @@ export function renderReleaseDiff(input: {
           (hasBillingPriceReached(plan)
             ? `${PRICE_REACHED_WORDS} ${PERCENTAGES_REMADE_WORDS} `
             : '') +
-          calendarMonthWords(plan, c)
+          [...calendarMonthWords(plan, c), ...monthCountWords(plan, c)]
             .map((sentence) => `${sentence} `)
             .join('') +
           `${added.lead} across ${offers} in ${plan.pricingWindow === 'serviceTerm' ? 'one continuous' : `each ${plan.pricingWindow === 'fourWeek' ? '4-week' : plan.pricingWindow}`} window. ${added.tail}` +
@@ -772,16 +825,20 @@ export function renderReleaseDiff(input: {
         ...(drafted?.roleId ? [`posting role “${drafted.roleId}”`] : []),
         ...(code && 'code' in code
           ? [`tax code “${code.code}” for every company`]
-          : code
+          : code && 'kind' in code
             ? [
-                `the tax code stored in “${String(to.fields.find((f) => f.fieldId === code.fieldId)?.label ?? code.fieldId)}” on the billed record`,
+                `the kind of line “${code.kind}”, which each company's tax rules answer`,
               ]
-            : []),
+            : code
+              ? [
+                  `the tax code stored in “${String(to.fields.find((f) => f.fieldId === code.fieldId)?.label ?? code.fieldId)}” on the billed record`,
+                ]
+              : []),
       ];
       lines.push(
         `Component “${c.id}”. ${terms} Tax classification “${c.taxClassification}”.` +
           (classes.length
-            ? ` Drafted lines carry ${classes.join(' and ')}${code ? '; issue taxes the code, never the classification' : ''}.`
+            ? ` Drafted lines carry ${classes.join(' and ')}${code ? `; issue taxes ${'kind' in code ? 'what the rules answer' : 'the code'}, never the classification` : ''}.`
             : ''),
       );
     }
@@ -827,6 +884,27 @@ export function renderReleaseDiff(input: {
     to as unknown as Json,
   ))
     lines.push(sentence);
+  // MOVE-IN-1: open bills brought in when the books start.
+  for (const sentence of openingBillsSentences(
+    from as unknown as Json,
+    to as unknown as Json,
+  ))
+    lines.push(sentence);
+  // SMALL-GAPS-271: what is ordered for a record beside its posted cost.
+  for (const sentence of orderedCostSentences(
+    from as unknown as Json,
+    to as unknown as Json,
+  ))
+    lines.push(sentence);
+  // MADE-PLAN-1: what open orders still need, planned beside them.
+  for (const sentence of madePlanSentences(
+    from as unknown as Json,
+    to as unknown as Json,
+  ))
+    lines.push(sentence);
+  lines.push(
+    ...costPlanSentences(from as unknown as Json, to as unknown as Json),
+  );
   // FREIGHT-COST-1: a bill whose costs a person may add to stock.
   for (const sentence of stockCostChangeSentences(from, to))
     lines.push(sentence);
@@ -866,8 +944,28 @@ export function renderReleaseDiff(input: {
     to as unknown as Json,
   ))
     lines.push(sentence);
+  // BUDGET-CHARTS-1: the type a company calls its budget, named or taken off.
+  for (const sentence of budgetSentences(
+    from as unknown as Json,
+    to as unknown as Json,
+  ))
+    lines.push(sentence);
+  // FIRST-PAGE-1: what a role meets first, and when a stage is late.
+  lines.push(...firstPageSentences(from, to));
   // HISTORY-1: which pages list the changes of their record.
   for (const sentence of changeHistorySentences(
+    from as unknown as Json,
+    to as unknown as Json,
+  ))
+    lines.push(sentence);
+  // BOOKS-MONTH-1: a part of the monthly books that comes or goes.
+  for (const sentence of monthlyBooksSentences(
+    from as unknown as Json,
+    to as unknown as Json,
+  ))
+    lines.push(sentence);
+  // MONEY-ASKS-1: which held money is a part of the price.
+  for (const sentence of heldMoneySentences(
     from as unknown as Json,
     to as unknown as Json,
   ))
@@ -883,11 +981,29 @@ export function renderReleaseDiff(input: {
   const fieldLabel = (definition: DiffDefinition, fieldId: string) =>
     String(
       definition.fields.find((field) => field.fieldId === fieldId)?.label ??
+        // PAPERS-LINKED-1: a paper and its link may show a figure.
+        [
+          definition.rollups,
+          definition.derivedTotals,
+          definition.calculatedDisplayFields as readonly Json[] | undefined,
+        ]
+          .flatMap((all) => all ?? [])
+          .find((figure) => figure.fieldId === fieldId)?.label ??
         fieldId,
     );
   // BATCH-254: two printed fields with one name are told apart by the record
   // type they are on, so "exactly these fields" says which.
   // Two on one record type are told apart by the end of the field's own ID.
+  // PAPERS-LINKED-1: the stage a paper prints beside a linked record is a field
+  // nobody named, so a link says of which records it is.
+  const stageLabel = (definition: DiffDefinition, fieldId: string) => {
+    const machine = definition.stateMachines?.find(
+      (one) => (one.stateField as Json | undefined)?.fieldId === fieldId,
+    );
+    return machine
+      ? `Stage of ${entityLabel(definition, String((machine.entity as Json).targetId))}`
+      : undefined;
+  };
   const printedLabels = (
     definition: DiffDefinition,
     ids: readonly string[],
@@ -899,7 +1015,7 @@ export function renderReleaseDiff(input: {
           : name,
       );
     const typed = apart(
-      ids.map((id) => fieldLabel(definition, id)),
+      ids.map((id) => stageLabel(definition, id) ?? fieldLabel(definition, id)),
       (id) => {
         const owner = definition.fields.find((field) => field.fieldId === id)
           ?.entity as Json | undefined;
@@ -1247,9 +1363,25 @@ export function renderReleaseDiff(input: {
   // and overbooking of a named resource, added, changed or retired.
   lines.push(...resourcePlanChangeSentences(from, to));
   for (const tax of to.documentTaxes ?? []) {
-    if (from.documentTaxes?.some((t) => t.entityId === tax.entityId)) continue;
     const name = (fieldId: string) => `“${fieldLabel(to, fieldId)}”`;
+    const before = from.documentTaxes?.find((t) => t.entityId === tax.entityId);
+    if (before) {
+      if (before.printedTaxLimitMinor !== tax.printedTaxLimitMinor)
+        lines.push(
+          `Changes how far a printed tax on “${entityLabel(to, tax.entityId)}” may differ from the platform's figure: ${before.printedTaxLimitMinor === undefined ? 'until now it could not be typed' : `until now ${String(before.printedTaxLimitMinor)} cents`}, now at most ${String(tax.printedTaxLimitMinor)} cents. The figure typed in ${name(tax.printedTaxFieldId!)} is then owed and claimed.`,
+        );
+      continue;
+    }
     // SALES-TAX-T3A: a credit of invoice lines gives back what they bore.
+    if (
+      tax.lineTaxCodeFieldId === undefined &&
+      to.openItems?.some((i) => i.entityId === tax.entityId && i.returned)
+    ) {
+      lines.push(
+        `Adds tax to “${entityLabel(to, tax.entityId)}”: a credit for goods sent back gives back the tax the bill of those goods was issued with, at the rates stored with that bill, and all credits together never more than the bill's tax. The platform writes ${name(tax.taxTotalFieldId)} at issue; nobody enters it. A bill issued before this change has no tax, so its credit gives none back.`,
+      );
+      continue;
+    }
     if (tax.lineTaxCodeFieldId === undefined) {
       lines.push(
         `Adds tax to “${entityLabel(to, tax.entityId)}”: a credit gives back the tax the invoice it names was issued with, at the rates stored with that invoice, and all credits together never more than the invoice's tax. The platform writes ${name(tax.taxTotalFieldId)} at issue; nobody enters it. An invoice issued before this change has no tax, so its credit gives none back.`,
@@ -1257,17 +1389,37 @@ export function renderReleaseDiff(input: {
       continue;
     }
     lines.push(
-      `Adds tax to “${entityLabel(to, tax.entityId)}”: each line names its tax code in ${name(tax.lineTaxCodeFieldId)}; at issue the platform assesses tax from the tax catalog and writes ${name(tax.taxTotalFieldId)}, which nobody enters. A line without a tax code stops the issue, by name. What is issued already stays as it is; open drafts ask for a code.${tax.taxPointFieldId ? ` The tax point is ${name(tax.taxPointFieldId)}, else the document date.` : ' The tax point is the document date.'}${tax.lineExemptionReasonFieldId && tax.lineExemptComponentsFieldId ? ` A line may be exempt, with ${name(tax.lineExemptionReasonFieldId)} and ${name(tax.lineExemptComponentsFieldId)}.` : ''}`,
+      `Adds tax to “${entityLabel(to, tax.entityId)}”: each line names its tax code in ${name(tax.lineTaxCodeFieldId)}; at issue the platform assesses tax from the tax catalog and writes ${name(tax.taxTotalFieldId)}, which nobody enters. A line without a tax code stops the issue, by name. What is issued already stays as it is; open drafts ask for a code.${tax.taxPointFieldId ? ` The tax point is ${name(tax.taxPointFieldId)}, else the document date.` : ' The tax point is the document date.'}${tax.lineExemptionReasonFieldId && tax.lineExemptComponentsFieldId ? ` A line may be exempt, with ${name(tax.lineExemptionReasonFieldId)} and ${name(tax.lineExemptComponentsFieldId)}.` : ''}${tax.printedTaxFieldId === undefined ? '' : ` In ${name(tax.printedTaxFieldId)} a person may type each tax as the supplier's paper prints it; that figure is then owed and claimed, when it differs from the platform's by at most ${String(tax.printedTaxLimitMinor)} cents, and a larger difference is refused.`}`,
+    );
+  }
+  // SALES-TAX-T4A: a document whose lines the company's own rules answer for.
+  for (const tax of to.documentTaxes ?? []) {
+    if (
+      !tax.rules ||
+      from.documentTaxes?.some((t) => t.entityId === tax.entityId && t.rules)
+    )
+      continue;
+    lines.push(
+      taxRulesSentence(
+        {
+          field: (id) => fieldLabel(to, id),
+          entity: (id) => entityLabel(to, id),
+        },
+        tax.entityId,
+        tax.rules,
+      ),
     );
   }
   // SALES-TAX-T3A: the tax code of a charge or button that was there before.
   const codesBefore = new Map(
     taxLineCodes(from, to).map(({ maker, code }) => [maker, code]),
   );
-  for (const { maker, label, code, type } of taxLineCodes(to, to))
+  for (const { maker, label, code, kind, type } of taxLineCodes(to, to))
     if (codesBefore.has(maker) && code && codesBefore.get(maker) !== code)
       lines.push(
-        `${label} drafts its lines on “${entityLabel(to, type)}” with tax code ${code}. What it drafted before takes the code when it is pressed again; an issued line keeps what it has.`,
+        kind !== undefined
+          ? `${label} drafts its lines on “${entityLabel(to, type)}” as “${kind}”, and the company's tax rules name the code${codesBefore.get(maker) === undefined ? '' : `, instead of always ${codesBefore.get(maker)!}`}. What it drafted before follows when it is pressed again; an issued line keeps what it has.`
+          : `${label} drafts its lines on “${entityLabel(to, type)}” with tax code ${code}. What it drafted before takes the code when it is pressed again; an issued line keeps what it has.`,
       );
   for (const match of to.documentMatches ?? []) {
     if (from.documentMatches?.some((m) => m.entityId === match.entityId))
@@ -1455,6 +1607,10 @@ export function renderReleaseDiff(input: {
           ? ` Checks currency using ${revision.currencyFieldId}.`
           : ''),
     );
+    if (printsLinkedRecords(revision))
+      lines.push(
+        'Reads linked records with the rights of the person who makes the paper. What that person may not see is named to them first and left out only when they agree. A paper already made does not change when those records do. A customer can no longer sign or answer it once something printed or added up on it has changed. After the signature the linked records can still be changed, unless “What was agreed stays” is set for them. A paper with parts left out is for use inside the company: it cannot be sent or signed.',
+      );
     for (const block of revision.layout) {
       if (block.kind === 'table') {
         lines.push(
@@ -1467,11 +1623,67 @@ export function renderReleaseDiff(input: {
         lines.push(
           `Shows “${block.label}” from ${block.fieldId} through ${revision.headerQueryId}.`,
         );
+      } else if (block.kind === 'worked') {
+        lines.push(
+          `Shows “${block.label}”, the figure “${fieldLabel(to, block.fieldId)}” (${block.fieldId}) that ${entityLabel(to, revision.entityId)} works out when it is read.`,
+        );
+      } else if (block.kind === 'linkedTable') {
+        const typeOf = (queryId: string) =>
+          entityLabel(
+            to,
+            String(
+              (
+                to.queries?.find((query) => query.queryId === queryId)
+                  ?.sourceEntity as Json | undefined
+              )?.targetId ?? queryId,
+            ),
+          );
+        const stagesOfList = (queryId: string) =>
+          paperStages(
+            to,
+            String(
+              (
+                to.queries?.find((query) => query.queryId === queryId)
+                  ?.sourceEntity as Json | undefined
+              )?.targetId ?? '',
+            ),
+          );
+        const shown = ({
+          queryId,
+          columns,
+          order,
+          leaveOut,
+        }: Pick<
+          typeof block,
+          'queryId' | 'columns' | 'order' | 'leaveOut'
+        >) => {
+          const stages = stagesOfList(queryId);
+          const names = (leaveOut ?? []).map(
+            (id) =>
+              `“${stages?.states.find(({ stateId }) => stateId === id)?.label ?? id}”`,
+          );
+          return `${columns.map(({ label, fieldId }) => `“${label}” (${fieldId})`).join(', ')}${order ? `, in order of “${fieldLabel(to, order.fieldId)}”${order.direction === 'descending' ? ', highest or latest first' : ''}` : ''}${
+            names.length
+              ? `, without those in stage ${names.join(' or ')}`
+              : stages
+                ? `, in every stage${stages.cancels ? ', cancelled ones too' : ''}, each with its stage beside it`
+                : ''
+          }`;
+        };
+        lines.push(
+          `Shows table “${block.label}”: every record of ${typeOf(block.queryId)} that links here through ${block.relationId}, with ${shown(block)}.${block.sum ? ` Its last row adds up “${fieldLabel(to, block.sum.fieldId)}” as “${block.sum.label}”.` : ''}`,
+          ...(block.lines
+            ? [
+                `Under each of them it shows ${typeOf(block.lines.queryId)} through ${block.lines.relationId}, with ${shown(block.lines)}.`,
+              ]
+            : []),
+        );
       } else {
         lines.push(`Shows ${block.kind} “${block.text}”.`);
       }
     }
   }
+  lines.push(...partlySeenFigures(from, to));
   for (const [templateId, revision] of beforeTemplates) {
     if (!afterTemplates.has(templateId))
       lines.push(
@@ -1555,7 +1767,7 @@ export function renderReleaseDiff(input: {
         continue;
       }
       lines.push(
-        `${s.lifecycle === 'retired' ? 'Retires' : 'Publishes'} report “${String(s.label)}”. One row per ${entityLabel(to, body.source.entityId)}. Groups: ${body.dimensions.map((d) => d.fieldId).join(', ')}. Measures: ${body.measures.map((m) => m.label + ' (' + m.operator.kind + ')').join(', ')}. Filters: ${body.filters.map((f) => f.fieldId).join(', ') || 'none'}. Outputs: ${body.outputs.map((o) => o.kind).join(', ')}. Requires the source read and read access to each selected operand. CSV requires export authority. Access path: tenant, environment, ${body.source.scope === 'company' ? 'company, ' : ''}${body.filters
+        `${s.lifecycle === 'retired' ? 'Retires' : 'Publishes'} report “${String(s.label)}”. One row per ${entityLabel(to, body.source.entityId)}. Groups: ${body.dimensions.map((d) => d.fieldId).join(', ')}. Measures: ${body.measures.map((m) => m.label + ' (' + m.operator.kind + ')').join(', ')}. Filters: ${body.filters.map((f) => f.fieldId).join(', ') || 'none'}. Outputs: ${outputWords(body)}. Requires the source read and read access to each selected operand. CSV requires export authority. Access path: tenant, environment, ${body.source.scope === 'company' ? 'company, ' : ''}${body.filters
           .filter((f) => f.kind === 'dateRange')
           .map((f) => f.fieldId + ', ')
           .join('')}record ID.`,
@@ -1955,6 +2167,13 @@ export function renderReleaseDiff(input: {
         (total.source as Json | undefined)?.kind === 'timeEntries',
     );
   const aggregateLine = (entry: Json): string => {
+    const made = entry.source as Json | undefined;
+    if (made?.kind === 'made') {
+      const type = madeTotalOffers(to)
+        .find((offer) => offer.entityId === entry.entityId)
+        ?.makes.find((m) => m.entityId === made.entityId);
+      return `the ${entry.operator === 'count' ? 'number' : 'sum'} of ${entry.aggregandFieldId === undefined ? '' : `“${valueLabel(String(entry.aggregandFieldId))}” of `}${type ? madeTotalWords(type) : 'what its own buttons made'}; a person who may not read them is told so instead of a figure`;
+    }
     if ((entry.source as Json | undefined)?.kind === 'timeEntries')
       return entry.operator === 'count'
         ? 'the count of the time entries clocked on it that have ended (open clocks are not counted); “Hidden” to anyone who cannot see its time'
@@ -2137,7 +2356,9 @@ export function renderReleaseDiff(input: {
           JSON.stringify(rule).includes('"relationIds":[')
             ? ' A record with no linked record passes this check.'
             : ''
-        }`) + yesNo,
+        }`) +
+        yesNo +
+        oneOfWords((rule as unknown as Json).predicate as Json, to.fields),
     );
   }
   for (const rule of from.formulaRules ?? []) {
@@ -2602,6 +2823,34 @@ export function renderReleaseDiff(input: {
               : `  Filter: ${String(fieldLabel)} is ${declared?.options.find((option) => option.value === value)?.label ?? String(optionLabel ?? value)}.`,
           );
         }
+        // SMALL-GAPS-271: by the records its rows link to.
+        for (const linked of (view.linked ?? []) as LinkedViewFilter[]) {
+          const choice = linkedViewChoices(
+            to as unknown as Json,
+            String(
+              (
+                (to as unknown as { relations: Json[] }).relations.find(
+                  (relation) => relation.relationId === linked.relation,
+                )?.sourceEntity as Json
+              ).targetId,
+            ),
+            list!.columns as Json[],
+          ).find(
+            (one) => one.link === linked.relation && one.field === linked.field,
+          )!;
+          lines.push(
+            `  It ${linkedFilterWords(
+              choice.linkLabel,
+              choice.label,
+              linked.values.map(
+                (value) =>
+                  choice.options.find((option) => option.value === value)!
+                    .label,
+              ),
+              linked.except === true,
+            )}. ${linkedFilterMeaning(choice.linkLabel, linked.except === true)}`,
+          );
+        }
       }
       continue;
     }
@@ -3015,9 +3264,11 @@ function billingBindingSentence(
           : []),
         ...(code && 'code' in code
           ? [`tax ${code.code}`]
-          : code
-            ? [`tax from “${label(to.fields, 'fieldId', code.fieldId)}”`]
-            : []),
+          : code && 'kind' in code
+            ? [`tax by the rules for “${code.kind}”`]
+            : code
+              ? [`tax from “${label(to.fields, 'fieldId', code.fieldId)}”`]
+              : []),
       ];
       return `${entry.componentId}${classes.length ? ' → ' + classes.join(', ') : ''}`;
     });
@@ -3241,10 +3492,23 @@ function describeV2(
       ? `approved measure ${m.measureId} at contract ${m.contractDigest.slice(0, 12)}`
       : `${m.label} (${m.operator.kind}${'fieldId' in m.operator ? ' of ' + at(m.operator) : 'via' in m.operator ? ' of ' + m.operator.via.join(' › ') : ''})`,
   );
-  return `One row per ${body.source.grain === 'line' ? 'line of ' : ''}${label(body.source.entityId)}. Groups: ${dims.join(', ') || 'none'}.${pivotSentence(body, at)} Measures: ${measures.join(', ')}. Joins: ${body.links.map((l) => `${l.via.join(' › ')} to ${label(l.entityId)}${l.required ? ' (required parent)' : ''}`).join(', ') || 'none'}. Filters: ${body.filters.map(at).join(', ') || 'none'}. Outputs: ${body.outputs.map((o) => o.kind).join(', ')}. Requires the source read, each joined record type's read and read access to each selected operand; a hidden linked record is grouped as Restricted. Ages and periods use the company business date captured once per run. CSV requires export authority. Access path: tenant, environment, ${body.source.scope === 'company' ? 'company, ' : ''}${body.filters
+  return `One row per ${body.source.grain === 'line' ? 'line of ' : ''}${label(body.source.entityId)}. Groups: ${dims.join(', ') || 'none'}.${pivotSentence(body, at)} Measures: ${measures.join(', ')}. Joins: ${body.links.map((l) => `${l.via.join(' › ')} to ${label(l.entityId)}${l.required ? ' (required parent)' : ''}`).join(', ') || 'none'}. Filters: ${body.filters.map(at).join(', ') || 'none'}. Outputs: ${outputWords(body)}. Requires the source read, each joined record type's read and read access to each selected operand; a hidden linked record is grouped as Restricted. Ages and periods use the company business date captured once per run. CSV requires export authority. Access path: tenant, environment, ${body.source.scope === 'company' ? 'company, ' : ''}${body.filters
     .filter((f) => f.kind === 'dateRange')
     .map((f) => f.fieldId + ', ')
     .join('')}record ID.`;
+}
+
+/** What a report comes as. A chart says what it draws and that it adds no
+ * right: it is made of the rows the same person reads in the table. */
+function outputWords(body: ReportRevision['body']): string {
+  const chart = reportChartOf(body);
+  const measure = body.measures.find((m) => m.measureId === chart?.measureId);
+  return (
+    body.outputs.map((o) => o.kind).join(', ') +
+    (chart
+      ? ` (${chart.shape === 'line' ? 'a line over time' : 'bars, the largest by name and the others as one'} of ${measure?.kind === 'inline' ? measure.label : 'the approved measure'}, drawn from the rows this person reads in the table)`
+      : '')
+  );
 }
 
 /** RB-1: a v4 body's column axis and subtotals, in words; empty before v4. */
@@ -3263,6 +3527,23 @@ function pivotSentence(
 }
 
 /** How a viewer operand reads in a change summary; never an identifier. */
+/** SMALL-GAPS-271: which fields "at least one of these" is about. */
+function oneOfWords(
+  predicate: Json | undefined,
+  fields: readonly Json[],
+): string {
+  const terms = (predicate?.kind === 'any' ? predicate.terms : []) as Json[];
+  const names = terms.flatMap((term) => {
+    const operand = term.operand as Json | undefined;
+    return term.kind === 'required' && operand?.kind === 'field'
+      ? [fields.find(({ fieldId }) => fieldId === operand.fieldId)?.label]
+      : [];
+  });
+  return names.length > 1 && names.length === terms.length
+    ? ` At least one of these must be filled in: ${names.map((name) => `“${String(name)}”`).join(', ')}.`
+    : '';
+}
+
 function viewerOperandLabel(value: string): string | undefined {
   return value === CONTEXT_OPERAND_IDS.currentUser
     ? 'the signed-in person'
@@ -4263,6 +4544,25 @@ function orderedOnDiff(
     : undefined;
 }
 
+/** DROP-SHIP-1: what a delivery straight to the customer means, or nothing. */
+function directDiff(
+  definition: DiffDefinition,
+  take: Json | undefined,
+): string | undefined {
+  const host = (take?.lineStock as Json | undefined)?.host as Json | undefined;
+  const on = host?.orderedOn as Json | undefined;
+  const direct = on?.direct as Json | undefined;
+  const names =
+    direct &&
+    directNames(
+      definition,
+      String(host!.entity),
+      on as { relation: string },
+      String((direct.address as Json).from),
+    );
+  return names ? directSentence(names) : undefined;
+}
+
 function lineStockSentences(
   from: DiffDefinition,
   to: DiffDefinition,
@@ -4381,6 +4681,9 @@ function lineStockSentences(
         ordered !== orderedOnDiff(from, lineStockDraftOf(from, slip))
       )
         out.push(ordered);
+      const direct = directDiff(to, take);
+      if (direct && direct !== directDiff(from, lineStockDraftOf(from, slip)))
+        out.push(direct);
       continue;
     }
     const takeLabel = String(take.label);
@@ -4403,6 +4706,8 @@ function lineStockSentences(
     if (partReturns(to, take)) out.push(PART_RETURNS_SENTENCE);
     const ordered = orderedOnDiff(to, take);
     if (ordered) out.push(ordered);
+    const direct = directDiff(to, take);
+    if (direct) out.push(direct);
     // COST-OBJECT-SOURCES-1
     if (block.costObjectLink !== undefined)
       out.push(
@@ -4502,7 +4807,7 @@ const shareWords = (
   amountFieldId: string,
   named: (id: string) => string,
 ): string =>
-  `A line is billed in shares: at each press a person types up to which percent of its ${named(amountFieldId)} is billed, and the ${document} takes that much, less what the bills of the line charge already, to the cent, half a cent up. So the same press twice bills nothing more, and at 100 % the bills are exactly the ${named(amountFieldId)}. More than 100 % over all buttons and kinds of bill is refused. Each ${document} line keeps the percent and the amounts it was made from, and says them in ${named(share.describeFieldId)}. To bill a share again, void its ${document}; a credit note gives no share back.` +
+  `A line is billed in shares: at each press a person types up to which percent of its ${named(amountFieldId)} is billed, and the ${document} takes that much, less what the bills of the line charge already, to the cent, half a cent up. So the same press twice bills nothing more, and at 100 % the bills are exactly the ${named(amountFieldId)}. More than 100 % over all buttons and kinds of bill is refused. Each ${document} line keeps the percent and the amounts it was made from, and says them in ${named(share.describeFieldId)}. To bill a share again, void its ${document}; a credit note gives no share back. Records that belong to the same record above them (one that waits for them, keeps them as agreed, or makes something for each of them) are billed onto one draft ${document} for each customer and currency, until it is issued; any other record gets a draft of its own. A draft that others can join keeps no amount in its name. Issuing it, also by a step of an action, issues every share that stands on it, and the press says what they come to.` +
   (share.depositFieldId
     ? ` The same part of the line's ${named(share.depositFieldId)} is kept with each bill as the deposit to take off it. It does not lower the ${document}, its tax or what it posts, and nothing is taken off by itself: a person applies that much of the customer's payment to the ${document} after it is issued, as a second step.`
     : '');
@@ -4896,7 +5201,9 @@ function documentGenerationSentence(
         : ''
       : 'code' in lines.taxCode
         ? `, tax ${lines.taxCode.code}`
-        : `, tax code from ${named(lines.taxCode.fieldId)}`;
+        : 'kind' in lines.taxCode
+          ? `, tax by the rules for “${lines.taxCode.kind}”`
+          : `, tax code from ${named(lines.taxCode.fieldId)}`;
     const copied = lines.copy?.length
       ? `, copying ${and(lines.copy.map((m) => `${named(m.from)} into ${named(m.to)}`))}`
       : '';
@@ -5015,18 +5322,33 @@ function documentGenerationSentence(
   // MANY-MAKERS-1: one record per record that names this one.
   if (target.perLinked) {
     const { relationId, stateIds } = target.perLinked;
-    const linked = entity(
-      String(
-        (
-          to.relations?.find((r) => r.relationId === relationId)
-            ?.sourceEntity as Json | undefined
-        )?.targetId,
-      ),
+    const linkedId = String(
+      (
+        to.relations?.find((r) => r.relationId === relationId)?.sourceEntity as
+          Json | undefined
+      )?.targetId,
     );
+    const linked = entity(linkedId);
+    // SECTIONS-ONE-BILL-1: it copies what the linked record's own button copies.
+    const own = (
+      (to as { documentGenerations?: readonly DocumentGenerationDeclaration[] })
+        .documentGenerations ?? []
+    ).filter(
+      (g) =>
+        g.sourceEntityId === linkedId &&
+        g.target.kind === 'create' &&
+        g.target.entityId === target.entityId &&
+        !g.target.perLine &&
+        !g.target.perLinked &&
+        g.target.lines,
+    );
+    const lines = own.length
+      ? ` With each go the lines that ${own.map((g) => `“${g.label}”`).join(' and ')} on that ${linked} copies. It never goes further than that button: a ${linked} without such lines, in a stage where that button is not available, or for a person who may not press it gets none and is named with the reason.`
+      : '';
     return (
       `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${entity(target.entityId)} for each ${linked} that names it through “${linkLabel(relationId)}”, is ${stateIds.map((one) => stateNames([one])).join(' or ')} and has none yet, linked back to that ${linked}` +
       (copies.length ? `, copying ${and(copies)}` : '') +
-      `. The person reads them by name first and confirms. All are made, or none when one is refused; more than ${String(DOCGEN_PER_LINKED_CAP)} is refused. Pressing again makes only the missing ones. One that was made another way counts, also by hand. A ${linked} the person may not see is counted, never named, and gets none.` +
+      `. The person reads them by name first and confirms. All are made, or none when one is refused; more than ${String(DOCGEN_PER_LINKED_CAP)} is refused. Pressing again makes only the missing ones. One that was made another way counts, also by hand; one that was archived, or cancelled for good, does not.${lines} A ${linked} the person may not see is counted, never named, and gets none.` +
       ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the first one.'
     );
   }
@@ -5034,7 +5356,7 @@ function documentGenerationSentence(
     return (
       `“${generation.label}” on ${entity(generation.sourceEntityId)}${gate}: creates one ${entity(target.entityId)} for each line of ${lineTable(target.perLine.relationId)}, linked back to it` +
       (copies.length ? `, copying ${and(copies)}` : '') +
-      `. A press raises up to ${String(DOCGEN_PER_LINE_CAP)} lines in line order, all or none; pressing again raises only lines not raised yet and says how many are left. A line is raised once while its ${entity(target.entityId)} is live.` +
+      `. A press raises up to ${String(DOCGEN_PER_LINE_CAP)} lines in line order, all or none; pressing again raises only lines not raised yet and says how many are left. A line is raised once while its ${entity(target.entityId)} is live and not cancelled for good.` +
       ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the first one.'
     );
   return (
@@ -5063,7 +5385,7 @@ function documentGenerationSentence(
       : '') +
     '. ' +
     (target.repeat === 'once'
-      ? `Pressing it again names the ${entity(target.entityId)} it made.`
+      ? `Pressing it again names the ${entity(target.entityId)} it made; once that is archived, or cancelled for good, it makes another.`
       : `Each press creates another ${entity(target.entityId)}.`) +
     // Fix round 1 (n7): the button has its own permission; holding the new
     // record's create permission alone does not give it.

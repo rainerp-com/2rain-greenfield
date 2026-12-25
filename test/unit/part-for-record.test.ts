@@ -12,6 +12,7 @@ import {
   orderedBeyond,
   orderedByForm,
   stillToOrder,
+  stillToPay,
   type OrderedForLine,
 } from '../../packages/canonical-model/src/ordered-for.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
@@ -924,4 +925,125 @@ test('PART-FOR-JOB-1: the words say what is hidden, late, free or gone', () => {
     STOCK_HELD,
   );
   assert.equal(held('Number 7 is held by a live reservation'), null);
+});
+
+test('SECTIONS-ONE-BILL-1: what a supplier still has to deliver or bill, as an amount', () => {
+  const open = (over: Partial<Parameters<typeof stillToPay>[0]>) =>
+    stillToPay({
+      status: 'open',
+      ordered: '10',
+      received: '0',
+      amount: '102.00',
+      price: null,
+      billed: [],
+      ...over,
+    });
+  const bill = (quantity: string | null, amount: string) => ({
+    quantity,
+    amount,
+  });
+  assert.equal(open({}), '102.00');
+  assert.equal(
+    open({ billed: [bill('4', '40.80')] }),
+    '61.20',
+    '4 of 10 billed',
+  );
+  assert.equal(
+    open({ billed: [bill('10', '98.00')] }),
+    '0.00',
+    'billed at another price',
+  );
+  assert.equal(open({ received: '10' }), '102.00', 'here and not billed');
+  // Closed with 6 of 10 here: the other 4 never come.
+  assert.equal(open({ status: 'closed', received: '6' }), '61.20');
+  assert.equal(
+    open({ status: 'closed', received: '6', billed: [bill('6', '61.20')] }),
+    '0.00',
+  );
+  assert.equal(open({ status: 'closed' }), '0.00');
+  assert.equal(
+    open({ received: '12' }),
+    '122.40',
+    'more came than was ordered',
+  );
+  assert.equal(
+    open({ billed: [bill(null, '30.00')] }),
+    '72.00',
+    'a bill without a quantity',
+  );
+  assert.equal(open({ amount: null, price: '3.3333' }), '33.33');
+  assert.equal(open({ amount: null }), null);
+  for (const status of ['draft', 'waiting'] as const)
+    assert.equal(open({ status }), null, 'nobody has ordered it yet');
+});
+
+test('SECTIONS-ONE-BILL-1: each currency has its own sum, and a hidden amount leaves none', () => {
+  const order = (
+    open: OrderedForLine['open'],
+    status: OrderedForLine['status'] = 'open',
+  ) => ({
+    orderId: 'o',
+    order: 'PO',
+    status,
+    misfit: null,
+    ordered: '1',
+    received: '0',
+    expected: null,
+    open,
+  });
+  const words = (orders: readonly ReturnType<typeof order>[]) =>
+    supplyWords({
+      status: 'ready',
+      orderEntityId: 'e',
+      offered: false,
+      shelfRead: true,
+      drafts: [],
+      lines: [
+        {
+          lineId: 'l',
+          lineNumber: 1,
+          item: 'Coating',
+          unit: 'EA',
+          fromStock: false,
+          owed: '0',
+          held: null,
+          toOrder: '0',
+          followed: false,
+          letGo: [],
+          orders,
+        },
+      ],
+    } as never)!;
+  const two = words([
+    order({ currency: 'CAD', amount: '1200.50' }),
+    order({ currency: 'USD', amount: '30.00' }),
+    order({ currency: 'CAD', amount: '0.50' }),
+    order(null, 'draft'),
+  ]);
+  assert.deepEqual(
+    two.rows.map(({ cells }) => cells.at(-1)),
+    ['CAD 1,200.50', 'USD 30.00', 'CAD 0.50', '—'],
+  );
+  assert.match(
+    two.notes[0]!,
+    /still have to deliver or bill CAD 1,201\.00 and USD 30\.00 for this record/u,
+  );
+  const other = words([
+    order({ currency: 'CAD', amount: '7.00' }),
+    { ...order('otherCurrency'), order: 'PO-9' },
+  ]);
+  assert.equal(other.rows[1]!.cells.at(-1), 'Billed in another currency');
+  assert.match(
+    other.notes.join(' '),
+    /deliver or bill CAD 7\.00 for this record.*PO-9 is left out of that: a bill of it is in another currency/u,
+    'the sum does not say which order is left out',
+  );
+  assert.doesNotMatch(
+    words([
+      order({ currency: 'CAD', amount: '7.00' }),
+      order('withheld'),
+    ]).notes.join(' '),
+    /still have to deliver or bill/u,
+    'a sum leaves a hidden amount out',
+  );
 });

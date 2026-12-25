@@ -1,6 +1,7 @@
 import {
   isViewerBoundView,
   isViewerOperand,
+  linkedListQueryId,
   SavedAddressSchema,
 } from '@north-star/canonical-model';
 import type {
@@ -17,6 +18,7 @@ import type { CompiledPresentation } from '../../../packages/canonical-model/src
 import {
   encodeSharedListCursor,
   SHARED_LIST_QUERY_VERSION,
+  type SharedListLinkedFilter,
   type SharedListQueryRequest,
   type SharedListViewCount,
   type SharedListViewerFilter,
@@ -25,7 +27,7 @@ import {
   SemanticQueryPolicyDeniedError,
   type SemanticRecordDto,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
-import { NAME_NOT_SHOWN } from './withheld-names.js';
+import { linkedField, linkedRead, NAME_NOT_SHOWN } from './withheld-names.js';
 
 /**
  * A declared List (canonical `surface.list`) read from the request URL. The
@@ -249,6 +251,19 @@ export function needsWithheldName(
   withoutLabels: ReadonlySet<string>,
   sorted = true,
 ): boolean {
+  // SMALL-GAPS-271: rows left out by a linked record's stage would tell it.
+  if (
+    declaredLinkedFilters(
+      list,
+      list.views.find((candidate) => candidate.viewId === viewId),
+    ).some(
+      ({ queryId, fieldId }) =>
+        withoutLabels.has(queryId) ||
+        withoutLabels.has(linkedRead(queryId)) ||
+        withoutLabels.has(linkedField(queryId, fieldId)),
+    )
+  )
+    return true;
   const withheld = list.columns.filter((column) =>
     columnNameWithheld(column, withoutLabels),
   );
@@ -620,6 +635,7 @@ export function declaredListArguments(
   const view = list.views.find((candidate) => candidate.viewId === viewId);
   const fieldFilters = declaredViewFilters(list, state, view, true);
   const viewerFilters = declaredViewerFilters(view);
+  const linkedFilters = declaredLinkedFilters(list, view);
   const withoutLabels = options.withoutLabels ?? NO_LABELS;
   if (
     needsWithheldName(
@@ -741,6 +757,7 @@ export function declaredListArguments(
     ...(state.sending ? { sending: state.sending } : {}),
     ...(beforeFilters.length > 0 ? { beforeFilters } : {}),
     ...(viewerFilters.length > 0 ? { viewerFilters } : {}),
+    ...(linkedFilters.length > 0 ? { linkedFilters } : {}),
     relationLabels,
     ...(referenceLabels.length > 0 ? { referenceLabels } : {}),
     requestedPageSize: pageSize,
@@ -766,6 +783,7 @@ export function declaredListArguments(
       ...(state.sending ? { sending: state.sending } : {}),
       ...(beforeFilters.length > 0 ? { beforeFilters } : {}),
       ...(viewerFilters.length > 0 ? { viewerFilters } : {}),
+      ...(linkedFilters.length > 0 ? { linkedFilters } : {}),
       matchMode: 'substring',
       ...(options.mode === 'export' ? { outputMode: 'export' } : {}),
       pageSize,
@@ -781,6 +799,27 @@ export function declaredListArguments(
     }),
     ...options.scopeArguments,
   });
+}
+
+/** SMALL-GAPS-271: the view's conditions on the records its rows link to. */
+export function declaredLinkedFilters(
+  list: SurfaceList,
+  view?: SurfaceList['views'][number],
+): readonly SharedListLinkedFilter[] {
+  return Object.freeze(
+    (view?.linked ?? []).map((linked) => {
+      const queryId = linkedListQueryId(list.columns, linked.relation);
+      if (queryId === null)
+        throw new Error('a view reads a link the List does not show');
+      return Object.freeze({
+        fieldId: linked.field,
+        queryId,
+        relationId: linked.relation,
+        values: Object.freeze([...linked.values]),
+        ...(linked.except ? { except: true as const } : {}),
+      });
+    }),
+  );
 }
 
 /**
@@ -1139,7 +1178,7 @@ export function declaredRowAction(
 
 // A leading = + - @ (or tab/CR) makes a spreadsheet evaluate the cell. The
 // export is data, so such a cell is prefixed with an apostrophe.
-function csvCell(value: string | null): string {
+export function csvCell(value: string | null): string {
   const text = value ?? '';
   const safe = /^[=+\-@\t\r]/u.test(text) ? `'${text}` : text;
   return /[",\r\n]/u.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;

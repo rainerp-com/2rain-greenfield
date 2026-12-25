@@ -130,6 +130,21 @@ test(
               [['0', '0 of 3', '0']],
               'what went back still counts as received',
             );
+            // TAKEN-LINE-1: its receipt stands, so the line is not removed
+            // from the order when the job ends.
+            const atEnd = await w.runtime.entry.run(w.manager, (view) =>
+              w.runtime.orderedFor.endsWith(
+                view,
+                COMPANY,
+                `${ns}operation.${JOB}_action_cancel`,
+                a.j.recordId,
+              ),
+            );
+            assert.deepEqual(
+              atEnd?.lines.map((l) => [l.received, l.coming, l.receipted]),
+              [['0', '3', true]],
+              'an order line whose goods went back is taken for one that nothing came on',
+            );
           });
 
           await t.test('what is over goes first', async () => {

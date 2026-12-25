@@ -76,6 +76,9 @@ function memberTitle(change: Record<string, unknown>): string | undefined {
   // PART-FOR-JOB-1: the payload names IDs only, so the title says what it does.
   if (kind === 'declareLineStock' && change.orderedOn)
     return 'Order what a record is short of: added';
+  // DROP-SHIP-1: the same payload, another thing.
+  if (kind === 'declareLineStock' && change.direct)
+    return 'Supplier delivers to the customer: added';
   // LINKED-STEP-MOVE-2: taking a linked step off is titled as a removal.
   if (kind === 'addLinkedStep') {
     const action = text(change.action);

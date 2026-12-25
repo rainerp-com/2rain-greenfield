@@ -17,6 +17,7 @@ import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
+import { letGoLines } from './let-go.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 
 /** One line of a record billed in shares, as its page tells it. */
@@ -186,6 +187,10 @@ export async function sharesOf(
     for (const { id, amount } of found)
       credited.set(id, (credited.get(id) ?? 0n) + minorOf(amount));
   }
+  const letGo = await letGoLines(
+    client,
+    rows.flatMap((row) => (row.issued ? [row.line_id] : [])),
+  );
   for (const row of rows) {
     if (!row.issued && !onDrafts.has(row.line_id)) continue;
     const bill = bills.get(row.item_id)!;
@@ -202,6 +207,7 @@ export async function sharesOf(
         creditedMinor: credited.get(row.line_id) ?? 0n,
         appliedMinor: row.issued ? money : null,
         creditsUsedMinor: row.issued ? minorOf(bill.applied) - money : 0n,
+        letGo: letGo.get(row.line_id),
       },
     ]);
   }

@@ -1,4 +1,8 @@
 import {
+  declaresMonthlyBooks,
+  MONTHLY_BOOKS_OPERATION_READER,
+} from './monthly-books.js';
+import {
   declaresStartingValues,
   STARTING_VALUE_OPERATION_READER,
 } from './starting-value-schema.js';
@@ -10,6 +14,10 @@ import {
   CHANGE_HISTORY_OPERATION_READER,
   declaresChangeHistory,
 } from './change-history.js';
+import {
+  COMPANY_BUDGET_OPERATION_READER,
+  companyBudgetOf,
+} from './company-budget.js';
 import { DUE_AGAIN_OPERATION_READER, declaresDueAgain } from './due-again.js';
 import {
   OWN_NUMBERING_OPERATION_READER,
@@ -48,7 +56,11 @@ import {
 } from './kept-records.js';
 import {
   declaresTaxedLineCredit,
+  declaresTaxRules,
   DOCUMENT_TAX_CREDIT_OPERATION_READER,
+  DOCUMENT_TAX_RULES_OPERATION_READER,
+  SUPPLIER_TAX_OPERATION_READER,
+  declaresSupplierTax,
 } from './document-tax.js';
 import { OPENED_RECORD_OPERATION_READER } from './opened-record-schema.js';
 import { declaresOpenedRecords } from './opened-record.js';
@@ -87,9 +99,11 @@ import {
   CREDIT_QUANTITY_OPERATION_READER,
   declaresCreditLines,
   declaresDocumentSending,
+  declaresHeldPrice,
   declaresCreditQuantity,
   declaresTargetIssue,
   DOCUMENT_SENDING_OPERATION_READER,
+  HELD_PRICE_OPERATION_READER,
   ISSUE_APPLY_OPERATION_READER,
   TARGET_ISSUE_OPERATION_READER,
   openItemPostingReaderFloors,
@@ -98,14 +112,20 @@ import {
   hasLineStock,
   hasLineStockHold,
   hasLineStockHoldHistory,
+  hasLineStockDirect,
+  hasCostPlan,
   hasLineStockOrderedOn,
+  hasLineStockWaits,
   hasLineStockReturnChoices,
   hasLineStockTakeIn,
   hasLineStockLimit,
   LINE_STOCK_HOLD_OPERATION_READER,
   LINE_STOCK_TAKE_IN_OPERATION_READER,
   LINE_STOCK_HOLD_HISTORY_OPERATION_READER,
+  LINE_STOCK_DIRECT_OPERATION_READER,
+  COST_PLAN_OPERATION_READER,
   LINE_STOCK_ORDERED_ON_OPERATION_READER,
+  LINE_STOCK_WAITS_OPERATION_READER,
   LINE_STOCK_RETURN_CHOICE_OPERATION_READER,
   LINE_STOCK_LIMIT_OPERATION_READER,
   LINE_STOCK_OPERATION_READER,
@@ -413,6 +433,11 @@ export function postingOperationReaderFloors(
     declared.push(LINE_STOCK_RETURN_CHOICE_OPERATION_READER);
   if (hasLineStockOrderedOn(revision))
     declared.push(LINE_STOCK_ORDERED_ON_OPERATION_READER);
+  if (hasLineStockDirect(revision))
+    declared.push(LINE_STOCK_DIRECT_OPERATION_READER);
+  if (hasLineStockWaits(revision))
+    declared.push(LINE_STOCK_WAITS_OPERATION_READER);
+  if (hasCostPlan(revision)) declared.push(COST_PLAN_OPERATION_READER);
   // TIME-CLOCK: a runtime below rung 104 would run a clock without its rules.
   if (hasTimeClock(revision)) declared.push(TIME_CLOCK_OPERATION_READER);
   // CLOCK-FIX-1: a runtime below rung 209 does not know where a clock may start.
@@ -518,6 +543,12 @@ export function postingOperationReaderFloors(
   // credit for a code of their own.
   if (declaresTaxedLineCredit(revision))
     declared.push(DOCUMENT_TAX_CREDIT_OPERATION_READER);
+  // SALES-TAX-T4A: a runtime below this rung would not ask the tax rules.
+  if (declaresTaxRules(revision))
+    declared.push(DOCUMENT_TAX_RULES_OPERATION_READER);
+  // SALES-TAX-T7A: see the rung.
+  if (declaresSupplierTax(revision))
+    declared.push(SUPPLIER_TAX_OPERATION_READER);
   // SUPPLIER-CREDIT-1: a runtime below this rung would credit goods sent back
   // without taking anything off what waits for them.
   if (declaresReturnedGoods(revision))
@@ -556,12 +587,19 @@ export function postingOperationReaderFloors(
   // MARK-SENT-1: a runtime below this rung cannot read the declared choice.
   if (declaresDocumentSending(revision))
     declared.push(DOCUMENT_SENDING_OPERATION_READER);
+  // MONEY-ASKS-1: nor that held money is a part of the price.
+  if (declaresHeldPrice(revision)) declared.push(HELD_PRICE_OPERATION_READER);
   // SERVICE-DUE-1: a runtime below this rung would store a lower meter
   // reading without a word.
   if (declaresDueAgain(revision)) declared.push(DUE_AGAIN_OPERATION_READER);
   // HISTORY-1: a runtime below this rung shows no list of changes.
   if (declaresChangeHistory(revision))
     declared.push(CHANGE_HISTORY_OPERATION_READER);
+  // BUDGET-CHARTS-1: a runtime below this rung shows no budget.
+  if (companyBudgetOf(revision)) declared.push(COMPANY_BUDGET_OPERATION_READER);
+  // BOOKS-MONTH-1: a runtime below this rung shows none of the pages.
+  if (declaresMonthlyBooks(revision))
+    declared.push(MONTHLY_BOOKS_OPERATION_READER);
   // NUMBER-OWN-1: a runtime below this rung would count all companies as one.
   if (declaresOwnNumbering(revision))
     declared.push(OWN_NUMBERING_OPERATION_READER);

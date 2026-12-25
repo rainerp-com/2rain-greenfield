@@ -547,9 +547,12 @@ async function editorResponse(
     const links = new Set<string>(
       (definition.headerRelations ?? []).map((field) => field.fieldId),
     );
+    const headed = new Set<string>(
+      definition.headerFields.map((field) => field.fieldId),
+    );
     if (!draft.header.record)
       for (const [id, value] of Object.entries(offer.header))
-        if (links.has(id)) draft.header.values[id] = value;
+        if (links.has(id) || headed.has(id)) draft.header.values[id] = value;
     const filled = [];
     for (const line of offer.lines) {
       const start = await newRow(definition.lineFields);
@@ -3378,11 +3381,18 @@ async function editorResponse(
                   const extra =
                     error instanceof Error &&
                     (error as { code?: unknown }).code === 'ORDERED_FOR_EXTRA';
+                  // TAKEN-LINE-1: the line's parts are out; said in words.
+                  const partsOut =
+                    error instanceof Error &&
+                    (error as { code?: unknown }).code ===
+                      'LINE_STOCK_PARTS_OUT';
                   buffer.notice = rule
                     ? `<p role="alert" data-form-validation-refusal>${h(rule.message)}</p>`
                     : extra
                       ? `<div role="alert" class="draft-note draft-note--problem" data-order-extra><p>${h(plainRefusalSentence(error)!)}</p></div>`
-                      : warning(operationMessageRef(error));
+                      : partsOut
+                        ? `<div role="alert" class="draft-note draft-note--problem" data-parts-out><p>${h(plainRefusalSentence(error)!)}</p></div>`
+                        : warning(operationMessageRef(error));
                   if (rule?.fieldAnchors[0])
                     buffer.focus = controlId(step.row.id, rule.fieldAnchors[0]);
                   statusCode = 422;
@@ -3400,6 +3410,7 @@ async function editorResponse(
                         'MODULE_RESOLVED_OVERRIDE_DENIED',
                         'MODULE_RESOLUTION_HEADER_LOCKED',
                         'ORDERED_FOR_EXTRA',
+                        'LINE_STOCK_PARTS_OUT',
                         ...dated.flatMap((r) =>
                           Object.values(r.selectionPolicy!.refusals),
                         ),

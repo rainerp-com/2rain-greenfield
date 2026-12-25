@@ -52,6 +52,7 @@ import {
 import { RequestRuntimeViewRefusalError } from '@north-star/runtime/request-runtime-view';
 import { trustedContextForRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import {
+  renderBudgetPaste,
   renderGiveNumbers,
   renderRecordMerge,
   returnShown,
@@ -62,9 +63,13 @@ import {
 } from './surface-runtime.js';
 import { OPEN_ACCOUNTS_PARAMETER } from './open-accounts.js';
 import { DUE_PARAMETER } from './due-again.js';
+import { LOT_EXPIRY_PARAMETER, PICK_LIST_PARAMETER } from './daily-stock.js';
+import { LATE_PARAMETER } from './step-late.js';
+import { TAX_REPORT_PARAMETER } from './tax-report.js';
 import { TAX_PARAMETER } from './tax-settings.js';
 import { RECORD_MERGE_PARAMETER } from './record-merge.js';
 import { GIVE_NUMBERS_PARAMETER } from './give-numbers.js';
+import { BUDGET_PASTE_PARAMETER } from './budget-paste.js';
 import type {
   AuthenticatedRequestRuntimeEntryAdapter,
   RequestRuntimeView,
@@ -124,6 +129,9 @@ import {
   loadStaffNames,
   renderSurfaceRuntime,
   renderDue,
+  renderTaxReport,
+  renderDailyStock,
+  renderLate,
   renderTaxSettings,
   loadShellMenu,
   renderOpenAccounts,
@@ -1581,6 +1589,27 @@ async function handleRequest(
       );
       return;
     }
+    // SALES-TAX-T8: reads only; its print and its spreadsheet too.
+    if (
+      gateways?.taxReport &&
+      request.method === 'GET' &&
+      url.searchParams.has(TAX_REPORT_PARAMETER)
+    ) {
+      const page = await entry.run({ headers: request.headers }, (view) =>
+        renderTaxReport(view, url, gateways),
+      );
+      writeHtml(
+        response,
+        withLocalDemoIdentity(
+          page,
+          demoActors,
+          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
+            'buyer',
+          url.pathname + url.search,
+        ),
+      );
+      return;
+    }
     // SALES-TAX-T2: one page for reading, the review and the yes.
     if (
       gateways?.taxSettings &&
@@ -1593,6 +1622,65 @@ async function handleRequest(
       }
       const page = await entry.run({ headers: request.headers }, (view) =>
         renderTaxSettings(view, url, gateways, submission),
+      );
+      writeHtml(
+        response,
+        withLocalDemoIdentity(
+          page,
+          demoActors,
+          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
+            'buyer',
+          url.pathname + url.search,
+        ),
+      );
+      return;
+    }
+    // BUDGET-CHARTS-1: rows pasted into the budget, read and then added.
+    if (
+      gateways &&
+      url.searchParams.has(BUDGET_PASTE_PARAMETER) &&
+      !submission?.localDemoActAs
+    ) {
+      if (
+        submission &&
+        (!sameOriginRequest(request) || !submission.budgetKey)
+      ) {
+        writeHtml(
+          response,
+          renderApplicationDiagnostic(400, {
+            code: 'UNTRUSTED_CONTEXT_REJECTED',
+          }),
+        );
+        return;
+      }
+      const page = await entry.run({ headers: request.headers }, (view) =>
+        renderBudgetPaste(view, url, gateways, submission),
+      );
+      writeHtml(
+        response,
+        withLocalDemoIdentity(
+          page,
+          demoActors,
+          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
+            'buyer',
+          url.pathname + url.search,
+        ),
+      );
+      return;
+    }
+    // SHOP-STOCK-1: the pick list and the expiry dates of lots.
+    if (
+      gateways?.dailyStock &&
+      (url.searchParams.has(PICK_LIST_PARAMETER) ||
+        url.searchParams.has(LOT_EXPIRY_PARAMETER)) &&
+      !submission?.localDemoActAs
+    ) {
+      if (submission && !sameOriginRequest(request)) {
+        writeHtml(response, { statusCode: 403, html: '' });
+        return;
+      }
+      const page = await entry.run({ headers: request.headers }, (view) =>
+        renderDailyStock(view, url, gateways, submission ?? null),
       );
       writeHtml(
         response,
@@ -1646,6 +1734,26 @@ async function handleRequest(
     ) {
       const page = await entry.run({ headers: request.headers }, (view) =>
         renderDue(view, url, gateways),
+      );
+      writeHtml(
+        response,
+        withLocalDemoIdentity(
+          page,
+          demoActors,
+          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
+            'buyer',
+          url.pathname + url.search,
+        ),
+      );
+      return;
+    }
+    if (
+      gateways?.stepLate &&
+      request.method === 'GET' &&
+      url.searchParams.has(LATE_PARAMETER)
+    ) {
+      const page = await entry.run({ headers: request.headers }, (view) =>
+        renderLate(view, url, gateways),
       );
       writeHtml(
         response,
@@ -2354,6 +2462,7 @@ const additionControls = [
   'previewAddPartReturns',
   'previewAddReturnCredit',
   'previewAddOrderedOn',
+  'previewAddDirect',
   'previewAddGoodsBack',
   'previewAddGoodsAgain',
   'previewAddFinished',
@@ -2692,7 +2801,16 @@ function previewAdditions(
       !CanonicalIdSchema.safeParse(orderedOn).success)
   )
     return null;
+  // DROP-SHIP-1: the field with the address; alone in its change.
+  const direct = form.previewAddDirect;
+  if (
+    direct !== undefined &&
+    (!direct.includes(':field.') ||
+      !CanonicalIdSchema.safeParse(direct).success)
+  )
+    return null;
   const boxes = {
+    ...(direct && { direct: { address: direct } }),
     ...(form.previewAddTime && { timeEntries: true as const }),
     ...(form.previewAddCost && { recordCost: true as const }),
     ...(form.previewAddPartReturns && { partReturns: true as const }),

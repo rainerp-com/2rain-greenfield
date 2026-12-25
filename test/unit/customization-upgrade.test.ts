@@ -1,4 +1,15 @@
 import { BUYING, withoutBuying } from '../helpers/buying-orders.js';
+import {
+  BUDGET,
+  budgetType,
+  isBudget,
+} from '../helpers/company-budget-fixture.js';
+import {
+  assemblyChain,
+  changed,
+  countsForAssemblies,
+} from '../helpers/ordered-cost-designs.js';
+import { KEEPING, PLANNING_DAYS, withoutPlan } from '../helpers/made-plan.js';
 import { WORKSHOP, shopWithPlan } from '../helpers/work-plan-shop.js';
 import {
   DUE,
@@ -52,6 +63,8 @@ import {
   BookingSlotPatch,
   slotRevision,
 } from '../../packages/customization/src/booking-slot.js';
+import { HELD, MONEY_STEPS } from '../helpers/money-asks-design.js';
+import { composeSteps } from '../helpers/three-in-one-setup.js';
 import * as customization from '../../packages/customization/src/index.js';
 import * as openItemFixture from '../helpers/open-item-fixture.js';
 import * as postingRuleFixture from '../helpers/posting-rule-fixture.js';
@@ -254,6 +267,17 @@ function declaration(def: Base, table: string, key: string, subject: string) {
   assert.ok(found, subject);
   return found;
 }
+const assemblies = assemblyChain().reduce<Base>(
+  (authored, one) => changed(authored, one) as Base,
+  base,
+);
+const retiredAssemblies = structuredClone(assemblies);
+declaration(
+  retiredAssemblies,
+  'entities',
+  'entityId',
+  countsForAssemblies.entity,
+).lifecycle = 'retired';
 interface ReplayCase {
   source?: Base;
   prefix?: unknown[];
@@ -587,6 +611,14 @@ const buyableOrders = withoutBuying() as Base;
 const retiredOrders = structuredClone(buyableOrders);
 declaration(retiredOrders, 'entities', 'entityId', BUYING.entity).lifecycle =
   'retired';
+const plannable = withoutPlan() as Base;
+const retiredPlannable = structuredClone(plannable);
+declaration(
+  retiredPlannable,
+  'entities',
+  'entityId',
+  PLANNING_DAYS.entity,
+).lifecycle = 'retired';
 const retiredRepeatBilled = structuredClone(billedAgreements);
 declaration(
   retiredRepeatBilled,
@@ -639,6 +671,21 @@ declaration(
 // stock, and the same with the repair order retired.
 const repairOrders = applied(base, [lineStockFixture.hostChange()]) as Base;
 const retiredRepairOrders = structuredClone(repairOrders);
+// BOOKS-MONTH-1: the journal draft, and the same retired.
+const retiredJournal = structuredClone(base);
+declaration(
+  retiredJournal,
+  'entities',
+  'entityId',
+  id('entity.bookkeeping_draft'),
+).lifecycle = 'retired';
+const withoutRepairList = structuredClone(repairOrders);
+declaration(
+  withoutRepairList,
+  'surfaces',
+  'surfaceId',
+  id('surface.custom_repair_order_list'),
+).lifecycle = 'retired';
 // BOM-3a: a parts list whose lines may name another parts list.
 const partsLists = applied(base, [structureFixture.listChange()]) as Base;
 const retiredPartsLists = structuredClone(partsLists);
@@ -654,6 +701,11 @@ declaration(
   'entityId',
   id('entity.custom_repair_order'),
 ).lifecycle = 'retired';
+// BUDGET-CHARTS-1: the owner's own budget rows, before they are named.
+const budgetRows = applied(base, [budgetType()]) as Base;
+const retiredBudgetRows = structuredClone(budgetRows);
+declaration(retiredBudgetRows, 'entities', 'entityId', BUDGET).lifecycle =
+  'retired';
 // SEND-MAIL-1: a quote with its customer and PDF, before it is sent by email.
 const quotes = applied(base, quoteTypes()) as Base;
 const retiredQuotes = structuredClone(quotes);
@@ -747,6 +799,13 @@ declaration(
   'entityId',
   id('entity.custom_repair_order'),
 ).lifecycle = 'retired';
+const retiredJobJournal = structuredClone(repairOrders);
+declaration(
+  retiredJobJournal,
+  'entities',
+  'entityId',
+  id('entity.bookkeeping_draft'),
+).lifecycle = 'retired';
 // CLOCK-FIX-1: a day clock stands on a type of its own, beside the job's.
 const withWorkDays = applied(clockedRepairOrders, [
   {
@@ -762,6 +821,15 @@ declaration(
   'entities',
   'entityId',
   id('entity.custom_work_day'),
+).lifecycle = 'retired';
+// MONEY-ASKS-1: a company that holds deposits, and the same with them retired.
+const withHeldMoney = composeSteps(MONEY_STEPS).authored as unknown as Base;
+const retiredHeldMoney = structuredClone(withHeldMoney);
+declaration(
+  retiredHeldMoney,
+  'entities',
+  'entityId',
+  id(`entity.${HELD}`),
 ).lifecycle = 'retired';
 // WORK-LOG slice 1: the block replays over the same retired-type destination.
 const workLogBlock = customization.draftWorkLog(repairOrders as never, {
@@ -1819,6 +1887,22 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: BUYING.entity,
   },
+  // MADE-PLAN-1: likewise the one whose planned cost is kept.
+  declareCostPlan: {
+    source: plannable,
+    conflict: retiredPlannable,
+    change: { ...KEEPING },
+    code: 'RETIRED_TARGET',
+    subject: KEEPING.entity,
+  },
+  // MADE-PLAN-1: a retired kind of record identifies it.
+  declareMadePlan: {
+    source: plannable,
+    conflict: retiredPlannable,
+    change: { ...PLANNING_DAYS },
+    code: 'RETIRED_TARGET',
+    subject: PLANNING_DAYS.entity,
+  },
   // NUMBER-OWN-1: a retired record type identifies it.
   declareNumbering: {
     source: repairOrders,
@@ -1865,6 +1949,82 @@ const cases = {
     },
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
+  },
+  // SALES-TAX-T7A: the journal itself is a shipped record type.
+  declareJournalTax: {
+    source: repairOrders,
+    conflict: retiredJobJournal,
+    change: {
+      kind: 'declareJournalTax',
+      entity: id('entity.bookkeeping_draft'),
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.bookkeeping_draft'),
+  },
+  // BUDGET-CHARTS-1: a retired record type identifies it.
+  declareBudget: {
+    source: budgetRows,
+    conflict: retiredBudgetRows,
+    change: isBudget,
+    code: 'RETIRED_TARGET',
+    subject: BUDGET,
+  },
+  // BOOKS-MONTH-1: a retired record type identifies it.
+  declareMonthlyBooks: {
+    source: base,
+    conflict: retiredJournal,
+    change: {
+      kind: 'declareMonthlyBooks',
+      part: 'repeatingJournal',
+      entity: id('entity.bookkeeping_draft'),
+      show: true,
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.bookkeeping_draft'),
+  },
+  // SMALL-GAPS-271: the record type whose cost is told identifies it.
+  declareOrderedCost: {
+    source: assemblies,
+    conflict: retiredAssemblies,
+    change: countsForAssemblies,
+    code: 'RETIRED_TARGET',
+    subject: countsForAssemblies.entity,
+  },
+  // FIRST-PAGE-1: a list the destination took away cannot stand on a page.
+  declareFirstPage: {
+    source: repairOrders,
+    conflict: withoutRepairList,
+    change: {
+      kind: 'declareFirstPage',
+      roleKey: 'mechanic-driver',
+      parts: [`list ${id('surface.custom_repair_order_list')}`],
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('surface.custom_repair_order_list'),
+  },
+  declareStepDeadline: {
+    source: clockedRepairOrders,
+    conflict: retiredClockedRepairOrders,
+    change: {
+      kind: 'declareStepDeadline',
+      entity: id('entity.custom_repair_order'),
+      state: id('state.custom_repair_order_open'),
+      days: '2',
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
+  },
+  // MONEY-ASKS-1: a retired kind of held money identifies it.
+  declareHeldMoney: {
+    source: withHeldMoney,
+    conflict: retiredHeldMoney,
+    change: {
+      kind: 'declareHeldMoney',
+      entity: id(`entity.${HELD}`),
+      partOfPrice: true,
+    },
+    code: 'RETIRED_TARGET',
+    subject: id(`entity.${HELD}`),
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 

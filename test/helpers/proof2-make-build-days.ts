@@ -221,13 +221,22 @@ export async function costAndMargin(w: Workshop) {
   await w.payRate(job.id, '38', day(40));
   await w.outside(job.id, '98');
   await billed(w, job.id, '600');
-  const labour =
-    /Labour \(not posted\) Margin after labour CAD 85\.50 -212\.50/u;
+  const one = (figures: string) =>
+    new RegExp(
+      `Currency Billed Posted cost Labour \\(not posted\\) All cost Margin CAD ${figures.replaceAll('.', '\\.')} `,
+      'u',
+    );
+  const whole = one('600.00 127.00 85.50 212.50 387.50');
   const page = await moneyOf(w, job.id);
-  assert.match(page, labour);
+  assert.match(page, whole);
+  assert.equal(
+    page.match(/Margin (?:CAD|after)|less cost/gu)?.length,
+    1,
+    'more than one margin stands on the page',
+  );
   // Another rate from tomorrow changes nothing.
   await w.payRate(job.id, '40', day(-1));
-  assert.match(await moneyOf(w, job.id), labour);
+  assert.match(await moneyOf(w, job.id), whole);
   // Undo: one clamp back, then all of them.
   await w.putBack(slip, ['1']);
   assert.equal((await net())['5000'], '21.75');
@@ -235,9 +244,9 @@ export async function costAndMargin(w: Workshop) {
   assert.equal((await net())['5000'], undefined);
   assert.match(
     await moneyOf(w, job.id),
-    /Margin after labour CAD 85\.50 -183\.50/u,
+    one('600.00 98.00 85.50 183.50 416.50'),
   );
-  return /Invoiced less cost: CAD ([\d,.]+\d)/u.exec(page)?.[1];
+  return / 212\.50 ([\d,.]+\d) /u.exec(page)?.[1];
 }
 /** 36: a work order of 130.00 in parts is closed: nothing is billed by it. */
 export async function neverInvoices(w: Workshop) {
@@ -281,7 +290,7 @@ export async function outsideWork(w: Workshop) {
   const bill = await w.outside(job.id, '98');
   assert.match(
     await moneyOf(w, job.id),
-    /CAD 0\.00 0\.00 98\.00 98\.00 -98\.00/u,
+    /Cost CAD 0\.00 0\.00 98\.00 98\.00 /u,
   );
   assert.deepEqual(await net(), { '2000': '-98.00', '6000': '98.00' });
   // Undo: the bill void, nothing of it is left on the work order.
@@ -293,7 +302,7 @@ export async function outsideWork(w: Workshop) {
     'succeeded',
   );
   assert.deepEqual(await net(), {});
-  assert.match(await moneyOf(w, job.id), /CAD 0\.00 0\.00 0\.00 0\.00 0\.00/u);
+  assert.match(await moneyOf(w, job.id), /Cost CAD 0\.00 0\.00 0\.00 0\.00 /u);
   return ordered;
 }
 
@@ -304,19 +313,20 @@ export async function missingParts(w: Workshop) {
   const job = await w.job('Valves', [[valve, '5']], {}, {}, false);
   const page = () => w.page(JOB, job.id);
   assert.match(await page(), /Sample VALVE: 3 EA still to order\./u);
-  const opened = await refused(w.move(JOB, job.id, 'open'));
+  // The 2 on the shelf are held at once, and the page says what is short.
+  await w.move(JOB, job.id, 'open');
+  const opened = await page();
   const order = await w.buy([[valve, '3', '12']], { forLine: job.lines[0]! });
   assert.match(await page(), /Line 1 · Sample VALVE Order 3 EA — 0 EA/u);
   await order.receive();
-  assert.match(await page(), /3 EA here and held for this record/u);
-  await w.move(JOB, job.id, 'open');
   assert.match(
     await page(),
     /5 EA here and held for this record\. Nobody else can take it\./u,
   );
+  const other = await w.job('Other', [[valve, '1']]);
   assert.match(
-    await refused(w.job('Other', [[valve, '1']])),
-    /Only 0 of VALVE\S* is free/u,
+    await w.page(JOB, other.id),
+    /Sample VALVE: 1 EA still to order\./u,
   );
   const net = await w.since();
   const slip = await w.take(job.id);
@@ -335,23 +345,20 @@ export async function whoWaits(w: Workshop) {
     await w.job('L', [[seal, '4']], {}, {}, false),
   ];
   await (await w.buy([[seal, '6', '1']])).receive();
-  const held = [];
-  for (const { id } of [k, l])
-    held.push(
-      /(\d+) EA here and held for this record/u.exec(
-        await w.page(JOB, id),
-      )?.[1] ?? '0',
-    );
-  // Whoever presses Open first gets them, here the younger one.
+  const here = async (id: string) =>
+    /(\d+) EA here and held for this record/u.exec(
+      await w.page(JOB, id),
+    )?.[1] ?? '0';
+  const held = [await here(k.id), await here(l.id)];
+  // Whoever presses Open first gets them, here the younger one; the other
+  // opens too and holds the 2 that are left.
   await w.move(JOB, l.id, 'open');
-  assert.match(
-    await refused(w.move(JOB, k.id, 'open')),
-    /Only 2 of SEAL\S* is free at this location; line 1 needs 4/u,
-  );
-  // Undo: the held ones let go are free again.
+  await w.move(JOB, k.id, 'open');
+  assert.deepEqual([await here(l.id), await here(k.id)], ['4', '2']);
+  // Undo: what the cancelled one lets go serves the one that still waits.
   await w.edit(JOB, l.id, { reason: 'Later' });
   await w.move(JOB, l.id, 'cancel');
-  await w.move(JOB, k.id, 'open');
+  assert.deepEqual([await here(l.id), await here(k.id)], ['0', '4']);
   return held;
 }
 /** 25: parts and materials, each needed once; and what is not stock. */

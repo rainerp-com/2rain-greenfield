@@ -170,6 +170,9 @@ test('finished goods are refused in words until the installer opens them by name
           kind: 'declareOpenItemPosting',
           spreadCosts: 'northstar.ledger:role.prepaid_expense',
         },
+        // BATCH-272: income over months.
+        { kind: 'declareOpenItemPosting', recognizeOverTime: 'periods' },
+        { kind: 'declareOpenItemPosting', recognizeOverTime: 'endDate' },
       ]) {
         const change = { kind: 'changeSet', patches: [member] };
         const name = JSON.stringify(member);

@@ -570,8 +570,17 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | addCalendarResourceRowsRevision | yes (schema) | yes | - |
 | declareBookingSet | yes (schema) | yes | - |
 | addTimelineViewRevision | yes (schema) | yes | - |
+| declareJournalTax | yes (schema) | yes | - |
+| declareBudget | yes (schema) | yes | - |
+| declareOrderedCost | yes (schema) | yes | - |
+| declareFirstPage | yes (schema) | yes | - |
+| declareStepDeadline | yes (schema) | yes | - |
+| declareHeldMoney | yes (schema) | yes | - |
 | declareChangeHistory | yes (schema) | yes | - |
 | declareBuyingOrders | yes (schema) | yes | - |
+| declareMonthlyBooks | yes (schema) | yes | - |
+| declareMadePlan | yes (schema) | yes | - |
+| declareCostPlan | yes (schema) | yes | - |
 | declareNumbering | yes (schema) | yes | - |
 | declareClockStages | yes (schema) | yes | - |
 | declareDayClock | yes (schema) | yes | - |
@@ -603,7 +612,7 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | addUploadCategory | yes (choice) | yes | - |
 | declareOpenItem | yes (schema) | yes | - |
 | declareOpenItemApplication | yes (schema) | yes | - |
-| declareOpenItemCarryIn | no | - | 2026-12-11 OO-2b |
+| declareOpenItemCarryIn | yes (schema) | yes | - |
 | declareCustomerLink | yes (schema) | yes | - |
 | addDocumentTemplateRevision | no, in flight (DRAFTER-COVERAGE-S1) | - | 2026-11-21 AI-BUILD-1 slice 3 |
 | retireDocumentTemplate | no, in flight (DRAFTER-COVERAGE-S1) | - | 2026-11-21 AI-BUILD-1 slice 3 |

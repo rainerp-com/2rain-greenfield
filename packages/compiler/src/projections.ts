@@ -1,4 +1,8 @@
 import {
+  bindMonthlyBooks,
+  declaresMonthlyBooks,
+} from '../../canonical-model/src/monthly-books.js';
+import {
   bindChangeHistories,
   declaresChangeHistory,
 } from '../../canonical-model/src/change-history.js';
@@ -6,6 +10,7 @@ import {
   pricedValues,
   startingValues,
 } from '../../canonical-model/src/starting-value-schema.js';
+import { bindCompanyBudget } from '../../canonical-model/src/company-budget.js';
 import { mergedSteps } from '../../canonical-model/src/merged-steps.js';
 import {
   bindDocumentEmails,
@@ -16,6 +21,17 @@ import {
   declaresDueAgain,
 } from '../../canonical-model/src/due-again.js';
 import {
+  FIRST_PAGE_SURFACE_READER,
+  declaresFirstPages,
+  firstPageRoles,
+  firstPagesOf,
+} from '../../canonical-model/src/first-page.js';
+import {
+  STEP_DEADLINE_SURFACE_READER,
+  bindStepDeadlines,
+  declaresStepDeadlines,
+} from '../../canonical-model/src/step-deadline.js';
+import {
   compiledMoveConditions,
   doneByOwnStep,
   type MoveConditionDefinition,
@@ -25,6 +41,10 @@ import {
   linksKeptAfterArchive,
 } from '../../canonical-model/src/kept-records.js';
 import { STATEMENT_SURFACE_READER } from '../../canonical-model/src/customer-statement.js';
+import {
+  LINKED_PAPER_SURFACE_READER,
+  printsLinkedRecords,
+} from '../../canonical-model/src/linked-paper.js';
 import { namedDrafts } from '../../canonical-model/src/line-words.js';
 import {
   STOCK_NUMBERS_SURFACE_READER,
@@ -72,9 +92,23 @@ import {
   WORK_LOG_SURFACE_READER,
 } from '../../canonical-model/src/work-log.js';
 import {
+  bindOrderedCosts,
+  ORDERED_COST_SURFACE_READER,
+  orderedCostsOf,
+} from '../../canonical-model/src/ordered-cost.js';
+import {
+  LINKED_VIEW_SURFACE_READER,
+  readsLinkedRecords,
+  surfacesReadLinkedRecords,
+} from '../../canonical-model/src/linked-view-filter.js';
+import {
   BUYING_ORDER_SURFACE_READER,
   buyingOrdersDeclared,
 } from '../../canonical-model/src/buying-orders.js';
+import {
+  MADE_PLAN_SURFACE_READER,
+  madePlanDeclared,
+} from '../../canonical-model/src/made-plan.js';
 import {
   ITEM_FLOW_SURFACE_READER,
   RECEIVED_STOCK_SURFACE_READER,
@@ -201,6 +235,10 @@ import {
   REPORT_MEASURE_READER,
 } from '../../canonical-model/src/declared-report-v2.js';
 import { REPORT_PIVOT_SURFACE_READER } from '../../canonical-model/src/report-pivot.js';
+import {
+  declaresReportChart,
+  REPORT_CHART_SURFACE_READER,
+} from '../../canonical-model/src/report-chart.js';
 import {
   billingReleaseTerms,
   RUNNING_CHARGE_SURFACE_READER,
@@ -833,6 +871,7 @@ export function lowerBaseProjectionPayloads(
       surfaces.some((s) => s.report?.body.version === 'grouped-report/v4')
         ? REPORT_PIVOT_SURFACE_READER
         : 0,
+      declaresReportChart(surfaces) ? REPORT_CHART_SURFACE_READER : 0,
       surfaces.some((s) => 'measure' in s && s.measure)
         ? REPORT_MEASURE_READER
         : 0,
@@ -1018,6 +1057,10 @@ export function lowerBaseProjectionPayloads(
                 (revision) => revision.documentKind === 'customerStatement',
               )
                 ? STATEMENT_SURFACE_READER
+                : 0,
+              // PAPERS-LINKED-1: an older reader knows neither block.
+              documents.templates?.revisions.some(printsLinkedRecords)
+                ? LINKED_PAPER_SURFACE_READER
                 : 0,
             ) ||
               (documents.templates
@@ -1222,6 +1265,44 @@ export function lowerBaseProjectionPayloads(
       dueAgain: bindDueAgain(verificationPackageRevision),
     };
   }
+  // BUDGET-CHARTS-1: the type a company calls its budget rides the surface
+  // manifest; the operation catalog's floor asks for a runtime that reads it.
+  const companyBudget = bindCompanyBudget(verificationPackageRevision);
+  if (companyBudget) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = { ...(surface.payload as object), companyBudget };
+  }
+  // SMALL-GAPS-271: what is ordered for a record, resolved for its page.
+  if (orderedCostsOf(verificationPackageRevision).length) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      orderedCosts: bindOrderedCosts(verificationPackageRevision),
+    };
+  }
+  // FIRST-PAGE-1: the pages of the roles, and the days stages are due by.
+  if (
+    declaresFirstPages(verificationPackageRevision) ||
+    declaresStepDeadlines(verificationPackageRevision)
+  ) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      ...(declaresFirstPages(verificationPackageRevision) && {
+        firstPages: firstPagesOf(verificationPackageRevision),
+        firstPageRoles: firstPageRoles(verificationPackageRevision),
+      }),
+      ...(declaresStepDeadlines(verificationPackageRevision) && {
+        stepDeadlines: bindStepDeadlines(verificationPackageRevision),
+      }),
+    };
+  }
   // HISTORY-1: the types whose page lists its changes, with every name the
   // list can need; the operation catalog's floor asks for a runtime that reads it.
   if (declaresChangeHistory(verificationPackageRevision)) {
@@ -1231,6 +1312,17 @@ export function lowerBaseProjectionPayloads(
     surface.payload = {
       ...(surface.payload as object),
       changeHistories: bindChangeHistories(verificationPackageRevision),
+    };
+  }
+  // BOOKS-MONTH-1: which parts a company added; the operation catalog's floor
+  // asks for a runtime that has their pages.
+  if (declaresMonthlyBooks(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      ...bindMonthlyBooks(verificationPackageRevision),
     };
   }
   // X5-DOCGEN: the declared generations ride the surface manifest, read by
@@ -2448,8 +2540,18 @@ function surfaceManifestPayload(
     )
       ? ITEM_FLOW_SURFACE_READER
       : 0,
+    // SMALL-GAPS-271: an older reader refuses the block, and the view's key.
+    orderedCostsOf(original).length ? ORDERED_COST_SURFACE_READER : 0,
+    surfacesReadLinkedRecords(original.surfaces)
+      ? LINKED_VIEW_SURFACE_READER
+      : 0,
     // BUY-FROM-LIST-1: an older reader refuses the List's new key.
     buyingOrdersDeclared(original) ? BUYING_ORDER_SURFACE_READER : 0,
+    // MADE-PLAN-1: likewise the plan for made parts beside it.
+    madePlanDeclared(original) ? MADE_PLAN_SURFACE_READER : 0,
+    // FIRST-PAGE-1: an older reader would open Today and count nothing late.
+    declaresFirstPages(original) ? FIRST_PAGE_SURFACE_READER : 0,
+    declaresStepDeadlines(original) ? STEP_DEADLINE_SURFACE_READER : 0,
     hidesFillFromFile(original.surfaces) ? LAYOUT_FILL_SURFACE_READER : 0,
     original.surfaces.some((s) => s.archetype === 'board')
       ? BOARD_READER
@@ -3413,6 +3515,8 @@ function agentListPresets(original: VersionedNormalizedApplicationPackage) {
         // catalog compares literal filters only, so it is not offered there.
         views: list.views
           .filter((view) => !isViewerBoundView(view))
+          // SMALL-GAPS-271: nor one that reads the records its rows link to.
+          .filter((view) => !readsLinkedRecords(view))
           .map((view) => ({
             fieldFilters: view.filters.map((filter) => ({
               fieldId: filter.field,

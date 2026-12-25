@@ -89,6 +89,7 @@ import {
   FILTERED_AGGREGATE_QUERY_READER,
   NESTED_AGGREGATE_QUERY_READER,
   LINE_TIME_TOTAL_QUERY_READER,
+  MADE_TOTAL_QUERY_READER,
   TIME_TOTAL_QUERY_READER,
   DERIVED_CHAIN_OPERATION_READER,
   DERIVED_TOTAL_QUERY_READER,
@@ -173,6 +174,10 @@ import {
   RETIRED_SIGNATURE_SURFACE_READER,
   SIGNATURE_SURFACE_READER,
 } from '../../canonical-model/src/documents.js';
+import {
+  LINKED_PAPER_SURFACE_READER,
+  printsLinkedRecords,
+} from '../../canonical-model/src/linked-paper.js';
 import {
   DocumentsProjectionSchema,
   WorkflowProjectionSchema,
@@ -1176,6 +1181,10 @@ function definitionFromSnapshotRows(
       (parsed.data.customerLinks?.some(staysOpenForDays) &&
         (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
           CUSTOMER_LINK_DAYS_SURFACE_READER) ||
+      // PAPERS-LINKED-1: so do linked tables and worked-out figures.
+      (parsed.data.templates?.revisions.some(printsLinkedRecords) &&
+        (surface.requiredRuntimeCapability?.minimumVersion ?? 0) <
+          LINKED_PAPER_SURFACE_READER) ||
       // SIGN-SLOT-CUSTOMIZE S1: a retired slot needs the retired-slot reader.
       (parsed.data.fields.some(
         (field) => field.type === 'signature' && field.lifecycle === 'retired',
@@ -1464,6 +1473,7 @@ function definitionFromSnapshotRows(
     lineTotals.filteredAggregates ? FILTERED_AGGREGATE_QUERY_READER : 0,
     lineTotals.nestedAggregates ? NESTED_AGGREGATE_QUERY_READER : 0,
     lineTotals.timeAggregates ? TIME_TOTAL_QUERY_READER : 0,
+    lineTotals.madeAggregates ? MADE_TOTAL_QUERY_READER : 0,
     lineTotals.lineTimeAggregates ? LINE_TIME_TOTAL_QUERY_READER : 0,
     lineTotals.derivedTotals ? DERIVED_TOTAL_QUERY_READER : 0,
     hasBookingWindow(query.payload) ? BOOKING_WINDOW_QUERY_READER : 0,

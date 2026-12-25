@@ -275,7 +275,7 @@
         {
           "file": "test/postgres/credit-limit-together.test.ts",
           "name": "two at once never use the same room",
-          "expected": "Pair .* goes over the credit limit"
+          "expected": "nobody is let past: .*Pair 1 . goes over the credit limit"
         },
         {
           "file": "test/postgres/credit-limit-together.test.ts",
@@ -285,7 +285,7 @@
         {
           "file": "test/postgres/credit-limit-together.test.ts",
           "name": "built-in and own at once",
-          "expected": "Mixed 0 goes over the credit limit"
+          "expected": "nobody is let past: .*Mixed 0 goes over the credit limit"
         },
         {
           "file": "test/postgres/credit-limit-together.test.ts",
@@ -305,7 +305,12 @@
         {
           "file": "test/postgres/credit-limit-together.test.ts",
           "name": "a record of another company with the same id is another record",
-          "expected": "Input:\\s+''"
+          "expected": "\\+\\s+'CAD 601\\.00',\\s+-\\s+'CAD 60\\.00',\\s+'Twin CAD 50\\.00'"
+        },
+        {
+          "file": "test/postgres/credit-limit-together.test.ts",
+          "name": "a built-in order of another company with the same id is another order",
+          "expected": "\\+\\s+invoice: 'CAD 961\\.00',\\s+\\+\\s+lines: 'CAD 1,061\\.00'"
         },
         {
           "file": "test/postgres/credit-limit-together.test.ts",
@@ -375,8 +380,8 @@
         },
         {
           "file": "test/postgres/credit-limit-together.test.ts",
-          "name": "built-in and own at once",
-          "expected": "accepted \\| accepted"
+          "name": "a built-in order of another company with the same id is another order",
+          "expected": "\\+\\s+invoice: 'CAD 0\\.00',\\s+\\+\\s+lines: 'CAD 0\\.00'"
         }
       ]
     },
@@ -525,7 +530,7 @@
         {
           "file": "test/unit/credit-limit.test.ts",
           "name": "every action into the agreed stages asks, and one lets through with a reason",
-          "expected": "'Open', 'refuse'"
+          "expected": "'Open',\\s+'refuse'\\s+\\],\\s+-\\s+\\[\\s+-\\s+'Open over the limit',\\s+-\\s+'refuse'"
         }
       ]
     },
@@ -677,7 +682,7 @@
         {
           "file": "test/postgres/credit-limit-together.test.ts",
           "name": "a record of another company with the same id is another record",
-          "expected": "Input:\\s+''"
+          "expected": "\\+\\s+'Twin CAD 16,000\\.00'"
         }
       ]
     },
@@ -694,7 +699,41 @@
         {
           "file": "test/postgres/credit-limit-together.test.ts",
           "name": "a record of another company with the same id is another record",
-          "expected": "Input:\\s+''"
+          "expected": "\\+\\s+'CAD 16,060\\.00',\\s+\\+\\s+'Twin CAD 7,050\\.00'"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-built-in-same-id-lines",
+      "claim": "The lines of a built-in order are added up inside its legal company.",
+      "file": "packages/postgres-provider/src/settlement-capability-executor.ts",
+      "original": "    const key = orderKey(line[b.orderLine.legalEntity!.column], line.order_id);",
+      "replacement": "    const key = orderKey(\n      orders.find((o) => o.record_id === line.order_id)?.[\n        b.order.legalEntity!.column\n      ],\n      line.order_id,\n    );",
+      "test": {
+        "files": ["test/postgres/credit-limit-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit-together.test.ts",
+          "name": "a built-in order of another company with the same id is another order",
+          "expected": "\\+\\s+lines: 'CAD 9,400\\.00'"
+        }
+      ]
+    },
+    {
+      "name": "credit-limit-built-in-same-id-invoice",
+      "claim": "An invoice takes nothing off the built-in order of another company.",
+      "file": "packages/postgres-provider/src/settlement-capability-executor.ts",
+      "original": "      orderKey(row.company, row.order_id),",
+      "replacement": "      orderKey(\n        orders.rows.find((o) => o.record_id === row.order_id)?.[\n          b.order.legalEntity!.column\n        ],\n        row.order_id,\n      ),",
+      "test": {
+        "files": ["test/postgres/credit-limit-together.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-limit-together.test.ts",
+          "name": "a built-in order of another company with the same id is another order",
+          "expected": "\\+\\s+invoice: 'CAD 0\\.00'"
         }
       ]
     },
@@ -711,7 +750,7 @@
         {
           "file": "test/postgres/credit-limit-together.test.ts",
           "name": "the page of a customer states the limit and no figure that leaves work out",
-          "expected": "open_balance '0\\.00' !== null"
+          "expected": "open_balance\\s+'0\\.00' !== null"
         }
       ]
     },
@@ -1048,31 +1087,6 @@
           "file": "test/postgres/credit-limit-again.test.ts",
           "name": "a going live that fails empties nothing, and one that succeeds empties what stands at 0 then",
           "expected": "\\+\\s+revision: 1"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "a 0.00 that a person entered is kept when the rule goes live again",
-          "expected": "Agree on Project is refused when it would take"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "an edit and the action that agrees the work wait for each other, and the second is asked",
-          "expected": "'done'"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "both at once, over and over: never both, and nothing hangs",
-          "expected": "10,000\\.00 is agreed: done \\| done"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "an action that is added later into an agreed stage asks too",
-          "expected": "'done'"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "nothing is let through as a step of another action",
-          "expected": "\\+\\s+'done'"
         }
       ]
     },
@@ -1090,31 +1104,6 @@
           "file": "test/postgres/credit-limit-again.test.ts",
           "name": "a going live that fails empties nothing, and one that succeeds empties what stands at 0 then",
           "expected": "\\+\\s+sentence: 'The credit limit was 0"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "a 0.00 that a person entered is kept when the rule goes live again",
-          "expected": "'done'"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "an edit and the action that agrees the work wait for each other, and the second is asked",
-          "expected": "'done'"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "both at once, over and over: never both, and nothing hangs",
-          "expected": "10,000\\.00 is agreed: done \\| done"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "an action that is added later into an agreed stage asks too",
-          "expected": "'done'"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "nothing is let through as a step of another action",
-          "expected": "\\+\\s+'done'"
         }
       ]
     },

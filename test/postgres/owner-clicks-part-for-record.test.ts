@@ -200,7 +200,14 @@ test('an owner orders a part for a job by clicking and the job gets it', async (
         await o.press('Confirm Open');
         await o.visit(one.address);
         assert.deepEqual((await o.table('Ordered for this record')).rows, [
-          ['Line 1 · Seal kit', 'Order 1', '3 EA', '2031-05-06', '0 EA'],
+          [
+            'Line 1 · Seal kit',
+            'Order 1',
+            '3 EA',
+            '2031-05-06',
+            '0 EA',
+            'CAD 7.50',
+          ],
         ]);
         assert.ok(
           !(await o.offers('Order for this')),

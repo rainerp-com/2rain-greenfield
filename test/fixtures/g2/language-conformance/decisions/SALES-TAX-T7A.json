@@ -1,0 +1,11 @@
+{
+  "packet": "SALES-TAX-T7A",
+  "rationale": {
+    "unobserved": "SALES-TAX-T7A lets a supplier's bill take the tax as its paper prints it (`documentTaxes[].printedTaxFieldId` and `printedTaxLimitMinor`) and a journal posted by hand name the tax of its lines (`operations[].documentPosting.handTax`). An owner turns each on in Customize; no first-party sample declares one. The changes and their refusals are exercised in test/unit/supplier-tax-design.test.ts and test/unit/declare-journal-tax-customize.test.ts, the amounts on PostgreSQL in test/postgres/supplier-tax-cost.test.ts, supplier-tax-goods.test.ts, supplier-tax-credits.test.ts and supplier-tax-journal.test.ts."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentTaxes[].printedTaxFieldId.$presence",
+    "authoredLanguage:$.documentTaxes[].printedTaxLimitMinor.$presence",
+    "authoredLanguage:$.operations[].documentPosting.handTax.$presence"
+  ]
+}
