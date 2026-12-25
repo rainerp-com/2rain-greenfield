@@ -181,11 +181,23 @@ test(
             const total = async () =>
               (
                 await w.pool.query<{ cents: string }>(
-                  `SELECT coalesce(sum(CASE side WHEN 'D' THEN amount ELSE -amount END),0)::text AS cents FROM platform.ledger_lines
+                  `SELECT sum(CASE side WHEN 'D' THEN amount ELSE -amount END)::text AS cents FROM platform.ledger_lines
                     WHERE qualifier=$1 AND role_id LIKE '%tax_recoverable'`,
                   [TAX_A],
                 )
               ).rows[0]!.cents;
+            // 5.00 of tax A stand on 1300 before the change.
+            const booked = await journal([
+              {
+                account: '1300',
+                side: 'debit',
+                amount: '5',
+                tax: 'Tax A',
+                use: 'claimed_back',
+              },
+              { account: '1000', side: 'credit', amount: '5' },
+            ]);
+            assert.equal((await booked.post()).outcome, 'succeeded');
             const before = await total();
             await taxes.move(TAX_A, '1310');
             const named = { tax: 'Tax A', use: 'payment' } as const;
