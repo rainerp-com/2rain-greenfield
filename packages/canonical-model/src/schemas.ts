@@ -3716,6 +3716,10 @@ const ledgerDimensions = z
       entityId: CanonicalIdSchema,
       /** SHOP-RESULT-1A: what the company calls this kind, in its own words. */
       label: LabelSchema.optional(),
+      /** SHOP-RESULT-2: the links that give it to goods sold, used, counted
+       * or scrapped, sorted: of a stock document's lines, of the document, of
+       * the record the goods are for, and of the place they lie at. */
+      goodsLinks: z.array(CanonicalIdSchema).min(1).max(32).optional(),
     }),
   )
   .min(1)

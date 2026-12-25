@@ -1,6 +1,7 @@
 import { slug } from '../../../canonical-model/src/record-field.js';
 import { LEDGER_GENERAL_LEDGER_CAPABILITY } from '../../../canonical-model/src/ledger-document-posting.js';
 import { LEDGER_DIMENSION_BINDING_VERSION } from '../../../canonical-model/src/document-posting-schema.js';
+import { goodsMarkSources } from '../../../canonical-model/src/ledger-dimension.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 // Not from editor.js: it reads patch.ts, which reads this kind's schema while
 // it is made (as declare-journal-tax.ts says).
@@ -56,13 +57,14 @@ function pickable(definition: Readonly<Json>, entityId: string) {
       };
 }
 
-/** What can say which one: a link of a paper or its lines, or a journal. */
+/** What can say which one: a link of a paper or its lines, a journal, or what
+ * goods name when they go. */
 export interface ResultMarkSource {
   /** The link; for a journal its own record type, which gets both choices. */
   readonly id: string;
   readonly list: string | null;
   readonly paper: string;
-  readonly scope: 'line' | 'header' | 'journal';
+  readonly scope: 'line' | 'header' | 'journal' | 'goods';
   readonly label: string;
   /** The kind this source gives already. */
   readonly given?: string;
@@ -73,6 +75,8 @@ export interface ResultMarkSource {
  * invoice, a bill or a credit note that posts, by its own links and those of
  * its lines, and a journal posted by hand. A credit that takes back invoice
  * lines follows its invoice, and one for goods sent back books no cost.
+ * SHOP-RESULT-2: and what goods name when they are sold, used, counted or
+ * scrapped: the lines, the document, the record they are for, their place.
  */
 export function resultMarkSources(
   definition: Readonly<Json>,
@@ -146,7 +150,40 @@ export function resultMarkSources(
       ];
     },
   );
-  return [...papers, ...journals];
+  const kinds = rowsOf(definition, 'ledgerDimensions');
+  const from = goodsMarkSources(definition);
+  const goods = relations.flatMap((link): ResultMarkSource[] => {
+    const paper = idOf(link.sourceEntity);
+    const as = from.get(paper);
+    if (
+      as === undefined ||
+      link.ownership !== 'reference' ||
+      link.cardinality !== 'manyToOne'
+    )
+      return [];
+    const id = String(link.relationId);
+    const list = idOf(link.targetEntity);
+    const says = `“${typeof link.label === 'string' ? link.label : nameOf(list)}”`;
+    const kind = kinds.find((k) =>
+      ((k.goodsLinks ?? []) as string[]).includes(id),
+    )?.dimensionId;
+    return [
+      {
+        id,
+        list,
+        paper,
+        scope: 'goods',
+        label: {
+          line: `${nameOf(paper)}, the goods of each line: ${says}`,
+          paper: `${nameOf(paper)}, its goods: ${says}`,
+          record: `Goods taken for ${nameOf(paper)}: ${says}`,
+          place: `Goods of each ${nameOf(paper)}, when nothing else says it: ${says}`,
+        }[as],
+        ...(kind !== undefined && { given: String(kind) }),
+      },
+    ];
+  });
+  return [...papers, ...journals, ...goods];
 }
 
 /** A list of the company, and what can say which of its records it is. */
@@ -166,7 +203,9 @@ export function resultMarkLists(
 ): readonly ResultMarkList[] {
   const kinds = rowsOf(definition, 'ledgerDimensions');
   const sources = resultMarkSources(definition);
-  const papers = new Set(sources.map((s) => s.paper));
+  const papers = new Set(
+    sources.filter((s) => s.scope !== 'goods').map((s) => s.paper),
+  );
   const lineTypes = new Set(
     rowsOf(definition, 'relations')
       .filter((r) => live(r) && r.ownership === 'parentScopedChild')
@@ -198,7 +237,11 @@ export function resultMarkLists(
             entityId,
             label: at.label,
             ...(kind && { name: String(kind.label ?? kind.dimensionId) }),
-            sources: open.map((s) => ({ value: s.id, label: s.label })),
+            // One link can give it to a paper's own lines and to its goods.
+            sources: [...Map.groupBy(open, (s) => s.id)].map(([value, of]) => ({
+              value,
+              label: of.map((s) => s.label).join('; '),
+            })),
           },
         ];
   });
@@ -249,7 +292,7 @@ export function applyResultMark(
   const { entity, name, sources } = patch;
   const target = pickable(authored, entity);
   const known = resultMarkSources(authored);
-  if (!target || known.some((s) => s.paper === entity))
+  if (!target || known.some((s) => s.scope !== 'goods' && s.paper === entity))
     return reject(
       `Choose a list of your own whose records have a name (${entity}).`,
     );
@@ -288,24 +331,60 @@ export function applyResultMark(
   if (new Set(sources).size !== sources.length)
     return reject('Name each choice once.');
   for (const id of sources) {
-    const source = known.find((s) => s.id === id);
-    if (!source || (source.list !== null && source.list !== entity))
+    const uses = known.filter((s) => s.id === id);
+    if (
+      uses.length === 0 ||
+      uses.some((s) => s.list !== null && s.list !== entity)
+    )
       return reject(
-        `Choose what gives the ${label} from the list: a link to ${target.label} on a paper that posts, or a journal (${id}).`,
+        `Choose what gives the ${label} from the list: a link to ${target.label} on a paper that posts, on what goods are taken by or for, or on a place, or a journal (${id}).`,
       );
-    const outcome =
-      source.scope === 'journal'
-        ? markJournal(
-            authored,
-            source.paper,
-            dimensionId,
-            label,
-            entity,
-            target,
-          )
-        : markPaper(authored, source, dimensionId, label);
-    if (outcome) return outcome;
+    // A link that gives it to its paper already can still give it to the goods.
+    const open = uses.filter((s) => s.given === undefined);
+    for (const source of open.length > 0 ? open : uses) {
+      const outcome =
+        source.scope === 'journal'
+          ? markJournal(
+              authored,
+              source.paper,
+              dimensionId,
+              label,
+              entity,
+              target,
+            )
+          : source.scope === 'goods'
+            ? markGoods(kind, source, known, label)
+            : markPaper(authored, source, dimensionId, label);
+      if (outcome) return outcome;
+    }
   }
+  return null;
+}
+
+/** One link of each record type that goods name. */
+function markGoods(
+  kind: Json,
+  source: ResultMarkSource,
+  known: readonly ResultMarkSource[],
+  label: string,
+): Outcome | null {
+  const links = (kind.goodsLinks ?? []) as string[];
+  if (links.includes(source.id))
+    return refusal(
+      'CUSTOMIZE_RESULT_MARK_INVALID',
+      `${source.label} already gives a mark.`,
+    );
+  if (
+    known.some(
+      (s) =>
+        s.scope === 'goods' && s.paper === source.paper && links.includes(s.id),
+    )
+  )
+    return refusal(
+      'CUSTOMIZE_RESULT_MARK_INVALID',
+      `${source.label}: another link there already gives the ${label} of its goods.`,
+    );
+  kind.goodsLinks = [...links, source.id].sort();
   return null;
 }
 
