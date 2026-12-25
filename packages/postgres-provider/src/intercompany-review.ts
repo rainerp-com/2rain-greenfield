@@ -51,6 +51,8 @@ export function intercompanyRefusal(message: string): string {
     return 'The preview cannot be read: you need the intercompany permission in both companies, and both companies must be active.';
   if (code === 'ledger.intercompanyNotDesignated')
     return 'Set the intercompany accounts for this partner in both companies first.';
+  if (code === 'ledger.intercompanyTaxAccount')
+    return 'One of these accounts is the account of a sales tax, and a step between two companies has no place to say which tax. Book it by hand with a journal in each company, and name the tax and what it is for on that line.';
   return code
     ? `The step cannot be previewed (${code}). Check the partner, accounts, amount and date.`
     : 'The preview could not be read. Try again.';

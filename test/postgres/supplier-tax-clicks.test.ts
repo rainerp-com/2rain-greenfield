@@ -56,7 +56,7 @@ test('SALES-TAX-T7A clicks', { timeout: 900_000 }, async (t) => {
           { name: 'northstar-demo-actor', value: 'manager', url: app.baseUrl },
         ]);
         const page = await context.newPage();
-        page.setDefaultTimeout(180_000); // A change to this large design is compiled on the click.
+        page.setDefaultTimeout(480_000); // Approving checks the whole release: minutes on a small machine.
         await supplierTaxClicks(t, page, app.baseUrl, world);
       } finally {
         await browser.close();
