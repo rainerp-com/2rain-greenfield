@@ -240,7 +240,7 @@
     },
     {
       "name": "count-books-unread",
-      "claim": "A yes to figures nobody was shown books nothing. The mutant does not notice that none were sent.",
+      "claim": "A yes sent without any figures is refused for what it is, before the first fact is written. The mutant writes on, and only the comparison of the figures stops it.",
       "file": "db/migrations/0294_stock_differences.sql",
       "original": "IF image->>'differenceDigest' IS NULL AND EXISTS",
       "replacement": "IF false AND EXISTS",
@@ -251,7 +251,12 @@
         {
           "file": "test/postgres/count-books.test.ts",
           "name": "no yes to figures nobody read",
-          "expected": "a count was booked without its figures"
+          "expected": "did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/count-books.test.ts",
+          "name": "costs only for a person who may read them",
+          "expected": "did not match the regular expression"
         }
       ]
     },
@@ -333,8 +338,18 @@
       "kills": [
         {
           "file": "test/postgres/count-books-together.test.ts",
+          "name": "a sale elsewhere stops no count, a movement here does",
+          "expected": "did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/count-books-together.test.ts",
+          "name": "a cost that changed is shown again, and asked again",
+          "expected": "moved at this place after it was counted"
+        },
+        {
+          "file": "test/postgres/count-books-together.test.ts",
           "name": "a closed month: a count from it is booked today",
-          "expected": "closed"
+          "expected": "INVENTORY_BACKDATE_LIMIT_EXCEEDED"
         }
       ]
     },
@@ -368,7 +383,7 @@
         {
           "file": "test/postgres/count-books.test.ts",
           "name": "a product keeps the one currency it has",
-          "expected": "Expected"
+          "expected": "other?.kind === 'refused'"
         }
       ]
     },

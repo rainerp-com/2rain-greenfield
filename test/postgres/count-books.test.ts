@@ -39,30 +39,33 @@ test(
         await t.test(
           'closed: the database refuses, with and without an account',
           async () => {
-            await openStockDifferences(w.pool, false);
-            await c.refused(
-              first,
-              /is not open here yet\. Nothing was changed/u,
-            );
-            await assert.rejects(
-              c.confirm(first, null),
-              /is not open here yet/u,
-            );
-            await c.account();
-            await c.refused(first, /is not open here yet/u);
-            // Every writer meets it, not only the page's.
-            await assert.rejects(
-              p.scoped((db) =>
-                db.query(
-                  "SELECT north_star_internal.stock_check_fresh($1,'count',$2)",
-                  [COMPANY, randomUUID()],
+            try {
+              await openStockDifferences(w.pool, false);
+              await c.refused(
+                first,
+                /is not open here yet\. Nothing was changed/u,
+              );
+              await assert.rejects(
+                c.confirm(first, null),
+                /is not open here yet/u,
+              );
+              await c.account();
+              await c.refused(first, /is not open here yet/u);
+              // Every writer meets it, not only the page's.
+              await assert.rejects(
+                p.scoped((db) =>
+                  db.query(
+                    "SELECT north_star_internal.stock_check_fresh($1,'count',$2)",
+                    [COMPANY, randomUUID()],
+                  ),
                 ),
-              ),
-              /stockDifference\.notOpen/u,
-            );
-            await c.agree('while it is closed', 1869, 0);
-            await c.account(false);
-            await openStockDifferences(w.pool);
+                /stockDifference\.notOpen/u,
+              );
+            } finally {
+              await c.account(false);
+              await openStockDifferences(w.pool);
+            }
+            await c.agree('while it was closed', 1869, 0);
           },
         );
 
@@ -84,7 +87,6 @@ test(
           await assert.rejects(
             c.confirm(first, null),
             /Nobody has read yet what this would book/u,
-            'a count was booked without its figures',
           );
           await c.agree('after a yes to nothing', 1869, 0);
         });

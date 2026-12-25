@@ -490,5 +490,7 @@ The owner was asked which account takes a counted difference and scrap, with the
   posting rule may name it.
 - Missing: at the item's average cost, the relief a shipment takes. Found: at that same average; without one, at a cost
   that a person who may read item costs states and confirms. Never 0.00 unless somebody says 0.
-- Booked on the day it is posted; the day it was counted stands beside it. A closed day refuses it: nothing is held.
+- A count is booked on the day it is posted, and the day it was counted stands beside it; scrap and damage on the day the
+  document states. A closed day refuses it: nothing is held.
+- Refused until the installer opens it by name with the ruling (`staff open-kinds stockDifferences`).
 - **Not approved:** a difference on a supplier bill, and opening stock.
