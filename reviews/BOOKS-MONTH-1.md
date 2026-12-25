@@ -1,5 +1,37 @@
 Verdict: REVISE
-97b034cf2b1bc9e1c5b730e658f84b68237533e5
+9e287d4b8901bf9e73de017502b0ca48a99ce580
+
+# Round 2
+Read: the lane's commits after 97b034cf2, to the tip 9e287d4b8 (one test commit after 38c4e07e7). Reading only; nothing was run.
+B1 is closed for both examples of round 1. One gap of the same kind remains, and the repair itself made it easier to fall into. It is one line and one test.
+
+## Blocking
+**B2. A change that starts IN the month of an agreed later change, or after it, still replaces it without a word, now with an amount nobody typed.**
+Where: `packages/canonical-model/src/monthly-books.ts:358-359` lists a month only when the change that stands there begins AFTER the first month typed (`holds!.from > next.from`). For a stop the same line counts its own month too. And `apps/web/src/surface-runtime.ts` (`opens = spokenIn(repeat.versions, first)`) now fills the form with the amounts of the first open month; round 1's form took those of the last version.
+Example: rent 2,000.00 all year, 2,200.00 agreed from September. In April somebody only wants the 5th as the day from September on. The form opens with April's 2,000.00. They type "From September", day 5, and press. No question is asked: September to December are now 2,000.00, 800.00 too little in all. From October it is the same: 600.00. In round 1 this very press kept 2,200.00.
+What softens it: the amount stands in the form, and the page tells the truth afterwards ("Changed from September ... CAD 2,000.00"). But the lane was asked that a change which reaches a later change says so and waits, and this one does not.
+Smallest repair: give `undoneMonths` the month the form opened with, and list a month whenever another version than that month's stands there (`holds.version !== versionFor(versions, open)?.version`) and the result differs. Raising 2,200.00 to 2,300.00 from September then asks one more yes, which is right.
+Tests: September and October in `test/unit/monthly-books.test.ts`, with 2,200.00 against 2,000.00 for four and three months; one press through the form. Control: put `holds!.from > next.from` back.
+
+## B1, as asked
+- **Stop of June, change of April:** the form opens with May as the last month and the stop stays. With December typed, seven months are listed ("stopped as it is set up, CAD 2,100.00 on 1 June 2027 with this change") and nothing is kept before the second yes. **Increase of September, change of April:** four months at 2,200.00 against 2,100.00 are listed; ended in August, the four lost months are listed as "nothing".
+- **Page and database agree afterwards.** `spokenIn` is the rule of `ledger_repeat_take` (the last version written among those that began), and `setUpWords` now prints only the months each version speaks for. I worked through stop, change before it, second change over it, and a restart after it: words, months and database are the same.
+- **Two people, or an old yes.** The yes carries the version that was read; the database refuses any other (`ledger.repeatChanged`), and the page that comes back holds no yes, so the question is asked anew. The same yes sent twice is one version.
+- **Doors.** Only this page calls `put`; no assistant tool, API, import or step does. The database itself does not ask for the second yes: whoever adds a door must bring the question along.
+- **The daily run drafts nothing.** Nothing but a press reaches `ledger_repeat_take`. The owner's question stands unanswered at the top of the record, as it should.
+
+## The smaller points of round 1
+Closed: a journal set up twice is named, also from a draft it made, and needs its own yes; months before the books start are named and block nothing; "the first 50 of 51"; a payment date after today; "Removed"; the advice for an inactive account; hidden fields are not named; ten years; one account for each run; "Suppliers and costs owed". No repair refuses something that worked before, and none can post twice.
+Still open, not blocking:
+1. **The full run was not measured, or the figure is not written down.** Neither the record nor a test names 10 payments with 50 bills against the 15 seconds of the review. The note asked for it.
+2. The record still says "Status: DESIGN (building)" and describes neither round.
+3. Two people who set up the same journal at the same moment both pass: the check reads before the write and the key is one form's. Both then stand on the page, so it is seen. A check inside `ledger_repeat_put` would close it.
+4. "1 more are counted above" should be "1 more is counted".
+
+## Tests and controls
+All 20 `original` texts of BOOKS-MONTH-1 and all of LEDGER-ENTRIES-1 match exactly once at this tip. The three new ones (words, second yes, another company's bill) remove what they name, and their expected texts stand in the tests. The other company's bill is now sent twice, alone and slipped into a yes: refused, still "40 open", nothing paid. The company control of the repeating journal is better than before: it uses a month that was never made. Amounts and dates are exact.
+
+# Round 1 (at 97b034cf2)
 
 Read at 97b034cf2 against 50bda0f31 (five commits). Reading only; nothing was run. One blocking defect, in the journal that repeats. No blocking defect found in the payment run, the widened plan or the cash flow statement.
 
