@@ -1867,7 +1867,8 @@ export function limitedSlipQuantity(
 /** TAKE-QUANTITY-1: the Take step's one optional input beside the record:
  * `[{lineId, quantity}]`. A runtime input, never part of a release. */
 export const LINE_STOCK_QUANTITIES = 'quantities';
-/** DROP-SHIP-1: the arrival whose goods leave on this slip as they come. */
+/** DROP-SHIP-1: the arrival whose goods leave on this slip as they come; on a
+ * Put back, the document that sends them back to the supplier with it. */
 export const LINE_STOCK_DELIVERED_WITH = 'deliveredWith';
 /**
  * RETURN-PART-2: the Put back step's inputs beside the record and

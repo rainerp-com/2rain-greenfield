@@ -565,7 +565,13 @@ export type StaffDocumentProposal =
   | { status: 'noLimit' | 'limitReached' };
 
 /** Boxes of "Add to a record type" that wait for a name of their own. */
-const STOCK_BOXES = ['finishedGoods', 'goodsBack'] as const;
+const STOCK_BOXES = ['finishedGoods', 'goodsBack', 'direct'] as const;
+/** DROP-SHIP-1: the name a deployment opens each of them by. */
+const PART_OF = {
+  finishedGoods: 'finishedGoods',
+  goodsBack: 'goodsBack',
+  direct: 'directDelivery',
+} as const;
 
 // Same permission predicate as staff_propose_customization. The switch checks
 // eligibility only. On opening the Builder, match the active, verified revision
@@ -895,7 +901,8 @@ export function staffFieldPreview(
           ...offer,
           ...Object.fromEntries(
             STOCK_BOXES.filter(
-              (box) => offer[box]?.state === 'offered' && !opened?.has(box),
+              (box) =>
+                offer[box]?.state === 'offered' && !opened?.has(PART_OF[box]),
             ).map((box) => [box, closed]),
           ),
         }));

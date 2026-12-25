@@ -307,6 +307,29 @@ export async function receivedNow(
   );
   return rows[0]?.at.toISOString() ?? null;
 }
+/** The moment on the document that sends goods of a delivery back. */
+export async function sentBackAt(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  catalog: unknown,
+  take: string,
+  documentId: string,
+  company: string,
+): Promise<string | null> {
+  const bound = directBounds(catalog).find((b) => b.take === take);
+  const own = bound?.read.sentBack;
+  if (!bound?.sendBack || !own) return null;
+  const storage = new LineStockStorage(target);
+  const header = storage.entity(own.entityId);
+  const { effectiveAt } = rolesOf(catalog, bound.sendBack.operationId);
+  const { rows } = await client.query<{ at: Date | null }>(
+    `SELECT ${storage.column(header, effectiveAt!)} AS at FROM ${storage.table(header)}
+      WHERE ${storage.id(header)} = $1 AND ${storage.company(header)} = $2::uuid
+        AND ${storage.archived(header)} IS NULL`,
+    [documentId, company],
+  );
+  return rows[0]?.at?.toISOString() ?? null;
+}
 const quoted = (
   entity: StorageTargetPayloadV1['entities'][number],
   fieldId: string,
@@ -630,6 +653,7 @@ async function readTakenBack(
               operationId: undo.draft,
               input: {
                 recordId: slipId,
+                deliveredWith: recordId,
                 ...(undo.answers && { sendAgain: true }),
               },
             },

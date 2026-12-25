@@ -355,6 +355,38 @@ export async function stockCostUnseen(
 }
 
 /**
+ * DROP-SHIP-1: goods that leave with the arrival that brings them are booked
+ * after it, also where both fall on one tick of the clock. Under the module
+ * role; any other document keeps the instant it was given.
+ */
+export async function afterItsArrival(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  ctx: TrustedRequestContext,
+  lines: readonly DocumentStockLine[],
+  instant: string,
+): Promise<string> {
+  const from = lines.flatMap(({ deliveredWith }) => deliveredWith ?? []);
+  if (!from.length) return instant;
+  const movement = storage.entities.find((e) => e.factStorage);
+  const column = (local: string) =>
+    quote(
+      movement?.columns.find((c) =>
+        c.canonicalFieldId?.endsWith(`:field.inventory_movement_${local}`),
+      )?.physicalName ?? unavailable(),
+    );
+  const { rows } = await client.query<{ at: Date | null }>(
+    `SELECT max(${column('recorded_at')}) AS at FROM north_star_module.${quote(movement?.physicalTableName ?? unavailable())}
+      WHERE tenant_id=$1 AND environment_id=$2 AND ${column('source_line')}=ANY($3::text[])`,
+    [ctx.tenantId, ctx.environmentId, from],
+  );
+  const came = rows[0]?.at;
+  return came && came.valueOf() >= Date.parse(instant)
+    ? new Date(came.valueOf() + 1).toISOString()
+    : instant;
+}
+
+/**
  * DROP-SHIP-1: for each line that goes straight to the customer, the movement
  * that brought it in. Both belong to this very transaction, so nobody ever had
  * the goods on a shelf, and what they cost is what they came at. A slip that

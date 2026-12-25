@@ -8,6 +8,7 @@ import { itemMergedSentence } from './inventory-posting-error.js';
 import { stockInBooks } from './record-merge-carry.js';
 import { mergedInto } from './record-merge-state.js';
 import {
+  afterItsArrival,
   readStockCosts,
   stockCostUnseen,
 } from './document-stock-cost-inputs.js';
@@ -296,7 +297,19 @@ export class DocumentStockExecutor {
       entity.entityId,
       recordId,
     );
-    const recordedAt = this.service.currentInstant();
+    const recordedAt = image.lines.some((l) => l.deliveredWith)
+      ? await withRecordWrite(this.service.pool, request.context, (client) =>
+          withModuleRuntimeRole(client, () =>
+            afterItsArrival(
+              client,
+              this.storage,
+              request.context,
+              image.lines,
+              this.service.currentInstant(),
+            ),
+          ),
+        )
+      : this.service.currentInstant();
     const proposed = image.lines.map((l) => ({
       id: l.id,
       item: l.itemId,

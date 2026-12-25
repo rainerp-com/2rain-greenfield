@@ -99,6 +99,7 @@ import {
 import {
   readDelivery,
   receivedNow,
+  sentBackAt,
   type DeliveredLine,
 } from './direct-delivery.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
@@ -1272,8 +1273,9 @@ function draftExecutor(
       Object.keys(input).some(
         (key) =>
           key !== 'recordId' &&
+          key !== LINE_STOCK_DELIVERED_WITH &&
           !(take
-            ? key === LINE_STOCK_QUANTITIES || key === LINE_STOCK_DELIVERED_WITH
+            ? key === LINE_STOCK_QUANTITIES
             : parts && LINE_STOCK_PUT_BACK_KEYS.includes(key)),
       ) ||
       typeof (input as { recordId?: unknown }).recordId !== 'string'
@@ -1449,8 +1451,7 @@ function draftExecutor(
       ];
       if (
         deliveredWith !== undefined &&
-        (originalGet ||
-          quantities ||
+        (quantities ||
           typeof deliveredWith !== 'string' ||
           !binding.host.orderedOn?.direct ||
           !recordWriterAttempt(ctx.pool, r.context)?.whole)
@@ -1564,7 +1565,23 @@ function draftExecutor(
             ...(answers && { back: answers }),
           };
           drafted = await withModuleRuntimeRole(client, async () => {
-            if (originalGet) return draftPutBack(client, input, sourceId);
+            if (originalGet) {
+              // The goods come off the slip at the moment they go back.
+              const sent =
+                typeof deliveredWith === 'string'
+                  ? await sentBackAt(
+                      client,
+                      target,
+                      catalog,
+                      take,
+                      deliveredWith,
+                      company,
+                    )
+                  : now;
+              return sent
+                ? draftPutBack(client, { ...input, now: sent }, sourceId)
+                : refuse(ONLY_WITH_ITS_ARRIVAL);
+            }
             if (typeof deliveredWith !== 'string')
               return draftTake(client, input);
             const delivery = await readDelivery(

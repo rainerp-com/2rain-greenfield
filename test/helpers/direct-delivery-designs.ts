@@ -5,8 +5,10 @@ import {
   entity,
   field,
   JOB,
+  orderingChange,
   withGoodsBack,
   withOrderingFor,
+  withoutOrderingFor,
   type Json,
 } from './part-for-record-designs.js';
 import { firstPartyAuthored } from './customization-fixture.js';
@@ -47,4 +49,25 @@ export function withDirect(
 ): Json {
   const base = withoutDirect(holding, application);
   return changed(base, directChange(base));
+}
+
+export const CUSTOMER_BILL = 'custom_customer_bill';
+/**
+ * The same with a price for each unit, billed for what was taken: what an
+ * owner ticks for a wholesaler's orders. No choice of DROP-SHIP-1 is in it.
+ */
+export function withBilledLines(): Json {
+  const base = withoutOrderingFor(false, firstPartyAuthored, {
+    columns: [
+      { label: 'Price', format: 'money' },
+      { label: 'Charge', format: 'money' },
+    ],
+    invoice: {
+      label: 'Customer bill',
+      amountLabel: 'Charge',
+      priceLabel: 'Price',
+      prefix: 'CB',
+    },
+  });
+  return withSite(withGoodsBack(changed(base, orderingChange(base))));
 }

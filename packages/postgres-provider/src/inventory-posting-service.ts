@@ -4,7 +4,10 @@ import {
   RETURN_VALUE_SENTENCE,
   VOID_VALUE_SENTENCE,
 } from './document-stock-back-cost.js';
-import { readStockCosts } from './document-stock-cost-inputs.js';
+import {
+  afterItsArrival,
+  readStockCosts,
+} from './document-stock-cost-inputs.js';
 import type { FrozenCost } from './document-stock-cost.js';
 import type { CostMovement } from './inventory-valuation.js';
 import { ModuleRuntimeInterpreterError } from './module-runtime-interpreter.js';
@@ -2367,7 +2370,7 @@ export class PostgresInventoryPostingService {
       // UNIT-STOCK-2: with no stated time, a hand-over's stock moves at the
       // booking event's own instant, never at a second clock's: near midnight
       // two clocks could name two business days.
-      const recordedAt =
+      let recordedAt =
         booking &&
         isUnitTransfer(posting) &&
         posting.unit.subject.effectiveAt === null
@@ -2379,6 +2382,17 @@ export class PostgresInventoryPostingService {
               ),
               isMerge(posting) ? posting.merge.carry?.recordedAt : undefined,
             );
+      if (documentImage?.lines.some((line) => line.deliveredWith)) {
+        await assumeModuleRole(client);
+        recordedAt = await afterItsArrival(
+          client,
+          this.registration.storageTarget,
+          context,
+          documentImage.lines,
+          recordedAt,
+        );
+        await resetModuleRole(client);
+      }
       if (isUnitTransfer(posting) && posting.unit.subject.effectiveAt === null)
         posting = {
           ...posting,
@@ -13478,6 +13492,8 @@ const STOCK_BOOKS_REFUSALS: Readonly<Record<string, string>> = {
     'Choose a stock posting date on or after the release of the earlier stock journal.',
   'stockAccounting.receiptInUse':
     'Return outstanding shipments and release held postings for these items before reversing the receipt.',
+  'stockAccounting.deliveredCost':
+    'Goods that go straight to the customer leave at exactly what they came at, in the step that receives them. Read the arrival again and confirm it again.',
   'stockAccounting.costHoldRefused':
     'Enter the actual unit cost and one known currency for every line before receiving into the books.',
   'stockAccounting.partialReversal':

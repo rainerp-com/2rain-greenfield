@@ -1,0 +1,324 @@
+/**
+ * DROP-SHIP-1 on PostgreSQL: every way to the goods of a line that the supplier
+ * delivers to the customer. Nothing of it is held, taken from the shelf or put
+ * on it; an order that delivers has one address; a delivery is recorded whole
+ * or not at all, once, whoever presses at the same moment; what the customer
+ * brings back comes to our shelf at its cost.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
+import { DIRECT, withDirect } from '../helpers/direct-delivery-designs.js';
+import {
+  directSteps,
+  RECEIVE,
+  refusal,
+  SEND_BACK,
+  STOCK,
+} from '../helpers/direct-delivery-world.js';
+import {
+  ARRIVAL,
+  entity,
+  JOB,
+  ORDER,
+} from '../helpers/part-for-record-designs.js';
+import {
+  partForRecordWorld,
+  type PartForRecordWorld,
+} from '../helpers/part-for-record-world.js';
+
+/** The page's times are whole minutes, and stock that moved just now stands
+ * before what comes after it: wait until the next one has begun. */
+async function nextMinute(w: PartForRecordWorld): Promise<string> {
+  await sleep(60_500 - (Date.now() % 60_000));
+  return w.now(0).civil;
+}
+
+test(
+  'DROP-SHIP-1: every way to goods that go straight to the customer',
+  { timeout: 900_000 },
+  async (t) => {
+    // This owner's jobs also hold stock when they are opened.
+    const authored = withDirect(true);
+    await withEphemeralPostgres(
+      'direct-delivery-doors',
+      async ({ connection, pool }) => {
+        const w = await partForRecordWorld(
+          authored,
+          'direct-delivery-doors',
+          connection,
+          pool,
+        );
+        const d = directSteps(w, pool);
+        const stocked = async (sku: string, quantity: string, cost: string) => {
+          const item = await w.item(sku);
+          const order = await w.order(`${sku} shelf`, [{ item, quantity }]);
+          await w.receive(
+            await w.arrival(`${sku} truck`, order.recordId, [
+              { item, quantity, origin: order.lines[0]!, cost },
+            ]),
+          );
+          return item;
+        };
+        /** An open order of the lines' own quantities, and its arrivals. */
+        const ordered = async (
+          name: string,
+          item: string,
+          lines: readonly (readonly [string, string])[],
+        ) => {
+          const order = await w.order(
+            name,
+            lines.map(([line, quantity]) => ({ item, quantity, for: line })),
+          );
+          const truck = (quantities: readonly string[], cost = '80') =>
+            w.arrival(
+              `${name} truck`,
+              order.recordId,
+              quantities.map((quantity, k) => ({
+                item,
+                quantity,
+                origin: order.lines[k]!,
+                cost,
+              })),
+            );
+          return { ...order, truck };
+        };
+        const deliver = async (arrival: string) =>
+          d.confirm(RECEIVE, await d.review(RECEIVE, arrival));
+        try {
+          await t.test(
+            'opening holds nothing, and Take takes nothing',
+            async () => {
+              const item = await stocked('BENCH', '5', '50');
+              const job = await d.job('Job T', [
+                [item, '2', true],
+                [item, '1', false],
+              ]);
+              assert.equal(await w.heldFor(job.lines[0]!), 0);
+              assert.equal(await w.heldFor(job.lines[1]!), 1);
+              assert.match(
+                await refusal(
+                  w.press(STOCK.takeOperationId, {
+                    recordId: job.recordId,
+                    quantities: [{ lineId: job.lines[0]!, quantity: '1' }],
+                  }),
+                ),
+                /Line 1: the supplier delivers this line to the customer/u,
+              );
+              await w.confirmTake(await w.takeSlip(job.recordId));
+              assert.equal(
+                await d.onHand(item),
+                4,
+                'the direct line was taken',
+              );
+              assert.match(
+                await refusal(w.takeSlip(job.recordId)),
+                /What is still open is delivered by the supplier/u,
+              );
+              // A slip never names an arrival by hand.
+              assert.match(
+                await refusal(
+                  w.press(STOCK.takeOperationId, {
+                    recordId: job.recordId,
+                    deliveredWith: crypto.randomUUID(),
+                  }),
+                ),
+                /only with the arrival that brings them/u,
+              );
+            },
+          );
+
+          await t.test('a mark that is set lets the hold go', async () => {
+            const item = await stocked('CHAIR', '3', '20');
+            const job = await d.job('Job M', [[item, '2', false]], false);
+            const order = await ordered('Order M', item, [
+              [job.lines[0]!, '2'],
+            ]);
+            // While an order still brings it, the mark stays what it is.
+            assert.match(
+              await refusal(
+                d.change(`${JOB}_lines`, job.lines[0]!, { [DIRECT]: true }),
+              ),
+              /on an order that has not come yet/u,
+            );
+            await w.receive(await order.truck(['2'], '20'));
+            assert.equal(await w.heldFor(job.lines[0]!), 2);
+            await d.change(`${JOB}_lines`, job.lines[0]!, { [DIRECT]: true });
+            assert.equal(await w.heldFor(job.lines[0]!), 0);
+          });
+
+          await t.test('one order, one address', async () => {
+            const item = await w.item('DESK');
+            const a = await d.job(
+              'Job A',
+              [
+                [item, '1', true],
+                [item, '1', false],
+              ],
+              false,
+            );
+            const b = await d.job('Job B', [[item, '1', true]]);
+            const mixed =
+              /An order that the supplier delivers to the customer has one address/u;
+            for (const [name, other] of [
+              ['another record', b.lines[0]!],
+              ['a line for the shelf', a.lines[1]!],
+            ] as const)
+              assert.match(
+                await refusal(
+                  ordered(`Order ${name}`, item, [
+                    [a.lines[0]!, '1'],
+                    [other, '1'],
+                  ]),
+                ),
+                mixed,
+                name,
+              );
+            assert.match(
+              await refusal(
+                w.order('Order free', [
+                  { item, quantity: '1', for: a.lines[0]! },
+                  { item, quantity: '1' },
+                ]),
+              ),
+              mixed,
+            );
+          });
+
+          await t.test('refused in words, and nothing is written', async () => {
+            const item = await w.item('LAMP');
+            const job = await d.job('Job R', [[item, '2', true]]);
+            const order = await ordered('Order R', item, [
+              [job.lines[0]!, '3'],
+            ]);
+            const truck = await order.truck(['3']);
+            assert.match(
+              await refusal(d.review(RECEIVE, truck)),
+              /Line 1 of Job R still needs 2, not 3\..*Nothing was received/u,
+            );
+            await w.move(JOB, job.recordId, 'cancel');
+            assert.match(
+              await refusal(d.review(RECEIVE, truck)),
+              /Job R has ended, so nothing can be delivered for it/u,
+            );
+            assert.equal(await d.onHand(item), 0);
+            assert.deepEqual(await d.moved(item), []);
+          });
+
+          await t.test('two people, one delivery', async () => {
+            const item = await stocked('SHELF', '5', '50');
+            const job = await d.job('Job P', [[item, '1', true]]);
+            const order = await ordered('Order P', item, [
+              [job.lines[0]!, '1'],
+            ]);
+            const truck = await order.truck(['1']);
+            const read = [
+              await d.review(RECEIVE, truck),
+              await d.review(RECEIVE, truck),
+            ];
+            const pressed = await Promise.allSettled(
+              read.map((one) => d.confirm(RECEIVE, one)),
+            );
+            assert.equal(
+              pressed.filter(
+                (p) =>
+                  p.status === 'fulfilled' && p.value.outcome === 'succeeded',
+              ).length,
+              1,
+              JSON.stringify(pressed),
+            );
+            assert.equal((await d.slips(job.recordId)).length, 1);
+            assert.equal(await d.onHand(item), 5);
+            assert.deepEqual(
+              (await d.moved(item)).map((m) => m.delta),
+              ['5', '1', '-1'],
+            );
+          });
+
+          await t.test(
+            'what changed since it was read is not carried out',
+            async () => {
+              const item = await w.item('STOOL');
+              const job = await d.job('Job C', [[item, '2', true]]);
+              const order = await ordered('Order C', item, [
+                [job.lines[0]!, '2'],
+              ]);
+              const truck = await order.truck(['1']);
+              const read = await d.review(RECEIVE, truck);
+              // A yes without its second half is no yes.
+              const { bothHalves, ...own } = read.review.input
+                .arguments as Record<string, string>;
+              assert.equal(typeof bothHalves, 'string');
+              await assert.rejects(
+                d.confirm(RECEIVE, {
+                  ...read,
+                  review: {
+                    ...read.review,
+                    input: { ...read.review.input, arguments: own },
+                  },
+                }),
+              );
+              await w.move(JOB, job.recordId, 'cancel');
+              await assert.rejects(d.confirm(RECEIVE, read));
+              assert.deepEqual(await d.moved(item), []);
+              assert.deepEqual(await d.slips(job.recordId), []);
+            },
+          );
+
+          await t.test(
+            'taken back whole; brought back to the shelf',
+            async () => {
+              const item = await stocked('TABLE', '5', '50');
+              const job = await d.job('Job B2', [[item, '4', true]]);
+              const order = await ordered('Order B2', item, [
+                [job.lines[0]!, '4'],
+              ]);
+              const first = await order.truck(['2']);
+              await deliver(first);
+              const part = await w.sendBack(first, order.lines, ['1']);
+              assert.match(
+                await refusal(d.review(SEND_BACK, part)),
+                /takes all of it back: state every line with its whole quantity/u,
+              );
+              const whole = await w
+                .sendBack(first, order.lines, ['2'])
+                .catch(() => null);
+              assert.equal(whole, null, 'more went back than came');
+              assert.equal(await d.onHand(item), 5);
+
+              // The customer brings one of two back: at 80.00, to our shelf.
+              const [slip] = await d.slips(job.recordId);
+              const back = w.succeeded(
+                await w.press(STOCK.putBackOperationId, { recordId: slip!.id }),
+              ).recordId;
+              await w.posted(STOCK.returnOperationId, back);
+              assert.equal(await d.onHand(item), 7);
+              assert.deepEqual(
+                await d.cents(item),
+                [250, 160, -160, 160],
+                'it came back at another cost than it was delivered at',
+              );
+              assert.equal(await w.heldFor(job.lines[0]!), 0);
+              // Now it lies here, and goes back like any goods received.
+              const now = await w.sendBack(first, order.lines, ['1'], {
+                schemaVersion: 'northstar.date-time-value/v1',
+                civil: await nextMinute(w),
+              });
+              await w.confirmSent(now);
+              assert.equal(await d.onHand(item), 6);
+              assert.deepEqual((await d.cents(item)).at(-1), -80);
+            },
+          );
+          assert.ok(ARRIVAL && ORDER);
+        } finally {
+          await w.runtime.close();
+        }
+      },
+      LINEAGE_INSTALL_VOLUME,
+    );
+  },
+);

@@ -11,6 +11,14 @@
 --    arrival's entry and the two of the undo, only for items the plan holds. What such an entry
 --    locks beside them is locked before the plan: an arrival writes new clearing rows, its undo
 --    holds them by 1.
+-- 3. north_star_internal.stock_ship_relief: what a slip at cost takes out of the books is still what
+--    the shared allocation of 0299 says, the average, but for a slip whose every line names the
+--    line of an arrival: it takes exactly the cents, unit cost and quantity that line brought in
+--    this very transaction, the same item at the same place, each line of it once. A slip that
+--    names an arrival of an earlier transaction is refused: its goods lie in stock. 0299's
+--    function keeps its text and its privileges under another name.
+-- 4. north_star_internal.staff_part_waits: 0303's text, and this part of a design stays closed in the
+--    signed-in Builder until a deployment opens it by its name, directDelivery (0289).
 -- No table, account, ledger role, right or grant to a person.
 
 CREATE FUNCTION platform.delivery_undo_hold(company uuid, slip_lines uuid[], customer_lines uuid[], arrival_lines uuid[])
@@ -79,3 +87,63 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     FROM north_star_internal.ledger_entry_plans s WHERE (s.tenant_id, s.environment_id, s.planned_xact) =
       (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), pg_current_xact_id())
       AND s.began_at = transaction_timestamp() $$;
+
+ALTER FUNCTION north_star_internal.stock_ship_relief(uuid, uuid, uuid, uuid) RENAME TO stock_ship_relief_average;
+CREATE FUNCTION north_star_internal.stock_ship_relief(t uuid, e uuid, c uuid, tx uuid) RETURNS text
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE named bigint; lines bigint; cur text; paired bigint; BEGIN
+  IF t IS DISTINCT FROM north_star_internal.trusted_tenant_id() OR e IS DISTINCT FROM north_star_internal.trusted_environment_id()
+    THEN RAISE EXCEPTION 'stockAccounting.costHoldRefused'; END IF;
+  -- The lines the person confirmed; the kernel compared them with the stored slip (0099).
+  SELECT count(*) FILTER (WHERE l ? 'deliveredWith'), count(*) INTO named, lines
+    FROM platform.inventory_document_grants g CROSS JOIN LATERAL jsonb_array_elements(g.reviewed->'lines') l
+    WHERE (g.tenant_id, g.environment_id, g.company_id, g.transaction_id) = (t, e, c, tx) AND NOT g.reviewed ? 'originalTransaction';
+  IF coalesce(named, 0) = 0 THEN RETURN north_star_internal.stock_ship_relief_average(t, e, c, tx); END IF;
+  SELECT count(DISTINCT o.movement_id), min(k.currency) INTO paired, cur
+    FROM platform.inventory_document_grants g CROSS JOIN LATERAL jsonb_array_elements(g.reviewed->'lines') l
+    JOIN platform.inventory_movement_facts m ON (m.tenant_id, m.environment_id, m.company_id, m.transaction_id, m.source_line_id) =
+      (t, e, c, tx, (l->>'id')::uuid) AND m.effect = 'issue' AND m.disposition = 'complete'
+    JOIN platform.inventory_movement_facts o ON (o.tenant_id, o.environment_id, o.company_id, o.source_line_id) =
+      (t, e, c, (l->>'deliveredWith')::uuid) AND o.effect = 'receive' AND o.reversal_of_movement_id IS NULL
+      AND o.xmin = pg_current_xact_id()::xid AND o.disposition = 'complete'
+      AND (o.item_id, o.location_id, o.base_unit_id, o.quantity_delta, o.effective_at) =
+        (m.item_id, m.location_id, m.base_unit_id, -m.quantity_delta, m.effective_at) AND o.recorded_at < m.recorded_at
+    JOIN platform.inventory_cost_components k ON (k.tenant_id, k.environment_id, k.company_id, k.movement_id) = (t, e, c, m.movement_id)
+    JOIN platform.inventory_cost_components b ON (b.tenant_id, b.environment_id, b.company_id, b.movement_id, b.currency) =
+      (t, e, c, o.movement_id, k.currency) AND (b.minor_scale, b.minor_delta, b.unit_cost) = (k.minor_scale, -k.minor_delta, k.unit_cost)
+    WHERE (g.tenant_id, g.environment_id, g.company_id, g.transaction_id) = (t, e, c, tx);
+  IF named <> lines OR paired <> lines OR cur IS NULL OR (SELECT count(*) FROM platform.inventory_movement_facts m
+      WHERE (m.tenant_id, m.environment_id, m.company_id, m.transaction_id) = (t, e, c, tx)) <> lines
+    THEN RAISE EXCEPTION 'stockAccounting.deliveredCost'; END IF;
+  RETURN cur; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.stock_ship_relief(uuid, uuid, uuid, uuid) FROM PUBLIC;
+
+-- 0303's body whole, with the supplier's delivery to the customer among the parts opened by name.
+-- CREATE OR REPLACE keeps the grants.
+CREATE OR REPLACE FUNCTION north_star_internal.staff_part_waits(t uuid,e uuid,change jsonb) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT EXISTS (SELECT FROM (SELECT jsonb_path_exists(change,'$.**.gathers')
+        OR jsonb_path_exists(change,'$.**.ownLine') AS makes) held
+    CROSS JOIN LATERAL (VALUES ('finishedGoods',held.makes),
+      ('goodsBack',NOT held.makes AND jsonb_path_exists(change,'$.**.sendStockBack')),
+      ('approvalStock',jsonb_path_exists(change,'$.patches[*] ? (@.kind == "extendLifecycle").stock')),
+      ('pricedBy',jsonb_path_exists(change,'$.**.pricedBy')),
+      ('fillGaps',jsonb_path_exists(change,'$.**.gaps')),
+      ('approvalAmount',jsonb_path_exists(change,'$.** ? (@.kind == "requireApproval").steps')),
+      ('directDelivery',jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareLineStock").direct')),
+      ('roleChoices',jsonb_path_exists(change,'$.role.choices'))) part(name,stands)
+    WHERE part.stands AND part.name<>ALL(north_star_internal.staff_open_change_kinds(t,e)))
+    -- Parts of kinds the forms use that no form writes (0277, 0283): one press
+    -- for each linked record, shares, a credit for unused time, time that is not
+    -- charged; BATCH-268: booked hours that change, a hand-over or return put right, a rule that
+    -- prepares its own drafts. No name opens them inside a set. CLOCK-FIX-1: nor a credit for
+    -- corrected time, which only "Correct time" writes.
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareDocumentGeneration").**
+      ? (exists(@.perLinked) || exists(@.share) || @.kind == "unusedTime" || @.kind == "correctedTime")')
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addBookingSlotTasks").**
+      ? (exists(@.downTime) || exists(@.chargeStop) || exists(@.corrections) || exists(@.dates))')
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRatePlanVersion").**.prepared')
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareOpenItemPosting").spreadCosts')
+    -- LINK-DAYS-1: a customer link that stays open for days.
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareCustomerLink" && @.maximumLifetimeHours > 24)')
+$$;

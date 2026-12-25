@@ -1,0 +1,9 @@
+{
+  "packet": "DROP-SHIP-1",
+  "rationale": {
+    "unobserved": "DROP-SHIP-1 lets the supplier deliver what is ordered for a record's lines straight to the customer (`operations[].lineStock.host.orderedOn.direct`). An owner chooses it in the Builder; no first-party sample declares it, and its absence is every published design, whose arrivals go to a shelf. The binding, its refusals and its words are exercised in test/unit/direct-delivery.test.ts, the books to the cent in test/postgres/direct-delivery-money.test.ts, and every way to such goods in test/postgres/direct-delivery-doors.test.ts."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].lineStock.host.orderedOn.direct.$presence"
+  ]
+}

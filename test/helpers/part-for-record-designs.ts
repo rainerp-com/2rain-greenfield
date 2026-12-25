@@ -65,8 +65,11 @@ export function withoutOrderingFor(
   holding = false,
   /** HOLDS-HOME-1: the application they are made on. */
   application: unknown = firstPartyAuthored,
+  /** DROP-SHIP-1: the same jobs with more of the form's own choices. */
+  more: Partial<Parameters<typeof draftLinkedDocument>[4]> = {},
 ): Json {
   const jobs = drafted(application, 'Jobs', {
+    ...more,
     linesLabel: 'Parts',
     valueLabel: 'Needed',
     headerReference: { label: 'Customer', target: entity('party') },

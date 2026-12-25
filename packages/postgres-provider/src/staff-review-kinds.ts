@@ -229,6 +229,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   approvalAmount who approves depends on the amount
  * and ROLE-CHOICES-1, rights (migration 0301):
  *   roleChoices    what a company ticks for a role of its own
+ * and DROP-SHIP-1, stock and money (migration 0304):
+ *   directDelivery the supplier delivers to the customer: goods in and out at once
  */
 export const STAFF_PARTS_OPENABLE = Object.freeze([
   'finishedGoods',
@@ -239,6 +241,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'stockDifferences',
   'approvalAmount',
   'roleChoices',
+  'directDelivery',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 
@@ -257,6 +260,13 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
         one.kind === 'extendLifecycle' && one.stock !== undefined,
     )
       ? ['approvalStock' as const]
+      : []),
+    ...(Array.isArray(members) &&
+    members.some(
+      (one: { kind?: unknown; direct?: unknown }) =>
+        one.kind === 'declareLineStock' && one.direct !== undefined,
+    )
+      ? ['directDelivery' as const]
       : []),
     ...(carries(change, 'pricedBy') ? ['pricedBy' as const] : []),
     ...(carries(change, 'gaps') ? ['fillGaps' as const] : []),

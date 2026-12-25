@@ -133,7 +133,10 @@ export function directSteps(w: PartForRecordWorld, pool: Pool) {
       r.sourceEntityId === STOCK.slipEntityId &&
       r.targetEntityId === entity(JOB),
   )!.relationColumn.physicalName;
-  const stage = slipEntity.derivedStateFields[0]!.physicalName;
+  const stage = [
+    ...slipEntity.columns.map((c) => [c.canonicalFieldId, c.physicalName]),
+    ...slipEntity.derivedStateFields.map((c) => [c.fieldId, c.physicalName]),
+  ].find(([id]) => id?.includes(':derived_state_field.'))?.[1];
   const slips = async (jobId: string) =>
     (
       await pool.query<{ id: string; state: string }>(

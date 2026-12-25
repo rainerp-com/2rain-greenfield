@@ -6112,13 +6112,8 @@ function assertClosedOperationArguments(
   const admitted = new Set(contract.closedArgumentKeys);
   // TAKE-QUANTITY-1: a Take draft (the only operation with this binding) may
   // name what to take per line. Its executor checks every entry.
-  if ('lineStock' in definition && definition.lineStock) {
+  if ('lineStock' in definition && definition.lineStock)
     admitted.add(LINE_STOCK_QUANTITIES);
-    // DROP-SHIP-1: only inside the press that receives this arrival; its
-    // executor asks the database whether it is.
-    if (definition.lineStock.host.orderedOn?.direct)
-      admitted.add(LINE_STOCK_DELIVERED_WITH);
-  }
   // COUNT-BOOKS-1: the figures read before a count or adjustment is posted,
   // and the costs stated for goods found. Its executor checks every entry.
   if (postsStockDifference(definition)) admitted.add(STOCK_DIFFERENCE_INPUT);
@@ -6143,6 +6138,19 @@ function assertClosedOperationArguments(
     )
   )
     for (const key of LINE_STOCK_PUT_BACK_KEYS) admitted.add(key);
+  // DROP-SHIP-1: the slip, or the Put back, that is one half of a delivery. The
+  // executor asks the database whether the other half belongs to this press.
+  if (
+    definition.effect.kind === 'registeredCapabilityEffect' &&
+    definition.effect.capability.targetId === LINE_STOCK_DRAFT_CAPABILITY &&
+    catalog.some(
+      (take) =>
+        'lineStock' in take &&
+        take.lineStock?.host.orderedOn?.direct !== undefined &&
+        take.permissionId === definition.permissionId,
+    )
+  )
+    admitted.add(LINE_STOCK_DELIVERED_WITH);
   // COMPANY-RULES-1: what the rules read, bound by the yes to such an action.
   if (
     declaresLinkedStep(definition) &&
