@@ -273,7 +273,7 @@
         {
           "file": "test/postgres/cash-flow.test.ts",
           "name": "a voided payment is taken off where it stood",
-          "expected": "."
+          "expected": "the payment does not stand where it was made"
         }
       ]
     },

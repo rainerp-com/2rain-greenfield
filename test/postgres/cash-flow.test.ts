@@ -210,12 +210,11 @@ test(
           'a voided payment is taken off where it stood',
           async () => {
             const recordId = await paid('60', inside);
-            assert.deepEqual(rows((await page()).html)[1], [
-              'Suppliers and costs owed',
-              '0.00',
-              '235.00',
-              '-235.00',
-            ]);
+            assert.deepEqual(
+              rows((await page()).html)[1],
+              ['Suppliers and costs owed', '0.00', '235.00', '-235.00'],
+              'the payment does not stand where it was made',
+            );
             const gone = await w.world.invoke(
               'custom_office_payment_action_void',
               { recordId, expectedRevision: 2, arguments: {} },
