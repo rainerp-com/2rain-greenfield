@@ -1,0 +1,41 @@
+# BATCH-271 and BATCH-272, notes for the two joining lanes (BINDING, grows; read again after every piece)
+Order: accepted pieces first, crossings below, migrations in one queue from 0304 on (each lane wrote its own 0304), readers and shards at the end.
+## Pieces
+| Piece | Batch | State |
+|---|---|---|
+| HIRE-FAULTS-2 | 271 | ACCEPTED at b0bc1da5c; its six small points come after it |
+| BUDGET-CHARTS-1 | 271 | ACCEPTED at bbd2dc1e0; four small points in 067f2a9db |
+| MONEY-ASKS-1 | 271 | in review, second round |
+| BILLED-STANDS-1 | 271 | in review, second round |
+| SECTIONS-ONE-BILL-1 | 271 | in review, second round |
+| BOOKS-MONTH-1 | 271 | in review, second round |
+| SHOP-STOCK-1 | 271 | in review, second round |
+| WAITING-STOCK-1 | 271 | in review, second round |
+| LOOSE-ENDS-271 | 271 | in review, second round |
+| MADE-PLAN-1 | 271 | in review, second round |
+| PAPERS-LINKED-1 | 271 | in review, first round |
+| TAKEN-LINE-1 | 271 | being built |
+| MOVE-IN-1 | 271 | being built |
+| SMALL-GAPS-271 | 271 | being built |
+| DROP-SHIP-1 | 271 | being built |
+| FIRST-PAGE-1 | 271 | being built |
+| SALES-TAX-T4A | 272 | in review, third round |
+| SALES-TAX-T7A | 272 | in review, second round |
+| SALES-TAX-T8 | 272 | in review, second round |
+| SALES-TAX-T5 | 272 | being built |
+| JOB-MARK-1 | 272 | starts 04:49Z |
+## Crossings, each with a joined test
+- MONEY-ASKS-1 with BILLED-STANDS-1: a line kept as "not billed again" stands on a VOID invoice: it holds no cancel, no turning back, no close, and does not stop an earlier share from being voided. One shared question after the join.
+- HIRE-FAULTS-2: migration 0304 shared with LOOSE-ENDS-271, MONEY-ASKS-1, SECTIONS-ONE-BILL-1; render.ts with SECTIONS-ONE-BILL-1; refusal-sentences.ts with MONEY-ASKS-1.
+- TAKEN-LINE-1 with WAITING-STOCK-1: line-stock-hold.ts and the locks.
+- SALES-TAX-T7A with T8: the report reads printed tax and hand lines in T7A's stored shape.
+- SALES-TAX-T7A, T4A and T5 restate the same preview, assess and post functions: join by hand, last text first. T8 needs a joined test with a tax account that was changed (bill on 1300, account now 1310, credit).
+- SECTIONS-ONE-BILL-1 with BILLED-STANDS-1: docgen-bill.ts and the interpreter; both must find what belongs to a record the SAME way (record-above.ts): one shared function after the join, tested with a section moved to another job.
+- SECTIONS-ONE-BILL-1 with TAKEN-LINE-1 and WAITING-STOCK-1: ordered-for*.ts, component-registry.ts, the interpreter.
+- SHOP-STOCK-1 with MOVE-IN-1 and WAITING-STOCK-1: inventory-posting-service.ts.
+- T7A's restated posting functions keep calling open_item_post_facts (T4A), not the renamed inner one; rerun T4A's refusal tests on the joined tree; T4A and T7A both took reader 227.
+- T8 with T7A: tax claimed back by hand gets its own column in the report (T8 reads what T7A stores); T7A's credit must land on the account the bill used, the report cannot see it otherwise. OWNER of this at the join: the joining lane, with a joined test.
+- BUDGET-CHARTS-1: its 0304 restates staff_member_closed_part; renumbered, three older controls (BATCH-266 one, BATCH-268 two) and its own move with it. Every lane that closes a part restates the same function: one last text with all rows.
+- WAITING-STOCK-1: what TAKEN-LINE-1 frees goes through passOn; crossings also with SHOP-STOCK-1, MOVE-IN-1; PROOF-2 rows MAKE 24 (its shop names the first step) and REPAIR S32.
+- LOOSE-ENDS-271: docgen-time.ts with BILLED-STANDS-1, MONEY-ASKS-1; surface-composition.ts with BILLED-STANDS-1, SHOP-STOCK-1, SMALL-GAPS-271; line-host.test.ts with SMALL-GAPS-271; serving-gateways.ts with six lanes. After the join run every test that starts a clock.
+- MADE-PLAN-1: readers 227 to 229 collide with T4A, T7A; storedInvoiceLinesSql is shared: test with SECTIONS-ONE-BILL-1 and BILLED-STANDS-1; line-stock.ts with TAKEN-LINE-1, WAITING-STOCK-1.
