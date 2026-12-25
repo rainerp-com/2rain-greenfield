@@ -90,7 +90,7 @@
     {
       "name": "x22-refuse-valued",
       "claim": "An enrolled company refuses a valued adjustment before append.",
-      "file": "db/migrations/0299_stock_differences.sql",
+      "file": "db/migrations/0304_opening_stock.sql",
       "original": "IF effect IS DISTINCT FROM 'transfer' AND effect IS DISTINCT FROM 'receipt' THEN RAISE",
       "replacement": "IF false AND effect IS DISTINCT FROM 'transfer' AND effect IS DISTINCT FROM 'receipt' THEN RAISE",
       "test": {

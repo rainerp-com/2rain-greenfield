@@ -73,7 +73,7 @@
     {
       "name": "ship-books-movement-role",
       "claim": "Require the designated expense role on the booked shipment pair.",
-      "file": "db/migrations/0299_stock_differences.sql",
+      "file": "db/migrations/0304_opening_stock.sql",
       "original": "AND x.role_id='northstar.ledger:role.cost_of_sales'",
       "replacement": "AND x.role_id='northstar.ledger:role.expense'",
       "test": {
@@ -107,7 +107,7 @@
     {
       "name": "ship-books-zeroed",
       "claim": "Detect erased cost on both shipment and mirror despite a balanced net asset.",
-      "file": "db/migrations/0299_stock_differences.sql",
+      "file": "db/migrations/0304_opening_stock.sql",
       "original": "JOIN document_totals z ON z.transaction_id=f.transaction_id",
       "replacement": "JOIN document_totals z ON false AND z.transaction_id=f.transaction_id",
       "test": {
@@ -192,7 +192,7 @@
     {
       "name": "ship-books-specific",
       "claim": "Reconciliation names the specific broken pair before considering the whole transaction.",
-      "file": "db/migrations/0299_stock_differences.sql",
+      "file": "db/migrations/0304_opening_stock.sql",
       "original": "WHERE related.transaction_id=f.transaction_id",
       "replacement": "WHERE false AND related.transaction_id=f.transaction_id",
       "test": {

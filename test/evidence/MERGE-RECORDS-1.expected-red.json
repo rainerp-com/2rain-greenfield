@@ -762,7 +762,7 @@
     {
       "name": "merge-live-clause-lost",
       "claim": "A function the merge states again keeps every clause of its last live body. The mutant loses what goods sent back to a supplier added to the check of stock against the books.",
-      "file": "db/migrations/0299_stock_differences.sql",
+      "file": "db/migrations/0304_opening_stock.sql",
       "original": "    FROM facts f WHERE f.effect IN ('shipment','mergeOut','mergeIn','count','correction','adjustment') OR EXISTS (SELECT FROM north_star_internal.stock_sent_back(c) s WHERE s.movement_id=f.movement_id)",
       "replacement": "    FROM facts f WHERE f.effect IN ('shipment','mergeOut','mergeIn','count','correction','adjustment')",
       "test": {

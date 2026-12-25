@@ -44,7 +44,7 @@
     {
       "name": "count-books-cost-right",
       "claim": "Only a person who may read item costs states one, also past the page. The mutant does not ask when the document is posted.",
-      "file": "db/migrations/0299_stock_differences.sql",
+      "file": "db/migrations/0304_opening_stock.sql",
       "original": "IF coalesce(image->'foundCosts','{}')<>'{}' AND NOT shown THEN",
       "replacement": "IF false AND NOT shown THEN",
       "test": {
@@ -78,7 +78,7 @@
     {
       "name": "count-books-figures-changed",
       "claim": "The yes is to the figures that were read. The mutant books other figures under it.",
-      "file": "db/migrations/0299_stock_differences.sql",
+      "file": "db/migrations/0304_opening_stock.sql",
       "original": "THEN RAISE EXCEPTION 'stockDifference.changed'; END IF;\n  ELSE",
       "replacement": "THEN NULL; END IF;\n  ELSE",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "count-books-mirror",
       "claim": "A reversal books the exact opposite of the entry. The mutant books the same sides again.",
-      "file": "db/migrations/0299_stock_differences.sql",
+      "file": "db/migrations/0304_opening_stock.sql",
       "original": "'side',CASE l.side WHEN 'D' THEN 'C' ELSE 'D' END,'amount',l.amount) ORDER BY l.line_number) INTO legs\n      FROM platform.ledger_lines l WHERE (l.tenant_id",
       "replacement": "'side',l.side,'amount',l.amount) ORDER BY l.line_number) INTO legs\n      FROM platform.ledger_lines l WHERE (l.tenant_id",
       "test": {
@@ -173,7 +173,7 @@
     {
       "name": "count-books-booked-unit",
       "claim": "A count that costs money does not take a unit whose booking stands. The mutant takes it.",
-      "file": "db/migrations/0299_stock_differences.sql",
+      "file": "db/migrations/0304_opening_stock.sql",
       "original": "IF image->>'effect'<>'adjustment' THEN PERFORM north_star_internal.booking_stock_keep(",
       "replacement": "IF false THEN PERFORM north_star_internal.booking_stock_keep(",
       "test": {
@@ -207,7 +207,7 @@
     {
       "name": "count-books-closed",
       "claim": "Closed until the installer opens it by name: the database refuses every count, whoever writes it. The mutant does not ask.",
-      "file": "db/migrations/0299_stock_differences.sql",
+      "file": "db/migrations/0304_opening_stock.sql",
       "original": "IF NOT north_star_internal.stock_differences_open(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id()) THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -241,7 +241,7 @@
     {
       "name": "count-books-unread",
       "claim": "A yes sent without any figures is refused for what it is, before the first fact is written. The mutant writes on, and only the comparison of the figures stops it.",
-      "file": "db/migrations/0299_stock_differences.sql",
+      "file": "db/migrations/0304_opening_stock.sql",
       "original": "IF image->>'differenceDigest' IS NULL AND EXISTS",
       "replacement": "IF false AND EXISTS",
       "test": {
@@ -356,8 +356,8 @@
     {
       "name": "count-books-ledger-line",
       "claim": "The books are checked line by line: a difference that stands on another kind of account is found. The mutant compares the amount only.",
-      "file": "db/migrations/0299_stock_differences.sql",
-      "original": "(x.role_id,x.side,x.amount)=('northstar.ledger:role.stock_differences',CASE",
+      "file": "db/migrations/0304_opening_stock.sql",
+      "original": "(x.role_id,x.side,x.amount)=(CASE WHEN north_star_internal.stock_opening_booked(c,f.transaction_id)\n          THEN 'northstar.ledger:role.opening_balance' ELSE 'northstar.ledger:role.stock_differences' END,CASE",
       "replacement": "(x.side,x.amount)=(CASE",
       "test": {
         "files": ["test/postgres/count-books.test.ts"]

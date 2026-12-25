@@ -2399,11 +2399,17 @@ export class PostgresInventoryPostingService {
           command: {
             ...posting.command,
             countedAt: posting.command.effectiveAt,
-            // MOVE-IN-1: opening stock stands at the end of the day before the
-            // books start, so all that is dated later comes after it.
-            effectiveAt:
-              legacyApproval.openingAt ??
-              latest(recordedAt, posting.command.effectiveAt),
+            effectiveAt: latest(recordedAt, posting.command.effectiveAt),
+          },
+        };
+      // MOVE-IN-1: opening stock stands at the end of the day before the books
+      // start, so all that is dated later comes after it.
+      if (isStockCountPosting(posting) && legacyApproval?.openingAt)
+        posting = {
+          ...posting,
+          command: {
+            ...posting.command,
+            effectiveAt: legacyApproval.openingAt,
           },
         };
       parsed = posting.command;

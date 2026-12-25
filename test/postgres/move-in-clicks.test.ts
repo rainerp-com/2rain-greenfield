@@ -146,11 +146,10 @@ test(
         await o.press('Save draft');
         await issue(o);
         await applyTo(o, 'INV-71 · CAD 700.00', '100.00');
-        await o.home();
-        await o.open('Who owes us');
+        await o.visit(`${f.realm.erpOrigin}/?openAccounts=receivable`);
         const owed = await o.text();
         t.diagnostic('who owes us: ' + owed.slice(0, 1200));
-        assert.match(owed, /900\.00/u);
+        assert.match(owed, /Customer A 600\.00/u);
         mark('paid and credited');
 
         // Something is paid on it: it is not taken back. The other one is.
