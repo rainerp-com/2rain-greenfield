@@ -279,7 +279,7 @@
         {
           "file": "test/unit/linked-paper.test.ts",
           "name": "an amount in another currency than the paper is refused in words, wherever it stands",
-          "expected": "it is in USD and the paper is in CAD"
+          "expected": "Missing expected exception"
         }
       ]
     }

@@ -1,6 +1,6 @@
 # PAPERS-LINKED-1 — a paper shows what stands on linked records
 
-Status: BUILDING (gates running)
+Status: BUILDING, round 2 (gates running)
 CI tier: pending full
 Lane 2026-12-24, `packet/PAPERS-LINKED-1` from `packet/BATCH-270` b07ff7aaa. Critical: migration `0304_papers_linked` (rights and freshness of a printed file). Reader rung `LINKED_PAPER_SURFACE_READER` 223, shards 451, 452, 456: provisional. PROOF-2 list, MAKE 10 and 17.
 
@@ -11,22 +11,22 @@ Lane 2026-12-24, `packet/PAPERS-LINKED-1` from `packet/BATCH-270` b07ff7aaa. Cri
 
 ## Claims
 1. Sections 2,400.00, 1,500.00, 700.00 print with their lines and a sum of 4,600.00; with a discount of -30.00 the total on the paper is 4,570.00, the figure of the page. Nobody types it. A hire with its deliveries prints by the same code.
-2. The paper is read with the maker's rights. A table, a column, the lines or a figure they may not see is named, nothing is made, and only a second press for exactly that list makes the paper without them. The preview says it as well. It is never printed as 0, and a part of a sum is never printed as the whole.
-3. A made paper keeps its bytes and can be opened whatever happens to the linked records later. To open it a person needs the read of every list it was made from, a printed figure's records included.
-4. A customer signs or answers only while the linked records and their lines are as printed; a move that waits for the signature refuses once one of them differs. That is what a changed line of the record itself already did.
-5. A customer link names every printed column and figure to the approver; a figure has its own disclosure right, as a field has.
-6. Amounts in more than one currency are never added up; a figure in another currency than the paper is refused at the draft.
-7. A paper without the new blocks has the same bytes, sources and reader floor as before.
-8. Both blocks stay closed in the real sign-in, in the worker and in the database (`STAFF_PARTS_CLOSED`, `staff_member_closed_part`). No new right, role, change kind or account.
+2. The paper is read with the maker's rights. A table, a column, the lines or a figure they may not see is named, nothing is made, and only a second press for exactly that list makes the paper without them. It is never printed as 0, and a part of a sum is never printed as the whole.
+3. **(B1)** A made paper keeps its bytes whatever happens to the linked records later. Who opens it, or its signature bundle, is asked what its maker was asked: every list, field and figure, own records only and hidden cost included. One thing missing: 404 "This paper shows something you may not see, so it does not open for you." The approver reads which role a printed figure keeps out, whether the paper or the restriction came first.
+4. **(B2)** A paper with parts left out is for use inside: no link, e-mail, signature or waiting move takes it, its file name ends "(parts left out)", and the sender reads why.
+5. **(B3)** Every printed or added amount is in the paper's currency: a fixed one is refused in words at the draft, a stored one when the paper is made (columns, sums, lines, totals, the record's own money). Amounts in the new blocks print with their currency.
+6. **(B4, rule J)** The company names the stages of the linked record that are left out, and the approver reads them. None named: all are printed, each with its stage beside it. No stage is guessed from its shape or its mark.
+7. A customer signs or answers only while what is printed or counted of the linked records is as it was: stored values are compared, not revisions. A remark, or a stage that counts the same, stops nothing; a price put back signs again with the same invitation.
+8. A customer link names every printed column and figure to the approver; a figure has its own disclosure right, as a field has.
+9. A paper without the new blocks has the same bytes (digest taken from the base), sources and reader floor as before. Both blocks stay closed in the real sign-in, in the worker and in the database. No new right, role, change kind or account.
 
 ## Decisions
-- Limits: 100 linked records, 300 rows under them or behind a figure, 25 lists a paper. More is refused in words with the count.
-- Rows always have an order; when none is chosen it is the line number, else the first column. The approver reads it. Rule J: nothing here reads a stage.
-- An empty value prints as "-" and a choice as its name in the new blocks only.
-- The form holds one linked table; the language allows more.
-- The page writes the total as it always did (4570 or 4,570.00 by its kind of number); the amount is the same.
-- `staff-kind-fields.json` names seven new words that decide nothing; the two block names stand in the closed list.
-- The assistant's prompt names links only, not their columns again: about 4,500 characters more for the shipped application, for every company.
+- **After the signature:** the record's own lines cannot change under a signed paper today; linked records can, unless the company sets "What was agreed stays" for them. A move that waits for the signature then refuses while a printed or counted value differs. The approver reads this.
+- Limits: 100 linked records, 300 rows under them or behind a figure, 25 lists a paper; more is refused in words with the count. **100 records with 300 rows: 3.2 to 3.4 s** here for press, making and storing (the limit is 20 s).
+- Rows always have an order; when none is chosen it is the line number, else the first column. The approver reads it.
+- An empty value prints as "-" and a choice as its name in the new blocks only. A number whose type names no currency (an item's standard cost) prints without one.
+- The form holds one linked table; the language allows more. The page writes the total as it always did (4570); the amount is the same.
+- **For the join:** the assistant's prompt grows by about 4,500 characters for the shipped application, for every company. It names links only, not their columns again.
 - `db/schema.snapshot.json` on the base lacked 0299 to 0303; it is regenerated here, so its diff is larger than this packet.
 
 ## Not built (listed)
@@ -34,7 +34,6 @@ Lane 2026-12-24, `packet/PAPERS-LINKED-1` from `packet/BATCH-270` b07ff7aaa. Cri
 - Names of linked records (a section's supplier) as columns; a link through a third record.
 - The staff page of OWNER-PRINT-1; opening the blocks in the real sign-in.
 - A maker who sees a shared list only by a tick of the role gets "unavailable", not the question.
-- A hidden cost column is left out by the same code; only whole tables, lines and figures were run on PostgreSQL.
 
 ## Controls
 @@CONTROLS@@
