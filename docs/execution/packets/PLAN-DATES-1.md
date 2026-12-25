@@ -1,6 +1,6 @@
 # PLAN-DATES-1 — A plan that keeps a fixed day, says what decided it, and lets two pieces of work begin together
 
-Status: BUILDING (code final, gates green in lane; waits for the reread of review round 1)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/PLAN-DATES-1` from `packet/BATCH-272` f55ba1a51. No migration, role, permission, ledger role, account or tax rule; no STOP. Reader 235, only for a plan with the new link. Two trades: a workshop (Job on a Station) and a repair desk (Repair on a Technician).
 
@@ -32,19 +32,22 @@ Welding Monday 8 June, by the day. Cutting ends Tuesday 9 June: Wednesday 10 Jun
 - **Measured for (5):** of 3,000 made-up shops 444 plan otherwise than on the base (413 of them move agreed work). None of the 444 is without a quote, and none of the 3,000 differs from the base's planner with only this order put in. (Before this rule all 3,000 were equal.)
 
 ## Design review (claude/review-PLAN-DATES-1, REVISE at 5d240eb10): what changed
-All four points as in Rules (point 1 by the orchestrator's note: the later day stands), each with the reviewer's own example as a test; the list "To mind" too. Scenario MAKE 21 expected the fixed Wednesday to win over the link: this brief decides otherwise, so "TODAY WRONG 21" became an ordinary test. 
+All four points as in Rules (point 1 by the orchestrator's note: the later day stands), each with the reviewer's own example as a test; the list "To mind" too. Scenario MAKE 21 expected the fixed Wednesday to win over the link: this brief decides otherwise, so "TODAY WRONG 21" became an ordinary test.
 ## Code review round 1 (REVISE at 2754e679b): what changed
 1. **The day hidden work ends was told:** now "Decided by other work", no day and no "then no free hours", for work alone and in a pair (test for each, control `pd-hidden-end-unsaid`). That a hidden partner stands on the same machine is not told either.
 2. **A quote pushed agreed work aside through another quote:** the one rule above. The made-up shops now have fixed dates; in each, agreed work stands exactly as without any quote.
 3. Filed items taken along: a partner given up is named to who may read it; a booked quote gives the booking as the reason.
+
+## Verdict
+**ACCEPT at b487a96a4** (claude/review-PLAN-DATES-1), with one sentence to put right, done in 56cd939a7: a late quote says "agreed work goes before a quote" only where agreed work took the hours, not where the day is closed, booked or taken by another quote; test. No date moved by it (the same 444 of 3,000).
 
 ## Controls (`test/evidence/PLAN-DATES-1.expected-red.json`, 5; all red for the declared reason and restored)
 `pd-hidden-partner-nameless`, `pd-hidden-cause-unsaid`, `pd-hidden-end-unsaid` (permissions); `pd-pair-in-booked-time`, `pd-booking-stays` (bookings). Another company's record cannot be a partner: the database refuses the link (test).
 **Deleted, outside the five areas, their tests stay and pass:** `shop-plan-day-given-once`, `shop-plan-one-place-each`, `shop-plan-waits`.
 
 ## Gates (Node 22.22.2, PostgreSQL 16 in the sandbox)
-- On the last code, 90bef4baa: typecheck, ESLint and Prettier on the touched files, `regen-shared --check`, expected-red validate (7,673 entries): green. PostgreSQL: `plan-dates` 6, `work-plan` 17, `proof2-make-plan` 10, together 33/0. The 11 unit and integration files nearest to it (the plan, pins, pair matrix, assistant, gateway's words): 443/0. My 5 controls and the 7 of SHOP-PLAN-1 on unit tests: red and restored.
-- On ea067de92 (before review round 1): production build, boundaries, `check:app-release` (the shipped release did not move), release lineage; on 2754e679b the 9 controls of SHOP-PLAN-1 on PostgreSQL, red and restored.
+- On the last code, 56cd939a7: typecheck, production build, ESLint and Prettier on the touched files, boundaries, `check:app-release` (the shipped release did not move), `regen-shared --check`, expected-red validate (7,673 entries): green. PostgreSQL: `plan-dates` 6, `work-plan` 17, `proof2-make-plan` 10, together 33/0. The 8 nearest unit and integration files (the plan, pins, pair matrix, gateway's words): 247/0. My 5 controls and the 7 of SHOP-PLAN-1 on unit tests: red and restored.
+- On earlier commits: release lineage (ea067de92); the 9 controls of SHOP-PLAN-1 on PostgreSQL, red and restored (2754e679b); the assistant's files `ai-builder-parity`, `customization-upgrade`, `customization-ai-draft-gates` (90bef4baa).
 - On 9d5bea9ee: the 183 unit, compiler, integration and agent files that touch what changed, 2,749 passed, 4 red: three are red on the untouched base too (Filed), the fourth was the pin below, green since.
 - `company-rule-pins.json`, `schema` and `words`: both texts printed and compared; the only difference is the new choice in the assistant's text for a work plan. Customer B's own form, prompt and approver's text did not move.
 - Architecture, all 46 files: 6 cases red, all the sandbox: four need `docker ps` (`matrix lock and legacy-process waits...`, `matrix pre-lock guard sweeps...`, `... does not touch a concurrent lane...`, `matrix refuses to start when a recent planted container...`), two a folder root cannot write (`the matrix refuses to run when it cannot record its lease`, `the wrapper refuses...`).
