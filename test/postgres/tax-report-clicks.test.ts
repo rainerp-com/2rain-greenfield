@@ -104,8 +104,8 @@ test('SALES-TAX-T8 clicks', { timeout: 900_000 }, async (t) => {
             assert.match(await said(), /This is the current month\./u);
             await quarter();
             assert.deepEqual(flat(await rows('taxes')), [
-              'Tax A Place 1 99.99 0.00 10.00 5.00 5.00 0.00',
-              'Tax B Place 1 99.99 0.00 4.00 0.00 4.00 2.00',
+              'Tax A Place 1 99.99 0.00 10.00 5.00 0.00 5.00 0.00',
+              'Tax B Place 1 99.99 0.00 4.00 0.00 0.00 4.00 2.00',
             ]);
             assert.deepEqual(flat(await rows('accounts')), [
               '1300 tax recoverable 5.00 0.00 0.00 5.00 0.00',
@@ -185,7 +185,7 @@ test('SALES-TAX-T8 clicks', { timeout: 900_000 }, async (t) => {
             assert.match(csv, /Agrees with the books,Yes\r\n/u);
             assert.match(
               csv,
-              /CAD,Tax A,Place 1,99\.99,0\.00,10\.00,5\.00,5\.00,0\.00\r\n/u,
+              /CAD,Tax A,Place 1,99\.99,0\.00,10\.00,5\.00,0\.00,5\.00,0\.00\r\n/u,
             );
             assert.match(
               csv,

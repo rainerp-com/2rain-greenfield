@@ -215,7 +215,11 @@ test(
               [id],
             );
             const APRIL = { from: '2026-04-01', through: '2026-04-30' };
-            assert.deepEqual(await taxA(MARCH), ['0.00', '7.00', '0.00']);
+            assert.deepEqual(
+              await taxA(MARCH),
+              ['0.00', '7.00', '0.00'],
+              'a payment stands among the tax claimed back',
+            );
             const worker = new pg.Pool({
               ...w.pool.options,
               user: 'north_star_workflow_worker',
