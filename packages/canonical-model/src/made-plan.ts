@@ -1,0 +1,541 @@
+import {
+  BUYING_ORDER_LIST,
+  exactDecimal,
+  exactUnits,
+} from './buying-orders.js';
+import { itemFlowsOf, type ItemFlowRead } from './item-flow.js';
+import { STRUCTURE_MAXIMUM_DEPTH, structureBindings } from './structure.js';
+
+/**
+ * MADE-PLAN-1: what the open orders of a company still need to be made and
+ * bought, through every level of the parts lists. This file is the arithmetic
+ * and the declaration's one reader; what is read and written is in
+ * `postgres-provider/src/made-plan-read.ts`.
+ *
+ * Missing = needed for what is made + promised - on hand - on the way - on
+ * drafts, never below zero. Only what is missing of a made item is opened into
+ * its parts, so stock at every level is taken off once.
+ */
+export const MADE_PLAN_SURFACE_READER = 227;
+
+/** Fields and links of a record that makes something, and of its lines. */
+export interface MadePlanDeclaration {
+  /** The demand flow of its lines: the parts it takes. */
+  readonly figure: string;
+  /** Its link to the item it makes, and how many. */
+  readonly makes: string;
+  readonly quantity: string;
+  readonly name: string;
+  /** The day it is to be ready. */
+  readonly due?: string | undefined;
+  readonly place?: string | undefined;
+  /** Its link to a parts list, filled with the one the parts came from. */
+  readonly partsList?: string | undefined;
+  readonly lineNumber: string;
+  readonly description?: string | undefined;
+  readonly unit?: string | undefined;
+  /** A date of an order whose lines are promised, or of those lines. */
+  readonly neededOn?: string | undefined;
+}
+export interface MadePlan extends MadePlanDeclaration {
+  readonly flow: ItemFlowRead;
+}
+type Json = Readonly<Record<string, unknown>>;
+
+export function madePlanDeclared(
+  application: unknown,
+): MadePlanDeclaration | null {
+  const { surfaces } = (application ?? {}) as { surfaces?: readonly Json[] };
+  const list = surfaces?.find((s) =>
+    String(s.surfaceId).endsWith(`:surface.${BUYING_ORDER_LIST}`),
+  )?.list as { madePlan?: MadePlanDeclaration } | undefined;
+  return list?.madePlan ?? null;
+}
+/** The declaration with its flow; null when the release has none. */
+export function madePlanOf(application: unknown): MadePlan | null {
+  const declared = madePlanDeclared(application);
+  const flow =
+    declared &&
+    itemFlowsOf(application).find(
+      (f) => f.figureId === declared.figure && f.direction === 'demand',
+    );
+  return declared && flow ? { ...declared, flow } : null;
+}
+/** The parts lists that say what they make. */
+export const makingLists = (application: unknown) =>
+  structureBindings(application).filter(
+    ({ binding }) => binding.makes !== undefined && binding.item !== undefined,
+  );
+
+/** A quantity can have nine places; one that needs more is rounded up. */
+const PLACES = 9;
+
+/** One item with the Buying worklist's own figures, in its own unit. */
+export interface PlanItem {
+  readonly itemId: string;
+  readonly name: string;
+  readonly usable: string;
+  readonly onOrder: string;
+  /** Open lines of orders and of records that take it. */
+  readonly promised: string;
+  /** On draft orders to a supplier. */
+  readonly drafted: string;
+  readonly leadDays: number | null;
+  /** A line that cannot be counted in the item's own unit, in words. */
+  readonly uncounted: string | null;
+  /** Kept in stock; work and services are not, and are not planned. */
+  readonly stocked?: boolean;
+}
+/** What of `promised` is needed on which day; the rest has no day. */
+export interface PlanNeed {
+  readonly itemId: string;
+  readonly quantity: string;
+  readonly day: string | null;
+  /** A part of a record that makes this item: needed when that starts, its
+   * lead time before the day. */
+  readonly makes?: string;
+}
+/** A record that makes an item and has not finished. */
+export interface PlanMake {
+  readonly itemId: string;
+  /** How many of it are still to come. */
+  readonly left: string;
+  readonly draft?: boolean;
+  readonly day: string | null;
+  /** Its own lines count as promised already; or they are these; or it has
+   * none yet, and the item's parts list stands for them. */
+  readonly parts:
+    | 'promised'
+    | 'fromList'
+    | readonly { readonly itemId: string; readonly quantity: string }[];
+}
+export interface PlanList {
+  readonly listId: string;
+  readonly name: string;
+  /** The item it makes; null when it only stands inside other lists. */
+  readonly makes: string | null;
+  readonly batch: string | null;
+  /** Null when lists have no such mark. */
+  readonly isDefault: boolean | null;
+  readonly lines: readonly {
+    readonly itemId: string | null;
+    readonly quantity: string | null;
+    /** Another list on the line. */
+    readonly childId: string | null;
+    /** That list is built inside this one, not taken from the shelf. */
+    readonly inside: boolean;
+  }[];
+}
+export interface PlanInput {
+  readonly items: readonly PlanItem[];
+  readonly needs: readonly PlanNeed[];
+  readonly makes: readonly PlanMake[];
+  readonly lists: readonly PlanList[];
+}
+export interface PlanRow {
+  readonly itemId: string;
+  readonly needed: string;
+  readonly promised: string;
+  readonly onHand: string;
+  /** Ordered, and being made. */
+  readonly onTheWay: string;
+  readonly drafted: string;
+  readonly missing: string;
+  readonly act: 'make' | 'buy';
+  /** The first day something that is missing is needed. */
+  readonly neededBy: string | null;
+  /** The latest day to order or start it. */
+  readonly latest: string | null;
+  /** Why no latest day is known. */
+  readonly noDay: 'noNeed' | 'noLead' | null;
+  /** Of what is missing, how much has no day at all. */
+  readonly undated: string;
+  /** Why nothing is proposed for it. */
+  readonly unclear:
+    | { readonly kind: 'lists'; readonly names: readonly string[] }
+    | { readonly kind: 'unit'; readonly line: string }
+    | { readonly kind: 'notStocked' }
+    | null;
+  /** Its list, and what one of it takes; for a made item. */
+  readonly listId: string | null;
+}
+
+/** What the plan is worked out from, beside the worklist's own figures. */
+export type MadePlanRead =
+  | {
+      readonly needs: readonly PlanNeed[];
+      readonly makes: readonly (PlanMake & {
+        readonly recordId: string;
+        readonly name: string;
+      })[];
+      readonly lists: readonly PlanList[];
+      /** Items with a line nobody can count, and that line in words. */
+      readonly uncounted: ReadonlyMap<string, string>;
+      /** What promised lines in another unit are more than the worklist reads. */
+      readonly promisedMore: ReadonlyMap<string, string>;
+    }
+  | 'withheld'
+  | { readonly refused: string };
+
+/** One draft that makes something, as a person confirmed it. */
+export interface WorkToMake {
+  readonly itemId: string;
+  readonly name: string;
+  readonly quantity: string;
+  readonly due: string | null;
+  readonly placeId: string | null;
+  readonly listId: string;
+  readonly parts: readonly {
+    readonly itemId: string;
+    readonly item: string;
+    readonly unit: string;
+    readonly quantity: string;
+  }[];
+}
+
+/** A sentence a person reads instead of a plan that would be wrong. */
+export class MadePlanRefusal extends Error {}
+
+interface Part {
+  readonly itemId: string;
+  /** Exact: `n / d` of the part for one of the made item. */
+  readonly n: bigint;
+  readonly d: bigint;
+}
+/** What thirds leave behind the eighteenth place is no quantity: three thirds
+ * are one, on whatever days they fall. */
+const settled = (units: bigint) => {
+  const step = 10n ** 12n;
+  return ((units + step / 2n) / step) * step;
+};
+const gcd = (a: bigint, b: bigint): bigint => {
+  while (b) [a, b] = [b, a % b];
+  return a < 0n ? -a : a;
+};
+/** Rounded up to `places`, in units as `exactUnits` counts. */
+function up(n: bigint, d: bigint, places = PLACES): bigint {
+  const step = 10n ** BigInt(30 - places) * d;
+  return ((n + step - 1n) / step) * 10n ** BigInt(30 - places);
+}
+
+/** The parts of one list, every list built inside it opened, summed by item. */
+export function partsOfList(
+  lists: ReadonlyMap<string, PlanList>,
+  listId: string,
+): Part[] {
+  const parts = new Map<string, Part>();
+  const walk = (
+    id: string,
+    n: bigint,
+    d: bigint,
+    path: readonly PlanList[],
+  ) => {
+    const list = lists.get(id);
+    if (!list)
+      throw new MadePlanRefusal(
+        `“${path.at(-1)?.name ?? 'A parts list'}” names a list that is archived or cannot be read. Restore it, or change that line.`,
+      );
+    const names = [...path, list].map((l) => l.name).join(' → ');
+    if (path.some((l) => l.listId === id))
+      throw new MadePlanRefusal(`A parts list contains itself: ${names}.`);
+    if (path.length >= STRUCTURE_MAXIMUM_DEPTH)
+      throw new MadePlanRefusal(
+        `Parts lists stand more than ${String(STRUCTURE_MAXIMUM_DEPTH)} levels inside each other: ${names}.`,
+      );
+    const batch = exactUnits(list.batch ?? '1');
+    if (batch <= 0n)
+      throw new MadePlanRefusal(
+        `“${list.name}” does not say how many it makes. Fill in a number above zero.`,
+      );
+    for (const line of list.lines) {
+      if (line.itemId === null && line.childId === null) continue;
+      if (line.quantity === null || exactUnits(line.quantity) < 0n)
+        throw new MadePlanRefusal(
+          `A line of “${list.name}” has no quantity, or one below zero. Correct it first.`,
+        );
+      let [top, bottom] = [n * exactUnits(line.quantity), d * batch];
+      const common = gcd(top, bottom) || 1n;
+      [top, bottom] = [top / common, bottom / common];
+      if (line.childId !== null && line.inside) {
+        walk(line.childId, top, bottom, [...path, list]);
+        continue;
+      }
+      const itemId = line.itemId ?? lists.get(line.childId!)?.makes ?? null;
+      if (itemId === null)
+        throw new MadePlanRefusal(
+          `A line of “${list.name}” names a list that does not say which item it makes. Say it there, or build that list inside.`,
+        );
+      const known = parts.get(itemId);
+      parts.set(
+        itemId,
+        known
+          ? {
+              itemId,
+              n: known.n * bottom + top * known.d,
+              d: known.d * bottom,
+            }
+          : { itemId, n: top, d: bottom },
+      );
+    }
+  };
+  walk(listId, 1n, 1n, []);
+  return [...parts.values()].filter((p) => p.n > 0n);
+}
+
+/** What `quantity` made by this list takes, each part rounded up once. */
+export function partsFor(
+  lists: readonly PlanList[],
+  listId: string,
+  quantity: string,
+  places = PLACES,
+): { readonly itemId: string; readonly quantity: string }[] {
+  const byId = new Map(lists.map((l) => [l.listId, l]));
+  return partsOfList(byId, listId).map(({ itemId, n, d }) => ({
+    itemId,
+    quantity: exactDecimal(up(exactUnits(quantity) * n, d, places)),
+  }));
+}
+
+/** A quantity rounded up to what its field can hold. */
+export const roundedUp = (quantity: string, places: number): string =>
+  exactDecimal(up(exactUnits(quantity), 1n, Math.min(places, PLACES)));
+
+const before = (day: string, days: number) =>
+  new Date(Date.parse(`${day}T00:00:00Z`) - days * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+/** The earliest day first, and what has none last. */
+const byDay = (a: { day: string | null }, b: { day: string | null }) =>
+  a.day === b.day
+    ? 0
+    : a.day === null
+      ? 1
+      : b.day === null
+        ? -1
+        : a.day.localeCompare(b.day);
+
+/** The list that makes an item: the one marked, else the only one. */
+function listOf(lists: readonly PlanList[], itemId: string) {
+  const all = lists.filter((l) => l.makes === itemId);
+  const marked = all.filter((l) => l.isDefault === true);
+  const chosen = marked.length ? marked : all;
+  return chosen.length > 1
+    ? { names: chosen.map((l) => l.name).sort() }
+    : (chosen[0] ?? null);
+}
+
+/** Every item the open orders need or have, the made ones before their parts. */
+export function planMade(input: PlanInput): PlanRow[] {
+  const items = new Map(input.items.map((i) => [i.itemId, i]));
+  const lists = new Map(input.lists.map((l) => [l.listId, l]));
+  const made = new Map<string, ReturnType<typeof listOf>>();
+  const parts = new Map<string, readonly Part[]>();
+  /** What something needs of an item beside what is promised of it. */
+  const needed = new Map<string, { quantity: bigint; day: string | null }[]>();
+  const need = (itemId: string, quantity: bigint, day: string | null) =>
+    needed.set(itemId, [...(needed.get(itemId) ?? []), { quantity, day }]);
+  const nameOf = (id: string) => items.get(id)?.name ?? 'An item';
+
+  // Parents before their parts: only then is all that is needed of a part known.
+  const order: string[] = [];
+  const state = new Map<string, 'open' | 'done'>();
+  const visit = (itemId: string, path: readonly string[]) => {
+    if (state.get(itemId) === 'done') return;
+    if (state.get(itemId) === 'open')
+      throw new MadePlanRefusal(
+        `What is made needs itself: ${[...path.slice(path.indexOf(itemId)), itemId].map(nameOf).join(' → ')}. Correct one of these parts lists.`,
+      );
+    if (!items.has(itemId))
+      throw new MadePlanRefusal(
+        `A parts list${path.length ? ` of ${nameOf(path.at(-1)!)}` : ''} names an item that is archived or cannot be read. Restore it, or change that line.`,
+      );
+    state.set(itemId, 'open');
+    const list = listOf(input.lists, itemId);
+    made.set(itemId, list);
+    const own = list && 'listId' in list ? partsOfList(lists, list.listId) : [];
+    parts.set(itemId, own);
+    for (const part of own) visit(part.itemId, [...path, itemId]);
+    state.set(itemId, 'done');
+    order.unshift(itemId);
+  };
+  const makes = Map.groupBy(input.makes, (m) => m.itemId);
+  const dated = Map.groupBy(input.needs, (n) => n.itemId);
+  for (const one of input.items)
+    if (
+      exactUnits(one.promised) !== 0n ||
+      exactUnits(one.usable) < 0n ||
+      makes.has(one.itemId)
+    )
+      visit(one.itemId, []);
+  for (const make of input.makes)
+    if (typeof make.parts !== 'string')
+      for (const part of make.parts) visit(part.itemId, [make.itemId]);
+
+  const start = (item: PlanItem, day: string | null) =>
+    day === null || item.leadDays === null ? null : before(day, item.leadDays);
+  const dayOf = (one: PlanNeed) => {
+    if (one.makes === undefined) return one.day;
+    const made = items.get(one.makes);
+    return made ? start(made, one.day) : null;
+  };
+  // Drafts to make something need their parts now; so does an open one that
+  // nobody gave any lines.
+  const waiting = new Map<string, PlanMake[]>();
+  for (const make of input.makes) {
+    const item = items.get(make.itemId);
+    if (!item || make.parts === 'promised') continue;
+    waiting.set(make.itemId, [...(waiting.get(make.itemId) ?? []), make]);
+  }
+
+  // `order` puts every item before its parts when read from the front, except
+  // where a draft's own lines name something its list does not.
+  const rows: PlanRow[] = [];
+  const extra = new Map<string, Set<string>>();
+  for (const [itemId, drafts] of waiting)
+    for (const draft of drafts)
+      if (typeof draft.parts !== 'string')
+        for (const part of draft.parts)
+          extra.set(itemId, (extra.get(itemId) ?? new Set()).add(part.itemId));
+  for (const itemId of sorted(order, parts, extra, nameOf)) {
+    const item = items.get(itemId)!;
+    const list = made.get(itemId) ?? null;
+    const own = parts.get(itemId) ?? [];
+    const making = (makes.get(itemId) ?? []).reduce(
+      (sum, m) => sum + exactUnits(m.left),
+      0n,
+    );
+    for (const draft of waiting.get(itemId) ?? []) {
+      const day = start(item, draft.day);
+      if (typeof draft.parts === 'string')
+        for (const part of own)
+          need(part.itemId, up(exactUnits(draft.left) * part.n, part.d), day);
+      else
+        for (const part of draft.parts)
+          need(part.itemId, exactUnits(part.quantity), day);
+    }
+    const inside = needed.get(itemId) ?? [];
+    const neededTotal = settled(
+      inside.reduce((sum, n) => sum + n.quantity, 0n),
+    );
+    const promised = exactUnits(item.promised);
+    // The days of what is promised; what no line dated has none.
+    let open = promised > 0n ? promised : 0n;
+    const wanted = [...inside];
+    for (const one of [...(dated.get(itemId) ?? [])].sort((a, b) =>
+      byDay({ day: dayOf(a) }, { day: dayOf(b) }),
+    )) {
+      const quantity = min(exactUnits(one.quantity), open);
+      if (quantity <= 0n) continue;
+      wanted.push({ quantity, day: dayOf(one) });
+      open -= quantity;
+    }
+    if (open > 0n) wanted.push({ quantity: open, day: null });
+    const onTheWay = exactUnits(item.onOrder) + making;
+    const drafted = exactUnits(item.drafted);
+    let there =
+      exactUnits(item.usable) +
+      onTheWay +
+      drafted -
+      (promised < 0n ? promised : 0n);
+    // Less than nothing on the shelf is missing itself.
+    if (there < 0n) {
+      wanted.push({ quantity: -there, day: null });
+      there = 0n;
+    }
+    const missing: { quantity: bigint; day: string | null }[] = [];
+    for (const one of wanted.sort(byDay)) {
+      const covered = min(there, one.quantity);
+      there -= covered;
+      if (one.quantity > covered)
+        missing.push({ quantity: one.quantity - covered, day: one.day });
+    }
+    const unclear: PlanRow['unclear'] =
+      item.stocked === false
+        ? { kind: 'notStocked' }
+        : item.uncounted !== null
+          ? { kind: 'unit', line: item.uncounted }
+          : list && 'names' in list
+            ? { kind: 'lists', names: list.names }
+            : null;
+    const total = up(
+      settled(missing.reduce((sum, m) => sum + m.quantity, 0n)),
+      1n,
+    );
+    if (!unclear) {
+      let rounded = 0n;
+      let sum = 0n;
+      for (const one of missing) {
+        // Round what is to be made once, over all its days.
+        sum += one.quantity;
+        const quantity = up(settled(sum), 1n) - rounded;
+        rounded += quantity;
+        for (const part of own)
+          need(
+            part.itemId,
+            // Exact here; a part is rounded up when its own total is known.
+            up(quantity * part.n, part.d, 24),
+            start(item, one.day),
+          );
+      }
+    }
+    const [first] = missing.filter((m) => m.day !== null);
+    const undated = missing
+      .filter((m) => m.day === null)
+      .reduce((sum, m) => sum + m.quantity, 0n);
+    const latest = first ? start(item, first.day) : null;
+    rows.push({
+      itemId,
+      needed: exactDecimal(up(neededTotal, 1n)),
+      promised: exactDecimal(promised),
+      onHand: exactDecimal(exactUnits(item.usable)),
+      onTheWay: exactDecimal(onTheWay),
+      drafted: exactDecimal(drafted),
+      missing: exactDecimal(total),
+      act: list ? 'make' : 'buy',
+      neededBy: first?.day ?? null,
+      latest,
+      noDay: total === 0n || latest ? null : first ? 'noLead' : 'noNeed',
+      undated: exactDecimal(up(settled(undated), 1n)),
+      unclear,
+      listId: list && 'listId' in list ? list.listId : null,
+    });
+  }
+  return rows;
+}
+const min = (a: bigint, b: bigint) => (a < b ? a : b);
+
+/** Parents first, over the lists and what drafts name beside them. */
+function sorted(
+  order: readonly string[],
+  parts: ReadonlyMap<string, readonly Part[]>,
+  extra: ReadonlyMap<string, ReadonlySet<string>>,
+  nameOf: (id: string) => string,
+): string[] {
+  const under = new Map<string, number>(order.map((id) => [id, 0]));
+  const below = (id: string) => [
+    ...new Set([
+      ...(parts.get(id) ?? []).map((p) => p.itemId),
+      ...(extra.get(id) ?? []),
+    ]),
+  ];
+  for (const id of order)
+    for (const part of below(id)) under.set(part, under.get(part)! + 1);
+  const ready = order.filter((id) => under.get(id) === 0);
+  const out: string[] = [];
+  for (let id = ready.shift(); id !== undefined; id = ready.shift()) {
+    out.push(id);
+    for (const part of below(id)) {
+      const left = under.get(part)! - 1;
+      under.set(part, left);
+      if (left === 0) ready.push(part);
+    }
+  }
+  if (out.length !== order.length)
+    throw new MadePlanRefusal(
+      `A draft takes what it makes: ${order
+        .filter((id) => !out.includes(id))
+        .map(nameOf)
+        .join(', ')}. Correct the lines of that draft.`,
+    );
+  return out;
+}

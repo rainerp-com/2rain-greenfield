@@ -2258,6 +2258,25 @@ const listOrdersInto = z.strictObject({
   price: CanonicalIdSchema.optional(),
   amount: CanonicalIdSchema.optional(),
 });
+/**
+ * MADE-PLAN-1: the plan for made parts beside those orders (`made-plan.ts`).
+ * `figure` names the demand flow of the lines of the records that make
+ * something; the rest are fields and links of that record type and its lines.
+ * Optional v6 key; absence preserves bytes.
+ */
+const listMadePlan = z.strictObject({
+  figure: CanonicalIdSchema,
+  makes: CanonicalIdSchema,
+  quantity: CanonicalIdSchema,
+  name: CanonicalIdSchema,
+  due: CanonicalIdSchema.optional(),
+  place: CanonicalIdSchema.optional(),
+  partsList: CanonicalIdSchema.optional(),
+  lineNumber: CanonicalIdSchema,
+  description: CanonicalIdSchema.optional(),
+  unit: CanonicalIdSchema.optional(),
+  neededOn: CanonicalIdSchema.optional(),
+});
 export const SurfaceListSchema = z.strictObject({
   kind: z.literal('surfaceList'),
   schemaVersion: v6NodeVersion,
@@ -2336,6 +2355,7 @@ export const SurfaceListSchema = z.strictObject({
   rowActions: z.array(listRowAction).min(1).max(3).optional(),
   figures: listFigures.optional(),
   ordersInto: listOrdersInto.optional(),
+  madePlan: listMadePlan.optional(),
   /**
    * At compact width the List stays a table that scrolls sideways in its
    * panel, its first columns first, rather than one card per row -- for a

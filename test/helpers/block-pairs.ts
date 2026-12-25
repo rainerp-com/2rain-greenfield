@@ -75,7 +75,12 @@ export const BLOCKS = {
   },
   stock: {
     label: 'Stock by lines',
-    kinds: ['declareLineStock', 'declareItemFlow', 'declareBuyingOrders'],
+    kinds: [
+      'declareLineStock',
+      'declareItemFlow',
+      'declareBuyingOrders',
+      'declareMadePlan',
+    ],
     engines: ['stock-posting'],
   },
   count: {

@@ -810,6 +810,8 @@ export type SurfaceDataRenderState =
       readonly linksToSend?: { readonly count: number; readonly href: string };
       /** BUY-FROM-LIST-1: "Order from this list" of the Buying worklist. */
       readonly orderFromList?: string;
+      /** MADE-PLAN-1: what open orders still need, beside it. */
+      readonly planForMade?: string;
       readonly bookingSetActions?: string;
       /** LINKED-STEP S1 (note §7): the linked hand-overs this record shows. */
       readonly linkedStepRuns?: string;

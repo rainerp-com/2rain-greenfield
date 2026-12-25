@@ -164,6 +164,7 @@ import {
 import { stockActionStopSentences } from './stock-action-meaning.js';
 import { preparedBillsSentences } from './apply/declare-prepared-bills.js';
 import { buyingOrdersSentences } from './apply/declare-buying-orders.js';
+import { madePlanSentences } from './apply/declare-made-plan.js';
 import { stockCostChangeSentences } from './stock-cost-words.js';
 import { lineFillSentences } from './line-fill.js';
 import { documentEmailChangeSentences } from './document-email-offers.js';
@@ -823,6 +824,12 @@ export function renderReleaseDiff(input: {
   for (const sentence of itemFlowSentences(from, to)) lines.push(sentence);
   // BUY-FROM-LIST-1: draft orders made from the Buying worklist.
   for (const sentence of buyingOrdersSentences(
+    from as unknown as Json,
+    to as unknown as Json,
+  ))
+    lines.push(sentence);
+  // MADE-PLAN-1: what open orders still need, planned beside them.
+  for (const sentence of madePlanSentences(
     from as unknown as Json,
     to as unknown as Json,
   ))

@@ -75,6 +75,7 @@ import { DOCUMENT_EMAIL_OPERATION_READER } from './document-email.js';
 import { CHANGE_HISTORY_OPERATION_READER } from './change-history.js';
 import { DUE_AGAIN_OPERATION_READER } from './due-again.js';
 import { BUYING_ORDER_SURFACE_READER } from './buying-orders.js';
+import { MADE_PLAN_SURFACE_READER } from './made-plan.js';
 import { OWN_NUMBERING_OPERATION_READER } from './field-numbering.js';
 import { STRUCTURE_OPERATION_READER } from './structure.js';
 import {
@@ -399,6 +400,7 @@ export const SURFACE_READER_RUNGS = rungTable({
   BILLING_UNUSED_TIME_SURFACE_READER,
   BOARD_READER,
   BUYING_ORDER_SURFACE_READER,
+  MADE_PLAN_SURFACE_READER,
   BOOKING_CHANGES_SURFACE_READER,
   BOOKING_LIVE_SURFACE_READER,
   BOOKING_PERIOD_SURFACE_READER,

@@ -395,6 +395,25 @@ import {
   type ReviewedOrder,
 } from './order-from-list.js';
 import {
+  itemName,
+  keptWorks,
+  madePage,
+  MOST_ITEMS,
+  PLAN_FOR_MADE,
+  planBasis,
+  plannedRow,
+  renderPlan,
+  renderWorks,
+  startWork,
+  typedWorks,
+  workProblems,
+  worksToMake,
+  type MadePage,
+  type PlanInto,
+  type ReviewedWork,
+} from './made-plan-page.js';
+import { madePlanDeclared } from '../../../packages/canonical-model/src/made-plan.js';
+import {
   BUYING_ORDER_LIST,
   buyingOrdersDeclared,
   SHORT_ITEM_LIST,
@@ -2674,7 +2693,7 @@ async function renderSurfaceRuntimeWithDataInContext(
       url,
       workspaceContext,
     );
-  if (declaredList && url.searchParams.get(ORDER_FROM_LIST) === '1')
+  if (declaredList && url.searchParams.has(ORDER_FROM_LIST))
     return orderFromList(
       view,
       gateways,
@@ -2808,6 +2827,14 @@ async function renderSurfaceRuntimeWithDataInContext(
             selection.selected,
             legalEntitySelection,
           ),
+          ...(madePlanDeclared(view.projections.surface.payload) && {
+            planForMade: orderFromListPath(
+              view,
+              selection.selected,
+              legalEntitySelection,
+              PLAN_FOR_MADE,
+            ),
+          }),
         };
       if (
         data.status === 'READY' &&
@@ -6961,13 +6988,25 @@ function renderReview(
     readonly back: string;
     readonly problems?: readonly string[];
     readonly title?: string;
+    /** MADE-PLAN-1: drafts that make something, before those for suppliers. */
+    readonly works?: {
+      readonly html: string;
+      readonly making: number;
+      readonly label: string;
+    };
   },
 ): string {
   const input = (name: string, value: string, label: string, more = '') =>
     `<input name="${name}" value="${escapeHtml(value)}" aria-label="${escapeHtml(label)}"${more}>`;
   const decimal = ' inputmode="decimal" autocomplete="off"';
-  const making = keptOrders(orders).length;
-  return `${buyingHeading('Read the orders')}${buyingNotes(words.problems ?? [], words.title ?? 'Not yet')}<form method="post">${buyingHidden(BUY_KEY, key)}${orders
+  const { works } = words;
+  const buying = keptOrders(orders).length;
+  const making = buying + (works?.making ?? 0);
+  const made = [
+    ...(works?.making ? [`“${escapeHtml(works.label)}”`] : []),
+    ...(buying || !works ? [`“${escapeHtml(words.orderLabel)}”`] : []),
+  ].join(' and ');
+  return `${buyingHeading(works ? 'Read the drafts' : 'Read the orders')}${buyingNotes(words.problems ?? [], words.title ?? 'Not yet')}<form method="post">${buyingHidden(BUY_KEY, key)}${works?.html ?? ''}${orders
     .map((order) => {
       const { supplier, head, lines } = order;
       const at = `${ORDER_FIELD}${supplier.recordId}`;
@@ -7038,7 +7077,7 @@ function renderReview(
     })
     .join(
       '',
-    )}<p>${making === 0 ? 'Every line is 0, so Confirm makes nothing' : `Confirm makes ${making === 1 ? 'one draft' : `${String(making)} drafts, all of them or none`} of “${escapeHtml(words.orderLabel)}”`}. Nothing is sent to a supplier, received or posted. A quantity of 0 leaves the line out, and a supplier with only such lines gets no order.</p><p><button type="submit" name="${BUY_STEP}" value="make">Confirm: make the drafts</button> <button type="submit" class="secondary-action" name="${BUY_STEP}" value="again">Work out the amounts again</button></p></form><p><a href="${escapeHtml(words.back)}">Choose other items</a></p>`;
+    )}<p>${making === 0 ? 'Every line is 0, so Confirm makes nothing' : `Confirm makes ${making === 1 ? 'one draft' : `${String(making)} drafts, all of them or none`} of ${made}`}. Nothing is ${works ? 'started, ' : ''}sent to a supplier, received or posted. A quantity of 0 leaves the line out, and a supplier with only such lines gets no order.</p><p><button type="submit" name="${BUY_STEP}" value="make">Confirm: make the drafts</button> <button type="submit" class="secondary-action" name="${BUY_STEP}" value="again">Work out the amounts again</button></p></form><p><a href="${escapeHtml(words.back)}">Choose other items</a></p>`;
 }
 
 /** Step 3: what was made, each a link. */
@@ -7046,15 +7085,18 @@ function renderMade(
   orders: Extract<BuyingPress, { status: 'made' }>['orders'],
   names: ReadonlyMap<string, string>,
   links: BuyingLinks & { readonly again: string },
+  /** MADE-PLAN-1: each draft that makes something, as its own line. */
+  works: readonly string[] = [],
+  againLabel = 'Order more from this list',
 ): string {
-  return `${buyingHeading('Drafts made')}<section class="panel" role="status" aria-label="Drafts made"><ul>${orders
+  return `${buyingHeading('Drafts made')}<section class="panel" role="status" aria-label="Drafts made"><ul>${works.map((w) => `<li>${w}</li>`).join('')}${orders
     .map(
       (o) =>
         `<li>${buyingOrderLink(links, o.orderId, o.name)} for ${escapeHtml(names.get(o.supplierId) ?? 'its supplier')}: ${String(o.lines)} ${o.lines === 1 ? 'line' : 'lines'}</li>`,
     )
     .join(
       '',
-    )}</ul><p>They are drafts. Nothing was sent. Open one to check it and move it on.</p></section><p><a href="${escapeHtml(links.again)}">Order more from this list</a></p>`;
+    )}</ul><p>They are drafts. Nothing was sent. Open one to check it and move it on.</p></section><p><a href="${escapeHtml(links.again)}">${againLabel}</a></p>`;
 }
 
 /** The same form sent once more: nothing new was made of it. */
@@ -7080,8 +7122,9 @@ const orderFromListPath = (
   view: RuntimeViewContract.RequestRuntimeView,
   surface: CompiledSurfaceDefinition,
   legalEntitySelection: readonly string[],
+  what: '1' | typeof PLAN_FOR_MADE = '1',
 ) =>
-  `${surfaceHref(surface, undefined, false, { view, legalEntitySelection })}&${ORDER_FROM_LIST}=1`;
+  `${surfaceHref(surface, undefined, false, { view, legalEntitySelection })}&${ORDER_FROM_LIST}=${what}`;
 
 /** Every row a List's view keeps, up to a bound, with that List's figures. */
 async function listViewRows(
@@ -7091,6 +7134,7 @@ async function listViewRows(
   viewLocal: string,
   company: string,
   now: Date,
+  most = MOST_ROWS,
 ): Promise<{ readonly rows: SemanticRecordDto[]; readonly total: number }> {
   const list = surface.list!;
   const { query } = readCompiledSurfaceDataBinding(view, surface);
@@ -7104,11 +7148,13 @@ async function listViewRows(
     company,
   ]);
   const rows: SemanticRecordDto[] = [];
-  for (let total = 0, offset = 0; ; offset += list.pageSize) {
+  // A whole list is read by the largest page a List may have.
+  const paged = most > MOST_ROWS ? { ...list, pageSize: 100 } : list;
+  for (let total = 0, offset = 0; ; offset += paged.pageSize) {
     const result = await queryGateway.invoke(view, {
       schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
       queryId: query.queryId,
-      arguments: declaredListArguments(list, state, {
+      arguments: declaredListArguments(paged, state, {
         mode: 'page',
         now,
         pageOffset: offset,
@@ -7121,11 +7167,7 @@ async function listViewRows(
     });
     total = result.listCoverage?.totalCount ?? result.records.length;
     rows.push(...result.records);
-    if (
-      !result.records.length ||
-      rows.length >= total ||
-      rows.length >= MOST_ROWS
-    )
+    if (!result.records.length || rows.length >= total || rows.length >= most)
       return { rows, total };
   }
 }
@@ -7154,6 +7196,11 @@ async function orderFromList(
   if (!gateway || !into)
     return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
   const company = companies[0]!;
+  // MADE-PLAN-1: the same steps over what the open orders need.
+  const planning = url.searchParams.get(ORDER_FROM_LIST) === PLAN_FOR_MADE;
+  const plans = planning ? await gateway.plans(view) : null;
+  if (planning && !plans)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
   const context = { view, legalEntitySelection: [company] };
   const shell = (body: string, statusCode = 200) => ({
     statusCode,
@@ -7166,29 +7213,52 @@ async function orderFromList(
       workspaceContext,
     ),
   });
-  const typeSurface = (role: 'record' | 'list') =>
+  const typeSurface = (role: 'record' | 'list', type = into.entityId) =>
     surfaces.find(
       (s) =>
         s.surfaceRole === role &&
         s.lifecycle === 'active' &&
-        surfaceSourceEntityId(view, s) === into.entityId,
+        surfaceSourceEntityId(view, s) === type,
     );
   const page = typeSurface('record');
   const links = {
     list: surfaceHref(selected, undefined, false, context),
-    again: orderFromListPath(view, selected, [company]),
+    again: orderFromListPath(
+      view,
+      selected,
+      [company],
+      planning ? PLAN_FOR_MADE : '1',
+    ),
     order: (recordId: string) =>
       page ? surfaceHref(page, recordId, false, context) : null,
   };
   const orderLabel = typeSurface('list')?.label ?? 'orders';
+  const workPage = plans && typeSurface('record', plans.entityId);
+  const workLabel =
+    (plans && typeSurface('list', plans.entityId)?.label) ?? 'records';
+  const workLink = (recordId: string, name: string) =>
+    workPage
+      ? `<a href="${escapeHtml(surfaceHref(workPage, recordId, false, context))}">${escapeHtml(name)}</a>`
+      : escapeHtml(name);
   const mayMake =
     (await gateways.operationGateway.previewTaskEligibility(
       view,
       into.createOperationIds,
       company,
     )) === 'eligible';
+  const mayWork =
+    plans !== null &&
+    (await gateways.operationGateway.previewTaskEligibility(
+      view,
+      plans.createOperationIds,
+      company,
+    )) === 'eligible';
   const picks = submission ? pickedItems(submission) : [];
-  const typed = submission ? typedOrders(submission) : null;
+  const sentWorks = plans && submission ? typedWorks(submission) : [];
+  const typed = submission
+    ? (typedOrders(submission) ??
+      (sentWorks.length ? { lines: [], orders: [] } : null))
+    : null;
   /** The supplier whose last price is wanted for an item. */
   const priceOf = new Map(
     [...picks, ...(typed?.lines ?? [])].map((p) => [p.itemId, p.supplierId]),
@@ -7200,13 +7270,22 @@ async function orderFromList(
   const short = surfaces.find((s) =>
     s.surfaceId.endsWith(`:surface.${SHORT_ITEM_LIST}`),
   );
-  const reads = [
-    [selected, BUYING_ORDER_LIST, '_to_buy'],
-    ...(short?.list ? [[short, SHORT_ITEM_LIST, '_shortage'] as const] : []),
-  ] as const;
+  const reads = planning
+    ? short?.list
+      ? [[short, SHORT_ITEM_LIST, '_all'] as const]
+      : []
+    : ([
+        [selected, BUYING_ORDER_LIST, '_to_buy'],
+        ...(short?.list
+          ? [[short, SHORT_ITEM_LIST, '_shortage'] as const]
+          : []),
+      ] as const);
   const cut: string[] = [];
   let cutOff = false;
-  const items = new Map<string, NonNullable<ReturnType<typeof buyingItem>>>();
+  const items = new Map<
+    string,
+    NonNullable<ReturnType<typeof buyingItem>> & { readonly stocked: boolean }
+  >();
   for (const [surface, local, viewLocal] of reads) {
     const { rows, total } = await listViewRows(
       view,
@@ -7215,7 +7294,12 @@ async function orderFromList(
       viewLocal,
       company,
       now,
+      planning ? MOST_ITEMS : MOST_ROWS,
     );
+    if (planning && rows.length < total)
+      return shell(
+        `<section class="panel" role="alert"><h1>Plan for made parts</h1><p>This company has ${String(total)} items, more than the ${String(MOST_ITEMS)} one plan reads, so there is no plan: a part of it could be wrong. Archive items you no longer use.</p><p><a href="${escapeHtml(links.list)}">Back to the list</a></p></section>`,
+      );
     if (rows.length < total) {
       cutOff = true;
       cut.push(
@@ -7226,7 +7310,13 @@ async function orderFromList(
       const item = record.archived
         ? null
         : buyingItem(record, local, namespace);
-      if (item && !items.has(item.itemId)) items.set(item.itemId, item);
+      if (item && !items.has(item.itemId))
+        items.set(item.itemId, {
+          ...item,
+          stocked:
+            record.values[`${namespace}:list_figure.${local}_status`] !==
+            `${namespace}:list_band.${local}_not_stocked`,
+        });
     }
   }
   const read = await gateway.read(
@@ -7239,16 +7329,47 @@ async function orderFromList(
   );
   if (read === 'withheld')
     return shell(
-      `<section class="panel" role="alert"><h1>Order from this list</h1><p>What is on order already is part of this page, and you may not see “${escapeHtml(orderLabel)}”. Ask an owner of the business.</p><p><a href="${escapeHtml(links.list)}">Back to the list</a></p></section>`,
+      `<section class="panel" role="alert"><h1>${planning ? 'Plan for made parts' : 'Order from this list'}</h1><p>What is on order already is part of this page, and you may not see “${escapeHtml(orderLabel)}”. Ask an owner of the business.</p><p><a href="${escapeHtml(links.list)}">Back to the list</a></p></section>`,
       403,
     );
+  let made: MadePage | null = null;
+  let making: Extract<
+    Awaited<ReturnType<typeof gateway.plan>>,
+    { makes: unknown }
+  >['makes'] = [];
+  if (plans) {
+    const answer = await gateway.plan(
+      view,
+      company,
+      new Map([...items.values()].map((i) => [i.itemId, i.unit])),
+    );
+    const planned =
+      answer === 'withheld'
+        ? {
+            refused:
+              'You may not read all of the orders, the parts lists and the records this plan is made from, so it would leave something out. Ask an owner of the business.',
+          }
+        : madePage(items, read.facts, answer, plans);
+    if ('refused' in planned)
+      return shell(
+        `<section class="panel" role="alert"><h1>Plan for made parts</h1><p>There is no plan now. ${escapeHtml(planned.refused)}</p><p><a href="${escapeHtml(links.list)}">Back to the list</a></p></section>`,
+        answer === 'withheld' ? 403 : 200,
+      );
+    made = planned;
+    if (answer !== 'withheld' && 'makes' in answer) making = answer.makes;
+  }
   const rows = new Map<string, BuyingRow>(
     [...items.values()].map((item) => [
       item.itemId,
       buyingRow(item, read.facts.get(item.itemId)!),
     ]),
   );
-  if (read.leftOut.length)
+  if (made) {
+    rows.clear();
+    for (const [itemId, row] of made.rows)
+      rows.set(itemId, plannedRow(row, made));
+  }
+  if (!planning && read.leftOut.length)
     cut.push(
       `Not looked at here, though it may have to be ordered: ${read.leftOut
         .slice(0, 10)
@@ -7301,6 +7422,29 @@ async function orderFromList(
     if (name) names.set(recordId, name);
   };
 
+  const supplierSelect = (row: BuyingRow) => {
+    const chosen = picks.find((p) => p.itemId === row.itemId)?.supplierId;
+    const known = [
+      ...new Set([
+        ...(row.facts.preferredSupplierId
+          ? [row.facts.preferredSupplierId]
+          : []),
+        ...row.facts.suppliers.map((s) => s.supplierId),
+      ]),
+    ].flatMap((recordId) => {
+      const name = names.get(recordId);
+      return name === undefined ? [] : [{ recordId, name }];
+    });
+    return `<select name="${PICK_SUPPLIER}${row.itemId}" aria-label="Supplier of ${escapeHtml(row.name)}">${buyingOptions(
+      [
+        ...known,
+        ...suppliers.list.filter(
+          (s) => !known.some((k) => k.recordId === s.recordId),
+        ),
+      ],
+      chosen ?? row.supplierId,
+    )}</select>`;
+  };
   const pick = async (problems: readonly string[] = []) => {
     for (const { facts } of rows.values())
       for (const id of [
@@ -7308,6 +7452,37 @@ async function orderFromList(
         ...facts.suppliers.map((s) => s.supplierId),
       ])
         await nameSupplier(id);
+    if (made && plans)
+      return shell(
+        renderPlan(made, {
+          today: read.today,
+          workLabel,
+          orderLabel,
+          mayMake: mayWork,
+          mayOrder: mayMake,
+          neededOn: plans.neededOn,
+          cut,
+          problems,
+          chosen: picks.length ? new Set(picks.map((p) => p.itemId)) : null,
+          links: {
+            list: links.list,
+            record: (_, recordId) => links.order(recordId),
+          },
+          supplier: (row) => supplierSelect(rows.get(row.item.itemId)!),
+          step: BUY_STEP,
+          pick: PICK_ITEM,
+          making: new Map(
+            [...Map.groupBy(making, (m) => m.itemId)].map(([itemId, all]) => [
+              itemId,
+              all.map((m) => ({
+                html: `${escapeHtml(m.left)} on ${workLink(m.recordId, m.name)}${m.draft ? ' (draft)' : ''}`,
+                draft: m.draft === true,
+              })),
+            ]),
+          ),
+        }),
+        problems.length ? 422 : 200,
+      );
     return shell(
       renderPicks([...rows.values()], suppliers.list, names, {
         orderLabel,
@@ -7330,7 +7505,8 @@ async function orderFromList(
     );
   };
   if (!submission) return pick();
-  if (!mayMake) return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
+  if (!mayMake && !mayWork)
+    return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
   const step = submission[BUY_STEP];
 
   const places = into.placeEntityId
@@ -7338,6 +7514,21 @@ async function orderFromList(
     : [];
   const currencyOf = (row: BuyingRow, supplierId: string) =>
     row.facts.suppliers.find((s) => s.supplierId === supplierId);
+  const workPlaces = plans?.placeEntityId
+    ? plans.placeEntityId === into.placeEntityId
+      ? places
+      : (await namesOf(plans.placeEntityId)).list
+    : [];
+  const worksIn = (works: readonly ReviewedWork[]) =>
+    made && plans
+      ? {
+          works: {
+            html: renderWorks(works, made, plans, workPlaces, workLabel),
+            making: keptWorks(works).length,
+            label: workLabel,
+          },
+        }
+      : {};
   /** What a line starts with, and where its price comes from. */
   const priced = (row: BuyingRow, supplierId: string, currency: string) => {
     const last = currencyOf(row, supplierId)?.last;
@@ -7358,6 +7549,16 @@ async function orderFromList(
     ];
     for (const { itemId, supplierId } of picks) {
       const row = rows.get(itemId);
+      const planned = made?.rows.get(itemId);
+      if (planned?.plan.act === 'make' && row?.proposed !== '0') {
+        if (!mayWork)
+          problems.push(`You may not make “${workLabel}” for ${row!.name}.`);
+        continue;
+      }
+      if (planned && !mayMake) {
+        problems.push(`You may not make “${orderLabel}” for ${row!.name}.`);
+        continue;
+      }
       const unknown = row && notProposed(row);
       if (unknown) problems.push(unknown);
       else if (!row || row.proposed === '0')
@@ -7373,7 +7574,24 @@ async function orderFromList(
         problems.push(`Choose another supplier for ${row.name}.`);
     }
     if (problems.length) return pick(problems);
-    const grouped = Map.groupBy(picks, (p) => p.supplierId);
+    const isMade = (itemId: string) =>
+      made?.rows.get(itemId)?.plan.act === 'make';
+    const works = picks
+      .filter((p) => isMade(p.itemId))
+      .map((p) =>
+        startWork(
+          made!.rows.get(p.itemId)!,
+          made!,
+          plans!,
+          read.today,
+          workPlaces,
+          rows.get(p.itemId)!.facts.mark,
+        ),
+      );
+    const grouped = Map.groupBy(
+      picks.filter((p) => !isMade(p.itemId)),
+      (p) => p.supplierId,
+    );
     const orders = [...grouped].map(([supplierId, chosen]): ReviewedOrder => {
       const own = chosen.map((p) => rows.get(p.itemId)!);
       const bought = own.flatMap((row) => currencyOf(row, supplierId) ?? []);
@@ -7408,6 +7626,7 @@ async function orderFromList(
       renderReview(orders, into, places, randomUUID(), {
         orderLabel,
         back: links.again,
+        ...worksIn(works),
       }),
     );
   }
@@ -7420,6 +7639,30 @@ async function orderFromList(
   const stale = typed.lines.filter((l) => {
     const row = rows.get(l.itemId);
     return row && basisOf(row) !== l.basis;
+  });
+  const workMark = (itemId: string) => {
+    const row = made?.rows.get(itemId);
+    return row && made
+      ? `${planBasis(row, made)}|${row.facts.mark}`
+      : undefined;
+  };
+  const staleWorks = sentWorks.filter((w) => workMark(w.itemId) !== w.basis);
+  const works = sentWorks.flatMap((w): ReviewedWork[] => {
+    const row = made?.rows.get(w.itemId);
+    if (!row || row.plan.act !== 'make' || row.plan.unclear) return [];
+    return [
+      {
+        made: row,
+        typed: staleWorks.includes(w)
+          ? {
+              ...w,
+              quantity: startWork(row, made!, plans!, '', [], '').typed
+                .quantity,
+              basis: workMark(w.itemId)!,
+            }
+          : w,
+      },
+    ];
   });
   const review = (): ReviewedOrder[] =>
     typed.orders.flatMap((head) => {
@@ -7457,12 +7700,13 @@ async function orderFromList(
     title?: string,
     nextKey = key,
   ) =>
-    orders.length
+    orders.length || works.length
       ? shell(
           renderReview(orders, into, places, nextKey, {
             orderLabel,
             back: links.again,
             problems,
+            ...worksIn(works),
             ...(title !== undefined && { title }),
           }),
           problems.length ? 422 : 200,
@@ -7476,40 +7720,79 @@ async function orderFromList(
   const CHANGED = 'Something changed while you read. Nothing was made';
   // The same form sent again names the drafts it made, as they are called now:
   // what was typed since is not taken over, and the page says so.
-  const madeIds = await gateway.made(view, key, typed.orders.length);
-  if (madeIds) {
-    const made: Named[] = [];
-    for (const recordId of madeIds) {
+  const madeIds = typed.orders.length
+    ? await gateway.made(view, key, typed.orders.length)
+    : null;
+  const workedIds = await gateway.worked(view, key, sentWorks.length);
+  if (madeIds || workedIds) {
+    const before: Named[] = [];
+    for (const [type, recordId] of [
+      ...(workedIds ?? []).map((id) => [plans!.entityId, id] as const),
+      ...(madeIds ?? []).map((id) => [into.entityId, id] as const),
+    ]) {
       const name = await recordDisplayName(
         view,
         surfaces,
         gateways,
-        into.entityId,
+        type,
         recordId,
         company,
       );
-      if (name) made.push({ recordId, name });
+      if (name) before.push({ recordId, name });
     }
-    return shell(renderMadeBefore(made, links));
+    return shell(
+      renderMadeBefore(before, {
+        ...links,
+        order: (recordId) =>
+          workPage && workedIds?.includes(recordId)
+            ? surfaceHref(workPage, recordId, false, context)
+            : links.order(recordId),
+      }),
+    );
   }
-  if (gone.length || stale.length)
+  if (gone.length || stale.length || staleWorks.length)
     return reviewed(
       [
-        ...new Set(
-          [...gone, ...stale].map((l) => changedWords(rows.get(l.itemId))),
-        ),
+        ...new Set([
+          ...[...gone, ...stale].map((l) => {
+            const planned = made?.rows.get(l.itemId);
+            return planned
+              ? `${itemName(planned)}: ${planned.plan.missing} still missing now, and that is its quantity now.`
+              : changedWords(rows.get(l.itemId));
+          }),
+          ...staleWorks.map((w) => {
+            const planned = made?.rows.get(w.itemId);
+            return planned
+              ? `${itemName(planned)}: ${planned.plan.missing} still to make now, and that is its quantity now.`
+              : 'An item you chose is not needed any more and was taken off.';
+          }),
+        ]),
       ],
       CHANGED,
     );
-  const problems = orderProblems(orders, into);
+  const problems = [
+    ...(plans ? workProblems(works, plans) : []),
+    ...(orders.length && (!plans || keptOrders(orders).length)
+      ? orderProblems(orders, into)
+      : []),
+    ...(plans && !keptOrders(orders).length && !keptWorks(works).length
+      ? ['Every line is 0, so there is no draft to make.']
+      : []),
+  ];
   if (problems.length || step === 'again') return reviewed(problems);
   try {
     const pressed = await gateway.make(
       view,
       company,
       key,
-      new Map(typed.lines.map((l) => [l.itemId, l.basis.split('|').at(-1)!])),
+      new Map(
+        [...typed.lines, ...sentWorks].map((l) => [
+          l.itemId,
+          l.basis.split('|').at(-1)!,
+        ]),
+      ),
       ordersToMake(orders, into),
+      made && plans ? worksToMake(works, made, plans) : [],
     );
     if (pressed.status === 'withheld')
       return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
@@ -7524,12 +7807,23 @@ async function orderFromList(
         workspaceContext,
         submission,
       );
-    return shell(renderMade(pressed.orders, names, links));
+    return shell(
+      renderMade(
+        pressed.orders,
+        names,
+        links,
+        (pressed.works ?? []).map(
+          (w) =>
+            `${workLink(w.recordId, w.name)}: ${String(w.lines)} ${w.lines === 1 ? 'part' : 'parts'}`,
+        ),
+        planning ? 'Back to the plan' : undefined,
+      ),
+    );
   } catch (error) {
     if (uncertainFailure(error)) throw error;
     const said =
       plainRefusalSentence(error) ??
-      into.createOperationIds
+      [...into.createOperationIds, ...(plans?.createOperationIds ?? [])]
         .map((id) => validationRefusalForOperation(view, id, error)?.message)
         .find(Boolean) ??
       ((error as { code?: unknown }).code === 'MODULE_FIELD_VALUE_INVALID'
@@ -11412,6 +11706,9 @@ function renderSelectedSurface(
       : '') +
     (data.status === 'READY' && data.orderFromList
       ? `<p><a class="secondary-action" href="${escapeHtml(data.orderFromList)}">Order from this list</a></p>`
+      : '') +
+    (data.status === 'READY' && data.planForMade
+      ? `<p><a class="secondary-action" href="${escapeHtml(data.planForMade)}">Plan for made parts</a></p>`
       : '');
   const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}${withheldFieldsNote(view, selected)}${ownStartNote(selected)}${bookedDatesNote(view, selected)}${billing}
     <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}" data-surface-id="${escapeHtml(selected.surfaceId)}">

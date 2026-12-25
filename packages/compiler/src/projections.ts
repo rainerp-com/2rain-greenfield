@@ -76,6 +76,10 @@ import {
   buyingOrdersDeclared,
 } from '../../canonical-model/src/buying-orders.js';
 import {
+  MADE_PLAN_SURFACE_READER,
+  madePlanDeclared,
+} from '../../canonical-model/src/made-plan.js';
+import {
   ITEM_FLOW_SURFACE_READER,
   RECEIVED_STOCK_SURFACE_READER,
   SETTLED_STOCK_SURFACE_READER,
@@ -2450,6 +2454,8 @@ function surfaceManifestPayload(
       : 0,
     // BUY-FROM-LIST-1: an older reader refuses the List's new key.
     buyingOrdersDeclared(original) ? BUYING_ORDER_SURFACE_READER : 0,
+    // MADE-PLAN-1: likewise the plan for made parts beside it.
+    madePlanDeclared(original) ? MADE_PLAN_SURFACE_READER : 0,
     hidesFillFromFile(original.surfaces) ? LAYOUT_FILL_SURFACE_READER : 0,
     original.surfaces.some((s) => s.archetype === 'board')
       ? BOARD_READER
