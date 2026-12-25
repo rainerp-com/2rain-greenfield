@@ -1,10 +1,51 @@
-Verdict: REVISE
-ff94c208d5ee1c000ce8ae46db924921dedb160f
+Verdict: ACCEPT
+e1a0fe7d38c1da3f60ecc1cfac3ed55e9c52a0de
 
+# Round 2: the difference ff94c208d..e1a0fe7d3
+By reading only; no test was run. B1 and B2 are repaired. No new silent defect of medium or higher severity found.
+
+## To do before it joins (CI will show it, nothing is silent)
+- `db/schema.snapshot.json` lacks the new function `platform.opening_bills_taken_back` (0304). It must be regenerated.
+
+## What was asked
+- **B1, one number.** `clean` (`opening-bills.ts:183`) runs once when a row is read: every kind of space, runs, unseen characters.
+  That value is shown, compared, bound into the yes and stored. The database folds capitals only, but both presses now send the
+  cleaned number, so its unique index holds two people at once: `INV 71` and `INV<no-break>71` are one bill, 1,200.00 and not
+  2,400.00. An ordinary invoice's number (INV-000071, issued or still to come) is refused by 0155's own-series check.
+  `INV-71` and `INV71` stay two, as Rule J asks.
+- **B2, the void's day.** The day is read from the mirror entry itself. 40.00 voided and 45.00 entered: list and account both
+  1,545.00. Paid before, for example 500.00 on a bill of 1,200.00, taken off, then voided: from the start day the list
+  shows only the payment, -500.00, as the ledger does. A void after the start is sealed keeps its own day, as its entry does.
+- **Other pages.** "Who owes us", "What we owe" and statements use the same reader. Their figures change only for a bill brought in
+  and taken back before the seal, and then towards the books. For every ordinary document the new line in `openItemsAt` skips
+  nothing that was not skipped already: its applications have ended by the day of its void.
+- **Name search.** All pages are read, up to 20; beyond that, or if a page fails, the row is refused in words.
+- **Workflows.** Only the carry-in leaves out the "becomes" notice; Issue, Void, payment and credit still give it.
+- **One of three refused:** 2 of 3 stand (+20.00), the whole paste again is refused by row, the one left makes +30.00.
+- The bare "Carry in" button is gone from an invoice's page; the link shows only to who may use it; 50 rows are measured.
+- **Controls:** all 183 in every manifest that point at a changed file or belong to the lane match exactly once. The five new
+  claims go red on the assertion they name.
+
+## Smaller points
+1. A workflow on "a NEW invoice" does start for each bill brought in, because the draft is made the ordinary way. The approver
+   reads this at switch-on; someone who adds such a workflow later does not. Closed in the real sign-in today.
+2. The number is cleaned by the page only. A caller of the operation itself could still store `INV  71` next to `INV 71`. The
+   assistant is kept from it and I found no page that does so. Before any other door opens, clean it in the executor too.
+3. Where the person may not see the customers' names, the row now says "the list was not read to its end ... Try again". Trying
+   again cannot help; the reason is the missing right.
+4. The void after a part payment has a unit test for the list only, none that compares it with the ledger.
+5. The record `docs/execution/packets/MOVE-IN-1.md` was not updated in this round: what counts as the same number, the
+   void's day and the workflow rule are missing there. The note to the lane asked for the first.
+6. Left from round 1: a correction of an opening count (point 8) and a supplier's bill entered later (point 11).
+
+## Not verified
+- No test, control or page was run, so test results and the time for 50 bills are the lane's to show.
+
+# Round 1, at ff94c208d (verdict then: REVISE)
 MOVE-IN-1: open bills and opening stock from an old system. Base 50bda0f31. By reading only; no test was run.
 The posting, the stock route and the restated SQL are sound. Two defects must be repaired first; both are small.
 
-## Blocking
+## Blocking in round 1 (both repaired, see Round 2)
 
 ### B1. The same bill, its number written with other inner spaces, is brought in a second time
 - `apps/web/src/opening-bills.ts:202`: `foldedNumber` is `trim().toLowerCase()`. The unique index below it folds only
@@ -77,7 +118,3 @@ The posting, the stock route and the restated SQL are sound. Two defects must be
 - Shared files: `surface-runtime.ts`, `staff-review-kinds.ts`, `company-rule-pins`, schema snapshot, package.json lists,
   postgres shards 487/488, the `CLASSIFIED` count.
 - The branch tip is now feafea539, one later commit that changes only a test; it is not part of this verdict.
-
-## Not verified
-- No test, control or page was run; the B1 and B2 examples are derived from the code.
-- Credit limit, statement layout and tax reports were judged from the code paths, not from output. Form size is an estimate.
