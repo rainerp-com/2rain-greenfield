@@ -21,6 +21,7 @@ import {
   mayGiveTimeBack,
   rhythmProblem,
   withRhythm,
+  type AuthoredBillingPlan,
 } from '../../packages/canonical-model/src/billing.js';
 import { compileRatePlan } from '../../packages/domain/src/billing/terms.js';
 import { billingPlanDigest } from '../../packages/postgres-provider/src/billing-quote.js';
@@ -119,8 +120,8 @@ test('an answer keeps the prices, the charges and the name of the rule', () => {
   for (const schedule of ['days28Reached', 'end', 'calendarMonth'] as const) {
     const plan = followingPlan(schedule);
     const own = compileRatePlan(plan);
-    for (const answer of [days(28), month(31), month(15), DONE]) {
-      const billed = withRhythm(plan, answer);
+    for (const answer of [days(28), month(31), month(15), DONE] as const) {
+      const billed: AuthoredBillingPlan = withRhythm(plan, answer);
       const { plan: compiled, digest } = compileRatePlan(billed);
       assert.equal(digest, own.digest);
       assert.equal(billingPlanDigest(billed), billingPlanDigest(plan));

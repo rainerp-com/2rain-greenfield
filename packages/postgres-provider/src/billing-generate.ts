@@ -19,7 +19,7 @@ import {
   type BillingRateTable,
   billingEvidenceQuery,
   hasBillingPriceReached,
-  hasBillingUnusedTimeCredit,
+  mayGiveTimeBack,
   MOST_PERIODS,
   reachedPercentages,
 } from '../../canonical-model/src/billing.js';
@@ -96,7 +96,9 @@ import {
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { byLineName } from '../../canonical-model/src/billing-together.js';
+import { declaredPlan } from '../../canonical-model/src/billing-normalization.js';
 import { readsOnce } from './charge-page.js';
+import { mayReadRhythm, rhythmSaidWords } from './billing-rhythm.js';
 import type {
   PostgresCapabilityOperationExecutorContext,
   PostgresCapabilityOperationExecutorFactory,
@@ -868,6 +870,9 @@ export function quoteBindings(
 export interface ChargeReviewReads {
   readonly pool: Pool;
   readonly queryGateway: SemanticQueryGateway;
+  /** RHYTHM-CUSTOMER-1: a person looks at this one record, so it is said whose
+   * rhythm it is billed by. */
+  readonly saysRhythm?: true;
   readonly view: ChargeView;
   readonly storage: StorageTargetPayloadV1;
   readonly issued: OpenItemIssueBinding;
@@ -974,7 +979,7 @@ export async function refuseStoppedCharge(
 export async function reviewChargeBinding(
   o: ChargeReviewReads,
   {
-    plan,
+    plan: declared,
     b,
     drafts,
     definition,
@@ -995,6 +1000,9 @@ export async function reviewChargeBinding(
     tenantScope,
   } = o;
   const item = issued.item;
+  // RHYTHM-CUSTOMER-1: the first review says how often this record is billed;
+  // from there on it is the plan as the record is billed under it.
+  let plan: ChargePlan = declared;
   await refuseStoppedCharge(o);
   // HIRE-CORRECT-1: asked only where the owner lets its use be put right.
   const told = await correctedUse(o, plan);
@@ -1177,6 +1185,16 @@ export async function reviewChargeBinding(
   );
   const current = fenceOf(first);
   if (first.kind !== 'review') throw unbound();
+  plan = first.plan;
+  // Whose rhythm it is, for a person who looks at one record; who may not read
+  // that field of theirs is told only how often.
+  const rhythmSaid =
+    first.rhythm && o.saysRhythm
+      ? rhythmSaidWords(
+          first.rhythm,
+          await mayReadRhythm(view, queryGateway, company, first.rhythm.by),
+        )
+      : undefined;
   // BILLING-SUPPLY-SEAM: what each component's line carries now, from
   // the plan by stable ID or from the billed record's STORED field at
   // the reviewed revision (never the request or the quote result).
@@ -1195,7 +1213,8 @@ export async function reviewChargeBinding(
   // hand lowers only what is given back: nobody said what it was for.
   // HIRE-CORRECT-1: under every rule, but for a line of a hand-over that was
   // taken back: all of it was too much, whoever credited it.
-  const givesBack = hasBillingUnusedTimeCredit(plan);
+  // RHYTHM-CUSTOMER-1: also of a record that was billed ahead and is not now.
+  const givesBack = mayGiveTimeBack(plan);
   const credits: LineCredits =
     givesBack || told?.again !== undefined
       ? await o.onClient((client) =>
@@ -1597,6 +1616,7 @@ export async function reviewChargeBinding(
         : new Map<string, string>();
     return {
       plan,
+      rhythm: rhythmSaid,
       coverage,
       storedLines: all.lines,
       states,
@@ -2214,9 +2234,12 @@ function lineFence(
     plan.components.find((c) => c.id === componentId)?.kind === 'time'
       ? due?.quote.pricedAt
       : undefined;
-  const percentages = reachedPercentages(plan);
+  // RHYTHM-CUSTOMER-1: the form of the rule itself, whatever rhythm this record
+  // is billed by: `otherFormLines` compares it with the rule as it is declared.
+  const rule = declaredPlan(plan);
+  const percentages = reachedPercentages(rule);
   const current: BillingSourceFence =
-    pricedAt && hasBillingPriceReached(plan)
+    pricedAt && hasBillingPriceReached(rule)
       ? {
           ...started,
           reached: true,
@@ -2848,6 +2871,7 @@ function generateExecutor(
             expectedRevision: m.revision,
             tenantScope,
             days: true,
+            saysRhythm: true,
             precondition: r.definition.precondition,
             onClient: (run) => run(client),
           });
@@ -4026,6 +4050,8 @@ class ChargesPreviewed extends Error {
             readonly withdraw: readonly string[];
           };
       readonly reasons: ReadonlyMap<string, string>;
+      /** RHYTHM-CUSTOMER-1: how often it is billed, when not as the rule says. */
+      readonly rhythm?: string | undefined;
       readonly next: Parameters<typeof nextDueWords>[1] | undefined;
       readonly overBilled: string | undefined;
       readonly byHand: string | undefined;
@@ -4139,8 +4165,10 @@ class ChargesPreviewed extends Error {
               chargedAgain,
               creditedBeside,
               line,
+              rhythm,
             }) => {
               const words = [
+                rhythm,
                 overBilled,
                 byHand,
                 chargedAgain,

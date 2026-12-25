@@ -232,9 +232,11 @@ import type {
 } from '../../canonical-model/src/formula-validation.js';
 import type { ReleaseDiffEnvelope } from '@north-star/compiler';
 import { pricedBySentences } from './priced-by-words.js';
+import { rhythmSentences } from './rhythm-words.js';
 import { EARLY_START_EFFECTS } from './early-start-words.js';
 import {
   calendarMonthWords,
+  closingDayWords,
   combinationWords,
   monthCountWords,
   PERCENTAGES_REMADE_WORDS,
@@ -3226,6 +3228,14 @@ function billingBindingSentence(
       ),
     );
   }
+  if (b.rhythm)
+    parts.push(
+      ...rhythmSentences(
+        b.rhythm,
+        label(to.entities, 'entityId', billed),
+        possession !== undefined,
+      ),
+    );
   // The labels the actions carry, so the approver reads the real buttons.
   const action = (id: string, usual: string) =>
     String(
@@ -3444,6 +3454,8 @@ function billingScheduleText(schedule: BillingSchedule): string {
     case 'fixedDays':
       return `every ${schedule.days} local day(s)`;
     case 'calendarMonth':
+      if (schedule.closingDay !== undefined)
+        return closingDayWords(schedule.closingDay);
       return `at ${String(Math.floor(schedule.boundaryMinutes / 60)).padStart(2, '0')}:${String(schedule.boundaryMinutes % 60).padStart(2, '0')} on the first local day of the month`;
   }
 }

@@ -143,6 +143,7 @@ export const reachabilityProducers = [
     'test/unit/tax-report-page.test.ts',
     'test/unit/still-to-come.test.ts',
     'test/unit/declare-due-terms-customize.test.ts',
+    'test/unit/billing-rhythm.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-1.test.ts',
@@ -542,6 +543,7 @@ export const reachabilityProducers = [
     'test/unit/tax-proofs.test.ts',
     'test/unit/money-asks.test.ts',
     'test/unit/several-units.test.ts',
+    'test/unit/billing-rhythm-forms.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

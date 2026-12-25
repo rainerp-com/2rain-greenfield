@@ -30,7 +30,9 @@ import {
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import { pageBatchedRead, rowRead } from './charge-page.js';
+import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { withTrustedRequestRead } from './request-context.js';
+import { mayRead } from './supplied-line-words.js';
 
 /** The answer that counts for one record, and whose it is. */
 export interface RhythmSaid {
@@ -115,6 +117,23 @@ export async function planByRhythm<P extends AuthoredBillingPlan>(
   const said = firstToSay(rhythm, says);
   return { plan: said ? withRhythm(plan, said.answer) : plan, said };
 }
+
+/** Whether a person may read where an answer stands. */
+export const mayReadRhythm = async (
+  view: RequestRuntimeView,
+  queries: object,
+  company: string,
+  by: RhythmFields,
+): Promise<boolean> =>
+  'previewEligibility' in queries &&
+  mayRead(
+    view,
+    queries as Pick<SemanticQueryGateway, 'previewEligibility'>,
+    company,
+    // Asked by its record type alone.
+    { entityId: by.entityId } as Parameters<typeof mayRead>[3],
+    [by.daysFieldId, by.dayFieldId, by.doneFieldId],
+  );
 
 /** "Billed every 28 days, as the Customer says." Without the right to read who
  * said it, only how often. */

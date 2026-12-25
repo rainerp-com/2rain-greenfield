@@ -42,7 +42,15 @@ const timeRules = (source: unknown, ownerEntity: string) =>
     );
     const time = plan.components.filter((c) => c.kind === 'time');
     return target(evidence?.sourceEntity) === ownerEntity && time.length
-      ? [{ id: plan.id, source: bindings.arrearsSource, time }]
+      ? [
+          {
+            id: plan.id,
+            source: bindings.arrearsSource,
+            time,
+            // RHYTHM-CUSTOMER-1: somebody may ask to be billed ahead.
+            ahead: bindings.rhythm?.customer.aheadFieldId !== undefined,
+          },
+        ]
       : [];
   });
 
@@ -56,6 +64,7 @@ export const pausesUnseenBy = (
     .filter(
       (rule) =>
         !billingEvidenceQuery(rule.source) ||
+        rule.ahead ||
         rule.time.some((c) => c.timing?.when === 'advance'),
     )
     .map(({ id }) => id);

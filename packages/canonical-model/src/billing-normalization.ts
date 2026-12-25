@@ -49,7 +49,7 @@ export type TimeComponent = Extract<
 
 /** RHYTHM-CUSTOMER-1: the plan as it is declared, whatever answer of a record or
  * a customer was put on it (`withRhythm`). */
-export function declaredPlan(plan: BillingPlan): BillingPlan {
+export function declaredPlan<P extends AuthoredBillingPlan>(plan: P): P {
   const { company, ...rhythm } = plan.bindings?.rhythm ?? {};
   if (!plan.bindings || !company) return plan;
   return {
@@ -59,15 +59,10 @@ export function declaredPlan(plan: BillingPlan): BillingPlan {
       if (c.kind !== 'time') return c;
       const own = { ...c };
       delete own.timing;
-      const timing = company.timing[c.id] as TimeComponent['timing'];
+      const timing = company.timing[c.id] as (typeof c)['timing'];
       return timing ? { ...own, timing } : own;
     }),
-    bindings: {
-      ...plan.bindings,
-      rhythm: rhythm as NonNullable<
-        NonNullable<BillingPlan['bindings']>['rhythm']
-      >,
-    },
+    bindings: { ...plan.bindings, rhythm },
   };
 }
 

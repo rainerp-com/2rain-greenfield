@@ -791,6 +791,7 @@ export function draftRatePlanBinding(
     },
     source: choice.source,
     ...(choice.pricedBy && { pricedBy: choice.pricedBy }),
+    ...(choice.rhythm && { rhythm: choice.rhythm }),
     ...(choice.timing && { timing: choice.timing }),
     ...(choice.drafts && {
       drafts: {

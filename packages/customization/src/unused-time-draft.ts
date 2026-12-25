@@ -22,9 +22,12 @@ export function withUnusedTimeCredit(
   targets: RatePlanBindingTargets,
   bind: BindRatePlan,
 ): readonly (BindRatePlan | DeclareDocumentGeneration)[] {
-  const givesBack = Object.values(bind.timing ?? {}).some(
-    (timing) => timing.earlyEnd === 'prorateAndRefund',
-  );
+  const givesBack =
+    // RHYTHM-CUSTOMER-1: so does one that may be billed ahead for somebody.
+    bind.rhythm?.ahead === true ||
+    Object.values(bind.timing ?? {}).some(
+      (timing) => timing.earlyEnd === 'prorateAndRefund',
+    );
   if (!givesBack) return [bind];
   if (!bind.drafts)
     throw new Error(

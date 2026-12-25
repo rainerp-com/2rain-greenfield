@@ -87,8 +87,7 @@ DECLARE
         ELSE north_star_internal.billing_link_target(storage, t, e, company, plan #>> '{bindings,drafts,within,relationId}', one.id) END;
       says := says || jsonb_build_array((SELECT jsonb_object_agg(f.name, CASE WHEN f.id IS NOT NULL THEN
           north_star_internal.billing_value_at(spec, t, e, company, holder, f.id, CASE WHEN (asked->>'payer')::boolean THEN agreed_at END) END)
-        FROM (VALUES ('days', asked->>'daysFieldId'), ('day', asked->>'dayFieldId'), ('done', asked->>'doneFieldId'), ('ahead', asked->>'aheadFieldId')) f(name, id)));
-    END LOOP;
+        FROM (VALUES ('days', asked->>'daysFieldId'), ('day', asked->>'dayFieldId'), ('done', asked->>'doneFieldId'), ('ahead', asked->>'aheadFieldId')) f(name, id))); END LOOP;
     RETURN NEXT; END LOOP; END $$;
 
 REVOKE ALL ON FUNCTION north_star_internal.billing_value_at(jsonb,uuid,uuid,uuid,uuid,text,timestamptz),
