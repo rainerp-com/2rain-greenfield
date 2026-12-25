@@ -334,8 +334,8 @@
       "name": "let-go-beside-the-move",
       "file": "packages/postgres-provider/src/line-stock-hold.ts",
       "claim": "Where a move of the record holds, only its moves let go: were a hold released beside them, the record would show stock it no longer has.",
-      "original": "    if (!lineStockHoldLetsGo(binding)) continue;",
-      "replacement": "    if (binding.host.orderedOn === undefined) continue;",
+      "original": "    if (lets({ reason: hold.reason, given: GIVEN.test(hold.number) }))",
+      "replacement": "    if (lets({ reason: hold.reason, given: hold.number !== '' }))",
       "test": {
         "files": ["test/postgres/part-for-record-rollback.test.ts"],
         "namePattern": "^PART-FOR-JOB-1: ordering for a record is not undone while something is held"
