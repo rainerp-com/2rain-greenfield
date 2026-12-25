@@ -1,5 +1,42 @@
-Verdict: REVISE
-0a47ca8903c0d2af95094c23fb75331ab6974d11
+Verdict: ACCEPT
+bbd2dc1e0b7ef11e88c9c66356dd30b18aaafce0
+
+# Round 2
+
+Read: everything since 43db475308 up to b99f86a840 ("code final, round 2") and the one commit after it, bbd2dc1e0b, which I name above because it matters: at b99f86a840 the control `paste-stored-already-named` matched its line zero times; bbd2dc1e0b changes only that control. Reading only, nothing run.
+
+## The four blocking points: closed
+1. **A budget for some of the months.** 6,000.00 against 1,000.00 for January to March now reads "3000.00 for 3 of 6 months | Not compared: no budget for 2026-04; 2026-05; 2026-06", and Expenses and Net result say "Not compared". Rows without account, month or amount are counted and named, a row without a month too (the list is then read to its end). A withheld value is asked before an empty one. The facts for the assistant carry the missing months and the same notes.
+2. **No budget is no longer 0.00.** Revenue without a budget reads "No budget"; Net result compares only when both sides have a budget; a sum says "1 posted account has no budget"; only unknown codes: no columns, and the codes are named. The unit test with the wrong words is corrected.
+3. **A corrected amount.** 12,000.00 stored and 13,000.00 sent with the same key gives "stands already; 13000 was not saved", at Check, at Add and at Go on. What the page calls added is read back from the store.
+4. **The chart in the real sign-in.** `kind=chart` is closed in `STAFF_PARTS_CLOSED` for reports and named measures, alone and inside a set, and in SQL: 0304 is the text of 0302 with exactly those two rows more. The two closed lists are compared by the existing test, and the new names are in the JSON. The three older controls that lived in this function point to 0304 and match once; those left on 0302 are about its other functions. There is no name yet that opens the chart; that is the closed state you ruled.
+
+## Smaller points of round 1
+All eleven are done except 10 (one budget and one currency for the whole application), which is not in the record. The budget has its own 2 seconds after the statement is read and allowed; a locked table, 4,000 more rows or any other failure leaves the posted figures whole, with a sentence. Account names are asked on the first day of the books, with a test for the 55th account. The dollar list covers every currency a money field can have today (CAD, USD, EUR).
+
+## Rule J
+Nothing refuses on a guess. The budget is what the company named; its list is the type's own generated list; a month without a row is reported and not filled in; a paste is refused only for what it says itself.
+
+## New small points, none blocking
+1. **A month with no planned cost blocks the year.** Insurance: 1,200.00 in January, nothing in the other months. The year reads "Not compared", and so do Expenses and Net result. Entering 0 solves it, but no sentence says so, and "-", which a spreadsheet shows for zero, is dropped on pasting without a note (`budget-paste.ts`, `EMPTY`). Add "Enter 0 for a month without a budget" to the line or a note, and name the "-" cells on the check page.
+2. **A false count at the limit** (`surface-runtime.ts`, after the saves). 4,900 rows stand from the first pasted month on and 300 are added: the read-back answers "too many", so the page says "0 amounts are in the budget now … 300 amounts are not added yet", though all are stored. Fall back to the number of saves that succeeded.
+3. **Bars with a month and a second group** (`report-chart.ts`, `dated.slice`). The 11 latest rows are not the 11 latest months. By month and place, with 20 places, only places 10 to 20 of the last month are drawn; place 01 with 90,000.00 goes into Other. Take the latest only when the period is the only group, else the largest as before.
+4. A type whose three fields are optional is read over all years, so 5,000 rows in all, not in the period, end the comparison and the paste page. The sentence gives the way out; requiring the fields does too. Worth a line in the record.
+5. The control `chart-goes-with-its-table` goes red because an empty `chart` key appears, not because a chart is drawn. It proves enough, but only just.
+6. The record still says BUILDING, gives the old rule "no budget in the period" and does not list what is new in company B's three moved texts.
+
+## Tests and controls
+The new tests carry the amounts (6,000.00 / 3,000.00; 50,000.00 without a budget; 12.00 / 10; 14.10 hour; 129.00 with 118.00 as Other). All 35 controls match exactly once at bbd2dc1e0b and name tests that exist. The owner now names the budget by clicking, the line chart is clicked, and the statement's width on a phone is checked.
+
+## For the join
+0304 restates `staff_member_closed_part`: whoever joins later must start from it, renumber it, and move the three older controls (BATCH-266 one, BATCH-268 two) and this lane's one with it. Shards 487 and 488, readers 227 and 228, CLASSIFIED 2123.
+
+## Not verified
+Any run of tests or controls; real reading times (the test only prints them for 2,000 rows).
+
+---
+
+# Round 1 (REVISE, at 0a47ca8903c0d2af95094c23fb75331ab6974d11)
 
 Read against base 50bda0f31, by reading only; no test was run. The branch has two later commits (tip 43db475308). They change only the expected-red file and `part-pairs.json` and close nothing below.
 
