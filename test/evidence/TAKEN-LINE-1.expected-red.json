@@ -146,6 +146,11 @@
           "file": "test/postgres/taken-line.test.ts",
           "name": "MAKE 23: 2 on the shelf and 5 needed: 2 are held, the 3 that come are held, another job gets none",
           "expected": "Only 2 of VALVE is free"
+        },
+        {
+          "file": "test/postgres/taken-line.test.ts",
+          "name": "S35: every door reads what is still to come, and only who may see it reads a figure",
+          "expected": "Only 0 of SEAL is free"
         }
       ]
     },
