@@ -297,7 +297,15 @@
     ["books.handTax","stage.plain","approval.order","role.new","approval.role","raise.perLine","books.overTime","view.arrange","step.unit","step.order","step.agree"],
     ["booking.tracked","booking.stock","books.handTax","stock.partBack","view.rows","step.unitIfItCan","step.field","step.return"],
     ["stage.plain","books.bill","stock.partBack","raise.billTaken","owed.credit","raise.credit","books.handTax","step.ownField","step.takes","step.opens"],
-    ["books.handTax","paper.template","paper.signature","paper.consent","paper.signatureEnds","paper.view"]
+    ["books.handTax","paper.template","paper.signature","paper.consent","paper.signatureEnds","paper.view"],
+    ["books.handTax","books.bill","booking.tracked","price.booked","view.charge","step.handOver"],
+    ["books.handTax","stage.plain","paper.template","paper.email","approval.values"],
+    ["role.ticks","stage.plain","paper.template","paper.decideDays","stock.bought","books.handTax","paper.decide","number.new","number.name","role.own","view.changes"],
+    ["books.handTax","stage.plain","paper.template","paper.signature","rule.signed","paper.sign"],
+    ["role.ticks","time.job","stage.plain","time.jobStages","stock.bought","number.new","role.hides","view.changes"],
+    ["books.bill","time.job","raise.billTime","books.handTax","calc.totalTime","step.clock"],
+    ["stage.plain","paper.template","paper.decideDays","time.job","time.jobStages","record.starts","time.jobCorrect","time.day","number.new","number.name"],
+    ["number.name","time.job","stage.plain","time.jobStages","time.jobCorrect","rule.creditLimit"]
   ],
   "alone": [
     ["approval.edits","booking.stock"],
@@ -1111,7 +1119,24 @@
     ["role.own","rule.creditLimit"],
     ["paper.decideDays","time.jobCorrect"],
     ["role.own","time.jobStages"],
-    ["due.use","books.handTax"]
+    ["due.use","books.handTax"],
+    ["paper.decideDays","role.hides"],
+    ["view.changes","record.starts"],
+    ["stock.hold","books.handTax"],
+    ["paper.retired","books.handTax"],
+    ["time.day","record.starts"],
+    ["stock.bought","record.starts"],
+    ["books.handTax","calc.totalLinked"],
+    ["time.day","rule.creditLimit"],
+    ["view.map","books.handTax"],
+    ["books.handTax","approval.lines"],
+    ["books.handTax","stock.cost"],
+    ["books.lineJob","books.handTax"],
+    ["books.handTax","view.plan"],
+    ["time.jobCorrect","record.starts"],
+    ["books.handTax","cost.labour"],
+    ["books.handTax","step.bills"],
+    ["record.starts","time.jobStages"]
   ],
   "differs": [
     ["stage.plain","record.field"],
@@ -2434,7 +2459,9 @@
     ["time.jobStages","number.name"],
     ["time.jobStages","record.starts"],
     ["time.jobCorrect","number.name"],
-    ["time.day","number.name"]
+    ["time.day","number.name"],
+    ["time.day","record.starts"],
+    ["time.jobCorrect","record.starts"]
   ],
   "refused": [
     {"first":"approval.edits","second":"paper.decide","at":"paper.decide","where":"compiler","says":"“Order for the customer” lets a customer decide on Orders with “Agree”, and edits of Orders in the stage it leads to need an approval. What a customer agreed to is not edited afterwards. Take the approval of edits off, or choose another action for the customer."},
@@ -2911,6 +2938,9 @@
     {"first":"cost.labour","second":"role.own","where":"saved","at":"role.own","says":"CUSTOMIZE_ROLE_READS_INVALID: “Mechanic/Driver” cannot be kept to its own records of Jobs: the cost of a record of Jobs would still show, or use, those of others. Take that part off first, or give the role all records."},
     {"first":"role.own","second":"step.clock","where":"saved","at":"step.clock","says":"CUSTOMIZE_ROLE_READS_INVALID: “Mechanic/Driver” cannot be kept to its own records of Jobs: an action, its condition or its approval of Jobs would still show, or use, those of others. Take that part off first, or give the role all records."},
     {"first":"role.own","second":"cost.job","where":"saved","at":"cost.job","says":"CUSTOMIZE_ROLE_READS_INVALID: “Mechanic/Driver” cannot be kept to its own records of Jobs: the cost of a record of Jobs would still show, or use, those of others. Take that part off first, or give the role all records."},
-    {"first":"rule.creditLimit","second":"paper.decideDays","where":"compiler","at":"paper.decideDays","says":"“Order for the customer” lets a customer decide on Orders with “Agree”, and “Agree” waits for something else first. A customer cannot see to that. Choose another action for the customer, or take that off."}
+    {"first":"rule.creditLimit","second":"paper.decideDays","where":"compiler","at":"paper.decideDays","says":"“Order for the customer” lets a customer decide on Orders with “Agree”, and “Agree” waits for something else first. A customer cannot see to that. Choose another action for the customer, or take that off."},
+    {"first":"record.starts","second":"role.ticks","where":"compiler","at":"role.ticks","says":"Everyone who can see Rate must be able to see Usual rate on Units; give every role that reads the lines a read of Units first."},
+    {"first":"role.ticks","second":"record.starts","where":"saved","at":"record.starts","says":"CUSTOMIZE_STARTING_VALUE_INVALID: Everyone who can see Rate must be able to see Usual rate on Units; give every role that reads the lines a read of Units first."},
+    {"first":"paper.decideDays","second":"rule.creditLimit","where":"saved","at":"rule.creditLimit","says":"CUSTOMIZE_GUARD_MOVE_INVALID: \"Agree\" on Orders is decided by the customer, so it cannot wait for other records. Remove the customer decision first."}
   ]
 }

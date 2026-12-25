@@ -195,18 +195,18 @@
     },
     {
       "name": "supplier-credit-taxed",
-      "claim": "A bill or a credit with sales tax is refused for goods sent back, in words.",
+      "claim": "A supplier's bill and the credit for its goods sent back have sales tax together or not at all.",
       "file": "packages/canonical-model/src/open-item-returned-goods.ts",
-      "original": "        tax.entityId === own.entityId ||\n        bills.some((bill) => bill.entityId === tax.entityId),",
-      "replacement": "        tax.entityId === 'none',",
+      "original": "taxed.has(own.entityId) !== bills.some((bill) => taxed.has(bill.entityId))",
+      "replacement": "false",
       "test": {
         "files": ["test/unit/supplier-credit.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/supplier-credit.test.ts",
-          "name": "a credit for goods sent back is exactly that, untaxed, on Price difference",
-          "expected": "with sales tax cannot be credited for goods sent back"
+          "name": "a credit for goods sent back is exactly that, on Price difference, with tax only beside its bill",
+          "expected": "together or not at all"
         }
       ]
     },

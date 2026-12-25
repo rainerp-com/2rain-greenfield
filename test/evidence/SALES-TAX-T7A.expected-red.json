@@ -237,23 +237,6 @@
           "expected": "a new change kind must be put on one of the three lists"
         }
       ]
-    },
-    {
-      "name": "t7a-bill-and-credit-together",
-      "claim": "A supplier bill never bears tax without the credit for its goods.",
-      "file": "packages/canonical-model/src/open-item-returned-goods.ts",
-      "original": "taxed.has(own.entityId) !== bills.some((bill) => taxed.has(bill.entityId))",
-      "replacement": "false",
-      "test": {
-        "files": ["test/unit/supplier-tax-design.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/unit/supplier-tax-design.test.ts",
-          "name": "a bill has no tax without the credit for its goods",
-          "expected": "TODO"
-        }
-      ]
     }
   ]
 }
