@@ -102,9 +102,9 @@ import {
 import {
   WAIVED_UNTOLD,
   type LetGoLine,
+  type WaivedAsk,
 } from '../../canonical-model/src/let-go.js';
 import { letGoLines } from './let-go.js';
-import type { WaivedAsk } from '../../domain/src/billing/arrears.js';
 import {
   chargeBalance,
   correctedUse,
@@ -1160,13 +1160,12 @@ export async function reviewChargeBinding(
         ),
       )
     : new Map<string, LetGoLine>();
-  const waived = letGo.size
+  const waived: WaivedAsk | undefined = letGo.size
     ? {
         lines: liveCoverage(pinned, current).live.map((line) => ({
           ...line,
           waived: letGo.has(line.lineId),
         })),
-        counted: undefined as ReadonlyMap<string, bigint | null> | undefined,
       }
     : undefined;
   if (waived)
@@ -1176,7 +1175,7 @@ export async function reviewChargeBinding(
       coverageEvidence(pinned, current, first.evidence.anchor, customerId),
       issuedFrom,
       undefined,
-      waived as WaivedAsk,
+      waived,
     );
   const countsAs = (line: BillingCoverageLine) => {
     const now = waived?.counted?.get(line.lineId);

@@ -41,6 +41,11 @@ export interface RentLine {
   readonly cents: string;
   readonly waived: boolean;
 }
+/** The live lines, and then the answer. */
+export interface WaivedAsk {
+  readonly lines: readonly RentLine[];
+  counted?: ReadonlyMap<string, bigint | null>;
+}
 /**
  * What each waived line of a price rule counts as billed: at most what its OWN
  * days cost now, less what other live lines bill for those days. Down time, a

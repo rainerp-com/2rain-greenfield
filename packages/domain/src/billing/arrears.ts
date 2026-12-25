@@ -40,6 +40,7 @@ import {
 import {
   waivedCounts,
   type RentLine,
+  type WaivedAsk,
 } from '../../../canonical-model/src/let-go.js';
 import {
   advanceComponentIds,
@@ -517,10 +518,6 @@ const untilNow = (
       evidence.serviceEnd,
     )),
 });
-export interface WaivedAsk {
-  readonly lines: readonly RentLine[];
-  counted?: ReadonlyMap<string, bigint | null>;
-}
 /** MONEY-ASKS-1: by the running total that says which days a line is for. */
 function waivedNow(
   plan: BillingPlan,

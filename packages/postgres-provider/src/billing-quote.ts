@@ -85,13 +85,13 @@ import { serviceUseFence } from './service-use-fence.js';
 import {
   dueArrearsCycle,
   reviewArrearsCharges,
-  type WaivedAsk,
 } from '../../domain/src/billing/arrears.js';
 import {
   withTrustedRequestCheck,
   withTrustedRequestRead,
 } from './request-context.js';
 import { pageBatchedRead, readingPage, rowRead } from './charge-page.js';
+import type { WaivedAsk } from '../../canonical-model/src/let-go.js';
 import { letGoLines, type LetGoLines } from './let-go.js';
 
 /** B7: the agreed band's commercial quantity is the record's own quantity

@@ -367,7 +367,7 @@ test('a void asks', { timeout: 900_000 }, (t) =>
           );
         }
         assert.equal(await kept(w, bill), undefined);
-        // A deposit above the worth is refused to it with the same words.
+        // A deposit above the price: the person reads both figures there too.
         const money = await w.receive('200');
         const id = await w.draftHold(HELD, job.id, '200');
         for (const [queryId, recordId] of [
@@ -389,7 +389,7 @@ test('a void asks', { timeout: 900_000 }, (t) =>
         });
         assert.match(
           JSON.stringify(held),
-          /at most CAD 182\.00 can be held for it, not CAD 200\.00/u,
+          /comes to CAD 182\.00\. With this CAD 200\.00 is held for it, CAD 18\.00 more than it bills\./u,
         );
       },
     );

@@ -39,104 +39,112 @@ const HIRES = {
 const AGREED = '2026-05-04T10:00';
 
 test('rent corrected after "do not bill it again"', { timeout: 900_000 }, () =>
-  withHires('money-asks-let-go-rent', [HIRES], false, async (hires) => {
-    const { app, pool, world, hire, customer } = hires;
-    const first = await hire(HIRES, AGREED, 2);
-    const priced = await first.post({
-      ...controls(
-        await first.get(true),
-        'name="priceAmount0"',
-        `name="pricePlan" value="${HIRES.rule}"`,
-      ),
-      priceAmount0: '30',
-      priceFrom: '2026-01-01',
-    });
-    assert.equal(
-      (await first.post(controls(priced.html, 'confirmationGrant'))).status,
-      303,
-    );
-    await publishedEarlier({ pool });
-    const books = await hireInvoices({ app, pool, world });
-    const ready = readyPages({ app, pool }, HIRES.local);
-    /** Out for 7 days, back, 210.00 issued, and that is let go. */
-    const waived = async (name: string) => {
-      const on = await hire(HIRES, AGREED, 90, await customer(name));
-      await on.out(7 * DAY);
-      await on.elapsed(12 * DAY);
+  withHires(
+    'money-asks-let-go-rent',
+    [HIRES],
+    false,
+    async (hires) => {
+      const { app, pool, world, hire, customer } = hires;
+      const first = await hire(HIRES, AGREED, 2);
+      const priced = await first.post({
+        ...controls(
+          await first.get(true),
+          'name="priceAmount0"',
+          `name="pricePlan" value="${HIRES.rule}"`,
+        ),
+        priceAmount0: '30',
+        priceFrom: '2026-01-01',
+      });
+      assert.equal(
+        (await first.post(controls(priced.html, 'confirmationGrant'))).status,
+        303,
+      );
+      await publishedEarlier({ pool });
+      const books = await hireInvoices({ app, pool, world });
+      const ready = readyPages({ app, pool }, HIRES.local);
+      /** Out for 7 days, back, 210.00 issued, and that is let go. */
+      const waived = async (name: string) => {
+        const on = await hire(HIRES, AGREED, 90, await customer(name));
+        await on.out(7 * DAY);
+        await on.elapsed(12 * DAY);
+        await on.generate();
+        const [line] = await ready.standing(on);
+        assert.equal(line!.cents, '21000');
+        await books.issue(line!, '2026-05-12', '210');
+        await letGo(world, HIRE_INVOICE, line!.invoice);
+        return { on, line: line! };
+      };
+      const cents = async (on: Awaited<ReturnType<typeof hire>>) =>
+        (await on.lines()).map((l) => l.cents).sort();
+      const back = async (on: Awaited<ReturnType<typeof hire>>, when: string) =>
+        done((await put(on, 'back', when)).press());
+
+      // Two days more: 60.00, and never the 210.00 again.
+      const { on, line } = await waived('Longer');
+      says((await on.prepare()).shown, 'Nothing new to charge.');
+      await back(on, '2026-05-13T10:00');
       await on.generate();
-      const [line] = await ready.standing(on);
-      assert.equal(line!.cents, '21000');
-      await books.issue(line!, '2026-05-12', '210');
-      await letGo(world, HIRE_INVOICE, line!.invoice);
-      return { on, line: line! };
-    };
-    const cents = async (on: Awaited<ReturnType<typeof hire>>) =>
-      (await on.lines()).map((l) => l.cents).sort();
-    const back = async (on: Awaited<ReturnType<typeof hire>>, when: string) =>
-      done((await put(on, 'back', when)).press());
+      assert.deepEqual(await cents(on), ['21000', '6000']);
+      const second = (await ready.standing(on)).find(
+        (l) => l.cents === '6000',
+      )!;
+      await books.issue(second, '2026-05-14', '60');
+      // Corrected with no change of price: nothing is to bill by hand.
+      await back(on, '2026-05-13T09:00');
+      const { shown } = await on.prepare();
+      assert.doesNotMatch(shown, /by hand/u, 'waived rent is asked by hand');
+      says(shown, 'Nothing new to charge.');
+      assert.doesNotMatch(words(await on.get()), /by hand/u);
+      // One day less: 30.00 of the invoice that stands, not of the other.
+      const less = await put(on, 'back', '2026-05-12T10:00');
+      says(
+        less.shown,
+        'CAD 210.00 of the cost is not to be billed',
+        'That is CAD 30.00 too much',
+      );
+      assert.match(less.shown, NOTHING_TO_CREDIT);
+      // Four days: the 60.00 that is invoiced, and nothing of the 210.00.
+      says(
+        (await put(on, 'back', '2026-05-08T10:00')).shown,
+        'That is CAD 60.00 too much',
+      );
+      await billAgain(world, HIRE_INVOICE, line.invoice);
+      await on.generate();
+      assert.deepEqual(await cents(on), ['21000', '21000', '6000']);
+      says((await on.prepare()).shown, 'Nothing new to charge.');
 
-    // Two days more: 60.00, and never the 210.00 again.
-    const { on, line } = await waived('Longer');
-    says((await on.prepare()).shown, 'Nothing new to charge.');
-    await back(on, '2026-05-13T10:00');
-    await on.generate();
-    assert.deepEqual(await cents(on), ['21000', '6000']);
-    const second = (await ready.standing(on)).find((l) => l.cents === '6000')!;
-    await books.issue(second, '2026-05-14', '60');
-    // Corrected with no change of price: nothing is to bill by hand.
-    await back(on, '2026-05-13T09:00');
-    const { shown } = await on.prepare();
-    assert.doesNotMatch(shown, /by hand/u, 'waived rent is asked by hand');
-    says(shown, 'Nothing new to charge.');
-    assert.doesNotMatch(words(await on.get()), /by hand/u);
-    // One day less: 30.00 of the invoice that stands, not of the other.
-    const less = await put(on, 'back', '2026-05-12T10:00');
-    says(
-      less.shown,
-      'CAD 210.00 of the cost is not to be billed',
-      'That is CAD 30.00 too much',
-    );
-    assert.match(less.shown, NOTHING_TO_CREDIT);
-    // Four days: the 60.00 that is invoiced, and nothing of the 210.00.
-    says(
-      (await put(on, 'back', '2026-05-08T10:00')).shown,
-      'That is CAD 60.00 too much',
-    );
-    await billAgain(world, HIRE_INVOICE, line.invoice);
-    await on.generate();
-    assert.deepEqual(await cents(on), ['21000', '21000', '6000']);
-    says((await on.prepare()).shown, 'Nothing new to charge.');
+      // A later start inside the waived week, with the week after it invoiced:
+      // 11 days are 330.00, 4 of them (120.00) waived and 210.00 invoiced.
+      const later = await waived('Later start');
+      await later.on.elapsed(15 * DAY);
+      await back(later.on, '2026-05-18T10:00');
+      await later.on.generate();
+      const week2 = (await ready.standing(later.on)).find(
+        (l) => l.line !== later.line.line,
+      )!;
+      assert.equal(week2.cents, '21000');
+      await books.issue(week2, '2026-05-18', '210');
+      const moved = await put(later.on, 'handOver', '2026-05-07T10:00');
+      says(moved.shown, 'CAD 120.00 of the cost is not to be billed');
+      await done(moved.press());
+      assert.doesNotMatch(
+        words(await later.on.get()),
+        /too much|give a credit|by hand/u,
+        'waived days are taken off the invoice that stands',
+      );
+      says((await later.on.prepare()).shown, 'Nothing new to charge.');
 
-    // A later start inside the waived week, with the week after it invoiced:
-    // 11 days are 330.00, 4 of them (120.00) waived and 210.00 invoiced.
-    const later = await waived('Later start');
-    await later.on.elapsed(15 * DAY);
-    await back(later.on, '2026-05-18T10:00');
-    await later.on.generate();
-    const week2 = (await ready.standing(later.on)).find(
-      (l) => l.line !== later.line.line,
-    )!;
-    assert.equal(week2.cents, '21000');
-    await books.issue(week2, '2026-05-18', '210');
-    const moved = await put(later.on, 'handOver', '2026-05-07T10:00');
-    says(moved.shown, 'CAD 120.00 of the cost is not to be billed');
-    await done(moved.press());
-    assert.doesNotMatch(
-      words(await later.on.get()),
-      /too much|give a credit|by hand/u,
-      'waived days are taken off the invoice that stands',
-    );
-    says((await later.on.prepare()).shown, 'Nothing new to charge.');
-
-    // Shorter, and nothing else was invoiced: no credit is asked for.
-    const short = await waived('Shorter');
-    await back(short.on, '2026-05-09T10:00');
-    const page = words(await short.on.get());
-    assert.doesNotMatch(page, /give a credit|credit it/iu);
-    await billAgain(world, HIRE_INVOICE, short.line.invoice);
-    await short.on.generate();
-    assert.deepEqual(await cents(short.on), ['15000', '21000']);
-  }),
+      // Shorter, and nothing else was invoiced: no credit is asked for.
+      const short = await waived('Shorter');
+      await back(short.on, '2026-05-09T10:00');
+      const page = words(await short.on.get());
+      assert.doesNotMatch(page, /give a credit|credit it/iu);
+      await billAgain(world, HIRE_INVOICE, short.line.invoice);
+      await short.on.generate();
+      assert.deepEqual(await cents(short.on), ['15000', '21000']);
+    },
+    { onTestClock: true },
+  ),
 );
 
 test('rent billed ahead, let go, and back early', { timeout: 900_000 }, () =>
@@ -175,87 +183,93 @@ test(
   'down time inside a week that was let go is given back on no bill and no credit',
   { timeout: 900_000 },
   () =>
-    withHires('money-asks-let-go-down', [WEEKS], false, async (hires) => {
-      const { app, pool, world, hire, customer, review } = hires;
-      const first = await hire(WEEKS, START, 14);
-      const priced = await first.post(
-        controls((await review(first, WEEKS.prices)).html, 'confirmationGrant'),
-      );
-      assert.equal(priced.status, 303);
-      await publishedEarlier({ pool });
-      const books = await hireInvoices({ app, pool, world });
-      const ready = readyPages({ app, pool }, WEEKS.local);
-      const steps = pauseSteps({ pool, world }, WEEKS);
-      type Hire = Awaited<ReturnType<typeof hire>>;
-      const at = (days: number) =>
-        new Date(
-          Date.parse('2026-05-04T15:00:00.000Z') + days * DAY,
-        ).toISOString();
-      const cents = async (on: Hire) =>
-        (await on.lines()).map((line) => line.cents);
-      /** Week 1 is 7 x 30.00 = 210.00, issued, and that is let go. */
-      const waived = async (name: string) => {
-        const on = await hire(WEEKS, START, 14, await customer(name));
-        await on.out(null);
-        await on.elapsed(7 * DAY + HOUR);
-        await on.generate();
-        const [line] = await ready.standing(on);
-        await books.issue(line!, '2026-05-11', '210');
-        await letGo(world, HIRE_INVOICE, line!.invoice);
-        return { on, line: line! };
-      };
-      const GIVEN_BACK = /smaller by it|too much|more than the time|credit it/u;
+    withHires(
+      'money-asks-let-go-down',
+      [WEEKS],
+      false,
+      async (hires) => {
+        const { app, pool, world, hire, customer, review } = hires;
+        const first = await hire(WEEKS, START, 14);
+        const priced = await first.post(
+          controls(
+            (await review(first, WEEKS.prices)).html,
+            'confirmationGrant',
+          ),
+        );
+        assert.equal(priced.status, 303);
+        await publishedEarlier({ pool });
+        const books = await hireInvoices({ app, pool, world });
+        const ready = readyPages({ app, pool }, WEEKS.local);
+        const steps = pauseSteps({ pool, world }, WEEKS);
+        type Hire = Awaited<ReturnType<typeof hire>>;
+        const at = (days: number) =>
+          new Date(
+            Date.parse('2026-05-04T15:00:00.000Z') + days * DAY,
+          ).toISOString();
+        const cents = async (on: Hire) =>
+          (await on.lines()).map((line) => line.cents);
+        /** Week 1 is 7 x 30.00 = 210.00, issued, and that is let go. */
+        const waived = async (name: string) => {
+          const on = await hire(WEEKS, START, 14, await customer(name));
+          await on.out(null);
+          await on.elapsed(7 * DAY + HOUR);
+          await on.generate();
+          const [line] = await ready.standing(on);
+          await books.issue(line!, '2026-05-11', '210');
+          await letGo(world, HIRE_INVOICE, line!.invoice);
+          return { on, line: line! };
+        };
+        const GIVEN_BACK =
+          /smaller by it|too much|more than the time|credit it/u;
 
-      // It goes on: days 3 and 4 were down, and week 2 costs all of 210.00.
-      const { on, line } = await waived('Goes on');
-      await on.elapsed(8 * DAY);
-      await steps.down(on, at(2), at(4));
-      assert.doesNotMatch(words(await on.get()), GIVEN_BACK);
-      await on.elapsed(14 * DAY + HOUR);
-      const shown = await on.generate();
-      assert.doesNotMatch(shown, GIVEN_BACK);
-      assert.deepEqual(
-        await cents(on),
-        ['21000', '21000'],
-        'waived days came off a bill that is paid',
-      );
-      // Billed after all: the 5 days of week 1 that count are 150.00, once,
-      // and week 3 is 210.00 beside them.
-      await billAgain(world, HIRE_INVOICE, line.invoice);
-      await on.elapsed(21 * DAY);
-      await on.move('return');
-      await on.elapsed(21 * DAY + HOUR);
-      await on.generate();
-      assert.deepEqual((await cents(on)).sort(), ['15000', '21000', '21000']);
-      await on.generate();
-      assert.deepEqual((await cents(on)).sort(), [
-        '15000',
-        '21000',
-        '21000',
-        '21000',
-      ]);
-      says((await on.prepare()).shown, 'Nothing new to charge.');
+        // It goes on: days 3 and 4 were down, and week 2 costs all of 210.00.
+        const { on, line } = await waived('Goes on');
+        await on.elapsed(8 * DAY);
+        await steps.down(on, at(2), at(4));
+        assert.doesNotMatch(words(await on.get()), GIVEN_BACK);
+        await on.elapsed(14 * DAY + HOUR);
+        const shown = await on.generate();
+        assert.doesNotMatch(shown, GIVEN_BACK);
+        assert.deepEqual(
+          await cents(on),
+          ['21000', '21000'],
+          'waived days came off a bill that is paid',
+        );
+        // Billed after all: the 5 days of week 1 that count are 150.00, once;
+        // weeks 2 and 3 are 210.00 each, so 19 days are 570.00 in all.
+        await billAgain(world, HIRE_INVOICE, line.invoice);
+        await on.elapsed(21 * DAY);
+        await on.move('return');
+        await on.elapsed(21 * DAY + HOUR);
+        for (let week = 1; week <= 3; week += 1) await on.generate();
+        assert.deepEqual(
+          (await ready.standing(on)).map((l) => l.cents).sort(),
+          ['15000', '21000', '21000'],
+        );
+        says((await on.prepare()).shown, 'Nothing new to charge.');
 
-      // Week 2 is invoiced already: nothing of it is to credit for week 1, and
-      // a day of week 2 itself still is.
-      const both = await waived('Both weeks');
-      await both.on.elapsed(14 * DAY + HOUR);
-      await both.on.generate();
-      const second = (await ready.standing(both.on)).find(
-        (l) => l.line !== both.line.line,
-      )!;
-      assert.equal(second.cents, '21000');
-      await books.issue(second, '2026-05-18', '210');
-      await steps.down(both.on, at(2), at(4));
-      assert.doesNotMatch(
-        words(await both.on.get()),
-        GIVEN_BACK,
-        'waived days are asked back from the invoice that stands',
-      );
-      await steps.down(both.on, at(9), at(10));
-      assert.match(
-        words(await both.on.get()),
-        /Billed 30\.00 more than the time costs so far/u,
-      );
-    }),
+        // Week 2 is invoiced already: nothing of it is to credit for week 1. Two
+        // days of week 2 itself still are: 60.00, less the 30.00 of day 15.
+        const both = await waived('Both weeks');
+        await both.on.elapsed(14 * DAY + HOUR);
+        await both.on.generate();
+        const second = (await ready.standing(both.on)).find(
+          (l) => l.line !== both.line.line,
+        )!;
+        assert.equal(second.cents, '21000');
+        await books.issue(second, '2026-05-18', '210');
+        await steps.down(both.on, at(2), at(4));
+        assert.doesNotMatch(
+          words(await both.on.get()),
+          GIVEN_BACK,
+          'waived days are asked back from the invoice that stands',
+        );
+        await steps.down(both.on, at(9), at(11));
+        assert.match(
+          words(await both.on.get()),
+          /Billed 30\.00 more than the time costs so far/u,
+        );
+      },
+      { onTestClock: true },
+    ),
 );
