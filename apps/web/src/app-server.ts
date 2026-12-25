@@ -62,6 +62,7 @@ import {
 } from './surface-runtime.js';
 import { OPEN_ACCOUNTS_PARAMETER } from './open-accounts.js';
 import { DUE_PARAMETER } from './due-again.js';
+import { TAX_REPORT_PARAMETER } from './tax-report.js';
 import { TAX_PARAMETER } from './tax-settings.js';
 import { RECORD_MERGE_PARAMETER } from './record-merge.js';
 import { GIVE_NUMBERS_PARAMETER } from './give-numbers.js';
@@ -124,6 +125,7 @@ import {
   loadStaffNames,
   renderSurfaceRuntime,
   renderDue,
+  renderTaxReport,
   renderTaxSettings,
   loadShellMenu,
   renderOpenAccounts,
@@ -1568,6 +1570,27 @@ async function handleRequest(
       }
       const page = await entry.run({ headers: request.headers }, (view) =>
         renderRecordMerge(view, url, gateways, submission),
+      );
+      writeHtml(
+        response,
+        withLocalDemoIdentity(
+          page,
+          demoActors,
+          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
+            'buyer',
+          url.pathname + url.search,
+        ),
+      );
+      return;
+    }
+    // SALES-TAX-T8: reads only; its print and its spreadsheet too.
+    if (
+      gateways?.taxReport &&
+      request.method === 'GET' &&
+      url.searchParams.has(TAX_REPORT_PARAMETER)
+    ) {
+      const page = await entry.run({ headers: request.headers }, (view) =>
+        renderTaxReport(view, url, gateways),
       );
       writeHtml(
         response,
