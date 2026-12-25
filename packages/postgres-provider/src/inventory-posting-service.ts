@@ -47,6 +47,7 @@ import {
   type CustodySubject,
 } from './document-stock-custody.js';
 import type { UnitTransferHost } from './unit-stock-transfer.js';
+import { expiredLotRefusal, takeExpiredLots } from './stock-lot-expiry.js';
 import { bookedStockRefusal } from './booked-stock-refusal.js';
 import { currentPolicyVersionOf } from './current-policy.js';
 import {
@@ -2792,6 +2793,18 @@ export class PostgresInventoryPostingService {
         judged,
         trackingModes,
       );
+      // SHOP-STOCK-1: a lot past its date leaves only on this person's yes.
+      if (
+        posting.postingRole === 'shipment' ||
+        (isDocumentPosting(posting) && posting.binding.block.effect === 'issue')
+      )
+        await takeExpiredLots(
+          client,
+          parsed.legalEntityId,
+          { type: parsed.sourceType, id: parsed.sourceId },
+          businessPeriod,
+          ordered.filter(({ itemId }) => trackingModes.get(itemId) === 'batch'),
+        );
       enforceReasonAndApproval(configuration, actorEnvelope.actor, posting);
       enforceBackdate(configuration, businessPeriod, recordedPeriod);
       await enforcePeriodLock(
@@ -13532,6 +13545,8 @@ export function translateInventoryPostingError(error: unknown): unknown {
   const code = postgresCode(error);
   const booked = bookedStockRefusal(error);
   if (booked) return booked;
+  const expired = expiredLotRefusal(error);
+  if (expired) return expired;
   if (
     code === 'P0001' &&
     postgresErrorProperty(error, 'message') === 'stockAccounting.incomplete'

@@ -580,6 +580,15 @@ import {
 import { escapeHtml, shortIdentity } from './html.js';
 import type { StockTrackingSettings } from './stock-tracking-settings.js';
 import { STOCK_NUMBER_TITLE, stockNumberHref } from './stock-number-page.js';
+import {
+  dailyStockPage,
+  LOT_EXPIRY_TITLE,
+  lotExpiryHref,
+  PICK_LIST_TITLE,
+  pickListHref,
+  type DailyStockGateway,
+  type DailyStockShown,
+} from './daily-stock.js';
 import type {
   GuideDocument,
   GuideStep,
@@ -1120,6 +1129,8 @@ export interface SurfaceRuntimeGateways {
   readonly stockNumbers?: StockNumbersGateway;
   /** LOT-SERIAL-2: the owner's switch, and what the item page says of it. */
   readonly stockTracking?: StockTrackingScreens;
+  /** SHOP-STOCK-1: the pick list and the expiry dates of lots. */
+  readonly dailyStock?: DailyStockGateway;
   /** SALES-TAX-T2: the Sales tax page; absent in the real sign-in. */
   readonly taxSettings?: TaxSettingsScreens;
   /** SUPPLIER-CREDIT-1: "Returned, credit expected" for this record. */
@@ -2909,6 +2920,27 @@ async function renderSurfaceRuntimeWithDataInContext(
             data = {
               ...data,
               recordNoteHref: stockNumberHref(itemRecord.recordId),
+            };
+          // SHOP-STOCK-1: only where it is open; a serial number has no date.
+          if (
+            note &&
+            Object.entries(itemRecord.values).some(
+              ([field, value]) =>
+                field.endsWith(':field.item_tracking') &&
+                String(value).endsWith(':option.item_tracking_batch'),
+            ) &&
+            (
+              await gateways.dailyStock
+                ?.shown(view as never)
+                .catch(() => undefined)
+            )?.lotExpiry
+          )
+            data = {
+              ...data,
+              recordNoteExpiry: lotExpiryHref(
+                compositionScope,
+                itemRecord.recordId,
+              ),
             };
         }
         if (
@@ -17374,6 +17406,52 @@ export function renderMyTime(
   };
 }
 
+/** SHOP-STOCK-1: the pick list, or the expiry dates of lots. */
+export async function renderDailyStock(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: SurfaceRuntimeGateways,
+  form: Readonly<Record<string, string>> | null,
+): Promise<SurfaceRuntimeResponse> {
+  const denied = () =>
+    renderApplicationDiagnostic(403, { code: 'OPERATION_PERMISSION_DENIED' });
+  await loadShellMenu(view, gateways);
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection || !gateways.dailyStock) return denied();
+  const page = await dailyStockPage(
+    view as never,
+    url,
+    {
+      gateway: gateways.dailyStock,
+      companies: (await openAccountsCompanies(view, gateways.queryGateway)).map(
+        ({ recordId, label }) => ({ id: recordId, name: label }),
+      ),
+      hrefOf: (record, company) =>
+        recordPageHref(view, selection.surfaces, record, company),
+    },
+    form,
+  );
+  if (page.kind === 'absent') return denied();
+  if (page.kind === 'go')
+    return { html: '', statusCode: 303, location: page.to };
+  if (page.print)
+    return printDocumentPage(view, page.title, page.body, page.status);
+  return {
+    statusCode: page.status,
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      null,
+      page.body,
+      null,
+      false,
+      null,
+      page.title,
+    ),
+  };
+}
+
 /** LOT-SERIAL-2 part C: the page of one lot or serial number. */
 export async function renderStockNumberPage(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -17592,6 +17670,9 @@ function shellDocument(
   const salesTax = loadedShellMenus.get(view)?.salesTax
     ? `<a href="${escapeHtml(taxHref())}">${TAX_TITLE}</a>`
     : '';
+  // SHOP-STOCK-1: named only where they are open.
+  const daily = loadedShellMenus.get(view)?.dailyStock;
+  const dailyStock = `${daily?.pickList ? `<a href="${escapeHtml(pickListHref())}">${PICK_LIST_TITLE}</a>` : ''}${daily?.lotExpiry ? `<a href="${escapeHtml(lotExpiryHref(null))}">${LOT_EXPIRY_TITLE}</a>` : ''}`;
   const sidebarHtml = renderSidebarNavigation(
     view,
     withoutUnusedList(view, sidebarNavigation(navigation, launcher)),
@@ -17632,7 +17713,7 @@ function shellDocument(
           ${launcher ? renderShellSearch(view, launcher, workspaceContext) : ''}
           <details class="shell-account"><summary aria-label="Account and diagnostics"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span></summary><div class="shell-account__menu">
           <div class="principal" aria-label="Signed-in principal">Signed in</div>
-          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${timeClock ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${due}${salesTax}
+          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${timeClock ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${due}${salesTax}${dailyStock}
           <details class="shell-diagnostics"><summary>Diagnostics</summary><dl><dt>Tenant</dt><dd>${escapeHtml(view.tenantId)}</dd><dt>Environment</dt><dd>${escapeHtml(view.environmentId)}</dd><dt>Principal</dt><dd>${escapeHtml(view.principalId)}</dd><dt>Pinned release</dt><dd>${escapeHtml(view.release.releaseId)}</dd><dt>Release root</dt><dd>${escapeHtml(view.release.contentHash)}</dd><dt>Fence</dt><dd>${view.pointer.fence}</dd></dl></details>
           </div></details>
         </header>
@@ -18185,6 +18266,8 @@ interface ShellMenu {
   readonly salesTax: boolean;
   /** The built-in list of one-rate tax codes, where it has no record. */
   readonly unusedList: string | null;
+  /** SHOP-STOCK-1: absent where neither is open. */
+  readonly dailyStock?: DailyStockShown;
 }
 const loadedShellMenus = new WeakMap<object, ShellMenu>();
 /**
@@ -18195,9 +18278,15 @@ const usedLists = new WeakMap<SemanticQueryGateway, Set<string>>();
 
 export async function loadShellMenu(
   view: RuntimeViewContract.RequestRuntimeView,
-  gateways: Pick<SurfaceRuntimeGateways, 'queryGateway' | 'taxSettings'>,
+  gateways: Pick<
+    SurfaceRuntimeGateways,
+    'dailyStock' | 'queryGateway' | 'taxSettings'
+  >,
 ): Promise<void> {
   if (loadedShellMenus.has(view)) return;
+  const dailyStock = await gateways.dailyStock
+    ?.shown(view as never)
+    .catch(() => undefined);
   loadedShellMenus.set(view, {
     // A menu that cannot be worked out names nothing new and hides nothing.
     salesTax:
@@ -18206,6 +18295,7 @@ export async function loadShellMenu(
     unusedList: gateways.taxSettings
       ? await unusedTaxCodes(view, gateways.queryGateway).catch(() => null)
       : null,
+    ...(dailyStock && { dailyStock }),
   });
 }
 

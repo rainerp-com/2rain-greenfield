@@ -233,6 +233,9 @@ import {
 } from './take-quantities.js';
 import {
   bookingsNote,
+  expiryWords,
+  firstLots,
+  numbersText,
   notFree as numbersNotFree,
   readNumbers,
   CHOSEN,
@@ -8010,6 +8013,25 @@ async function submitTaskStage(
         input.inputId,
         await loadOneNumber(input, current.inputs),
       );
+  // SHOP-STOCK-1: before anything is typed, the lots that end first.
+  const startingLots = (
+    rowId: string,
+    mode: StockNumberMode,
+    onHand: StockNumbersAtPlace | 'withheld' | null,
+  ) =>
+    mode === 'batch' &&
+    onHand !== null &&
+    onHand !== 'withheld' &&
+    !rowErrors.size
+      ? numbersText(
+          firstLots(
+            onHand,
+            canonicalDecimal(
+              current.rowInputs[rowId]?.[numbersPlan!.quantity] ?? '',
+            ) ?? '0',
+          ),
+        )
+      : '';
   return taskDocument(() => {
     // Focus opens on the first input with a problem (autofocus without the
     // script), so the operator lands where the correction is needed.
@@ -8197,7 +8219,7 @@ async function submitTaskStage(
                   mode: 'none' as const,
                   onHand: null,
                 };
-                return `<td data-cell-role="input" data-column-label="${h(input.label)}">${renderNumbers({ key, label: `${input.label}, ${name}${context}`, mode, onHand, value: current.rowInputs[rowId]?.[input.inputId] ?? '', attributes: problem ? ` aria-invalid="true" aria-describedby="${h(described)}"${focus(problem) ? ' data-task-initial-focus autofocus' : ''}` : '' })}${message}</td>`;
+                return `<td data-cell-role="input" data-column-label="${h(input.label)}">${renderNumbers({ key, label: `${input.label}, ${name}${context}`, mode, onHand, value: (current.rowInputs[rowId]?.[input.inputId] ?? '') || startingLots(rowId, mode, onHand), attributes: problem ? ` aria-invalid="true" aria-describedby="${h(described)}"${focus(problem) ? ' data-task-initial-focus autofocus' : ''}` : '' })}${message}</td>`;
               }
               const numeric = numericRowInput(input);
               return `<td data-cell-role="input" data-column-label="${h(input.label)}"${numeric ? ' data-cell-kind="number"' : ''}><input name="${h(key)}" value="${h(current.rowInputs[rowId]?.[input.inputId] ?? '')}" aria-label="${h(`${input.label}, ${name}${context}`)}"${numeric ? ' inputmode="decimal" autocomplete="off"' : ''}${problem ? ` aria-invalid="true" aria-describedby="${h(described)}"${focus(problem) ? ' data-task-initial-focus autofocus' : ''}` : ''}>${message}</td>`;
@@ -9028,8 +9050,8 @@ export function renderOneNumber(
   const rows = onHand.rows.filter((row) => row.free !== '0');
   const more = moreNumbers(onHand);
   const unchecked = uncheckedNote(onHand);
-  const words = ({ free }: StockNumberOnHand) =>
-    `${canonicalDecimal(free) ?? free} free`;
+  const words = (row: StockNumberOnHand) =>
+    `${canonicalDecimal(row.free) ?? row.free} free${expiryWords(row)}`;
   if (more)
     return `<input name="${h(name)}" value="${h(value)}" list="${h(name)}-listed" autocomplete="off" data-stock-numbers="searched"${attributes}><datalist id="${h(name)}-listed">${rows.map((row) => `<option value="${h(row.number)}">${h(words(row))}</option>`).join('')}</datalist> <small data-stock-numbers-more>${h(more)}</small>${unchecked}`;
   return `<select name="${h(name)}" data-stock-numbers="chosen"${attributes}><option value="">${rows.length ? 'Select…' : 'No number is free here'}</option>${rows.map((row) => `<option value="${h(row.number)}"${row.number === canonicalStockTrackingNumber(value) ? ' selected' : ''}>${h(row.number)} (${h(words(row))})</option>`).join('')}</select>${unchecked}`;
@@ -9075,12 +9097,13 @@ export function renderNumbers(options: {
   );
   const more = moreNumbers(onHand);
   return `<div data-stock-numbers="chosen">${rows
-    .map(({ number, free }, index) => {
+    .map((row, index) => {
+      const { number, free } = row;
       const name = `name="${h(key + CHOSEN + number)}"`;
       const first = index === 0 ? attributes : '';
       return mode === 'unit'
         ? `<label class="stock-number"><input type="checkbox" ${name} value="1"${chosen.has(number) ? ' checked' : ''}${first}> ${h(number)}</label>`
-        : `<label class="stock-number">${h(number)} <small>${h(canonicalDecimal(free) ?? free)} free</small> <input ${name} value="${h(chosen.get(number) ?? '')}" inputmode="decimal" autocomplete="off" aria-label="${h(`${label}, ${number}`)}"${first}></label>`;
+        : `<label class="stock-number">${h(number)} <small>${h(canonicalDecimal(free) ?? free)} free${h(expiryWords(row))}</small> <input ${name} value="${h(chosen.get(number) ?? '')}" inputmode="decimal" autocomplete="off" aria-label="${h(`${label}, ${number}`)}"${first}></label>`;
     })
     .join(
       '',

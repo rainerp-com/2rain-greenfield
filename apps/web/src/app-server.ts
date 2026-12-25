@@ -62,6 +62,7 @@ import {
 } from './surface-runtime.js';
 import { OPEN_ACCOUNTS_PARAMETER } from './open-accounts.js';
 import { DUE_PARAMETER } from './due-again.js';
+import { LOT_EXPIRY_PARAMETER, PICK_LIST_PARAMETER } from './daily-stock.js';
 import { TAX_PARAMETER } from './tax-settings.js';
 import { RECORD_MERGE_PARAMETER } from './record-merge.js';
 import { GIVE_NUMBERS_PARAMETER } from './give-numbers.js';
@@ -124,6 +125,7 @@ import {
   loadStaffNames,
   renderSurfaceRuntime,
   renderDue,
+  renderDailyStock,
   renderTaxSettings,
   loadShellMenu,
   renderOpenAccounts,
@@ -1593,6 +1595,32 @@ async function handleRequest(
       }
       const page = await entry.run({ headers: request.headers }, (view) =>
         renderTaxSettings(view, url, gateways, submission),
+      );
+      writeHtml(
+        response,
+        withLocalDemoIdentity(
+          page,
+          demoActors,
+          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
+            'buyer',
+          url.pathname + url.search,
+        ),
+      );
+      return;
+    }
+    // SHOP-STOCK-1: the pick list and the expiry dates of lots.
+    if (
+      gateways?.dailyStock &&
+      (url.searchParams.has(PICK_LIST_PARAMETER) ||
+        url.searchParams.has(LOT_EXPIRY_PARAMETER)) &&
+      !submission?.localDemoActAs
+    ) {
+      if (submission && !sameOriginRequest(request)) {
+        writeHtml(response, { statusCode: 403, html: '' });
+        return;
+      }
+      const page = await entry.run({ headers: request.headers }, (view) =>
+        renderDailyStock(view, url, gateways, submission ?? null),
       );
       writeHtml(
         response,

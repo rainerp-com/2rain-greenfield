@@ -40,6 +40,7 @@ import {
 } from '../../../packages/postgres-provider/src/document-email.js';
 import { documentSendReader } from '../../../packages/postgres-provider/src/document-send.js';
 import { stockNumberTraceRead } from '../../../packages/postgres-provider/src/stock-number-trace.js';
+import { dailyStockScreens } from '../../../packages/postgres-provider/src/daily-stock-screens.js';
 import { stockNumbersRead } from '../../../packages/postgres-provider/src/stock-numbers-read.js';
 import { stockTrackingScreens } from '../../../packages/postgres-provider/src/stock-tracking-screens.js';
 import { supplierCreditsWaiting } from '../../../packages/postgres-provider/src/supplier-credits-waiting.js';
@@ -360,6 +361,8 @@ export async function createPilotApplication(options: {
         activationSettings: staffActivationSettings(pool),
         // LOT-SERIAL-2: the owner's lot and serial switch, and the item note.
         stockTracking: stockTrackingScreens(pool),
+        // SHOP-STOCK-1: nothing until `staff open-kinds` opens it by name.
+        dailyStock: dailyStockScreens(pool, queryGateway) as never,
         stockNumbers: {
           ...stockNumbersRead(pool, queryGateway),
           trace: stockNumberTraceRead(pool, queryGateway),

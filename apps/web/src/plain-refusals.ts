@@ -80,6 +80,8 @@ export const PLAIN_STOCK_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // MERGE-RECORDS-1: an item that was merged away. One fixed sentence.
   'INVENTORY_ITEM_MERGED',
   'INVENTORY_RETURN_NOT_CARRIED',
+  // SHOP-STOCK-1: a lot past its date. The lot is the one the person took.
+  'INVENTORY_LOT_EXPIRED',
   // BOOKED-STOCK-1: a booked unit's stock. Three fixed sentences, no record.
   'INVENTORY_STOCK_BOOKED',
   // BOOKED-STOCK-1: a unit's Hand over or Return that a reservation stops. It

@@ -229,6 +229,9 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   approvalAmount who approves depends on the amount
  * and ROLE-CHOICES-1, rights (migration 0301):
  *   roleChoices    what a company ticks for a role of its own
+ * and SHOP-STOCK-1, no part of a design, asked by its own reads (migration 0304):
+ *   lotExpiry      a date on a lot, and a yes with a reason for an expired one
+ *   pickList       one list by place of what is to be taken next
  */
 export const STAFF_PARTS_OPENABLE = Object.freeze([
   'finishedGoods',
@@ -239,6 +242,8 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'stockDifferences',
   'approvalAmount',
   'roleChoices',
+  'lotExpiry',
+  'pickList',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 

@@ -664,6 +664,8 @@ export type SurfaceDataRenderState =
       readonly recordNote?: string;
       /** LOT-SERIAL-2: the page of a followed item's numbers. */
       readonly recordNoteHref?: string;
+      /** SHOP-STOCK-1: the page of the expiry dates of this item's lots. */
+      readonly recordNoteExpiry?: string;
       readonly creditsWaiting?: CreditsWaiting | 'unread';
       readonly customizeHref?: string;
       readonly fieldPreview?: {
@@ -7063,7 +7065,7 @@ function renderSections(context: SurfaceComponentContext): string {
   const documents =
     context.data?.status === 'READY'
       ? (context.data.recordNote
-          ? `<p class="panel" data-record-note>${escapeHtml(context.data.recordNote)}${context.data.recordNoteHref ? ` <a href="${escapeHtml(context.data.recordNoteHref)}">Where did a number go</a>` : ''}</p>`
+          ? `<p class="panel" data-record-note>${escapeHtml(context.data.recordNote)}${context.data.recordNoteHref ? ` <a href="${escapeHtml(context.data.recordNoteHref)}">Where did a number go</a>` : ''}${context.data.recordNoteExpiry ? ` <a href="${escapeHtml(context.data.recordNoteExpiry)}">Expiry dates of its lots</a>` : ''}</p>`
           : '') +
         renderJournalReversal(context) +
         renderReversalsWaiting(context, context.data.reversalsWaiting) +

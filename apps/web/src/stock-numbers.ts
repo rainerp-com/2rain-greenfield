@@ -16,6 +16,9 @@ export interface StockNumberOnHand {
   readonly free: string;
   /** The booking that keeps an asked number: "is booked for ... from ...". */
   readonly booked?: string;
+  /** SHOP-STOCK-1: the day a lot is good to, and whether that day is over. */
+  readonly expires?: string;
+  readonly expired?: boolean;
 }
 
 /** The first numbers free at a place, every asked one, and the true total. */
@@ -255,6 +258,30 @@ export function moreNumbers(onHand: StockNumbersAtPlace): string | null {
       : []),
   ];
   return said.length ? said.join(' ') : null;
+}
+
+/** SHOP-STOCK-1: beside a lot that has a date; nothing beside any other. */
+export const expiryWords = (row: StockNumberOnHand): string =>
+  row.expires
+    ? row.expired
+      ? ` · EXPIRED ${row.expires}`
+      : ` · expires ${row.expires}`
+    : '';
+
+/** SHOP-STOCK-1: how much of each lot to start with: the usable lots that have
+ * a date, in the order they end, up to what is needed. */
+export function firstLots(
+  onHand: StockNumbersAtPlace,
+  needed: string,
+): readonly StockNumberEntry[] {
+  let left = scaled18(plainDecimal(needed) ?? '0');
+  return onHand.rows.flatMap((row) => {
+    const free = scaled18(plainDecimal(row.free) ?? '0');
+    if (!row.expires || row.expired || left <= 0n || free <= 0n) return [];
+    const taken = free < left ? free : left;
+    left -= taken;
+    return [{ number: row.number, quantity: text18(taken) }];
+  });
 }
 
 function scaled18(value: string): bigint {

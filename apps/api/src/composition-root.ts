@@ -399,6 +399,7 @@ export async function startComposedApplication(
         buyingOrders: runtime.buyingOrders,
         whoHas: runtime.whoHas,
         stockTracking: runtime.stockTracking,
+        dailyStock: runtime.dailyStock as never,
         // SALES-TAX-T2: the local demo only; closed in the real sign-in.
         ...(runtime.identityMode === 'LOCAL_DEMO' && {
           taxSettings: runtime.taxSettings,

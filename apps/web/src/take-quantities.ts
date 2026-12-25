@@ -13,6 +13,8 @@ import type { ImmutableJsonValue } from '../../../packages/runtime/src/request-r
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import {
   bookingsNote,
+  expiryWords,
+  firstLots,
   moreNumbers,
   notFree,
   NUMBERS_WITHHELD,
@@ -226,14 +228,19 @@ export async function offerTakeQuantities(
       return [];
     }
     const more = moreNumbers(stock.onHand);
+    const first = new Map(
+      (stock.mode === 'batch' ? firstLots(stock.onHand, line.next) : []).map(
+        ({ number, quantity }) => [number, quantity],
+      ),
+    );
     return [
-      ...listed.map(({ number, free }) => ({
+      ...listed.map(({ number, free, ...lot }) => ({
         inputId: `${BOX}${line.lineId}${NUMBER}${number}`,
         label:
           stock.mode === 'unit'
             ? `${name} · serial ${number} · enter 1 to take it · ${left}`
-            : `${name} · lot ${number} · ${free}${unit} free · ${left}`,
-        value: '',
+            : `${name} · lot ${number}${expiryWords({ number, free, ...lot })} · ${free}${unit} free · ${left}`,
+        value: first.get(number) ?? '',
       })),
       ...(more
         ? [

@@ -191,6 +191,7 @@ import {
 import { recordLinkedFiguresRead } from './record-linked-figures-read.js';
 import { stockNumberTraceRead } from './stock-number-trace.js';
 import { stockNumbersRead } from './stock-numbers-read.js';
+import { dailyStockScreens } from './daily-stock-screens.js';
 import {
   stockTrackingScreens,
   type StockTrackingScreens,
@@ -365,6 +366,8 @@ export interface ComposedApplicationRuntime {
   readonly linkedFigures: ReturnType<typeof recordLinkedFiguresRead>;
   /** LOT-SERIAL-2: the lot and serial switch, and the item page's note. */
   readonly stockTracking: StockTrackingScreens;
+  /** SHOP-STOCK-1: the pick list and the expiry dates of lots. */
+  readonly dailyStock: ReturnType<typeof dailyStockScreens>;
   /** SALES-TAX-T2: the Sales tax page's reads and confirmed changes. */
   readonly taxSettings: TaxSettingsScreens;
   readonly stockNumbers: ReturnType<typeof stockNumbersRead> & {
@@ -743,6 +746,7 @@ export async function createComposedApplicationRuntime(
         recordInvoicedRead(queryGateway, storedInvoiceLinks(runtimePool)),
       ),
       stockTracking: stockTrackingScreens(runtimePool),
+      dailyStock: dailyStockScreens(runtimePool, queryGateway),
       taxSettings: taxSettingsScreens(runtimePool, policy),
       stockNumbers: {
         ...stockNumbersRead(runtimePool, queryGateway),

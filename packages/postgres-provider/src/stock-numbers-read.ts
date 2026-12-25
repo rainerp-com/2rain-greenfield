@@ -36,6 +36,7 @@ import {
   frozenLineStockBindings,
   LineStockStorage,
 } from './line-stock-guard.js';
+import { firstToExpireFirst, lotDatesOf } from './stock-lot-expiry.js';
 import {
   MODULE_RUNTIME_READ_ROLE,
   withModuleRuntimeRole,
@@ -54,6 +55,9 @@ export interface StockNumberOnHand {
   readonly free: string;
   /** What booking keeps it, of an asked number: "is booked for ... from ...". */
   readonly booked?: string;
+  /** SHOP-STOCK-1: the day a lot is good to, and whether that day is over. */
+  readonly expires?: string;
+  readonly expired?: boolean;
 }
 
 /** The first numbers free at a place, every asked one, and how many are free. */
@@ -433,7 +437,15 @@ function onePageNumbers(
         for (const { number } of booked)
           if (free.has(number))
             free.set(number, free.get(number)! - fulfillmentQuantity('1'));
-        const open = [...free].filter(([, quantity]) => quantity > 0n);
+        // SHOP-STOCK-1: what ends first is listed first; without a date nothing
+        // changes place.
+        const dates = await lotDatesOf(client, where.company, where.itemId);
+        const open = firstToExpireFirst(
+          [...free].flatMap(([number, quantity]) =>
+            quantity > 0n ? [{ number, quantity }] : [],
+          ),
+          dates,
+        ).map(({ number, quantity }) => [number, quantity] as const);
         const bookedAway = new Set(
           booked.flatMap(({ number }) =>
             (free.get(number) ?? 1n) > 0n ? [] : [number],
@@ -454,6 +466,7 @@ function onePageNumbers(
             number,
             free: fulfillmentDecimal(quantity > 0n ? quantity : 0n),
             ...(keptFor.has(number) && { booked: keptFor.get(number)! }),
+            ...dates.get(number),
           })),
         };
       });
