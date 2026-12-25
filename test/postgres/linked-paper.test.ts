@@ -393,10 +393,12 @@ test(
 
         await t.test(
           'lines the maker may not see are left out by name, the sections stay',
-          async () => {
+          async (one) => {
             const back = await withdraw(
               `northstar.app:permission.${job.part}_lines_read`,
             );
+            // Also when a claim below fails: the next case starts whole.
+            one.after(back);
             const asked = await make(
               job.type,
               job.record,
@@ -428,7 +430,7 @@ test(
 
         await t.test(
           'what the maker may not see is named, asked about and never printed as 0',
-          async () => {
+          async (one) => {
             const sheet = await made(
               job.type,
               job.record,
@@ -440,6 +442,8 @@ test(
             );
             const permission = `northstar.app:permission.${job.part}_read`;
             const back = await withdraw(permission);
+            // Also when a claim below fails: the next case starts whole.
+            one.after(back);
             const count = async () =>
               Number(
                 (
