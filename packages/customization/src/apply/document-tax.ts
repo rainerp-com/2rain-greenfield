@@ -269,7 +269,7 @@ function declareTaxRules(
       !type ||
       seen.has(entity) ||
       !found ||
-      found.lifecycle !== 'active' ||
+      found.lifecycle === 'retired' ||
       (found.entity as Json).targetId !== entity ||
       (found.fieldType as Json).kind !== 'textFieldType'
     )
@@ -387,8 +387,8 @@ export interface DocumentTaxLineMaker {
   readonly code: string | undefined;
   /** SALES-TAX-T4A: the kind of line its lines name, when they do. */
   readonly kind?: string;
-  /** The record type its lines are drafted from. */
-  readonly billed: string | undefined;
+  /** The record types its lines are drafted from: the record, and its lines. */
+  readonly billed: readonly string[];
   /** Its lines can name a kind that the tax rules answer. */
   readonly kinds: boolean;
   readonly name: (
@@ -410,14 +410,14 @@ const kindOf = (taxCode: unknown): { readonly kind?: string } => {
   return kind === undefined ? {} : { kind: String(kind) };
 };
 /** The record type a price rule bills: what its evidence is read from. */
-const billedBy = (authored: Json, plan: Json): string | undefined => {
+const billedBy = (authored: Json, plan: Json): readonly string[] => {
   const bindings = plan.bindings as Json;
   const query = list(authored, 'queries').find(
     (one) =>
       one.queryId === (bindings.evidenceQueryId ?? bindings.quoteQueryId),
   );
   const source = query?.sourceEntity as Json | undefined;
-  return source && String(source.targetId);
+  return source ? [String(source.targetId)] : [];
 };
 
 /** Every charge of a price rule and every button that drafts lines of a type. */
@@ -470,7 +470,14 @@ export function documentTaxLineMakers(
         label: `The button “${String(generation.label)}”${type ? ` for ${String(type.label)}` : ''}`,
         code: said(holder.taxCode),
         ...kindOf(holder.taxCode),
-        billed: of || String(generation.sourceEntityId),
+        billed: of
+          ? [of]
+          : [
+              String(generation.sourceEntityId),
+              ...list(authored, 'relations')
+                .filter((one) => one.relationId === holder.relationId)
+                .map((one) => String((one.sourceEntity as Json).targetId)),
+            ],
         // Clocked time and collected bills follow in T4b.
         kinds: target.kind === 'bill' && holder.kind !== 'time',
         name: (taxCode) => {

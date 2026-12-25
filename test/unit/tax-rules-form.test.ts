@@ -1,0 +1,327 @@
+/**
+ * SALES-TAX-T4A: the ready form that lets a company's rules name the tax code
+ * of each invoice line, the change it drafts, and every sentence a person
+ * reads. No rate, place, kind or rule is in any of it.
+ */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+import {
+  taxRulesForms,
+  taxRulesSubmission,
+} from '../../apps/web/src/customize-tax-rules-form.js';
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import { bindOpenItems } from '../../packages/canonical-model/src/open-item.js';
+import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
+import {
+  taxAnswerRefusal,
+  taxReasonRows,
+  type TaxAnswer,
+} from '../../packages/canonical-model/src/tax-answer-words.js';
+import {
+  applyCustomizationPatches,
+  draftLinkedDocument,
+  draftSalesTax,
+  draftSettlement,
+  draftTaxRules,
+  parseCustomizationPatch,
+  preparePatchForRecording,
+  renderReleaseDiff,
+  salesTaxTargets,
+  taxRulesSentences,
+  taxRulesTargets,
+} from '../../packages/customization/src/index.js';
+
+type Json = Record<string, unknown>;
+const ns = 'northstar.app:';
+const BILL = ns + 'entity.custom_customer_bill';
+const ORDER = ns + 'entity.custom_dispatch_orders';
+const ENTRY = ns + 'entity.custom_dispatch_orders_entries';
+const change = (authored: Json, asked: unknown) => {
+  const parsed = parseCustomizationPatch(asked);
+  assert.ok(parsed.status === 'parsed', JSON.stringify(parsed).slice(0, 600));
+  return applyCustomizationPatches(
+    authored,
+    [preparePatchForRecording(parsed.patch)],
+    undefined,
+    true,
+  );
+};
+const apply = (authored: Json, asked: unknown): Json => {
+  const result = change(authored, asked);
+  assert.ok(result.status === 'applied', JSON.stringify(result).slice(0, 600));
+  return result.authored as Json;
+};
+const shipped = JSON.parse(
+  readFileSync('apps/web/release/app.authored.json', 'utf8'),
+) as Json;
+const sold = apply(
+  shipped,
+  draftLinkedDocument(
+    shipped,
+    ns + 'entity.location',
+    'Dispatch orders',
+    'exactDecimal',
+    {
+      linesLabel: 'Entries',
+      valueLabel: 'Requested',
+      stock: 'demandAndTake',
+      reference: { label: 'Goods', target: ns + 'entity.item' },
+      headerReference: { label: 'Buyer', target: ns + 'entity.party' },
+      columns: [{ label: 'Gross', format: 'money' }],
+      invoice: { label: 'Customer bill', prefix: 'CB', amountLabel: 'Gross' },
+    },
+  ),
+);
+const credited = apply(
+  sold,
+  draftSettlement(sold, 'Bill credit', {
+    target: BILL,
+    applicationLabel: 'Use bill credit',
+    prefix: 'CN',
+    creditRole: CREDIT_INVOICE_LINES as never,
+  }),
+);
+const taxed = apply(
+  credited,
+  draftSalesTax(salesTaxTargets(credited), { invoice: BILL }),
+);
+const placed = apply(taxed, {
+  kind: 'addField',
+  entity: ORDER,
+  field: { label: 'Delivered at', type: 'text' },
+});
+const DELIVERED = ns + 'field.custom_dispatch_orders_delivered_at';
+const normalized = (authored: Json) =>
+  normalizeApplicationPackage(structuredClone(authored) as never);
+const approver = (from: Json, to: Json) =>
+  renderReleaseDiff({
+    diff: { changes: [] } as never,
+    from: normalized(from) as never,
+    to: normalized(to) as never,
+    storage: [],
+  }).text;
+
+test('only a taxed invoice is offered, with the text fields of what is billed on it', () => {
+  assert.deepEqual(taxRulesTargets(shipped), [], 'a company without the part');
+  assert.equal(taxRulesForms(taxRulesTargets(shipped)), '');
+  assert.deepEqual(taxRulesTargets(credited), [], 'an invoice without tax');
+  const [target, ...more] = taxRulesTargets(placed);
+  assert.deepEqual(more, [], 'a credit gives back what its invoice bore');
+  assert.equal(target!.invoice, BILL);
+  assert.ok(
+    target!.places.some(
+      ({ entity, fields }) =>
+        entity === ORDER && fields.some(({ id }) => id === DELIVERED),
+    ),
+  );
+  assert.equal(target!.makers.length, 1);
+});
+
+test('the form sends the place and the kinds, and the change turns the rules on', () => {
+  const targets = taxRulesTargets(placed);
+  const { maker } = targets[0]!.makers[0]!;
+  const html = taxRulesForms(targets);
+  assert.match(html, /Tax rules on Customer bill/u);
+  const choice = taxRulesSubmission({
+    taxInvoice: BILL,
+    [`taxPlace:${ORDER}`]: DELIVERED,
+    taxMaker0: maker,
+    taxKind0: ' Goods ',
+  });
+  const asked = draftTaxRules(targets, choice);
+  const ruled = apply(placed, asked);
+  const [tax] = (ruled.documentTaxes as Json[]).filter((t) => t.rules);
+  assert.deepEqual(tax!.rules, {
+    lineKindFieldId: ns + 'field.custom_customer_bill_lines_kind_of_line',
+    lineReasonFieldId:
+      ns + 'field.custom_customer_bill_lines_reason_for_another_tax_code',
+    placeFieldId: ns + 'field.custom_customer_bill_place',
+    sources: [{ entityId: ORDER, fieldId: DELIVERED }],
+  });
+  assert.match(JSON.stringify(ruled.documentGenerations), /"kind":"Goods"/u);
+  const text = approver(placed, ruled);
+  assert.match(
+    text,
+    /takes its tax code from the company's own tax rules, by its kind in “Kind of line” and its place: “Delivered at” of the “Dispatch orders” it was drafted from, else “Place” of the document\. .*nothing is guessed/u,
+  );
+  assert.match(
+    text,
+    /drafts its lines on “Customer bill” as “Goods”, and the company's tax rules name the code\./u,
+  );
+  const said = taxRulesSentences(targets[0]!, choice).join(' ');
+  assert.match(
+    said,
+    /“Delivered at” of Dispatch orders, else “Place” on the invoice/u,
+  );
+  assert.deepEqual(taxRulesTargets(ruled), [], 'nothing is left to ask');
+  assert.deepEqual(
+    salesTaxTargets(ruled),
+    [],
+    'no code is asked beside a rule',
+  );
+  const again = change(ruled, asked);
+  assert.ok(again.status === 'refused');
+  assert.match(again.message, /already works with tax rules/u);
+});
+
+test('a kind takes the place of a fixed code, and whoever approves reads which', () => {
+  const [sales] = salesTaxTargets(placed);
+  const { maker } = sales!.makers[0]!;
+  const fixed = apply(
+    placed,
+    draftSalesTax([sales!], { invoice: BILL, codes: { [maker]: 'X1' } }),
+  );
+  const targets = taxRulesTargets(fixed);
+  assert.equal(targets[0]!.makers[0]!.code, 'X1');
+  assert.match(taxRulesForms(targets), /now always X1/u);
+  const ruled = apply(
+    fixed,
+    draftTaxRules(targets, { invoice: BILL, kinds: { [maker]: 'Goods' } }),
+  );
+  assert.match(
+    approver(fixed, ruled),
+    /as “Goods”, and the company's tax rules name the code, instead of always X1\./u,
+  );
+});
+
+test('kinds can be named later, and what is not on the list is refused in words', () => {
+  const targets = taxRulesTargets(placed);
+  const { maker } = targets[0]!.makers[0]!;
+  const ruled = apply(placed, draftTaxRules(targets, { invoice: BILL }));
+  const later = taxRulesTargets(ruled);
+  assert.equal(later[0]!.on, true);
+  assert.match(taxRulesForms(later), /Kinds of line on Customer bill/u);
+  assert.throws(
+    () => draftTaxRules(later, { invoice: BILL }),
+    /Type the kind of line/u,
+  );
+  assert.match(
+    JSON.stringify(
+      apply(
+        ruled,
+        draftTaxRules(later, { invoice: BILL, kinds: { [maker]: 'Goods' } }),
+      ).documentGenerations,
+    ),
+    /"kind":"Goods"/u,
+  );
+  assert.throws(
+    () =>
+      draftTaxRules(targets, { invoice: BILL, places: { [ORDER]: 'nothing' } }),
+    /Choose a text field of Dispatch orders/u,
+  );
+  const lineCodes = [{ maker, kind: 'Goods' }];
+  const declared = {
+    kind: 'declareDocumentTax',
+    schemaVersion: 'v6',
+    entity: BILL,
+  };
+  const early = change(placed, { ...declared, lineCodes });
+  assert.ok(early.status === 'refused');
+  assert.match(early.message, /does not work with tax rules/u);
+  const both = change(placed, {
+    ...declared,
+    rules: { places: [] },
+    lineCodes: [{ maker, kind: 'Goods', code: 'X1' }],
+  });
+  assert.ok(both.status === 'refused');
+  assert.match(both.message, /either a tax code or a kind of line/u);
+  const wrong = change(placed, {
+    ...declared,
+    rules: { places: [{ entity: ENTRY, field: DELIVERED }] },
+  });
+  assert.ok(wrong.status === 'refused');
+  const credit = change(placed, {
+    ...declared,
+    entity: ns + 'entity.custom_bill_credit',
+    rules: { places: [] },
+  });
+  assert.notEqual(credit.status, 'applied', 'a credit takes no rules');
+});
+
+test('the design is refused where a default would answer for a person', () => {
+  const ruled = apply(
+    placed,
+    draftTaxRules(taxRulesTargets(placed), { invoice: BILL }),
+  );
+  assert.equal(bindOpenItems(normalized(ruled) as never).status, 'bound');
+  const spoiled = structuredClone(ruled);
+  (spoiled.fields as Json[]).find((f) =>
+    String(f.fieldId).endsWith('_reason_for_another_tax_code'),
+  )!.defaultValue = {
+    kind: 'textValue',
+    schemaVersion: 'v6',
+    value: 'As agreed',
+  };
+  let said: string;
+  try {
+    said = JSON.stringify(bindOpenItems(normalized(spoiled) as never));
+  } catch (error) {
+    said = (error as Error).message;
+  }
+  assert.match(said, /has no default|default/iu);
+});
+
+test('every problem of a line is a sentence with a way on, and every reason too', () => {
+  const answer = (over: Partial<TaxAnswer>): TaxAnswer => ({
+    lineId: 'a',
+    number: '2',
+    kind: 'Rent',
+    place: 'Place 1',
+    code: null,
+    ruleFrom: '2026-02-01',
+    ruleCode: 'X2',
+    reason: null,
+    ...over,
+  });
+  const say = (over: Partial<TaxAnswer>, name: string | null = null) =>
+    taxAnswerRefusal([{ name, number: '2', answer: answer(over) }]);
+  assert.equal(say({ code: 'X2' }), null);
+  assert.equal(
+    say({ problem: 'differs', named: 'X1' }, 'Hire'),
+    '“Hire”: its tax code is X1, but the rule for “Rent” in Place 1 from 2026-02-01 says X2. Type X2, or keep X1 and type the reason. Nothing was issued.',
+  );
+  for (const problem of [
+    'date',
+    'kind',
+    'place',
+    'places',
+    'placeUnknown',
+    'rule',
+    'changed',
+    'differs',
+  ] as const) {
+    const said = say({ problem, named: 'X1' })!;
+    assert.match(said, /^Line 2: .+\. Nothing was issued\.$/u, problem);
+    assert.doesNotMatch(said, /undefined|null|tax\.[a-z]/u, problem);
+  }
+  const many = taxAnswerRefusal(
+    Array.from({ length: 7 }, (_, k) => ({
+      name: null,
+      number: String(k + 1),
+      answer: answer({ problem: 'kind' }),
+    })),
+  );
+  assert.match(many!, /2 more lines have no answer either\. Nothing/u);
+  assert.deepEqual(
+    taxReasonRows({
+      issued: true,
+      lines: [
+        { ...answer({ code: 'X1', reason: 'Agreed' }), taxes: [] },
+        {
+          ...answer({ code: 'X2', number: '1' }),
+          taxes: [{ name: 'Tax A', rate: '10' }],
+        },
+      ],
+    }),
+    [
+      ['Line 1, Rent', 'X2', 'Tax A 10 %. Rent, Place 1, rule from 2026-02-01'],
+      [
+        'Line 2, Rent',
+        'X1',
+        'No tax. Chosen by a person: Agreed. The rule says X2.',
+      ],
+    ],
+  );
+});

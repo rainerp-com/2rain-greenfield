@@ -67,7 +67,7 @@ export function taxRulesTargets(
         return [];
       const on = tax.rules !== undefined;
       const makers = documentTaxLineMakers(def, invoice);
-      const billed = new Set(makers.flatMap((one) => one.billed ?? []));
+      const billed = new Set(makers.flatMap((one) => one.billed));
       return [
         {
           invoice,
@@ -79,7 +79,7 @@ export function taxRulesTargets(
                 const fields = rows('fields')
                   .filter(
                     (f) =>
-                      f.lifecycle === 'active' &&
+                      f.lifecycle !== 'retired' &&
                       (f.entity as Json).targetId === entity &&
                       (f.fieldType as Json).kind === 'textFieldType' &&
                       !('defaultValue' in f && f.defaultValue !== undefined),

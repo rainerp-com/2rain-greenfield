@@ -1,0 +1,408 @@
+// postgres-suite: postgres-487 (estimate 240 s)
+/**
+ * SALES-TAX-T4A: the company's own rules name the tax code of each line, by its
+ * kind and its place, and the invoice says why. Invented: tax A 10 %, tax B 4 %.
+ * 28 days for 1,000.00 and a cover of 10 % = 100.00; Rent bears both taxes and
+ * Fee only A: A 110.00, B 40.00, in all 1,250.00.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  taxAnswerRefusal,
+  taxReasonRows,
+} from '../../packages/canonical-model/src/tax-answer-words.js';
+import { hireInvoices, publishedEarlier } from '../helpers/hire-invoices.js';
+import { controls, DAY, withHires, words } from '../helpers/rate-hires.js';
+import { INVOICE, salesTax, TAX_ON } from '../helpers/sales-tax-world.js';
+import {
+  HANDED_OVER,
+  HIRE_TYPE,
+  lineField,
+  PLACE,
+  PLACE_FIELD,
+  RULED_HIRES,
+  RULES_ON,
+  taxRules,
+} from '../helpers/tax-rules-world.js';
+
+const AGREED = '2026-05-04T10:00';
+const DATE = '2026-06-01';
+
+test(
+  'SALES-TAX-T4A: the tax code of each line by the rules of the company, and why',
+  { timeout: 900_000 },
+  async (t) => {
+    await withHires(
+      'sales-tax-rules',
+      [RULED_HIRES],
+      false,
+      async (hires) => {
+        const { app, pool, world, hire, review, change, customer } = hires;
+        const books = await hireInvoices({ app, pool, world });
+        const party = await customer('Harbour Works');
+        const priced = await hire(RULED_HIRES, AGREED, 2);
+        const shown = await review(priced, RULED_HIRES.prices);
+        const done = await priced.post(
+          controls(shown.html, 'confirmationGrant'),
+        );
+        assert.equal(done.status, 303, words(done.html));
+        await publishedEarlier({ pool });
+        const tax = await salesTax(hires, books);
+        const rules = taxRules(hires);
+
+        /** A dated draft of 28 days and the cover, for a hire at a place. */
+        const billed = async (place: string | null = 'Place 1') => {
+          const on = await hire(RULED_HIRES, AGREED, 90, party);
+          if (place !== null)
+            await rules.change(HIRE_TYPE, on.recordId, {
+              [HANDED_OVER]: place,
+            });
+          await on.out(null);
+          await on.elapsed(18 * DAY);
+          await on.generate();
+          const [line] = await on.lines();
+          const { invoice } = line!;
+          await books.date(invoice, DATE);
+          return { ...on, bill: invoice };
+        };
+        const said = async (invoice: string) =>
+          (await tax.press(INVOICE, invoice)).said;
+        const issue = async (invoice: string) => {
+          const { said, confirm } = await tax.press(INVOICE, invoice);
+          const { status, html } = await confirm();
+          assert.ok(status < 400, words(html).slice(0, 600));
+          return said;
+        };
+        const figures = (invoice: string) => tax.figure(INVOICE, invoice);
+
+        const before = await billed(null);
+        await tax.typeCode(await tax.generatedOn(before.bill), 'BOTH');
+        await issue(before.bill);
+        assert.deepEqual((await figures(before.bill)).slice(0, 3), [
+          '1100.00',
+          '154.00',
+          '1254.00',
+        ]);
+
+        await change([RULES_ON]);
+
+        await t.test(
+          'an invoice issued before the rules were turned on stays as it was, and shows no reason',
+          async () => {
+            assert.deepEqual((await figures(before.bill)).slice(0, 3), [
+              '1100.00',
+              '154.00',
+              '1254.00',
+            ]);
+            assert.equal(await rules.reasons(before.bill), null);
+          },
+        );
+
+        const first = await billed();
+        await t.test(
+          'without a rule nothing is guessed: each line is named, and nothing is issued',
+          async () => {
+            assert.deepEqual(
+              (await rules.drafted(first.bill)).map(({ kind }) => kind),
+              ['Fee', 'Rent'],
+            );
+            const text = await said(first.bill);
+            assert.match(
+              text,
+              /there is no tax rule for “Rent” in Place 1\. Ask whoever keeps the Sales tax page/u,
+              'a line without a rule is not named',
+            );
+            assert.match(text, /there is no tax rule for “Fee” in Place 1/u);
+            assert.match(text, /Nothing was issued\./u);
+            assert.deepEqual(await tax.entries(first.bill), []);
+          },
+        );
+
+        await rules.enter('Rent', 'BOTH');
+        await t.test(
+          'one rule is missing: only that line is named',
+          async () => {
+            const text = await said(first.bill);
+            assert.match(text, /there is no tax rule for “Fee” in Place 1/u);
+            assert.doesNotMatch(text, /for “Rent”/u);
+          },
+        );
+        await rules.enter('Fee', 'ONLY-A');
+
+        await t.test(
+          'Rent with A and B, Fee with A: A 110.00, B 40.00, in all 1,250.00, and the entry',
+          async () => {
+            const draft = await rules.reasons(first.bill);
+            assert.equal(draft?.issued, false);
+            const text = await issue(first.bill);
+            assert.match(text, /Total CAD 1,?250\.00/u);
+            assert.deepEqual(
+              await figures(first.bill),
+              ['1100.00', '150.00', '1250.00', '1250.00'],
+              'the taxes by the rules are not 110.00 and 40.00',
+            );
+            assert.deepEqual(await tax.entries(first.bill), [
+              [
+                'openItem.issue',
+                '1100 D 125000',
+                '2100 C 11000',
+                '2110 C 4000',
+                '4000 C 110000',
+              ],
+            ]);
+            const issued = await rules.reasons(first.bill);
+            assert.equal(issued?.issued, true);
+            const rows = (all: NonNullable<typeof issued>) =>
+              taxReasonRows(all)
+                .map(([, code, why]) => [code, why])
+                .sort();
+            assert.deepEqual(rows(issued), [
+              [
+                'BOTH',
+                'Tax A 10 %, Tax B 4 %. Rent, Place 1, rule from 2020-01-01',
+              ],
+              ['ONLY-A', 'Tax A 10 %. Fee, Place 1, rule from 2020-01-01'],
+            ]);
+            assert.deepEqual(rows(draft!), rows(issued));
+            const page = words(await tax.page(INVOICE, first.bill));
+            assert.match(page, /Tax code of each line/u);
+            assert.match(page, /Rent, Place 1, rule from 2020-01-01/u);
+          },
+        );
+
+        const waiting = await billed();
+        await rules.enter('Rent', 'ONLY-A');
+        await t.test(
+          'a rule changed between the draft and Issue: refused with both codes',
+          async () => {
+            const text = await said(waiting.bill);
+            assert.match(
+              text,
+              /when it was drafted its tax code was BOTH; now the rule for “Rent” in Place 1 from 2020-01-01 says ONLY-A\. Type ONLY-A on the line to take it, or BOTH and the reason to keep it\./u,
+              'a rule changed after drafting is not said with both codes',
+            );
+            assert.doesNotMatch(text, /“Fee”/u);
+            assert.deepEqual(await tax.entries(waiting.bill), []);
+          },
+        );
+        await t.test(
+          'what was issued before that change keeps its code and its reason, and its void mirrors it',
+          async () => {
+            const kept = taxReasonRows((await rules.reasons(first.bill))!);
+            assert.deepEqual(
+              kept.map(([, code]) => code).sort(),
+              ['BOTH', 'ONLY-A'],
+              'a later rule changed the reason of an issued invoice',
+            );
+            await tax.voided(INVOICE, first.bill);
+            assert.deepEqual((await tax.entries(first.bill))[1]!.slice(1), [
+              '1100 C 125000',
+              '2100 D 11000',
+              '2110 D 4000',
+              '4000 D 110000',
+            ]);
+          },
+        );
+        await t.test(
+          'the new code typed on the drafted line is taken: A 110.00, in all 1,210.00',
+          async () => {
+            const rent = (await rules.drafted(waiting.bill))[1]!;
+            await tax.typeCode([rent.id], 'ONLY-A');
+            await issue(waiting.bill);
+            assert.deepEqual((await figures(waiting.bill)).slice(0, 3), [
+              '1100.00',
+              '110.00',
+              '1210.00',
+            ]);
+          },
+        );
+
+        const chosen = await billed();
+        await t.test(
+          'another code needs a reason, on a line a button drafted too, and the reason is kept',
+          async () => {
+            const rent = (await rules.drafted(chosen.bill))[1]!;
+            await tax.typeCode([rent.id], 'NONE');
+            const text = await said(chosen.bill);
+            assert.match(
+              text,
+              /its tax code is NONE, but the rule for “Rent” in Place 1 from 2020-01-01 says ONLY-A\. Type ONLY-A, or keep NONE and type the reason\./u,
+              'another code without a reason is not stopped',
+            );
+            await rules.change(`${INVOICE}_lines`, rent.id, {
+              [lineField('reason_for_another_tax_code')]: 'Agreed in writing',
+            });
+            await issue(chosen.bill);
+            assert.deepEqual((await figures(chosen.bill)).slice(0, 3), [
+              '1100.00',
+              '10.00',
+              '1110.00',
+            ]);
+            assert.ok(
+              taxReasonRows((await rules.reasons(chosen.bill))!).some(
+                ([, code, why]) =>
+                  code === 'NONE' &&
+                  why ===
+                    'No tax. Chosen by a person: Agreed in writing. The rule says ONLY-A.',
+              ),
+              'the reason of a chosen code is not kept',
+            );
+          },
+        );
+
+        const typed = async (
+          lines: readonly Record<string, string>[],
+          place?: string,
+        ) => {
+          const bill = await tax.byHand(
+            party,
+            DATE,
+            lines.map(({ code }) => ({
+              amount: '100.00',
+              ...(code && { code }),
+            })),
+          );
+          for (const [k, { kind }] of lines.entries())
+            if (kind)
+              await rules.change(`${INVOICE}_lines`, bill.lines[k]!, {
+                [lineField('kind_of_line')]: kind,
+              });
+          if (place)
+            await rules.change(INVOICE, bill.invoice, { [PLACE]: place });
+          return bill.invoice;
+        };
+        await t.test(
+          'a line typed by a person meets the same check: its kind, and the place of the invoice',
+          async () => {
+            const invoice = await typed([
+              { kind: 'fee' },
+              {},
+              { code: 'BOTH' },
+            ]);
+            const first = await said(invoice);
+            assert.match(
+              first,
+              /Line 1: neither what it was drafted from nor this invoice names a place/u,
+            );
+            assert.match(
+              first,
+              /Line 2: it does not say what kind of line it is/u,
+            );
+            assert.match(
+              first,
+              /Line 3: it does not say what kind of line it is/u,
+              'a typed code without a reason passed the check',
+            );
+            const placed = await typed([{ kind: 'fee' }], 'Plce 1');
+            assert.match(
+              await said(placed),
+              /“Plce 1” is not a place on the Sales tax page/u,
+            );
+            await rules.change(INVOICE, placed, { [PLACE]: ' place 1 ' });
+            await issue(placed);
+            assert.deepEqual((await figures(placed)).slice(0, 3), [
+              '100.00',
+              '10.00',
+              '110.00',
+            ]);
+          },
+        );
+
+        const other = await rules.place('Place 2');
+        await rules.enter('Rent', 'BOTH', { place: other });
+        await rules.enter('Fee', 'NONE', { place: other });
+        await t.test(
+          'the place is that of the record a line came from; the invoice is asked only where it has none',
+          async () => {
+            const there = await billed('Place 2');
+            await rules.change(INVOICE, there.bill, { [PLACE]: 'Place 1' });
+            await issue(there.bill);
+            assert.deepEqual(
+              (await figures(there.bill)).slice(0, 3),
+              ['1100.00', '140.00', '1240.00'],
+              'the place of the invoice came before that of the hire',
+            );
+            const nowhere = await billed(null);
+            assert.match(
+              await said(nowhere.bill),
+              /nor this invoice names a place/u,
+            );
+            await rules.change(INVOICE, nowhere.bill, { [PLACE]: 'Place 2' });
+            await issue(nowhere.bill);
+            assert.deepEqual((await figures(nowhere.bill)).slice(1, 3), [
+              '140.00',
+              '1240.00',
+            ]);
+          },
+        );
+
+        await t.test(
+          'the day of the invoice picks the rule; "no answer" stops it again; the last one entered counts',
+          async () => {
+            await rules.enter('Work', 'BOTH', { from: '2026-01-01' });
+            await rules.enter('Work', 'ONLY-A', { from: '2026-05-01' });
+            await rules.enter('Work', null, { from: '2026-09-01' });
+            const on = async (day: string) => {
+              const invoice = await typed([{ kind: 'Work' }], 'Place 1');
+              await books.date(invoice, day);
+              const [line] = (await rules.reasons(invoice))!.lines;
+              return line!.code ?? line!.problem;
+            };
+            assert.deepEqual(
+              [
+                await on('2025-12-31'),
+                await on('2026-04-30'),
+                await on('2026-05-01'),
+                await on('2026-09-01'),
+              ],
+              ['rule', 'BOTH', 'ONLY-A', 'rule'],
+              'the rule of another day answered',
+            );
+            await rules.enter('Work', 'NONE', { from: '2026-04-01' });
+            assert.equal(await on('2026-09-01'), 'NONE');
+          },
+        );
+
+        await t.test(
+          'a rule of another company never answers here',
+          async () => {
+            const {
+              rows: [row],
+            } = await pool.query<{ lines: never[] }>(
+              `SELECT count(*)::int AS lines FROM platform.tax_rules WHERE company_id<>$1`,
+              [books.scope[2]],
+            );
+            assert.equal(Number(row!.lines), 0);
+            const { rows } = await pool.query<{ receipt: string }>(
+              'SELECT receipt_id::text AS receipt FROM platform.tax_rules LIMIT 1',
+            );
+            await pool.query(
+              `INSERT INTO platform.tax_rules(tenant_id,environment_id,rule_id,company_id,version,kind,jurisdiction_id,effective_from,code_id,receipt_id)
+               SELECT $1,$2,gen_random_uuid(),gen_random_uuid(),99,'Elsewhere','place-1','2020-01-01',code_id,$3 FROM platform.tax_catalog_codes WHERE code='BOTH'`,
+              [books.scope[0], books.scope[1], rows[0]!.receipt],
+            );
+            const invoice = await typed([{ kind: 'Elsewhere' }], 'Place 1');
+            const reasons = (await rules.reasons(invoice))!;
+            assert.equal(
+              reasons.lines[0]!.problem,
+              'rule',
+              'the rule of another company answered',
+            );
+            assert.match(
+              taxAnswerRefusal(
+                reasons.lines.map((answer) => ({
+                  name: null,
+                  number: answer.number,
+                  answer,
+                })),
+              )!,
+              /^Line 1: there is no tax rule for “Elsewhere” in Place 1/u,
+            );
+          },
+        );
+      },
+      { more: [TAX_ON[0]!, PLACE_FIELD] },
+    );
+  },
+);
