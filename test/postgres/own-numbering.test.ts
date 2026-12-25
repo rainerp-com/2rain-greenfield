@@ -15,6 +15,7 @@ import test from 'node:test';
 
 import { COMPANY } from '../agent/agent-world.js';
 import {
+  numbersForm,
   JOBS,
   NUMBERED,
   NUMBER_SETUP,
@@ -131,7 +132,14 @@ test('records an owner builds number themselves', { timeout: 900_000 }, (t) =>
               origin: w.app.baseUrl,
               'content-type': 'application/x-www-form-urlencoded',
             },
-            body: new URLSearchParams({ numbersKey: key }).toString(),
+            body: new URLSearchParams({
+              ...numbersForm(
+                await (
+                  await fetch(giveUrl(company), { headers: MANAGER })
+                ).text(),
+              ),
+              numbersKey: key,
+            }).toString(),
           })
         ).text(),
       );

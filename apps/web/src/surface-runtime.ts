@@ -207,7 +207,9 @@ import {
 } from './record-merge.js';
 import { labelOrName } from '../../../packages/canonical-model/src/called-by-number.js';
 import {
+  addNumbering,
   numberingPlace,
+  numberingSum,
   readGiveNumbersAsk,
   type GiveNumbersPageGateway,
 } from './give-numbers.js';
@@ -15420,15 +15422,19 @@ export async function renderGiveNumbers(
   if (!ask || !numbers)
     return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
   const after = submission ? numberingPlace(submission) : undefined;
-  const done = submission
-    ? await numbers.give(view as never, {
-        ...ask,
-        requestKey: submission.numbersKey ?? '',
-        ...(after && { after }),
-      })
-    : null;
+  // The yes was given to what one release says; another one asks for its own.
+  const done = !submission
+    ? null
+    : submission.numbersRelease !== view.release.releaseId
+      ? ('changed' as const)
+      : await numbers.give(view as never, {
+          ...ask,
+          requestKey: submission.numbersKey ?? '',
+          ...(after && { after }),
+        });
   if (done === 'unavailable')
     return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const sum = numberingSum(submission ?? {});
   const offer = await numbers.offer(view as never, ask.entityId, ask.company);
   const list = selection.surfaces.find(
     (s) =>
@@ -15439,11 +15445,15 @@ export async function renderGiveNumbers(
   const { title, html } = giveNumbersBody(
     ask,
     offer,
-    done,
+    done && {
+      done,
+      sum: typeof done === 'object' ? addNumbering(sum, done) : sum,
+    },
     list
       ? `/?${new URLSearchParams({ surface: list.surfaceId }).toString()}`
       : null,
     randomUUID(),
+    view.release.releaseId,
   );
   return Object.freeze({
     html: shellDocument(

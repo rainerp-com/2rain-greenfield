@@ -80,6 +80,88 @@ export function numberingPlace(
     : undefined;
 }
 
+/** What the parts of one yes did together: the form carries it from part to
+ * part, for the page to say. Nothing is decided by it. */
+export interface NumberingSum {
+  readonly given: number;
+  readonly first: string | null;
+  readonly last: string | null;
+  readonly leftOut: Readonly<Record<string, number | undefined>>;
+}
+const REASONS = ['stage', 'approval', 'changed', 'refused'];
+const counted = (value: string | undefined) =>
+  /^\d{1,9}$/u.test(value ?? '') ? Number(value) : 0;
+const NUMBER = /^[A-Z][A-Z0-9]{0,7}-\d{1,20}$/u;
+
+export function numberingSum(
+  submission: Readonly<Record<string, string>>,
+): NumberingSum {
+  const number = (value: string | undefined) =>
+    NUMBER.test(value ?? '') ? value! : null;
+  return {
+    given: counted(submission.numbersGiven),
+    first: number(submission.numbersFirst),
+    last: number(submission.numbersLast),
+    leftOut: Object.fromEntries(
+      REASONS.map((reason) => [
+        reason,
+        counted(submission[`numbersLeft_${reason}`]),
+      ]),
+    ),
+  };
+}
+
+/** The sum of the parts before and this one. */
+export function addNumbering(
+  sum: NumberingSum,
+  done: NumberingDone,
+): NumberingSum {
+  const told = (end: 'first' | 'last') =>
+    done.given === 0
+      ? sum[end]
+      : sum.given === 0
+        ? done[end]
+        : sum[end] === null || done[end] === null
+          ? null
+          : end === 'first'
+            ? sum.first
+            : done.last;
+  return {
+    given: sum.given + done.given,
+    first: told('first'),
+    last: told('last'),
+    leftOut: Object.fromEntries(
+      REASONS.map((reason) => [
+        reason,
+        (sum.leftOut[reason] ?? 0) + (done.leftOut[reason] ?? 0),
+      ]),
+    ),
+  };
+}
+
+/** The fields the form carries the sum in. */
+export const sumFields = (sum: NumberingSum): readonly [string, string][] => [
+  ['numbersGiven', String(sum.given)],
+  ['numbersFirst', sum.first ?? ''],
+  ['numbersLast', sum.last ?? ''],
+  ...REASONS.map((reason): [string, string] => [
+    `numbersLeft_${reason}`,
+    String(sum.leftOut[reason] ?? 0),
+  ]),
+];
+
+/** How many got a number, and which where that may be told. */
+export const givenWords = ({ given, first, last }: NumberingSum): string =>
+  given === 0
+    ? 'No record got a number.'
+    : `${records(given)} got ${given === 1 ? 'its' : 'their'} number${
+        first === null || last === null
+          ? ''
+          : given === 1
+            ? `: ${first}`
+            : `: ${first} to ${last}`
+      }.`;
+
 export const records = (count: number): string =>
   count === 1 ? '1 record' : `${String(count)} records`;
 
@@ -106,7 +188,7 @@ const LEFT_OUT: Readonly<Record<string, string>> = {
 };
 
 /** One sentence for each reason a record has no number still. */
-export function leftOutWords(leftOut: NumberingDone['leftOut']): string[] {
+export function leftOutWords(leftOut: NumberingSum['leftOut']): string[] {
   return Object.entries(leftOut).flatMap(([reason, count]) =>
     count
       ? [

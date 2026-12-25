@@ -24,6 +24,7 @@ import {
   AGREEMENTS,
   JOBS,
   NUMBERED,
+  numbersForm,
   NUMBER_SETUP,
 } from '../helpers/own-numbering-fixture.js';
 import {
@@ -329,12 +330,19 @@ test(
                       'content-type': 'application/x-www-form-urlencoded',
                     },
                     body: new URLSearchParams({
+                      ...numbersForm(
+                        await (
+                          await fetch(url, {
+                            headers: { cookie: 'northstar-demo-actor=manager' },
+                          })
+                        ).text(),
+                      ),
                       numbersKey: randomUUID(),
                       ...more,
                     }).toString(),
                   })
                 ).text();
-              // Forty at first: one transaction of 25 and one of 15.
+              // Forty at first: three, then 37 in two transactions.
               const give = (most: number) =>
                 app.runtime.entry.run(
                   { headers: { cookie: 'northstar-demo-actor=manager' } },
@@ -346,11 +354,37 @@ test(
                       most,
                     }),
                 );
-              const first = await give(40);
+              // An answer that does not show the number, as for somebody who
+              // may not see the field, still moves on to the next number.
+              const gateway = app.runtime.operationGateway;
+              const shown = gateway.invoke.bind(gateway);
+              const blind = t.mock.method(
+                gateway,
+                'invoke',
+                async (...asked: Parameters<typeof gateway.invoke>) => {
+                  const done = await shown(...asked);
+                  const { [NUMBER]: _hidden, ...values } =
+                    done.readBack?.values ?? {};
+                  void _hidden;
+                  return {
+                    ...done,
+                    readBack: done.readBack && { ...done.readBack, values },
+                  };
+                },
+              );
+              const unseen = await give(3);
+              blind.mock.restore();
+              assert.ok(typeof unseen === 'object');
+              assert.deepEqual(
+                [unseen.given, unseen.first, unseen.last, unseen.leftOut],
+                [3, null, null, {}],
+                'numbers nobody was shown were not counted',
+              );
+              const first = await give(37);
               assert.ok(typeof first === 'object');
               assert.deepEqual(
                 [first.given, first.first, first.last, first.leftOut],
-                [40, 'J-0101', 'J-0140', {}],
+                [37, 'J-0104', 'J-0140', {}],
               );
               assert.ok(first.next && !first.stopped);
               const numbers = [];

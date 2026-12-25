@@ -25,6 +25,7 @@ import {
   AGREEMENTS,
   importsAgreements,
   NUMBERED,
+  numbersForm,
   NUMBER_SETUP,
   ZONES,
 } from '../helpers/own-numbering-fixture.js';
@@ -222,20 +223,35 @@ test('the edges of a series', { timeout: 900_000 }, async (t) => {
         );
 
         const other = randomUUID();
-        const give = async (type: string, company: string | null, key = '') => {
+        const beforeZones: Record<string, string> = {};
+        const give = async (
+          type: string,
+          company: string | null,
+          key = '',
+          form?: Record<string, string>,
+        ) => {
           const url = new URL('/', app.baseUrl);
           url.searchParams.set('numbers', `${N}entity.${type}`);
           if (company) url.searchParams.set('company', company);
-          return words(
-            await (
+          const get = async (init: RequestInit = {}) =>
+            (
               await fetch(url, {
                 headers: { ...HEADERS, origin: app.baseUrl },
-                ...(key && {
-                  method: 'POST',
-                  body: new URLSearchParams({ numbersKey: key }),
-                }),
+                ...init,
               })
-            ).text(),
+            ).text();
+          const shown = await get();
+          if (form && !key) Object.assign(form, numbersForm(shown));
+          return words(
+            key
+              ? await get({
+                  method: 'POST',
+                  body: new URLSearchParams({
+                    ...(form ?? numbersForm(shown)),
+                    numbersKey: key,
+                  }),
+                })
+              : shown,
           );
         };
 
@@ -304,7 +320,7 @@ test('the edges of a series', { timeout: 900_000 }, async (t) => {
               'the press numbered another company’s record',
             );
             assert.match(
-              await give(REPAIRS, other),
+              await give(REPAIRS, other, '', beforeZones),
               /2 records of “Repairs” have no number\. They get R-0012 to R-0013/u,
             );
           },
@@ -317,6 +333,22 @@ test('the edges of a series', { timeout: 900_000 }, async (t) => {
             for (const zone of ['North', 'East'])
               await make(ZONES, { [name]: zone }, null);
             await publish(NUMBERED.zones.draft());
+            // A yes given to the release before is no yes to this one.
+            const late = await give(REPAIRS, other, randomUUID(), {
+              ...beforeZones,
+              numbersGiven: '4',
+              numbersFirst: 'R-0010',
+              numbersLast: 'R-0011',
+            });
+            assert.match(
+              late,
+              /4 records got their number: R-0010 to R-0011\. The application was changed since you pressed, so nothing more was given\./u,
+            );
+            assert.match(late, /They get R-0012 to R-0013/u);
+            assert.match(
+              await give(REPAIRS, other, randomUUID()),
+              /2 records got their number: R-0012 to R-0013\. Every record has its number/u,
+            );
             const list = await fetch(
               `${app.baseUrl}/?surface=${N}surface.${ZONES}_list`,
               { headers: HEADERS },

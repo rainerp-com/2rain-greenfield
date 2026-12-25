@@ -162,6 +162,16 @@
           "file": "test/postgres/own-numbering-ways.test.ts",
           "name": "a record its stage locks is left out and said so; the others get theirs",
           "expected": "The input did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/own-numbering-ways.test.ts",
+          "name": "one press goes on over three parts, and the last page says what all of them did and left out",
+          "expected": "The input did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/own-numbering-ways.test.ts",
+          "name": "by a copy of a record, and the same press again makes nothing",
+          "expected": "Expected values to be strictly equal"
         }
       ]
     },
@@ -179,6 +189,11 @@
           "file": "test/postgres/own-numbering-edges.test.ts",
           "name": "old numbers from a file count with white space and in small letters; other forms are said",
           "expected": "The input did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/own-numbering-edges.test.ts",
+          "name": "a file that comes in afterwards gets the next numbers, not its own",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
@@ -297,6 +312,74 @@
         {
           "file": "test/postgres/own-numbering-guards.test.ts",
           "name": "old records get theirs oldest first, over two presses, a fault included, and the last press says there are none left",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "no1-press-does-one-part",
+      "claim": "Every press numbers at least one part, however long the reading of the old records took. The mutant asks the clock first.",
+      "file": "packages/postgres-provider/src/give-numbers.ts",
+      "original": "(tried === 0 || performance.now() - began < PRESS_MILLISECONDS)",
+      "replacement": "performance.now() - began < PRESS_MILLISECONDS",
+      "test": {
+        "files": ["test/postgres/own-numbering-ways.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-numbering-ways.test.ts",
+          "name": "one press goes on over three parts, and the last page says what all of them did and left out",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "no1-sum-forgotten",
+      "claim": "The last page of a yes says what all its parts gave and left out. The mutant says the last part only.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "addNumbering(sum, done)",
+      "replacement": "addNumbering(numberingSum({}), done)",
+      "test": {
+        "files": ["test/postgres/own-numbering-ways.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-numbering-ways.test.ts",
+          "name": "one press goes on over three parts, and the last page says what all of them did and left out",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "no1-number-not-shown",
+      "claim": "The next number never depends on what the person may see. The mutant moves on only when the answer shows the number.",
+      "file": "packages/postgres-provider/src/give-numbers.ts",
+      "original": "                  next += 1n;",
+      "replacement": "                  if (saved.number !== null) next += 1n;",
+      "test": {
+        "files": ["test/postgres/own-numbering-guards.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-numbering-guards.test.ts",
+          "name": "old records get theirs oldest first, over two presses, a fault included, and the last press says there are none left",
+          "expected": "numbers nobody was shown were not counted"
+        }
+      ]
+    },
+    {
+      "name": "no1-new-release-new-yes",
+      "claim": "A yes given to what one release says is none to the next one. The mutant takes it.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "submission.numbersRelease !== view.release.releaseId",
+      "replacement": "submission.numbersRelease === ''",
+      "test": {
+        "files": ["test/postgres/own-numbering-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-numbering-edges.test.ts",
+          "name": "a type every company shares is numbered by the press too",
           "expected": "The input did not match the regular expression"
         }
       ]

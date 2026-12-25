@@ -260,3 +260,13 @@ export const importsAgreements = (authored: unknown) => {
     },
   });
 };
+
+/** What the form of "Give numbers" on a page sends, as a browser would. */
+export const numbersForm = (html: string): Record<string, string> =>
+  Object.fromEntries(
+    [
+      ...html.matchAll(
+        /<input type="hidden" name="(numbers[A-Za-z_]+)" value="([^"]*)">/gu,
+      ),
+    ].map(([, name, value]) => [name!, value!]),
+  );

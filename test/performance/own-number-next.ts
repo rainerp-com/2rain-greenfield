@@ -145,7 +145,7 @@ withEphemeralPostgres(
             ),
         ),
       );
-      const pressed = await timed('one press of “Give numbers”', () =>
+      const press = (most?: number) =>
         app.runtime.entry.run(
           { headers: { cookie: 'northstar-demo-actor=manager' } },
           (view) =>
@@ -153,9 +153,13 @@ withEphemeralPostgres(
               entityId: `${N}entity.${JOBS}`,
               company: COMPANY,
               requestKey: randomUUID(),
+              ...(most && { most }),
             }),
-        ),
+        );
+      await timed('the reading of the old records, and one of them', () =>
+        press(1),
       );
+      const pressed = await timed('one press of “Give numbers”', () => press());
       console.log('it gave', typeof pressed === 'object' && pressed.given);
       await timed('20 people at once, all of them', () =>
         Promise.all(

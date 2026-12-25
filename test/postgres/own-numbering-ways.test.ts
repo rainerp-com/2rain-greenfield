@@ -11,6 +11,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { performance } from 'node:perf_hooks';
 import test from 'node:test';
 
 import { chromium } from '@playwright/test';
@@ -26,10 +27,12 @@ import {
   copyJob,
   JOBS,
   makeJob,
+  numbersForm,
   NUMBERED,
   ORDERS,
   WAYS_SETUP,
 } from '../helpers/own-numbering-fixture.js';
+import { manyRows, tableOf } from '../helpers/many-rows.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -317,8 +320,11 @@ test(
                 });
               const press = {
                 method: 'POST',
-                body: `numbersKey=${randomUUID()}`,
+                body: new URLSearchParams(
+                  numbersForm(await (await ask()).text()),
+                ).toString(),
               };
+              assert.match(press.body, /numbersRelease=/u);
               await right('clock_timestamp()');
               try {
                 const list = await fetch(
@@ -353,6 +359,48 @@ test(
                     })
                   ).status >= 400,
                 );
+              assert.deepEqual(await numberOf('Asked'), [null]);
+            },
+          );
+
+          await t.test(
+            'one press goes on over three parts, and the last page says what all of them did and left out',
+            async (sub) => {
+              // “Asked” is closed and the oldest; sixty more from before.
+              const [open] = (
+                await world.list(`${N}query.${JOBS}_list`)
+              ).filter(({ values }) => values[NUMBER] === 'J-0109');
+              const table = await tableOf(pool, open!.recordId);
+              const number = table.columns.find(
+                (name) => table.row[name] === 'J-0109',
+              )!;
+              await manyRows(pool, table, 60, { [number]: 'NULL' });
+              let presses = 0;
+              page.on('request', (request) => {
+                if (request.method() === 'POST') presses += 1;
+              });
+              await page.goto(
+                `${app.baseUrl}/?numbers=${N}entity.${JOBS}&company=${COMPANY}`,
+              );
+              // The time of a press is used up at every look at the clock.
+              const now = performance.now.bind(performance);
+              let late = 0;
+              const clock = sub.mock.method(
+                performance,
+                'now',
+                () => now() + (late += 4_000),
+              );
+              await page.getByRole('button', { name: 'Give numbers' }).click();
+              await page
+                .locator('[data-numbers-still]')
+                .waitFor({ timeout: 120_000 });
+              clock.mock.restore();
+              const last = await said();
+              assert.match(
+                last,
+                /60 records got their number: J-0112 to J-0171\. 1 record was left out because records in their stage cannot be changed\..*1 record of “Jobs” still has no number\./u,
+              );
+              assert.equal(presses, 3);
               assert.deepEqual(await numberOf('Asked'), [null]);
             },
           );

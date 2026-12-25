@@ -134,12 +134,15 @@ import {
 import {
   AFTER_NEWER_WORDS,
   giveNumbersHref,
+  givenWords,
   leftOutWords,
   offerWords,
   records as recordsWord,
+  sumFields,
   type GiveNumbersAsk,
   type NumberingDone,
   type NumberingOfferNow,
+  type NumberingSum,
 } from './give-numbers.js';
 import {
   currencyName,
@@ -5612,9 +5615,14 @@ function unnumberedNote(context: SurfaceComponentContext): string {
 export function giveNumbersBody(
   ask: GiveNumbersAsk,
   offer: NumberingOfferNow | 'notAllowed' | null,
-  done: NumberingDone | 'notAllowed' | null,
+  /** The part just done, and the sum of all parts of this yes. */
+  after: {
+    readonly done: NumberingDone | 'notAllowed' | 'changed';
+    readonly sum: NumberingSum;
+  } | null,
   listHref: string | null,
   requestKey: string,
+  releaseId: string,
 ): { readonly title: string; readonly html: string } {
   const title = 'Give numbers';
   const back = listHref
@@ -5624,42 +5632,66 @@ export function giveNumbersBody(
     title,
     html: `<header><h1>${title}</h1></header>${html}${back}`,
   });
+  const done = after?.done;
   if (done === 'notAllowed' || offer === 'notAllowed')
     return page(
       '<p role="alert" data-numbers-refused="notAllowed">You may not edit these records, so you cannot give them numbers.</p>',
     );
-  const did = done
-    ? `<p role="status" data-numbers-given="${String(done.given)}">${
-        done.given === 0
-          ? 'No record got a number.'
-          : done.given === 1
-            ? `1 record got its number: ${escapeHtml(done.first!)}.`
-            : `${recordsWord(done.given)} got their number: ${escapeHtml(done.first!)} to ${escapeHtml(done.last!)}.`
-      }</p>${leftOutWords(done.leftOut)
-        .map(
-          (sentence) => `<p data-numbers-left-out>${escapeHtml(sentence)}</p>`,
+  const did =
+    after && (done !== 'changed' || after.sum.given > 0)
+      ? `<p role="status" data-numbers-given="${String(after.sum.given)}">${escapeHtml(givenWords(after.sum))}</p>${leftOutWords(
+          after.sum.leftOut,
         )
-        .join('')}${
-        done.stopped
-          ? '<p role="alert" data-numbers-stopped>It stopped there because of a fault. What was given stays; press again to go on.</p>'
-          : ''
-      }`
-    : '';
+          .map(
+            (sentence) =>
+              `<p data-numbers-left-out>${escapeHtml(sentence)}</p>`,
+          )
+          .join('')}`
+      : '';
+  const halted =
+    done === 'changed'
+      ? '<p role="alert" data-numbers-changed>The application was changed since you pressed, so nothing more was given. Read below what comes now, and press again if you want it.</p>'
+      : done?.stopped
+        ? '<p role="alert" data-numbers-stopped>It stopped there because of a fault. What was given stays; press again to go on.</p>'
+        : '';
   if (!offer)
-    return page(`${did}<p data-numbers-none>Every record has its number.</p>`);
-  // After a press that reached the end, only records it left out remain.
-  if (done && !done.next && !done.stopped) return page(did);
-  const place = done?.next
-    ? `<input type="hidden" name="numbersMade" value="${escapeHtml(done.next.made)}"><input type="hidden" name="numbersAfter" value="${escapeHtml(done.next.recordId)}">`
-    : '';
+    return page(
+      `${did}${halted}<p data-numbers-none>Every record has its number.</p>`,
+    );
+  const next = done && done !== 'changed' ? done.next : undefined;
+  const goesOn = next !== undefined && !halted;
+  const hidden = (name: string, value: string) =>
+    `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
+  const form = (button: string, carried = '') =>
+    `<form method="post"${goesOn ? ' data-numbers-go-on' : ''} action="${escapeHtml(giveNumbersHref(ask))}">${carried}${hidden('numbersKey', requestKey)}${hidden('numbersRelease', releaseId)}<button type="submit" class="primary-action">${button}</button></form>`;
+  // The end is reached: what is left are records it had to leave out.
+  if (after && !next && !halted)
+    return page(
+      `${did}<p data-numbers-still="${String(offer.count)}">${recordsWord(offer.count)} of “${escapeHtml(offer.typeLabel)}” still ${offer.count === 1 ? 'has' : 'have'} no number.</p>${form('Try these again')}`,
+    );
   return page(
-    `${did}<p data-numbers-offer="${String(offer.count)}">${recordsWord(offer.count)} of “${escapeHtml(offer.typeLabel)}” ${offer.count === 1 ? 'has' : 'have'} no number. ${escapeHtml(offerWords(offer))} Nothing else on them changes, and the history of each says who gave it.</p><p>${escapeHtml(AFTER_NEWER_WORDS)}</p>${
-      offer.count > 100 || done?.next
-        ? done?.next && !done.stopped
-          ? '<p>The page goes on by itself. Leave it to stop; what was given stays.</p>'
-          : '<p>This takes a while. After your press the page goes on by itself, a part at a time; leave it to stop.</p>'
-        : ''
-    }<form method="post"${done?.next && !done.stopped && done.given > 0 ? ' data-numbers-go-on' : ''} action="${escapeHtml(giveNumbersHref(ask))}">${place}<input type="hidden" name="numbersKey" value="${escapeHtml(requestKey)}"><button type="submit" class="primary-action">${done ? 'Go on' : offer.count === 1 ? 'Give the number' : 'Give numbers'}</button></form>`,
+    `${did}${halted}<p data-numbers-offer="${String(offer.count)}">${recordsWord(offer.count)} of “${escapeHtml(offer.typeLabel)}” ${offer.count === 1 ? 'has' : 'have'} no number. ${escapeHtml(offerWords(offer))} Nothing else on them changes, and the history of each says who gave it.</p><p>${escapeHtml(AFTER_NEWER_WORDS)}</p>${
+      goesOn
+        ? '<p>The page goes on by itself. Leave it to stop; what was given stays.</p>'
+        : offer.count > 100 || next
+          ? '<p>This takes a while. After your press the page goes on by itself, a part at a time; leave it to stop.</p>'
+          : ''
+    }${form(
+      after ? 'Go on' : offer.count === 1 ? 'Give the number' : 'Give numbers',
+      after
+        ? [
+            ...sumFields(after.sum),
+            ...(next
+              ? [
+                  ['numbersMade', next.made] as const,
+                  ['numbersAfter', next.recordId] as const,
+                ]
+              : []),
+          ]
+            .map(([name, value]) => hidden(name, value))
+            .join('')
+        : '',
+    )}`,
   );
 }
 

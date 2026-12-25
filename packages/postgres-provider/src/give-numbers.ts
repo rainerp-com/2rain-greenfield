@@ -289,7 +289,7 @@ export function createRecordNumberingGateway(options: {
       readonly company: string | null;
       readonly requestKey: string;
     },
-  ): Promise<string | null> =>
+  ): Promise<{ readonly number: string | null } | null> =>
     withRecordWriterChildRequest(view, async (row) => {
       const { field, update, entity } = type;
       const input = {
@@ -316,10 +316,38 @@ export function createRecordNumberingGateway(options: {
           ),
       );
       const number = done.readBack?.values[field.fieldId];
-      return done.outcome === 'succeeded' && typeof number === 'string'
-        ? number
+      return done.outcome === 'succeeded'
+        ? { number: typeof number === 'string' ? number : null }
         : null;
     });
+
+  /** Before a part is kept: every record it counts carries its own number, and
+   * no two the same. If not, the part goes back and the press ends as a fault. */
+  const assertGiven = async (
+    client: PoolClient,
+    entity: Entity,
+    field: RegisteredOperationAssignedField,
+    given: ReadonlyMap<string, string>,
+  ) => {
+    const column = quoted(
+      entity.columns.find((one) => one.canonicalFieldId === field.fieldId)!
+        .physicalName,
+    );
+    const { rows } = await client.query<{ id: string; number: string | null }>(
+      `SELECT ${quoted(entity.recordIdentity.column)}::text AS id, ${column} AS number
+         FROM north_star_module.${quoted(entity.physicalTableName)}
+        WHERE tenant_id = north_star_internal.trusted_tenant_id()
+          AND environment_id = north_star_internal.trusted_environment_id()
+          AND ${quoted(entity.recordIdentity.column)} = ANY($1::uuid[])`,
+      [[...given.keys()]],
+    );
+    if (
+      new Set(given.values()).size !== given.size ||
+      rows.length !== given.size ||
+      rows.some((row) => given.get(row.id) !== row.number)
+    )
+      throw new Error('GIVE_NUMBERS_NOT_AS_GIVEN');
+  };
 
   return Object.freeze({
     async offer(
@@ -369,10 +397,14 @@ export function createRecordNumberingGateway(options: {
       if (!(await mayGive(view, update.operationId, company)))
         return 'notAllowed';
       const { series } = type;
-      const began = performance.now();
       const rows = await following(view, entity, field, company, ask.after);
+      // Asked after the reading and never before the first part, so that every
+      // press does one, however many old records there are.
+      const began = performance.now();
       const leftOut: Partial<Record<LeftOutReason, number>> = {};
-      const numbers: string[] = [];
+      let given = 0;
+      // As the answers tell them: who may not see the field is told how many.
+      const told: string[] = [];
       const reachable = rows.slice(
         0,
         Math.min(ask.most ?? NUMBERS_PER_PRESS, NUMBERS_PER_PRESS),
@@ -384,7 +416,7 @@ export function createRecordNumberingGateway(options: {
         stopped = true;
         console.error('GIVE_NUMBERS_STOPPED', {
           entityId: entity.entityId,
-          given: numbers.length,
+          given,
           error: error instanceof Error ? error.name : typeof error,
           code: (error as { code?: unknown } | null)?.code,
         });
@@ -392,12 +424,13 @@ export function createRecordNumberingGateway(options: {
       while (
         tried < reachable.length &&
         !stopped &&
-        performance.now() - began < PRESS_MILLISECONDS
+        (tried === 0 || performance.now() - began < PRESS_MILLISECONDS)
       ) {
         const part = reachable.slice(tried, tried + TOGETHER);
         // Tried again as a whole after a deadlock, so it counts from nothing.
         const once = () => ({
-          given: [] as string[],
+          given: new Map<string, string>(),
+          told: [] as string[],
           left: [] as LeftOutReason[],
           tried: 0,
           error: undefined as unknown,
@@ -420,14 +453,17 @@ export function createRecordNumberingGateway(options: {
                 continue;
               }
               try {
-                const number = await save(view, type, id, revision, {
+                const saved = await save(view, type, id, revision, {
                   number: next,
                   company,
                   requestKey: ask.requestKey,
                 });
-                if (number === null) result.left.push('approval');
+                if (!saved) result.left.push('approval');
                 else {
-                  result.given.push(number);
+                  // What was given is the allocator's to say, never the
+                  // answer's: it can hide the field from this person.
+                  result.given.set(id, numberText(field, next));
+                  if (saved.number !== null) result.told.push(saved.number);
                   next += 1n;
                 }
               } catch (error) {
@@ -435,28 +471,32 @@ export function createRecordNumberingGateway(options: {
                 if (!reason) {
                   // Its own part went back; what was saved before it stays.
                   result.error = error;
-                  return;
+                  break;
                 }
                 result.left.push(reason);
               }
               result.tried += 1;
             }
+            await withModuleRuntimeRole(client, () =>
+              assertGiven(client, entity, field, result.given),
+            );
           });
         } catch (error) {
           fault(error);
           break;
         }
         tried += result.tried;
-        numbers.push(...result.given);
+        given += result.given.size;
+        told.push(...result.told);
         for (const reason of result.left)
           leftOut[reason] = (leftOut[reason] ?? 0) + 1;
         if (result.error !== undefined) fault(result.error);
       }
       const last = reachable[tried - 1];
       return {
-        given: numbers.length,
-        first: numbers[0] ?? null,
-        last: numbers.at(-1) ?? null,
+        given,
+        first: (told.length === given && told[0]) || null,
+        last: (told.length === given && told.at(-1)) || null,
         leftOut,
         ...(stopped && { stopped: true as const }),
         ...(last &&
