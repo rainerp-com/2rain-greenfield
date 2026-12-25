@@ -930,6 +930,26 @@ export function renderReleaseDiff(input: {
     );
     return apart(typed, (id) => id.split('.').at(-1)!);
   };
+  // PAPERS-LINKED-1: the stage a paper prints beside a linked record is a field
+  // nobody named, so a link says of which records it is.
+  const shownToCustomer = (link: {
+    readonly entityId: string;
+    readonly purpose: { readonly disclosedFieldIds: readonly string[] };
+  }) => {
+    const ids = link.purpose.disclosedFieldIds;
+    const stageOf = new Map(
+      (to.stateMachines ?? []).map((machine) => [
+        String((machine.stateField as Json | undefined)?.fieldId),
+        String((machine.entity as Json | undefined)?.targetId),
+      ]),
+    );
+    return printedLabels(to, ids).map((label, at) => {
+      const owner = stageOf.get(ids[at]!);
+      return owner && owner !== link.entityId
+        ? `Stage of ${entityLabel(to, owner)}`
+        : label;
+    });
+  };
   // INVENTORY-FOR-CUSTOM-APPS-1: an entered unit and its stock conversion.
   type Entered = {
     entityId: string;
@@ -1421,12 +1441,9 @@ export function renderReleaseDiff(input: {
           : link.maximumLifetimeHours + ' hours.'),
       ...(staysOpenForDays(link) ? [LINK_DAYS_WORDS] : []),
       'The PDF shows the company name and ' +
-        printedLabels(to, purpose.disclosedFieldIds).join(', ') +
+        shownToCustomer({ ...link, purpose }).join(', ') +
         '. The Record records each authorized read.',
-      customerLinkAccess(
-        link.label,
-        printedLabels(to, purpose.disclosedFieldIds),
-      ),
+      customerLinkAccess(link.label, shownToCustomer({ ...link, purpose })),
     );
     // FAB-GAPS-2: a record with no line table is locked after a decision
     // the way a line-table record is: changed only while it is in its first

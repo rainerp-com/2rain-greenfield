@@ -158,50 +158,82 @@ function columnsOf(entity: StorageEntity, fieldId: string): readonly string[] {
   ];
 }
 
+type Filter = NonNullable<PaperPath['total']['filter']>;
+type Stages = NonNullable<ReturnType<typeof stagesOf>>;
+
+/** Whether a total's filter counts this record, as if it were in `stage`. */
+function filterHolds(
+  filter: Filter,
+  row: Pick<SemanticRecordDto, 'values'>,
+  stages: Stages | null,
+  stage: string | null,
+): boolean | null {
+  const outcome = inspectValidation(filter.predicate, (operand) => {
+    if (operand.kind !== 'field')
+      return {
+        status: 'refused',
+        reason: 'validation-comparison-failed',
+      } as never;
+    const type = filter.fields[operand.fieldId];
+    const value =
+      stage !== null && operand.fieldId === stages?.fieldId
+        ? stage
+        : row.values[operand.fieldId];
+    if (value === null || value === undefined)
+      return type?.kind === 'boolean'
+        ? { status: 'absent', of: 'boolean' }
+        : { status: 'absent' };
+    return {
+      status: 'present',
+      scalar:
+        type?.kind === 'boolean'
+          ? { kind: 'boolean', value: value === true }
+          : ({
+              kind: type?.kind ?? 'text',
+              value: String(value),
+              ...(type?.kind === 'decimal' && {
+                scale: type.scale,
+                currency: type.currency,
+                unit: type.unit,
+              }),
+            } as ValidationScalar),
+    };
+  });
+  return outcome.status === 'evaluated' ? outcome.value === 'true' : null;
+}
+
+/** The stages a total never counts, when its filter asks for nothing else. */
+function uncounted(
+  filter: Filter | undefined,
+  stages: Stages | null,
+): LeaveOut {
+  if (
+    !filter ||
+    !stages ||
+    Object.keys(filter.fields).some((id) => id !== stages.fieldId)
+  )
+    return null;
+  const stateIds = stages.states
+    .map(({ stateId }) => stateId)
+    .filter(
+      (stateId) =>
+        filterHolds(filter, { values: {} }, stages, stateId) === false,
+    );
+  return stateIds.length ? { fieldId: stages.fieldId, stateIds } : null;
+}
+
 /** Which stages count a record of a total's list just as it is counted now. */
 function countedAs(
   total: PaperPath['total'],
   row: Pick<SemanticRecordDto, 'values'>,
-  stages: ReturnType<typeof stagesOf>,
+  stages: Stages | null,
 ): { readonly counted: boolean; readonly stateIds: readonly string[] } | null {
   const { filter } = total;
   if (!filter) return { counted: true, stateIds: [] };
   const readsStage =
     stages !== null && Object.hasOwn(filter.fields, stages.fieldId);
-  const holds = (stage: string | null): boolean | null => {
-    const outcome = inspectValidation(filter.predicate, (operand) => {
-      if (operand.kind !== 'field')
-        return {
-          status: 'refused',
-          reason: 'validation-comparison-failed',
-        } as never;
-      const type = filter.fields[operand.fieldId];
-      const value =
-        stage !== null && operand.fieldId === stages?.fieldId
-          ? stage
-          : row.values[operand.fieldId];
-      if (value === null || value === undefined)
-        return type?.kind === 'boolean'
-          ? { status: 'absent', of: 'boolean' }
-          : { status: 'absent' };
-      return {
-        status: 'present',
-        scalar:
-          type?.kind === 'boolean'
-            ? { kind: 'boolean', value: value === true }
-            : ({
-                kind: type?.kind ?? 'text',
-                value: String(value),
-                ...(type?.kind === 'decimal' && {
-                  scale: type.scale,
-                  currency: type.currency,
-                  unit: type.unit,
-                }),
-              } as ValidationScalar),
-      };
-    });
-    return outcome.status === 'evaluated' ? outcome.value === 'true' : null;
-  };
+  const holds = (stage: string | null) =>
+    filterHolds(filter, row, stages, stage);
   const now = holds(null);
   if (now === null) return null;
   return {
@@ -382,7 +414,7 @@ export function linkedPaperReader({
       },
       template.entityId,
     );
-    const fields = fieldIds.map((fieldId) =>
+    const fields = [...new Set(fieldIds)].map((fieldId) =>
       documentSourceField(context, query, entity, fieldId),
     );
     const columns = (ids: readonly string[]) =>
@@ -525,6 +557,11 @@ export function linkedPaperReader({
     ...seen.columns.map(({ label }) => safeDocumentPdfText(label)),
     ...(shown ? [stageHeading] : []),
   ];
+  /** What a customer reads of a row, its stage too: each may be refused. */
+  const printedOf = (seen: Visible, shown: Visible['stages']) => [
+    ...seen.columns.map(({ fieldId }) => fieldId),
+    ...(shown ? [shown.fieldId] : []),
+  ];
   const comparedOf = (seen: Visible, shown: Visible['stages']) => [
     ...seen.columns.flatMap(({ fieldId, currency }) => [
       fieldId,
@@ -573,7 +610,7 @@ export function linkedPaperReader({
     const fields = keep(
       block.queryId,
       [block.relationId],
-      seen.columns.map(({ fieldId }) => fieldId),
+      printedOf(seen, shown),
       [out],
       [...comparedOf(seen, shown), ...lineCurrencies],
       rows.map((row) => ({ row })),
@@ -620,7 +657,7 @@ export function linkedPaperReader({
         const lineFields = keep(
           lines.queryId,
           links,
-          inner.columns.map(({ fieldId }) => fieldId),
+          printedOf(inner, innerShown),
           [innerOut, out],
           comparedOf(inner, innerShown),
           kept.flat().map((row) => ({ row })),
@@ -827,14 +864,17 @@ export function linkedPaperReader({
             ...Object.keys(total.filter?.fields ?? {}),
             ...(total.window ? [total.window.fieldId] : []),
           ];
+          // A record in a stage that is never counted is none of its records:
+          // a new one there changes nothing, one that leaves it is seen.
+          const out = uncounted(total.filter, stages);
           const added = total.aggregandFieldId ? [total.aggregandFieldId] : [];
           keep(
             one.queryId,
             one.path,
             [],
-            one.path.map(() => null),
+            one.path.map((_, hop) => (hop === 0 ? out : null)),
             [...added, ...asked],
-            rows.map((row) => {
+            rows.filter(stays(out)).map((row) => {
               const as = countedAs(total, row, stages);
               const fields = [
                 ...(as?.counted === false ? [] : added),

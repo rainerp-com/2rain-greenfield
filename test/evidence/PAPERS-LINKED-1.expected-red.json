@@ -282,6 +282,74 @@
           "expected": "Missing expected exception"
         }
       ]
+    },
+    {
+      "name": "papers-linked-stage-undisclosed",
+      "claim": "The stage printed beside a linked record reaches a customer only when showing it was permitted, as a printed column does.",
+      "file": "packages/postgres-provider/src/document-linked-sources.ts",
+      "original": "    ...seen.columns.map(({ fieldId }) => fieldId),\n    ...(shown ? [shown.fieldId] : []),\n  ];\n  const comparedOf",
+      "replacement": "    ...seen.columns.map(({ fieldId }) => fieldId),\n    ...(shown ? [] : []),\n  ];\n  const comparedOf",
+      "test": {
+        "files": ["test/postgres/linked-paper-signed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-paper-signed.test.ts",
+          "name": "the stage beside a record reaches the customer only when that was agreed",
+          "expected": "a stage nobody may disclose reaches the customer"
+        }
+      ]
+    },
+    {
+      "name": "papers-linked-link-hides-stage",
+      "claim": "A customer link whose paper prints the stage of linked records and does not say so is refused.",
+      "file": "packages/compiler/src/documents.ts",
+      "original": "    if (printed.length !== selected.length)",
+      "replacement": "    if (printed.length < selected.length)",
+      "test": {
+        "files": ["test/unit/linked-paper.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/linked-paper.test.ts",
+          "name": "a customer link names the stage that a paper prints beside a record",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "papers-linked-bundle-unasked",
+      "claim": "The signed copy of a paper with a figure or records that a person may not see does not open for them.",
+      "file": "packages/postgres-provider/src/document-attachments.ts",
+      "original": "return signed ? this.paperShows(c, record, signed.o.versionId) : null;",
+      "replacement": "return signed && signed.o.versionId === '' ? this.paperShows(c, record, signed.o.versionId) : null;",
+      "test": {
+        "files": ["test/postgres/linked-paper-signed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-paper-signed.test.ts",
+          "name": "the total has its own permission, then the customer reads and signs it",
+          "expected": "the signed copy tells a figure"
+        }
+      ]
+    },
+    {
+      "name": "papers-linked-uncounted-stops-signing",
+      "claim": "A new record in a stage that the total never counts does not stop a signature.",
+      "file": "packages/postgres-provider/src/document-linked-sources.ts",
+      "original": "one.path.map((_, hop) => (hop === 0 ? out : null))",
+      "replacement": "one.path.map(() => null)",
+      "test": {
+        "files": ["test/postgres/linked-paper-signed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/linked-paper-signed.test.ts",
+          "name": "the estimate link answers the same paper",
+          "expected": "a yes to a loaded delivery"
+        }
+      ]
     }
   ]
 }

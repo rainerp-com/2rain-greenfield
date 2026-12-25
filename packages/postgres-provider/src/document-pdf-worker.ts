@@ -190,9 +190,13 @@ function renderSource(input: DocumentPdfInput, outputLimit: number): string {
         }
         const outer = () => put(block.columns, 0, 10, true, input.accent);
         const inner = () => put(block.under.columns, 14, 9, true, input.accent);
+        const outerTall = measure(block.columns, 0, 10, true).tall + 6;
+        const innerTall = block.under ? measure(block.under.columns, 14, 9, true).tall + 6 : 0;
+        // \`keep\` is what must stand on the same page below the row.
         function row(values, left, size, heavy, color, keep, headings) {
           const { tall } = measure(values, left, size, heavy);
-          if (tall + 120 > bottom - 46) throw new Error('Table row exceeds a page');
+          const above = headings === outer ? outerTall : innerTall;
+          if (above + tall + 6 + keep > bottom - 46) throw new Error('Table row exceeds a page');
           if (y + tall + keep > bottom) {
             page();
             headings();
@@ -201,7 +205,8 @@ function renderSource(input: DocumentPdfInput, outputLimit: number): string {
         }
         block.rows.forEach((values, index) => {
           const under = block.under ? block.under.rows[index] : [];
-          row(values, 0, 10, Boolean(block.under), input.ink, under.length ? 34 : 0, outer);
+          const first = under.length ? innerTall + measure(under[0], 14, 9, false).tall + 12 : 0;
+          row(values, 0, 10, Boolean(block.under), input.ink, first, outer);
           if (!under.length) return;
           inner();
           for (const line of under) row(line, 14, 9, false, input.ink, 0, inner);

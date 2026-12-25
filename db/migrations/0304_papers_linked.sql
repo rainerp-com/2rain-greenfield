@@ -45,16 +45,16 @@ DECLARE path jsonb := source->'path'; hop integer; near_link jsonb; far_link jso
   FOR one IN SELECT value FROM jsonb_array_elements(source->'compare') LOOP
     SELECT value INTO column_now FROM jsonb_array_elements(own->'columns') WHERE value->'canonicalFieldId' = one;
     IF column_now IS NULL THEN RETURN false; END IF;
-    said := said || format(', %L, ' || CASE WHEN column_now->>'postgresqlType' ~ '^(timestamp.*with time zone|timestamptz)'
-      THEN 'to_char(own.%I AT TIME ZONE ''UTC'', ''YYYY-MM-DD"T"HH24:MI:SS.US'')' ELSE 'own.%I::text' END,
+    said := said || format(' || jsonb_build_object(%L, ' || CASE WHEN column_now->>'postgresqlType' ~ '^(timestamp.*with time zone|timestamptz)'
+      THEN 'to_char(own.%I AT TIME ZONE ''UTC'', ''YYYY-MM-DD"T"HH24:MI:SS.US'')' ELSE 'own.%I::text' END || ')',
       one #>> '{}', column_now->>'physicalName'); END LOOP;
   company := CASE WHEN scope = 'shared' THEN '' ELSE ' AND %1$s.%2$I = $4::uuid' END;
   EXECUTE format('SELECT coalesce(jsonb_object_agg(id::text, was), ''{}''::jsonb)
-    FROM (SELECT own.%I AS id, jsonb_build_object(''@parent'', own.%I::text) || jsonb_build_object(%s) AS was
+    FROM (SELECT own.%I AS id, jsonb_build_object(''@parent'', own.%I::text)%s AS was
       FROM north_star_module.%I own%s
       WHERE own.tenant_id = $1 AND own.environment_id = $2 AND own.%I IS NULL%s%s%s
       ORDER BY own.%I LIMIT 301%s) live',
-    own #>> '{recordIdentity,column}', near_link #>> '{relationColumn,physicalName}', substr(said, 3), own->>'physicalTableName',
+    own #>> '{recordIdentity,column}', near_link #>> '{relationColumn,physicalName}', said, own->>'physicalTableName',
     CASE WHEN mid IS NULL THEN '' ELSE format(' JOIN north_star_module.%I mid ON mid.%I = own.%I
         AND mid.tenant_id = $1 AND mid.environment_id = $2 AND mid.%I IS NULL AND mid.%I = $3%s%s',
       mid->>'physicalTableName', mid #>> '{recordIdentity,column}', near_link #>> '{relationColumn,physicalName}',

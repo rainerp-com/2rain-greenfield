@@ -10,10 +10,15 @@ import { documentOffers } from '../../packages/customization/src/targets.js';
 
 const id = (suffix: string) => 'northstar.app:' + suffix;
 
+/** The stage of a record, which the platform keeps itself. */
+export const stageField = (type: string) =>
+  `northstar.app:derived_state_field.machine.${type}`;
+
 /** What the form and the drafter are offered over a design. */
+export const paperOffers = (authored: unknown) =>
+  documentOffers(catalogDefinition(authored as never) as never);
 export const paperTargets = (authored: unknown) =>
-  documentOffers(catalogDefinition(authored as never) as never)
-    .documentTemplateTargets ?? [];
+  paperOffers(authored).documentTemplateTargets ?? [];
 
 export function linkedPaperDesign({
   local,

@@ -2,11 +2,13 @@ import type { VersionedNormalizedApplicationPackage } from '@north-star/canonica
 import {
   fieldCurrency,
   LINKED_PAPER_MAX_SOURCES,
+  LINKED_PAPER_MAX_VALUES,
   paperCurrencyRefusal,
   paperPathKey,
   paperPathsOf,
   printsLinkedRecords,
   stagesOf,
+  storedValueCount,
   workedCurrency,
   workedFiguresOf,
   workedRefusal,
@@ -14,6 +16,8 @@ import {
   type PaperCurrency,
   type WorkedFigures,
 } from '../../canonical-model/src/linked-paper.js';
+import { addressComponents } from '../../canonical-model/src/address.js';
+import { DATE_TIME_COMPONENTS } from '../../canonical-model/src/date-time-field.js';
 import type {
   DocumentTemplatePointer,
   DocumentTemplateRevision,
@@ -271,7 +275,11 @@ function linkedPaperRefusal(
       const problem =
         typeof rows === 'string'
           ? rows
-          : (columnsProblem(
+          : (valuesRefusal(definition, rows.linked, block) ??
+            (block.lines && rows.lines
+              ? valuesRefusal(definition, rows.lines, block.lines)
+              : null) ??
+            columnsProblem(
               block.columns,
               [block.relationId],
               [rows.linked, header],
@@ -360,6 +368,22 @@ function linkedTableQueries(
   if (!block.lines) return { linked, lines: null };
   const lines = rows(block.lines, linked.sourceEntity.targetId, true);
   return typeof lines === 'string' ? lines : { linked, lines };
+}
+
+/** Every printed value of a record is kept, to see later whether it changed. */
+function valuesRefusal(
+  definition: Definition,
+  query: Query,
+  { columns }: Pick<LinkedTableBlock, 'columns'>,
+): string | null {
+  const stages = stagesOf(definition, query.sourceEntity.targetId);
+  const count = storedValueCount(definition, [
+    ...columns.map(({ fieldId }) => fieldId),
+    ...(stages ? [stages.fieldId] : []),
+  ]);
+  return count > LINKED_PAPER_MAX_VALUES
+    ? `its columns hold ${String(count)} stored values of each record and a paper compares at most ${String(LINKED_PAPER_MAX_VALUES)}. An address holds ${String(addressComponents.length)} and a date with a time ${String(1 + DATE_TIME_COMPONENTS.length)}: take one of those columns off.`
+    : null;
 }
 
 function sumRefusal(

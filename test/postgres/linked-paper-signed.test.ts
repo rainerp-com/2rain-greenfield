@@ -20,7 +20,7 @@ import { templateFieldIds } from '../../packages/canonical-model/src/document-te
 import { draftCustomerLink } from '../../packages/customization/src/customer-link.js';
 import { company, withCustomerLink } from '../helpers/customer-link-fixture.js';
 import { documentPdfText } from '../helpers/document-pdf-text.js';
-import { HIRE, JOB } from '../helpers/linked-paper-design.js';
+import { HIRE, JOB, stageField } from '../helpers/linked-paper-design.js';
 import { signerOf } from '../helpers/signed-record.js';
 
 const id = (suffix: string) => 'northstar.app:' + suffix;
@@ -47,12 +47,19 @@ test(
       assert.ok(applied.status === 'applied', JSON.stringify(applied));
       const signed = JOB.paper(applied.authored);
       const answered = HIRE.paper(applied.authored);
+      // The owner names no stage to leave out, so each stands on the paper.
+      const staged = HIRE.paper(applied.authored, {
+        ...HIRE.edit,
+        label: 'Every delivery',
+        linked: { ...HIRE.edit.linked, leaveOutStages: [] },
+      });
       await f.live({
         kind: 'changeSet',
         patches: [
           ...type,
           signed,
           answered,
+          staged,
           {
             kind: 'addDocumentField',
             schemaVersion: 'northstar.document-field/v1',
@@ -90,7 +97,7 @@ test(
       });
       const targets =
         (await f.customize.service.targets()).customerLinkTargets ?? [];
-      const [signLink, decideLink] = [
+      const [signLink, decideLink, stagedLink] = [
         draftCustomerLink(targets, {
           kind: 'declareCustomerLink',
           revisionId: signed.revisionId,
@@ -108,15 +115,25 @@ test(
           approveOperationId: id('operation.custom_hire_action_agree'),
           declineOperationId: id('operation.custom_hire_action_decline'),
         }),
+        draftCustomerLink(targets, {
+          kind: 'declareCustomerLink',
+          revisionId: staged.revisionId,
+          label: 'Show every delivery',
+          contactRelationId: HIRE.customer,
+          maximumLifetimeHours: 2,
+          approveOperationId: id('operation.custom_hire_action_agree'),
+          declineOperationId: id('operation.custom_hire_action_decline'),
+        }),
       ];
       const draft = await f.customize.service.draft(
-        { kind: 'changeSet', patches: [signLink, decideLink] },
+        { kind: 'changeSet', patches: [signLink, decideLink, stagedLink] },
         'visualBuilder',
       );
       assert.equal(draft.status, 'drafted', JSON.stringify(draft));
       const told = JSON.stringify(draft.renderedDiff);
       assert.ok(told.includes('Agreed total'), told);
       assert.ok(!told.includes('field.custom_job_agreed_total'), told);
+      assert.ok(told.includes('Stage of Delivery'), told);
       await f.customize.service.approve(draft.patchId);
       await f.customize.service.activate(draft.patchId);
 
@@ -275,6 +292,32 @@ test(
             true,
             'the section says the record changed',
           );
+          const bundle = () =>
+            f.app.runtime.entry.run({}, (view) =>
+              f.app.runtime.documents!.signatureBundle!(
+                view,
+                {
+                  surfaceId: id(`surface.${job.local}_detail`),
+                  recordId: job.record,
+                  companyId: company,
+                },
+                signatures.lines[0]!.outcomes[0]!.outcomeId,
+                [],
+              ),
+            );
+          assert.ok((await bundle()).bytes.length);
+          const read = (at: string) =>
+            f.pool.query(
+              `UPDATE platform.current_policy_permission_grants SET revoked_at=${at} WHERE permission_id=$1`,
+              [id(`permission.${job.part}_read`)],
+            );
+          await read('clock_timestamp()');
+          await assert.rejects(
+            bundle(),
+            /shows something you may not see/u,
+            'the signed copy tells a figure',
+          );
+          await read('NULL');
           const again = await arrange(JOB);
           const next = await request(
             signLink.definitionId,
@@ -423,39 +466,45 @@ test(
         },
       );
 
-      await t.test('the estimate link answers the same paper', async () => {
-        const invite = async (record: string, version: string) => {
-          const choice = {
-            action: 'issue' as const,
-            record,
-            version,
-            predecessor: null,
-            company,
-            definition: decideLink.definitionId,
-          };
-          const result = await scoped(f.identityPool, f.staff, async (c) => {
-            const review = await f.identity.review(c, f.staffSession, choice);
-            return f.identity.confirm(
-              c,
-              f.staffSession,
-              choice,
-              review.deadline,
-              review.reviewed,
-              review.requestId,
-            );
-          });
-          const url = result.contactInvitation!;
-          const claims = f.identity.invitations.read(
-            new URLSearchParams(new URL(url).hash.slice(1)).get('invite')!,
-            f.realm.origin,
-          );
-          const handle = await f.redeem(
-            { url, claims },
-            await f.account(f.morgan),
-          );
-          assert.ok(handle, 'the customer opens the estimate');
-          return { handle, grant: claims.grant };
+      /** The customer opens a paper that they may answer. */
+      const invite = async (
+        record: string,
+        version: string,
+        link = decideLink,
+      ) => {
+        const choice = {
+          action: 'issue' as const,
+          record,
+          version,
+          predecessor: null,
+          company,
+          definition: link.definitionId,
         };
+        const result = await scoped(f.identityPool, f.staff, async (c) => {
+          const review = await f.identity.review(c, f.staffSession, choice);
+          return f.identity.confirm(
+            c,
+            f.staffSession,
+            choice,
+            review.deadline,
+            review.reviewed,
+            review.requestId,
+          );
+        });
+        const url = result.contactInvitation!;
+        const claims = f.identity.invitations.read(
+          new URLSearchParams(new URL(url).hash.slice(1)).get('invite')!,
+          f.realm.origin,
+        );
+        const handle = await f.redeem(
+          { url, claims },
+          await f.account(f.morgan),
+        );
+        assert.ok(handle, 'the customer opens the estimate');
+        return { handle, grant: claims.grant };
+      };
+
+      await t.test('the estimate link answers the same paper', async () => {
         const approve = async ({
           handle,
           grant: issued,
@@ -533,6 +582,13 @@ test(
         );
         // Loaded counts as Planned does, and the paper prints no stage.
         await act(hire.parts[0]!, 'load');
+        // A new one that is neither printed nor counted changes nothing.
+        const late = await f.world.create(
+          hire.part,
+          { name: 'Late', position: '9', price: '300' },
+          { hire: hire.record },
+        );
+        await act(late.recordId, 'cancel');
         const { rows } = await f.read(good.handle);
         assert.ok(
           documentPdfText(rows[0]!.bytes).includes('Agreed total: 4,570.00'),
@@ -544,6 +600,27 @@ test(
         );
         assert.notEqual(await stage(hire.record), quoted);
       });
+
+      await t.test(
+        'the stage beside a record reaches the customer only when that was agreed',
+        async () => {
+          const hire = await arrange(HIRE);
+          const seen = await invite(
+            hire.record,
+            await publish(hire.local, hire.record, staged.templateId),
+            stagedLink,
+          );
+          const field = stageField(hire.part);
+          assert.equal(
+            (await f.read(seen.handle)).rows.length,
+            0,
+            'a stage nobody may disclose reaches the customer',
+          );
+          await grant(discloseOf(field), field);
+          const { rows } = await f.read(seen.handle);
+          assert.match(documentPdfText(rows[0]!.bytes), /Planned/u);
+        },
+      );
     });
   },
 );

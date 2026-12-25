@@ -12,7 +12,12 @@
  * the check that asks "is it still as printed?" sees those records too.
  */
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
-import type { DocumentTemplateRevision } from './document-template-schema.js';
+import {
+  templateFieldIds,
+  type DocumentTemplateRevision,
+} from './document-template-schema.js';
+import { addressComponents } from './address.js';
+import { DATE_TIME_COMPONENTS } from './date-time-field.js';
 import {
   bindLineTotals,
   currencyBindingOf,
@@ -30,6 +35,8 @@ export const LINKED_PAPER_SURFACE_READER = 223;
 export const LINKED_PAPER_MAX_RECORDS = 100;
 /** Rows printed under them, or added up in a printed total, at most. */
 export const LINKED_PAPER_MAX_ROWS = 300;
+/** Stored values compared of one linked record (a paper keeps each). */
+export const LINKED_PAPER_MAX_VALUES = 50;
 /** Sources one paper keeps at most (the check on `document_versions`). */
 export const LINKED_PAPER_MAX_SOURCES = 25;
 
@@ -232,6 +239,58 @@ export function stagesOf(
       }
     : null;
 }
+
+/**
+ * The stages a paper prints beside linked records: those of every table whose
+ * owner named no stage to leave out. By the fields that hold them.
+ */
+export function printedStageFieldIds(
+  definition: PaperDefinition,
+  revision: Pick<DocumentTemplateRevision, 'layout'>,
+): readonly string[] {
+  return revision.layout.flatMap((block) =>
+    block.kind === 'linkedTable'
+      ? [block, ...(block.lines ? [block.lines] : [])].flatMap(
+          ({ queryId, leaveOut }) => {
+            const query = definition.queries.find(
+              (one) => one.queryId === queryId,
+            );
+            const stages =
+              query && stagesOf(definition, query.sourceEntity.targetId);
+            return stages && !leaveOut ? [stages.fieldId] : [];
+          },
+        )
+      : [],
+  );
+}
+
+/** Every field a paper shows; a customer link names exactly these. */
+export const paperFieldIds = (
+  definition: PaperDefinition,
+  revision: DocumentTemplateRevision,
+): string[] =>
+  [
+    ...new Set([
+      ...templateFieldIds(revision),
+      ...printedStageFieldIds(definition, revision),
+    ]),
+  ].sort();
+
+/** How many stored values of one record these fields are compared by. */
+export const storedValueCount = (
+  definition: PaperDefinition,
+  fieldIds: Iterable<string>,
+): number =>
+  [...new Set(fieldIds)].reduce(
+    (count, id) =>
+      count +
+      (definition.connectorBindings?.some(({ fieldId }) => fieldId === id)
+        ? addressComponents.length
+        : definition.dateTimeFields?.some(({ fieldId }) => fieldId === id)
+          ? 1 + DATE_TIME_COMPONENTS.length
+          : 1),
+    0,
+  );
 
 /** The figures this get works out, as the release will state them. */
 export function workedFiguresOf(

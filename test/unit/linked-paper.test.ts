@@ -22,6 +22,7 @@ import {
   canReviseTemplateInForm,
   templatePatchFromForm,
 } from '../../packages/customization/src/document-template-draft.js';
+import { draftCustomerLink } from '../../packages/customization/src/customer-link.js';
 import { renderReleaseDiff } from '../../packages/customization/src/render.js';
 import { exactSum } from '../../packages/postgres-provider/src/document-linked-sources.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
@@ -33,7 +34,9 @@ import { normalized } from '../helpers/three-in-one-setup.js';
 import {
   JOB,
   linkedPaperDesign,
+  paperOffers,
   paperTargets,
+  stageField,
 } from '../helpers/linked-paper-design.js';
 
 const base = JSON.parse(
@@ -467,6 +470,39 @@ test('rows under rows and a sum are drawn over pages; a plain table is as before
       AbortSignal.timeout(20_000),
     ),
   );
+  // Tall headings of the lines go to the next page with their first line.
+  const heading =
+    'Quantity to be delivered on site before the agreed hour by the haulier';
+  for (let above = 28; above < 36; above++) {
+    // Each page ends with its number.
+    const pages = documentPdfText(
+      await renderDocumentPdf(
+        {
+          ...input,
+          blocks: [
+            {
+              kind: 'table',
+              title: 'Sections',
+              columns: ['Name', 'Price'],
+              rows: Array.from({ length: above }, (_, n) => [`S${n}`, '1.00']),
+              under: {
+                columns: Array.from({ length: 6 }, () => heading),
+                rows: Array.from({ length: above }, (_, n) =>
+                  n === above - 1 ? [Array.from({ length: 6 }, () => 'x')] : [],
+                ),
+              },
+            },
+          ],
+        },
+        AbortSignal.timeout(20_000),
+      ),
+    ).split(/\d+ \/ \d+/u);
+    const at = pages.findIndex((page) => page.includes(`S${above - 1}\n`));
+    assert.ok(
+      pages[at]!.includes('haulier') && pages[at]!.includes('x\n'),
+      `${above} rows above: the last row, its headings and its line`,
+    );
+  }
   assert.equal(long.split('What').length - 1, 2, long);
   assert.equal(long.split('Price').length - 1, 1, long);
   // Digest of the same plain paper drawn by b07ff7aaa, before this packet.
@@ -533,4 +569,86 @@ test('the approver reads which role a printed figure keeps out of the paper, whi
   assert.ok(!told(own(printed), own(printed)));
   assert.ok(!told(plain, printed));
   assert.ok(!told(plain, own(printed, JOB.entity)));
+});
+
+test('a customer link names the stage that a paper prints beside a record', () => {
+  const types = {
+    kind: 'changeSet',
+    patches: [...JOB.type, JOB.stages(false)],
+  };
+  const design = apply(base, types);
+  const stage = stageField('custom_section');
+  const link = (leaveOutStages: string[], change = (ids: string[]) => ids) => {
+    const paper = JOB.paper(design, {
+      ...JOB.edit,
+      linked: { ...JOB.edit.linked, leaveOutStages },
+    });
+    const drawn = apply(design, paper);
+    const drafted = draftCustomerLink(
+      paperOffers(drawn).customerLinkTargets ?? [],
+      {
+        kind: 'declareCustomerLink',
+        revisionId: paper.revisionId,
+        label: 'Show the job',
+        contactRelationId: JOB.customer,
+        maximumLifetimeHours: 2,
+      },
+    );
+    const { purpose } = drafted as unknown as {
+      purpose: { disclosedFieldIds: string[] };
+    };
+    purpose.disclosedFieldIds = change(purpose.disclosedFieldIds);
+    return {
+      ids: purpose.disclosedFieldIds,
+      release: () =>
+        installableRelease([parsed(types), parsed(paper), parsed(drafted)]),
+      told: () =>
+        JSON.stringify(
+          renderReleaseDiff({
+            diff: { changes: [] },
+            storage: [],
+            from: normalized(drawn),
+            to: normalized(apply(drawn, drafted)),
+          } as never),
+        ),
+    };
+  };
+  const all = link([]);
+  assert.ok(all.ids.includes(stage), 'the drafted link names the stage');
+  assert.ok(all.release());
+  assert.match(all.told(), /Stage of Section/u);
+  assert.throws(
+    () => link([], (ids) => ids.filter((id) => id !== stage)).release(),
+    /prints the stage beside each record/u,
+  );
+  // With a stage left out none is printed, and none is asked for.
+  const some = link(['Cancelled']);
+  assert.ok(!some.ids.includes(stage));
+  assert.ok(some.release());
+  assert.doesNotMatch(some.told(), /Stage of/u);
+});
+
+test('columns that hold more values than a paper compares are refused in words', () => {
+  const made = (count: number) => {
+    const moments = Array.from({ length: count }, (_, n) => ({
+      kind: 'addDateTimeField',
+      schemaVersion: 'northstar.date-time-field/v1',
+      target: { kind: 'tenantRecordType', recordTypeId: JOB.partEntity },
+      fieldId: JOB.partField(`moment_${n}`),
+      label: `Moment ${n}`,
+      required: false,
+      zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
+    }));
+    const types = { kind: 'changeSet', patches: [...JOB.type, ...moments] };
+    const paper = structuredClone(JOB.paper(apply(base, types)));
+    const table = linkedOf(paper.layout);
+    table.columns = moments.map(({ fieldId, label }) => ({ fieldId, label }));
+    delete table.sum;
+    return installableRelease([parsed(types), parsed(paper)]);
+  };
+  assert.ok(made(5));
+  assert.throws(
+    () => made(6),
+    /“Section”: its columns hold 54 stored values of each record and a paper compares at most 50/u,
+  );
 });

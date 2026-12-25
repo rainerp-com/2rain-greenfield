@@ -45,11 +45,12 @@ import type { PermissionByNameOffer } from './change-kinds/declare-permission-by
 import type { ResourceRowsTarget } from './resource-rows-revision.js';
 import type { TimelineViewTarget } from './timeline-view-revision.js';
 import { CHANGE_KINDS, changeKindTargets } from './change-kinds/index.js';
-import { templateFieldIds } from '../../canonical-model/src/document-template-schema.js';
 import {
+  paperFieldIds,
   stagesOf,
   workedFiguresOf,
   workedRefusal,
+  type PaperDefinition,
 } from '../../canonical-model/src/linked-paper.js';
 import { customerDecisionStaffOnly } from '../../canonical-model/src/line-stock.js';
 import { clockedLines, lineHours, type ClockedLines } from './line-hours.js';
@@ -1090,7 +1091,10 @@ export function documentOffers(
             ? { moves: decisionMoves(definition, target.entityId) }
             : {}),
           ...signatureSlots(definition, target.entityId, t.templateId),
-          fields: templateFieldIds(t).map((id) => ({
+          fields: paperFieldIds(
+            definition as unknown as PaperDefinition,
+            t,
+          ).map((id) => ({
             id,
             label: String(
               definition.fields.find((f) => f.fieldId === id)?.label ??
