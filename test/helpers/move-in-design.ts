@@ -1,10 +1,11 @@
 /**
- * MOVE-IN-1: the design of a business whose owner added "Open bills at the
- * start day", without a database: a unit test may import this file.
+ * MOVE-IN-1: the design of `move-in-world.ts`, apart from it: a unit test reads
+ * it without the helpers that start a database.
  */
 import { DISTRIBUTION_STARTER } from '../../packages/domain/src/starters/index.js';
 import { composeSteps, entity, STEPS } from './three-in-one-setup.js';
 
+export const NS = 'northstar.app:';
 export const INVOICE = 'custom_customer_invoices';
 export const BILL = 'custom_supplier_bills';
 

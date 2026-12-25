@@ -25,7 +25,7 @@ import {
   type Shop,
 } from '../helpers/three-in-one.js';
 import { countTask, openCount } from '../helpers/owner-clicks-count.js';
-import { INVOICE, MOVE_IN_STEPS } from '../helpers/move-in-world.js';
+import { INVOICE, MOVE_IN_STEPS } from '../helpers/move-in-design.js';
 import { companyToday } from '../helpers/owner-clicks-journey.js';
 import { setStaffPart } from '../helpers/staff-parts.js';
 import { entity } from '../helpers/three-in-one-setup.js';

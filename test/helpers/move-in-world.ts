@@ -8,17 +8,10 @@ import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
-import { moveInDesign } from './move-in-design.js';
+import { moveInDesign, NS } from './move-in-design.js';
 import { initialOf } from './three-in-one-setup.js';
 
-export {
-  BILL,
-  INVOICE,
-  MOVE_IN_STEPS,
-  moveInDesign,
-} from './move-in-design.js';
-
-export const NS = 'northstar.app:';
+export { BILL, INVOICE, NS } from './move-in-design.js';
 export const START = '2026-01-15';
 export const DAY_BEFORE = '2026-01-14';
 
