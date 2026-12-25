@@ -377,6 +377,11 @@
           "file": "test/postgres/credit-limit-together.test.ts",
           "name": "the built-in order and the own one share one limit",
           "expected": "'accepted'"
+        },
+        {
+          "file": "test/postgres/credit-limit-together.test.ts",
+          "name": "a built-in order of another company with the same id is another order",
+          "expected": "\\+\\s+invoice: 'CAD 0\\.00',\\s+\\+\\s+lines: 'CAD 0\\.00'"
         }
       ]
     },
