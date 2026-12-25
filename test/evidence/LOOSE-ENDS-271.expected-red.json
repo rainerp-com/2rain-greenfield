@@ -19,7 +19,7 @@
         },
         {
           "file": "test/postgres/clock-over.test.ts",
-          "name": "nor on a line that is done, or whose record is closed",
+          "name": "nor on a line whose record is closed; a line’s own last stage carries no mark and takes time",
           "expected": "timeClock\\.recordOver"
         },
         {
@@ -46,7 +46,7 @@
       "kills": [
         {
           "file": "test/postgres/clock-over.test.ts",
-          "name": "nor on a line that is done, or whose record is closed",
+          "name": "nor on a line whose record is closed; a line’s own last stage carries no mark and takes time",
           "expected": "a clock started on a line of a closed job"
         },
         {

@@ -59,20 +59,31 @@ function stageIsOver(
   goesOn: boolean,
   surfaces: unknown,
 ): boolean {
+  return (
+    stageCancels(id, moves, surfaces) ||
+    (!goesOn && !hasStageMeaning(surfaces, id, 'inProgress'))
+  );
+}
+function stageCancels(
+  id: string,
+  moves: readonly StageMove[],
+  surfaces: unknown,
+): boolean {
   const into = moves.filter((move) => move.to === id);
-  const means = (meaning: 'blocked' | 'inProgress') =>
-    hasStageMeaning(surfaces, id, meaning);
   return (
     (into.length > 0 && into.every((move) => move.cancels)) ||
-    isCancelledEnd(id, moves, means('blocked')) ||
-    (!goesOn && !means('inProgress'))
+    isCancelledEnd(id, moves, hasStageMeaning(surfaces, id, 'blocked'))
   );
 }
 
 /**
  * LOOSE-ENDS-271 (REPAIR S21): the stages of a record type at which its work
  * is over, read from a release. No clock starts there, whether or not the
- * owner chose stages. Null when no action moves records of the type.
+ * owner chose stages. Null when there is none.
+ *
+ * An end is told from work that goes on by the marks of the stages. A type
+ * whose stages carry no mark at all (a line table keeps none) may end in
+ * "Doing": there only a cancelling action says that the work is over.
  */
 export function overStagesOf(
   operations: readonly unknown[],
@@ -84,15 +95,21 @@ export function overStagesOf(
   );
   const [first] = moves;
   if (!first) return null;
-  const stateIds = [
-    ...new Set(moves.flatMap(({ from, to }) => [from, to])),
-  ].filter((id) =>
-    stageIsOver(
-      id,
-      moves,
-      moves.some((move) => move.from === id),
-      surfaces,
+  const stages = [...new Set(moves.flatMap(({ from, to }) => [from, to]))];
+  const marked = stages.some((id) =>
+    (['success', 'blocked', 'inProgress'] as const).some((meaning) =>
+      hasStageMeaning(surfaces, id, meaning),
     ),
+  );
+  const stateIds = stages.filter((id) =>
+    marked
+      ? stageIsOver(
+          id,
+          moves,
+          moves.some((move) => move.from === id),
+          surfaces,
+        )
+      : stageCancels(id, moves, surfaces),
   );
   return stateIds.length
     ? { entityId, stateFieldId: first.stateFieldId, stateIds }

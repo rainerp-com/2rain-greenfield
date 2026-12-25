@@ -156,12 +156,14 @@ test('no clock starts on a closed or a cancelled record, though nobody chose sta
   await w.settle();
 });
 
-test('nor on a line that is done, or whose record is closed', async () => {
+test('nor on a line whose record is closed; a line’s own last stage carries no mark and takes time', async () => {
   const { w, at } = await world();
   const job = await w.record(JOB, 'O-LINES');
   const [open, done] = [await task(w, job), await task(w, job)];
   await press(w, TASK, done, 'skip_task');
-  assert.equal(await outcome(w.clockIn(w.ben, TASK, done)), OVER);
+  assert.equal((await w.clockIn(w.ben, TASK, done)).state, 'open');
+  await at(5);
+  await w.settle();
   assert.equal((await w.clockIn(w.ben, TASK, open)).state, 'open');
   await at(5);
   await w.settle();

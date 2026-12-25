@@ -76,8 +76,8 @@ test('the review says before the yes that nothing bills it, and the way out', ()
 test('the work is over at a last stage and at a cancelled one, unless it is marked as going on', () => {
   const over = (operations: unknown[], surfaces: unknown = []) =>
     overStagesOf(operations, surfaces, TYPE)?.stateIds;
-  assert.deepEqual(over(JOB), ['closed', 'cancelled']);
-  assert.deepEqual(over([...JOB, move('closed', 'open')]), ['cancelled']);
+  // Without any mark a last stage may be "Doing": only a cancelled one tells.
+  assert.deepEqual(over(JOB), ['cancelled']);
   // A cancelled one stays over though it can be brought back.
   assert.deepEqual(
     over([...JOB, move('closed', 'open'), move('cancelled', 'open')]),
@@ -88,6 +88,11 @@ test('the work is over at a last stage and at a cancelled one, unless it is mark
   ];
   assert.deepEqual(over(JOB, marked('inProgress')), ['cancelled']);
   assert.deepEqual(over(JOB, marked('success')), ['closed', 'cancelled']);
+  assert.deepEqual(
+    over([...JOB, move('closed', 'open')], marked('success')),
+    ['cancelled'],
+    'one that can be opened again',
+  );
   assert.equal(over([]), undefined, 'a type without stages');
   assert.equal(
     clockOverSentence({
