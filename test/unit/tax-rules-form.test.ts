@@ -20,6 +20,11 @@ import { normalizeApplicationPackage } from '../../packages/canonical-model/src/
 import { bindOpenItems } from '../../packages/canonical-model/src/open-item.js';
 import { documentGenerationCopyProblem } from '../../packages/canonical-model/src/document-generation.js';
 import { settableFields } from '../../packages/canonical-model/src/linked-step.js';
+import {
+  frozenValueIds,
+  isPostedState,
+  postedAmountRules,
+} from '../../packages/canonical-model/src/posted-amounts.js';
 import { releaseRecordImports } from '../../packages/canonical-model/src/record-import.js';
 import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
 import {
@@ -42,6 +47,7 @@ import {
 } from '../../packages/customization/src/index.js';
 
 import { lineFillGuarded } from '../../packages/customization/src/line-fill.js';
+import { chargeGoesOnFrom } from '../../packages/postgres-provider/src/billing-generate.js';
 import {
   keepTaxChoices,
   suppliedLineCells,
@@ -570,6 +576,18 @@ test('a code and its reason stay when a button drafts the line again, or are nam
       reason_for_another_tax_code: null,
     },
   );
+  // A person took the fixed code away and said why: it is not put back.
+  assert.deepEqual(
+    keep({ reason: 'Should be taxed', kind: 'Rent' }, [
+      line({ taxKind: undefined, taxCode: 'X1' }),
+    ])[0],
+    {
+      tax_code: null,
+      kind_of_line: 'Rent',
+      reason_for_another_tax_code: 'Should be taxed',
+    },
+    'a cleared code was put back',
+  );
   const anotherKind = keep({ ...agreed, kind: 'Fee' });
   assert.deepEqual(
     anotherKind[1],
@@ -584,7 +602,7 @@ test('a code and its reason stay when a button drafts the line again, or are nam
   );
   assert.match(
     note!.text,
-    /^A tax code a person chose was not kept, .*: “X2, Agreed in writing”\. .*before you issue/u,
+    /^The tax code that stood on a line was not kept, .*: “X2, Agreed in writing”\. .*before you issue/u,
   );
 });
 
@@ -657,4 +675,57 @@ test('an imported file never gives the reason for another tax code', () => {
     /CANON_SCHEMA_INVALID|distinct writable scalar/u,
     'an import may write a reason in the name of a person',
   );
+});
+
+test('what decided the tax is frozen: on the invoice once issued, on an order by its own posted state', () => {
+  const bound = bindOpenItems(normalized(ruledDesign()) as never);
+  assert.ok(bound.status === 'bound');
+  const catalog = [...bound.binding.operations.values()].map((openItem) => ({
+    openItem,
+  }));
+  const frozen = frozenValueIds(catalog);
+  for (const fieldId of [
+    CODE,
+    KIND,
+    REASON,
+    ns + 'field.custom_customer_bill_place',
+    ns + LINES + 'line_number',
+    DELIVERED,
+  ])
+    assert.ok(
+      frozen.has(fieldId),
+      `${fieldId} could change after the tax was worked out from it`,
+    );
+  // An order that nothing posts stays open, whatever its invoice does.
+  assert.deepEqual(postedAmountRules(catalog, ORDER), []);
+  assert.equal(postedAmountRules(catalog, BILL).length, 1);
+  const [own, ...more] = postedAmountRules(catalog, ORDER, [
+    {
+      ruleId: 'rule',
+      sourceTypeId: ORDER,
+      stateFieldId: 'state',
+      post: { toStateId: 'booked' },
+    },
+  ]);
+  assert.deepEqual(more, []);
+  assert.equal(isPostedState(own!, 'booked'), true);
+  assert.equal(isPostedState(own!, 'open'), false);
+});
+
+test('the code chosen for a charge goes on over the same time, and never from one of two', () => {
+  const at = (from: number, to: number, componentId = 'rent') => ({
+    lineId: `${componentId}-${String(from)}`,
+    componentId,
+    periodStart: `2026-05-${String(from).padStart(2, '0')}T10:00:00Z`,
+    periodEnd: `2026-05-${String(to).padStart(2, '0')}T10:00:00Z`,
+  });
+  const old = [at(1, 17), at(17, 28), at(1, 17, 'fee')];
+  const all = old.map(({ lineId }) => lineId);
+  const from = (line: ReturnType<typeof at>, withdrawn = all) =>
+    chargeGoesOnFrom(line, withdrawn, old);
+  assert.equal(from(at(1, 16)), 'rent-1', 'a day less is the same charge');
+  assert.equal(from(at(1, 18), ['rent-1', 'fee-1']), 'rent-1');
+  assert.equal(from(at(1, 18)), undefined, 'one of two codes was chosen');
+  assert.equal(from(at(28, 30)), undefined, 'time that follows is new');
+  assert.equal(from(at(1, 16), ['fee-1']), undefined);
 });

@@ -4380,6 +4380,12 @@ export interface SuppliedLine {
   /** What a person chose on the line this one replaces (`keptTaxChoice`). */
   readonly taxChoice?: TaxChoice | undefined;
   /**
+   * SALES-TAX-T4A: the withdrawn line this one goes on from where it stands for
+   * none (`replaces`): the same charge over some of the same time. Its words are
+   * not kept, the tax code a person chose for that charge is.
+   */
+  readonly goesOnFrom?: string | undefined;
+  /**
    * X5-DOCGEN slice 2 (A11): plain line cells copied from the supplier's
    * source, the same field IDs on every line of one supply (null is blank).
    * The supplier's binder refuses amounts, classifications, calculated and
@@ -4505,7 +4511,8 @@ export function suppliedLineCells(
       return refused('openItem.supplyTaxCodeMissing');
     cells.push({
       fieldId: issue.tax.lineTaxCodeFieldId!,
-      value: line.taxChoice?.code ?? line.taxCode ?? null,
+      // Also a code a person cleared: the button does not put it back.
+      value: line.taxChoice ? line.taxChoice.code : (line.taxCode ?? null),
     });
     // SALES-TAX-T4A: every line of one supply writes the same cells. A button
     // that copies the kind from its record does so with its other cells.
@@ -4563,7 +4570,7 @@ export function keepTaxChoices(
   const dropped: string[] = [];
   const replaced = new Set<string>();
   const lines = supply.lines.map((line) => {
-    const lineId = line.replaces?.lineId;
+    const lineId = line.replaces?.lineId ?? line.goesOnFrom;
     if (lineId === undefined || !old.includes(lineId)) return line;
     replaced.add(lineId);
     const found = choice(lineId, line.taxCode);

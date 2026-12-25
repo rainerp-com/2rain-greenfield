@@ -622,10 +622,12 @@ export interface DroppedWords {
   readonly anew: readonly string[];
   /** On a line that was taken off. */
   readonly gone: readonly string[];
-  /** SALES-TAX-T4A: tax codes a person chose, each with its reason. */
+  /** SALES-TAX-T4A: tax codes that stood on such a line, each with its reason. */
   readonly codes?: readonly string[] | undefined;
 }
 export const NOTHING_DROPPED: DroppedWords = { anew: [], gone: [] };
+export const anythingDropped = ({ anew, gone, codes }: DroppedWords): boolean =>
+  anew.length + gone.length + (codes?.length ?? 0) > 0;
 export const alsoDropped = (
   one: DroppedWords,
   other: DroppedWords,
@@ -678,7 +680,7 @@ export function droppedWordsNotes(
     ...note(
       codes,
       (which) =>
-        `A tax code a person chose was not kept, because its line is of another kind now or was taken off${which}. The tax rules answer for the lines that stand. Look at the tax code of each line before you issue, and choose again where it is needed.`,
+        `The tax code that stood on a line was not kept, because the line is of another kind now or was taken off${which}. The tax rules answer for the lines that stand. Look at the tax code of each line before you issue, and choose again where it is needed.`,
     ),
   ];
 }

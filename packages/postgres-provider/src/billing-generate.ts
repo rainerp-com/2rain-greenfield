@@ -74,6 +74,7 @@ import {
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
   alsoDropped,
+  anythingDropped,
   droppedWordsNotes,
   NOTHING_DROPPED,
 } from './supplied-line-words.js';
@@ -1954,6 +1955,34 @@ const replacedCharge = (
       }
     : undefined;
 };
+/**
+ * SALES-TAX-T4A: the one withdrawn line of the same charge whose time the new
+ * line bills too, where its days changed (a return put right, an agreed end
+ * moved). Two of them say nothing: no tax code is chosen between them.
+ */
+export const chargeGoesOnFrom = (
+  line: {
+    readonly componentId: string;
+    readonly periodStart: string;
+    readonly periodEnd: string;
+  },
+  withdrawn: readonly string[],
+  stored: readonly {
+    readonly lineId: string;
+    readonly componentId: string;
+    readonly periodStart: string;
+    readonly periodEnd: string;
+  }[],
+): string | undefined => {
+  const was = stored.filter(
+    (x) =>
+      withdrawn.includes(x.lineId) &&
+      x.componentId === line.componentId &&
+      Date.parse(x.periodStart) < Date.parse(line.periodEnd) &&
+      Date.parse(line.periodStart) < Date.parse(x.periodEnd),
+  );
+  return was.length === 1 ? was[0]!.lineId : undefined;
+};
 /** EARLY-OUT-1: a plan whose service starts at an early hand-over. */
 const chargesFromHandOver = (plan: ChargePlan) =>
   billingEvidenceQuery(plan.bindings?.arrearsSource)?.earlyHandOver ===
@@ -2746,6 +2775,11 @@ function generateExecutor(
                         },
                         exchanged.get(plan.id)!,
                       ),
+                      goesOnFrom: chargeGoesOnFrom(
+                        line,
+                        set.withdraw,
+                        storedLines,
+                      ),
                       ...(roleId !== undefined && { roleId }),
                       ...(taxCode !== undefined && { taxCode }),
                       ...(taxKind !== undefined && { taxKind }),
@@ -2995,7 +3029,7 @@ function generateExecutor(
               recordId,
               status,
               documentId,
-              ...((dropped.anew.length || dropped.gone.length || other.size) &&
+              ...((anythingDropped(dropped) || other.size) &&
                 storedPressNotes([
                   ...sayFor(
                     droppedWordsNotes(dropped, issued.item.lines!.entityId),

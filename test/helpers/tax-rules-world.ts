@@ -46,7 +46,7 @@ export const RULES_ON = {
     // The rule of the unit orders keeps a fixed code beside them.
     {
       maker: JSON.stringify(['Unit rates', '1', 'unit_rates']),
-      code: 'BOTH',
+      code: 'NONE',
     },
   ],
 } as unknown as CustomizationPatch;

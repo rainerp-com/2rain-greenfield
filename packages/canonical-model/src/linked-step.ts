@@ -844,7 +844,7 @@ export function stepFieldProblem(
 ): string | null {
   const field = fields.find((one) => one.fieldId === fieldId);
   if (!field)
-    return 'A step sets a date, a choice, a yes or no, or a text of the record; never an amount, a quantity, a calculated value, a currency, a tax code, an account, a unit or a number the application gives.';
+    return 'A step sets a date, a choice, a yes or no, or a text of the record; never an amount, a quantity, a calculated value, a currency, a tax code, the place that decides a tax, an account, a unit or a number the application gives.';
   const wrong = `A step cannot set ${field.label} to this value.`;
   if (value.kind === 'today')
     return field.kind === 'date'

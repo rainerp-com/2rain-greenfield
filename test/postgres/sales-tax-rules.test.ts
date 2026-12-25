@@ -437,10 +437,10 @@ test(
               (await tax.stored(`${INVOICE}_lines`, line))[
                 lineField('tax_code')
               ],
-              'BOTH',
+              'NONE',
             );
             await rules.change(`${INVOICE}_lines`, line, {
-              [lineField('tax_code')]: 'NONE',
+              [lineField('tax_code')]: 'ONLY-A',
               [lineField('kind_of_line')]: 'Rent',
               [lineField('reason_for_another_tax_code')]: 'Agreed',
             });
@@ -458,8 +458,57 @@ test(
             await issue(invoice);
             assert.deepEqual((await figures(invoice)).slice(0, 3), [
               '400.00',
-              '0.00',
-              '400.00',
+              '40.00',
+              '440.00',
+            ]);
+          },
+        );
+        await t.test(
+          'a fixed code that a person cleared, with a reason, is not put back when the line is drafted again: 84.00, not 0.00',
+          async () => {
+            const cleared = await hire(UNITS, AGREED, 2, party);
+            await cleared.elapsed(9 * DAY);
+            await cleared.generate();
+            const [{ line, invoice } = { line: '', invoice: '' }] =
+              await cleared.lines();
+            await rules.change(`${INVOICE}_lines`, line, {
+              [lineField('tax_code')]: null,
+              [lineField('kind_of_line')]: 'Rent',
+              [lineField('reason_for_another_tax_code')]: 'Should be taxed',
+            });
+            await cleared.extend(3);
+            await cleared.generate();
+            await books.date(invoice, DATE);
+            await rules.change(INVOICE, invoice, { [PLACE]: 'Place 2' });
+            await issue(invoice);
+            assert.deepEqual(
+              (await figures(invoice)).slice(0, 3),
+              ['600.00', '84.00', '684.00'],
+              'a cleared tax code was put back',
+            );
+          },
+        );
+        await t.test(
+          'a chosen code that cannot stay is named on the page of Generate charges: 140.00 instead of 100.00 is never silent',
+          async () => {
+            const on = await billed('Place 2');
+            const rent = (await rules.drafted(on.bill))[1]!;
+            await rules.change(`${INVOICE}_lines`, rent.id, {
+              [lineField('kind_of_line')]: 'Fee',
+              [lineField('tax_code')]: 'ONLY-A',
+              [lineField('reason_for_another_tax_code')]: 'Agreed in writing',
+            });
+            const pressed = await (await on.prepare()).press();
+            assert.match(
+              pressed,
+              /The tax code that stood on a line was not kept.*“ONLY-A, Agreed in writing”.*before you issue/u,
+              'Generate charges dropped a chosen code without a word',
+            );
+            await issue(on.bill);
+            assert.deepEqual((await figures(on.bill)).slice(0, 3), [
+              '1100.00',
+              '140.00',
+              '1240.00',
             ]);
           },
         );
