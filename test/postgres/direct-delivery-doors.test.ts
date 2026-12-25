@@ -227,7 +227,7 @@ test(
 
           await t.test('two people add to one order', async () => {
             const item = await w.item('SHELL');
-            const job = await d.job('Job Q', [[item, '8', true]]);
+            const job = await d.job('Job Q', [[item, '20', true]]);
             const order = await w.order('Order Q', [], true);
             for (let round = 0; round < 2; round += 1)
               assert.deepEqual(
@@ -248,6 +248,45 @@ test(
                 ),
                 ['saved', 'saved', 'saved', 'saved'],
               );
+            // One line for the customer and one for the shelf, at one moment:
+            // whoever comes second sees the first.
+            const other = await d.job('Job Q2', [[item, '8', false]], false);
+            for (let round = 0; round < 5; round += 1) {
+              const mixed = await w.order(`Order Q${String(round)}`, [], true);
+              const said = (
+                await Promise.allSettled(
+                  [job.lines[0]!, other.lines[0]!].map((line, k) =>
+                    w.orderLine(mixed.recordId, k + 1, item, '1', line),
+                  ),
+                )
+              ).flatMap((one) =>
+                one.status === 'rejected' ? [String(one.reason)] : [],
+              );
+              assert.equal(said.length, 1, 'an order has two addresses');
+              assert.match(said[0]!, /has one address/u);
+            }
+            // While another writer has its share of the order, a line waits
+            // before it is written: it can then read what that one wrote.
+            const held = await w.order('Order Q9', [], true);
+            const writer = await pool.connect();
+            try {
+              await writer.query('BEGIN');
+              await writer.query(
+                `SELECT 1 FROM ${w.table(entity(ORDER)).name} WHERE record_id=$1 FOR SHARE`,
+                [held.recordId],
+              );
+              let saved = false;
+              const line = w
+                .orderLine(held.recordId, 1, item, '1', job.lines[0]!)
+                .then(() => (saved = true));
+              await sleep(4_000);
+              assert.equal(saved, false, 'a line did not wait for the order');
+              await writer.query('COMMIT');
+              await line;
+            } finally {
+              await writer.query('ROLLBACK');
+              writer.release();
+            }
           });
 
           await t.test(
@@ -378,6 +417,23 @@ test(
                     input: { ...read.review.input, arguments: own },
                   },
                 }),
+              );
+              // Read for the shelf, and for the customer by the time of the yes
+              // (nobody can mark it so while the order waits; written by hand).
+              const plain = await d.job('Job C2', [[item, '1', false]], false);
+              const shelf = await ordered('Order C2', item, [
+                [plain.lines[0]!, '1'],
+              ]);
+              const early = await d.review(RECEIVE, await shelf.truck(['1']));
+              const lines = w.table(entity(`${JOB}_lines`));
+              await pool.query(
+                `UPDATE ${lines.name} SET ${lines.column(DIRECT)}=true WHERE record_id=$1`,
+                [plain.lines[0]!],
+              );
+              await assert.rejects(
+                d.confirm(RECEIVE, early),
+                /no longer matches/u,
+                'goods for the customer were put on the shelf',
               );
               await w.move(JOB, job.recordId, 'cancel');
               await assert.rejects(d.confirm(RECEIVE, read));

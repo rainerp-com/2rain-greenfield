@@ -22,6 +22,7 @@ import {
   savedRecordAdditions,
 } from '../../packages/customization/src/index.js';
 import { partWaits } from '../../packages/postgres-provider/src/staff-review-kinds.js';
+import { afterItsArrival } from '../../packages/postgres-provider/src/document-stock-cost-inputs.js';
 import { freezeStockCosts } from '../../packages/postgres-provider/src/document-stock-cost.js';
 import {
   otherHalves,
@@ -389,4 +390,48 @@ test('DROP-SHIP-1: the signed-in Builder keeps it closed until a deployment open
     false,
     'something else of it waits',
   );
+});
+
+test('DROP-SHIP-1: goods go back to the supplier after they came back from the customer, also on one tick', async () => {
+  const tick = '2026-12-01T12:00:00.000Z';
+  let asked = 0;
+  const client = {
+    query: () => {
+      asked += 1;
+      return Promise.resolve({ rows: [{ at: new Date(tick) }] });
+    },
+  };
+  const storage = (relationId: string) => ({
+    relations: [{ relationId }],
+    entities: [
+      {
+        factStorage: true,
+        physicalTableName: 'm',
+        columns: ['recorded_at', 'source_line', 'item_id'].map((name) => ({
+          canonicalFieldId: `x:field.inventory_movement_${name}`,
+          physicalName: name,
+        })),
+      },
+    ],
+  });
+  const at = (relationId: string, sendsBack: boolean) =>
+    afterItsArrival(
+      client as never,
+      storage(relationId) as never,
+      { tenantId: 't', environmentId: 'e' } as never,
+      [{ itemId: 'i' }] as never,
+      sendsBack,
+      tick,
+    );
+  const link = 'x:relation.slip_lines_delivered_with';
+  assert.equal(
+    await at(link, true),
+    '2026-12-01T12:00:00.001Z',
+    'both halves of an undo share an instant',
+  );
+  assert.equal(asked, 1);
+  // Any other return, and any application without the choice, asks nothing.
+  assert.equal(await at(link, false), tick);
+  assert.equal(await at('x:relation.other', true), tick);
+  assert.equal(asked, 1);
 });
