@@ -11,6 +11,11 @@ import {
   taxRulesForms,
   taxRulesSubmission,
 } from '../../apps/web/src/customize-tax-rules-form.js';
+import { reviewShown, taxProposal } from '../../apps/web/src/tax-settings.js';
+import type {
+  TaxRule,
+  TaxSettings,
+} from '../../packages/postgres-provider/src/tax-catalog.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { bindOpenItems } from '../../packages/canonical-model/src/open-item.js';
 import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
@@ -324,4 +329,93 @@ test('every problem of a line is a sentence with a way on, and every reason too'
       ],
     ],
   );
+});
+
+test('a rule typed on the Sales tax page, and what is shown before the yes', () => {
+  const rule = (
+    version: number,
+    effectiveFrom: string,
+    code: string | null,
+    over: Partial<TaxRule> = {},
+  ): TaxRule => ({
+    ruleId: String(version),
+    version,
+    kind: 'Rent',
+    placeId: 'p1',
+    effectiveFrom,
+    until: null,
+    counts: true,
+    code,
+    enteredAt: '2026-01-01T00:00:00Z',
+    enteredBy: 'somebody',
+    ...over,
+  });
+  const settings: TaxSettings = {
+    companyId: 'company',
+    places: [
+      { placeId: 'p1', label: 'Place 1' },
+      { placeId: 'p2', label: 'Place 2' },
+    ],
+    taxes: [],
+    codes: ['X1', 'X2', 'OLD'].map((code) => ({
+      codeId: code,
+      code,
+      label: `Code ${code}`,
+      active: code !== 'OLD',
+      versions: [],
+    })),
+    numbers: [],
+    rules: [
+      rule(4, '2026-07-01', null),
+      rule(3, '2026-06-01', 'X1', { placeId: 'p2' }),
+      rule(2, '2026-06-01', 'X1', { kind: 'Fee' }),
+      rule(1, '2026-01-01', 'X1', { until: '2026-07-01' }),
+    ],
+    history: [],
+    accounts: [],
+  };
+  const typed = {
+    kind: ' rent ',
+    place: 'p1',
+    answer: 'X2',
+    from: '2026-02-01',
+  };
+  const { action, body } = taxProposal(settings, 'rule', typed);
+  assert.equal(action, 'putRule');
+  assert.deepEqual(body, {
+    companyId: 'company',
+    kind: 'rent',
+    placeId: 'p1',
+    effectiveFrom: '2026-02-01',
+    code: 'X2',
+  });
+  const shown = reviewShown(settings, {
+    reviewId: 'r',
+    digest: 'd',
+    action,
+    proposal: body,
+  });
+  assert.deepEqual(shown.rows, [
+    ['Tax code on 2026-02-01', 'X1, since 2026-01-01', 'X2 (Code X2)'],
+  ]);
+  assert.deepEqual(
+    shown.outOfUse,
+    ['The rule entered for 2026-07-01: no answer: the invoice waits'],
+    'a planned rule goes out of use unseen',
+  );
+  assert.deepEqual(
+    taxProposal(settings, 'rule', { ...typed, answer: 'none' }).body.code,
+    null,
+  );
+  for (const [over, sentence] of [
+    [{ kind: ' ' }, /Type the kind of line/u],
+    [{ place: 'p9' }, /Choose the place/u],
+    [{ answer: '' }, /Choose the tax code/u],
+    [{ answer: 'OLD' }, /Choose the tax code/u],
+    [{ from: '2026-02-30' }, /the first day of this rule as a full date/u],
+  ] as const)
+    assert.throws(
+      () => taxProposal(settings, 'rule', { ...typed, ...over }),
+      sentence,
+    );
 });
