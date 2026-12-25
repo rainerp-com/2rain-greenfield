@@ -12,7 +12,7 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 | SHOP-STOCK-1 | 271 | ACCEPT at a83fddc83 (its later change and B4 too): take this tip now over 82af8f99a; the record follows |
 | WAITING-STOCK-1 | 271 | ACCEPT (code) at 093672d48: JOIN NOW; five small repairs follow, take its newest commit by Claude again before the end |
 | LOOSE-ENDS-271 | 271 | ACCEPTED at 2f7b333ac (code); one PostgreSQL case, controls and record follow: join the code now, take the newest commit by Claude again when its record says BUILT |
-| MADE-PLAN-1 | 271 | in review, third round (one small repair: the unit); keep it on the -try branch |
+| MADE-PLAN-1 | 271 | ACCEPT at 86e0d6966: JOIN after WAITING-STOCK-1; migrations 0314 to 0316, readers the next three free; one small repair follows (take its newest commit by Claude again before the end) |
 | PAPERS-LINKED-1 | 271 | in review, third round (one small repair: the printed stage); keep it on the -try branch |
 | TAKEN-LINE-1 | 271 | in review, second round (two small repairs in line-stock-hold.ts); keep it on the -try branch |
 | MOVE-IN-1 | 271 | ACCEPT at e1a0fe7d3; its later product change 5a965b818 read and right: TAKE THIS TIP; record follows |
