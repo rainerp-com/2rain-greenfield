@@ -463,9 +463,9 @@ export function freezeStockCosts(
     if (came !== undefined) {
       const brought = inputs.facts.get(came);
       if (!brought) throw badReturn();
-      const cost = mirror(brought);
-      costs[m.sourceLine] = cost;
-      stored.set(m.id, storedEffect(cost));
+      const taken = mirror(brought);
+      costs[m.sourceLine] = taken;
+      stored.set(m.id, storedEffect(taken));
       continue;
     }
     if (!state?.complete || state.quantity.n <= 0n || after.n < 0n) {
