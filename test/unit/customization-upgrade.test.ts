@@ -2007,7 +2007,7 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
   },
-  // CUSTOMER-TERMS-1: a destination where the days stand already refuses it.
+  // CUSTOMER-TERMS-1: the destination has its fields already.
   declareDueTerms: {
     source: postedFeeNotes,
     conflict: dueFeeNotes,
@@ -2016,8 +2016,8 @@ const cases = {
       entity: openItemFixture.NOTE,
       ...DUE_DAYS,
     }),
-    code: 'INCOMPATIBLE_TYPE',
-    subject: openItemFixture.NOTE,
+    code: 'FIELD_COLLISION',
+    subject: id('field.custom_account_days_to_pay'),
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 

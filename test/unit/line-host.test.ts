@@ -280,6 +280,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // SALES-TAX-T4A, in the family of operations.
     233,
     234,
+    // CUSTOMER-TERMS-1.
+    235,
   ];
   const highest = [
     SURFACE_READER_RUNGS,
