@@ -4,8 +4,8 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 
-// MAIN-PUSH-1: the push-to-main CI reuses an exact-SHA full run, and a push to
-// main reproduces the expected-red controls its merge added or changed.
+// MAIN-PUSH-1: the push-to-main CI reuses an exact-SHA full run.
+// CONTROLS-TRIM-1: main reproduces one slice of all expected-red controls a night.
 const sha = 'a'.repeat(40);
 const other = 'b'.repeat(40);
 type Decision = { reuse: boolean; runId?: number };
@@ -113,16 +113,19 @@ test('ci.yml wires the reuse through the select job and keeps scans on every pus
   assert.doesNotMatch(selectJob, /: write\b/u, 'the lookup token is read-only');
 });
 
-test('main-evidence.yml runs the changed controls on every push to main, read-only', () => {
+test('main-evidence.yml runs one slice of all controls every night, read-only', () => {
   const wf = readFileSync('.github/workflows/main-evidence.yml', 'utf8');
   assert.match(wf, /^ {6}fail-fast: false\n {6}max-parallel: 8$/mu);
   assert.match(
     wf,
-    /^on:\n {2}push:\n {4}branches:\n {6}- main\n\npermissions:\n {2}contents: read$/mu,
+    /^on:\n {2}schedule:\n {4}- cron: '17 7 \* \* \*'\n {2}workflow_dispatch:\n\npermissions:\n {2}contents: read$/mu,
   );
   assert.doesNotMatch(wf, /:\s*write\b/u);
-  assert.match(wf, /BEFORE_SHA: \$\{\{ github\.event\.before \}\}/u);
-  assert.match(wf, /select \\\n\s+--base "\$base" \\\n\s+--head "\$HEAD_SHA"/u);
+  assert.match(wf, /SLICE: \$\{\{ github\.run_number \}\}/u);
+  assert.match(
+    wf,
+    /select \\\n\s+--slice "\$SLICE" \\\n\s+--head "\$HEAD_SHA"/u,
+  );
   assert.match(wf, /bash scripts\/check-expected-red\.sh --run "\$CONTROL"/u);
   assert.match(wf, /expected-red-on-demand\.mjs outcome/u);
   assert.match(wf, /if: needs\.select-controls\.outputs\.names_a != '\[\]'/u);

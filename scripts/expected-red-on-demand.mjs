@@ -14,6 +14,9 @@
  *            controls to run. Otherwise every entry the head ADDS or CHANGES
  *            against its merge base with the pull request's base runs; an entry
  *            only moved between manifests, or only re-keyed, is unchanged.
+ *            CONTROLS-TRIM-1: `--slice <n>` instead takes one slice of EVERY
+ *            entry at the head: at most a run's 512, and consecutive numbers
+ *            walk through them all. main-evidence.yml passes its run number.
  *   outcome  Turns one control job's log into the line a packet record cites.
  *            A control counts only when the runner printed its own markers for
  *            THAT entry (MUTATION_RED, EXPECTED_RED_RESTORED and the final OK),
@@ -37,6 +40,7 @@ import process from 'node:process';
 const USAGE = `Usage:
   expected-red-on-demand.mjs select --base <rev> [--head <rev>] [--output <file>] [--summary <file>]
       (a "controls:" line in $PR_BODY overrides the diff)
+  expected-red-on-demand.mjs select --slice <n> [--head <rev>] [--output <file>] [--summary <file>]
   expected-red-on-demand.mjs outcome --name <entry> --status <exit code|none> --log <file> [--sha <sha>] [--summary <file>]
   expected-red-on-demand.mjs tally [--summary <file>]
       (reads $NAMES, $NAMES_A, $NAMES_B, $RESULT_A, $RESULT_B, $TOTAL_A, $TOTAL_B)`;
@@ -213,6 +217,35 @@ function select({ base, head = 'HEAD', body }) {
   });
 }
 
+/**
+ * One slice of every entry at the head. Entry i belongs to slice i mod the
+ * number of slices, so consecutive numbers cover every entry once and no slice
+ * passes what one run holds.
+ */
+function selectSlice({ head = 'HEAD', slice }) {
+  if (!/^\d{1,15}$/u.test(slice)) {
+    throw new UsageError('--slice needs a whole number');
+  }
+  const headCommit = commitOf(head);
+  const every = [...new Set(entriesAt(headCommit).map((entry) => entry.name))];
+  const slices = Math.max(
+    1,
+    Math.ceil(every.length / (MATRICES * MATRIX_LIMIT)),
+  );
+  const part = Number(slice) % slices;
+  return boundedByMatrix({
+    source: 'slice',
+    head: headCommit,
+    mergeBase: null,
+    names: every.filter((_name, index) => index % slices === part),
+    added: [],
+    changed: [],
+    part: part + 1,
+    slices,
+    every: every.length,
+  });
+}
+
 function boundedByMatrix(selection) {
   if (selection.names.length > MATRICES * MATRIX_LIMIT) {
     throw new UsageError(
@@ -292,6 +325,10 @@ function selectionSummary(selection) {
       `Named by the \`controls:\` line of the pull request body (or the dispatch's controls input), at ${head}:`,
       '',
       ...selection.names.map((name) => `- \`${name}\``),
+    );
+  } else if (selection.source === 'slice') {
+    lines.push(
+      `Slice ${selection.part} of ${selection.slices} at ${head}: ${selection.names.length} of ${selection.every} controls.`,
     );
   } else if (selection.names.length === 0) {
     lines.push(
@@ -426,14 +463,21 @@ function main(argv) {
     const options = optionsFrom(rest, [
       '--base',
       '--head',
+      '--slice',
       '--output',
       '--summary',
     ]);
-    const selection = select({
-      base: options.base,
-      head: options.head,
-      body: process.env.PR_BODY,
-    });
+    if (options.slice !== undefined && options.base !== undefined) {
+      throw new UsageError('select takes --slice or --base, not both');
+    }
+    const selection =
+      options.slice === undefined
+        ? select({
+            base: options.base,
+            head: options.head,
+            body: process.env.PR_BODY,
+          })
+        : selectSlice({ head: options.head, slice: options.slice });
     if (options.output !== undefined) {
       appendFileSync(
         options.output,

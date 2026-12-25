@@ -1,22 +1,23 @@
 name: Main expected-red controls
 
-# MAIN-PUSH-1: after a merge, reproduce the expected-red controls of every
-# packet whose test/evidence/<PACKET>.expected-red.json the push added or
-# changed (github.event.before..github.sha), on the new main SHA. A control
-# that does not reproduce fails this run visibly. The selection and the control
-# runner are evidence.yml's: scripts/expected-red-on-demand.mjs and
+# CONTROLS-TRIM-1 (owner, 2026-12-25): every night one slice of ALL expected-red
+# controls is reproduced on main, at most 512, so each comes round about every
+# two weeks. It replaces MAIN-PUSH-1's run after every merge, which repeated
+# what the batch had just run through evidence.yml. A control that does not
+# reproduce fails this run visibly. The selection and the control runner are
+# evidence.yml's: scripts/expected-red-on-demand.mjs and
 # scripts/check-expected-red.sh. Read-only token; nothing is committed.
 on:
-  push:
-    branches:
-      - main
+  schedule:
+    - cron: '17 7 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-# One group per commit; no push cancels or holds another.
+# One slice at a time; a later one waits and cancels nothing.
 concurrency:
-  group: main-evidence-${{ github.sha }}
+  group: main-evidence
   cancel-in-progress: false
 
 env:
@@ -37,7 +38,7 @@ defaults:
 
 jobs:
   select-controls:
-    name: Select controls changed by this push
+    name: Select tonight's slice of the controls
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -56,20 +57,16 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .node-version
-      # A new or force-pushed ref can have no usable before; the script then
-      # compares against the first parent so one merge is still covered.
-      - name: Select the controls this push adds or changes
+      # The run number grows by one each time, so consecutive runs take
+      # consecutive slices and no clock is asked.
+      - name: Select this run's slice
         id: select
         env:
-          BEFORE_SHA: ${{ github.event.before }}
+          SLICE: ${{ github.run_number }}
           HEAD_SHA: ${{ github.sha }}
         run: |
-          base="$BEFORE_SHA"
-          if [[ ! "$base" =~ ^[0-9a-f]{40}$ ]] || [[ "$base" =~ ^0+$ ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
-            base="$(git rev-parse "$HEAD_SHA^1")"
-          fi
-          PR_BODY='' node scripts/expected-red-on-demand.mjs select \
-            --base "$base" \
+          node scripts/expected-red-on-demand.mjs select \
+            --slice "$SLICE" \
             --head "$HEAD_SHA" \
             --output "$GITHUB_OUTPUT" \
             --summary "$GITHUB_STEP_SUMMARY"

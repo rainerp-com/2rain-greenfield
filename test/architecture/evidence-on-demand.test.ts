@@ -763,6 +763,46 @@ test('up to 512 controls are dealt to two matrices of at most 256, each once; 51
   }
 });
 
+test('consecutive slices hold every control once, and none passes what a run holds', () => {
+  const sandbox = createSandbox();
+  try {
+    const names = Array.from(
+      { length: 1100 },
+      (_, index) => `control-${String(index + 1)}`,
+    );
+    const head = sandbox.commit('head', {
+      'test/evidence/alpha.expected-red.json': manifest(
+        names.map((name) => ({ name, original: 'a', replacement: 'b' })),
+      ),
+    });
+    const slice = (...argv: string[]) =>
+      runScript(['select', '--head', head, ...argv], { cwd: sandbox.root });
+    const seen: string[] = [];
+    // 1,100 need three slices. Any three numbers in a row take each once.
+    for (const number of [41, 42, 43]) {
+      const summary = join(sandbox.root, `summary-${String(number)}`);
+      const result = slice('--slice', String(number), '--summary', summary);
+      assert.equal(result.status, 0, result.stderr);
+      const selection = JSON.parse(result.stdout) as {
+        names: string[];
+        slices: number;
+      };
+      assert.equal(selection.slices, 3);
+      assert.ok(selection.names.length <= 512);
+      assert.match(
+        readFileSync(summary, 'utf8'),
+        /Slice \d of 3 at `[0-9a-f]{12}`: 36[67] of 1100 controls\./u,
+      );
+      seen.push(...selection.names);
+    }
+    assert.deepEqual(seen.sort(), [...names].sort());
+    assert.equal(slice('--slice', 'x').status, 2);
+    assert.equal(slice('--slice', '1', '--base', head).status, 2);
+  } finally {
+    sandbox.remove();
+  }
+});
+
 test('the tally is green only when the controls run are the ones selected', () => {
   const green = {
     NAMES: '["x","y","z"]',

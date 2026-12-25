@@ -641,19 +641,35 @@ function runOneEntry(entry, { root, scratch, log, run }) {
     `${entry.name}: declared kills ${JSON.stringify(keptPassing.map(readableIdentity))} kept passing under the mutation`,
   );
 
-  // An undeclared regression is admissible ONLY as a parent Node reported
-  // `subtestsFailed` in a file where a declared kill lives: that parent failed
-  // because its descendant did, and the descendant IS declared. A `hookFailed`
-  // sibling, a cancellation, or a failure type this classifier has not met is an
-  // undeclared consequence and refuses.
+  // CONTROLS-TRIM-1 (owner, 2026-12-25): another test whose own BODY ran and
+  // failed noticed the mutation too. That is more protection, not less, so it is
+  // named in the log and does not refuse; requiring it to be declared only made
+  // every new test re-open old entries. So is a parent Node reported
+  // `subtestsFailed` in a file where a body failed: its descendant is the cause.
+  // A `hookFailed` sibling, a cancellation, a test that vanished, or a failure
+  // type this classifier has not met ran no assertion, and still refuses.
+  const filesWithAFailedBody = new Set(
+    observation.results
+      .filter((result) => result.status === 'fail')
+      .map(
+        (result) =>
+          JSON.parse(identityOf(resolve(root, result.file), result.name))[0],
+      ),
+  );
   for (const identity of regressed.filter((id) => !declaredSet.has(id))) {
     const result = resultByIdentity.get(identity);
-    const derivedFromADeclaredKill =
+    const bodyFailed = result?.status === 'fail';
+    const derivedFromAFailedBody =
       result?.status === 'aggregate' &&
       result?.failureType === 'subtestsFailed' &&
-      declared.some((kill) => JSON.parse(kill)[0] === JSON.parse(identity)[0]);
+      filesWithAFailedBody.has(JSON.parse(identity)[0]);
+    if (bodyFailed) {
+      log.write(
+        `MUTATION_ALSO_RED ${entry.name} ${readableIdentity(identity)}\n`,
+      );
+    }
     assert.ok(
-      derivedFromADeclaredKill,
+      bodyFailed || derivedFromAFailedBody,
       `${entry.name}: ${readableIdentity(identity)} also stopped passing and the entry does not declare it — every outcome the mutation produces must be accounted for`,
     );
   }

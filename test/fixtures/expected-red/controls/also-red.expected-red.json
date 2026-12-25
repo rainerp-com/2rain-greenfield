@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "packet": "expected-red-gate-control",
+  "entries": [
+    {
+      "name": "also-red",
+      "claim": "Another test whose own body notices the mutation is named in the log and does not refuse the entry.",
+      "file": "test/fixtures/expected-red/subject.mjs",
+      "original": "export const CONTROL_SENTINEL = 'pristine';",
+      "replacement": "export const CONTROL_SENTINEL = 'moved';",
+      "test": {
+        "files": ["test/fixtures/expected-red/also-red.test.mjs"]
+      },
+      "kills": [
+        {
+          "file": "test/fixtures/expected-red/also-red.test.mjs",
+          "name": "the declared victim",
+          "expected": "DECLARED_VICTIM_TOKEN"
+        }
+      ]
+    }
+  ]
+}

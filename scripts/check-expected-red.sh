@@ -375,6 +375,23 @@ if [ "${1:-}" = '--self-test' ]; then
   fi
   assert_subject_restored 'E2'
 
+  # E3 (CONTROLS-TRIM-1): a second test that notices the same mutation with its
+  # own body must be NAMED and must not refuse the entry. H4 above stays the
+  # other side: a sibling that only broke in a hook is still refused.
+  controls=$((controls + 1))
+  also="$(node "$RUNNER" run --manifest "$CONTROLS/also-red.expected-red.json" 2>&1)"
+  if [ $? -ne 0 ]; then
+    fail 'E3 an entry was refused because another test noticed its mutation too'
+    printf '%s\n' "$also" | sed -n '1,6p' >&2
+  fi
+  for also_name in 'another test that also notices' 'its child also notices'; do
+    case "$also" in
+    *"MUTATION_ALSO_RED also-red "*"$also_name"*) ;;
+    *) fail "E3 the log does not name '$also_name'" ;;
+    esac
+  done
+  assert_subject_restored 'E3'
+
   # --- The admission twin. -------------------------------------------------
   # A gate that only ever refuses is as useless as one that only ever passes.
   controls=$((controls + 1))

@@ -1,5 +1,8 @@
 # Review log
 
+> **Closed 2026-12-25 (CONTROLS-TRIM-1, owner).** Kept as history; add no rows.
+> A verdict since then stands in its packet record.
+
 One line per review verdict, append-only. `scripts/check-review-record.sh` reads
 this file and fails when a packet's executable work has reached `main` without a
 verdict recorded against the SHA that landed.

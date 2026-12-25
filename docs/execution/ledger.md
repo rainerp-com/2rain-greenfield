@@ -1,5 +1,8 @@
 # Execution ledger
 
+> **Closed 2026-12-25 (CONTROLS-TRIM-1, owner).** Kept as history; add no rows.
+> What landed since is in the merged pull requests and `git log`.
+
 Statuses: `planned -> admitted -> active -> evidence_ready -> accepted`;
 `blocked` only for an explicit dependency or user decision. One row per
 packet; the accepted SHA is immutable once recorded.
