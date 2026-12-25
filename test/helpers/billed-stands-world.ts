@@ -152,24 +152,19 @@ export async function standsWorld(w: MakeWorld) {
         [id],
       )
     ).rows.map(({ kept }) => JSON.parse(kept) as unknown);
-  /** Issued and void, its lines never to be billed again: their claims are not
-   * released (MONEY-ASKS-1 leaves them so). Written as it stands then: the
-   * trigger lets no claim come back, so it is set aside for this. */
+  /** Issued, then void with "Do not bill it again" (MONEY-ASKS-1), as its page
+   * presses it: its lines stay issued and unreleased. */
   const voidedForGood = async (bill: string) => {
     await o.issue(bill);
-    assert.equal(await voidSaid(bill), 'done');
-    const client = await w.pool.connect();
-    try {
-      await client.query('SET session_replication_role = replica');
-      const kept = await client.query(
-        'UPDATE platform.open_item_supplied_lines SET released_at=NULL WHERE item_id=$1',
-        [bill],
-      );
-      assert.ok(kept.rowCount, 'no claim was kept');
-    } finally {
-      await client.query('SET session_replication_role = origin');
-      client.release();
-    }
+    await w.press(
+      `${BILL}_action_void`,
+      await w.onRecord(BILL, bill, { reason: 'A favour', again: 'notBilled' }),
+    );
+    const kept = await w.pool.query(
+      'SELECT 1 FROM platform.open_item_supplied_lines WHERE item_id=$1 AND issued_at IS NOT NULL AND released_at IS NULL',
+      [bill],
+    );
+    assert.ok(kept.rowCount, 'no claim was kept');
   };
   /** Takes the right to read a type away from everybody; gives it back. */
   const withoutRead = async (type: string, run: () => Promise<void>) => {
