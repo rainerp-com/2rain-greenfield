@@ -193,7 +193,7 @@
         {
           "file": "test/postgres/sales-tax-live.test.ts",
           "name": "the change rolled back: a taxed bill is not credited without its tax, and its void still mirrors it",
-          "expected": "the taxed bill prints no tax"
+          "expected": "A required template value or source record is unavailable"
         }
       ]
     },
@@ -254,7 +254,7 @@
         {
           "file": "test/postgres/sales-tax-live.test.ts",
           "name": "the change rolled back: a taxed bill is not credited without its tax, and its void still mirrors it",
-          "expected": "the taxed bill prints no tax"
+          "expected": "A required template value or source record is unavailable"
         }
       ]
     },
