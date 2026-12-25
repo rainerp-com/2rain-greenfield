@@ -210,7 +210,13 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // MAKE-STOCK-1: + Preview finished goods, on Add to a record type.
     // SEND-MAIL-1 adds five: Send by email, Change it and Read and approve
     // here; Review the email and Yes, send it below. No declared Task has them.
-    '<button type="submit">': 38,
+    // CREDIT-LIMIT-2: + Preview change, on the form of the rule.
+    '<button type="submit">': 39,
+    // SALES-TAX-T2: the steps of the "Sales tax" page; no step of a declared
+    // Task, so no tour names them.
+    '<button class="primary-action" type="submit" name="taxStep" value="revie': 1,
+    '<button class="primary-action" type="submit" name="taxStep" value="confi': 1,
+    '<button class="secondary-action" type="submit" name="taxStep" value="mor': 1,
     '<button class="primary-action" type="submit">': 2,
     // SIGNIN-CARE-1: Review the reversal, on a posted journal; it opens the
     // review and saves nothing.
@@ -237,15 +243,17 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // an unfinished Task's Finish on its record page.
     // UNIT-EXCHANGE-1 adds one: Edit inputs beside a refused exchange, which
     // saves nothing. HIRE-CORRECT-1 adds two: the same beside refused dates
-    // and beside a refused correction.
-    '<button class="secondary-action" name="taskStage" value="edit">': 6,
+    // and beside a refused correction. COUNT-BOOKS-1 adds one: beside a review
+    // that asks what found stock cost.
+    '<button class="secondary-action" name="taskStage" value="edit">': 7,
     '<button name="taskStage" value="confirm">': 2,
     '<button name="taskStage" value="finish">': 1,
     // TASKS-SURVIVE-3 (M3): Dismiss on the record page's unfinished-task box
     // and its confirmation (BATCH-249B pins them; neither is anchored).
     '<button class="secondary-action" name="taskStage" value="dismiss">': 1,
     '<button name="taskStage" value="dismissConfirm">': 1,
-    '<button name="taskStage" value="retry">': 2,
+    // COUNT-BOOKS-1: + Retry, where a later step was refused.
+    '<button name="taskStage" value="retry">': 3,
     // FILL-FROM-FILE-2: fill, undo and the mark on a filled field; none saves.
     '<button type="button" class="secondary-action" data-fill-pick>': 1,
     '<button type="button" class="link-action" data-fill-undo hidden>': 1,
