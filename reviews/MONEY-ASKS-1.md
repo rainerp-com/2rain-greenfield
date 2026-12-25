@@ -1,7 +1,56 @@
 Verdict: REVISE
-dcc805b932b729bda1118c5bfec5a582f8fd92a7
+4bd64944dde0545fd6a02c3ae32e334a4339cd12
 
-# MONEY-ASKS-1, full review (Critical: money)
+# MONEY-ASKS-1, round 2 (Critical: money)
+
+Read only, dcc805b93..4bd64944d; nothing was run. Paths are under `packages/postgres-provider/src` unless said otherwise.
+
+B1, B2, B4 and B5 are cured. B3's own example is cured, but a neighbour of it still gives waived rent back in real money (R1). Rule J, new since round 1, hits the refusal of a deposit (R2).
+
+## Round 1, point by point
+
+- **B1 time: gone.** Both the time button and the credit button ask `letGoLines`. 182.00 let go, 2 h to 1 h: nothing to credit. Up to 3 h: 91.00. Billed again: 91.00 / 182.00. With a live correction line beside the waived one, only the live 91.00 goes back.
+- **B2 parts: gone.** 10 at 20.00 let go, 3 back, 5 more: 100.00. Billed again: 140.00, once. Rule 3 in 0304 is 0280's text plus one condition (compared line by line). The same without the void is still refused, and a test says so. The stock pages use the same rule.
+- **B3 rent: the example is gone** (two months of 600.00, first waived: nothing by hand). Rent billed ahead and let go is no longer given back. What is left is R1.
+- **B4 deposit: gone.** The void bill asks for nothing, and 120.00 is named as free.
+- **B5 tests: there.** Time, parts, rent, rent billed ahead, shares and a collected charge, each with amounts and with "Bill it again".
+- **Smaller points 1, 2, 3, 5 and 6 (words) are done;** 4 now names the way out; 7 is said in the review of a hold and put to the owner; 9 is open (line 3 still says BUILDING); 8 stays, rare.
+- **Doors.** Page, assistant, API and spread run the same executors, so they get the same answer. No unchanged reader of billed lines was found that gives money back for goods, time, shares or charges. A lost unit was judged only as a collected charge; the LOST-UNIT branches were not read.
+- **Controls.** All 15 match their file exactly once. So do the 508 checked in all: this packet's own, and those of others that point at files it changed.
+
+## Blocking
+
+**R1. Rent: days taken off INSIDE the waived period are given back out of bills the customer does pay.**
+- `packages/canonical-model/src/let-go.ts:29-42` (`overOnLetGo`) lays what is too much on the newest line first. That is right when the hire ends sooner. It is wrong when the change lies in the waived days: down time entered later, or a later start. While the hire goes on it is not asked at all: `billing-generate.ts:1346-1358`, last branch, passes the sum on untouched.
+- Example A, hire goes on. 30.00 a day, days 1 to 7 = 210.00 on B-1, voided "not billed again". Down time for days 3 and 4 is entered afterwards. The page says "Billed 60.00 more than the time costs so far ... The next bills are smaller by it" (`packages/customization/src/pause-words.ts:89`). Days 8 to 14 are used in full, 210.00, but the bill is 12 x 30.00 - 210.00 = 150.00. The customer gets 60.00 off for days nobody charged him for.
+- Example B, hire is over. The same with days 8 to 14 already issued on B-2 = 210.00: 60.00 is too much, it is laid on B-2, and the person is told to credit 60.00 there.
+- Example C, 28-day bills. Period 1 = 600.00 waived, period 2 = 600.00 issued, start corrected so that period 1 costs 300.00: 300.00 is asked back from B-2. The record lists this result as a decision (`MONEY-ASKS-1.md`, "newest line first"). It is against its own claim 6: a waived line is 0.00 for whatever gives back. Goods already do it right: `stillBilled` counts such a line as at most what is still out.
+- Repair: the same rule for rent. A waived line counts as billed for at most what its OWN days cost now, both in what the engine takes off the next bill and in the ended sum. Where that cannot be told, name no amount: "look at it by hand", never "credit" or "the next bills are smaller".
+- Tests: A bills 210.00; B and C ask for no credit; a hire that ends sooner still credits the live bill (the existing 30.00 case). The control `waived-before-invoiced` then has to be aimed at that last case.
+
+**R2. Rule J: the refusal of a deposit rests on a guess.**
+- `held-worth.ts:184-196`, `:249-262` and `:510-524`. That money is part of the price, and no security, is concluded from the record type having no Return. The code says so itself ("a hold itself does not say which", file head), and so does the record ("so the type of record decides"). That the lines are complete is guessed too.
+- Example: a repair of 150.00 for which 300.00 is held as security for a unit lent by hand: refused, and "add the missing line first" would be a false line. A job whose first line of 500.00 is in and the rest is still being priced: 2,000.00 is refused.
+- Repair: where the design does not say that this kind of held money is part of the price, do not refuse. Show the same words before the yes ("comes to 150.00; this is 150.00 more") and let the person decide. Refuse only where the company's design says it plainly, as a mark on the kind of held money.
+- Note for the orchestrator: the lane's brief asked for the refusal (MAKE 32) before Rule J. If you rule that the brief stands here, R2 falls away; R1 does not.
+
+## Smaller points
+
+1. `charge-so-far.ts:230`: a sum that is too high with only drafts, none issued, now reads "nothing" where it read "credit". Probably harmless; one line in the record would do.
+2. The rent tests hold no down time and no later start, which is why R1 was not seen.
+3. The control for B3 is a unit test of the sum only. The PostgreSQL rent test would also turn red with it; name it there.
+
+## For the join
+
+As in round 1, and the record now carries it: BILLED-STANDS-1 must leave out lines on a VOID invoice and run its shares check for "not billed again" too; two migrations are called 0304; `open_item_supply_lines` and `open_item_mark_supplied` are both to be carried from here, and eleven older controls point at 0304.
+
+## Not verified
+
+No test was run; R1 comes from reading the engine (`packages/domain/src/billing/arrears.ts:547-598`), its words and the down-time function in 0282, which refuses invoiced time only when a stopped charge is started again.
+
+---
+
+# Round 1, at dcc805b93 (for reference; its join notes and "not verified" are in the first published version)
 
 Read only, 50bda0f31..dcc805b93. No test or control was run. Paths are under `packages/postgres-provider/src` unless said otherwise; line numbers are at dcc805b93.
 
@@ -61,15 +110,3 @@ One cause, four places. One shared question cures it: is this issued, unreleased
 - **Return credits, margin, merge** treat a let-go line correctly.
 - **Controls.** All 10 are aimed at the named rule; the three older ones moved to 0304 keep the same change.
 - **One shop's habit.** None: no new switch, type name or fixed word of a trade.
-
-## For the join
-
-- **BILLED-STANDS-1** (at 4cb200fa6): `billed-stands.ts` `billedLines` takes every issued, unreleased line and never reads the invoice's stage. With this packet: (a) a job whose 182.00 was let go cannot be cancelled; (b) `laterSharesStand`: if 33.01 is voided "not billed again" first, it still "stands", so the 33.00 before it can never be voided. It must leave out lines on a VOID invoice. Both edit `#void` and `docgen-invoiced-guard.ts`; its shares check must also run for the "not billed again" answer.
-- That file's question ("issued and not credited") is the natural single home for the repair of B1 to B4.
-- **SECTIONS-ONE-BILL-1** also has a migration 0304 (`0304_raised_over.sql`): one must be renumbered and the schema snapshot remade. It moves code in `docgen-bill.ts` and `docgen-capability-executor.ts`, which `held-worth.ts` leans on.
-- `open_item_mark_supplied` must be carried from here. CI shards, CLASSIFIED and the table count will clash.
-- PROOF-2: MAKE 32 and REPAIR S38 are to be turned at the join, as the record says.
-
-## Not verified
-
-Nothing was run, so amounts in the examples come from reading the code. Not settled: whether a link may point to a record of another company (point 2), whether the database's default isolation (read committed, which the hold's second check under the lock relies on) is ever changed, and what the unused-time button says after a let-go prepaid bill (B3, last line).
