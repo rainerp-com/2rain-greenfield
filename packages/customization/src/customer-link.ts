@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import type { SingleCustomizationPatch } from './patch.js';
 import { slug } from './apply/shared.js';
+import {
+  CUSTOMER_LINK_DAYS,
+  LINK_DAYS_REFUSAL,
+} from '../../canonical-model/src/documents.js';
 
 export interface CustomerLinkTarget {
   readonly entityId: string;
@@ -27,6 +31,13 @@ export const CustomerLinkChoice = z.strictObject({
   revisionId: z.string().min(1).max(180),
   contactRelationId: z.string().min(1).max(180),
   maximumLifetimeHours: z.number().int().min(1).max(24),
+  // LINK-DAYS-1: in place of the hours, for a link that asks for a yes or no.
+  maximumLifetimeDays: z
+    .number()
+    .int()
+    .min(1)
+    .max(CUSTOMER_LINK_DAYS)
+    .optional(),
   // X14 Decide: both listed moves, one per outcome, or neither for a View.
   approveOperationId: z.string().min(1).max(180).optional(),
   declineOperationId: z.string().min(1).max(180).optional(),
@@ -72,6 +83,8 @@ export function draftCustomerLink(
     !target.signatureSlots?.some((s) => s.fieldId === choice.signatureFieldId)
   )
     throw new Error('Choose a signature slot listed for this publication.');
+  if (choice.maximumLifetimeDays !== undefined && !decide)
+    throw new Error(LINK_DAYS_REFUSAL);
   const publication = {
     templateId: target.templateId,
     revisionId: target.revisionId,
@@ -86,7 +99,10 @@ export function draftCustomerLink(
     definitionId: `${namespace}:link.custom_${local}_${slug(choice.label)}`,
     entityId: target.entityId,
     contactRelationId: choice.contactRelationId,
-    maximumLifetimeHours: choice.maximumLifetimeHours,
+    maximumLifetimeHours:
+      choice.maximumLifetimeDays === undefined
+        ? choice.maximumLifetimeHours
+        : choice.maximumLifetimeDays * 24,
     purpose: sign
       ? {
           kind: 'sign',
@@ -223,6 +239,12 @@ export const CustomerLinkDrafterInput = z.strictObject({
   revisionId: z.string().min(1).max(180).optional(),
   contactRelationId: z.string().min(1).max(180),
   maximumLifetimeHours: z.number().int().min(1).max(24),
+  maximumLifetimeDays: z
+    .number()
+    .int()
+    .min(1)
+    .max(CUSTOMER_LINK_DAYS)
+    .optional(),
   approveOperationId: z.string().min(1).max(180).optional(),
   declineOperationId: z.string().min(1).max(180).optional(),
   signatureFieldId: z.string().min(1).max(180).optional(),

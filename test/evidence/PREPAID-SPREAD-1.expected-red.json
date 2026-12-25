@@ -1,0 +1,225 @@
+{
+  "version": 1,
+  "packet": "PREPAID-SPREAD-1",
+  "entries": [
+    {
+      "name": "prepaid-months-sum",
+      "claim": "The months of a cost add up to the cent. Rounding each month by itself loses a cent of 1,000.00 over three months; a bill whose months do not sum is refused at its issue as well.",
+      "file": "db/migrations/0294_prepaid_costs.sql",
+      "original": "(div(amount::numeric * k, months) - div(amount::numeric * (k - 1), months))::bigint",
+      "replacement": "div(amount::numeric, months)::bigint",
+      "test": {
+        "files": ["test/postgres/prepaid-costs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/prepaid-costs.test.ts",
+          "name": "the months add up to the cent, 1,000.00 over 3 and many others",
+          "expected": "the shares of 1,000\\.00 are not 333\\.33, 333\\.33 and 333\\.34"
+        },
+        {
+          "file": "test/postgres/prepaid-costs.test.ts",
+          "name": "100.00 over 12 months: the words before the yes are the shares that are booked",
+          "expected": "recognition\\.totalMismatch"
+        }
+      ]
+    },
+    {
+      "name": "prepaid-void-under-months",
+      "claim": "A bill with a month in the books is not voided: its cost would stay booked against an asset account below zero.",
+      "file": "db/migrations/0294_prepaid_costs.sql",
+      "original": "  IF booked IS NOT NULL THEN RAISE EXCEPTION 'recognition.costsBooked: %', booked; END IF;\n",
+      "replacement": "  IF false THEN RAISE EXCEPTION 'recognition.costsBooked: %', booked; END IF;\n",
+      "test": {
+        "files": ["test/postgres/prepaid-costs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/prepaid-costs.test.ts",
+          "name": "a bill with months in the books is not voided, and every entry is named",
+          "expected": "a bill was voided under months that stay in the books"
+        },
+        {
+          "file": "test/postgres/prepaid-costs.test.ts",
+          "name": "a month and a void confirmed at the same moment never both stand",
+          "expected": "a booked month outlived its bill"
+        }
+      ]
+    },
+    {
+      "name": "prepaid-voided-month-due",
+      "claim": "A month of a voided bill is never due, whatever the void's day: neither a yes given before the void books it, nor does Close wait for a month nobody can book.",
+      "file": "db/migrations/0294_prepaid_costs.sql",
+      "original": "  WHERE d.kind <> 'recognize' OR NOT EXISTS (",
+      "replacement": "  WHERE true OR NOT EXISTS (",
+      "test": {
+        "files": ["test/postgres/prepaid-costs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/prepaid-costs.test.ts",
+          "name": "a bill with months in the books is not voided, and every entry is named",
+          "expected": "Close waits for a month of a voided bill"
+        },
+        {
+          "file": "test/postgres/prepaid-costs.test.ts",
+          "name": "a month and a void confirmed at the same moment never both stand",
+          "expected": "a month reviewed before the void was booked after it"
+        }
+      ]
+    },
+    {
+      "name": "prepaid-month-before-its-day",
+      "claim": "No path books a month before its last day but the confirmed early end of that very bill, checked at commit.",
+      "file": "db/migrations/0294_prepaid_costs.sql",
+      "original": "        AND (s.accounting_date > NEW.run_date OR NEW.ends_record_id IS NOT NULL)\n",
+      "replacement": "        AND NEW.ends_record_id IS NOT NULL\n",
+      "test": {
+        "files": ["test/postgres/prepaid-costs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/prepaid-costs.test.ts",
+          "name": "the database refuses a month booked before its day without an early end",
+          "expected": "a month was booked before its day"
+        }
+      ]
+    },
+    {
+      "name": "prepaid-rest-twice",
+      "claim": "An early end books only the months that are not booked. Counting a booked month as well never books it twice: it reads as a month still open and is refused before the yes, and behind that a month's postings alternate (revrec-recognized-twice).",
+      "file": "db/migrations/0294_prepaid_costs.sql",
+      "original": "AND p.state = 0 AND s.amount_minor > 0",
+      "replacement": "AND s.amount_minor > 0",
+      "test": {
+        "files": ["test/postgres/prepaid-costs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/prepaid-costs.test.ts",
+          "name": "ending early books the rest once, and taking that back brings the months back",
+          "expected": "is not booked yet\\. Book the months that are due first"
+        }
+      ]
+    },
+    {
+      "name": "prepaid-closed-in-words",
+      "claim": "A closed month is refused in words before anybody confirms.",
+      "file": "packages/postgres-provider/src/ledger-capability-executor.ts",
+      "original": "      if (review.closedThrough !== null && review.date <= review.closedThrough)\n",
+      "replacement": "      if (review.closedThrough !== null && review.date > review.closedThrough)\n",
+      "test": {
+        "files": ["test/postgres/prepaid-costs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/prepaid-costs.test.ts",
+          "name": "a closed month is refused in words, and Close waits for the months due",
+          "expected": "a closed month was not refused in words"
+        }
+      ]
+    },
+    {
+      "name": "prepaid-open-in-sign-in",
+      "claim": "Rights: the choice is closed in the real sign-in whatever was opened (the worker).",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "carries(one, 'spreadCosts')",
+      "replacement": "carries(one, 'spreadCostsNever')",
+      "test": {
+        "files": ["test/unit/prepaid-costs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/prepaid-costs.test.ts",
+          "name": "it stays closed in the real sign-in, whatever was opened",
+          "expected": "false !== true"
+        }
+      ]
+    },
+    {
+      "name": "prepaid-open-in-sql",
+      "claim": "Rights: the same in the database, which asks for itself.",
+      "file": "db/migrations/0295_link_days.sql",
+      "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"declareOpenItemPosting\").spreadCosts')\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-finished-goods-closed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-finished-goods-closed.test.ts",
+          "name": "finished goods are refused in words until the installer opens them by name, with a ruling",
+          "expected": "declareOpenItemPosting"
+        }
+      ]
+    },
+    {
+      "name": "prepaid-older-reader",
+      "claim": "A runtime that cannot read the holding account never serves such a release: it would book the whole cost at once.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "declaresCostSpread(revision)) declared",
+      "replacement": "!revision) declared",
+      "test": {
+        "files": ["test/unit/prepaid-costs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/prepaid-costs.test.ts",
+          "name": "a bill whose lines may be paid for several months: its fields, its rule and its words",
+          "expected": "a runtime that cannot read the holding account would serve this release"
+        }
+      ]
+    },
+    {
+      "name": "prepaid-words-are-the-shares",
+      "claim": "What a person says yes to is what is booked: 100.00 over 12 months is told as 8.33 or 8.34 a month, 100.00 in all. The first and the last share alone, the text before this, add up to 99.97.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "    : `${shares.map(words).join(' or ')} a month, ${words(line.amount)} in all`;\n",
+      "replacement": "    : `${words(shares[0]!)} a month, the last ${words(shares.at(-1)!)}`;\n",
+      "test": {
+        "files": ["test/postgres/prepaid-costs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/prepaid-costs.test.ts",
+          "name": "100.00 over 12 months: the words before the yes are the shares that are booked",
+          "expected": "the words before the yes are not the shares that are booked"
+        }
+      ]
+    },
+    {
+      "name": "prepaid-credit-takes-rows-first",
+      "claim": "A credit note locks the rows of the invoice it names before the journal's counter, in the order a void and a run take them. Without it a credit note and a void of one invoice wait in a circle until the database ends one (40P01).",
+      "file": "db/migrations/0294_prepaid_costs.sql",
+      "original": "  IF facts ? 'credits' THEN\n    PERFORM FROM platform.ledger_recognition_schedule s\n",
+      "replacement": "  IF false THEN\n    PERFORM FROM platform.ledger_recognition_schedule s\n",
+      "test": {
+        "files": ["test/postgres/ledger-recognition.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-recognition.test.ts",
+          "name": "PREPAID-SPREAD-1: a credit note and a void of its invoice at the same moment wait for each other, never in a circle",
+          "expected": "a credit note and a void ended in a deadlock \\(40P01\\)"
+        }
+      ]
+    },
+    {
+      "name": "prepaid-account-at-issue",
+      "claim": "A bill whose months have no one account to go to is refused when it is issued. Accepted, it stops the company's one run of the month, income included, and Close with it.",
+      "file": "db/migrations/0294_prepaid_costs.sql",
+      "original": "      FROM (SELECT DISTINCT s->>'roleId' AS role FROM jsonb_array_elements(schedule) s) x; END IF;\n",
+      "replacement": "      FROM (SELECT DISTINCT s->>'roleId' AS role FROM jsonb_array_elements(schedule) s WHERE false) x; END IF;\n",
+      "test": {
+        "files": ["test/postgres/prepaid-costs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/prepaid-costs.test.ts",
+          "name": "two accounts of one kind and none assigned: the bill is refused in words, not the month",
+          "expected": "a bill was accepted whose months nobody can book"
+        }
+      ]
+    }
+  ]
+}

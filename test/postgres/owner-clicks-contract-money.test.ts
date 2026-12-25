@@ -170,13 +170,14 @@ test(
         await o.sidebar('Rental invoice');
         await o.press('Issued, not sent (1)');
         await o.openRow(CUSTOMER, 'Not sent yet');
-        await o.fill('Sent on', companyToday());
+        const sentOn = companyToday();
+        await o.fill('Sent on', sentOn);
         await o.fill('How it was sent', 'Email');
         await o.fill('Sent to', CUSTOMER);
         await o.press('Mark as sent');
         await o.press('Confirm mark as sent');
         assert.ok(
-          (await o.text()).includes(`Sent on ${companyToday()}, by email, to `),
+          (await o.text()).includes(`Sent on ${sentOn}, by email, to `),
           'the invoice of a closed record cannot be marked as sent',
         );
 

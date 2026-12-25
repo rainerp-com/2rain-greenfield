@@ -29,6 +29,7 @@ import {
   startStaffWorkerProcess,
   type StaffWorkerProcess,
 } from './staff-worker-process.js';
+import { dayOfCompany } from './one-day.js';
 
 /**
  * BILL-AT-CAP-1, FEE-28-1: one price rule with several time prices, made,
@@ -48,11 +49,7 @@ export interface ClickedRule {
   readonly posted: string;
 }
 /** The company's calendar day, `back` days before today. */
-const day = (back: number) => {
-  const at = new Date(companyToday() + 'T00:00Z');
-  at.setUTCDate(at.getUTCDate() - back);
-  return at.toISOString().slice(0, 10);
-};
+const day = (back: number) => dayOfCompany(-back);
 export const dayWords = (back: number) => reading('UTC')(day(back));
 
 export async function billReachedByClicks(

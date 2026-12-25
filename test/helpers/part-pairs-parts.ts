@@ -1740,6 +1740,20 @@ part(
   { needs: ['stages', 'paper'] },
 );
 part(
+  'paper.decideDays',
+  'The customer has days to say yes or no by a link',
+  'declareCustomerLink',
+  {
+    ...shares('order_decide_days', {
+      kind: 'decide',
+      approveOperationId: action(ORDER, 'agree'),
+      declineOperationId: action(ORDER, 'cancel'),
+    }),
+    maximumLifetimeHours: 336,
+  },
+  { needs: ['stages', 'paper'] },
+);
+part(
   'paper.sign',
   'The customer signs by a link',
   'declareCustomerLink',

@@ -1,6 +1,7 @@
 import type { HasNowPanel } from '../../../packages/canonical-model/src/has-now-words.js';
 import type { OrderedForGateway } from './ordered-for.js';
 import type { RecordSupply } from '../../../packages/canonical-model/src/ordered-for.js';
+import { reviewsRecognition } from '../../../packages/canonical-model/src/recognition.js';
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
 import type { StockNumbersGateway } from './stock-numbers.js';
 import { dueAgainOf } from '../../../packages/canonical-model/src/due-again.js';
@@ -381,7 +382,9 @@ import {
   parsePinnedOperationCatalog,
   requiresIssueReview,
   CashAccountChoiceNeeded,
+  SpreadEndChoiceNeeded,
   type CashAccountChoice,
+  type SpreadCost,
   ReceiptCostRefusal,
   type OperationReview,
   SEMANTIC_OPERATION_REQUEST_VERSION,
@@ -466,6 +469,7 @@ import {
   documentDeadline,
   DocumentRequestError,
   type ContactRecordAccess,
+  type EndedCustomerLink,
   type DocumentGateway,
   type RecordSignatures,
   type StatementEdition,
@@ -2506,6 +2510,49 @@ async function renderSurfaceRuntimeWithDataInContext(
       declaredList.now,
     );
   }
+  if (declaredList && url.searchParams.get(LINKS_TO_SEND) === '1') {
+    const links = await linksToSend(view, gateways, binding, url);
+    if (!links)
+      return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+    const { selected, surfaces, navigation } = selection;
+    const context = { view, legalEntitySelection: [links.company] };
+    const detail = surfaces.find(
+      (surface) =>
+        surface.surfaceRole === 'record' &&
+        surface.lifecycle === 'active' &&
+        surfaceSourceEntityId(view, surface) === binding.query.sourceEntityId,
+    );
+    return {
+      statusCode: 200,
+      html: shellDocument(
+        view,
+        surfaces,
+        navigation,
+        selected,
+        renderLinksToSend(links.ended, {
+          record: (recordId) =>
+            detail
+              ? surfaceHref(detail, recordId, false, context)
+              : surfaceHref(selected, undefined, false, context),
+          send: (link) =>
+            links.staffOrigin +
+            '/customer-links#' +
+            new URLSearchParams({
+              company: links.company,
+              record: link.recordId,
+              definition: link.definitionId,
+              action: 'issue',
+              version: link.versionId,
+            }).toString(),
+          list: {
+            href: surfaceHref(selected, undefined, false, context),
+            label: selected.label,
+          },
+        }),
+        workspaceContext,
+      ),
+    };
+  }
   if (declaredList && url.searchParams.get(READY_TO_CHECK) === '1')
     return readyToCheck(
       view,
@@ -2628,6 +2675,20 @@ async function renderSurfaceRuntimeWithDataInContext(
             1,
           ),
         };
+      if (
+        data.status === 'READY' &&
+        selection.selected.surfaceRole === 'list'
+      ) {
+        const links = await linksToSend(view, gateways, binding, url);
+        if (links?.ended.length)
+          data = {
+            ...data,
+            linksToSend: {
+              count: links.ended.length,
+              href: `${surfaceHref(selection.selected, undefined, false, { view, legalEntitySelection: [links.company] })}&${LINKS_TO_SEND}=1`,
+            },
+          };
+      }
     } else {
       const result = await gateways.queryGateway.invoke(view, request);
       data = dataState(result);
@@ -6272,6 +6333,62 @@ async function readyRoute(
   };
 }
 
+/**
+ * LINK-DAYS-1, "Links to send again": beside the list of a record type whose
+ * customers may answer for days, every link a published change ended before the
+ * customer answered. Nothing is sent by itself: each button opens the staff
+ * page for that one link, filled in, where the sender confirms it.
+ */
+const LINKS_TO_SEND = 'linksEnded';
+const LINKS_TO_SEND_TITLE = 'Links to send again';
+
+function renderLinksToSend(
+  links: readonly EndedCustomerLink[],
+  at: {
+    readonly record: (recordId: string) => string;
+    readonly send: (link: EndedCustomerLink & { versionId: string }) => string;
+    readonly list: { readonly href: string; readonly label: string };
+  },
+): string {
+  const row = (link: EndedCustomerLink) =>
+    `<li><a href="${escapeHtml(at.record(link.recordId))}">${escapeHtml(link.record)}</a> · ${escapeHtml(link.recipient)} · ${escapeHtml(link.label)} ${
+      link.versionId
+        ? `<a class="secondary-action" href="${escapeHtml(at.send({ ...link, versionId: link.versionId }))}">Send a new link</a>`
+        : 'It has changed since. Open it, make the document again, then send that.'
+    }</li>`;
+  return `<section class="panel"><h1>${LINKS_TO_SEND_TITLE}</h1>${
+    links.length
+      ? `<p>A change that went live ended these links before the customer answered. The customer gets nothing until you hand over the new link.</p><ul>${links.map(row).join('')}</ul>`
+      : '<p>No link has to be sent again.</p>'
+  }<p><a href="${escapeHtml(at.list.href)}">Back to ${escapeHtml(at.list.label)}</a></p></section>`;
+}
+
+/** LINK-DAYS-1: null where this list, company or installation has none. */
+async function linksToSend(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+) {
+  const companies = legalEntitySelectionForSurface(binding, url);
+  const staffOrigin = gateways.contactStaffOrigin;
+  if (
+    companies.length !== 1 ||
+    !staffOrigin ||
+    !gateways.documents?.contactLinksEnded
+  )
+    return null;
+  const company = companies[0]!;
+  return {
+    company,
+    staffOrigin,
+    ended: await gateways.documents.contactLinksEnded(view, {
+      companyId: company,
+      entityId: binding.query.sourceEntityId,
+    }),
+  };
+}
+
 async function readyToBill(
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: SurfaceRuntimeGateways,
@@ -8502,10 +8619,20 @@ async function submitSurfaceRuntimeIntentInContext(
     );
   };
   const showIssue = async (changed = false, rechoose?: string) => {
-    const company = legalEntitySelectionForSurface(
-      binding,
-      new URL(requestUrl, 'http://surface-runtime.local'),
-    )[0];
+    // PREPAID-SPREAD-1: a company's own page names no company beside it; the
+    // months of a company are reviewed on its record, so the record is it.
+    const ofCompany = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).some(
+      (one) =>
+        one.operationId === operation.operationId && reviewsRecognition(one),
+    );
+    const company = ofCompany
+      ? submission.recordId
+      : legalEntitySelectionForSurface(
+          binding,
+          new URL(requestUrl, 'http://surface-runtime.local'),
+        )[0];
     let application:
       | {
           readonly source: string;
@@ -8579,6 +8706,8 @@ async function submitSurfaceRuntimeIntentInContext(
           company ?? '',
           application,
           submission[CASH_ACCOUNT_FIELD] || undefined,
+          true,
+          submission[SPREAD_END_FIELD] || undefined,
         );
       const credit = await creditUse(
         view,
@@ -8608,6 +8737,9 @@ async function submitSurfaceRuntimeIntentInContext(
           // So does the picked cash account: a changed review keeps it.
           ...(submission[CASH_ACCOUNT_FIELD]
             ? { [CASH_ACCOUNT_FIELD]: submission[CASH_ACCOUNT_FIELD] }
+            : {}),
+          ...(submission[SPREAD_END_FIELD]
+            ? { [SPREAD_END_FIELD]: submission[SPREAD_END_FIELD] }
             : {}),
         },
         grant,
@@ -8640,6 +8772,15 @@ async function submitSurfaceRuntimeIntentInContext(
               ? { [TARGET_ISSUE_SOURCE_FIELD]: application.source }
               : {}),
           },
+          requestUrl,
+          error.choices,
+        );
+      // PREPAID-SPREAD-1: nothing is due; the person may end one bill early.
+      if (error instanceof SpreadEndChoiceNeeded)
+        return renderSpreadEndChoice(
+          selection.selected,
+          operation,
+          submission.recordId ?? '',
           requestUrl,
           error.choices,
         );
@@ -10251,6 +10392,9 @@ function renderSelectedSurface(
       : '') +
     (data.status === 'READY' && data.readyToCheck
       ? `<p><a class="secondary-action" href="${escapeHtml(data.readyToCheck)}">Ready to check</a></p>`
+      : '') +
+    (data.status === 'READY' && data.linksToSend
+      ? `<p><a class="secondary-action" href="${escapeHtml(data.linksToSend.href)}">${LINKS_TO_SEND_TITLE} (${String(data.linksToSend.count)})</a></p>`
       : '');
   const body = `${nativeTask ? recordTaskRegion(fragment?.outcome ?? (data.status === 'READY' && (!selected.composition || !selected.slots.some((s) => s.slot === 'childTables')) ? (data.compositionTask ?? '') : '')) : ''}${pageHeading}${withheldFieldsNote(view, selected)}${bookedDatesNote(view, selected)}${billing}
     <div class="surface-grid" data-surface-archetype="${escapeHtml(selected.archetype)}" data-surface-id="${escapeHtml(selected.surfaceId)}">
@@ -11632,6 +11776,9 @@ const TARGET_ISSUE_SOURCE_FIELD = 'targetIssueSource';
 
 /** MONEY-TO-BANK-1: the posted field naming the picked cash account. */
 const CASH_ACCOUNT_FIELD = 'cashAccount';
+
+/** PREPAID-SPREAD-1: the posted field naming the bill to end early. */
+const SPREAD_END_FIELD = 'endsRecord';
 
 /** Refusals that mean the chosen credit cannot pay the issued record now. */
 const TARGET_ISSUE_SOURCE_REFUSALS: ReadonlySet<string> = new Set([
@@ -14738,6 +14885,37 @@ export function renderCashAccountChoice(
     .join('');
   return Object.freeze({
     html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="choose-cash-account"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${escapeHtml(operation.label)}</h1><p>This company has more than one cash account. Choose the one the money goes through. You review the posting before anything is posted.</p><form method="post" action="${escapeHtml(action)}">${preserved}<fieldset><legend>Choose the account</legend><ul class="choice-list">${radios}</ul></fieldset><button class="primary-action" type="submit">Review</button><a class="secondary-action" href="${escapeHtml(action)}">Back to record</a></form></main></body></html>`,
+    statusCode: 200,
+  });
+}
+
+/**
+ * PREPAID-SPREAD-1: no month is due. The bills whose cost still has months to
+ * book, and one way to end each early: its review comes next, nothing is booked
+ * by choosing.
+ */
+export function renderSpreadEndChoice(
+  surface: CompiledSurfaceDefinition,
+  operation: Pick<
+    CompiledSurfaceDataBinding['operations'][number],
+    'label' | 'operationId'
+  >,
+  recordId: string,
+  requestUrl: string,
+  choices: readonly SpreadCost[],
+): SurfaceRuntimeResponse {
+  const requestLocation = new URL(requestUrl, 'http://surface-runtime.local');
+  const action = escapeHtml(
+    `${requestLocation.pathname}${requestLocation.search}`,
+  );
+  const radios = choices
+    .map(
+      (choice) =>
+        `<li><label><input type="radio" name="${SPREAD_END_FIELD}" value="${escapeHtml(choice.recordId)}" required> ${escapeHtml(choice.words)}</label></li>`,
+    )
+    .join('');
+  return Object.freeze({
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="choose-spread-end"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>No month is due now</h1><p>These costs still have months to book. Each month can be booked from its last day. If a cost ends early, choose it: you review one entry for everything that is left before anything is booked.</p><form method="post" action="${action}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="recordId" value="${escapeHtml(recordId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><fieldset><legend>End one early</legend><ul class="choice-list">${radios}</ul></fieldset><button class="primary-action" type="submit">Review the rest</button><a class="secondary-action" href="${action}">Back to record</a></form></main></body></html>`,
     statusCode: 200,
   });
 }

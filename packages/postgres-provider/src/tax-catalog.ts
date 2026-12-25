@@ -11,6 +11,7 @@ import {
   withTrustedRequestRead,
   withTrustedRequestTransaction,
 } from './request-context.js';
+import { taxRefusalSentence } from './tax-words.js';
 
 /**
  * TAX-2: the tax catalog's caller (migration 0072, TAX-EVIDENCE-1 s1) and the
@@ -19,6 +20,8 @@ import {
  * can hold them. Every call checks the binding here first, and the SQL checks
  * the live grant and its scope again (a grant revoked between the two
  * refuses there).
+ * SALES-TAX-T1: the four catalog and registration rights come with the ledger
+ * capability `ledger_account_put` (0296); `document_tax_read` comes with none.
  */
 export const TAX_CATALOG_RESOURCE_ID = 'northstar.tax:capability.tax_catalog';
 
@@ -71,8 +74,14 @@ export const TAX_CATALOG_BINDINGS: readonly CurrentPolicyPermissionBinding[] =
 
 export class TaxCatalogRefusal extends Error {
   override readonly name = 'TaxCatalogRefusal';
-  constructor(readonly reason: string) {
+  /** What a person reads. */
+  readonly sentence: string;
+  constructor(
+    readonly reason: string,
+    detail = '',
+  ) {
     super(reason);
+    this.sentence = taxRefusalSentence(reason, detail);
   }
 }
 
@@ -90,11 +99,88 @@ export interface TaxCodeInForce {
   }[];
 }
 
+/**
+ * putCode: a code, and a version of its rates from a day; putPlace: a place, or
+ * its corrected name; nameTax: a tax's corrected name; putRegistration: a
+ * company's number, or its last day; correctNumber: a mistyped number.
+ */
+export type TaxAction =
+  'putCode' | 'putPlace' | 'nameTax' | 'putRegistration' | 'correctNumber';
+
 export interface TaxReview {
   readonly reviewId: string;
   readonly digest: string;
-  readonly action: 'putCode' | 'putRegistration';
+  readonly action: TaxAction;
   readonly proposal: Readonly<Record<string, unknown>>;
+  /** Versions that will count on no day once this one is entered. */
+  readonly replaces?: readonly {
+    readonly version: number;
+    readonly effectiveFrom: string;
+  }[];
+}
+
+/** One version of a code's rates, newest first in `TaxSettings`. */
+export interface TaxVersion {
+  readonly version: number;
+  readonly effectiveFrom: string;
+  /** The day a newer version takes over; null while none does. */
+  readonly until: string | null;
+  /** False when a newer version starts on or before this one's day. */
+  readonly counts: boolean;
+  readonly enteredAt: string;
+  readonly enteredBy: string;
+  readonly components: readonly {
+    readonly componentId: string;
+    readonly label: string;
+    readonly ratePercent: string;
+    readonly recoverablePercent: string;
+  }[];
+}
+
+/** What the Sales tax page shows for one company. */
+export interface TaxSettings {
+  readonly companyId: string;
+  readonly places: readonly {
+    readonly placeId: string;
+    readonly label: string;
+  }[];
+  readonly taxes: readonly {
+    readonly componentId: string;
+    readonly label: string;
+    readonly placeId: string;
+  }[];
+  readonly codes: readonly {
+    readonly codeId: string;
+    readonly code: string;
+    readonly label: string;
+    readonly active: boolean;
+    readonly versions: readonly TaxVersion[];
+  }[];
+  readonly numbers: readonly {
+    readonly registrationId: string;
+    readonly placeId: string;
+    readonly registrationNumber: string;
+    readonly effectiveFrom: string;
+    readonly effectiveTo: string | null;
+  }[];
+  /** The newest 200 changes; `details.prior` holds what a correction replaced. */
+  readonly history: readonly {
+    readonly at: string;
+    readonly by: string;
+    readonly action: TaxAction | 'starter';
+    readonly details: Readonly<Record<string, unknown>>;
+  }[];
+  /** Null for a person who may not set up this company's accounts. */
+  readonly accounts:
+    | readonly {
+        readonly taxId: string;
+        readonly taxUse: 'collected' | 'paid';
+        readonly currency: string | null;
+        readonly code: string;
+        readonly label: string;
+        readonly active: boolean;
+      }[]
+    | null;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
@@ -106,7 +192,10 @@ const CODE_COLUMNS = `code_id AS "codeId", code, label, version,
 function refusal(error: unknown): never {
   const message = error instanceof Error ? error.message : '';
   if (/^(?:tax|openItem)\.[A-Za-z]+$/u.test(message))
-    throw new TaxCatalogRefusal(message);
+    throw new TaxCatalogRefusal(
+      message,
+      (error as { detail?: string }).detail ?? '',
+    );
   throw error;
 }
 
@@ -139,6 +228,37 @@ export class PostgresTaxCatalog {
       );
       return result.rows[0]!;
     });
+  }
+
+  /**
+   * Every version with its history, this company's numbers and accounts, in one
+   * snapshot (0296). Nothing of another company is in it.
+   */
+  async readSettings(
+    view: RequestRuntimeView,
+    companyId: string,
+  ): Promise<TaxSettings> {
+    if (!UUID.test(companyId))
+      throw new TaxCatalogRefusal('tax.readUnavailable');
+    await this.allow(view, TAX_CATALOG_READ_BINDING, null);
+    return this.read(
+      view,
+      TAX_REGISTRATION_READ_BINDING,
+      companyId,
+      async (client) => {
+        const row = (
+          await client.query<{
+            settings: Omit<TaxSettings, 'accounts'>;
+            accounts: TaxSettings['accounts'];
+          }>(
+            `SELECT platform.tax_settings_read($1::uuid) AS settings,
+                    platform.ledger_tax_accounts($1::uuid) AS accounts`,
+            [companyId],
+          )
+        ).rows[0]!;
+        return { ...row.settings, accounts: row.accounts };
+      },
+    );
   }
 
   readRegistrations(view: RequestRuntimeView, companyId: string) {
@@ -192,7 +312,7 @@ export class PostgresTaxCatalog {
   /** Step 1 of a confirmation-class change, bound to the view's release and fence. */
   async review(
     view: RequestRuntimeView,
-    action: 'putCode' | 'putRegistration',
+    action: TaxAction,
     proposal: Readonly<Record<string, unknown>>,
     companyId: string | null = null,
   ): Promise<TaxReview> {
@@ -229,10 +349,10 @@ export class PostgresTaxCatalog {
     });
   }
 
-  private writeBinding(action: 'putCode' | 'putRegistration') {
-    return action === 'putCode'
-      ? TAX_CATALOG_WRITE_BINDING
-      : TAX_REGISTRATION_WRITE_BINDING;
+  private writeBinding(action: TaxAction) {
+    return action === 'putRegistration' || action === 'correctNumber'
+      ? TAX_REGISTRATION_WRITE_BINDING
+      : TAX_CATALOG_WRITE_BINDING;
   }
 
   private async allow(
