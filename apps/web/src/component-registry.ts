@@ -5845,7 +5845,7 @@ export function giveNumbersBody(
   const done = after?.done;
   if (done === 'notAllowed' || offer === 'notAllowed')
     return page(
-      '<p role="alert" data-numbers-refused="notAllowed">You may not edit these records, so you cannot give them numbers.</p>',
+      '<p role="alert" data-numbers-refused="notAllowed">You may not see and edit all of these records, so you cannot give them numbers. Ask somebody who may.</p>',
     );
   const did =
     after && (done !== 'changed' || after.sum.given > 0)

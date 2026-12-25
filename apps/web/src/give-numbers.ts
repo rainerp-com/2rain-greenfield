@@ -13,8 +13,9 @@ interface NumberingPlace {
 export interface NumberingOfferNow {
   readonly typeLabel: string;
   readonly count: number;
-  readonly first: string;
-  readonly last: string;
+  /** Null for who may not see the number. */
+  readonly first: string | null;
+  readonly last: string | null;
 }
 export interface NumberingDone {
   readonly given: number;
@@ -167,6 +168,10 @@ export const records = (count: number): string =>
 
 /** What happens at the press, before the yes. */
 export function offerWords(offer: NumberingOfferNow): string {
+  if (offer.first === null || offer.last === null)
+    return offer.count === 1
+      ? 'It gets the next one.'
+      : 'They get the next ones, the oldest record first.';
   return offer.count === 1
     ? `It gets ${offer.first}.`
     : `They get ${offer.first} to ${offer.last}, the oldest record first.`;

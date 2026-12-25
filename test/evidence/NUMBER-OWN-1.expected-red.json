@@ -240,8 +240,8 @@
       "name": "no1-right-to-press",
       "claim": "Only who may edit the records is offered the press, told how many there are, or can make it. The mutant asks nobody.",
       "file": "packages/postgres-provider/src/give-numbers.ts",
-      "original": "    )) === 'eligible';",
-      "replacement": "    )) !== null;",
+      "original": "    )) === 'eligible' &&",
+      "replacement": "    )) !== null &&",
       "test": {
         "files": ["test/postgres/own-numbering-ways.test.ts"]
       },

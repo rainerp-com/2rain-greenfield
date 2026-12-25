@@ -69,6 +69,57 @@
           "expected": "review"
         }
       ]
+    },
+    {
+      "name": "b270-numbers-count-others-records",
+      "claim": "Who sees only their own records of a type gives no numbers and is told of nobody else's.",
+      "file": "packages/postgres-provider/src/give-numbers.ts",
+      "original": "    !(await ownRecordsFor(policy, view, company ? [company] : [])).has(\n      entityId,\n    );",
+      "replacement": "    entityId !== '';",
+      "test": {
+        "files": ["test/postgres/batch-270-joined.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-270-joined.test.ts",
+          "name": "who sees only their own jobs gives no numbers and is told of nobody else’s",
+          "expected": "notAllowed"
+        }
+      ]
+    },
+    {
+      "name": "b270-denied-record-ends-the-press",
+      "claim": "A record the person may not write is left out of a press that gives numbers; the press goes on.",
+      "file": "packages/postgres-provider/src/give-numbers.ts",
+      "original": "    if (e instanceof SemanticOperationPolicyDeniedError) return 'refused';\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/batch-270-joined.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-270-joined.test.ts",
+          "name": "who sees only their own jobs gives no numbers and is told of nobody else’s",
+          "expected": "refused: 1"
+        }
+      ]
+    },
+    {
+      "name": "b270-offer-tells-hidden-number",
+      "claim": "The offer of numbers names no first and last number to who may not see the number.",
+      "file": "packages/postgres-provider/src/give-numbers.ts",
+      "original": "        unseen.has(field.fieldId) ? null : numberText(field, number);",
+      "replacement": "        numberText(field, number);",
+      "test": {
+        "files": ["test/postgres/batch-270-joined.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-270-joined.test.ts",
+          "name": "a number hidden from the role: two old records get two numbers, and neither is told",
+          "expected": "the offer tells a hidden number"
+        }
+      ]
     }
   ]
 }

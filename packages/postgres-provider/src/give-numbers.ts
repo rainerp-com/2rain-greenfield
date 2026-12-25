@@ -3,12 +3,16 @@ import { performance } from 'node:perf_hooks';
 import type { Pool, PoolClient } from 'pg';
 
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
+import { fieldsWithheldFrom } from '../../runtime/src/agreed-prices.js';
 import {
   trustedContextForRequestRuntimeView,
+  type CurrentPolicyGateway,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
+import { ownRecordsFor } from '../../runtime/src/role-reads.js';
 import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
+  SemanticOperationPolicyDeniedError,
   parsePinnedOperationCatalog,
   type RegisteredOperationAssignedField,
   type SemanticOperationGateway,
@@ -54,8 +58,9 @@ export interface NumberingOfferNow {
   readonly typeLabel: string;
   /** Live records of the company without a number. */
   readonly count: number;
-  readonly first: string;
-  readonly last: string;
+  /** Null for who may not see the number. */
+  readonly first: string | null;
+  readonly last: string | null;
 }
 export type LeftOutReason = 'stage' | 'approval' | 'changed' | 'refused';
 export interface NumberingDone {
@@ -70,7 +75,8 @@ export interface NumberingDone {
 }
 export interface RecordNumberingGateway {
   /** Null where nothing is to be numbered, or the type is not. Whoever may
-   * not edit these records is told so before anything is counted. */
+   * not edit these records, or sees only their own of them, is told so before
+   * anything is counted: the numbers are given to every record there is. */
   offer(
     view: RequestRuntimeView,
     entityId: string,
@@ -108,6 +114,8 @@ const reasonOf = (error: unknown): LeftOutReason | null => {
             e.code === 'MODULE_RECORD_KEPT'
           ? 'stage'
           : 'refused';
+    // No right to this one record: it is left out, and the press goes on.
+    if (e instanceof SemanticOperationPolicyDeniedError) return 'refused';
     e = (e as { cause?: unknown }).cause;
   }
   return null;
@@ -115,6 +123,7 @@ const reasonOf = (error: unknown): LeftOutReason | null => {
 
 export function createRecordNumberingGateway(options: {
   readonly pool: Pool;
+  readonly policy: CurrentPolicyGateway;
   readonly operationGateway: SemanticOperationGateway;
   readonly mediation: SemanticOperationMediationAuthority;
   readonly release: (releaseId: string) => Promise<{
@@ -122,7 +131,7 @@ export function createRecordNumberingGateway(options: {
     readonly definition: unknown;
   }>;
 }): RecordNumberingGateway {
-  const { pool, operationGateway, mediation } = options;
+  const { pool, policy, operationGateway, mediation } = options;
 
   /**
    * The type, and two companies that are not the same question: `company`, whose
@@ -195,6 +204,7 @@ export function createRecordNumberingGateway(options: {
 
   const mayGive = async (
     view: RequestRuntimeView,
+    entityId: string,
     operationId: string,
     company: string | null,
   ) =>
@@ -202,7 +212,11 @@ export function createRecordNumberingGateway(options: {
       view,
       [operationId],
       company,
-    )) === 'eligible';
+    )) === 'eligible' &&
+    // READ-SCOPE-1: the press goes over everybody's records.
+    !(await ownRecordsFor(policy, view, company ? [company] : [])).has(
+      entityId,
+    );
 
   /**
    * The next records to try, oldest first by the time of their first history
@@ -358,8 +372,17 @@ export function createRecordNumberingGateway(options: {
       const type = await typeOf(view, entityId, asked);
       if (!type) return null;
       const { field, update, entity, label, company, series } = type;
-      if (!(await mayGive(view, update.operationId, company)))
+      if (!(await mayGive(view, entityId, update.operationId, company)))
         return 'notAllowed';
+      const unseen = await fieldsWithheldFrom(
+        policy,
+        view,
+        [field.fieldId],
+        undefined,
+        company ? [company] : [],
+      );
+      const told = (number: bigint) =>
+        unseen.has(field.fieldId) ? null : numberText(field, number);
       const { count, next } = await read(view, (client) =>
         withModuleRuntimeRole(client, async () => {
           const { rows } = await client.query<{ n: string }>(
@@ -381,8 +404,8 @@ export function createRecordNumberingGateway(options: {
         : {
             typeLabel: label,
             count,
-            first: numberText(field, next),
-            last: numberText(field, next + BigInt(count) - 1n),
+            first: told(next),
+            last: told(next + BigInt(count) - 1n),
           };
     },
     async give(
@@ -394,7 +417,7 @@ export function createRecordNumberingGateway(options: {
         : null;
       if (!type) return 'unavailable';
       const { field, update, entity, company } = type;
-      if (!(await mayGive(view, update.operationId, company)))
+      if (!(await mayGive(view, ask.entityId, update.operationId, company)))
         return 'notAllowed';
       const { series } = type;
       const rows = await following(view, entity, field, company, ask.after);

@@ -778,6 +778,7 @@ export function composeServingGateways(
   // NUMBER-OWN-1: numbers for records from before their type was numbered.
   const recordNumbers = createRecordNumberingGateway({
     pool: runtimePool,
+    policy,
     operationGateway,
     mediation: operationMediation,
     release: async (releaseId) => (await servingFor(releaseId)).openItems(),
