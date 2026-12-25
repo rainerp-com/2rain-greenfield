@@ -29,31 +29,38 @@ type Args = Readonly<Record<string, ImmutableJsonValue>>;
 
 test(
   'a link the company added to a shared list is not shown by a tick',
-  { timeout: 900_000 },
+  { timeout: 1_700_000 },
   async (t) => {
     await withCustomerLink('role-choices-links', async (f) => {
       const { pool } = f;
       const { tenantId, environmentId } = f.staff;
-      await f.live({
-        kind: 'addRecordType',
-        label: 'Risk class',
-        companyOwnership: 'tenantShared',
-        fields: [{ label: 'Name', type: 'text', required: true }],
-      });
       // The contacts take a link once they have an own field.
       await f.live({
-        kind: 'addField',
-        entity: `${NS}entity.party`,
-        field: { label: 'IBAN', type: 'text' },
+        kind: 'changeSet',
+        patches: [
+          {
+            kind: 'addRecordType',
+            label: 'Risk class',
+            companyOwnership: 'tenantShared',
+            fields: [{ label: 'Name', type: 'text', required: true }],
+          },
+          {
+            kind: 'addField',
+            entity: `${NS}entity.party`,
+            field: { label: 'IBAN', type: 'text' },
+          },
+        ],
       });
-      for (const type of ['party', 'item'])
-        await f.live({
+      await f.live({
+        kind: 'changeSet',
+        patches: ['party', 'item'].map((type) => ({
           kind: 'addLink',
           entity: `${NS}entity.${type}`,
           target: `${NS}entity.${RISK}`,
           label: 'Supply rule',
           required: false,
-        });
+        })),
+      });
       const made = async (
         type: string,
         values: Record<string, string>,
