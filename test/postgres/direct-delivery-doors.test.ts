@@ -227,7 +227,7 @@ test(
 
           await t.test('two people add to one order', async () => {
             const item = await w.item('SHELL');
-            const job = await d.job('Job Q', [[item, '8', true]]);
+            const job = await d.job('Job Q', [[item, '20', true]]);
             const order = await w.order('Order Q', [], true);
             for (let round = 0; round < 2; round += 1)
               assert.deepEqual(
@@ -248,6 +248,23 @@ test(
                 ),
                 ['saved', 'saved', 'saved', 'saved'],
               );
+            // One line for the customer and one for the shelf, at one moment:
+            // whoever comes second sees the first.
+            const other = await d.job('Job Q2', [[item, '8', false]]);
+            for (let round = 0; round < 5; round += 1) {
+              const mixed = await w.order(`Order Q${String(round)}`, [], true);
+              const said = (
+                await Promise.allSettled(
+                  [job.lines[0]!, other.lines[0]!].map((line, k) =>
+                    w.orderLine(mixed.recordId, k + 1, item, '1', line),
+                  ),
+                )
+              ).flatMap((one) =>
+                one.status === 'rejected' ? [String(one.reason)] : [],
+              );
+              assert.equal(said.length, 1, 'an order has two addresses');
+              assert.match(said[0]!, /has one address/u);
+            }
           });
 
           await t.test(

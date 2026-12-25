@@ -370,7 +370,12 @@ export async function afterItsArrival(
   instant: string,
 ): Promise<string> {
   const from = lines.flatMap(({ deliveredWith }) => deliveredWith ?? []);
-  if (!from.length && !sendsBack) return instant;
+  // Only an application with such a delivery can undo one: any other return to
+  // a supplier asks nothing more than before.
+  const undoes =
+    sendsBack &&
+    storage.relations.some((r) => r.relationId.endsWith('_delivered_with'));
+  if (!from.length && !undoes) return instant;
   const movement = storage.entities.find((e) => e.factStorage);
   const column = (local: string) =>
     quote(
@@ -386,7 +391,7 @@ export async function afterItsArrival(
       ctx.tenantId,
       ctx.environmentId,
       from,
-      sendsBack ? lines.map(({ itemId }) => itemId) : [],
+      undoes ? lines.map(({ itemId }) => itemId) : [],
     ],
   );
   const came = rows[0]?.at;

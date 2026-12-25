@@ -330,6 +330,42 @@
           "expected": "kind: 'over'"
         }
       ]
+    },
+    {
+      "name": "direct-order-lock",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "Two people who add to one order at one moment see each other: otherwise a line for the customer and one for the shelf share an order, and one of them goes to the wrong door.",
+      "original": "  await lockDirectOrder(client, storage, {\n",
+      "replacement": "  if (input.recordId === '')\n  await lockDirectOrder(client, storage, {\n",
+      "test": {
+        "files": ["test/postgres/direct-delivery-doors.test.ts"],
+        "namePattern": "^DROP-SHIP-1: every way to goods that go straight to the customer$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/direct-delivery-doors.test.ts",
+          "name": "two people add to one order",
+          "expected": "an order has two addresses"
+        }
+      ]
+    },
+    {
+      "name": "direct-undo-one-instant",
+      "file": "packages/postgres-provider/src/document-stock-cost-inputs.ts",
+      "claim": "The undo books the goods in from the customer before they go back to the supplier: on one instant a random ID would decide, and the cost with it.",
+      "original": "  if (!from.length && !undoes) return instant;",
+      "replacement": "  if (!from.length || undoes) return instant;",
+      "test": {
+        "files": ["test/unit/direct-delivery.test.ts"],
+        "namePattern": "^DROP-SHIP-1: goods go back to the supplier after they came back from the customer, also on one tick$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/direct-delivery.test.ts",
+          "name": "DROP-SHIP-1: goods go back to the supplier after they came back from the customer, also on one tick",
+          "expected": "both halves of an undo share an instant"
+        }
+      ]
     }
   ]
 }
