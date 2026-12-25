@@ -1466,7 +1466,7 @@ export function renderReleaseDiff(input: {
     );
     if (printsLinkedRecords(revision))
       lines.push(
-        'Reads linked records with the rights of the person who makes the paper. What that person may not see is named to them first and left out only when they agree. A paper already made does not change when those records do.',
+        'Reads linked records with the rights of the person who makes the paper. What that person may not see is named to them first and left out only when they agree. A paper already made does not change when those records do; a customer can no longer sign or answer it once they have changed.',
       );
     for (const block of revision.layout) {
       if (block.kind === 'table') {

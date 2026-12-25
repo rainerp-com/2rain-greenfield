@@ -799,7 +799,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
           this.queryGateway,
           preview,
           deadline.signal,
-          openItems().definition,
+          () => openItems().definition,
         ),
         brand: await this.companyBrand.resolve(view, target.companyId, context),
       }),

@@ -3422,7 +3422,7 @@ export function documentTemplatePromptLines(
       .map(({ fieldId, label }) => `${fieldId} ${JSON.stringify(label)}`)
       .join(', ');
   return [
-    'Document template targets (addDocumentTemplateRevision, retireDocumentTemplate):',
+    'Document template targets (addDocumentTemplateRevision, retireDocumentTemplate); the columns of linked records, and of what stands under each, are the fields listed with their own record type:',
     ...listed.flatMap((target) => [
       `- ${target.entityId} — ${JSON.stringify(target.label)}`,
       ...target.queries.map(
@@ -3440,13 +3440,11 @@ export function documentTemplatePromptLines(
         (table) =>
           `  Line table ${table.relationId} (query ${table.queryId}) ${JSON.stringify(table.label)}: ${fields(table.fields)}`,
       ),
-      ...(target.linked ?? []).flatMap((table) => [
-        `  Linked records ${table.relationId} (query ${table.queryId}) ${JSON.stringify(table.label)}: ${fields(table.fields)}`,
-        ...table.lines.map(
-          (line) =>
-            `    Under each: ${line.relationId} (query ${line.queryId}) ${JSON.stringify(line.label)}: ${fields(line.fields)}`,
-        ),
-      ]),
+      // The columns are not repeated: each stands with its own record type.
+      ...(target.linked ?? []).map(
+        (table) =>
+          `  Linked records ${table.relationId} (${table.queryId})${table.lines.length ? `; under each ${table.lines.map((line) => `${line.relationId} (${line.queryId})`).join(', ')}` : ''}`,
+      ),
       ...target.templates.map((revision) => {
         const linked = (target.linkedPublications ?? []).some(
           (link) => link.revisionId === revision.revisionId,

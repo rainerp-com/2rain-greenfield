@@ -216,7 +216,8 @@ export async function readDocumentTemplateSources(
   gateway: SemanticQueryGateway,
   preview: boolean,
   signal: AbortSignal,
-  definition: unknown,
+  /** Parsed only for a paper of linked records. */
+  definition: () => unknown,
 ) {
   const used: DocumentQuerySource[] = [];
   const read = async (
@@ -320,7 +321,7 @@ export async function readDocumentTemplateSources(
     signal,
     // The release this view is pinned to, parsed when it was loaded; only v6
     // has these blocks.
-    definition: definition as PaperDefinition,
+    definition: definition() as PaperDefinition,
     used,
   });
   const output = await materializeDocumentTemplate(
