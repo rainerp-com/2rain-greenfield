@@ -86,11 +86,21 @@ test(
             ),
             /stockOpening\.notOpen/u,
           );
-          await openStockDifferences(w.pool, true, 'openingStock');
-          await refused(step, /no account for opening balances yet/u);
-          await account();
           assert.deepEqual(await net(), []);
         });
+        await openStockDifferences(w.pool, true, 'openingStock');
+
+        await t.test(
+          'without the account nothing posts, in words',
+          async () => {
+            const { step } = await opening([
+              { item: pump, physical: '10', cost: '12.50' },
+            ]);
+            await refused(step, /no account for opening balances yet/u);
+            assert.deepEqual(await net(), []);
+          },
+        );
+        await account();
 
         const first = await opening([
           { item: pump, physical: '10', cost: 'CAD 12.50' },
