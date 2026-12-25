@@ -194,6 +194,10 @@ function madeRefusal(
       // SALES-TAX-T3A: the refusal itself names the line.
       if (plain) break;
       return `${nothing} A line of the ${type} has no tax code. Give the line it comes from its tax code; ${again}.`;
+    case 'openItem.lineTaxAnswer':
+      // SALES-TAX-T4A: the refusal itself says which line, and why.
+      if (plain) break;
+      return `${nothing} The tax rules have no answer for a line of the ${type}. Open the draft ${type}: it says which line and what is missing; ${again}.`;
     default:
   }
   const tax =

@@ -199,12 +199,12 @@ DECLARE
 
 -- The rule that counts on one day among those entered up to `entered` (null:
 -- all of them); no row when none does.
-CREATE FUNCTION north_star_internal.tax_rule_on(company uuid, kind text, place text, point date, entered timestamptz)
+CREATE FUNCTION north_star_internal.tax_rule_on(company uuid, asked_kind text, asked_place text, point date, entered timestamptz)
 RETURNS TABLE (rule_id uuid, effective_from date, code text)
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT r.rule_id, r.effective_from, c.code FROM (SELECT * FROM platform.tax_rules x
       WHERE (x.tenant_id, x.environment_id, x.company_id, x.jurisdiction_id, x.kind_key) =
-          (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, place, lower(btrim(kind)))
+          (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, asked_place, lower(btrim(asked_kind)))
         AND x.effective_from <= point AND (entered IS NULL OR x.recorded_at <= entered)
       ORDER BY x.version DESC LIMIT 1) r
     LEFT JOIN platform.tax_catalog_codes c USING (tenant_id, environment_id, code_id)
@@ -461,5 +461,3 @@ DO $access$ DECLARE tab text; routine text; BEGIN
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, north_star_runtime, north_star_module_runtime', routine); END LOOP; END $access$;
 GRANT EXECUTE ON FUNCTION platform.open_item_tax_answers(uuid,text,uuid,uuid), platform.open_item_keep_tax_rules(uuid,uuid,uuid),
   platform.tax_rules_read(uuid), platform.document_tax_reasons(uuid,text,uuid) TO north_star_runtime;
--- Asked by the review and the issue while they read the draft itself.
-GRANT EXECUTE ON FUNCTION platform.open_item_tax_answers(uuid,text,uuid,uuid) TO north_star_module_runtime;

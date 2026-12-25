@@ -69,10 +69,10 @@ test('SALES-TAX-T4A clicks', { timeout: 900_000 }, async (t) => {
           on: Page = page,
         ) => {
           await on.getByLabel(/^Kind of line/u).fill(kind!);
-          await on.getByLabel('Place', { exact: true }).selectOption({
+          await on.locator('select[name=place]').selectOption({
             label: place!,
           });
-          await on.getByLabel('Tax code', { exact: true }).selectOption(code!);
+          await on.locator('select[name=answer]').selectOption(code!);
           await on.getByLabel('First day this rule counts').fill(from!);
           await on.getByRole('button', { name: 'Look at it' }).click();
           await on.waitForLoadState('load');
@@ -170,7 +170,8 @@ test('SALES-TAX-T4A clicks', { timeout: 900_000 }, async (t) => {
                   .fill(kind!);
               await form
                 .getByRole('button', { name: 'Preview change' })
-                .click();
+                // The whole application is compiled before the preview.
+                .click({ timeout: 240_000 });
               await page.waitForLoadState('load');
               const preview = await page.locator('body').innerText();
               for (const sentence of [

@@ -463,6 +463,13 @@ function decimal(value: bigint, scale: number): string {
   return `${negative ? '-' : ''}${whole}${scale > 0 ? `.${fraction}` : ''}`;
 }
 
+/** A drafted line as a refusal names it. */
+interface NamedLine {
+  readonly record_id: string;
+  readonly name: string | null;
+  readonly number: string | null;
+}
+
 /** A line as the tax assessment takes it (TAX-2). */
 interface TaxLine {
   readonly lineId: string;
@@ -1691,7 +1698,6 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     { context, view }: Pick<IssueReviewRequest, 'context' | 'view'>,
     binding: OpenItemIssueBinding,
     item: ItemStorage,
-    company: string,
     recordId: string,
     row: Row,
     expectedLineSetDigest?: unknown,
@@ -1702,6 +1708,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     let taxLines: TaxLine[] = [];
     let lineRows: readonly { record_id: string; revision: string }[] = [];
     let lineSetDigest: string | undefined;
+    let named: readonly NamedLine[] = [];
     if (item.lines) {
       const lineEntity = this.#storage.entity(binding.item.lines!.entityId);
       const lineText = (fieldId: string | undefined) =>
@@ -1746,6 +1753,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       }
       if (lines.rows.length === 0) return refused('openItem.noLines');
       lineRows = lines.rows;
+      named = lines.rows;
       total = 0n;
       for (const line of lines.rows) {
         const amount = units(line.amount, scale);
@@ -1762,32 +1770,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       // TAX-2: every line names its code from its STORED field; a blank
       // code refuses by name and is never taxed as nothing. SALES-TAX-T3A: a
       // credit of invoice lines names none, the database reads the invoice's.
-      // SALES-TAX-T4A: on a type with tax rules one database check answers for
-      // every line, however it arrived, and says why where it cannot.
-      const answered = tax?.rules
-        ? await taxAnswers(
-            client,
-            view,
-            binding.item.entityId,
-            recordId,
-            company,
-          )
-        : undefined;
-      if (answered) {
-        const words = taxAnswerRefusal(
-          [...lines.rows]
-            .sort(byLineNumber)
-            .flatMap(({ record_id, name, number }) => {
-              const answer = answered.get(record_id);
-              return answer ? [{ name, number, answer }] : [];
-            }),
-        );
-        if (answered.size !== lines.rows.length)
-          return refused('openItem.linesChanged');
-        if (words) return refusedInWords('openItem.lineTaxAnswer', words);
-      }
+      // SALES-TAX-T4A: with tax rules a blank code is theirs to answer.
       const blank =
-        tax?.fromInvoice || answered
+        tax?.fromInvoice || tax?.rules
           ? []
           : lines.rows
               .filter((line) => tax && !line.tax_code?.trim())
@@ -1800,8 +1785,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         );
       if (tax && !tax.fromInvoice)
         taxLines = lines.rows.map((line) => {
-          const code =
-            answered?.get(line.record_id)?.code ?? (line.tax_code ?? '').trim();
+          const code = (line.tax_code ?? '').trim();
           const exemption = lineExemptions(
             line.record_id,
             line.exemption_reason,
@@ -1842,7 +1826,57 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           )
         ).rows[0]
       : undefined;
-    return { row, total, stored, taxLines, lineRows, lineSetDigest };
+    return { row, total, stored, taxLines, lineRows, lineSetDigest, named };
+  }
+
+  /**
+   * SALES-TAX-T4A: on a type with tax rules one database check answers for
+   * every line of the draft just read, however it arrived, and says why where
+   * it cannot. The header is locked, and no rule of the company is entered
+   * from here until the transaction ends.
+   */
+  async #byTaxRules<
+    T extends {
+      readonly taxLines: readonly TaxLine[];
+      readonly named: readonly NamedLine[];
+    },
+  >(
+    client: PoolClient,
+    view: Execution['view'],
+    binding: OpenItemIssueBinding,
+    company: string,
+    recordId: string,
+    draft: T,
+  ): Promise<T> {
+    if (!binding.tax?.rules) return draft;
+    const answers = await taxAnswers(
+      client,
+      view,
+      binding.item.entityId,
+      recordId,
+      company,
+    );
+    const lines = [...draft.named].sort(byLineNumber).map((line) => ({
+      ...line,
+      answer: answers.get(line.record_id),
+    }));
+    if (answers.size !== lines.length || lines.some((line) => !line.answer))
+      return refused('openItem.linesChanged');
+    const words = taxAnswerRefusal(
+      lines.map(({ name, number, answer }) => ({
+        name,
+        number,
+        answer: answer!,
+      })),
+    );
+    if (words) return refusedInWords('openItem.lineTaxAnswer', words);
+    return {
+      ...draft,
+      taxLines: draft.taxLines.map((line) => ({
+        ...line,
+        code: answers.get(line.lineId)!.code!,
+      })),
+    };
   }
 
   /** STEPS-2 (c): told beside the review by a list that issues. */
@@ -2279,7 +2313,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       async (client) => {
         // Line writers lock their parent FOR SHARE. Hold the conflicting header lock
         // through the preview so its SQL plan and this revision set describe one draft.
-        const draft = await withModuleRuntimeRole(client, async () => {
+        const drafted = await withModuleRuntimeRole(client, async () => {
           const row = (
             await client.query<Row>(
               `SELECT * FROM ${item.table} WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3 AND ${item.company}=$4 AND archived_at IS NULL FOR NO KEY UPDATE`,
@@ -2298,13 +2332,20 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             request,
             binding,
             item,
-            company,
             recordId,
             row,
           );
         });
-        if (!draft) return undefined;
-        const owner = String(draft.row[unquote(item.company)]);
+        if (!drafted) return undefined;
+        const owner = String(drafted.row[unquote(item.company)]);
+        const draft = await this.#byTaxRules(
+          client,
+          view,
+          binding,
+          owner,
+          recordId,
+          drafted,
+        );
         goods = await this.#returnedQuantity(
           client,
           request,
@@ -3199,7 +3240,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     // Header lock first; a line writer takes the header FOR SHARE before its
     // line (the parent guard), so the line set is frozen from here on, and
     // no line is ever locked after a header.
-    const header = await withModuleRuntimeRole(client, async () => {
+    const read = await withModuleRuntimeRole(client, async () => {
       const row = await this.#lock(
         client,
         request,
@@ -3216,12 +3257,19 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         request,
         binding,
         item,
-        prepared.company,
         prepared.recordId,
         row,
         prepared.arguments.lineSetDigest,
       );
     });
+    const header = await this.#byTaxRules(
+      client,
+      request.view,
+      binding,
+      prepared.company,
+      prepared.recordId,
+      read,
+    );
     const twice = await this.#costedTwice(
       client,
       request.view,

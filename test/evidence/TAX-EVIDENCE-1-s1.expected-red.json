@@ -282,7 +282,7 @@
     {
       "name": "tax-release-fence",
       "claim": "A review is bound to the release AND fence it was reviewed under.",
-      "file": "db/migrations/0296_tax_settings.sql",
+      "file": "db/migrations/0304_tax_rules.sql",
       "original": "WHERE (tenant_id, environment_id, release_id, fence) = (t, e, r.release_id, r.fence) FOR SHARE;",
       "replacement": "WHERE (tenant_id, environment_id, release_id) = (t, e, r.release_id) FOR SHARE;",
       "test": {
@@ -299,7 +299,7 @@
     {
       "name": "tax-review-single-use",
       "claim": "A review is confirmed at most once.",
-      "file": "db/migrations/0296_tax_settings.sql",
+      "file": "db/migrations/0304_tax_rules.sql",
       "original": "AND consumed_at IS NULL FOR UPDATE;",
       "replacement": "FOR UPDATE;",
       "test": {
@@ -316,7 +316,7 @@
     {
       "name": "tax-review-digest",
       "claim": "A confirm applies only the exact digest that was reviewed.",
-      "file": "db/migrations/0296_tax_settings.sql",
+      "file": "db/migrations/0304_tax_rules.sql",
       "original": "IF NOT FOUND OR r.digest IS DISTINCT FROM reviewed_digest THEN",
       "replacement": "IF NOT FOUND THEN",
       "test": {
@@ -333,7 +333,7 @@
     {
       "name": "tax-review-principal",
       "claim": "Only the reviewing principal confirms a review.",
-      "file": "db/migrations/0296_tax_settings.sql",
+      "file": "db/migrations/0304_tax_rules.sql",
       "original": "WHERE (tenant_id, environment_id, review_id, principal_id) = (t, e, review, p);",
       "replacement": "WHERE (tenant_id, environment_id, review_id) = (t, e, review);",
       "test": {
@@ -499,7 +499,7 @@
     {
       "name": "tax-confirm-live-grant",
       "claim": "The write grant is re-checked at confirm, so a grant revoked after the review refuses.",
-      "file": "db/migrations/0296_tax_settings.sql",
+      "file": "db/migrations/0304_tax_rules.sql",
       "original": "  IF NOT north_star_internal.tax_may_write(r.action, r.proposal) THEN",
       "replacement": "  IF false THEN",
       "test": {
@@ -521,7 +521,7 @@
     {
       "name": "tax-review-size",
       "claim": "A reviewed proposal is at most 16 KiB.",
-      "file": "db/migrations/0296_tax_settings.sql",
+      "file": "db/migrations/0304_tax_rules.sql",
       "original": "octet_length(proposal::text) <= 16384",
       "replacement": "octet_length(proposal::text) <= 1048576",
       "test": {
@@ -594,8 +594,8 @@
     {
       "name": "tax-company-live-review",
       "claim": "A registration for a company that is not a live legal entity is refused at review.",
-      "file": "db/migrations/0296_tax_settings.sql",
-      "original": "  IF requested_action = 'putRegistration' AND NOT proposal ? 'registrationId'\n     AND NOT north_star_internal.tax_company_live((proposal->>'companyId')::uuid, false) THEN\n    RAISE EXCEPTION 'tax.companyUnavailable'; END IF;\n",
+      "file": "db/migrations/0304_tax_rules.sql",
+      "original": "  IF (requested_action = 'putRule' OR requested_action = 'putRegistration' AND NOT proposal ? 'registrationId')\n     AND NOT north_star_internal.tax_company_live((proposal->>'companyId')::uuid, false) THEN\n    RAISE EXCEPTION 'tax.companyUnavailable'; END IF;\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/tax-catalog.test.ts"]

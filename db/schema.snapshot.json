@@ -150086,12 +150086,12 @@
     {
       "schema": "north_star_internal",
       "name": "tax_rule_on",
-      "identity_arguments": "company uuid, kind text, place text, point date, entered timestamp with time zone",
+      "identity_arguments": "company uuid, asked_kind text, asked_place text, point date, entered timestamp with time zone",
       "kind": "f",
       "language": "sql",
       "owner": "postgres",
       "result_type": "TABLE(rule_id uuid, effective_from date, code text)",
-      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.tax_rule_on(company uuid, kind text, place text, point date, entered timestamp with time zone)\n RETURNS TABLE(rule_id uuid, effective_from date, code text)\n LANGUAGE sql\n STABLE\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\n  SELECT r.rule_id, r.effective_from, c.code FROM (SELECT * FROM platform.tax_rules x\n      WHERE (x.tenant_id, x.environment_id, x.company_id, x.jurisdiction_id, x.kind_key) =\n          (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, place, lower(btrim(kind)))\n        AND x.effective_from <= point AND (entered IS NULL OR x.recorded_at <= entered)\n      ORDER BY x.version DESC LIMIT 1) r\n    LEFT JOIN platform.tax_catalog_codes c USING (tenant_id, environment_id, code_id)\n$function$\n",
+      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.tax_rule_on(company uuid, asked_kind text, asked_place text, point date, entered timestamp with time zone)\n RETURNS TABLE(rule_id uuid, effective_from date, code text)\n LANGUAGE sql\n STABLE\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\n  SELECT r.rule_id, r.effective_from, c.code FROM (SELECT * FROM platform.tax_rules x\n      WHERE (x.tenant_id, x.environment_id, x.company_id, x.jurisdiction_id, x.kind_key) =\n          (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company, asked_place, lower(btrim(asked_kind)))\n        AND x.effective_from <= point AND (entered IS NULL OR x.recorded_at <= entered)\n      ORDER BY x.version DESC LIMIT 1) r\n    LEFT JOIN platform.tax_catalog_codes c USING (tenant_id, environment_id, code_id)\n$function$\n",
       "security_definer": false,
       "leakproof": false,
       "strict": false,
@@ -172112,7 +172112,7 @@
     {
       "schema": "north_star_internal",
       "name": "tax_rule_on",
-      "identity_arguments": "company uuid, kind text, place text, point date, entered timestamp with time zone",
+      "identity_arguments": "company uuid, asked_kind text, asked_place text, point date, entered timestamp with time zone",
       "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "EXECUTE",
@@ -178937,15 +178937,6 @@
       "identity_arguments": "supplier text, operation text, request_key uuid, rows jsonb, withdrawn uuid[]",
       "grantor": "postgres",
       "grantee": "postgres",
-      "privilege_type": "EXECUTE",
-      "is_grantable": false
-    },
-    {
-      "schema": "platform",
-      "name": "open_item_tax_answers",
-      "identity_arguments": "released uuid, entity text, item_id uuid, company uuid",
-      "grantor": "postgres",
-      "grantee": "north_star_module_runtime",
       "privilege_type": "EXECUTE",
       "is_grantable": false
     },

@@ -14,7 +14,12 @@ import {
 } from '../../packages/canonical-model/src/tax-answer-words.js';
 import { hireInvoices, publishedEarlier } from '../helpers/hire-invoices.js';
 import { controls, DAY, withHires, words } from '../helpers/rate-hires.js';
-import { INVOICE, salesTax, TAX_ON } from '../helpers/sales-tax-world.js';
+import {
+  atOnce,
+  INVOICE,
+  salesTax,
+  TAX_ON,
+} from '../helpers/sales-tax-world.js';
 import {
   HANDED_OVER,
   HIRE_TYPE,
@@ -259,7 +264,7 @@ test(
             party,
             DATE,
             lines.map(({ code }) => ({
-              amount: '100.00',
+              amount: '100',
               ...(code && { code }),
             })),
           );
@@ -306,6 +311,27 @@ test(
               '10.00',
               '110.00',
             ]);
+          },
+        );
+
+        await t.test(
+          'a rule entered while an invoice is being issued waits for it',
+          async () => {
+            const invoice = await typed([{ kind: 'Fee' }], 'Place 1');
+            const { confirm } = await tax.press(INVOICE, invoice);
+            const scope = books.scope as [string, string, string];
+            assert.deepEqual(
+              await atOnce(pool, scope, confirm, () =>
+                rules.enter('Fee', 'NONE'),
+              ),
+              ['done', 'done', 0],
+            );
+            assert.deepEqual(
+              (await figures(invoice)).slice(0, 3),
+              ['100.00', '10.00', '110.00'],
+              'a rule entered meanwhile reached an invoice under way',
+            );
+            await rules.enter('Fee', 'ONLY-A');
           },
         );
 

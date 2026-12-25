@@ -1,0 +1,10 @@
+{
+  "packet": "SALES-TAX-T4A",
+  "rationale": {
+    "unobserved": "SALES-TAX-T4A lets the company's own tax rules name the code of each line of its own invoice type (`documentTaxes[].rules`, and in it the fields of billed record types that say a place, `sources`). An owner turns it on in Customize; no first-party sample declares it, and its absence is every shipped tax declaration. Its form, refusals and the approver's words are exercised in test/unit/tax-rules-form.test.ts, its amounts, places, reasons and changed rules on PostgreSQL in test/postgres/sales-tax-rules.test.ts, and by clicking in test/postgres/sales-tax-rules-clicks.test.ts."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentTaxes[].rules.$presence",
+    "authoredLanguage:$.documentTaxes[].rules.sources.$presence"
+  ]
+}
