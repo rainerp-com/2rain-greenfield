@@ -47,7 +47,7 @@ const totalOf = (due: Extract<VoidDue, { status: 'ready' }>) => {
 export function voidDueHtml(due: VoidDue): string {
   if (due.status === 'none') return '';
   if (due.status === 'notShown')
-    return '<p data-void-due="not-shown">Work on this document would become due to be billed again. Its lines are not shown to you, because you may not read all of them.</p>';
+    return '<p data-void-due="not-shown">Work on this document may become due to be billed again. Its lines cannot be shown to you: you may not read all of them, or they could not be read just now.</p>';
   return (
     `<section data-void-due="ready"><h2>What would be due to be billed again</h2><table><thead><tr><th scope="col">Line</th><th scope="col">Amount before tax</th></tr></thead><tbody>${due.lines
       .map(
@@ -129,11 +129,16 @@ export function voidSaidPanel(input: {
 
 /** On the page of the record whose work it was. */
 export function letGoPanel(
-  found: readonly LetGo[] | null,
+  /** Null: there is some that this person may not read; undefined: not read. */
+  found: readonly LetGo[] | null | undefined,
   hrefOf: (one: LetGo) => string | null,
 ): string {
   const section = (body: string) =>
     `<section class="panel" aria-label="Not to be billed" data-let-go><h2>Not to be billed</h2>${body}</section>`;
+  if (found === undefined)
+    return section(
+      '<p>Whether work of this record was left as not to be billed cannot be shown now. Try again.</p>',
+    );
   if (found === null)
     return section(
       '<p>Some work of this record is on a voided invoice you may not read, so whether it is billed again cannot be shown to you.</p>',

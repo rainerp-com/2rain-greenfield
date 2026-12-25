@@ -5605,7 +5605,7 @@ async function itemVoidPanels(
         })
       : '<section class="panel" aria-label="Void"><h2>Void</h2><p>Why this was voided cannot be shown now. Try again.</p></section>';
   }
-  const letGo = await read.letGo(view, company, record).catch(() => null);
+  const letGo = await read.letGo(view, company, record).catch(() => undefined);
   return (
     html +
     letGoPanel(
@@ -10879,14 +10879,17 @@ async function submitSurfaceRuntimeIntentInContext(
       )) !== 'eligible'
     )
       return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
-    const due = (await gateways.itemVoids
-      ?.due(
-        view,
-        binding.query.sourceEntityId,
-        company,
-        submission.recordId ?? '',
-      )
-      .catch(() => undefined)) ?? { status: 'none' as const };
+    // Unread is never "nothing": the choice is asked all the same.
+    const due = gateways.itemVoids
+      ? await gateways.itemVoids
+          .due(
+            view,
+            binding.query.sourceEntityId,
+            company,
+            submission.recordId ?? '',
+          )
+          .catch(() => ({ status: 'notShown' as const }))
+      : { status: 'none' as const };
     const answer = voidArguments(submission);
     if (!answer || (due.status !== 'none' && !answer.again))
       return renderVoidQuestion(

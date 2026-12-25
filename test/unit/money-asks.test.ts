@@ -243,7 +243,7 @@ test('the page: each line, their sum, and whoever may not read them is told so',
   assert.match(text, /One line was typed by hand/u);
   assert.match(
     visibleText(voidDueHtml({ status: 'notShown' })),
-    /not shown to you/u,
+    /cannot be shown to you/u,
   );
   assert.doesNotMatch(
     voidQuestionHtml({

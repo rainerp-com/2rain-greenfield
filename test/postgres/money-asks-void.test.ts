@@ -407,13 +407,17 @@ test('a void asks', { timeout: 900_000 }, (t) =>
           page.setDefaultTimeout(20_000);
           const main = page.locator('main').first();
           const press = async (name: string) => {
-            const button = main.getByRole('button', { name, exact: true });
+            // Also one that is kept behind the page's "More" menu.
+            const named = page
+              .locator('button')
+              .filter({ hasText: new RegExp(`^\\s*${name}\\s*$`, 'u') });
+            const button = main.locator(named);
             if (!(await button.isVisible()))
               await main
                 .locator('details')
-                .filter({ has: button })
+                .filter({ has: named })
                 .locator('summary')
-                .first()
+                .last()
                 .click();
             await Promise.all([page.waitForLoadState('load'), button.click()]);
           };
