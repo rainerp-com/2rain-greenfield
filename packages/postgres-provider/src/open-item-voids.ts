@@ -22,8 +22,15 @@ import {
   decimalUnits,
   unitsDecimal,
 } from '../../canonical-model/src/line-stock.js';
+import {
+  laterSharesStand,
+  voidReadsOf,
+  type StandsScope,
+} from './billed-stands.js';
 import { documentPressFactory } from './document-send.js';
 import { heldAboveWorth } from './held-worth.js';
+import { counterpartyLockText } from './issue-locks.js';
+import { OpenItemStorage } from './open-item-capability-executor.js';
 import {
   billedTo,
   cell,
@@ -38,6 +45,19 @@ export const BILL_AGAIN_FACTORY = documentPressFactory({
   entityOf: (definition) => definition.billAgain?.entityId,
   accepts: (_definition, said) => BillAgainArguments.safeParse(said).success,
   confirmed: (input) => input,
+  // BILLED-STANDS-1: it frees a share of an agreed price as a void does, so it
+  // asks the same question first: shares are taken back last first.
+  stands: {
+    reads: voidReadsOf,
+    refusal: (scope, { entityId, recordId }, mayOpen) =>
+      laterSharesStand(
+        scope,
+        recordId,
+        () => inCustomersTurn(scope, entityId, recordId),
+        { company: () => Promise.resolve(scope.company), mayOpen },
+        'this is billed again',
+      ),
+  },
   async write(client, grant, recordId) {
     const { rows } = await client.query<{
       result: { readonly revision: number; readonly reason: string };
@@ -49,6 +69,33 @@ export const BILL_AGAIN_FACTORY = documentPressFactory({
     return { revision, metadata: {}, facts: { billAgain: reason } };
   },
 });
+
+/** The turn of the invoice's customer, before the invoice's row is locked, as
+ * a void and an Issue take it. */
+async function inCustomersTurn(
+  { client, storage, view, company }: StandsScope,
+  entityId: string,
+  recordId: string,
+): Promise<void> {
+  const item = voidOf(
+    parsePinnedOperationCatalog(view.projections.operation.payload),
+    entityId,
+  )?.item;
+  if (!item) throw new Error(`no void is released for ${entityId}`);
+  const at = new OpenItemStorage(storage).item(item);
+  const scope = trustedContextForRequestRuntimeView(view);
+  const { rows } = await client.query<{ party: string | null }>(
+    `SELECT ${at.counterparty}::text AS party FROM ${at.table}
+      WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+    [scope.tenantId, scope.environmentId, recordId],
+  );
+  const party = rows[0]?.party;
+  if (typeof party === 'string')
+    await client.query(
+      'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+      [counterpartyLockText(scope, company, party)],
+    );
+}
 
 /** One line of an invoice that its void makes due again. */
 export interface DueAgain {

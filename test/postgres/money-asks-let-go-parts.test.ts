@@ -11,7 +11,12 @@ import test from 'node:test';
 import { shares, types } from '../helpers/billed-shares-fixture.js';
 import { sharesWorld } from '../helpers/billed-shares-world.js';
 import { startOn } from '../helpers/let-go-shares.js';
-import { billAgain, letGo, NOTHING_TO_CREDIT } from '../helpers/let-go.js';
+import {
+  billAgain,
+  voided,
+  letGo,
+  NOTHING_TO_CREDIT,
+} from '../helpers/let-go.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 import { BILL } from '../helpers/taken-billing-fixture.js';
 import { withCreditedBills } from '../helpers/taken-credit-world.js';
@@ -119,11 +124,23 @@ test(
           );
           assert.notEqual(await w.said(w.press(job, ['100'])), 'done');
 
+          // BATCH-273: the 40 % is a share before the one that stands, so it is
+          // freed after it, as a void of it would be.
+          assert.match(
+            await billAgain(w.world, 'custom_invoice', first).then(
+              () => 'done',
+              (error: { sentence?: string }) => error.sentence ?? String(error),
+            ),
+            /^A later part of the agreed price of Hall is billed on .+\. Parts are taken back last first: void that one before this is billed again/u,
+            '“Bill it again” freed a share while a later share of the same price stands',
+          );
+          assert.notEqual(await w.said(w.press(job, ['100'])), 'done');
+          await voided(w.world, 'custom_invoice', rest);
           await billAgain(w.world, 'custom_invoice', first);
           const again = (await w.press(job, ['100'])).documentId!;
           assert.deepEqual(
             (await w.billed(again)).map((l) => l[1]),
-            ['400.00'],
+            ['1000.00'],
           );
           assert.match(
             await w.page(job.id),

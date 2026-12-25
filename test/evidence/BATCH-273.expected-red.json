@@ -24,6 +24,24 @@
           "expected": "a part put back while a declined approval waits was held"
         }
       ]
+    },
+    {
+      "name": "b273-bill-again-before-later-share",
+      "file": "packages/postgres-provider/src/open-item-voids.ts",
+      "claim": "“Bill it again” frees a share of an agreed price only when no later share of it stands: were 40 % freed under a standing 60 %, the next bill would start at a part of the price that is billed already.",
+      "original": "        'this is billed again',\n      ),\n",
+      "replacement": "        'this is billed again',\n      ).then(() => null),\n",
+      "test": {
+        "files": ["test/postgres/money-asks-let-go-parts.test.ts"],
+        "namePattern": "^a share and its deposit after \"do not bill it again\"$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-let-go-parts.test.ts",
+          "name": "a share and its deposit after \"do not bill it again\"",
+          "expected": "“Bill it again” freed a share while a later share of the same price stands"
+        }
+      ]
     }
   ]
 }

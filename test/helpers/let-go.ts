@@ -29,6 +29,12 @@ export const letGo = (world: World, type: string, recordId: string) =>
     reason: 'Settled with them',
     again: 'notBilled',
   });
+/** Voided with a reason, and its lines are due again. */
+export const voided = (world: World, type: string, recordId: string) =>
+  pressed(world, VOID(type), type, recordId, {
+    reason: 'Wrong day',
+    again: 'bill',
+  });
 export const billAgain = (world: World, type: string, recordId: string) =>
   pressed(world, `${VOID(type)}.bill_again`, type, recordId, {
     reason: 'They pay after all',

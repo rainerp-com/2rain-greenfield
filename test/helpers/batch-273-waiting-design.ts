@@ -126,6 +126,11 @@ export function waitingAndSaved(asks: 'approval' | 'edits'): Json {
           { label: 'Drop', from: 'Working', to: 'Cancelled', cancels: true },
           { label: 'Pause', from: 'Open', to: 'Paused' },
           { label: 'Finish', from: 'Paused', to: 'Closed' },
+          // Reached past the opening too, so Paused does not say whether a job
+          // there holds.
+          ...(asks === 'edits'
+            ? [{ label: 'Skip ahead', from: 'Draft', to: 'Paused' }]
+            : []),
         ],
         ...(asks === 'edits' && { editableIn: ['Open', 'Paused'] }),
         stock: {

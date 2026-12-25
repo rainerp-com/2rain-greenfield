@@ -386,8 +386,10 @@ export const BILLED_STANDS = Object.freeze({
     records: readonly string[] | null,
     bills: readonly string[] | null,
     credits: boolean,
+    /** What waits for it: this bill's void, or that it is billed again. */
+    waits = 'this one',
   ): string =>
-    `A later part of ${records ? `the agreed price of ${listed(records)}` : 'the same agreed price'} is billed on ${bills ? listed(bills) : 'a bill you may not open'}. Parts are taken back last first: void ${bills && bills.length > 1 ? 'those' : 'that one'} before this one${credits ? `, or credit ${bills && bills.length > 1 ? 'their' : 'its'} later parts in full (the way where each of two bills holds a later part of the other)` : ''}. Nothing was changed.`,
+    `A later part of ${records ? `the agreed price of ${listed(records)}` : 'the same agreed price'} is billed on ${bills ? listed(bills) : 'a bill you may not open'}. Parts are taken back last first: void ${bills && bills.length > 1 ? 'those' : 'that one'} before ${waits}${credits ? `, or credit ${bills && bills.length > 1 ? 'their' : 'its'} later parts in full (the way where each of two bills holds a later part of the other)` : ''}. Nothing was changed.`,
 });
 const listed = (names: readonly string[]) =>
   names.length < 2

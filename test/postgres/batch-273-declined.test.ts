@@ -134,16 +134,16 @@ test(
                 }),
               );
               await w.confirmTake(slip);
-              await w.move(JOB, j.recordId, 'step_back');
-              assert.deepEqual(await held(...j.lines), [0, 1]);
-              await answer(j.recordId, 'DECLINED');
-              assert.deepEqual(await held(...j.lines), [0, 0]);
               const { recordId } = w.succeeded(
                 await w.press(STOCK.putBackOperationId, {
                   recordId: slip,
                   sendAgain: true,
                 }),
               );
+              await w.move(JOB, j.recordId, 'step_back');
+              assert.deepEqual(await held(...j.lines), [0, 1]);
+              await answer(j.recordId, 'DECLINED');
+              assert.deepEqual(await held(...j.lines), [0, 0]);
               await w.posted(STOCK.returnOperationId, recordId);
               assert.deepEqual(
                 await held(...j.lines),
