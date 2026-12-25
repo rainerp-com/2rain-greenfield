@@ -16,7 +16,6 @@ import {
   firstPageRelease,
   JOB,
   OFFICE,
-  ROUND,
   TECHNICIAN,
   technicianMay,
   type FirstPageWorld,
@@ -147,7 +146,11 @@ test('a right taken away takes its part off the page, not even its name is left'
   });
   await o.visit(app.baseUrl);
   assert.equal(await part(PART.jobs).count(), 1);
-  assert.equal(await part(PART.newJob).count(), 0);
+  assert.equal(
+    await part(PART.newJob).count(),
+    0,
+    'a button is shown to whoever may not press it',
+  );
   assert.doesNotMatch(await page.locator('main').innerHTML(), /New jobs/u);
 });
 

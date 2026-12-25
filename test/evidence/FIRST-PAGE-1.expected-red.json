@@ -185,7 +185,7 @@
         {
           "file": "test/postgres/first-page-clicks.test.ts",
           "name": "a right taken away takes its part off the page, not even its name is left",
-          "expected": "0"
+          "expected": "a button is shown to whoever may not press it"
         }
       ]
     },
