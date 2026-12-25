@@ -129,6 +129,9 @@ export const DeclareOpenItemCarryInSchema = z.strictObject({
   entity: id,
   /** An optional money field of the type for the original gross. */
   legacyGrossField: id.optional(),
+  /** MOVE-IN-1: the date field it is due on, where the type names none yet.
+   * Absent: a new field “Due date”. */
+  dueDateField: id.optional(),
 });
 
 export type DeclareOpenItem = z.infer<typeof DeclareOpenItemSchema>;

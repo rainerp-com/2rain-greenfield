@@ -212,7 +212,7 @@ test('it is offered on what an owner built to be paid, once', () => {
   );
 });
 
-test('it brings the due date, and uses one that is there', () => {
+test('its due date is the date the owner names, or a new one, never a guess', () => {
   assert.equal(itemOf(plain, INVOICE).dueDateFieldId, undefined);
   const due = itemOf(applied(plain, added(INVOICE)), INVOICE).dueDateFieldId;
   assert.equal(due, field(`${INVOICE}_due_date`));
@@ -221,9 +221,23 @@ test('it brings the due date, and uses one that is there', () => {
     entity: entity(BILL),
     field: { label: 'Due date', type: 'date' },
   });
-  const count = (def: Row) =>
-    (def.fields as Row[]).filter((f) => f.label === 'Due date').length;
-  assert.equal(count(applied(own, added(BILL))), count(own));
+  // One of that name is there: it is not taken for it, and not made twice.
+  const result = apply(own, added(BILL)) as unknown as Row;
+  assert.equal(result.status, 'refused', JSON.stringify(result).slice(0, 300));
+  assert.deepEqual(
+    openingBillsOffers(own).find((o) => o.entityId === entity(BILL))!.dates,
+    [{ value: field(`${BILL}_due_date`), label: 'Due date' }],
+  );
+  const named = { ...added(BILL), dueDateField: field(`${BILL}_due_date`) };
+  assert.equal(
+    itemOf(applied(own, named), BILL).dueDateFieldId,
+    named.dueDateField,
+  );
+  for (const wrong of ['document_date', 'total'])
+    assert.match(
+      refused(own, { ...named, dueDateField: field(`${BILL}_${wrong}`) }),
+      /Choose a date of Supplier bills for when it is due/u,
+    );
 });
 
 test('a field that must be filled in and no old bill says refuses it by name', () => {

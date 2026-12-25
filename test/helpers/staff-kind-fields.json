@@ -58,7 +58,7 @@
   "declareNumbering": "earlier earlier=inOrder earlier=keep entity label name name=yes notCounted numberField prefix remove remove=yes start",
   "declareOpenItem": "amountField appliedField balanceField counterparty creditsLines currencyField direction direction=payable direction=receivable documentDateField draft dueDateField entity invoice issue line lines minimumDigits numberField numbering open partiallySettled prefix quantity relation return returnedGoods sending sending=marked sending=notMarked settled side side=credit side=debit start states subtotalField totalField void",
   "declareOpenItemApplication": "amountField entity source target targetIssue",
-  "declareOpenItemCarryIn": "entity legacyGrossField",
+  "declareOpenItemCarryIn": "dueDateField entity legacyGrossField",
   "declarePreparedBills": "entity prepare=no prepare=whenDue",
   "declareResourceBlock": "action anchors availability calendar capacityFieldId choices days declarationRevision entity entityId fieldId from fromFieldId keeps later link operationId overbook ownerEntity ownerQueryId ownerReadPermission permissionId plan predicate queryId relationId resourceEntity resourceReadPermission slotId slotRevision steps targetId timeOff to to=24:00 toFieldId values writePermission",
   "declareResourceEligibility": "anchors availability candidateEntity candidateReadPermission choices declarationRevision fieldId operationId ownerEntity ownerQueryId ownerReadPermission permissionId predicate queryId relatedReadPermission relationId required resourceEntity resourceReadPermission slotId slotRevision source source=candidate source=related targetId workFields writePermission",

@@ -32,9 +32,10 @@ export const openingBillsKind = defineChangeKind({
     input: z.strictObject({
       kind: z.literal('declareOpenItemCarryIn'),
       entity: draftId,
+      dueDateField: draftId.optional(),
     }),
     guidance:
-      'Use declareOpenItemCarryIn when a business that already runs moves over and has invoices customers still owe, or bills it still owes, from the old system. Its list then has "Open bills at the start day": a person types or pastes number, date, due date and the amount left, and confirms. entity is a listed record type. It brings the date field “Due date” when the record type has no due date yet. It adds no permission, posts nothing by itself, and works out no tax inside an old bill.',
+      'Use declareOpenItemCarryIn when a business that already runs moves over and has invoices customers still owe, or bills it still owes, from the old system. Its list then has "Open bills at the start day": a person types or pastes number, date, due date and the amount left, and confirms. entity is a listed record type. dueDateField is one of its listed dates when one says when it is due; leave it out for a new date field “Due date”. It adds no permission, posts nothing by itself, and works out no tax inside an old bill.',
     examples: [
       {
         kind: 'declareOpenItemCarryIn',
@@ -44,7 +45,15 @@ export const openingBillsKind = defineChangeKind({
   },
   builder: {
     reviewLabel: (label) => `Open bills at the start day of “${label}”`,
-    fields: [],
+    fields: [
+      {
+        name: 'dueDateField',
+        label:
+          'The date it is due (empty: the one it has, or a new field “Due date”)',
+        control: 'select',
+        options: (offer) => (offer as OpeningBillsOffer).dates,
+      },
+    ],
     offerInput: (offer) => ({ entity: (offer as OpeningBillsOffer).entityId }),
     offerLabel: (offer) =>
       `${(offer as OpeningBillsOffer).label}: bring in what was open when the books start`,

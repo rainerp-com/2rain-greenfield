@@ -17,6 +17,8 @@ import {
 export interface OpeningBillsOffer {
   readonly entityId: string;
   readonly label: string;
+  /** Its date fields one of which may be its due date; none when it has one. */
+  readonly dates: readonly { readonly value: string; readonly label: string }[];
 }
 type Row = Readonly<Record<string, unknown>>;
 const rows = (def: Row, key: string) => (def[key] ?? []) as readonly Row[];
@@ -86,6 +88,18 @@ function unanswered(def: Row, item: Row): string[] {
   ];
 }
 
+/** The dates that could say when it is due; none where that is said already. */
+const datesOf = (def: Row, item: Row): readonly Row[] =>
+  item.dueDateFieldId === undefined
+    ? rows(def, 'fields').filter(
+        (f) =>
+          target(f.entity) === item.entityId &&
+          f.lifecycle !== 'retired' &&
+          (f.fieldType as Row).kind === 'dateFieldType' &&
+          f.fieldId !== item.documentDateFieldId,
+      )
+    : [];
+
 export const openingBillsOffers = (def: Row): OpeningBillsOffer[] =>
   rows(def, 'openItems')
     .filter(
@@ -97,6 +111,10 @@ export const openingBillsOffers = (def: Row): OpeningBillsOffer[] =>
     .map((item) => ({
       entityId: String(item.entityId),
       label: labelOf(def, String(item.entityId)),
+      dates: datesOf(def, item).map((f) => ({
+        value: String(f.fieldId),
+        label: String(f.label),
+      })),
     }))
     .sort((left, right) => left.label.localeCompare(right.label));
 
@@ -120,36 +138,40 @@ export function applyOpeningBills(
   const problem = applyDeclareOpenItemCarryIn(authored, patch);
   if (problem) return fail(problem);
   // An old bill has a due date of its own, and ages from it. The forms that
-  // make an invoice or a bill give it none, so it gets the field with this.
+  // make an invoice or a bill name none, so the owner says here which date it
+  // is, or gets a new one. A field is never taken for it by its name.
   const bill = list(authored, 'openItems').find(
     (entry) => entry.entityId === patch.entity,
   );
+  const chosen = patch.dueDateField;
   if (!bill || bill.side !== 'debit' || bill.dueDateFieldId !== undefined)
-    return null;
-  const dueDate = () =>
-    list(authored, 'fields').find(
-      (f) =>
-        target(f.entity) === patch.entity &&
-        f.lifecycle !== 'retired' &&
-        f.label === DUE_DATE &&
-        (f.fieldType as Row).kind === 'dateFieldType',
+    return chosen === undefined || chosen === bill?.dueDateFieldId
+      ? null
+      : fail(`${labelOf(authored, patch.entity)} has its due date already.`);
+  if (
+    chosen !== undefined &&
+    !datesOf(authored, bill).some((f) => f.fieldId === chosen)
+  )
+    return fail(
+      `Choose a date of ${labelOf(authored, patch.entity)} for when it is due, other than its document date, or none for a new field “${DUE_DATE}”.`,
     );
-  if (!dueDate()) {
+  const before = new Set(datesOf(authored, bill).map((f) => f.fieldId));
+  if (chosen === undefined) {
     const added = addField(authored, patch.entity, {
       label: DUE_DATE,
       type: 'date',
     } as CustomField);
     if (added) return added;
   }
-  const field = dueDate();
-  if (!field)
+  const dueDateFieldId =
+    chosen ??
+    datesOf(authored, bill).find((f) => !before.has(f.fieldId))?.fieldId;
+  if (dueDateFieldId === undefined)
     return fail(
       `“${labelOf(authored, patch.entity)}” could not get its field “${DUE_DATE}”.`,
     );
   authored.openItems = list(authored, 'openItems').map((entry) =>
-    entry.entityId === patch.entity
-      ? { ...entry, dueDateFieldId: field.fieldId }
-      : entry,
+    entry.entityId === patch.entity ? { ...entry, dueDateFieldId } : entry,
   );
   return null;
 }
