@@ -43,6 +43,7 @@ Readers: 227 (budget, operation), 228 (chart, surface; monthly books, operation)
 9. **FIRST-PAGE-1** (tried at `511ec19eb`, not kept): twenty files, all lists where both sides stand; both its readers get new numbers. Look at one thing at the join: a report with a chart (BUDGET-CHARTS-1) as a part of a first page.
 
 10. **SMALL-GAPS-271** (tried at `c3f78fa4f`, not kept): its `staff_member_closed_part` also starts from 0302 and has to keep the rows of BUDGET-CHARTS-1 (and of PAPERS-LINKED-1). Its "Ordered cost" and SECTIONS-ONE-BILL-1's "Still to deliver or bill" tell the same money on one page: the sums must be equal, or one of them goes. The rest are lists where both sides stand.
+11. **TAKEN-LINE-1 with WAITING-STOCK-1** (tried at `3b68a810f`, not kept): `module-runtime-interpreter.ts`, after a line is written both add to `settleArrivedHolds`. The order has to be: let go what arrived, hold what the saved line itself needs (`holdSavedLine`), and only then pass the rest on (`passOn`); a create lets nothing go. `line-stock-hold.ts`: `ARRIVED` is exported by one, and `placedByMove` of the other must know every hold that WAITING-STOCK-1 makes (same reason, so it does). With SECTIONS-ONE-BILL-1: `ordered-for-read.ts`. With MONEY-ASKS-1: the two extra fields of a move's form in `surface-runtime.ts`.
 
 ## General rule: does a compile check become stricter for something that could be live?
 - HIRE-FAULTS-2, SHOP-STOCK-1, SECTIONS-ONE-BILL-1: no compile check changes.
