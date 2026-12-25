@@ -1,7 +1,7 @@
 # LOOKUP-KEEP-1 — a field that starts from a linked record, may be typed over, and stays
 
-Status: BUILDING (code final, round 4; controls and gates are still running)
-CI tier: none yet (a full CI rides the orchestrator's batch)
+Status: BUILDING (accepted in round 4 at 8e7d13aa1; the controls are being run on the last commit)
+CI tier: pending full
 Branch `packet/LOOKUP-KEEP-1` from `origin/main` 28e63b0b0 (batches 251 to 268, EXT-FIELDS-1 in it). Critical: money. Design b40544ac1, read and ACCEPTED with rulings D1 to D7; all are built in.
 
 Owner's answer to the earlier open question: a company may show such a price by a tick, never the cost, the mark-up or the evidence. Lane READ-SCOPE-1 builds that tick; here the price stays hidden with its sources.
@@ -38,7 +38,7 @@ Repair (hourly price, parts), rental (delivery charge of a site), distribution (
 - Customize has no action yet that changes the link of a saved record (LINK-SET-LATER S3). Claim 6 is proved with that operation written into the design by hand.
 - No claim is made for an import: none was run.
 - The guard is by field, not by record: once a price started from a cost it stays hidden from people without the cost right, on new records too, also after the rule is off. The approver reads this. READ-SCOPE-1's tick is the way out.
-- Approvals inside a workflow are a separate service that does not ask this and could print a guarded price; to be cured at the join of BATCH-270.
+- Approvals inside a workflow are a separate service that does not ask this on this branch and could print a guarded price. Cured in READ-SCOPE-1, which holds this packet and joins with it: the page of waiting steps asks the same question as requests on records, and gives no yes to an unseen value.
 - Where a value came from, with the rule off, is told to who may read the source type in any one company, as item costs are.
 - The guard after a rule is off lives in the server, not in the release: a server older than this packet serves such a release without it and shows the old evidence.
 - Evidence of a value edited under an older release that has no such field is put right at the next save under the rule, not before.
@@ -50,3 +50,15 @@ Both texts were printed and compared with main. Release, assistant's prompt and 
 
 ## Numbers
 No migration. Operation reader 211. PostgreSQL shards 356 to 362. No permission, grant, account or tax. The pair list has one new part, `record.starts`: tried with every other part in both orders, no new refusal.
+
+## Controls (`test/evidence/LOOKUP-KEEP-1.expected-red.json`, 32)
+Being run on the last commit with the repository's runner, each restored. Done so far: `start-follows-a-later-price`, `start-replaces-what-was-typed`, `start-mark-ups-of-any-company`.
+
+## Not verified
+Full CI (rides BATCH-270); the join with the other pieces; no import and no real model was run.
+
+## Test it yourself
+1. In the local demo (closed in the real sign-in): Customize, "What a field starts as", choose "Hourly price of Jobs", Continue, choose "Hourly price of the Customer", type 95.00 for where there is none. Draft change, read the sentence, Approve, Activate now.
+2. Give a customer 85.00 and make a job for it with the price left empty: the saved job shows 85.00 and "Hourly price comes from Hourly price of Customer". A job of a customer without a price shows 95.00.
+3. Type 80.00 over it: it stays, and the page says "Typed over". Change the customer to 90.00: the old jobs stay as they are, a new job gets 90.00.
+4. Or run (about 5 min) `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/starting-values-clicks.test.ts`.
