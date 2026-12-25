@@ -1,4 +1,5 @@
 import { orderedForRead } from './ordered-for-read.js';
+import { recordOrderedRead } from './record-ordered-read.js';
 import { buyingOrders } from './buying-orders.js';
 import { supplierCreditsWaiting } from './supplier-credits-waiting.js';
 import { customCatalogOverride } from '../../runtime/src/priced-customer.js';
@@ -352,6 +353,7 @@ export interface ComposedApplicationRuntime {
   readonly documentReminders: ReturnType<typeof documentReminderReader>;
   /** REPAIR-EDGES-1: a bill's stored link to its source, read both ways. */
   readonly recordInvoiced: ReturnType<typeof recordInvoicedRead>;
+  readonly recordOrdered: ReturnType<typeof recordOrderedRead>;
   readonly raisedFrom: ReturnType<typeof raisedFromRead>;
   /** BILL-LINES-STAGE-1: what a button that bills lines has not drafted. */
   readonly unbilledLines: ReturnType<typeof unbilledLinesRead>;
@@ -727,6 +729,7 @@ export async function createComposedApplicationRuntime(
         queryGateway,
         storedInvoiceLinks(runtimePool),
       ),
+      recordOrdered: recordOrderedRead(queryGateway),
       raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(runtimePool)),
       unbilledLines: unbilledLinesRead(runtimePool, queryGateway),
       journalReversals: journalReversalsRead(runtimePool),

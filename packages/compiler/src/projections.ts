@@ -72,6 +72,11 @@ import {
   WORK_LOG_SURFACE_READER,
 } from '../../canonical-model/src/work-log.js';
 import {
+  bindOrderedCosts,
+  ORDERED_COST_SURFACE_READER,
+  orderedCostsOf,
+} from '../../canonical-model/src/ordered-cost.js';
+import {
   LINKED_VIEW_SURFACE_READER,
   readsLinkedRecords,
   surfacesReadLinkedRecords,
@@ -1225,6 +1230,16 @@ export function lowerBaseProjectionPayloads(
     surface.payload = {
       ...(surface.payload as object),
       dueAgain: bindDueAgain(verificationPackageRevision),
+    };
+  }
+  // SMALL-GAPS-271: what is ordered for a record, resolved for its page.
+  if (orderedCostsOf(verificationPackageRevision).length) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      orderedCosts: bindOrderedCosts(verificationPackageRevision),
     };
   }
   // HISTORY-1: the types whose page lists its changes, with every name the
@@ -2453,7 +2468,8 @@ function surfaceManifestPayload(
     )
       ? ITEM_FLOW_SURFACE_READER
       : 0,
-    // SMALL-GAPS-271: an older reader refuses the view's new key.
+    // SMALL-GAPS-271: an older reader refuses the block, and the view's key.
+    orderedCostsOf(original).length ? ORDERED_COST_SURFACE_READER : 0,
     surfacesReadLinkedRecords(original.surfaces)
       ? LINKED_VIEW_SURFACE_READER
       : 0,

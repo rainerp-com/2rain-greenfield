@@ -76,6 +76,7 @@ import { CHANGE_HISTORY_OPERATION_READER } from './change-history.js';
 import { DUE_AGAIN_OPERATION_READER } from './due-again.js';
 import { BUYING_ORDER_SURFACE_READER } from './buying-orders.js';
 import { LINKED_VIEW_SURFACE_READER } from './linked-view-filter.js';
+import { ORDERED_COST_SURFACE_READER } from './ordered-cost.js';
 import { OWN_NUMBERING_OPERATION_READER } from './field-numbering.js';
 import { STRUCTURE_OPERATION_READER } from './structure.js';
 import {
@@ -401,6 +402,7 @@ export const SURFACE_READER_RUNGS = rungTable({
   BOARD_READER,
   BUYING_ORDER_SURFACE_READER,
   LINKED_VIEW_SURFACE_READER,
+  ORDERED_COST_SURFACE_READER,
   BOOKING_CHANGES_SURFACE_READER,
   BOOKING_LIVE_SURFACE_READER,
   BOOKING_PERIOD_SURFACE_READER,

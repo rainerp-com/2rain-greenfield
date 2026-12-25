@@ -96,6 +96,7 @@ import {
   linkedFiguresWords,
   type RaisedFromRecords,
 } from './record-invoiced.js';
+import { orderedWords } from './record-ordered.js';
 import type { LinkedFigures } from '../../../packages/canonical-model/src/record-linked-figures.js';
 import {
   PART_RETURNS_SENTENCE,
@@ -121,6 +122,7 @@ import {
   slipPositionWords,
   type LinePositionWords,
 } from './line-position.js';
+import type { RecordOrdered } from '../../../packages/canonical-model/src/ordered-cost.js';
 import type { RecordInvoiced } from '../../../packages/canonical-model/src/record-invoiced.js';
 import { DEFAULT_AGE_BANDS } from '../../../packages/canonical-model/src/grouped-aggregate-v2.js';
 import {
@@ -647,6 +649,8 @@ export type SurfaceDataRenderState =
       readonly reversalsWaiting?: ReversalsWaiting;
       /** HAS-NOW-1: who has this record now, and what it still has. */
       readonly hasNow?: HasNowPanel;
+      /** SMALL-GAPS-271: ordered for this record and not billed yet. */
+      readonly ordered?: RecordOrdered;
       /** COST-MANY-1: figures of the cost-collecting records linked here. */
       readonly linkedFigures?: LinkedFigures;
       /** SERVICE-DUE-1: what is due on, or about, this record. */
@@ -6588,6 +6592,45 @@ function relationLabel(
   return undefined;
 }
 
+/** SMALL-GAPS-271: posted cost, what is ordered, and both together by name. */
+export function renderOrderedCost(context: SurfaceComponentContext): string {
+  const data = context.data?.status === 'READY' ? context.data : undefined;
+  if (!data?.ordered) return '';
+  const { rows, open, notes } = orderedWords(
+    data.ordered,
+    (data.composition?.record ?? data.records[0])?.costObjectProfitAndLoss,
+  );
+  return (
+    `<div data-record-ordered="${data.ordered.status}">` +
+    (rows.length
+      ? htmlTable(
+          'Ordered and not billed yet',
+          [
+            'Currency',
+            'Posted cost',
+            'Ordered, not billed',
+            'Posted and ordered together',
+          ],
+          rows.map((row) => [...row]),
+        )
+      : '') +
+    (open.length
+      ? `<ul>${open
+          .map(({ line, words }) => {
+            const page = recordPageOf(context, line.orderEntityId);
+            const href =
+              page && surfaceHref(page, line.orderId, false, context);
+            return `<li>${href ? `<a href="${escapeHtml(href)}">${escapeHtml(words)}</a>` : escapeHtml(words)}</li>`;
+          })
+          .join('')}</ul>`
+      : '') +
+    notes
+      .map((note) => `<p class="record-ordered-note">${escapeHtml(note)}</p>`)
+      .join('') +
+    '</div>'
+  );
+}
+
 /** COST-MANY-1: this record and the records linked to it, side by side. */
 export function renderLinkedFigures(context: SurfaceComponentContext): string {
   const data = context.data?.status === 'READY' ? context.data : undefined;
@@ -7108,7 +7151,7 @@ function renderSections(context: SurfaceComponentContext): string {
         (context.data.documentsSection ?? '') +
         renderCostObjectProfitAndLoss(
           context.data.composition?.record ?? context.data.records[0],
-          renderInvoiced(context),
+          renderOrderedCost(context) + renderInvoiced(context),
           renderLinkedFigures(context),
         ) +
         renderRecordChanges(context)

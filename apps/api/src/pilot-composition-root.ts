@@ -1,3 +1,4 @@
+import { recordOrderedRead } from '../../../packages/postgres-provider/src/record-ordered-read.js';
 import type { StaffDrafting } from './staff-drafting.js';
 import {
   staffCustomize,
@@ -334,6 +335,8 @@ export async function createPilotApplication(options: {
           queryGateway,
           storedInvoiceLinks(pool),
         ),
+        // SMALL-GAPS-271: ordered for a record and not billed yet.
+        recordOrdered: recordOrderedRead(queryGateway),
         raisedFrom: raisedFromRead(queryGateway, storedInvoiceLinks(pool)),
         // SIGNIN-CARE-1: a posted journal's reversal, confirmed by a person.
         journalReversals: journalReversalsRead(pool),

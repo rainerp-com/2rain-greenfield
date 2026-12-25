@@ -329,6 +329,11 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'emit',
     reason: 'the customer is read live; a change stops a waiting email',
   },
+  // SMALL-GAPS-271: read when somebody looks, and never stored.
+  'orderedCosts[].relationId': {
+    class: 'emit',
+    reason: 'what is ordered for a record is read live',
+  },
   'dueRules[].aboutRelationId': {
     class: 'emit',
     reason: 'the record it is about, and its meter, are read live',
@@ -511,15 +516,15 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'emit',
     reason: 'list progress, read live',
   },
+  'surfaces[].list.views[].linked[].relation': {
+    class: 'emit',
+    reason: 'a saved view by a linked record, read live',
+  },
   'surfaces[].list.searchChildren[].relation': {
     class: 'emit',
     reason: 'list search, read live',
   },
 });
-  'surfaces[].list.views[].linked[].relation': {
-    class: 'emit',
-    reason: 'a saved view by a linked record, read live',
-  },
 
 /** The declaration itself; never a dependent. */
 const DECLARATION_PATH = 'relations[].relationId';

@@ -1,4 +1,9 @@
 import { BUYING, withoutBuying } from '../helpers/buying-orders.js';
+import {
+  assemblyChain,
+  changed,
+  countsForAssemblies,
+} from '../helpers/ordered-cost-designs.js';
 import { WORKSHOP, shopWithPlan } from '../helpers/work-plan-shop.js';
 import {
   DUE,
@@ -254,6 +259,17 @@ function declaration(def: Base, table: string, key: string, subject: string) {
   assert.ok(found, subject);
   return found;
 }
+const assemblies = assemblyChain().reduce<Base>(
+  (authored, one) => changed(authored, one) as Base,
+  base,
+);
+const retiredAssemblies = structuredClone(assemblies);
+declaration(
+  retiredAssemblies,
+  'entities',
+  'entityId',
+  countsForAssemblies.entity,
+).lifecycle = 'retired';
 interface ReplayCase {
   source?: Base;
   prefix?: unknown[];
@@ -1865,6 +1881,14 @@ const cases = {
     },
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
+  },
+  // SMALL-GAPS-271: the record type whose cost is told identifies it.
+  declareOrderedCost: {
+    source: assemblies,
+    conflict: retiredAssemblies,
+    change: countsForAssemblies,
+    code: 'RETIRED_TARGET',
+    subject: countsForAssemblies.entity,
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 

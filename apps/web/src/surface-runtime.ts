@@ -99,6 +99,7 @@ import type {
   RaisedFromGateway,
   RecordInvoicedGateway,
 } from './record-invoiced.js';
+import type { RecordOrderedGateway } from './record-ordered.js';
 import {
   distinctStaffReferences,
   isStaffStockPlan,
@@ -1100,6 +1101,8 @@ export interface SurfaceRuntimeGateways {
   readonly returnCredit?: ReturnCreditGateway;
   /** REPAIR-EDGES-1: what was invoiced from a record, beside its costs. */
   readonly recordInvoiced?: RecordInvoicedGateway;
+  /** SMALL-GAPS-271: what is ordered for a record and not billed yet. */
+  readonly recordOrdered?: RecordOrderedGateway;
   /** REPAIR-EDGES-1: the records a bill or invoice was raised from. */
   readonly raisedFrom?: RaisedFromGateway;
   /** BILL-LINES-STAGE-1: what a button that bills lines has not drafted. */
@@ -1530,10 +1533,14 @@ async function besideMargin(
   const invoiced = await gateways
     .recordInvoiced?.(view, company, page)
     .catch(() => ({ status: 'withheld' }) as const);
+  const ordered = await gateways
+    .recordOrdered?.(view, company, page)
+    .catch(() => ({ status: 'withheld' }) as const);
   const linkedFigures = await gateways.linkedFigures?.(view, company, page);
   return {
     ...beside,
     ...(invoiced && { invoiced }),
+    ...(ordered && { ordered }),
     ...(linkedFigures?.types.length && { linkedFigures }),
   };
 }

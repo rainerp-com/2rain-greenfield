@@ -169,6 +169,7 @@ import {
 } from './existing-record-cautions.js';
 import { stockActionStopSentences } from './stock-action-meaning.js';
 import { preparedBillsSentences } from './apply/declare-prepared-bills.js';
+import { orderedCostSentences } from './apply/declare-ordered-cost.js';
 import { buyingOrdersSentences } from './apply/declare-buying-orders.js';
 import { stockCostChangeSentences } from './stock-cost-words.js';
 import { lineFillSentences } from './line-fill.js';
@@ -829,6 +830,12 @@ export function renderReleaseDiff(input: {
   for (const sentence of itemFlowSentences(from, to)) lines.push(sentence);
   // BUY-FROM-LIST-1: draft orders made from the Buying worklist.
   for (const sentence of buyingOrdersSentences(
+    from as unknown as Json,
+    to as unknown as Json,
+  ))
+    lines.push(sentence);
+  // SMALL-GAPS-271: what is ordered for a record beside its posted cost.
+  for (const sentence of orderedCostSentences(
     from as unknown as Json,
     to as unknown as Json,
   ))
@@ -3273,13 +3280,6 @@ function pivotSentence(
 }
 
 /** How a viewer operand reads in a change summary; never an identifier. */
-function viewerOperandLabel(value: string): string | undefined {
-  return value === CONTEXT_OPERAND_IDS.currentUser
-    ? 'the signed-in person'
-    : value === CONTEXT_OPERAND_IDS.currentRecord
-      ? "the person looking (the signed-in person's linked record)"
-      : undefined;
-}
 /** SMALL-GAPS-271: which fields "at least one of these" is about. */
 function oneOfWords(
   predicate: Json | undefined,
@@ -3297,6 +3297,13 @@ function oneOfWords(
     : '';
 }
 
+function viewerOperandLabel(value: string): string | undefined {
+  return value === CONTEXT_OPERAND_IDS.currentUser
+    ? 'the signed-in person'
+    : value === CONTEXT_OPERAND_IDS.currentRecord
+      ? "the person looking (the signed-in person's linked record)"
+      : undefined;
+}
 
 /**
  * MOVE-KIND-1: what the approver reads about what moves mean. Each action

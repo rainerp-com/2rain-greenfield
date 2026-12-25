@@ -150,6 +150,7 @@ import { compilerDiagnostic, finalizeDiagnostics } from './diagnostics.js';
 import { billingBindingProblem } from './billing.js';
 import { documentEmailProblem } from '../../canonical-model/src/document-email.js';
 import { changeHistoryProblem } from '../../canonical-model/src/change-history.js';
+import { orderedCostProblem } from '../../canonical-model/src/ordered-cost.js';
 import { dueAgainProblem } from '../../canonical-model/src/due-again.js';
 import { documentGenerationProblems } from '../../canonical-model/src/document-generation.js';
 import {
@@ -804,6 +805,23 @@ function compileApplicationInternal(
             historyProblem.entityId,
           ),
           rule: historyProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // SMALL-GAPS-271: the same check Customize apply calls.
+  const orderedProblem = orderedCostProblem(packageRevision);
+  if (orderedProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.orderedCosts',
+            orderedProblem.subject,
+          ),
+          rule: orderedProblem.message,
         },
       ],
       maximumDiagnostics,

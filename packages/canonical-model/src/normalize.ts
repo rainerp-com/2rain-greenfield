@@ -707,6 +707,15 @@ function normalizeParsed(
           }))
           .sort((left, right) => compareCodeUnits(left.id, right.id)),
       }),
+    // SMALL-GAPS-271: emitted only when declared, so omission keeps every byte.
+    ...(authored.languageVersion === 'v6' &&
+      authored.orderedCosts && {
+        orderedCosts: authored.orderedCosts
+          .map((cost) => ({ ...cost, stateIds: sortedStrings(cost.stateIds) }))
+          .sort((left, right) =>
+            compareCodeUnits(left.relationId, right.relationId),
+          ),
+      }),
     // HISTORY-1: emitted only when declared, so omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&
       authored.changeHistories && {

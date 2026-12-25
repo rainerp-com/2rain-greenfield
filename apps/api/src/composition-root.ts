@@ -391,6 +391,7 @@ export async function startComposedApplication(
           sender: NO_MAIL_SERVICE,
         },
         recordInvoiced: runtime.recordInvoiced,
+        recordOrdered: runtime.recordOrdered,
         raisedFrom: runtime.raisedFrom,
         unbilledLines: runtime.unbilledLines,
         journalReversals: runtime.journalReversals,

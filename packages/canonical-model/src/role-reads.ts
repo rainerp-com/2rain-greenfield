@@ -56,6 +56,8 @@ const WITHHELD: readonly RegExp[] = [
   /^surfaces\[\]\.composition\.children\[\]\.columns\[\]\.field$/u,
   /^surfaces\[\]\.composition\.children\[\]\.sort\[\]\.fieldId$/u,
   /^surfaces\[\]\.documentEditor\.(?:header|line)Fields\[\]\.fieldId$/u,
+  // SMALL-GAPS-271: what is ordered is withheld whole without it.
+  /^orderedCosts\[\]\.amountFieldId$/u,
   // A report that reads it is withheld whole; this is what a report may use.
   /^entities\[\]\.reportSource\.amounts\[\]\.(?:fieldId|currency\.fieldId)$/u,
   /^surfaces\[\]\.report\.body\.(?:dimensions|operands|filters)\[\]\.fieldId$/u,
@@ -240,6 +242,7 @@ const PART_WORDS: Readonly<Record<string, string>> = {
   openItemPostings: 'the books',
   openItems: 'an open amount',
   operations: 'an action',
+  orderedCosts: 'what is ordered for a record and not billed',
   postingRules: 'the books',
   progressLinks: 'a count of what is done',
   progressMeasures: 'a count of what is done',
