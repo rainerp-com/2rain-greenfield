@@ -123,6 +123,7 @@ export function linkedPaperDesign({
         kind: 'derivedTotal',
         label: 'Agreed total',
         scale: 2,
+        showOn: ['page'],
         expression: {
           kind: 'arithmetic',
           operator: 'add',

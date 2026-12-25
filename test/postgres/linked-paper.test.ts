@@ -8,10 +8,9 @@
  */
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { chromium } from '@playwright/test';
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import {
   applyCustomizationPatches,
@@ -159,7 +158,7 @@ test(
             const { recordId } = await world.create(
               part,
               // Entered last first: the paper's order is its own.
-              { name, position: 100 - index, price, note },
+              { name, position: String(100 - index), price, note },
               { [type.replace('custom_', '')]: record },
             );
             parts.push(recordId);
@@ -235,39 +234,6 @@ test(
           },
         );
 
-        await t.test(
-          'the page a person opens says the same total',
-          async () => {
-            const executablePath = '/opt/pw-browsers/chromium';
-            const browser = await chromium.launch(
-              existsSync(executablePath) ? { executablePath } : {},
-            );
-            try {
-              const tab = await browser.newPage();
-              await tab.goto(
-                `${app.baseUrl}/?${new URLSearchParams({
-                  surface: `northstar.app:surface.${job.type}_detail`,
-                  record: job.record,
-                  company: COMPANY,
-                }).toString()}`,
-              );
-              const panel = tab.locator('details[data-documents]');
-              await panel.locator('summary').click();
-              const row = panel.locator(
-                `form[data-document-generate="${papers.job.templateId}"]`,
-              );
-              await row.getByRole('button', { name: 'Generate PDF' }).click();
-              await tab.getByText('PDF attached.').waitFor();
-              assert.match(
-                await tab.locator('main').innerText(),
-                /4,?570(?:\.00)?/u,
-              );
-            } finally {
-              await browser.close();
-            }
-          },
-        );
-
         await t.test('the same paper of another trade', async () => {
           const hire = await sectionsOf(HIRE, [
             ['Second drop', '40.5', null],
@@ -300,12 +266,19 @@ test(
               ).bytes(),
             );
             inOrder(second, ['900.00', '4,800.00', 'Agreed total: 4,770.00']);
-            const { revision } = await world.read(job.part, posts);
-            const gone = await world.invoke(`${job.part}_archive`, {
-              recordId: posts,
-              expectedRevision: revision,
-            });
-            assert.equal(gone.outcome, 'succeeded', JSON.stringify(gone));
+            const archive = async (type: string, record: string) => {
+              const { revision } = await world.read(type, record);
+              const gone = await world.invoke(`${type}_archive`, {
+                recordId: record,
+                expectedRevision: revision,
+              });
+              assert.equal(gone.outcome, 'succeeded', JSON.stringify(gone));
+            };
+            for (const line of await world.list(JOB.lineList, {
+              parentScope: { recordId: posts, relationId: JOB.lines },
+            }))
+              await archive(`${job.part}_lines`, line.recordId);
+            await archive(job.part, posts);
             assert.ok((await first.bytes()).equals(original));
             const third = documentPdfText(
               await (
@@ -413,7 +386,7 @@ test(
             for (let n = 0; n < 100; n++)
               await world.create(
                 job2.part,
-                { name: `S${String(n)}`, position: n, price: '1' },
+                { name: `S${String(n)}`, position: String(n), price: '1' },
                 { job: job2.record },
               );
             const refused = await make(

@@ -25,8 +25,7 @@ DECLARE near_link jsonb; far_link jsonb; own jsonb; mid jsonb; found jsonb; comp
     SELECT value INTO mid FROM jsonb_array_elements(storage->'entities')
       WHERE value->>'entityId' = near_link->>'targetEntityId' AND value->>'lifecycle' = 'active'
         AND value->>'storageClass' = 'dedicatedTable';
-    IF far_link IS NULL OR mid IS NULL OR (mid ? 'legalEntity') IS DISTINCT FROM (scope <> 'shared') THEN RETURN NULL; END IF;
-  END IF;
+    IF far_link IS NULL OR mid IS NULL OR (mid ? 'legalEntity') IS DISTINCT FROM (scope <> 'shared') THEN RETURN NULL; END IF; END IF;
   company := CASE WHEN scope = 'shared' THEN '' ELSE ' AND %1$s.%2$I = $4::uuid' END;
   EXECUTE format('SELECT coalesce(jsonb_agg(jsonb_build_object(''recordId'', id::text, ''revision'', revision) ORDER BY id), ''[]''::jsonb)
     FROM (SELECT own.%I AS id, own.%I AS revision FROM north_star_module.%I own%s
@@ -78,7 +77,7 @@ DECLARE i record; q jsonb; issued_query jsonb; field jsonb; stored bigint;
      OR (scope <> 'shared' AND NOT platform.document_granted(scope,
        'northstar.runtime:permission.legal-entity-read-scope', 'northstar.runtime:scope.legal-entity'))
      OR jsonb_typeof(source->'rows') IS DISTINCT FROM 'array'
-     OR jsonb_array_length(source->'rows') > CASE WHEN source ? 'path' THEN 300 ELSE 100 END
+     OR jsonb_array_length(source->'rows') > (CASE WHEN source ? 'path' THEN 300 ELSE 100 END)
      OR jsonb_typeof(source->'fields') IS DISTINCT FROM 'array'
   THEN RETURN false; END IF;
   IF source ? 'path' THEN
