@@ -73,7 +73,12 @@ export const TAX_HAND_NOTE =
 export const bareNote = (count: number) =>
   `${String(count)} ${count === 1 ? 'document has' : 'documents have'} no tax answer: issued before tax was turned on, or of a type without tax. Their sales are not under “Sales without this tax”.`;
 export const earlyNote = (booksStart: string) =>
-  `The books start on ${booksStart}. These bills carry tax and are older, so the books cannot hold them and no figure here counts them. Report their tax from the bills themselves, or ask whoever keeps the books to bring it over with an opening entry.`;
+  `The books start on ${booksStart}. These bills carry tax and are older, so the books cannot hold them and no figure here counts them. Ask your accountant whether their tax was already reported and whether the opening entry already holds it.`;
+export const TIE_WARNING =
+  'Do not use these figures before this is cleared up. Ask whoever keeps the books.';
+/** Which month a page shows that was opened without a first day. */
+export const openedNote = (through: string | null) =>
+  `This is the ${through === null ? 'current month' : 'month of the last day'}. Choose other days for another period.`;
 /** When the figures were read, in the company's own time. */
 export const madeAt = ({ meta }: Pick<TaxReport, 'meta'>) =>
   `Made on ${new Intl.DateTimeFormat('en-CA', {
@@ -254,6 +259,7 @@ export function taxReportCsv(
     ? [
         [],
         ['Does not agree', `${String(report.brokenCount)} in all`],
+        [TIE_WARNING],
         ...leftOver.map((row) => [leftOverSentence(row)]),
         ...report.broken.map((row) => [
           row.day,

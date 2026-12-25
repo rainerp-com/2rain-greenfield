@@ -78,7 +78,7 @@ const answered = z.object({
     company: z.uuid(),
     from: day,
     through: day,
-    /** No first day was asked for: the current month. */
+    /** No first day was asked for: the month of the last day. */
     opened: z.boolean(),
     booksStart: day,
     closedThrough: day.nullable(),
