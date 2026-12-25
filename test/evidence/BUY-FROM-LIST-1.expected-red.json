@@ -250,6 +250,11 @@
           "file": "test/postgres/buying-orders-counting.test.ts",
           "name": "after a change, a supplier with nothing left does not stop the others",
           "expected": "did not match"
+        },
+        {
+          "file": "test/postgres/buying-orders-counting.test.ts",
+          "name": "what arrived of an order sent back is not still to come",
+          "expected": "what arrived is counted on the shelf and on the draft"
         }
       ]
     },
