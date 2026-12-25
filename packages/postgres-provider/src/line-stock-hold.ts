@@ -1304,7 +1304,7 @@ export async function applyLineStockHold(
       const held = holds
         .filter((h) => h.line === line.id)
         .reduce((sum, h) => sum + h.quantity, 0n);
-      const need = fulfillmentQuantity(p.status.quantity) - held;
+      let need = fulfillmentQuantity(p.status.quantity) - held;
       if (need <= 0n) continue;
       const what = line.sku ?? 'its item';
       // LOT-SERIAL-2: this hold keeps a quantity and nobody has chosen a
@@ -1341,9 +1341,9 @@ export async function applyLineStockHold(
       // TAKEN-LINE-1 (c): where the rest can be ordered for the line, what is
       // here is held now and an arrival holds the rest. Elsewhere nothing would
       // ever bring it, so the move waits as before.
-      const waits = free < need && binding.host.orderedOn !== undefined;
-      if (waits && free <= 0n) continue;
-      if (free < need && !waits)
+      if (binding.host.orderedOn !== undefined && free < need) need = free;
+      if (need <= 0n) continue;
+      if (free < need)
         throw refuse(
           LINE_STOCK_HOLD_REFUSED,
           `Only ${fulfillmentDecimal(free > 0n ? free : 0n)} of ${what} is free at this location; line ${line.number} needs ${fulfillmentDecimal(need)}. Nothing was held.${reholding ? ' This move holds the stock again, so it waits until that much is free.' : ''}`,
@@ -1355,7 +1355,7 @@ export async function applyLineStockHold(
         item: line.item!,
         location: line.location,
         unit: line.baseUnit,
-        quantity: waits ? free : need,
+        quantity: need,
       });
     }
     // Whatever this move held, a decline before it is answered.

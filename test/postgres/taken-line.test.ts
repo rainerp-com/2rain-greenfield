@@ -18,10 +18,16 @@ import {
   entity,
   field,
   JOB,
+  ns,
+  ORDER,
   withOrderingFor,
 } from '../helpers/part-for-record-designs.js';
 import { partForRecordWorld } from '../helpers/part-for-record-world.js';
-import { deriveLineStockIds } from '../../packages/customization/src/index.js';
+import { stillToComeWarning } from '../../packages/postgres-provider/src/ordered-for-end.js';
+import {
+  deriveLineStockIds,
+  draftRecordAdditions,
+} from '../../packages/customization/src/index.js';
 
 const LINES = `${JOB}_lines`;
 const STOCK = deriveLineStockIds(entity(LINES));
@@ -39,7 +45,12 @@ test(
   { timeout: 900_000 },
   async (t) => {
     // Jobs whose opening holds their parts, and which stay editable while open.
-    const authored = changed(withOrderingFor(true), {
+    const ordering = withOrderingFor(true);
+    const parts = draftRecordAdditions(ordering, entity(JOB), {
+      partReturns: true,
+    });
+    assert.ok(parts, 'putting back a part is not offered');
+    const authored = changed(changed(ordering, parts), {
       kind: 'extendLifecycle',
       entity: entity(JOB),
       states: [],
@@ -98,6 +109,7 @@ test(
           const made = w.succeeded(
             await w.press(STOCK.putBackOperationId, {
               recordId: slip,
+              sendAgain: true,
               ...(quantity && {
                 quantities: [{ lineId: line!, quantity }],
               }),
@@ -134,12 +146,15 @@ test(
               // Words and a higher number are no lowering.
               w.succeeded(await save(line, { description: 'Long hose' }));
               w.succeeded(await save(line, { needed: '6' }));
-              // 4 of the 5 are back: 1 is out, so 1 is allowed and 0 is not.
+              // 4 of the 5 are back: 1 is out, so 1 is allowed and less is not.
+              // They are held for the job again, so it goes back to draft first.
               await putBack(slip, '4');
+              await w.move(JOB, j.recordId, 'reopen');
               assert.match(
                 await refusal(save(line, { needed: '0.5' })),
                 /: 1 EA taken from stock and not put back, so this line cannot be lowered to 0\.5\./u,
               );
+              w.succeeded(await save(line, { needed: '1' }));
             },
           );
 
@@ -253,6 +268,75 @@ test(
               assert.equal(await w.heldFor(line), 0);
               await putBack(slip);
               assert.equal(await w.heldFor(line), 5);
+            },
+          );
+
+          await t.test(
+            'S35: every door reads what is still to come, and only who may see it reads a figure',
+            async () => {
+              const seal = await w.item('SEAL');
+              const j = await w.job('S35', [[seal, '5']]);
+              const o = await w.order('PO-35', [
+                { item: seal, quantity: '5', for: j.lines[0]! },
+              ]);
+              await w.receive(
+                await w.arrival('Truck 35', o.recordId, [
+                  { item: seal, quantity: '3', origin: o.lines[0]!, cost: '2' },
+                ]),
+              );
+              const move = {
+                operationId: `${ns}operation.${JOB}_action_close`,
+                recordId: j.recordId,
+                company: w.scope[2]!,
+              };
+              const [said, atEnd, unseen] = await w.runtime.entry.run(
+                w.manager,
+                async (view) => [
+                  await w.runtime.operationGateway.previewMoveWarnings(
+                    view,
+                    move.operationId,
+                    move.recordId,
+                    move.company,
+                  ),
+                  await w.runtime.orderedFor.endsWith(
+                    view,
+                    move.company,
+                    move.operationId,
+                    move.recordId,
+                  ),
+                  await stillToComeWarning(
+                    // Refused before anything is read.
+                    null as never,
+                    w.storage,
+                    view,
+                    move,
+                    (reads) =>
+                      Promise.resolve(
+                        new Set(
+                          [...reads.keys()].filter((id) => !id.includes(ORDER)),
+                        ),
+                      ),
+                    (run) => run(),
+                  ).catch(() => 'read without the right'),
+                ],
+              );
+              assert.deepEqual(said, [
+                'Still on order for this record: line 1 · Sample SEAL, 2 EA on PO-35. It stays on the order, and what arrives after this is not kept for this record.',
+              ]);
+              // This owner's orders are fixed once they are open.
+              assert.deepEqual(
+                atEnd?.lines.map((line) => [
+                  line.ordered,
+                  line.received,
+                  line.coming,
+                  line.closedTo,
+                ]),
+                [['5', '3', '2', { state: 'Open', actions: [] }]],
+              );
+              assert.equal(
+                unseen,
+                'Whether something is still on order for this record is not shown to you. What is stays on its order.',
+              );
             },
           );
         } finally {

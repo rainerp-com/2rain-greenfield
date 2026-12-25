@@ -9219,8 +9219,16 @@ async function rederiveLine(
     new Set(),
     writeInvariants,
   );
+  const keepPartsOut = await partsOutKept(
+    client,
+    storage,
+    line,
+    request,
+    input,
+  );
   refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
   await updateRecord(client, line, expandDateTimeInputs(line, prepared.input));
+  await keepPartsOut();
   await settleReturnedLine(client, storage, line, request, input);
   await settleHeldLine(client, storage, line, request, input);
   return onHeader
@@ -11854,6 +11862,45 @@ async function settleReturnedLine(
   );
 }
 
+/** TAKEN-LINE-1: before a line is written, what is out for it; the answer
+ * refuses the write once it is made, when it left the line below that. */
+async function partsOutKept(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  request: SemanticOperationExecutionRequest,
+  input: MutationInput,
+): Promise<() => Promise<void>> {
+  const { definition, view } = request;
+  const company = async () =>
+    input.editCompany ??
+    writerCompany(entity, input) ??
+    (await readRecordCompany(client, entity, input.recordId));
+  const before = await linePartsOut(
+    client,
+    storage,
+    view.projections.operation.payload,
+    {
+      effectKind: definition.effect.kind,
+      entityId: entity.entityId,
+      recordId: input.recordId,
+      company,
+    },
+  );
+  return async () => {
+    if (!before.length) return;
+    const refused = await linePartsOutRefusal(
+      client,
+      storage,
+      view,
+      before,
+      company,
+    );
+    if (refused)
+      throw failure(LINE_STOCK_PARTS_OUT, refused, definition.operationId);
+  };
+}
+
 /** PART-FOR-JOB-1: a line that was changed or removed lets go what arrived for
  * it beyond what it still needs, as the stored line says after the write.
  * TAKEN-LINE-1: and while its record holds, it holds what it still needs. */
@@ -11939,21 +11986,12 @@ async function executeMutationOnClient(
           ),
           { entityId: entity.entityId, recordId: input.recordId },
         );
-  // TAKEN-LINE-1: a line keeps asking for the parts that are out for it.
-  const lineCompany = async () =>
-    input.editCompany ??
-    writerCompany(entity, input) ??
-    (await readRecordCompany(client, entity, input.recordId));
-  const partsOut = await linePartsOut(
+  const keepPartsOut = await partsOutKept(
     client,
     storage,
-    request.view.projections.operation.payload,
-    {
-      effectKind: definition.effect.kind,
-      entityId: entity.entityId,
-      recordId: input.recordId,
-      company: lineCompany,
-    },
+    entity,
+    request,
+    input,
   );
   switch (definition.effect.kind) {
     case 'createRecordEffect':
@@ -12086,18 +12124,7 @@ async function executeMutationOnClient(
       );
       break;
   }
-  const lessThanOut =
-    partsOut.length > 0
-      ? await linePartsOutRefusal(
-          client,
-          storage,
-          request.view,
-          partsOut,
-          lineCompany,
-        )
-      : null;
-  if (lessThanOut)
-    throw failure(LINE_STOCK_PARTS_OUT, lessThanOut, definition.operationId);
+  await keepPartsOut();
   if (
     definition.effect.kind === 'updateRecordEffect' ||
     definition.effect.kind === 'transitionStateEffect' ||

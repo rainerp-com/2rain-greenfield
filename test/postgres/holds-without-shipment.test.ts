@@ -103,11 +103,15 @@ test(
               ]),
               [['active', '3', '3']],
             );
-            // 5 are there and 3 are held: another job cannot open with 3.
-            assert.match(
-              await outcome(w.job('Job B', [[pump, '3']])),
-              /Only 2 of PUMP is free at this location; line 1 needs 3\. Nothing was held\./u,
+            // 5 are there and 3 are held: another job that needs 3 holds the 2
+            // that are free, and waits for one (TAKEN-LINE-1: it can be ordered).
+            const b = await w.job('Job B', [[pump, '3']]);
+            assert.equal(
+              await w.heldFor(b.lines[0]!),
+              2,
+              'more is held than is free, or nothing of what is there',
             );
+            await w.move(JOB, b.recordId, 'cancel');
             const c = await w.job('Job C', [[pump, '2']]);
             // Nothing is free now. A takes its own; C's stands.
             await w.confirmTake(await w.takeSlip(a.recordId));
@@ -126,10 +130,8 @@ test(
             await w.move(JOB, c.recordId, 'cancel');
             assert.equal(await w.heldFor(c.lines[0]!), 0);
             await w.job('Job D', [[pump, '2']]);
-            assert.match(
-              await outcome(w.job('Job E', [[pump, '1']])),
-              /Only 0 of PUMP is free/u,
-            );
+            const e = await w.job('Job E', [[pump, '1']]);
+            assert.equal(await w.heldFor(e.lines[0]!), 0);
           });
 
           await t.test(
@@ -196,19 +198,15 @@ test(
                 blocker.release();
               }
               const ended = await Promise.all(presses);
-              assert.equal(
-                ended.filter((one) => one === 'succeeded').length,
-                1,
-                'the last piece was held twice: ' + ended.join(' | '),
-              );
-              assert.match(
-                ended.find((one) => one !== 'succeeded')!,
-                /Only 0 of LAST is free/u,
-              );
               const held = await Promise.all(
                 jobs.map((j) => w.heldFor(j.lines[0]!)),
               );
-              assert.deepEqual(held.toSorted(), [0, 1]);
+              // Both open: the one that came second waits for its piece.
+              assert.deepEqual(
+                [...held.toSorted(), ...ended],
+                [0, 1, 'succeeded', 'succeeded'],
+                'the last piece was held twice: ' + held.join(' | '),
+              );
             },
           );
 

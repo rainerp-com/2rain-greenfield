@@ -217,13 +217,13 @@ test(
               (c) => c.canonicalFieldId === `${NS}:field.reservation_${name}`,
             )!.physicalName,
           );
-        const heldNow = async () =>
+        const heldNow = async (of = line) =>
           (
             await admin.query<{ quantity: string }>(
               `SELECT trim_scale(coalesce(sum(${column('quantity')}),0))::text AS quantity
                  FROM ${u.table('reservation')}
                 WHERE ${column('held_for_line')}=$1 AND ${column('state')}=$2`,
-              [line, `${NS}:option.reservation_state_active`],
+              [of, `${NS}:option.reservation_state_active`],
             )
           ).rows[0]!.quantity;
         assert.deepEqual(
@@ -246,6 +246,21 @@ test(
           [await heldNow(), await u.onHand(shelf, other)],
           ['2', 3],
           'what went back is still held beside the booked unit',
+        );
+
+        // TAKEN-LINE-1: a part added to a record that is under way already. 5
+        // are on hand and 1 is booked: 4 are held, and the save goes through.
+        const underWay = await world.create('custom_visit', { name: 'Later' });
+        await act('custom_visit', underWay.recordId, 'begin');
+        const { recordId: added } = await world.create(
+          VISIT_LINES,
+          { line_number: '1', qty: '5' },
+          { parent: underWay.recordId, item, take_from: yard },
+        );
+        assert.equal(
+          await heldNow(added),
+          '4',
+          'a line saved beside a booked unit holds what the booking keeps',
         );
       } finally {
         await reader.end();

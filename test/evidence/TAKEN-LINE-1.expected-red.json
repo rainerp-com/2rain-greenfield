@@ -1,0 +1,189 @@
+{
+  "version": 1,
+  "packet": "TAKEN-LINE-1",
+  "entries": [
+    {
+      "name": "parts-out-line-lowered",
+      "file": "packages/postgres-provider/src/line-stock-out.ts",
+      "claim": "A line never asks for less than was taken for it and not put back: were the lowered line let through, 5 parts would be out for a line that asks for 1, and nobody would be told.",
+      "original": "asks < was.out &&",
+      "replacement": "asks < was.out - was.out &&",
+      "test": {
+        "files": ["test/postgres/taken-line.test.ts"],
+        "namePattern": "^TAKEN-LINE-1: parts that are out, a part added later, two of five on the shelf$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-line.test.ts",
+          "name": "S30: a line with 5 out is not lowered below 5 and not removed",
+          "expected": "a line was lowered below what is out"
+        },
+        {
+          "file": "test/postgres/taken-line.test.ts",
+          "name": "a line that was below already stays editable, and is not lowered further",
+          "expected": "saved "
+        }
+      ]
+    },
+    {
+      "name": "parts-out-line-removed",
+      "file": "packages/postgres-provider/src/line-stock-out.ts",
+      "claim": "A line whose parts are out is not removed: were it archived, 5 parts would be out for no line at all.",
+      "original": "      !now || now.archived\n        ? 'be removed'",
+      "replacement": "      !now\n        ? 'be removed'",
+      "test": {
+        "files": ["test/postgres/taken-line.test.ts"],
+        "namePattern": "^TAKEN-LINE-1: parts that are out, a part added later, two of five on the shelf$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-line.test.ts",
+          "name": "S30: a line with 5 out is not lowered below 5 and not removed",
+          "expected": "a line with parts out was removed"
+        }
+      ]
+    },
+    {
+      "name": "parts-out-calculated-line",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "A line that is calculated again from its record is asked as a typed one is: were only the typed line asked, a smaller number on the order would lower it below what is out.",
+      "original": "  await keepPartsOut();\n  await settleReturnedLine(client, storage, line, request, input);",
+      "replacement": "  await settleReturnedLine(client, storage, line, request, input);",
+      "test": {
+        "files": ["test/postgres/hold-writers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/hold-writers.test.ts",
+          "name": "M3: a line’s own move that changes the held quantity meets the hold, and a waiting slip",
+          "expected": "an order number lowered a line whose part is out"
+        }
+      ]
+    },
+    {
+      "name": "added-part-not-held",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "A part added to a record that holds is held by its save: were it not, another record would take it while this one is open.",
+      "original": "  if (kind !== 'archiveRecordEffect')\n    await holdSavedLine(",
+      "replacement": "  if (kind === 'archiveRecordEffect')\n    await holdSavedLine(",
+      "test": {
+        "files": ["test/postgres/taken-line.test.ts"],
+        "namePattern": "^TAKEN-LINE-1: parts that are out, a part added later, two of five on the shelf$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-line.test.ts",
+          "name": "S26: a part added to an open job is held at once, and follows its line",
+          "expected": "a part added to an open job is not held"
+        }
+      ]
+    },
+    {
+      "name": "saved-line-holds-over-free",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "claim": "A saved line never holds more than is free at its place: were the shelf not asked, 19 would be held of 18.",
+      "original": "    if (free < quantity) quantity = free;",
+      "replacement": "    if (free < quantity) quantity += 0n;",
+      "test": {
+        "files": ["test/postgres/taken-line.test.ts"],
+        "namePattern": "^TAKEN-LINE-1: parts that are out, a part added later, two of five on the shelf$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-line.test.ts",
+          "name": "S26: a part added to an open job is held at once, and follows its line",
+          "expected": "more is held than is free"
+        }
+      ]
+    },
+    {
+      "name": "saved-line-holds-booked-unit",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "claim": "A saved line never holds what a booking keeps back, and is saved all the same: were the answer of the database not used, the save would be refused at its commit or hold the booked unit.",
+      "original": "        quantity -= over;",
+      "replacement": "        quantity -= 0n;",
+      "test": {
+        "files": ["test/postgres/part-for-record-booked.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/part-for-record-booked.test.ts",
+          "name": "PART-FOR-JOB-1: what a booking keeps back is not free for a record",
+          "expected": "free"
+        }
+      ]
+    },
+    {
+      "name": "two-of-five-not-held",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "claim": "Where a line can be ordered for, a move holds what is here: were it to wait for all of it, the 2 on the shelf would go to somebody else.",
+      "original": "      if (binding.host.orderedOn !== undefined && free < need) need = free;",
+      "replacement": "      if (binding.host.orderedOn === undefined && free < need) need = free;",
+      "test": {
+        "files": ["test/postgres/taken-line.test.ts"],
+        "namePattern": "^TAKEN-LINE-1: parts that are out, a part added later, two of five on the shelf$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-line.test.ts",
+          "name": "MAKE 23: 2 on the shelf and 5 needed: 2 are held, the 3 that come are held, another job gets none",
+          "expected": "Only 2 of VALVE is free"
+        }
+      ]
+    },
+    {
+      "name": "still-to-come-told-without-right",
+      "file": "packages/postgres-provider/src/ordered-for-end.ts",
+      "claim": "What is still on order is told only to a person who may read every list it is made of: were that not asked, a move's review would tell figures of orders this person cannot open.",
+      "original": "  if (!reads.every((id) => granted.has(id))) return STILL_TO_COME_HIDDEN;",
+      "replacement": "  if (!granted.size) return STILL_TO_COME_HIDDEN;",
+      "test": {
+        "files": ["test/postgres/taken-line.test.ts"],
+        "namePattern": "^TAKEN-LINE-1: parts that are out, a part added later, two of five on the shelf$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-line.test.ts",
+          "name": "S35: every door reads what is still to come, and only who may see it reads a figure",
+          "expected": "read without the right"
+        }
+      ]
+    },
+    {
+      "name": "order-changed-unasked",
+      "file": "apps/web/src/still-to-come.ts",
+      "claim": "An order is changed only when the person chose it: were the choice not asked, a cancelled job would take its line off the order by itself.",
+      "original": "  if (chosen[STILL_TO_COME] !== 'off') return [];",
+      "replacement": "  if (chosen[STILL_TO_COME] === undefined) return [];",
+      "test": {
+        "files": ["test/postgres/taken-line-clicks.test.ts"],
+        "namePattern": "^TAKEN-LINE-1: a job is closed by clicking, and what is still to come is kept or taken off the order$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-line-clicks.test.ts",
+          "name": "TAKEN-LINE-1: a job is closed by clicking, and what is still to come is kept or taken off the order",
+          "expected": "an order was changed though nobody chose it"
+        }
+      ]
+    },
+    {
+      "name": "order-changed-beyond-what-was-read",
+      "file": "apps/web/src/still-to-come.ts",
+      "claim": "A yes is to the figures on the page: were they not compared, goods that arrived in between would be taken off by an old yes.",
+      "original": "    if (!seen.has(seenOf(line))) {",
+      "replacement": "    if (!seen.size) {",
+      "test": {
+        "files": ["test/postgres/taken-line-clicks.test.ts"],
+        "namePattern": "^TAKEN-LINE-1: a job is closed by clicking, and what is still to come is kept or taken off the order$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-line-clicks.test.ts",
+          "name": "TAKEN-LINE-1: a job is closed by clicking, and what is still to come is kept or taken off the order",
+          "expected": "it is not as it was when you confirmed"
+        }
+      ]
+    }
+  ]
+}
