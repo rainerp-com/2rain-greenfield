@@ -1,3 +1,4 @@
+import type { OwnStart } from './own-record-words.js';
 import {
   heldForRelationId,
   holdsMoney,
@@ -427,6 +428,8 @@ export interface CompiledSurfaceDefinition {
   readonly priceProposalFieldIds?: readonly string[];
   /** COST-HIDDEN-1: its fields left out because the person may not see them. */
   readonly withheldFieldIds?: readonly string[];
+  /** READ-SCOPE-1: a new record of a type the person sees only their own of. */
+  readonly ownStart?: OwnStart;
   /** HIRE-RIGHT-1: dates left out of a form while they are a booking's. */
   readonly bookedDateFieldIds?: readonly string[];
   /** HIRE-CORRECT-1: the buttons that change those hours and dates together. */

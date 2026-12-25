@@ -2,6 +2,10 @@ import {
   bindChangeHistories,
   declaresChangeHistory,
 } from '../../canonical-model/src/change-history.js';
+import {
+  pricedValues,
+  startingValues,
+} from '../../canonical-model/src/starting-value-schema.js';
 import { mergedSteps } from '../../canonical-model/src/merged-steps.js';
 import {
   bindDocumentEmails,
@@ -3950,6 +3954,17 @@ function operationInputContract(
   const derivedIds = new Set(
     (lineTotals.derived ?? []).map(({ fieldId }) => fieldId),
   );
+  // LOOKUP-KEEP-1: where a starting value came from is nobody's input.
+  const startEvidence = new Set(
+    startingValues(lineTotals.resolved).flatMap((rule) => [
+      rule.basisFieldId,
+      rule.referenceValueFieldId,
+    ]),
+  );
+  // A move that asks for such a field looks nothing up.
+  const looked = moveArgumentFields
+    ? pricedValues(lineTotals.resolved)
+    : (lineTotals.resolved ?? []);
   const createOnlyIds = new Set(
     effectKind === 'updateRecordEffect' || moveArgumentFields
       ? (lineTotals.createOnly ?? [])
@@ -3966,6 +3981,7 @@ function operationInputContract(
       !numberingOf(field) &&
       !derivedIds.has(field.fieldId) &&
       !createOnlyIds.has(field.fieldId) &&
+      !startEvidence.has(field.fieldId) &&
       !lineTotals.protectedIds?.has(field.fieldId),
   );
   // A number assigned at issue (OPEN-ITEM-1) is the core's, never a create's.
@@ -4118,9 +4134,7 @@ function operationInputContract(
     ...(effectKind === 'createRecordEffect' && assignedFields.length > 0
       ? { assignedFields }
       : {}),
-    ...(writesFields && lineTotals.resolved?.length
-      ? { resolvedValues: lineTotals.resolved }
-      : {}),
+    ...(writesFields && looked.length ? { resolvedValues: looked } : {}),
     ...(writesFields && lineTotals.derived?.length
       ? { derivedFields: lineTotals.derived }
       : {}),

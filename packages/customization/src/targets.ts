@@ -4,6 +4,7 @@ import {
   type SalesTaxLineMaker,
   type SalesTaxTarget,
 } from './document-tax-draft.js';
+import type { StartingValueOffer } from './starting-value-offers.js';
 import type { RecordAdditionOffers } from './record-additions.js';
 import { collectTargets, type CollectTarget } from './collect-draft.js';
 import {
@@ -29,6 +30,7 @@ import type { BuyingOrdersOffer } from './change-kinds/declare-buying-orders.js'
 import type { NumberingOffer } from './change-kinds/declare-numbering.js';
 import type { PreparedBillsOffer } from './change-kinds/declare-prepared-bills.js';
 import type { KeptWhileOffer } from './change-kinds/declare-kept-while.js';
+import type { RoleReadsOffer } from './change-kinds/declare-role-reads.js';
 import type { KeptLinksOffer } from './change-kinds/declare-kept-links.js';
 import type { DocumentEmailOffer } from './document-email-offers.js';
 import type { WorkPlanOffer } from './work-plan-revision.js';
@@ -406,8 +408,10 @@ export interface CustomizationTargets {
   readonly changeHistoryOffers?: readonly ChangeHistoryOffer[];
   readonly buyingOrdersOffers?: readonly BuyingOrdersOffer[];
   readonly numberingOffers?: readonly NumberingOffer[];
+  readonly startingValueOffers?: readonly StartingValueOffer[];
   readonly preparedBillsOffers?: readonly PreparedBillsOffer[];
   readonly keptWhileOffers?: readonly KeptWhileOffer[];
+  readonly roleReadsOffers?: readonly RoleReadsOffer[];
   readonly keptLinksOffers?: readonly KeptLinksOffer[];
   readonly documentEmailOffers?: readonly DocumentEmailOffer[];
   readonly workPlans?: readonly WorkPlanOffer[];

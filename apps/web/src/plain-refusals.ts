@@ -212,6 +212,13 @@ export function plainRefusalSentence(error: unknown): string | null {
     code === 'MODULE_RECORD_KEPT'
   )
     return message;
+  // LOOKUP-KEEP-1: nothing, or two answers, where a field starts from another
+  // record. It names types and fields, never an amount or a record.
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    code === 'MODULE_STARTING_VALUE_REFUSED'
+  )
+    return message;
   // SERVICE-DUE-1: a lower meter reading; see the list above.
   if (
     error.name === 'ModuleRuntimeInterpreterError' &&

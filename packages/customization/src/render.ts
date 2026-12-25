@@ -1,6 +1,7 @@
 import { staysOpenForDays } from '../../canonical-model/src/documents.js';
 import { documentTaxLineMakers } from './apply/document-tax.js';
 import { compiledApprovalAmount } from '../../canonical-model/src/approval-amount.js';
+import { startingValueChangeSentences } from './starting-value-offers.js';
 import { UNANSWERED_COUNTS_AS_NO } from './validation-draft.js';
 import {
   mergedSteps,
@@ -207,6 +208,7 @@ import {
 } from './pricing-window-words.js';
 import { sharedNamesOpens } from './shared-name-words.js';
 import { ROLE_CHOICE_LABELS, roleChoicesOpen } from './role-choice-words.js';
+import { roleReadLines } from './role-read-words.js';
 import { workflowStartWords } from './workflow-start-words.js';
 
 /**
@@ -840,6 +842,12 @@ export function renderReleaseDiff(input: {
   lines.push(
     ...numberingChangeSentences(from as unknown as Json, to as unknown as Json),
   );
+  // LOOKUP-KEEP-1: what a field starts as, and that it then stays.
+  for (const sentence of startingValueChangeSentences(
+    from as unknown as Json,
+    to as unknown as Json,
+  ))
+    lines.push(sentence);
   // SERVICE-DUE-1: meter readings and what is due again.
   for (const sentence of dueAgainChangeSentences(
     from as unknown as Json,
@@ -5181,7 +5189,7 @@ function staffRoleLines(from: DiffDefinition, to: DiffDefinition): string[] {
       lines.push(
         `Stops offering the staff role “${role.label}” for new assignments.`,
       );
-  lines.push(...byNameLines(from, to));
+  lines.push(...byNameLines(from, to), ...roleReadLines(from, to));
   return lines;
 }
 

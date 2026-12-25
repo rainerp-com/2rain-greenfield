@@ -30,6 +30,11 @@ export interface ApprovalPlan extends ApprovalSelection {
    * read. The summary is then hidden too.
    */
   readonly readRefused?: 'policy' | 'undeclared' | 'unavailable';
+  /**
+   * READ-SCOPE-1: the fields of the inputs that this person may not see. Their
+   * values are absent, and so is the summary, which may name one; no Approve.
+   */
+  readonly withheldFieldIds?: readonly string[];
 }
 
 const ownerBuilt = (id: string | null) =>
@@ -106,6 +111,13 @@ export async function loadWorkflowApprovals(
   submission: Readonly<Record<string, string>> | null,
   /** BATCH-250A fix (review M2-b, M2-d): the page's read gateway. */
   readState?: (plan: ApprovalPlan) => Promise<RecordReadState | null>,
+  /**
+   * READ-SCOPE-1: the plan as this person may read it, by the question that
+   * the approvals of records ask; null: it is about somebody else's record,
+   * which is nothing to them, as one that does not exist.
+   */
+  asRead: (plan: ApprovalPlan) => Promise<ApprovalPlan | null> = async (plan) =>
+    plan,
 ) {
   const refusal = async (plan: ApprovalPlan | undefined) => {
     if (!plan) return null;
@@ -131,13 +143,14 @@ export async function loadWorkflowApprovals(
     ) {
       // Approve is refused, before the worker is asked, where the page's
       // read gateway refuses the step's record.
+      const plan = (await service.worklist(actor)).approvals.find(
+        (one) => one.runId === runId,
+      );
+      const seen = plan && (await asRead(plan));
       const refused =
-        action === 'approve' &&
-        (await refusal(
-          (await service.worklist(actor)).approvals.find(
-            (plan) => plan.runId === runId,
-          ),
-        ));
+        seen === null ||
+        (action === 'approve' &&
+          (seen?.withheldFieldIds !== undefined || (await refusal(seen))));
       const decided =
         !refused &&
         (await service.decide(
@@ -166,8 +179,11 @@ export async function loadWorkflowApprovals(
     }
   }
   const listed = await service.worklist(actor);
+  const mine = (await Promise.all(listed.approvals.map(asRead))).filter(
+    (plan) => plan !== null,
+  );
   const approvals = await Promise.all(
-    listed.approvals.map(async (plan): Promise<ApprovalPlan> => {
+    mine.map(async (plan): Promise<ApprovalPlan> => {
       const refused = await refusal(plan);
       return refused
         ? {

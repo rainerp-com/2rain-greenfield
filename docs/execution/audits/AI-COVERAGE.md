@@ -574,12 +574,14 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | declareBuyingOrders | yes (schema) | yes | - |
 | declareNumbering | yes (schema) | yes | - |
 | declarePreparedBills | yes (schema) | yes | - |
+| declareStartingValue | yes (schema) | yes | - |
 | declareKeptWhile | yes (schema) | yes | - |
 | declareKeptLinks | yes (schema) | yes | - |
 | declareDocumentEmail | yes (schema) | yes | - |
 | addWorkPlan | yes (schema) | yes | - |
 | addMeterReading | yes (schema) | yes | - |
 | declareDue | yes (schema) | yes | - |
+| declareRoleReads | yes (schema) | yes | - |
 | declareStockCosts | yes (schema) | yes | - |
 | declareLabourCost | yes (schema) | yes | - |
 | declarePermissionByName | yes (schema) | yes | - |

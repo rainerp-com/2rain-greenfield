@@ -41,6 +41,7 @@ import { ChangeHistoryPatch } from './change-kinds/declare-change-history.js';
 import { BuyingOrdersPatch } from './change-kinds/declare-buying-orders.js';
 import { NumberingPatch } from './change-kinds/declare-numbering.js';
 import { PreparedBillsPatch } from './change-kinds/declare-prepared-bills.js';
+import { StartingValuePatch } from './change-kinds/declare-starting-value.js';
 import { KeptWhilePatch } from './change-kinds/declare-kept-while.js';
 import { KeptLinksPatch } from './change-kinds/declare-kept-links.js';
 import { DocumentEmailPatch } from './change-kinds/declare-document-email.js';
@@ -49,6 +50,7 @@ import { MeterReadingPatch } from './change-kinds/add-meter-reading.js';
 import { DuePatch } from './change-kinds/declare-due.js';
 import { StockCostsPatch } from './change-kinds/declare-stock-costs.js';
 import { LabourCostPatch } from './change-kinds/declare-labour-cost.js';
+import { RoleReadsPatch } from './change-kinds/declare-role-reads.js';
 import { PermissionByNamePatch } from './change-kinds/declare-permission-by-name.js';
 import { LayoutRevisionSchema } from './layout-revision.js';
 import { AddDerivedValueSchema } from './derived-value.js';
@@ -821,6 +823,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   CalendarResourceRowsRevisionSchema,
   TimelineViewRevisionSchema,
   PermissionByNamePatch,
+  RoleReadsPatch,
   LabourCostPatch,
   MeterReadingPatch,
   DuePatch,
@@ -831,6 +834,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   WorkPlanPatch,
   StockCostsPatch,
   ChangeHistoryPatch,
+  StartingValuePatch,
   PreparedBillsPatch,
   BuyingOrdersPatch,
   NumberingPatch,

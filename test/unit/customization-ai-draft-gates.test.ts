@@ -90,6 +90,9 @@ const EXPECTED_REPAIRABLE: Readonly<
   // SHOP-PLAN-1: every refusal names a listed choice to correct.
   CUSTOMIZE_WORK_PLAN_INVALID: true,
   CUSTOMIZE_POSTING_CONFLICT: true,
+  CUSTOMIZE_ROLE_READS_INVALID: true,
+  // LOOKUP-KEEP-1: every refusal names a listed choice to correct.
+  CUSTOMIZE_STARTING_VALUE_INVALID: true,
   CUSTOMIZE_KEPT_WHILE_INVALID: true,
   CUSTOMIZE_KEPT_LINKS_INVALID: true,
   CUSTOMIZE_CHANGE_HISTORY_INVALID: true,

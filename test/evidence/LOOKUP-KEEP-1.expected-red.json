@@ -1,0 +1,595 @@
+{
+  "version": 1,
+  "packet": "LOOKUP-KEEP-1",
+  "entries": [
+    {
+      "name": "start-follows-a-later-price",
+      "claim": "A later price of the customer changes no saved job.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (old && !moved && !otherwiseMoved && current !== null) {",
+      "replacement": "    if (\n      old &&\n      !moved &&\n      !otherwiseMoved &&\n      current !== null &&\n      !sameStartingValue(current, kept)\n    ) {",
+      "test": {
+        "files": ["test/postgres/starting-values.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values.test.ts",
+          "name": "a later price changes no saved job",
+          "expected": "90.00"
+        },
+        {
+          "file": "test/postgres/starting-values.test.ts",
+          "name": "the mark-up of the owner’s own table",
+          "expected": "33.00"
+        }
+      ]
+    },
+    {
+      "name": "start-replaces-what-was-typed",
+      "claim": "What a person typed over the looked-up value stays.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      (old && kept !== null && sameStartingValue(current, kept));",
+      "replacement": "      (old && kept !== null);",
+      "test": {
+        "files": ["test/postgres/starting-values-links.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values-links.test.ts",
+          "name": "another customer: a value nobody typed over follows, a typed one stays",
+          "expected": "60"
+        }
+      ]
+    },
+    {
+      "name": "start-mark-ups-of-any-company",
+      "claim": "The mark-ups of one company never price a part of another.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    ofCompany = `AND ${quoted(table.legalEntity.column)} = ${parameter(params, company)}::uuid`;",
+      "replacement": "    ofCompany = `AND ${parameter(params, company)}::uuid IS NOT NULL`;",
+      "test": {
+        "files": ["test/postgres/starting-values-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values-rights.test.ts",
+          "name": "the mark-ups of one company never price a part of another",
+          "expected": "Two records of"
+        },
+        {
+          "file": "test/postgres/starting-values-rights.test.ts",
+          "name": "a price made of a cost, or of an agreed price, is shown to nobody who may not see those",
+          "expected": "Two records of"
+        }
+      ]
+    },
+    {
+      "name": "start-fills-what-is-billed",
+      "claim": "A line on an invoice, drafted or issued, is not filled in.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        !(await standsOnInvoice(client, entity.entityId, input.recordId))));",
+      "replacement": "        standsOnInvoice !== undefined));",
+      "test": {
+        "files": ["test/postgres/starting-values-billed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values-billed.test.ts",
+          "name": "saved for another reason, no amount moves",
+          "expected": "85"
+        }
+      ]
+    },
+    {
+      "name": "start-costs-the-save",
+      "claim": "Where a rule refuses what would be filled in, the save goes on without it.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      !fill.made ||\n",
+      "replacement": "      fill.allowed ||\n",
+      "test": {
+        "files": ["test/postgres/starting-values-billed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values-billed.test.ts",
+          "name": "a rule of the owner refuses the value, not the save",
+          "expected": "above the highest rate"
+        }
+      ]
+    },
+    {
+      "name": "start-keeps-the-old-link",
+      "claim": "When the customer of a job is changed, a value nobody typed over follows.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    const moved = relinked !== null && rule.relationId === relinked;",
+      "replacement": "    const moved = relinked !== null && rule.relationId === `${relinked}!`;",
+      "test": {
+        "files": ["test/postgres/starting-values-links.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values-links.test.ts",
+          "name": "another customer: a value nobody typed over follows, a typed one stays",
+          "expected": "85"
+        },
+        {
+          "file": "test/postgres/starting-values-links.test.ts",
+          "name": "two people at once on one job: the price is the one of its customer",
+          "expected": "85"
+        }
+      ]
+    },
+    {
+      "name": "start-tells-the-cost",
+      "claim": "A price made of what an item costs is shown to nobody who may not see the cost.",
+      "file": "packages/runtime/src/agreed-prices.ts",
+      "original": "      .filter(({ from }) => namesField(from, costs))\n",
+      "replacement": "      .filter(({ from }) => namesField(from, costs) && false)\n",
+      "test": {
+        "files": ["test/postgres/starting-values-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values-rights.test.ts",
+          "name": "a price made of a cost, or of an agreed price, is shown to nobody who may not see those",
+          "expected": "the price tells what the item costs"
+        }
+      ]
+    },
+    {
+      "name": "start-tells-the-cost-in-a-total",
+      "claim": "Nor is a total of such prices.",
+      "file": "packages/runtime/src/agreed-prices.ts",
+      "original": "    ...(started.length ? totalsOnRead(view) : []),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/starting-values-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values-rights.test.ts",
+          "name": "a price made of a cost, or of an agreed price, is shown to nobody who may not see those",
+          "expected": "the price tells what the item costs"
+        }
+      ]
+    },
+    {
+      "name": "start-tells-an-agreed-price",
+      "claim": "A job does not tell the price agreed with its customer.",
+      "file": "packages/runtime/src/agreed-prices.ts",
+      "original": "    ...started,\n    ...(started.length",
+      "replacement": "    ...(started.length",
+      "test": {
+        "files": ["test/postgres/starting-values-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values-rights.test.ts",
+          "name": "a price made of a cost, or of an agreed price, is shown to nobody who may not see those",
+          "expected": "the job tells the price agreed with its customer"
+        }
+      ]
+    },
+    {
+      "name": "start-limit-not-included",
+      "claim": "A cost at the limit of a row is priced by that row.",
+      "file": "packages/canonical-model/src/starting-value.ts",
+      "original": "    if (upTo && compare(upTo, amount) < 0) continue;",
+      "replacement": "    if (upTo && compare(upTo, amount) <= 0) continue;",
+      "test": {
+        "files": ["test/unit/starting-values.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/starting-values.test.ts",
+          "name": "a mark-up by bands, exact to the cent",
+          "expected": "50"
+        }
+      ]
+    },
+    {
+      "name": "start-one-of-two-rows",
+      "claim": "Two rows for one cost are refused, never one of them taken.",
+      "file": "packages/canonical-model/src/starting-value.ts",
+      "original": "  if (twice)\n",
+      "replacement": "  if (twice && rows.length < 0)\n",
+      "test": {
+        "files": ["test/unit/starting-values.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/starting-values.test.ts",
+          "name": "two rows for one cost, or a row without a percentage, are refused without an amount",
+          "expected": "Missing expected exception"
+        }
+      ]
+    },
+    {
+      "name": "start-converts-a-currency",
+      "claim": "Money starts only from money in the same currency.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "          type.currency !== amount.currency ||\n          type.unit !== amount.unit\n        )\n          return `${name} is not in",
+      "replacement": "          type.unit !== amount.unit\n        )\n          return `${name} is not in",
+      "test": {
+        "files": ["test/unit/starting-values.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/starting-values.test.ts",
+          "name": "what cannot hold is refused in words",
+          "expected": "refused"
+        }
+      ]
+    },
+    {
+      "name": "start-shown-to-more-roles",
+      "claim": "Whoever reads the field reads what it is made of, or the change is refused.",
+      "file": "packages/canonical-model/src/line-totals.ts",
+      "original": "        const problem = exposureRefusal(entityId, shown, source, from);\n        if (problem) return problem;",
+      "replacement": "        const problem = exposureRefusal(entityId, shown, source, from);\n        if (problem && !shown) return problem;",
+      "test": {
+        "files": ["test/unit/starting-values.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/starting-values.test.ts",
+          "name": "a role that reads the job and not its customer stops the rule, in words",
+          "expected": "refused"
+        }
+      ]
+    },
+    {
+      "name": "start-on-an-older-server",
+      "claim": "A server that does not know the rule refuses the release.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "  if (declaresStartingValues(revision))\n    declared.push(STARTING_VALUE_OPERATION_READER);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/starting-values.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/starting-values.test.ts",
+          "name": "the rule asks for reader 211, and is taken off again",
+          "expected": "STARTING_VALUE_OPERATION_READER"
+        }
+      ]
+    },
+    {
+      "name": "start-page-sends-what-is-hidden",
+      "claim": "The page never sends a field whose value the record names as withheld.",
+      "file": "apps/web/src/document-editor.ts",
+      "original": "          (field) => !unseenIn(row, field.fieldId),",
+      "replacement": "          (field) => !unseenIn(row, `${field.fieldId}!`),",
+      "test": {
+        "files": ["test/postgres/starting-values-withheld.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values-withheld.test.ts",
+          "name": "a clerk without the cost right changes a quantity on the page",
+          "expected": "the page sends the price"
+        }
+      ]
+    },
+    {
+      "name": "start-empties-what-is-hidden",
+      "claim": "Emptied by a person who may not see it, a value stays as it is.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      : (request.emptiedUnseen ?? [])),",
+      "replacement": "      : []),",
+      "test": {
+        "files": ["test/postgres/starting-values-withheld.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values-withheld.test.ts",
+          "name": "nor does a direct call empty it",
+          "expected": "48"
+        }
+      ]
+    },
+    {
+      "name": "start-tells-the-old-cost",
+      "claim": "What an old rule wrote stays hidden once the rule is off, changed or rolled back.",
+      "file": "packages/runtime/src/agreed-prices.ts",
+      "original": "  return [...live, ...former];",
+      "replacement": "  return former.length < 0 ? former : live;",
+      "test": {
+        "files": ["test/postgres/starting-values-withheld.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values-withheld.test.ts",
+          "name": "the rule is taken off: the old cost stays hidden",
+          "expected": "expected to not match|item_price"
+        },
+        {
+          "file": "test/postgres/starting-values-withheld.test.ts",
+          "name": "the price starts from something else: so does the old one",
+          "expected": "expected to not match|item_price"
+        },
+        {
+          "file": "test/postgres/starting-values-withheld.test.ts",
+          "name": "an older release: a customer’s agreed price stays hidden",
+          "expected": "expected to not match|hourly_price"
+        }
+      ]
+    },
+    {
+      "name": "start-forged-while-off",
+      "claim": "While the rule is off nobody writes the evidence.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      .flatMap((rule) => [rule.basisFieldId, rule.referenceValueFieldId]),",
+      "replacement": "      .flatMap((rule) => [rule.referenceValueFieldId]),",
+      "test": {
+        "files": ["test/postgres/starting-values-withheld.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values-withheld.test.ts",
+          "name": "the rule is taken off: the old cost stays hidden",
+          "expected": "The boss said so"
+        }
+      ]
+    },
+    {
+      "name": "start-stale-evidence",
+      "claim": "A price edited while the rule was off is not said to be looked up.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          sameStartingValue(basis, old[basisFieldId] ?? null)\n        )\n          continue;",
+      "replacement": "          sameStartingValue(basis, old[basisFieldId] ?? null) ||\n          basis !== null\n        )\n          continue;",
+      "test": {
+        "files": ["test/postgres/starting-values-withheld.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values-withheld.test.ts",
+          "name": "an older release: a customer’s agreed price stays hidden",
+          "expected": "Typed over: Hourly price of Customer"
+        }
+      ]
+    },
+    {
+      "name": "start-adds-to-what-was-approved",
+      "claim": "An approved change writes what was approved and fills in nothing.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  if (stagedChangeApplication.getStore())\n    return accept({ allowed: false, made: false });",
+      "replacement": "  if (stagedChangeApplication.getStore()?.operationId === '')\n    return accept({ allowed: false, made: false });",
+      "test": {
+        "files": ["test/postgres/starting-values-agreed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values-agreed.test.ts",
+          "name": "an approved change writes what was approved and nothing else",
+          "expected": "85"
+        },
+        {
+          "file": "test/postgres/starting-values-agreed.test.ts",
+          "name": "nobody approves that a price goes which they may not see",
+          "expected": "85"
+        }
+      ]
+    },
+    {
+      "name": "start-other-link-prices-again",
+      "claim": "A change of the link a value did not come from reads no price again.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "      notTypedOver(old?.[basisFieldId]) === rule.names.otherwise;",
+      "replacement": "      rule.names.otherwise !== undefined;",
+      "test": {
+        "files": ["test/postgres/starting-values-links.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values-links.test.ts",
+          "name": "only the link a value came from moves it",
+          "expected": "70"
+        }
+      ]
+    },
+    {
+      "name": "start-offers-an-empty-box",
+      "claim": "A saved line has no box for a price the person may not see.",
+      "file": "apps/web/src/document-editor.ts",
+      "original": "      if (unseenIn(draft, field.fieldId))\n        return notShown(controlId(draft.id, field.fieldId), accessibleName);",
+      "replacement": "      if (unseenIn(draft, `${field.fieldId}!`))\n        return notShown(controlId(draft.id, field.fieldId), accessibleName);",
+      "test": {
+        "files": ["test/postgres/starting-values-withheld.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values-withheld.test.ts",
+          "name": "a clerk without the cost right changes a quantity on the page",
+          "expected": "a box for a hidden price"
+        }
+      ]
+    },
+    {
+      "name": "start-drops-what-was-typed",
+      "claim": "What is sent for a hidden price is refused in words.",
+      "file": "apps/web/src/document-editor.ts",
+      "original": "          if (unseen.length) {",
+      "replacement": "          if (unseen.length < 0) {",
+      "test": {
+        "files": ["test/postgres/starting-values-withheld.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values-withheld.test.ts",
+          "name": "a clerk without the cost right changes a quantity on the page",
+          "expected": "so it cannot be changed here"
+        }
+      ]
+    },
+    {
+      "name": "start-approves-what-is-hidden",
+      "claim": "Nobody approves a price that is not shown to them.",
+      "file": "packages/postgres-provider/src/serving-gateways.ts",
+      "original": "        (await asRead(view, [item])).some((read) => read.withheldFieldIds)",
+      "replacement": "        (await asRead(view, [item])).some((read) => !read)",
+      "test": {
+        "files": ["test/postgres/starting-values-agreed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values-agreed.test.ts",
+          "name": "nobody approves that a price goes which they may not see",
+          "expected": "valueHidden"
+        }
+      ]
+    },
+    {
+      "name": "start-asks-the-bookings-right",
+      "claim": "The evidence asks for the right to read the record it came from, not its bookings.",
+      "file": "packages/runtime/src/agreed-prices.ts",
+      "original": "    const read = recordReadQuery(design, source);",
+      "replacement": "    const read = design.queries.find(\n      (q) => q.queryType === 'get' && q.sourceEntityId === source,\n    );",
+      "test": {
+        "files": ["test/unit/starting-values.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/starting-values.test.ts",
+          "name": "where a value came from is asked of the right that reads that record, not its bookings",
+          "expected": "comes_from"
+        }
+      ]
+    },
+    {
+      "name": "start-count-tells-the-price",
+      "claim": "A count of the lines above an amount is withheld with the price.",
+      "file": "packages/runtime/src/agreed-prices.ts",
+      "original": "        total.filter ?? null,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/starting-values.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/starting-values.test.ts",
+          "name": "a count of the lines above an amount is guarded as the amount is",
+          "expected": "dear"
+        }
+      ]
+    },
+    {
+      "name": "start-tells-where-it-came-from",
+      "claim": "With the rule off, where a value came from is told only to who may read that.",
+      "file": "packages/runtime/src/agreed-prices.ts",
+      "original": "      !(await mayReadSources(policy, view, rule, companies))\n",
+      "replacement": "      !(await mayReadSources(policy, view, { ...rule, sources: [] }, companies))\n",
+      "test": {
+        "files": ["test/postgres/starting-values-agreed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values-agreed.test.ts",
+          "name": "the rule is off: where a value came from is told to who may read that",
+          "expected": "plus 60 %"
+        }
+      ]
+    },
+    {
+      "name": "start-card-tells-the-price",
+      "claim": "The card of a request does not tell a price the reader may not see.",
+      "file": "packages/postgres-provider/src/serving-gateways.ts",
+      "original": "          fieldsWithheldFrom(policy, view, named, undefined, companies),",
+      "replacement": "          fieldsWithheldFrom(policy, view, [], undefined, companies),",
+      "test": {
+        "files": ["test/postgres/starting-values-agreed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values-agreed.test.ts",
+          "name": "nobody approves that a price goes which they may not see",
+          "expected": "Hourly price not shown to you"
+        }
+      ]
+    },
+    {
+      "name": "start-forged-evidence",
+      "claim": "Nobody writes the evidence of a value.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    delete patch[basisFieldId];\n    delete patch[referenceValueFieldId];\n    const wanted",
+      "replacement": "    const wanted",
+      "test": {
+        "files": ["test/postgres/starting-values.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values.test.ts",
+          "name": "nobody writes the evidence",
+          "expected": "The boss said so"
+        }
+      ]
+    },
+    {
+      "name": "start-cleared-link-keeps",
+      "claim": "A cleared link is a change: the value goes with it.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    { relinked: written.linkSet!.relationId, fill },",
+      "replacement": "    {\n      relinked: written.linkSet!.target && written.linkSet!.relationId,\n      fill,\n    },",
+      "test": {
+        "files": ["test/postgres/starting-values-links.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values-links.test.ts",
+          "name": "only the link a value came from moves it",
+          "expected": "70"
+        }
+      ]
+    },
+    {
+      "name": "start-typed-back-counts-as-typed",
+      "claim": "The looked-up amount typed back in counts as looked up.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  return sameStartingValue(current, kept)\n    ? before\n",
+      "replacement": "  return sameStartingValue(current, kept) && before === null\n    ? before\n",
+      "test": {
+        "files": ["test/postgres/starting-values.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values.test.ts",
+          "name": "80.00 typed over it stays 80.00",
+          "expected": "Typed over"
+        },
+        {
+          "file": "test/postgres/starting-values.test.ts",
+          "name": "a later price changes no saved job",
+          "expected": "Typed over"
+        },
+        {
+          "file": "test/postgres/starting-values.test.ts",
+          "name": "nobody writes the evidence",
+          "expected": "Typed over"
+        },
+        {
+          "file": "test/postgres/starting-values.test.ts",
+          "name": "a button, a step and the assistant fill it in the same way",
+          "expected": "Typed over"
+        }
+      ]
+    },
+    {
+      "name": "start-move-leaves-the-evidence",
+      "claim": "A price an action asks for is said to be typed.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        ? []\n        : [[rule.basisFieldId, basis] as const];",
+      "replacement": "        ? []\n        : [[rule.basisFieldId, old[rule.basisFieldId] ?? null] as const];",
+      "test": {
+        "files": ["test/postgres/starting-values.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/starting-values.test.ts",
+          "name": "a button, a step and the assistant fill it in the same way",
+          "expected": "Typed over"
+        }
+      ]
+    }
+  ]
+}

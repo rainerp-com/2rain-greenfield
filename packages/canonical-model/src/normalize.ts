@@ -406,6 +406,25 @@ function normalizeParsed(
           .sort((a, b) => compareCodeUnits(a.roleKey, b.roleKey)),
       }),
     ...(authored.languageVersion === 'v6' &&
+      authored.roleReads && {
+        roleReads: authored.roleReads
+          .map((entry) => ({
+            ...entry,
+            ...(entry.hiddenFieldIds && {
+              hiddenFieldIds: sortedStrings(entry.hiddenFieldIds),
+            }),
+            ...(entry.shownFieldIds && {
+              shownFieldIds: sortedStrings(entry.shownFieldIds),
+            }),
+          }))
+          .sort((a, b) =>
+            compareCodeUnits(
+              `${a.roleKey} ${a.entityId}`,
+              `${b.roleKey} ${b.entityId}`,
+            ),
+          ),
+      }),
+    ...(authored.languageVersion === 'v6' &&
       authored.lineFills && {
         lineFills: authored.lineFills
           .map((fill) => ({

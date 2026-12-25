@@ -2094,6 +2094,25 @@ part('role.byName', 'Orders are seen by name only', 'declarePermissionByName', {
   permission: `${NS}:permission.${ORDER}_read`,
   mark: 'byName',
 });
+// READ-SCOPE-1: of a role the shipped application has.
+part(
+  'role.hides',
+  'A role does not see when a unit was built',
+  'declareRoleReads',
+  {
+    kind: 'declareRoleReads',
+    roleKey: 'mechanic-driver',
+    entity: entity(UNIT),
+    hiddenFields: [field(`${UNIT}_built_on`)],
+  },
+);
+part('role.own', 'A role sees only its own jobs', 'declareRoleReads', {
+  kind: 'declareRoleReads',
+  roleKey: 'mechanic-driver',
+  entity: entity(JOB),
+  hiddenFields: [],
+  ownBy: relation(`${JOB}_worker`),
+});
 part('role.narrow', 'One role loses an action', 'narrowPermission', {
   kind: 'narrowPermission',
   roleKey: 'local-demo-full-release',
@@ -2480,6 +2499,26 @@ part(
     });
   },
   { needs: ['stages'] },
+);
+
+// LOOKUP-KEEP-1: a job's rate is a plain number, as is an item's lead time.
+part(
+  'record.starts',
+  'A rate of a job starts at the rate of its unit',
+  ['addField', 'declareStartingValue'],
+  set([
+    {
+      kind: 'addField',
+      entity: entity(UNIT),
+      field: { label: 'Usual rate', type: 'decimal', scale: 2 },
+    },
+    {
+      kind: 'declareStartingValue',
+      entity: entity(JOB),
+      fieldId: field(`${JOB}_rate`),
+      from: `${relation(`${JOB}_unit`)} ${field(`${UNIT}_usual_rate`)}`,
+    },
+  ]),
 );
 
 export const PARTS: readonly Part[] = parts;

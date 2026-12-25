@@ -28,6 +28,7 @@ import {
   ITEM_COST_POLICY_INPUT_KIND,
   sharedRecordPermissionId,
 } from '@north-star/canonical-model';
+import { ROLE_READS_POLICY_INPUT_KIND } from '../../canonical-model/src/role-reads.js';
 import type { Pool, PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
 import { agentDelegationOf, standingAuthorityOf } from '@north-star/runtime';
@@ -467,6 +468,29 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
               ),
             }
           : {};
+      // READ-SCOPE-1: which live roles hold this read, and where. An AI
+      // employee and scheduled work read what both sides may, so each side is
+      // a group of its own. Always asked of `granted`: a tick (ROLE-CHOICES-1)
+      // is not this read, so it lifts nothing another role is kept from.
+      const askedOfRoles =
+        isRecord(input) && input.kind === ROLE_READS_POLICY_INPUT_KIND;
+      const rolesIn = (...groups: readonly (readonly GrantRow[])[]) =>
+        askedOfRoles
+          ? {
+              heldRoleGroups: Object.freeze(
+                groups.map((rows) =>
+                  Object.freeze(
+                    liveRows(rows).map((row) =>
+                      Object.freeze({
+                        roleKey: row.role_key ?? '',
+                        legalEntityId: row.legal_entity_id,
+                      }),
+                    ),
+                  ),
+                ),
+              ),
+            }
+          : {};
       if (agent) {
         if (!client)
           throw new CurrentPolicyBindingError(
@@ -479,20 +503,19 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
           'SELECT platform.ai_employee_may_act($1, $2, $3) AS live',
           [agent.issuanceId, agent.humanId, agent.companyId],
         );
-        const person = membershipsOf(
-          (
-            await client.query<GrantRow>(
-              `SELECT grant_role_id, role_key, legal_entity_id, $4::text AS policy_version
+        const personRows = (
+          await client.query<GrantRow>(
+            `SELECT grant_role_id, role_key, legal_entity_id, $4::text AS policy_version
                  FROM platform.ai_employee_person_grants($1, $2, $3)`,
-              [
-                agent.issuanceId,
-                binding.permissionId,
-                binding.resourceId,
-                version,
-              ],
-            )
-          ).rows,
-        );
+            [
+              agent.issuanceId,
+              binding.permissionId,
+              binding.resourceId,
+              version,
+            ],
+          )
+        ).rows;
+        const person = membershipsOf(personRows);
         const company = agent.companyId.toLowerCase();
         const covers = (granted: readonly (string | null)[]) =>
           granted.includes(null) || granted.includes(company);
@@ -526,6 +549,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
           decisionVersion: CURRENT_POLICY_DECISION_VERSION,
           policyVersion: version,
           ...(allowed ? {} : heldIn(both ? [company] : [])),
+          ...rolesIn(granted, personRows),
         });
       }
       if (standing) {
@@ -592,6 +616,10 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
           decisionVersion: CURRENT_POLICY_DECISION_VERSION,
           policyVersion: version,
           ...(allowed ? {} : heldIn(held ? [company] : [])),
+          ...rolesIn(
+            rows,
+            ...(rows.some((row) => row.executor_is_ai) ? [granted] : []),
+          ),
         });
       }
       const global = memberships.includes(null);
@@ -677,6 +705,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
         ...(namesOnly ? { namesOnly: true as const } : {}),
         ...(sharedRecord ? { sharedRecord: true as const } : {}),
         ...(allowed ? {} : heldIn(memberships)),
+        ...rolesIn(granted),
       });
     };
     if (sharedGrants) {
@@ -867,6 +896,7 @@ const REUSABLE_READ_DECISION_KINDS: ReadonlySet<string> = new Set([
   // ADR-0094: a get's on-read total, read under its lines' list query.
   'registeredSemanticDependentReadPolicyInput',
   ITEM_COST_POLICY_INPUT_KIND,
+  ROLE_READS_POLICY_INPUT_KIND,
   'registeredSemanticListFiguresPolicyInput',
   'registeredSemanticListProgressPolicyInput',
   'registeredSemanticListReferencePolicyInput',

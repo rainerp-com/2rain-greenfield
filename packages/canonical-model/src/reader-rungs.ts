@@ -62,6 +62,7 @@ import {
 import { STAYS_FINISHED_OPERATION_READER } from './record-stays.js';
 import { OPENED_RECORD_OPERATION_READER } from './opened-record-schema.js';
 import { LOCKED_STAGE_OPERATION_READER } from './locked-stages.js';
+import { STARTING_VALUE_OPERATION_READER } from './starting-value-schema.js';
 import { KEPT_RECORDS_OPERATION_READER } from './kept-records.js';
 import {
   ORDER_ACTION_OPERATION_READER,
@@ -103,6 +104,7 @@ import {
   TIME_TOTAL_QUERY_READER,
 } from './time-totals.js';
 import { POSTING_RULE_QUERY_READER } from './posting-rule.js';
+import { ROLE_READS_QUERY_READER } from './role-reads-schema.js';
 import {
   WORK_LOG_OPERATION_READER,
   WORK_LOG_SURFACE_READER,
@@ -604,6 +606,7 @@ export const OPERATION_READER_RUNGS = rungTable({
   PARTS_SETTLED_OPERATION_READER,
   DOCUMENT_TAX_CREDIT_OPERATION_READER,
   CREDIT_LIMIT_OPERATION_READER,
+  STARTING_VALUE_OPERATION_READER,
 });
 
 /** query-catalog reader rungs. */
@@ -628,6 +631,7 @@ export const QUERY_READER_RUNGS = rungTable({
   ROLLUP_QUERY_READER,
   LINE_TIME_TOTAL_QUERY_READER,
   TIME_TOTAL_QUERY_READER,
+  ROLE_READS_QUERY_READER,
 });
 
 /** agent-discovery reader rungs. */

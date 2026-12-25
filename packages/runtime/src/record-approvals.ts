@@ -93,6 +93,17 @@ export interface RecordApprovalRequest {
    */
   readonly valuesHidden?: true;
   /**
+   * LOOKUP-KEEP-1: the fields of `input` this reader may not see on the record
+   * either (what an item costs, an agreed price, what tells them). Their
+   * values are absent; what is decided is what is stored, server side.
+   */
+  readonly withheldFieldIds?: readonly string[];
+  /**
+   * READ-SCOPE-1: those of them that the company hides from a role of this
+   * reader, so that the page can say so.
+   */
+  readonly hiddenFromRole?: readonly string[];
+  /**
    * BATCH-250A fix (review M2-c): why the values are hidden. `policy` (current
    * policy refused the read) is "may not read"; `unavailable` is any other
    * failure to read it, said apart and never as "may not read"; `undeclared`
@@ -292,6 +303,47 @@ export function withoutHiddenValues(
   return { ...rest, input: null };
 }
 
+/** Said where Approve would stand, and to whoever asks for it all the same. */
+export const APPROVAL_VALUE_HIDDEN_SENTENCE =
+  'This request changes a value that is not shown to you, so you cannot approve it. Somebody who may see that value approves it.';
+
+/** The proposed values of a request, by field. */
+export const proposedValues = ({
+  kind,
+  input,
+}: Pick<RecordApprovalRequest, 'input' | 'kind'>): Readonly<
+  Record<string, ImmutableJsonValue>
+> => {
+  const values = kind === 'change' ? input?.patch : input;
+  return values && typeof values === 'object' && !Array.isArray(values)
+    ? (values as Readonly<Record<string, ImmutableJsonValue>>)
+    : {};
+};
+
+/** LOOKUP-KEEP-1: the request without `hidden`, and which of them it names. */
+export function withoutWithheldValues(
+  request: RecordApprovalRequest,
+  hidden: ReadonlySet<string>,
+): RecordApprovalRequest {
+  const values = proposedValues(request);
+  const withheld = Object.keys(values).filter((id) => hidden.has(id));
+  if (!withheld.length) return request;
+  const without = (all: Readonly<Record<string, ImmutableJsonValue>>) =>
+    Object.fromEntries(Object.entries(all).filter(([id]) => !hidden.has(id)));
+  const { resolvedDateTimes } = request;
+  return {
+    ...request,
+    input:
+      request.kind === 'change'
+        ? { ...request.input, patch: without(values) }
+        : without(values),
+    ...(resolvedDateTimes
+      ? { resolvedDateTimes: without(resolvedDateTimes) }
+      : {}),
+    withheldFieldIds: withheld,
+  };
+}
+
 export interface RecordApprovalGateway {
   submit(
     view: RequestRuntimeView,
@@ -311,6 +363,22 @@ export interface RecordApprovalGateway {
       readonly companyId?: string | null;
     },
   ): Promise<readonly RecordApprovalRequest[]>;
+  /**
+   * READ-SCOPE-1: a waiting step of a workflow as this person may read it, by
+   * the same questions as a request on a record: without the values they may
+   * not see, which it names; null when its record is somebody else's.
+   */
+  readStep?(
+    view: RequestRuntimeView,
+    step: {
+      readonly operationId: string;
+      readonly companyId: string | null;
+      readonly input: unknown;
+    },
+  ): Promise<{
+    readonly input: unknown;
+    readonly withheldFieldIds?: readonly string[];
+  } | null>;
   decide(
     view: RequestRuntimeView,
     approvalId: string,
@@ -332,6 +400,8 @@ export interface RecordApprovalGateway {
     | 'amountReadRequired'
     | 'amountMissing'
     | 'amountUnavailable'
+    /** LOOKUP-KEEP-1: it changes a value this person may not see. */
+    | 'valueHidden'
   >;
   /**
    * APPROVE-BY-AMOUNT-1: how many approvals the action asks for as the record is

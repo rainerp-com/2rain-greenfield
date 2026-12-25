@@ -1,0 +1,225 @@
+import { normalizeApplicationPackage } from '../../../canonical-model/src/index.js';
+import { bindLineTotals } from '../../../canonical-model/src/line-totals.js';
+import { startingValues } from '../../../canonical-model/src/starting-value-schema.js';
+import type { StartingValueDeclaration } from '../../../canonical-model/src/starting-value-schema.js';
+import type { CustomField, SingleCustomizationPatch } from '../patch.js';
+import { relationLabels } from '../relation-labels.js';
+import { startingKindOf } from '../starting-value-offers.js';
+import {
+  type Json,
+  type Outcome,
+  isTenantId,
+  list,
+  refusal,
+  slug,
+  version,
+} from './shared.js';
+
+const targetOf = (value: unknown) => String((value as Json).targetId);
+/** Room for “ looked up” and “ comes from” within a label. */
+const NAME_ROOM = 66;
+
+/**
+ * LOOKUP-KEEP-1: one field that starts from a linked record: the declaration,
+ * and beside the field the two the server writes its evidence in. They are on
+ * the record page and never on a form. No permission, action or record is
+ * written. What does not hold together is said by the compiler's own binder.
+ */
+export function applyStartingValue(
+  authored: Json,
+  patch: Extract<SingleCustomizationPatch, { kind: 'declareStartingValue' }>,
+  /** Adds a field as "Add fields" does. Handed in, because a kind that loads
+   * the field module closes a circle of imports. */
+  addField: (
+    authored: Json,
+    entity: string,
+    field: CustomField,
+  ) => Outcome | null,
+): Outcome | null {
+  const fail = (sentence: string) =>
+    refusal('CUSTOMIZE_STARTING_VALUE_INVALID', sentence);
+  const entity = list(authored, 'entities').find(
+    (row) => row.entityId === patch.entity && row.lifecycle !== 'retired',
+  );
+  const field = list(authored, 'fields').find(
+    (row) =>
+      row.fieldId === patch.fieldId &&
+      targetOf(row.entity) === patch.entity &&
+      row.lifecycle !== 'retired',
+  );
+  if (!entity || !field || !isTenantId(patch.entity))
+    return fail('Choose a field of a record type you built.');
+  const label = String(field.label);
+  const all = (authored.resolvedValues ?? []) as Json[];
+  const known = all.findIndex(
+    (rule) =>
+      startingValues([rule]).length > 0 && rule.fieldId === patch.fieldId,
+  );
+  if (patch.remove) {
+    if (known < 0)
+      return fail(`“${label}” does not start from another record.`);
+    all.splice(known, 1);
+    if (all.length === 0) delete authored.resolvedValues;
+    return null;
+  }
+  const kind = startingKindOf(authored, field);
+  if (!kind)
+    return fail(
+      `“${label}” cannot start from a linked record. Use a number, an amount in one currency, a date, a yes/no or a text.`,
+    );
+  if (patch.from === undefined)
+    return fail(`Choose what “${label}” starts as.`);
+  if (patch.otherwise !== undefined && patch.otherwiseAmount !== undefined)
+    return fail(
+      'Where there is nothing to look up, choose another field or give a set amount, not both.',
+    );
+  const nameOfLink = relationLabels(authored);
+  const labelOf = (key: 'fields' | 'entities', id: string) =>
+    String(
+      list(authored, key).find(
+        (row) => row[key === 'fields' ? 'fieldId' : 'entityId'] === id,
+      )?.label ?? id,
+    );
+  const pair = (value: string) => {
+    const [relationId = '', fieldId = ''] = value.split(' ');
+    return {
+      relationId,
+      fieldId,
+      name: `${labelOf('fields', fieldId)} of ${nameOfLink(relationId)}`,
+    };
+  };
+  const from = pair(patch.from);
+  const atLeast = patch.atLeast === undefined ? null : pair(patch.atLeast);
+  if (atLeast && atLeast.relationId !== from.relationId)
+    return fail(
+      'The lowest value is another field of the same linked record it starts from.',
+    );
+  const otherwise =
+    patch.otherwise === undefined ? null : pair(patch.otherwise);
+  const [table = '', upTo = '', percent = ''] = patch.markUp?.split(' ') ?? [];
+
+  // The evidence, once: a rule taken off and set again finds it where it was.
+  const evidence = (words: string, added: Json): string | Outcome => {
+    const name = `${label.slice(0, NAME_ROOM).trim()} ${words}`;
+    const wanted = `${patch.entity.replace(':entity.', ':field.')}_${slug(name)}`;
+    if (list(authored, 'fields').some((row) => row.fieldId === wanted))
+      return wanted;
+    const refused = addField(authored, patch.entity, {
+      ...added,
+      label: name,
+    } as CustomField);
+    if (refused) return refused;
+    offForms(authored, patch.entity, wanted);
+    return wanted;
+  };
+  const kept = evidence('looked up', kind.added);
+  if (typeof kept !== 'string') return kept;
+  const basis = evidence('comes from', { type: 'text' });
+  if (typeof basis !== 'string') return basis;
+
+  const rule: StartingValueDeclaration = {
+    kind: 'start',
+    schemaVersion: version,
+    entityId: patch.entity,
+    fieldId: patch.fieldId,
+    relationId: from.relationId,
+    sourceFieldId: from.fieldId,
+    ...(otherwise
+      ? {
+          otherwise: {
+            kind: 'linked',
+            relationId: otherwise.relationId,
+            fieldId: otherwise.fieldId,
+          },
+        }
+      : patch.otherwiseAmount !== undefined
+        ? { otherwise: { kind: 'fixed', value: patch.otherwiseAmount } }
+        : {}),
+    ...(patch.markUp
+      ? {
+          bands: {
+            entityId: table,
+            upToFieldId: upTo,
+            percentFieldId: percent,
+          },
+        }
+      : {}),
+    ...(atLeast ? { atLeastFieldId: atLeast.fieldId } : {}),
+    basisFieldId: basis,
+    referenceValueFieldId: kept,
+    names: {
+      source: from.name,
+      ...(otherwise
+        ? { otherwise: otherwise.name }
+        : patch.otherwiseAmount !== undefined
+          ? { otherwise: 'Set amount' }
+          : {}),
+      ...(patch.markUp
+        ? { bands: labelOf('entities', table), upTo: labelOf('fields', upTo) }
+        : {}),
+      ...(atLeast ? { atLeast: atLeast.name } : {}),
+    },
+  };
+  if (known >= 0 && JSON.stringify(all[known]) === JSON.stringify(rule))
+    return fail(`“${label}” already starts as this.`);
+  const before = bindStatus(authored);
+  if (known >= 0) all[known] = rule as unknown as Json;
+  else all.push(rule as unknown as Json);
+  authored.resolvedValues = all;
+  const after = bindStatus(authored);
+  if (after.status === 'unknown' && before.status !== 'unknown')
+    return fail(
+      'Choose from the listed fields and mark-ups, as they are listed.',
+    );
+  return after.status === 'refused' &&
+    (after.subjectId === patch.fieldId || before.status === 'bound')
+    ? fail(after.message)
+    : null;
+}
+
+/** What the compiler's own binder says of the package as it stands. */
+function bindStatus(authored: Json):
+  | { readonly status: 'bound' | 'unknown' }
+  | {
+      readonly status: 'refused';
+      readonly message: string;
+      readonly subjectId: string;
+    } {
+  try {
+    const bound = bindLineTotals(normalizeApplicationPackage(authored));
+    return bound.status === 'refused'
+      ? {
+          status: 'refused',
+          message: bound.message,
+          subjectId: bound.subjectId,
+        }
+      : { status: 'bound' };
+  } catch {
+    return { status: 'unknown' };
+  }
+}
+
+/** What only the server writes is asked on no form, and is no list column. */
+function offForms(authored: Json, entityId: string, fieldId: string): void {
+  const without = (rows: unknown) =>
+    (rows as Json[]).filter((row) => (row.fieldId ?? row.field) !== fieldId);
+  for (const surface of list(authored, 'surfaces')) {
+    const form = surface.form as Json | undefined;
+    if (form?.fields) {
+      form.fields = without(form.fields);
+      // `addField` gave the surface a form for this one field: none again.
+      if ((form.fields as Json[]).length === 0) delete form.fields;
+      if (
+        Object.keys(form).every((key) => /^(?:kind|schemaVersion)$/u.test(key))
+      )
+        delete surface.form;
+    }
+    const editor = surface.documentEditor as Json | undefined;
+    if (editor) {
+      editor.headerFields = without(editor.headerFields);
+      editor.lineFields = without(editor.lineFields);
+    }
+    const columns = surface.list as Json | undefined;
+    if (columns?.columns) columns.columns = without(columns.columns);
+  }
+}

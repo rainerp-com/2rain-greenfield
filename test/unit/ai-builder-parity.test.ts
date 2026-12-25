@@ -1604,6 +1604,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // Customize page; parity is asserted in due-again-customize.test.ts.
   'addMeterReading',
   'declareDue',
+  // LOOKUP-KEEP-1: the same form, linked from the Customize page; parity is
+  // asserted in starting-values.test.ts.
+  'declareStartingValue',
   // JOB-RIGHT-1: the same form, linked from the Customize page; parity is
   // asserted in kept-records.test.ts.
   'declareKeptWhile',
@@ -1614,6 +1617,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // NUMBER-OWN-1: the same form, linked from the Customize page; parity is
   // asserted in declare-numbering-customize.test.ts and case NB01.
   'declareNumbering',
+  // READ-SCOPE-1: the same form, linked from the Customize page; parity is
+  // asserted in role-reads.test.ts.
+  'declareRoleReads',
   // SEND-MAIL-1: the same declarative descriptor form; form-drafter parity is
   // asserted in declare-document-email-customize.test.ts and case EM01.
   'declareDocumentEmail',

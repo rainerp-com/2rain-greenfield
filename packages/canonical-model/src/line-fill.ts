@@ -1,3 +1,4 @@
+import { pricedValues, startingValues } from './starting-value-schema.js';
 import { z } from 'zod';
 import { canonicalize } from './canonicalize.js';
 import { lineFillSchema, type LineFill } from './line-fill-schema.js';
@@ -124,6 +125,11 @@ export function lineFillGuardedFields(
   );
   const protectedIds = new Set<string>([
     ...money,
+    // LOOKUP-KEEP-1: only the server says what was looked up and where.
+    ...startingValues(pkg.resolvedValues).flatMap((rule) => [
+      rule.basisFieldId,
+      rule.referenceValueFieldId,
+    ]),
     ...(pkg.derivedDecimals ?? []).map((d) => d.fieldId),
     ...(pkg.derivedTotals ?? []).map((d) => d.fieldId),
     ...(pkg.rollups ?? []).map((d) => d.fieldId),
@@ -200,7 +206,11 @@ function bind(pkg: Pkg, fill: LineFill) {
     refuse('invalidSourceLink');
   const sourceEntity = link.targetEntity.targetId;
   const targetLineEntity = child(fill.targetLines, fill.targetEntity);
-  if (pkg.resolvedValues?.some((rule) => rule.entityId === targetLineEntity))
+  if (
+    pricedValues(pkg.resolvedValues).some(
+      (rule) => rule.entityId === targetLineEntity,
+    )
+  )
     refuse('resolvedPriceTarget');
   const sourceLineEntity = child(fill.sourceLines, sourceEntity);
   const machine = pkg.stateMachines.find(

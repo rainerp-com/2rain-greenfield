@@ -1826,6 +1826,20 @@ async function handleRequest(
               gateways?.queryGateway &&
                 ((plan) =>
                   workflowStepReadState(view, gateways.queryGateway, plan)),
+              async (plan) => {
+                const read = await gateways?.recordApprovals?.readStep?.(
+                  view,
+                  plan,
+                );
+                return read === undefined
+                  ? plan
+                  : read && {
+                      ...plan,
+                      ...(read.withheldFieldIds
+                        ? { ...read, summary: '' }
+                        : {}),
+                    };
+              },
             ),
           );
         },

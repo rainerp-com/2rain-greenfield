@@ -18,6 +18,7 @@
  *   same approval, shares the approved transition's edge (from-state ->
  *   to-state). This is the early error; the state writer is the binding check.
  */
+import { pricedValues } from '../../canonical-model/src/starting-value-schema.js';
 import {
   type ApprovalBindingProblem,
   compiledApprovalBindings,
@@ -441,8 +442,9 @@ export function moveApprovalProblem(
       const protectedFields = new Set([
         // Only header pricing can capture the civil day. Transition
         // arguments survive removal of an approval and bypass that writer.
-        ...(revision.resolvedValues ?? []).flatMap(({ selectionPolicy }) =>
-          selectionPolicy ? [selectionPolicy.frozenDateFieldId] : [],
+        ...pricedValues(revision.resolvedValues).flatMap(
+          ({ selectionPolicy }) =>
+            selectionPolicy ? [selectionPolicy.frozenDateFieldId] : [],
         ),
         // Only the measured-entry writer validates the unit and records conversion evidence.
         ...quantityEntriesFor(revision, entity)

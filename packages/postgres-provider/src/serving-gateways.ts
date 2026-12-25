@@ -1,3 +1,8 @@
+import { fieldsHiddenFromRoles } from '../../runtime/src/role-reads.js';
+import {
+  fieldsWithheldFrom,
+  guardedFieldIds,
+} from '../../runtime/src/agreed-prices.js';
 import { statementIssuePermission } from '../../canonical-model/src/customer-statement.js';
 import { postsWhatItMakes } from '../../canonical-model/src/linked-step.js';
 import { postgresConfirmationGrantStore } from './confirmation-grant-store.js';
@@ -7,7 +12,10 @@ import { STATED_TOTAL_CAPABILITY } from '../../canonical-model/src/stated-total.
 import { recordImportPermission } from '../../canonical-model/src/record-import.js';
 import {
   type RecordApprovalGateway,
+  proposedValues,
   withoutHiddenValues,
+  withoutWithheldValues,
+  type RecordApprovalRequest,
 } from '../../runtime/src/record-approvals.js';
 import { PostgresMoveApprovalService } from './move-approval-service.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
@@ -467,7 +475,43 @@ export function composeServingGateways(
     policy,
     operationMediation,
   );
-  const approvals = new PostgresMoveApprovalService(runtimePool, queryGateway);
+  const approvals = new PostgresMoveApprovalService(
+    runtimePool,
+    queryGateway,
+    policy,
+    (view, entityId, recordId) =>
+      operationGateway.mayTouchRecord(
+        view as Parameters<typeof operationGateway.mayTouchRecord>[0],
+        entityId,
+        recordId,
+      ),
+  );
+  /**
+   * A request as this person may read it. LOOKUP-KEEP-1: a proposed value of a
+   * field the record's own page withholds from them is withheld here as well,
+   * by the same question; one that cannot be answered withholds it.
+   */
+  const asRead = (
+    view: RequestRuntimeView,
+    requests: readonly RecordApprovalRequest[],
+  ) =>
+    Promise.all(
+      requests.map(withoutHiddenValues).map(async (request) => {
+        const named = Object.keys(proposedValues(request));
+        if (!named.length) return request;
+        // READ-SCOPE-1: judged in the company of the record.
+        const companies = request.companyId ? [request.companyId] : [];
+        const [withheld, hidden] = await Promise.all([
+          fieldsWithheldFrom(policy, view, named, undefined, companies),
+          fieldsHiddenFromRoles(policy, view, named, companies),
+        ]).catch(() => [guardedFieldIds(view), named] as const);
+        const kept = named.filter((id) => hidden.includes(id));
+        return {
+          ...withoutWithheldValues(request, withheld),
+          ...(kept.length ? { hiddenFromRole: kept } : {}),
+        };
+      }),
+    );
   const recordApprovals: RecordApprovalGateway = {
     async submit(view, operationId, input, companyId, describe) {
       const context = trustedContextForRequestRuntimeView(view);
@@ -526,21 +570,68 @@ export function composeServingGateways(
     // LABOUR-COST-1 (owner ruling 5): a list shown to a person never carries
     // the staged values of a record that person may not read.
     async worklist(view) {
-      return (
+      return asRead(
+        view,
         await approvals.worklist(
           view,
           trustedContextForRequestRuntimeView(view),
-        )
-      ).map(withoutHiddenValues);
+        ),
+      );
     },
     async history(view, record) {
-      return (
+      return asRead(
+        view,
         await approvals.worklist(
           view,
           trustedContextForRequestRuntimeView(view),
           record,
-        )
-      ).map(withoutHiddenValues);
+        ),
+      );
+    },
+    async readStep(view, { operationId, companyId, input }) {
+      const effect = parsePinnedOperationCatalog(
+        view.projections.operation.payload,
+      ).find((operation) => operation.operationId === operationId)?.effect;
+      if (!isRecord(input)) return { input };
+      if (
+        effect &&
+        'entity' in effect &&
+        effect.kind !== 'createRecordEffect' &&
+        typeof input.recordId === 'string' &&
+        !(await operationGateway.mayTouchRecord(
+          view as Parameters<typeof operationGateway.mayTouchRecord>[0],
+          effect.entity.targetId,
+          input.recordId,
+        ))
+      )
+        return null;
+      const held = new Set<string>();
+      const read: Record<string, unknown> = { ...input };
+      // The values stand under `patch`, `values` or `arguments`, or bare.
+      for (const [key, values] of [['', input], ...Object.entries(input)]) {
+        if (!isRecord(values)) continue;
+        const named = Object.keys(values);
+        const hidden = await fieldsWithheldFrom(
+          policy,
+          view,
+          named,
+          undefined,
+          companyId ? [companyId] : [],
+        ).catch(() => guardedFieldIds(view));
+        const kept = named.filter((id) => !hidden.has(id));
+        if (kept.length === named.length) continue;
+        named.filter((id) => hidden.has(id)).forEach((id) => held.add(id));
+        if (key === '')
+          named.filter((id) => hidden.has(id)).forEach((id) => delete read[id]);
+        else
+          read[key as string] = Object.fromEntries(
+            kept.map((id) => [id, values[id]]),
+          );
+      }
+      return {
+        input: read,
+        ...(held.size ? { withheldFieldIds: [...held] } : {}),
+      };
     },
     async decide(view, approvalId, decision, reason) {
       const context = trustedContextForRequestRuntimeView(view);
@@ -557,6 +648,12 @@ export function composeServingGateways(
           : item.readRefused === 'undeclared'
             ? 'readUndeclared'
             : 'readUnavailable';
+      // LOOKUP-KEEP-1: nor what the card says is not shown to them.
+      if (
+        decision === 'APPROVED' &&
+        (await asRead(view, [item])).some((read) => read.withheldFieldIds)
+      )
+        return 'valueHidden';
       if (item.kind === 'change' && decision === 'APPROVED') {
         const confirmed =
           parsePinnedOperationCatalog(view.projections.operation.payload).find(
@@ -977,6 +1074,19 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
     return (await this.#gateway(args[0])).previewWithheldFields(...args);
   }
 
+  // READ-SCOPE-1: the same.
+  override async previewOwnRecordsOnly(
+    ...args: Parameters<SemanticQueryGateway['previewOwnRecordsOnly']>
+  ): ReturnType<SemanticQueryGateway['previewOwnRecordsOnly']> {
+    return (await this.#gateway(args[0])).previewOwnRecordsOnly(...args);
+  }
+
+  override async previewOwnStart(
+    ...args: Parameters<SemanticQueryGateway['previewOwnStart']>
+  ): ReturnType<SemanticQueryGateway['previewOwnStart']> {
+    return (await this.#gateway(args[0])).previewOwnStart(...args);
+  }
+
   override async previewEligibility(
     ...args: Parameters<SemanticQueryGateway['previewEligibility']>
   ): ReturnType<SemanticQueryGateway['previewEligibility']> {
@@ -1020,6 +1130,13 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
   ): ReturnType<SemanticOperationGateway['prepareMoveReview']> {
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.prepareMoveReview(...args));
+  }
+
+  // READ-SCOPE-1: whose record a request is about, routed the same way.
+  override async mayTouchRecord(
+    ...args: Parameters<SemanticOperationGateway['mayTouchRecord']>
+  ): ReturnType<SemanticOperationGateway['mayTouchRecord']> {
+    return (await this.#gateway(args[0])).mayTouchRecord(...args);
   }
 
   // BOOKING-EDGES-1: what a move warns of, routed the same way.

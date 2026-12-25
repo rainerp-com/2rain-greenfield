@@ -14,6 +14,7 @@ import { changeHistoryKind } from './declare-change-history.js';
 import { buyingOrdersKind } from './declare-buying-orders.js';
 import { numberingKind } from './declare-numbering.js';
 import { preparedBillsKind } from './declare-prepared-bills.js';
+import { startingValueKind } from './declare-starting-value.js';
 import { keptWhileKind } from './declare-kept-while.js';
 import { keptLinksKind } from './declare-kept-links.js';
 import { documentEmailKind } from './declare-document-email.js';
@@ -23,6 +24,7 @@ import { dueKind } from './declare-due.js';
 import { stockCostsKind } from './declare-stock-costs.js';
 import { labourCostKind } from './declare-labour-cost.js';
 import { permissionByNameKind } from './declare-permission-by-name.js';
+import { roleReadsKind } from './declare-role-reads.js';
 
 export * from './descriptor.js';
 export * from './builder.js';
@@ -30,6 +32,7 @@ export { boardView, calendarView, resourceRowsView, timelineView, bookingSet };
 export { changeHistoryKind } from './declare-change-history.js';
 export { buyingOrdersKind } from './declare-buying-orders.js';
 export { numberingKind } from './declare-numbering.js';
+export { startingValueKind } from './declare-starting-value.js';
 export { preparedBillsKind } from './declare-prepared-bills.js';
 export { keptWhileKind } from './declare-kept-while.js';
 export { keptLinksKind } from './declare-kept-links.js';
@@ -40,6 +43,7 @@ export { dueKind } from './declare-due.js';
 export { stockCostsKind } from './declare-stock-costs.js';
 export { labourCostKind } from './declare-labour-cost.js';
 export { permissionByNameKind } from './declare-permission-by-name.js';
+export { roleReadsKind } from './declare-role-reads.js';
 
 /**
  * CHANGE-KIND-SCAFFOLD-1: every change kind declared by a descriptor, in
@@ -62,6 +66,8 @@ export const CHANGE_KINDS = Object.freeze([
   workPlanKind,
   stockCostsKind,
   changeHistoryKind,
+  roleReadsKind,
+  startingValueKind,
   preparedBillsKind,
   buyingOrdersKind,
   numberingKind,

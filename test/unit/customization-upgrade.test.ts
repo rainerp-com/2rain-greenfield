@@ -7,6 +7,10 @@ import {
   plainReading,
   serviceDue,
 } from '../helpers/due-changes.js';
+import {
+  hourlyRule,
+  startingPatches,
+} from '../helpers/starting-values-fixture.js';
 import { KEPT, keptPatches } from '../helpers/kept-records-fixture.js';
 import { deliveryId, linkedStepChain } from '../helpers/linked-step-fixture.js';
 import {
@@ -671,6 +675,13 @@ const [retiredDueJob, retiredDuePlan] = (
   declaration(copy, 'entities', 'entityId', entityId).lifecycle = 'retired';
   return copy;
 }) as [Base, Base];
+// LOOKUP-KEEP-1: jobs that start at their customer's hourly price.
+const startTypes = applied(base, [
+  { kind: 'changeSet', patches: startingPatches() },
+]) as Base;
+const retiredStart = structuredClone(startTypes);
+declaration(retiredStart, 'entities', 'entityId', hourlyRule.entity).lifecycle =
+  'retired';
 // JOB-RIGHT-1: jobs, their sections and the kinds of work a section names.
 const keptTypes = applied(base, [
   { kind: 'changeSet', patches: keptPatches() },
@@ -1712,6 +1723,14 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_agreements'),
   },
+  // LOOKUP-KEEP-1: a retired record type identifies it.
+  declareStartingValue: {
+    source: startTypes,
+    conflict: retiredStart,
+    change: hourlyRule,
+    code: 'RETIRED_TARGET',
+    subject: hourlyRule.entity,
+  },
   // JOB-RIGHT-1: a retired record type identifies each.
   declareKeptWhile: {
     source: keptTypes,
@@ -1726,6 +1745,19 @@ const cases = {
     change: KEPT.links,
     code: 'RETIRED_TARGET',
     subject: KEPT.links.entity,
+  },
+  // READ-SCOPE-1: a retired record type identifies it.
+  declareRoleReads: {
+    source: keptTypes,
+    conflict: retiredKept,
+    change: {
+      kind: 'declareRoleReads',
+      roleKey: 'mechanic-driver',
+      entity: KEPT.while.entity,
+      hiddenFields: [id('field.custom_sections_amount')],
+    },
+    code: 'RETIRED_TARGET',
+    subject: KEPT.while.entity,
   },
   // SEND-MAIL-1: a retired record type identifies it.
   declareDocumentEmail: {

@@ -1,3 +1,4 @@
+import { pricedValues } from '../../canonical-model/src/starting-value-schema.js';
 import { unpostedMoveSentence } from '../../canonical-model/src/posting-entrances.js';
 import { exactSetArguments } from '../../canonical-model/src/booking-binding-schema.js';
 import {
@@ -120,7 +121,7 @@ function pinnedReferences(view: RequestRuntimeView) {
   const catalog = pinnedCatalog(view);
   for (const op of catalog.operations) {
     if (!('inputContract' in op)) continue;
-    for (const rule of op.inputContract?.resolvedValues ?? []) {
+    for (const rule of pricedValues(op.inputContract?.resolvedValues)) {
       const customer = pricedCustomer(rule, view.projections.surface.payload);
       if (!customer) continue;
       const get = catalog.query(customer.getQueryId);

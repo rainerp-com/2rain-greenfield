@@ -84,6 +84,7 @@ import { dueAgainSchemas } from './due-again-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
 import { documentMatchSchemas } from './document-match-schema.js';
 import { postingRuleSchemas } from './posting-rule-schema.js';
+import { roleReadsSchema } from './role-reads-schema.js';
 import { documentGenerationSchemas } from './document-generation-schema.js';
 import { ROLE_CHOICES } from './role-choices.js';
 import { LEGAL_ENTITY_SCOPE_CONTRACT_V1 } from './legal-entity-scope-kernel.js';
@@ -4156,6 +4157,8 @@ const staffRoles = z
   )
   .optional();
 
+const roleReads = roleReadsSchema(CanonicalIdSchema);
+
 const v6NormalizedShape = {
   ...v5NormalizedShape,
   entities: z.array(normalizedV6EntityDefinition),
@@ -4215,6 +4218,7 @@ const v6NormalizedShape = {
   ...postingRules,
   operationRoleNarrowings,
   staffRoles,
+  roleReads,
   queries: z.array(normalizedV6QueryDefinition),
   languageVersion: v6NodeVersion,
   surfaces: z.array(normalizedV6SurfaceDefinition),
@@ -4406,6 +4410,7 @@ const v6AuthoredShape = {
   ...postingRules,
   operationRoleNarrowings,
   staffRoles,
+  roleReads,
   queries: z.array(authoredV6QueryDefinition),
   languageVersion: v6NodeVersion,
   surfaces: z.array(authoredV6SurfaceDefinition),

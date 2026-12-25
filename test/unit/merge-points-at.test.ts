@@ -374,6 +374,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'quantityEntries',
       'queries',
       'resolvedValues',
+      'roleReads',
       'schemaVersion',
       'staffRoles',
       'surfaces',

@@ -1,3 +1,8 @@
+import {
+  NOT_SHOWN_FOR_ROLE,
+  NOT_VISIBLE_TO_YOU,
+} from '../../../packages/canonical-model/src/role-reads.js';
+import { keptFromRoles } from '../../../packages/runtime/src/role-reads.js';
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
 import { labelOrName } from '../../../packages/canonical-model/src/called-by-number.js';
 import { guardedFieldIds } from '../../../packages/runtime/src/agreed-prices.js';
@@ -304,6 +309,7 @@ import {
   approvalFormOffered,
   approvalOtherStepSentence,
   APPROVAL_READ_CHANGE_SENTENCE,
+  APPROVAL_VALUE_HIDDEN_SENTENCE,
   approvalReadSentence,
   type RecordApprovalGateway,
   type RecordApprovalRequest,
@@ -781,10 +787,16 @@ async function present(
     }
     if (record.withheldFieldIds?.includes(column.field)) {
       // A total withheld here is named in the list with the same words.
-      cells[column.columnId] =
-        guardedFieldIds(view).has(column.field) || isTotal(view, column.field)
+      cells[column.columnId] = keptFromRoles(view).has(column.field)
+        ? NOT_SHOWN_FOR_ROLE
+        : guardedFieldIds(view).has(column.field) || isTotal(view, column.field)
           ? NAME_NOT_SHOWN
           : 'Unavailable';
+      continue;
+    }
+    // READ-SCOPE-1: there is a link, and it leads to another person's record.
+    if (record.relationLabels?.[column.field]?.label === NOT_VISIBLE_TO_YOU) {
+      cells[column.columnId] = NOT_VISIBLE_TO_YOU;
       continue;
     }
     const value = recordValue(record, column.field);
@@ -821,6 +833,18 @@ async function present(
         continue;
       }
       throw error;
+    }
+    // READ-SCOPE-1: there is a record, and it is not this person's own.
+    if (
+      result.outcome === 'not-found' &&
+      (await gateways.queryGateway.previewOwnRecordsOnly?.(
+        view,
+        column.reference.query.targetId,
+        scope ? [scope].flat() : [],
+      ))
+    ) {
+      cells[column.columnId] = NOT_VISIBLE_TO_YOU;
+      continue;
     }
     if (
       (related.has(column.field) &&
@@ -9009,6 +9033,19 @@ export function recordApprovalFacts(
                   : JSON.stringify(value);
             return row(label, display, ` data-approval-field="${h(field)}"`);
           })
+          .concat(
+            (request.withheldFieldIds ?? []).map((field) =>
+              row(
+                request.reviewedLine?.fieldLabels?.[field] ??
+                  labels.get(field) ??
+                  field.split(':field.').at(-1)!.replaceAll('_', ' '),
+                request.hiddenFromRole?.includes(field)
+                  ? NOT_SHOWN_FOR_ROLE
+                  : NAME_NOT_SHOWN,
+                ' data-approval-field-withheld',
+              ),
+            ),
+          )
           .join('')
       : request.valuesHidden
         ? row(
@@ -9090,14 +9127,19 @@ export function recordApprovalForm(
     (request.valuesHidden
       ? request.readRefused === 'policy'
       : request.linkedSteps?.some(({ access }) => access === 'policy'));
+  const unseen = request.withheldFieldIds?.length
+    ? APPROVAL_VALUE_HIDDEN_SENTENCE
+    : null;
   // APPROVE-BY-AMOUNT-1: why this person cannot say yes to the amount.
   const amountRefusal =
     approvalAmountSentence(request) ?? approvalOtherStepSentence(request);
   const buttons = `${
-    amountRefusal && !request.valuesHidden
+    // READ-SCOPE-1 with APPROVE-BY-AMOUNT-1: a value this person may not see is
+    // said first; the sentence about the amount would tell of it.
+    amountRefusal && !request.valuesHidden && !unseen
       ? `<p data-approval-amount-refused>${h(amountRefusal)}</p>`
-      : request.valuesHidden || stepRefusal
-        ? `<p data-approval-read-required>${h(stepRefusal ?? approvalReadSentence(request, requesterMayDecide))}</p>${readChange ? `<p data-approval-read-change>${h(APPROVAL_READ_CHANGE_SENTENCE)}</p>` : ''}`
+      : request.valuesHidden || stepRefusal || unseen
+        ? `<p data-approval-read-required>${h(stepRefusal ?? unseen ?? approvalReadSentence(request, requesterMayDecide))}</p>${readChange ? `<p data-approval-read-change>${h(APPROVAL_READ_CHANGE_SENTENCE)}</p>` : ''}`
         : `<button name="decision" value="APPROVED">${replacement ? 'Replace approval' : 'Approve'}</button>`
   }${replacement ? '' : '<button name="decision" value="DECLINED">Decline</button>'}`;
   return `<form method="post" action="/?recordApprovals"${attribute}><input type="hidden" name="approvalId" value="${h(request.approvalId)}"><label>Reason <textarea name="reason" required maxlength="1000"></textarea></label>${buttons}</form>`;
