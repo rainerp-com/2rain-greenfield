@@ -227,8 +227,10 @@ test('the limit, asked again', { timeout: 900_000 }, async (t) => {
             assert.deepEqual(live.notes, [
               'Customers whose credit limit of 0 became empty, which means no limit: 4.',
             ]);
-            // Asked when the going live had failed; told here, so that a wrong
-            // line is this test's red alone and the rule is live for the rest.
+            // Asked when the going live had failed, and told here: the rule is
+            // live and the last customer stands, so a wrong line is this
+            // test's red alone.
+            const fresh = await client('New', '0');
             assert.deepEqual(nothingYet, []);
             // Its revision goes up: a page opened before cannot write its 0 back.
             assert.deepEqual(await standing(old), {
@@ -265,7 +267,7 @@ test('the limit, asked again', { timeout: 900_000 }, async (t) => {
             );
             assert.equal(told.leftOut, false);
             assert.deepEqual(
-              await history(await client('New', '0')),
+              await history(fresh),
               [],
               'one who was not touched',
             );

@@ -80,14 +80,15 @@ test('one limit for everybody', { timeout: 900_000 }, (t) =>
         presses: readonly (() => Promise<string>)[],
       ): Promise<string[]> => {
         const gate = await company.pool.connect();
-        let answered = 0;
+        const answers: string[] = [];
         try {
           await gate.query('BEGIN');
           await gate.query(`LOCK TABLE ${DECIDED} IN SHARE MODE`);
           const said = Promise.all(
             presses.map((press) =>
-              press().finally(() => {
-                answered += 1;
+              press().then((answer) => {
+                answers.push(answer);
+                return answer;
               }),
             ),
           );
@@ -103,11 +104,15 @@ test('one limit for everybody', { timeout: 900_000 }, (t) =>
               [DECIDED],
             );
             ({ past, queued } = rows[0]!);
-            if (answered + past + queued === presses.length) break;
+            if (answers.length + past + queued === presses.length) break;
             await delay(10);
           }
-          assert.ok(past > 0, 'nobody stands past its check');
-          assert.equal(answered + past + queued, presses.length, 'no overlap');
+          assert.ok(past > 0, `nobody is let past: ${answers.join(' | ')}`);
+          assert.equal(
+            answers.length + past + queued,
+            presses.length,
+            'no overlap',
+          );
           await gate.query('COMMIT');
           return await said;
         } finally {

@@ -275,7 +275,7 @@
         {
           "file": "test/postgres/credit-limit-together.test.ts",
           "name": "two at once never use the same room",
-          "expected": "Pair .* goes over the credit limit"
+          "expected": "nobody is let past: .*Pair 0 . goes over the credit limit"
         },
         {
           "file": "test/postgres/credit-limit-together.test.ts",
@@ -285,7 +285,7 @@
         {
           "file": "test/postgres/credit-limit-together.test.ts",
           "name": "built-in and own at once",
-          "expected": "Mixed 0 goes over the credit limit"
+          "expected": "nobody is let past: .*Mixed 0 goes over the credit limit"
         },
         {
           "file": "test/postgres/credit-limit-together.test.ts",
@@ -305,7 +305,12 @@
         {
           "file": "test/postgres/credit-limit-together.test.ts",
           "name": "a record of another company with the same id is another record",
-          "expected": "Input:\\s+''"
+          "expected": "\\+\\s+'CAD 601\\.00',\\s+-\\s+'CAD 60\\.00',\\s+'Twin CAD 50\\.00'"
+        },
+        {
+          "file": "test/postgres/credit-limit-together.test.ts",
+          "name": "a built-in order of another company with the same id is another order",
+          "expected": "\\+\\s+invoice: 'CAD 961\\.00',\\s+\\+\\s+lines: 'CAD 1,061\\.00'"
         },
         {
           "file": "test/postgres/credit-limit-together.test.ts",
@@ -372,11 +377,6 @@
           "file": "test/postgres/credit-limit-together.test.ts",
           "name": "the built-in order and the own one share one limit",
           "expected": "'accepted'"
-        },
-        {
-          "file": "test/postgres/credit-limit-together.test.ts",
-          "name": "built-in and own at once",
-          "expected": "accepted \\| accepted"
         }
       ]
     },
