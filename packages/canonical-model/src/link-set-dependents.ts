@@ -334,6 +334,13 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     class: 'emit',
     reason: 'what is ordered for a record is read live',
   },
+  // RECORD-FOLLOWS-1: a press that sets the link is read before and after, as
+  // any other press on the first record is.
+  'recordFollowers[].above.relationId': {
+    class: 'emit',
+    reason:
+      'read inside the press that sets it; what follows is told and done with it (record-follows-press.ts)',
+  },
   'dueRules[].aboutRelationId': {
     class: 'emit',
     reason: 'the record it is about, and its meter, are read live',

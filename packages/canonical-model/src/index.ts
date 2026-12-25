@@ -339,6 +339,7 @@ export * from './report-chart.js';
 export * from './clock-stages.js';
 export * from './time-corrected.js';
 export * from './due-again.js';
+export * from './record-follower.js';
 export * from './first-page.js';
 export * from './step-deadline.js';
 export * from './document-email.js';

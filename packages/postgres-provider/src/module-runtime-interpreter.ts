@@ -32,6 +32,14 @@ import {
   type StartingValue,
 } from '../../canonical-model/src/starting-value.js';
 import { passOn } from './waiting-stock.js';
+import {
+  followersOf,
+  followSources,
+  lockFollows,
+  madeUnder,
+  type FollowScope,
+} from './record-follows-host.js';
+import type { FollowHost } from '../../runtime/src/record-follows-press.js';
 import { sendsWhereLaterIsBooked } from '../../canonical-model/src/record-hold.js';
 import type { DiaryAnswer } from '../../runtime/src/semantic-query-gateway.js';
 import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
@@ -2323,6 +2331,114 @@ export class PostgresModuleRuntimeInterpreter
         outboxId: receipt.outboxId,
       },
     };
+  }
+
+  /** RECORD-FOLLOWS-1: a press and what it does to the records that follow. */
+  readonly follows: FollowHost<RequestRuntimeView> = Object.freeze({
+    verifying: () => this.#documentNumbers === 'verificationSentinel',
+    inside: () => insideRecordWrite(),
+    together: (view, attemptId, undo, work) =>
+      (undo ? rehearseConfirmedSteps : commitConfirmedSteps)(
+        this.pool,
+        trustedContextForRequestRuntimeView(view),
+        attemptId,
+        work,
+      ),
+    asPart: withConfirmedStepRequest,
+    open: (view, press) => this.#openFollows(view, press),
+    sources: (view, entries, records) =>
+      this.#followScope(view, (scope) =>
+        followSources(scope, entries, records),
+      ),
+    followers: (view, entry, source) =>
+      this.#followScope(view, (scope) => followersOf(scope, entry, source)),
+    made: (view, entityIds, keys) =>
+      this.#followScope(view, (scope) => madeUnder(scope, entityIds, keys)),
+  } satisfies FollowHost<RequestRuntimeView>);
+
+  #followScope<T>(
+    view: RequestRuntimeView,
+    run: (scope: FollowScope) => Promise<T>,
+  ): Promise<T> {
+    const context = trustedContextForRequestRuntimeView(view);
+    return withRecordWrite(this.pool, context, async (client) =>
+      run({
+        client,
+        view,
+        storage: await this.#loadPinnedStorageTarget(client, { view, context }),
+      }),
+    );
+  }
+
+  /** As `openStepList` opens a list: the stock, the press's own key, the
+   * serving release, and then the locks of the press and its deeds. */
+  #openFollows(
+    view: RequestRuntimeView,
+    press: Parameters<FollowHost<RequestRuntimeView>['open']>[1],
+  ): Promise<'new' | 'done'> {
+    const context = trustedContextForRequestRuntimeView(view);
+    return this.#followScope(view, async (scope) => {
+      const { client, storage } = scope;
+      const definition = parsePinnedOperationCatalog(
+        view.projections.operation.payload,
+      ).find((op) => op.operationId === press.operationId);
+      const [own] = press.records;
+      if (
+        own &&
+        (definition?.effect.kind === 'transitionStateEffect' ||
+          definition?.effect.kind === 'updateRecordEffect')
+      )
+        await this.#lockListStock(
+          client,
+          {
+            view,
+            context,
+            definition:
+              definition as SemanticOperationExecutionRequest['definition'],
+          },
+          own.recordId,
+          [],
+        );
+      await lockIdempotencyBinding(client, context, {
+        actionId: press.operationId,
+        idempotencyKey: press.idempotencyKey,
+      });
+      const before = await client.query(
+        `SELECT 1 FROM platform.semantic_operation_receipts
+          WHERE (tenant_id, environment_id, principal_id, idempotency_key) = ($1, $2, $3, $4)`,
+        [
+          context.tenantId,
+          context.environmentId,
+          context.principalId,
+          press.idempotencyKey,
+        ],
+      );
+      if (before.rowCount) return 'done';
+      if (
+        !(await holdBusinessWriteFence(client, {
+          pointerId: view.pointer.pointerId,
+          releaseId: view.release.releaseId,
+          fence: view.pointer.fence,
+        }))
+      )
+        throw failure(
+          WRITE_FENCE_REFUSAL_CODE,
+          'the application changed since this was read',
+          press.operationId,
+        );
+      const entity = own && requiredEntity(storage, own.entityId);
+      const company =
+        press.company ??
+        (entity?.legalEntity
+          ? await withModuleRuntimeRole(client, () =>
+              readRecordCompany(client, entity, own!.recordId),
+            )
+          : null);
+      await lockFollows(scope, { ...press, company }, (id) =>
+        lockActiveCompany(client, storage, id),
+      );
+      return 'new';
+    });
   }
 
   /** GREEN-TAG-1: a step and the record it opens, in one transaction. */

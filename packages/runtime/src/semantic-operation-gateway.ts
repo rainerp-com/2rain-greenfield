@@ -219,6 +219,23 @@ import {
   StepOutcomeChanged,
 } from './step-actions.js';
 import {
+  boundFollowersOf,
+  type BoundFollower,
+} from '../../canonical-model/src/record-follower.js';
+import {
+  followDigest,
+  RecordFollowsReview,
+  type FollowLine,
+} from './record-follows.js';
+import {
+  entriesReached,
+  pressWithFollowers,
+  type FollowHost,
+  type FollowReach,
+  type FollowRecord,
+  type FollowRequest,
+} from './record-follows-press.js';
+import {
   otherHalves,
   PAIRED_ARGUMENT,
   pairedReview,
@@ -760,6 +777,9 @@ export interface LineFillPreview {
   };
 }
 export interface SemanticOperationExecutor {
+  /** RECORD-FOLLOWS-1: the reads and the one commit of a press whose record
+   * is followed by others. */
+  readonly follows?: FollowHost<IssuedRequestRuntimeView> | undefined;
   /** GREEN-TAG-1: runs a step and the record it opens in one commit. */
   readonly openedRecords?: OpenedRecordHost | undefined;
   previewLineFill?(request: LineFillRequest): Promise<LineFillPreview>;
@@ -1521,6 +1541,9 @@ export interface TrustedSemanticOperationInvocation {
   readonly recordCompanyId?: string;
   /** GREEN-TAG-1: the opened record the person's yes named. */
   readonly opening?: ConfirmedOpening;
+  /** RECORD-FOLLOWS-1: a digest of what the person read this press does to
+   * the records that follow. It opens nothing: the press compares it. */
+  readonly follows?: string;
 }
 
 export interface RegisteredOperationPreconditionEvaluation {
@@ -1742,6 +1765,7 @@ export class SemanticOperationMediationAuthority {
     channel: TrustedInvocationChannel,
     recordCompanyId?: string | null,
     opening?: ConfirmedOpening,
+    follows?: string,
   ): TrustedSemanticOperationInvocation {
     assertRequestRuntimeView(view);
     if (!isInvocationChannel(channel)) {
@@ -1753,6 +1777,7 @@ export class SemanticOperationMediationAuthority {
       channel,
       ...(recordCompanyId ? { recordCompanyId } : {}),
       ...(opening ? { opening } : {}),
+      ...(follows ? { follows } : {}),
     });
     this.#issuedInvocations.set(invocation, view);
     return invocation;
@@ -3791,6 +3816,240 @@ export class SemanticOperationGateway {
   ): Promise<SemanticOperationResultEnvelope> {
     assertRequestRuntimeView(view);
     const definition = this.#pressed(view, requestInput);
+    // RECORD-FOLLOWS-1: what follows the record this changes is done with it.
+    const entries = definition ? this.#followedBy(view, definition) : [];
+    if (!definition || !entries.length)
+      return this.#invokeAlone(view, requestInput, invocation, definition);
+    try {
+      const { result, lines } = await this.#pressFollowed(
+        view,
+        requestInput,
+        invocation,
+        definition,
+        entries,
+      );
+      return lines.length ? withFollowNotes(result, lines) : result;
+    } catch (error) {
+      // A question to the person is no refused attempt.
+      if (error instanceof RecordFollowsReview) throw error;
+      const denied = error instanceof SemanticOperationPolicyDeniedError;
+      await this.#recordNonAccepted(
+        view,
+        invocation,
+        definition.operationId,
+        denied ? 'DENIED' : 'FAILED',
+        stableFailureCode(error),
+        denied ? 'DENY' : 'ALLOW',
+        view.entryPolicyVersion,
+        linkedStepFailureDetails(error),
+      );
+      throw typedOperationFailure(error);
+    }
+  }
+
+  /**
+   * RECORD-FOLLOWS-1: what this press would do to the records that follow,
+   * found by doing it and undoing it. Null: nothing, or it cannot be done; the
+   * press itself then says why.
+   */
+  async previewFollows(
+    view: IssuedRequestRuntimeView,
+    requestInput: unknown,
+    invocation: TrustedSemanticOperationInvocation,
+  ): Promise<{
+    readonly sentences: readonly string[];
+    readonly digest: string;
+  } | null> {
+    assertRequestRuntimeView(view);
+    const definition = this.#pressed(view, requestInput);
+    const entries = definition ? this.#followedBy(view, definition) : [];
+    if (!definition || !entries.length) return null;
+    const { lines } = await this.#pressFollowed(
+      view,
+      requestInput,
+      invocation,
+      definition,
+      entries,
+      true,
+    );
+    return lines.length
+      ? {
+          sentences: lines.map(({ text }) => text),
+          digest: followDigest(lines),
+        }
+      : null;
+  }
+
+  /** The entries a press of this operation may set off, its steps included. */
+  #followedBy(
+    view: IssuedRequestRuntimeView,
+    definition: RegisteredOperationDefinition,
+  ): readonly BoundFollower[] {
+    const entries = boundFollowersOf(view.projections.surface.payload);
+    if (
+      !entries.length ||
+      definition.lifecycle !== 'active' ||
+      this.executor?.follows?.verifying()
+    )
+      return [];
+    const made = (operationId: string) => {
+      const target = generationTarget(view, operationId);
+      return target ? [target] : [];
+    };
+    return entriesReached(entries, [
+      ...('entity' in definition.effect
+        ? [definition.effect.entity.targetId]
+        : made(definition.operationId)),
+      ...(definition.opens ? [definition.opens.entityId] : []),
+      ...this.#linkedOpenings(view, definition).map(
+        ({ opens }) => opens.entityId,
+      ),
+      ...(declaresLinkedStep(definition)
+        ? definition.effect.linkedSteps.flatMap((step) => [
+            step.targetEntityId,
+            ...made(step.operationId),
+          ])
+        : []),
+    ]);
+  }
+
+  /** Which records this request changes, and under which keys it makes any. */
+  #followReach(
+    view: IssuedRequestRuntimeView,
+    request: FollowRequest,
+  ): FollowReach {
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === request.operationId,
+    );
+    const input = isRecord(request.input) ? request.input : {};
+    if (!definition) return { records: [], named: [], makes: [] };
+    const records: FollowRecord[] = [];
+    if ('entity' in definition.effect && typeof input.recordId === 'string') {
+      const entityId = definition.effect.entity.targetId;
+      records.push({ entityId, recordId: input.recordId });
+    }
+    const steps = declaresLinkedStep(definition)
+      ? definition.effect.linkedSteps
+      : [];
+    const reviewed = ReviewedLinkedSteps.safeParse(input.linkedSteps).data;
+    for (const told of reviewed ?? []) {
+      const step = steps.find(({ stepId }) => stepId === told.stepId);
+      if (step && runsStep(told))
+        records.push({
+          entityId: step.targetEntityId,
+          recordId: told.targetRecordId,
+        });
+    }
+    // The company's own record is no link of the design.
+    const above = new Map(
+      boundFollowersOf(view.projections.surface.payload).flatMap((entry) => [
+        ...(entry.above && entry.aboveEntityId
+          ? [[entry.above.relationId, entry.aboveEntityId] as const]
+          : []),
+        ...(entry.lineOf
+          ? [[entry.lineOf.relationId, entry.lineOf.entityId] as const]
+          : []),
+      ]),
+    );
+    const links = [
+      ...Object.entries(isRecord(input.relations) ? input.relations : {}),
+      ...(definition.effect.kind === 'setRelationEffect'
+        ? [[definition.effect.relationId ?? '', input.target] as const]
+        : []),
+    ];
+    return {
+      records,
+      named: links.flatMap(([relationId, recordId]) => {
+        const entityId = above.get(relationId);
+        return entityId && typeof recordId === 'string'
+          ? [{ entityId, recordId }]
+          : [];
+      }),
+      makes: [
+        ...(generationTarget(view, definition.operationId)
+          ? [request.idempotencyKey]
+          : []),
+        ...steps
+          .filter(({ operationId }) => generationTarget(view, operationId))
+          .map(({ stepId }) => stepRequestKey(request.idempotencyKey, stepId)),
+      ],
+    };
+  }
+
+  async #pressFollowed(
+    view: IssuedRequestRuntimeView,
+    requestInput: unknown,
+    invocation: TrustedSemanticOperationInvocation,
+    definition: RegisteredOperationDefinition,
+    entries: readonly BoundFollower[],
+    ask = false,
+  ) {
+    this.mediation.assertInvocation(view, invocation);
+    const host = this.executor?.follows;
+    // Never the press alone: without a host nothing is recorded.
+    if (!host)
+      throw new NoSuchRegisteredOperationError(definition.operationId, view);
+    const request = parseSemanticOperationRequest(requestInput);
+    const input = isRecord(request.input) ? request.input : {};
+    const { channel, recordCompanyId } = invocation;
+    return pressWithFollowers(
+      {
+        host,
+        entries,
+        reach: (own, asked) => this.#followReach(own, asked),
+        press: (own) =>
+          this.#invokeAlone(own, requestInput, invocation, definition),
+        deed: (own, deed, company) => {
+          const operation = readPinnedOperationCatalog(own).find(
+            (op) => op.operationId === deed.operationId,
+          );
+          return this.#invokeOne(
+            own,
+            Object.freeze({
+              ...deed,
+              confirmationGrant:
+                operation?.confirmation === 'humanRequired'
+                  ? this.mediation.issueOrdinaryGrant(
+                      own,
+                      deed.operationId,
+                      deed.input,
+                    )
+                  : null,
+              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+            }),
+            this.mediation.issueInvocation(own, channel, company),
+            true,
+          );
+        },
+        may: async (own, operationId, company) =>
+          (await this.previewTaskEligibility(own, [operationId], company)) ===
+          'eligible',
+        mayRead: async (own, operationId, record, company) =>
+          (await this.#mayReadLinkedMoveTarget(own, operationId, company)) &&
+          (await this.#mayTouch(own, [record])),
+        key: stepRequestKey,
+      },
+      view,
+      request,
+      recordCompanyId ??
+        (typeof input.legalEntityId === 'string' ? input.legalEntityId : null),
+      entries,
+      attemptIdOf([request.idempotencyKey]),
+      {
+        ...(ask ? { ask: true as const } : {}),
+        read: invocation.follows,
+        page: channel === 'UI',
+      },
+    );
+  }
+
+  /** One press as it is without followers. */
+  async #invokeAlone(
+    view: IssuedRequestRuntimeView,
+    requestInput: unknown,
+    invocation: TrustedSemanticOperationInvocation,
+    definition: RegisteredOperationDefinition | undefined,
+  ): Promise<SemanticOperationResultEnvelope> {
     if (definition?.opens && definition.lifecycle === 'active')
       return this.#invokeOpening(view, requestInput, invocation, definition, [
         { step: definition, opens: definition.opens },
@@ -8157,6 +8416,50 @@ export function stableFailureCode(error: unknown): string {
   }
   return 'SEMANTIC_OPERATION_EXECUTION_FAILED';
 }
+
+/** RECORD-FOLLOWS-1: the type a button makes, when it makes one of a type. */
+const generationTarget = (
+  view: IssuedRequestRuntimeView,
+  operationId: string,
+): string | undefined => {
+  const generation = (
+    (
+      view.projections.surface.payload as {
+        readonly documentGenerations?: readonly {
+          readonly operationId: string;
+          readonly target: {
+            readonly kind: string;
+            readonly entityId?: string;
+          };
+        }[];
+      }
+    ).documentGenerations ?? []
+  ).find((one) => one.operationId === operationId);
+  return generation?.target.kind === 'create'
+    ? generation.target.entityId
+    : undefined;
+};
+
+/** RECORD-FOLLOWS-1: what was done to them, after what the press itself said. */
+const withFollowNotes = (
+  result: SemanticOperationResultEnvelope,
+  lines: readonly FollowLine[],
+): SemanticOperationResultEnvelope => {
+  const own = isRecord(result.capabilityResult) ? result.capabilityResult : {};
+  const list = (key: string): readonly ImmutableJsonValue[] =>
+    Array.isArray(own[key]) ? own[key] : [];
+  return Object.freeze({
+    ...result,
+    capabilityResult: {
+      ...own,
+      notes: [...list('notes'), ...lines.map(({ text }) => text)],
+      noteReads: [
+        ...list('noteReads'),
+        ...lines.map(({ text }) => ({ plain: text, about: [] })),
+      ],
+    },
+  });
+};
 
 export function typedOperationFailure(error: unknown): Error {
   return error instanceof Error &&

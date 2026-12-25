@@ -159,6 +159,7 @@ const KIND_EFFECTS: Readonly<
   // FIRST-PAGE-1: what a role meets first, and when a stage is late.
   declareFirstPage: NONE,
   declareStepDeadline: NONE,
+  declareFollower: NONE,
   // LOOKUP-KEEP-1: what an amount is when nobody typed one.
   declareStartingValue: PRICE,
   saveStaffRole: PERMISSION,
@@ -261,6 +262,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareRoleReads: 'Says what a role does not see',
   declareFirstPage: 'Sets the first page of a role',
   declareStepDeadline: 'Says by when a stage must be done',
+  declareFollower: 'Makes a record that follows',
 };
 
 const LABEL_PATHS: readonly (readonly string[])[] = [

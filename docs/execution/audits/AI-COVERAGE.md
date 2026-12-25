@@ -570,6 +570,7 @@ on top of it. Publish/approve/activate are never the drafter's: `customize-scree
 | addCalendarResourceRowsRevision | yes (schema) | yes | - |
 | declareBookingSet | yes (schema) | yes | - |
 | addTimelineViewRevision | yes (schema) | yes | - |
+| declareFollower | yes (schema) | yes | - |
 | declareJournalTax | yes (schema) | yes | - |
 | declareBudget | yes (schema) | yes | - |
 | declareOrderedCost | yes (schema) | yes | - |

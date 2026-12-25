@@ -20,6 +20,10 @@ import {
 } from './company-budget.js';
 import { DUE_AGAIN_OPERATION_READER, declaresDueAgain } from './due-again.js';
 import {
+  RECORD_FOLLOWER_OPERATION_READER,
+  declaresRecordFollowers,
+} from './record-follower.js';
+import {
   OWN_NUMBERING_OPERATION_READER,
   declaresOwnNumbering,
 } from './field-numbering.js';
@@ -588,6 +592,10 @@ export function postingOperationReaderFloors(
   // SERVICE-DUE-1: a runtime below this rung would store a lower meter
   // reading without a word.
   if (declaresDueAgain(revision)) declared.push(DUE_AGAIN_OPERATION_READER);
+  // RECORD-FOLLOWS-1: a runtime below this rung would save the first record
+  // and leave its follower as it was, without a word.
+  if (declaresRecordFollowers(revision))
+    declared.push(RECORD_FOLLOWER_OPERATION_READER);
   // HISTORY-1: a runtime below this rung shows no list of changes.
   if (declaresChangeHistory(revision))
     declared.push(CHANGE_HISTORY_OPERATION_READER);

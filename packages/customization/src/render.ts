@@ -185,6 +185,7 @@ import { reportChartOf } from '../../canonical-model/src/report-chart.js';
 import { budgetSentences } from './change-kinds/declare-budget.js';
 import { monthlyBooksSentences } from './change-kinds/declare-monthly-books.js';
 import { dueAgainChangeSentences } from './due-again-offers.js';
+import { followerChangeSentences } from './follower-words.js';
 import { firstPageSentences } from './first-page-words.js';
 import { numberingChangeSentences } from './own-numbering.js';
 import { lineStockChangeSentences } from './line-stock-edit-draft.js';
@@ -881,6 +882,10 @@ export function renderReleaseDiff(input: {
     to as unknown as Json,
   ))
     lines.push(sentence);
+  // RECORD-FOLLOWS-1: which record follows which, and what a press then does.
+  lines.push(
+    ...followerChangeSentences(from as unknown as Json, to as unknown as Json),
+  );
   // MADE-PLAN-1: what open orders still need, planned beside them.
   for (const sentence of madePlanSentences(
     from as unknown as Json,

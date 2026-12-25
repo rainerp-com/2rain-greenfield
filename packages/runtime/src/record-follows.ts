@@ -1,0 +1,215 @@
+/**
+ * RECORD-FOLLOWS-1: what one press does to the records that follow the one it
+ * changes. This file decides and words it; the gateway runs it through the
+ * ordinary door of each action, and the provider reads. It asks one question
+ * of a first record, before and after the press: is its follower needed, and
+ * for which day. Where the answer did not change, nothing is done.
+ */
+import { createHash } from 'node:crypto';
+
+import { canonicalize } from '../../canonical-model/src/canonicalize.js';
+import type { BoundFollower } from '../../canonical-model/src/record-follower.js';
+import type { ImmutableJsonValue } from './request-runtime-view.js';
+
+/** A first record of one entry, as it stands inside the press. */
+export interface FollowSource {
+  readonly recordId: string;
+  readonly revision: number;
+  readonly company: string;
+  readonly needed: boolean;
+  /** The day in its date field, also while it is not needed. */
+  readonly day: string | null;
+  readonly title: string | null;
+}
+/** One record that links back to it. */
+export interface Follower {
+  readonly recordId: string;
+  readonly revision: number;
+  readonly day: string | null;
+  readonly title: string | null;
+  readonly calledOff: boolean;
+  /** Past its first stage; a type without stages is never started. */
+  readonly started: boolean;
+  readonly billed: boolean;
+}
+export type FollowAct =
+  | { readonly act: 'make' }
+  | { readonly act: 'move' | 'takeUp' | 'callOff'; readonly follower: Follower }
+  | {
+      readonly act: 'leave';
+      readonly follower: Follower;
+      readonly why: 'started' | 'billed' | 'otherDay' | 'noAction';
+    }
+  | { readonly act: 'gone'; readonly follower: Follower }
+  | { readonly act: 'several'; readonly count: number };
+
+const touched = ({ started, billed }: Follower) =>
+  started ? 'started' : billed ? 'billed' : null;
+
+/** What happens to the follower of one first record; null for nothing. */
+export function followAct(
+  entry: Pick<
+    BoundFollower,
+    'date' | 'callOffOperationId' | 'takeUpOperationId'
+  >,
+  before: Pick<FollowSource, 'needed' | 'day'> | undefined,
+  after: Pick<FollowSource, 'needed' | 'day'>,
+  followers: readonly Follower[],
+): FollowAct | null {
+  const was = before?.needed ?? false;
+  const dated = entry.date !== undefined;
+  if (was === after.needed && !(was && dated && before?.day !== after.day))
+    return null;
+  const standing = followers.filter(({ calledOff }) => !calledOff);
+  if (standing.length > 1) return { act: 'several', count: standing.length };
+  const [one] = standing;
+  if (!after.needed) {
+    if (!one) return null;
+    const why = touched(one) ?? (entry.callOffOperationId ? null : 'noAction');
+    return why
+      ? { act: 'leave', follower: one, why }
+      : { act: 'callOff', follower: one };
+  }
+  if (!one) {
+    const off = followers.at(-1);
+    // Needed all the while and called off: a person did that, by hand.
+    if (was && off) return { act: 'gone', follower: off };
+    return off && entry.takeUpOperationId
+      ? { act: 'takeUp', follower: off }
+      : { act: 'make' };
+  }
+  if (!dated || one.day === after.day) return null;
+  const why =
+    touched(one) ??
+    (one.day === null || one.day === (before?.day ?? null) ? null : 'otherDay');
+  return why
+    ? { act: 'leave', follower: one, why }
+    : { act: 'move', follower: one };
+}
+
+const MONTHS =
+  'January February March April May June July August September October November December'.split(
+    ' ',
+  );
+/** 2031-06-12 as a person reads it, the same for everybody: 12 June 2031. */
+export function dayWords(day: string): string {
+  const [year, month, date] = day.slice(0, 10).split('-').map(Number);
+  const name = MONTHS[(month ?? 0) - 1];
+  return name ? `${String(date)} ${name} ${String(year)}` : day;
+}
+
+type Words = Pick<BoundFollower, 'label' | 'sourceLabel'>;
+/** What the person may read of the two records; a title they may not is null. */
+export interface FollowNames {
+  readonly source: string | null;
+  readonly follower: string | null;
+}
+const on = (day: string | null) => (day ? ` for ${dayWords(day)}` : '');
+const known = (label: string, title: string | null) =>
+  title ? `${label} “${title}”` : `The ${label}`;
+
+/** One sentence for one act, before the yes and after it. */
+export function followSentence(
+  words: Words,
+  after: Pick<FollowSource, 'day'>,
+  act: FollowAct,
+  names: FollowNames,
+): string {
+  const { label, sourceLabel } = words;
+  const of = names.source ? ` (${sourceLabel} “${names.source}”)` : '';
+  if (act.act === 'make') return `${label}${on(after.day)} is planned${of}.`;
+  if (act.act === 'several')
+    return `${String(act.count)} records of the type ${label} belong to this ${sourceLabel}${of}; none of them is changed.`;
+  const it = known(label, names.follower);
+  const { day } = act.follower;
+  switch (act.act) {
+    case 'move':
+      return `${it} moves ${day ? `from ${dayWords(day)} ` : ''}to ${dayWords(after.day!)}${of}.`;
+    case 'takeUp':
+      return `${it} is taken up again${on(after.day)}${of}.`;
+    case 'callOff':
+      return `${it}${on(day)} is called off${of}.`;
+    case 'gone':
+      return `${it} was called off, so no ${label} is planned${on(after.day)}${of}.`;
+    case 'leave': {
+      const why = {
+        started: 'is started already',
+        billed: 'is billed already',
+        otherDay: 'was planned on a day of its own',
+        noAction: 'has no action that calls it off',
+      }[act.why];
+      return `${it} ${why}, so it stays as it is${day ? `, on ${dayWords(day)}` : ''}${of}.`;
+    }
+  }
+}
+
+const DOES = {
+  make: 'make',
+  move: 'change the date of',
+  takeUp: 'take up again',
+  callOff: 'call off',
+} as const;
+export type FollowDeed = keyof typeof DOES;
+/** The person may not do it: the press stops, or goes on and says so. */
+export const withoutRightWords = (
+  { label, sourceLabel }: Words,
+  deed: FollowDeed,
+  day: string | null,
+  goesOn: boolean,
+): string =>
+  goesOn
+    ? `Not done: you may not ${DOES[deed]} a ${label}${on(day)}. Ask somebody who may.`
+    : `You may not ${DOES[deed]} a ${label}, and this ${sourceLabel} needs that${on(day)}. Nothing was saved. Ask somebody who may.`;
+
+/** One entry of what the person reads, and what the yes binds. */
+export interface FollowLine {
+  readonly operationId: string;
+  /** None for a first record this very press makes: it has no ID yet when the
+   * person reads it, and another one at the yes. */
+  readonly sourceId: string | null;
+  readonly act: FollowAct['act'] | 'noRight';
+  /** The follower as it stood; none for one that is made. */
+  readonly followerId: string | null;
+  readonly day: string | null;
+  readonly text: string;
+}
+export const followDigest = (lines: readonly FollowLine[]): string =>
+  createHash('sha256')
+    .update(canonicalize(lines as unknown as ImmutableJsonValue as never))
+    .digest('hex');
+
+/** The press does more than was read: nothing is done until it is. */
+export class RecordFollowsReview extends Error {
+  override readonly name = 'RecordFollowsReview';
+  readonly code = 'RECORD_FOLLOWS_REVIEW' as const;
+  readonly sentences: readonly string[];
+  readonly digest: string;
+  constructor(
+    lines: readonly FollowLine[],
+    /** The person read something, and it is no longer what would be done. */
+    readonly changed: boolean,
+  ) {
+    super('recordFollows.review');
+    this.sentences = Object.freeze(lines.map(({ text }) => text));
+    this.digest = followDigest(lines);
+  }
+}
+/** The press cannot be done, in words. */
+export class RecordFollowsRefusal extends Error {
+  override readonly name = 'RecordFollowsRefusal';
+  readonly code = 'RECORD_FOLLOWS_REFUSED' as const;
+  constructor(
+    readonly sentence: string,
+    /** The follower's own refusal, which the page words as it always does. */
+    override readonly cause?: unknown,
+  ) {
+    super('recordFollows.refused');
+  }
+}
+/** At a door that has no page to read it on. */
+export const readItWords = (lines: readonly FollowLine[]): string =>
+  `Nothing was saved. This would also change records that follow: ${lines.map(({ text }) => text).join(' ')} Do it on the page of the record itself, where you read this first and say yes.`;
+export const FOLLOWS_AGAIN =
+  'Something changed since you read this. Read it again.';
+/** One press reads at most so many first records below one header. */
+export const FOLLOW_SOURCES_CAP = 100;

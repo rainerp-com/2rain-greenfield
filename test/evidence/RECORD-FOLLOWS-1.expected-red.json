@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "packet": "RECORD-FOLLOWS-1",
+  "entries": [
+    {
+      "name": "declare-follower-first-party-refused",
+      "claim": "declareFollower never writes onto a record type the owner did not build.",
+      "file": "packages/customization/src/apply/declare-follower.ts",
+      "original": "    !isTenantId(String(entity.entityId))\n  )",
+      "replacement": "    (!isTenantId(String(entity.entityId)) && false)\n  )",
+      "test": {
+        "files": ["test/unit/declare-follower-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-follower-customize.test.ts",
+          "name": "declareFollower refuses a record type the owner did not build",
+          "expected": "\\+ 'applied'"
+        }
+      ]
+    }
+  ]
+}

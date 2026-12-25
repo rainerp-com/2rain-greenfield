@@ -154,6 +154,7 @@ import { companyBudgetProblem } from '../../canonical-model/src/company-budget.j
 import { monthlyBooksProblem } from '../../canonical-model/src/monthly-books.js';
 import { orderedCostProblem } from '../../canonical-model/src/ordered-cost.js';
 import { dueAgainProblem } from '../../canonical-model/src/due-again.js';
+import { recordFollowerProblem } from '../../canonical-model/src/record-follower.js';
 import { firstPageProblem } from '../../canonical-model/src/first-page.js';
 import { stepDeadlineProblem } from '../../canonical-model/src/step-deadline.js';
 import { documentGenerationProblems } from '../../canonical-model/src/document-generation.js';
@@ -861,6 +862,23 @@ function compileApplicationInternal(
             orderedProblem.subject,
           ),
           rule: orderedProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // RECORD-FOLLOWS-1: the same check Customize apply calls.
+  const followerProblem = recordFollowerProblem(packageRevision);
+  if (followerProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.recordFollowers',
+            'recordFollowers',
+          ),
+          rule: followerProblem,
         },
       ],
       maximumDiagnostics,
