@@ -84,10 +84,9 @@ const broken = (run: () => unknown) => {
   return 'accepted';
 };
 
-/**
- * S3: one of four texts is a rule; with the Number, which is always filled in,
- * it would refuse nothing, and the program says so.
- */
+/** S3, cured by SMALL-GAPS-271: one of four texts that may be empty is asked;
+ * with the Number, which is always filled in, the rule would refuse nothing,
+ * and it is refused by that field's name. */
 export function oneOfSeveral() {
   assert.equal(
     broken(() => initialOf(composeSteps([machines, oneThing(5, 1)]))),

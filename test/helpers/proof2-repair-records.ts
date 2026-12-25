@@ -504,24 +504,27 @@ export const WHOSE = 'A job for a customer names the customer.';
 export const NOT_THEIRS = 'This machine belongs to another customer.';
 export const HOURS_NEEDED = 'Type the hours and the day of the service.';
 /** S3, for a unit test: one of several texts has to be there. */
-/** One of a machine's texts, from the first on; its Number is always filled. */
-export const oneThing = (count: number, from = 0) => {
-  const texts = [
-    'number',
-    'serial',
-    'second_serial',
-    'plate',
-    'make_and_model',
-  ].slice(from, count);
-  return rule(
+const KNOWN_BY = [
+  'number',
+  'serial',
+  'second_serial',
+  'plate',
+  'make_and_model',
+];
+/** `from` 1 leaves out “Number”, which every machine has. */
+export const oneThing = (count: number, from = 0) =>
+  rule(
     'machine_one_thing',
     MACHINE,
     ['create', 'update'],
-    texts[0]!,
+    KNOWN_BY[from]!,
     ONE_THING,
-    any(...texts.map((one) => given(own(`${MACHINE}_${one}`)))),
+    any(
+      ...KNOWN_BY.slice(from, count).map((one) =>
+        given(own(`${MACHINE}_${one}`)),
+      ),
+    ),
   );
-};
 const rules: readonly Step[] = [
   rule(
     'job_whose',

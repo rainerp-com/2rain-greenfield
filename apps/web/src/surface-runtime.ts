@@ -93,10 +93,10 @@ import {
   undoneWords,
   type BooksLink,
   type CashFlowGateway,
+  type OpenBill,
   type PaymentRunGateway,
   type RepeatingJournalsGateway,
 } from './monthly-books.js';
-import type { OpenBill } from '../../../packages/postgres-provider/src/payment-run.js';
 import { changeHistoryOf } from '../../../packages/canonical-model/src/change-history.js';
 import { dueAgainOf } from '../../../packages/canonical-model/src/due-again.js';
 import { returnProblem } from './booking-pauses.js';
