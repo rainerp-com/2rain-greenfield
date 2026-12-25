@@ -1,6 +1,7 @@
 # LOST-UNIT-1A: "Report lost", and its undo
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+CI tier: pending full
 Branch `packet/LOST-UNIT-1A` from `28e63b0b0`. Critical: money, stock, bookings. Migration 0294. Review round 1 (REVISE) is answered below.
 Trades that use it: equipment or vehicle hire, and any unit booked for a time. No trade word is in the code; hires and pumps are test names.
 
@@ -48,7 +49,10 @@ Answers 20 to 22 reached this lane as commits on its own branch.
 On `0dc1aa1b2`, Node 22.22.2, PostgreSQL 16 in the sandbox:
 - Typecheck, production build, eslint and prettier on every touched file, `regen-shared --check`, control validation, `check-records.sh`: clean.
 - The nine `loss-report*` files: 52 passed, 0 failed (main 11, money 10, billed 5, clicks in a real browser 1, dates 3, people 12, plain 4, ahead 3, unbooked 3). `standing-authority`: 15.
-- Controls and neighbouring files: still running.
+- The touched unit files with `billing-rules` and `semantic-gateways`: 369. `proof-make-price` 12, `proof-hire-rules` 5.
+- Architecture suite: 423 passed, 6 failed. The same six fail on the untouched base here: the stand-in for docker cannot list containers, and root may write everywhere.
+- Older controls whose text or file moved, run red and restored (10 of 10): `batch-258-press-asks-for-a-second-connection`, `late-handover`, `booking-times-future-refused`, `document-post-line-freeze`, `gp1-second-connection`, `hc1-stock-alone`, `hc1-sum-off-for-a-rule`, `ue1-exchange-without-stock`, `ue1-return-without-stock`, `unit-stock-pairing`. Their files are green unmutated.
+- Own controls: 8 of 21 run red and restored; the rest still runs.
 
 ## Test it yourself
 1. In Customize, on a type with a booked unit and a price rule: "Report lost". Choose the unit, the customer, the replacement price and who may press.
