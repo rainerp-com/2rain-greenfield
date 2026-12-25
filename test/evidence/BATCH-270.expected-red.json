@@ -154,6 +154,23 @@
           "expected": "the built-in order"
         }
       ]
+    },
+    {
+      "name": "b270-post-refusal-lost",
+      "claim": "A company without stock in its books gets no review of Post, so Post itself names what is wrong with a stock document.",
+      "file": "packages/postgres-provider/src/inventory-posting-capability-executor.ts",
+      "original": "          draft.legalEntityId,\n        ))\n      )\n        return null;",
+      "replacement": "          draft.legalEntityId,\n        )) &&\n        draft.lines.length === 0\n      )\n        return null;",
+      "test": {
+        "files": ["test/postgres/inventory-documents.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-documents.test.ts",
+          "name": "INVENTORY-PARITY: a stock document is numbered by the server and posts as itself: an adjustment, a transfer and opening stock, each refused by name when wrong",
+          "expected": "kind: 'refused'"
+        }
+      ]
     }
   ]
 }
