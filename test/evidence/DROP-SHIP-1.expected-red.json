@@ -304,7 +304,7 @@
         {
           "file": "test/postgres/direct-delivery-doors.test.ts",
           "name": "the same press twice at one moment is answered twice, done once",
-          "expected": "+   '"
+          "expected": "'succeeded'"
         }
       ]
     },
@@ -322,7 +322,7 @@
         {
           "file": "test/postgres/direct-delivery-money.test.ts",
           "name": "DROP-SHIP-1: cost and delivery are one act, at the cost it came at",
-          "expected": "+   kind: 'over'"
+          "expected": "kind: 'over'"
         }
       ]
     }
