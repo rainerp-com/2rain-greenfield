@@ -22,7 +22,7 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 | SALES-TAX-T4A | 272 | BUILT at ff49482ba, its lane wrote the record after all: JOIN this commit, do not write the record yourself |
 | SALES-TAX-T7A | 272 | ACCEPT at 4fbc67939; three small product changes to 533e0d5a3 read and right: TAKE THAT TIP; record follows |
 | SALES-TAX-T8 | 272 | ACCEPT, round 3 at 2442574cb, read by the orchestrator: right; joined |
-| SALES-TAX-T5 | 272 | ACCEPT at ce5e751ba (round 2): JOIN NOW, last piece of 272; two small repairs and its record follow, take its newest commit by Claude again before the end |
+| SALES-TAX-T5 | 272 | ACCEPT: JOIN NOW at 5e2a059be (its small repair is read and right), last piece of 272; its record follows |
 | JOB-MARK-1 | 272 | ACCEPT at 3ecc7dd54: JOIN NOW (renumber its 0304, with its 60 controls and the kernel note) |
 ## Crossings, each with a joined test
 - MONEY-ASKS-1 with BILLED-STANDS-1: a line kept as "not billed again" stands on a VOID invoice: it holds no cancel, no turning back, no close, and does not stop an earlier share from being voided. One shared question after the join.
