@@ -6,7 +6,10 @@
 --    for whoever may see the prices of that Generate charges in that company.
 -- 2. billing_prepare_runs, 0291's text (its last), with one condition: a press that drafts the
 --    lines of a record has dealt with that record too, whose charges are kept by line.
--- No table, no grant beyond the one of the new read.
+-- 3. staff_member_closed_part (0302's text) and staff_part_waits (0303's), each its last: a price
+--    on a line stays closed for a signed-in owner until its own review. STAFF_PARTS_CLOSED and
+--    `onNoForm` in staff-review-kinds.ts hold the same.
+-- No table, no grant beyond the one of the new read. CREATE OR REPLACE keeps the others.
 CREATE FUNCTION platform.billing_used_units(released uuid, company uuid, generate text, billed uuid[])
 RETURNS TABLE (record uuid, unit_type text, unit uuid)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -72,3 +75,75 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
             WHERE (c.tenant_id, c.environment_id, c.record_id) = (t, e, last.record_id::text)
               AND cs.legal_entity_id = company AND cs.created_at > last.finished_at)
         ORDER BY last.finished_at DESC LIMIT 50) f)); END $$;
+
+CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
+LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT EXISTS (SELECT FROM (VALUES
+      ('addDocumentTemplateRevision','$.**.retireCustomerLinks'),
+      ('retireDocumentTemplate','$.**.retireCustomerLinks'),
+      ('addDocumentField','$.**.type ? (@ == "signature")'),
+      ('guardMove','$.**.kind ? (@ == "signed")'),
+      ('addUploadCategory','$.**.visibility ? (@ == "customer")'),
+      ('addLink','$.**.recipientScope'),
+      ('addPopupActionRevision','$.**.kind ? (@ == "workflowStart")'),
+      ('declareDocumentGeneration','$.**.taxCode'),
+      ('declareDocumentGeneration','$.**.perLinked'),
+      ('declareDocumentGeneration','$.**.share'),
+      ('declareDocumentGeneration','$.**.kind ? (@ == "unusedTime")'),
+      ('bindRatePlan','$.**.taxCode'),
+      ('addRatePlanVersion','$.**.taxCode'),
+      ('requireApproval','$.**.argumentFields'),
+      ('requireApproval','$.**.changes'),
+      ('requireApproval','$.**.whileIn'),
+      -- Q3, until its own review.
+      ('addRecordType','$.**.pricedLines'),
+      ('declareLifecycle','$.**.receiveStock'),
+      ('declareLifecycle','$.**.sendStockBack'),
+      ('declareLifecycle','$.**.progress'),
+      ('extendLifecycle','$.**.stock'),
+      ('extendLifecycle','$.**.cancels'),
+      ('addLinkedStep','$.**.madeBy'),
+      ('declareLineStock','$.**.beforeApproval'),
+      ('declarePreparedBills','$.**.prepare'),
+      ('addRatePlanVersion','$.**.prepared'),
+      ('addRatePlanVersion','$.**.pricedBy'),
+      ('addRatePlanVersion','$.**.gaps'),
+      ('addRatePlanVersion','$.**.within'),
+      ('bindRatePlan','$.**.pricedBy'),
+      ('bindRatePlan','$.**.gaps'),
+      ('bindRatePlan','$.**.within'),
+      ('guardMove','$.**.kind ? (@ == "creditLimit")'),
+      ('addBookingSlotTasks','$.**.corrections'),
+      ('addBookingSlotTasks','$.**.dates')
+    ) closed(kind,part) WHERE closed.kind=member->>'kind' AND jsonb_path_exists(member,closed.part::jsonpath))
+$$;
+
+CREATE OR REPLACE FUNCTION north_star_internal.staff_part_waits(t uuid,e uuid,change jsonb) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT EXISTS (SELECT FROM (SELECT jsonb_path_exists(change,'$.**.gathers')
+        OR jsonb_path_exists(change,'$.**.ownLine') AS makes) held
+    CROSS JOIN LATERAL (VALUES ('finishedGoods',held.makes),
+      ('goodsBack',NOT held.makes AND jsonb_path_exists(change,'$.**.sendStockBack')),
+      ('approvalStock',jsonb_path_exists(change,'$.patches[*] ? (@.kind == "extendLifecycle").stock')),
+      ('pricedBy',jsonb_path_exists(change,'$.**.pricedBy')),
+      ('fillGaps',jsonb_path_exists(change,'$.**.gaps')),
+      ('approvalAmount',jsonb_path_exists(change,'$.** ? (@.kind == "requireApproval").steps')),
+      ('roleChoices',jsonb_path_exists(change,'$.role.choices'))) part(name,stands)
+    WHERE part.stands AND part.name<>ALL(north_star_internal.staff_open_change_kinds(t,e)))
+    -- Parts of kinds the forms use that no form writes (0277, 0283): one press
+    -- for each linked record, shares, a credit for unused time, time that is not
+    -- charged; BATCH-268: booked hours that change, a hand-over or return put right, a rule that
+    -- prepares its own drafts. No name opens them inside a set. CLOCK-FIX-1: nor a credit for
+    -- corrected time, which only "Correct time" writes.
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareDocumentGeneration").**
+      ? (exists(@.perLinked) || exists(@.share) || @.kind == "unusedTime" || @.kind == "correctedTime")')
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addBookingSlotTasks").**
+      ? (exists(@.downTime) || exists(@.chargeStop) || exists(@.corrections) || exists(@.dates))')
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "addRatePlanVersion").**.prepared')
+    -- SEVERAL-UNITS-1: a price on a line, billed with its record.
+    OR jsonb_path_exists(change,'$.patches[*]
+      ? (@.kind == "bindRatePlan" || @.kind == "addRatePlanVersion").**.within')
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareOpenItemPosting").spreadCosts')
+    -- LINK-DAYS-1: a customer link that stays open for days.
+    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == "declareCustomerLink" && @.maximumLifetimeHours > 24)')
+$$;

@@ -139,6 +139,9 @@ test('prices that differ wait for a name of their own in a price rule set, and w
     waits(rule({}, { drafts: { prepared: 'whenDue' } }), ...all),
     true,
   );
+  // SEVERAL-UNITS-1: a line billed with its record, whatever else is open.
+  assert.equal(waits(rule({ within: { record: 'r' } }), ...all), true);
+  assert.equal(waits(rule({}, { drafts: { within: {} } }), ...all), true);
   // CLOCK-FIX-1: only "Correct time" writes the credit button of its time.
   assert.equal(
     waits(

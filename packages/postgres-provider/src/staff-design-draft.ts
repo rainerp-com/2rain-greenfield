@@ -195,7 +195,10 @@ export function staffDesignDraft(
     const readableIds = new Set(readable.map((choice) => choice.target));
     const own = ownBookableTypes(authored);
     const parties = distinctStaffReferences(readable);
-    const rules = priceRuleTargets(authored, readableIds);
+    // SEVERAL-UNITS-1: a price on a line is closed here until its own review.
+    const rules = priceRuleTargets(authored, readableIds).filter(
+      (rule) => rule.within === undefined,
+    );
     // BATCH-268: prices that differ are a money part of their own, and so is
     // filling a price that was left out; each waits for its own name.
     const opened = rules.some((rule) => rule.pricedBy)
