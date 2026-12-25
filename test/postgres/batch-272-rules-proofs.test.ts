@@ -204,7 +204,7 @@ test(
           },
         );
       },
-      { more: [PLACE_FIELD] },
+      { credits: true, more: [PLACE_FIELD] },
     );
   },
 );
