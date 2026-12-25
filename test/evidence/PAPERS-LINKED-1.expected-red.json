@@ -128,7 +128,7 @@
       "name": "papers-linked-figure-undisclosed",
       "claim": "A worked-out figure reaches a customer only when its own disclosure is permitted, as a printed field does.",
       "file": "db/migrations/0304_papers_linked.sql",
-      "original": "        OR NOT platform.document_granted(g.company_id::text,replace(figure,':field.',':permission.customer_disclose_'),figure)))",
+      "original": "        OR NOT platform.document_granted(g.company_id::text,platform.customer_disclose_permission(figure),figure)))",
       "replacement": "        OR figure IS NULL))",
       "test": {
         "files": ["test/postgres/linked-paper-signed.test.ts"]

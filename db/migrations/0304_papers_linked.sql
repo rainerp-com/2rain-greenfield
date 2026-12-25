@@ -319,6 +319,43 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       FROM jsonb_array_elements(q->'rows')) THEN RETURN false; END IF; END LOOP;
   RETURN true; END $$;
 
+-- The right to show one field to a customer (`customerDisclosePermission`). The
+-- stage of a record is no `:field.`; without a name of its own its right was the
+-- field's ID, which is already the right to report on it.
+CREATE FUNCTION platform.customer_disclose_permission(field text) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT replace(replace(field,':derived_state_field.',':permission.customer_disclose_derived_state_field.'),
+    ':field.',':permission.customer_disclose_')
+$$;
+REVOKE ALL ON FUNCTION platform.customer_disclose_permission(text) FROM PUBLIC;
+
+-- 0233's rights of the owner's seat, with that name.
+CREATE OR REPLACE FUNCTION north_star_internal.staff_owner_document_grants(definition jsonb)
+RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  WITH links AS (
+    SELECT link FROM jsonb_array_elements(coalesce(definition->'customerLinks','[]')) link
+  ), granted(permission,resource) AS (
+    SELECT 'northstar.documents:permission.'||action,'northstar.documents:resource.attachments'
+      FROM unnest(ARRAY['view','download','upload','void-signature']) action
+    UNION
+    SELECT replace(entity->>'entityId',':entity.',':permission.document_attach_'),entity->>'entityId'
+      FROM jsonb_array_elements(coalesce(definition->'entities','[]')) entity
+     WHERE entity->>'lifecycle'='active'
+    UNION
+    SELECT 'northstar.contacts:permission.'||action,'northstar.contacts:resource.links'
+      FROM unnest(ARRAY['issue','enroll']) action WHERE EXISTS (SELECT FROM links)
+    UNION
+    SELECT platform.customer_disclose_permission(field),field
+      FROM (SELECT 'northstar.app:field.legal_entity_name' WHERE EXISTS (SELECT FROM links)
+            UNION
+            SELECT disclosed FROM links
+             CROSS JOIN LATERAL jsonb_array_elements_text(coalesce(link #> '{purpose,disclosedFieldIds}','[]')) disclosed
+           ) AS shown(field)
+  )
+  SELECT jsonb_agg(jsonb_build_array(permission,resource) ORDER BY permission COLLATE "C",resource COLLATE "C")
+    FROM granted
+$$;
+
 -- 0116's check of what a customer's link shows, with worked-out figures.
 CREATE OR REPLACE FUNCTION platform.contact_version_allowed(g platform.contact_grants,link jsonb) RETURNS boolean
 LANGUAGE sql SET search_path=pg_catalog,pg_temp AS $$
@@ -338,11 +375,11 @@ LANGUAGE sql SET search_path=pg_catalog,pg_temp AS $$
       jsonb_array_elements(q->'fields') f WHERE NOT ((link #> '{purpose,disclosedFieldIds}') ? (f->>'fieldId')))
     AND NOT EXISTS(SELECT FROM jsonb_array_elements((v.generated_source->'queries') ||
       jsonb_build_array(v.generated_source->'companyBrandSource')) q,jsonb_array_elements(q->'fields') f
-      WHERE NOT platform.document_granted(g.company_id::text,replace(f->>'fieldId',':field.',':permission.customer_disclose_'),f->>'fieldId'))
+      WHERE NOT platform.document_granted(g.company_id::text,platform.customer_disclose_permission(f->>'fieldId'),f->>'fieldId'))
     -- A figure the record works out is disclosed as a printed field is.
     AND NOT EXISTS(SELECT FROM jsonb_array_elements_text(coalesce(v.generated_source #> '{queries,0,worked}','[]')) figure
       WHERE NOT ((link #> '{purpose,disclosedFieldIds}') ? figure)
-        OR NOT platform.document_granted(g.company_id::text,replace(figure,':field.',':permission.customer_disclose_'),figure)))
+        OR NOT platform.document_granted(g.company_id::text,platform.customer_disclose_permission(figure),figure)))
 $$;
 
 -- 0116's list of what can be sent through a link, without those papers.

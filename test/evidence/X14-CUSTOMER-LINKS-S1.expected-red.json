@@ -24,8 +24,8 @@
       "name": "x14-field-disclosure",
       "claim": "Withdrawal of a published field’s disclosure permission withholds the exact PDF.",
       "file": "db/migrations/0304_papers_linked.sql",
-      "original": "WHERE NOT platform.document_granted(g.company_id::text,replace(f->>'fieldId',':field.',':permission.customer_disclose_'),f->>'fieldId')",
-      "replacement": "WHERE false AND NOT platform.document_granted(g.company_id::text,replace(f->>'fieldId',':field.',':permission.customer_disclose_'),f->>'fieldId')",
+      "original": "WHERE NOT platform.document_granted(g.company_id::text,platform.customer_disclose_permission(f->>'fieldId'),f->>'fieldId')",
+      "replacement": "WHERE false AND NOT platform.document_granted(g.company_id::text,platform.customer_disclose_permission(f->>'fieldId'),f->>'fieldId')",
       "test": {
         "files": ["test/postgres/customer-link-views.test.ts"],
         "namePattern": "^one named contact reads one published version$"

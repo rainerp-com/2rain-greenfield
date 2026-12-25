@@ -187,6 +187,18 @@ export type CustomerLinkDefinition = z.infer<
   typeof CustomerLinkDefinitionSchema
 >;
 
+/**
+ * The right to show one field to a customer; `customer_disclose_permission`
+ * (0304) says the same. A record's stage has an ID of its own kind.
+ */
+export const customerDisclosePermission = (fieldId: string): string =>
+  fieldId
+    .replace(
+      ':derived_state_field.',
+      ':permission.customer_disclose_derived_state_field.',
+    )
+    .replace(':field.', ':permission.customer_disclose_');
+
 export function templateFieldIds(revision: DocumentTemplateRevision): string[] {
   return [
     ...new Set(

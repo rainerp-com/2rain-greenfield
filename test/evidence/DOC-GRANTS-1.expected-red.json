@@ -22,7 +22,7 @@
     {
       "name": "owner-documents-listed-fields-only",
       "claim": "The seat may disclose to a customer only the company name and the fields the live customer links print (wider grant).",
-      "file": "db/migrations/0233_owner_document_grants.sql",
+      "file": "db/migrations/0304_papers_linked.sql",
       "original": "SELECT disclosed FROM links\n             CROSS JOIN LATERAL jsonb_array_elements_text(coalesce(link #> '{purpose,disclosedFieldIds}','[]')) disclosed\n",
       "replacement": "SELECT declared->>'fieldId' FROM jsonb_array_elements(coalesce(definition->'fields','[]')) declared WHERE EXISTS (SELECT FROM links)\n",
       "test": {
@@ -39,7 +39,7 @@
     {
       "name": "owner-documents-links-only-when-declared",
       "claim": "A design without a customer link gives nobody the right to invite a customer (wider grant).",
-      "file": "db/migrations/0233_owner_document_grants.sql",
+      "file": "db/migrations/0304_papers_linked.sql",
       "original": "FROM unnest(ARRAY['issue','enroll']) action WHERE EXISTS (SELECT FROM links)",
       "replacement": "FROM unnest(ARRAY['issue','enroll']) action",
       "test": {

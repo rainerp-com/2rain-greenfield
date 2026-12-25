@@ -16,7 +16,10 @@ import {
   applyCustomizationPatches,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
-import { templateFieldIds } from '../../packages/canonical-model/src/document-template-schema.js';
+import {
+  customerDisclosePermission,
+  templateFieldIds,
+} from '../../packages/canonical-model/src/document-template-schema.js';
 import { draftCustomerLink } from '../../packages/customization/src/customer-link.js';
 import { company, withCustomerLink } from '../helpers/customer-link-fixture.js';
 import { documentPdfText } from '../helpers/document-pdf-text.js';
@@ -144,8 +147,7 @@ test(
            WHERE (tenant_id,environment_id,principal_id)=($1,$2,$3) AND revoked_at IS NULL ON CONFLICT DO NOTHING`,
           [tenantId, environmentId, f.principalId, permission, resource],
         );
-      const discloseOf = (field: string) =>
-        field.replace(':field.', ':permission.customer_disclose_');
+      const discloseOf = customerDisclosePermission;
       for (const paper of [signed, answered])
         for (const field of templateFieldIds(paper as never))
           await grant(discloseOf(field), field);
