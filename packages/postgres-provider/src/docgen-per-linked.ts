@@ -10,6 +10,7 @@ import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { cancelledStagesOf } from '../../runtime/src/bill-stages.js';
 import { sourceStateFieldId } from './docgen-bill.js';
+import { firstStageOf } from './first-stage.js';
 import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
@@ -58,9 +59,9 @@ const stateColumn = (
 };
 
 /**
- * SECTIONS-ONE-BILL-1: a raised record that was cancelled for good no longer
- * stands for what it was raised from: another one can be made. The stages are
- * the ones no action leaves and the owner marked as cancelled (`bill-stages`);
+ * SECTIONS-ONE-BILL-1: a raised record that was cancelled no longer stands for
+ * what it was raised from: another one can be made. The stages are the ones the
+ * owner marked as cancelled (`isCalledOff`), never the one it starts in;
  * the database asks the same of the live release before it lets a row go
  * (0308), so a stage that is only called "Cancelled" frees nothing.
  */
@@ -73,7 +74,14 @@ export const overStates = (
   entity: Entity,
 ): OverStates => ({
   column: stateColumn(view, entity),
-  stateIds: cancelledStagesOf(view, entity.entityId),
+  stateIds: cancelledStagesOf(
+    view,
+    entity.entityId,
+    firstStageOf(
+      entity,
+      sourceStateFieldId(view.projections.operation.payload, entity.entityId),
+    ),
+  ),
 });
 /** SQL: the record of `alias` still stands. `stateIds` go in as `param`. */
 export const standsSql = (over: OverStates, alias: string, param: string) =>

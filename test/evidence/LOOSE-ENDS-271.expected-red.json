@@ -182,8 +182,8 @@
       "name": "le271-first-stage-not-told",
       "claim": "The database is told the stage a record starts in, so a cancelled stage without a mark that leads on refuses a clock.",
       "file": "packages/postgres-provider/src/time-clock.ts",
-      "original": "          firstStage(entities.find(({ entityId: id }) => id === type)),\n",
-      "replacement": "          undefined,\n",
+      "original": "          firstStageOf(\n            entities.find(({ entityId: id }) => id === type),\n            stateFieldId,\n          ),\n",
+      "replacement": "          void stateFieldId as undefined,\n",
       "test": {
         "files": ["test/postgres/clock-over.test.ts"],
         "namePattern": "^the database knows the first stage"

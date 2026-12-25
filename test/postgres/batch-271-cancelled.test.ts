@@ -7,6 +7,9 @@
  * cancelling actions lead to, also where a record may be brought back from it.
  * A request that is cancelled and made again counts once, and one that is
  * brought back counts once; a second one never stands beside it.
+ *
+ * The first stage is never cancelled, though a cancelling action leads back to
+ * it (join review, B1): a new call stands in the way of another and counts.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -33,11 +36,40 @@ import { link, recordType, set } from '../helpers/three-in-one-setup.js';
 
 const JOB = 'custom_visits';
 const REQUEST = 'custom_requests';
+const CALL = 'custom_calls';
 const named = { label: 'Name', type: 'text', required: true };
 const design = set([
   recordType('Visits', [named]),
   recordType('Requests', [named]),
+  recordType('Calls', [named]),
   link(entity(REQUEST), 'Visit', entity(JOB), false),
+  link(entity(CALL), 'Visit', entity(JOB), false),
+  {
+    kind: 'declareLifecycle',
+    entity: entity(CALL),
+    initial: 'New',
+    states: ['New', 'Planned', 'Dropped'].map((label) => ({ label })),
+    transitions: [
+      { label: 'Plan', from: 'New', to: 'Planned' },
+      // Called off, it is a new one again.
+      { label: 'Call off', from: 'Planned', to: 'New', cancels: true },
+      { label: 'Drop', from: 'Planned', to: 'Dropped', cancels: true },
+      { label: 'Take up again', from: 'Dropped', to: 'Planned' },
+    ],
+  },
+  {
+    kind: 'declareDocumentGeneration',
+    schemaVersion: 'v6',
+    label: 'Make call',
+    source: entity(JOB),
+    target: {
+      kind: 'create',
+      entity: entity(CALL),
+      backLink: relation(`${CALL}_visit`),
+      header: [{ from: field(`${JOB}_name`), to: field(`${CALL}_name`) }],
+      repeat: 'once',
+    },
+  },
   {
     kind: 'declareLifecycle',
     entity: entity(REQUEST),
@@ -62,17 +94,16 @@ const design = set([
     },
   },
 ]);
-const total = draftMadeTotal(
-  madeTotalOffers(
-    normalizeApplicationPackage(changed(firstPartyAuthored, design)),
-  ),
-  {
+const total = (now: typeof firstPartyAuthored, made: string, label: string) =>
+  draftMadeTotal(madeTotalOffers(normalizeApplicationPackage(now)), {
     entityId: entity(JOB),
-    madeEntityId: entity(REQUEST),
+    madeEntityId: entity(made),
     measure: 'count',
-    label: 'Requests made',
-  },
-);
+    label,
+  });
+const drawn = changed(firstPartyAuthored, design);
+const requestsMade = total(drawn, REQUEST, 'Requests made');
+const callsMade = total(changed(drawn, requestsMade), CALL, 'Calls made');
 
 test(
   'a request cancelled and made again counts once, and so does one brought back',
@@ -88,7 +119,7 @@ test(
         const app = await startComposedApplication({ ...options, port: 0 });
         const opened = await openCustomizeService(options);
         try {
-          for (const change of [design, total]) {
+          for (const change of [design, requestsMade, callsMade]) {
             const drafted = await opened.service.draft(change, 'visualBuilder');
             assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
             await opened.service.approve(drafted.patchId);
@@ -202,6 +233,43 @@ test(
             [entity(REQUEST)],
           );
           assert.deepEqual(rows, []);
+
+          // B1: only a cancelling action leads back to New, where every new
+          // call stands: it is made once, and it counts.
+          const b = await visit('B');
+          const call = () => press(`${JOB}_calls_generate`, b, JOB);
+          const step = (action: string, id: string) =>
+            press(`${CALL}_action_${action}`, id, CALL);
+          const calls = async () =>
+            String(
+              (await world.read(JOB, b)).values[field(`${JOB}_calls_made`)],
+            );
+          const ids = async () =>
+            (await world.list(`${N}query.${CALL}_list`)).map(
+              ({ recordId }) => recordId,
+            );
+          const once = /this record already raised one/u;
+          assert.equal(await call(), 'done');
+          assert.equal(await calls(), '1', 'a new call is not counted');
+          assert.match(await call(), once, 'a new call is made twice');
+          const [one, ...more] = await ids();
+          assert.deepEqual(more, []);
+          assert.equal(await step('plan', one!), 'done');
+          assert.equal(await step('call_off', one!), 'done');
+          assert.equal(await calls(), '1', 'a call that is new again is lost');
+          assert.match(await call(), once);
+          // Dropped, it makes room; the new one then stands in its way at New.
+          assert.equal(await step('plan', one!), 'done');
+          assert.equal(await step('drop', one!), 'done');
+          assert.equal(await calls(), '0');
+          assert.equal(await call(), 'done');
+          assert.match(
+            await step('take_up_again', one!),
+            /another one was made in its place/u,
+            'the database let go of a new call',
+          );
+          assert.equal(await calls(), '1');
+          assert.equal((await ids()).length, 2);
         } finally {
           await opened.close();
           await app.close();

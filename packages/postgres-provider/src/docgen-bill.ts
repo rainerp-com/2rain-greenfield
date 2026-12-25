@@ -35,6 +35,7 @@ import {
 import { supplyRefusalSentence } from '../../runtime/src/refusal-sentences.js';
 import { billStop } from '../../runtime/src/bill-stages.js';
 import { pressStop, pressStopReads } from './billed-stands.js';
+import { firstStageOf } from './first-stage.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
@@ -1088,7 +1089,8 @@ export async function executeBill(
         throw unbound();
       const state = blank(head.cells.state);
       // BILL-LINES-STAGE-1: not billed in this stage, and why.
-      const stop = billStop(r.view, generation, state);
+      const first = firstStageOf(source, stateFieldId);
+      const stop = billStop(r.view, generation, state, first);
       const stopped = (): PressSentence =>
         ofRecord(
           stop!.sentence(recordName),

@@ -2,8 +2,9 @@
 -- cancelled makes room for another one, as one that was archived does since 0160. "Cancelled" is
 -- the batch's one rule (canonical-model bill-stages.ts, isCalledOff): in the live release every
 -- action into its stage is marked as cancelling the record, or no action leaves it and the owner
--- marked it as Blocked. It is read here, in the release and the record's own table, so a caller
--- still cannot let go of a record that stands. A stage whose name only says so frees nothing.
+-- marked it as Blocked. The stage a record starts in is not over while an action leaves it: every
+-- new record stands there, and one that is taken back there is a new one again.
+-- It is read here, in the release and the record's own table, so a caller still cannot let go of a record that stands. A stage whose name only says so frees nothing.
 -- One that is brought back stands again, only while no other stands in its place; its row in the
 -- store is locked by the press and by the move, so of the two at one moment one is refused.
 -- docgen_release_raised is 0160's text and docgen_restore_raised 0274's, each with "archived"
@@ -11,7 +12,7 @@
 CREATE FUNCTION north_star_internal.docgen_raised_over(target_entity text, targets uuid[]) RETURNS uuid[]
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  entity jsonb; released uuid; moves jsonb; state_field text; state_column text; ended text[]; found uuid[]; BEGIN
+  entity jsonb; released uuid; moves jsonb; state_field text; state_column text; first_stage text; ended text[]; found uuid[]; BEGIN
   SELECT v INTO entity FROM jsonb_array_elements(platform.document_storage(t, e)->'entities') v
     WHERE v->>'entityId' = target_entity AND v->>'lifecycle' = 'active';
   IF entity IS NULL OR entity->>'physicalTableName' !~ '^[a-z][a-z0-9_]{0,62}$'
@@ -24,14 +25,16 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     WHERE o->>'lifecycle' = 'active' AND o->'effect'->>'kind' = 'transitionStateEffect'
       AND o->'effect'->'entity'->>'targetId' = target_entity
       AND o->'effect'->>'fromStateId' <> o->'effect'->>'toStateId';
-  SELECT c->>'physicalName' INTO state_column FROM (
+  SELECT c->>'physicalName', c->'defaultValue'->>'value' INTO state_column, first_stage FROM (
       SELECT c, c->>'canonicalFieldId' AS id FROM jsonb_array_elements(coalesce(entity->'columns', '[]'::jsonb)) c
       UNION ALL SELECT d, d->>'fieldId' FROM jsonb_array_elements(coalesce(entity->'derivedStateFields', '[]'::jsonb)) d) s
     WHERE s.id = state_field LIMIT 1;
   IF state_column !~ '^[a-z][a-z0-9_]{0,62}$' THEN RAISE EXCEPTION 'docgen.raisedUnbound'; END IF;
   SELECT array_agg(DISTINCT m->>'toStateId') INTO ended FROM jsonb_array_elements(moves) m
-    WHERE (SELECT bool_and(coalesce((o->>'cancels')::boolean, false))
-              FROM jsonb_array_elements(moves) o WHERE o->>'toStateId' = m->>'toStateId')
+    WHERE ((m->>'toStateId' <> first_stage
+          OR NOT EXISTS (SELECT FROM jsonb_array_elements(moves) o WHERE o->>'fromStateId' = m->>'toStateId'))
+        AND (SELECT bool_and(coalesce((o->>'cancels')::boolean, false))
+              FROM jsonb_array_elements(moves) o WHERE o->>'toStateId' = m->>'toStateId'))
       OR (NOT EXISTS (SELECT FROM jsonb_array_elements(moves) o WHERE o->>'fromStateId' = m->>'toStateId')
         AND EXISTS (SELECT FROM jsonb_array_elements(coalesce(north_star_internal.ledger_release_projection(released,
               'northstar.compiler:projection-family.surface-manifest')->'surfaces', '[]'::jsonb)) s,
