@@ -84,3 +84,4 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
   - A section moved while its share stands on an unissued draft: amounts are right, the note on the draft is not. Repair only if it is a few lines; else name it in the record as owed (SECTION-MOVED-NOTE-1).
   - Then ONE push `fix(BATCH-271): join review parts A and B done`: both parts are reread there.
 - For the second join (272): the seven points at the end of BATCH-271B.md and the list at the end of BATCH-271A.md, each with a joined test where amounts meet.
+- After batch 270 is on main (merge origin/main then): CONTROLS-270's own BUILT record (929ebd40e, Gates and Test it yourself) came after 270's last commit: merge it, keep the CI tier line of main.
