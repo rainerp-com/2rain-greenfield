@@ -1,6 +1,6 @@
 # MADE-PLAN-1 — What open orders still need to be made and bought, what a made order was planned to cost, and totals over what a button made
 
-Status: IN PROGRESS (code final, round 3; the expected-red controls are being run)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/MADE-PLAN-1` from `packet/BATCH-270` 50bda0f31. Critical by content: orders, cost, invoiced amounts. Migrations 0304 (how many a record finished), 0305 (kept plans), 0306 (what a record was billed, read by the record; `staff_member_closed_part` from its last text, 0302, with one row). Readers 227, 228, 229. No new role, permission, ledger role, account or tax rule; no STOP. Two trades each: a metal shop (frames from tube and plate) and a rental or repair yard (kits it assembles for its own fleet).
 
@@ -18,7 +18,7 @@ Branch `packet/MADE-PLAN-1` from `packet/BATCH-270` 50bda0f31. Critical by conte
 - 1,000.00 agreed, 600.00 billed and issued: 600.00, left 400.00. Drafts count nothing. A second of 400.00: 1,000.00 and 0.00; voided: 600.00 and 400.00.
 - **Credit notes (the correction to the design):** 100.00 issued on the 600.00: 500.00 and 500.00 left; a draft one: nothing; voided: 600.00 and 400.00 again.
 
-## The reviews (REVISE twice), and what changed
+## The reviews (REVISE twice, then ACCEPT), and what changed
 1. **Opened again hid the first plan:** the first one leads; later ones are kept and shown beside it with day, difference and reason, a change of the hours of work too. A first plan without any part says so.
 2. **Work was planned and never used:** only items kept in stock are planned; the others are named with quantity and unit, beside the hours clocked where the page has such a total.
 3. **What the job makes was in the plan only:** it is in neither side now, also when that item was merged into another. Found with it: a job that does not say what it makes showed no parts used at all; repaired.
@@ -43,13 +43,13 @@ It asks for the reading the panel "invoiced" already uses. On this base that pan
 Its release bytes and the approver's text are the same; no line went or changed, except that two sentences name one more source of a total. New: `targets` has empty `madePlanOffers` and `costPlanOffers`, and `madeTotals` naming what its button makes; the prompt says that in one paragraph; `schema` and `words` have the two new kinds and the source `made`.
 
 ## Controls (`test/evidence/MADE-PLAN-1.expected-red.json`, 31)
-One for each claim about money, stock and rights, and one for each repair of the reviews: `mp-` the plan (12), `cp-` the planned cost (10), `mt-` the totals (9).
+One for each claim about money, stock and rights, and one for each repair of the reviews: `mp-` the plan (12), `cp-` the planned cost (10), `mt-` the totals (9). All 31 went red for the declared reason and were restored, with the repository's own runner in clean clones: 25 on the code of 86e0d6966, and on the code after it, whose only product change is `made-plan-read.ts`, the six that touch that file (`mp-unit-guessed`, `mp-own-records-planned`, `mp-finished-twice`, `mp-right-not-asked`, `mp-company-forgotten`, `mp-stage-forgotten`).
 
 ## Gates (Node 22.22.2, PostgreSQL 16 in the sandbox)
 - Typecheck, ESLint and Prettier on the touched files, boundaries, `regen-shared --check`, `check:schema`, `check:app-release` (the shipped release did not move), release lineage, expected-red validate: green.
-- PostgreSQL, own files: `made-plan` 6/0, `made-plan-edges` 8/0, `made-plan-yard` 5/0, `made-plan-clicks` 1/0, `cost-plan` 11/0, `made-totals` 3/0, `made-totals-credited` 1/0, `made-totals-many` 2/0, `made-totals-clicks` 1/0 (clicks in Chromium).
+- PostgreSQL, own files: `made-plan` 6/0, `made-plan-edges` 9/0, `made-plan-yard` 5/0, `made-plan-clicks` 1/0, `cost-plan` 11/0, `made-totals` 3/0, `made-totals-credited` 1/0, `made-totals-many` 2/0, `made-totals-clicks` 1/0 (clicks in Chromium).
 - PostgreSQL, neighbours: `buying-orders` 7/0, `-safety` 10/0, `-counting` 12/0, `-clicks` 1/0; `many-makers` 14/0, `-clicks` 5/0; `record-invoiced` 1/0, `billed-shares-money` 1/0, `time-totals` 15/0, `stock-finish` 3/0.
-- Unit, architecture, compiler and agent: the 175 files that touch what changed. Red here and on the untouched base alike: `learn-tour`, `customization-ai-draft-slice2`, `fixed-asset-depreciation`, `steps-that-stay`, `merge-points-at` (`changeHistories`), one case each; `repository-hygiene` (one case); `part-pairs` (two cases: the base has pairs without an answer).
+- Unit, architecture, compiler and agent: the 175 files that touch what changed, and `part-pairs-1` to `-6` (the two kinds are in the pair matrix, which was filled up for the base's own open pairs too). Red here and on the untouched base alike: `learn-tour`, `customization-ai-draft-slice2`, `fixed-asset-depreciation`, `steps-that-stay`, `merge-points-at` (`changeHistories`), one case each; `repository-hygiene` (one case); `part-pairs` (one case, "role.own, then step.agree").
 
 ## Not verified
 Hosted CI; the real sign-in (closed there); a real model call (cases MP01 and CP01 are scored by a scripted model); a phone; `check:reachability` (needs a full run); the plan's speed with thousands of open lines.
@@ -69,7 +69,7 @@ Hosted CI; the real sign-in (closed there); a real model call (cases MP01 and CP
 - A made total reads up to 50,000 lines, cannot be used in a rule or in a total of totals, and is offered only where a button bills.
 
 ## For the join
-New shards 487 to 491. Three controls of BATCH-266 and BATCH-268 name 0306 now, one of LABOUR-COST-2 the wider schema (all four run red again): `staff_member_closed_part` must be restated from its last text. Both the panel and the totals read `storedInvoiceLinesSql`. `db/schema.snapshot.json` was behind the base's own migrations up to 0303; it is made again here in full, so make it again after the merge. `new-change-kind.mjs`, `part-pairs.json`, the reader numbers and the migration numbers move with other lanes.
+New shards 487 to 491. Three controls of BATCH-266 and BATCH-268 name 0306 now, one of LABOUR-COST-2 the wider schema (all four run red again): `staff_member_closed_part` must be restated from its last text, taking one row from here. SECTIONS-ONE-BILL-1 calls a raised record cancelled by a wider rule than `stagesOfType` here: use one. A supply key without the record in fourth place would not be read. Both the panel and the totals read `storedInvoiceLinesSql`. `db/schema.snapshot.json` was behind the base's own migrations up to 0303; it is made again here in full, so make it again after the merge. `new-change-kind.mjs`, `part-pairs.json`, the reader numbers and the migration numbers move with other lanes.
 
 ## Test it yourself
 1. Local demo, Customize: orders with "Plan incoming stock", parts lists that say what they make, jobs that take parts; then "Orders from the buying list" and "Plan for made parts".
