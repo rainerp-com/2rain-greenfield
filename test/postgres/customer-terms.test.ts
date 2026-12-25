@@ -264,7 +264,8 @@ test('days to pay on an invoice', { timeout: 900_000 }, (t) =>
       await t.test(
         'who may not read the client is told the date, not who said it',
         async () => {
-          const invoice = await o.bill(await o.job(mills, 'Order 90'));
+          const quiet = await o.client('Quiet', { days_to_pay: '14' });
+          const invoice = await o.bill(await o.job(quiet, 'Order 90'));
           await w.edit(INVOICE, invoice, { document_date: '2026-06-03' });
           const grants = (to: string) =>
             w.pool.query(
@@ -288,7 +289,7 @@ test('days to pay on an invoice', { timeout: 900_000 }, (t) =>
       );
 
       await t.test('who owes us counts from the stored date', async () => {
-        // Sums by age on 20 June: two of Mills are 3 days late, the other one not yet.
+        // Sums by age on 20 June: Mills is 3 days late, the other one not yet.
         const page = async (day: string) =>
           words(
             await (
@@ -307,7 +308,7 @@ test('days to pay on an invoice', { timeout: 900_000 }, (t) =>
           / Other 100\.00 0\.00 0\.00/u,
           shown.slice(900, 2600),
         );
-        assert.match(shown, / Mills [\d,]+\.00 200\.00 0\.00/u);
+        assert.match(shown, / Mills [\d,]+\.00 100\.00 0\.00/u);
       });
     },
   ),
