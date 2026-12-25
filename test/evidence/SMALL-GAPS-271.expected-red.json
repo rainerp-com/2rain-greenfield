@@ -196,8 +196,8 @@
       "name": "small-gaps-271-view-page-right",
       "claim": "The page and its counts ask no such condition for somebody who may not see the linked records.",
       "file": "apps/web/src/list-declaration.ts",
-      "original": "        withoutLabels.has(queryId) || withoutLabels.has(linkedRead(queryId)),\n",
-      "replacement": "        withoutLabels.has(queryId),\n",
+      "original": "withoutLabels.has(linkedRead(queryId)) ||",
+      "replacement": "false ||",
       "test": {
         "files": ["test/unit/linked-view-filter.test.ts"]
       },
