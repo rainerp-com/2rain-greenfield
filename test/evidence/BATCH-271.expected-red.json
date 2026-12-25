@@ -18,6 +18,23 @@
           "expected": "stock_expired_yes\\.principal_id"
         }
       ]
+    },
+    {
+      "name": "b271-plan-forgets-the-payment",
+      "claim": "The one function that plans an entry keeps both rules: after goods that go straight to the customer, a supplier can still be paid in a run.",
+      "file": "db/migrations/0311_direct_delivery.sql",
+      "original": "          OR (jsonb_array_length(lines) = 2\n",
+      "replacement": "          OR (jsonb_array_length(lines) = 0\n",
+      "test": {
+        "files": ["test/postgres/batch-271-joined.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-271-joined.test.ts",
+          "name": "a supplier is paid in a run after a delivery straight to the customer",
+          "expected": "refused"
+        }
+      ]
     }
   ]
 }

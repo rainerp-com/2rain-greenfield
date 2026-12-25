@@ -14,6 +14,8 @@
  * | 1 more delivered, and that freight is taken back    | 5, 250.00 | 160.00 |
  * |                                                     |           |        |
  * | 2 delivered, 1 brought back, then 24.00 of freight  | 6, 342.00 |  92.00 |
+ * | the same beside another delivery of 1 of that item  | 6, 342.00 |  92.00 |
+ * | 12.00 of freight for that other one                 | 6, 342.00 |  92.00 |
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -185,6 +187,10 @@ test(
               { item, quantity: '5', origin: shelf.lines[0]!, cost: '50' },
             ]);
             await w.receive(stocked);
+            return { item, stocked, ...(await direct(sku, item, needed)) };
+          };
+          /** A record whose goods come direct, whatever lies on the shelf. */
+          const direct = async (sku: string, item: string, needed: string) => {
             const job = await d.job(`Job ${sku}`, [[item, needed, true]]);
             const order = await w.order(`${sku} direct`, [
               { item, quantity: needed, for: job.lines[0]!, rate: '75' },
@@ -202,7 +208,7 @@ test(
               await d.confirm(RECEIVE, await d.review(RECEIVE, arrival));
               return arrival;
             };
-            return { item, stocked, job: job.recordId, order, deliver };
+            return { job: job.recordId, order, deliver };
           };
           /** The customer brings one of the record's one slip back. */
           const broughtBack = async (job: string) => {
@@ -292,6 +298,30 @@ test(
             },
           );
 
+          await t.test(
+            'BATCH-271: of two deliveries side by side each pays its own freight',
+            async () => {
+              const one = await start('FAN', '1');
+              const two = await direct('FAN again', one.item, '2');
+              const first = await one.deliver('1');
+              const second = await two.deliver('2');
+              await broughtBack(two.job);
+              await freight('24', second);
+              assert.deepEqual(
+                await stands(one.item, two.job),
+                ['6', '342.00', '92.00'],
+                'half the freight went back to the shelf with its unit',
+              );
+              assert.equal(await d.cost(one.job), '80.00');
+              await freight('12', first);
+              assert.deepEqual(await stands(one.item, one.job), [
+                '6',
+                '342.00',
+                '92.00',
+              ]);
+              assert.equal(await d.cost(two.job), '92.00');
+            },
+          );
           await t.test(
             'what came back before the freight takes its own part of it',
             async () => {

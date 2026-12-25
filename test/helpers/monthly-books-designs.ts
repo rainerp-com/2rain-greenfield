@@ -37,10 +37,10 @@ export const showsCashFlow = (show = true): Json => ({
   show,
 });
 /** Supplier bills and their payments, as the Builder's own form makes them. */
-export const supplierTypes = (): Json =>
+export const supplierTypes = (prefix = 'OB'): Json =>
   draftSupplierSettlement(baseAuthored(), 'Office bill', {
     target: `${NS}:entity.party`,
-    prefix: 'OB',
+    prefix,
     paymentLabel: 'Office payment',
     paymentPrefix: 'OP',
     applicationLabel: 'Office allocation',
