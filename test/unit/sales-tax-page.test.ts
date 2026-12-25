@@ -460,6 +460,8 @@ test('the yes for an account comes from a person', async () => {
       {
         companies: [company],
         today: () => Promise.resolve({ day: TODAY, own: true }),
+        customers: () => assert.fail('no customer is asked for'),
+        customerNames: () => Promise.resolve(new Map()),
         accountReview: () => Promise.resolve('grant'),
         accountConfirm: () => {
           asked.push(person ? 'person' : 'AI employee');

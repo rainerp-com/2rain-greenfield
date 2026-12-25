@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 
 import type {
   TaxAction,
+  TaxProof,
+  TaxProofs,
   TaxReview,
   TaxSettings,
   TaxVersion,
@@ -33,6 +35,8 @@ export const TAX_FORMS = [
   'numberFix',
   'numberEnd',
   'account',
+  'proof',
+  'proofEnd',
 ] as const;
 export type TaxForm = (typeof TAX_FORMS)[number];
 export type TaxUse = 'collected' | 'paid';
@@ -86,6 +90,32 @@ export interface TaxReviewShown {
   readonly hidden: Values;
 }
 
+/** SALES-TAX-T5: a customer a person may open, as a list names it. */
+export interface TaxCustomer {
+  readonly entityId: string;
+  readonly recordId: string;
+  readonly name: string;
+  /** A number or code that tells two of one name apart. */
+  readonly detail: string;
+}
+export interface TaxCustomers {
+  readonly search: string;
+  readonly found: readonly TaxCustomer[];
+  readonly more: boolean;
+}
+/** Proofs with the names of those customers this person may open. */
+export interface ShownProofs extends TaxProofs {
+  readonly search: string;
+  readonly names: ReadonlyMap<string, string>;
+}
+const NO_PROOFS: ShownProofs = {
+  customerTypes: [],
+  count: 0,
+  proofs: [],
+  search: '',
+  names: new Map(),
+};
+
 interface Base {
   readonly company: Company;
   readonly companies: readonly Company[];
@@ -106,6 +136,7 @@ export type TaxPage =
   | (Base & {
       readonly kind: 'main';
       readonly saved: boolean;
+      readonly proofs: ShownProofs;
       readonly status: number;
     })
   | (Base & {
@@ -114,6 +145,9 @@ export type TaxPage =
       readonly values: Values;
       readonly rows: readonly TaxTaxRow[];
       readonly status: number;
+      readonly customers?: TaxCustomers;
+      /** The proof a last day is entered for. */
+      readonly ending?: { readonly proof: TaxProof; readonly name: string };
     })
   | (Base & { readonly kind: 'review'; readonly shown: TaxReviewShown });
 
@@ -125,6 +159,9 @@ export function taxHref(ask: Values = {}): string {
 export const percent = (value: string) =>
   `${value.includes('.') ? value.replace(/\.?0+$/u, '') : value} %`;
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+const isRecordId = (value: string | undefined) =>
+  value !== undefined && UUID.test(value);
 const DAY = /^\d{4}-\d{2}-\d{2}$/u;
 const isDay = (value: string) =>
   DAY.test(value) &&
@@ -453,7 +490,7 @@ interface Proposal {
 /** One typed form as the catalog's own proposal, or a sentence. */
 export function taxProposal(
   settings: TaxSettings,
-  form: Exclude<TaxForm, 'account'>,
+  form: Exclude<TaxForm, 'account' | 'proof' | 'proofEnd'>,
   values: Values,
 ): Proposal {
   const number = () =>
@@ -610,6 +647,7 @@ const inUse = (active: boolean) => (active ? 'yes' : 'no');
 export function reviewShown(
   settings: TaxSettings,
   reviewed: TaxReview,
+  held: ShownProofs = NO_PROOFS,
 ): Omit<TaxReviewShown, 'hidden' | 'counts'> {
   const body = reviewed.proposal as Readonly<Record<string, string>>;
   const number = settings.numbers.find(
@@ -704,6 +742,51 @@ export function reviewShown(
         yes: 'Yes, enter these rates',
       };
     }
+    case 'putProof':
+      return {
+        heading: 'New proof: a customer without a tax',
+        rows: [
+          ['Customer', NOTHING, customerName(held, body.customerId!)],
+          ['Not charged', NOTHING, taxName(settings, body.componentId!)],
+          ['Number or paper', NOTHING, body.proof!],
+          [
+            'Counts',
+            NOTHING,
+            proofDays(body.effectiveFrom!, body.effectiveTo ?? null),
+          ],
+        ],
+        notes: [
+          'A bill to this customer with a date on these days is issued without this tax, and prints the number or paper as the reason.',
+          PROOF_WORDS.issued,
+        ],
+        outOfUse: [],
+        yes: 'Yes, enter this proof',
+      };
+    case 'endProof': {
+      const proof = held.proofs.find((one) => one.proofId === body.proofId);
+      const never = proof?.effectiveFrom === body.effectiveTo;
+      return {
+        heading: never ? 'Take back a proof' : 'Last day of a proof',
+        rows: [
+          [
+            proof
+              ? `“${proof.proof}”, ${customerName(held, proof.customerId)}, ${taxName(settings, proof.componentId)}`
+              : NOTHING,
+            proof ? proofDays(proof.effectiveFrom, proof.effectiveTo) : NOTHING,
+            proofDays(proof?.effectiveFrom ?? NOTHING, body.effectiveTo!),
+          ],
+        ],
+        notes: [
+          never
+            ? 'From now on every bill to this customer that is not issued yet bears this tax, whatever its date.'
+            : `A bill dated after ${dayAfter(body.effectiveTo!, -1)} bears this tax again.`,
+          PROOF_WORDS.issued,
+          'This cannot be taken back. For later days, enter a new proof.',
+        ],
+        outOfUse: [],
+        yes: never ? 'Yes, take it back' : 'Yes, enter the last day',
+      };
+    }
     case 'putPlace':
       return {
         heading: body.placeId ? 'Correct the name of a place' : 'New place',
@@ -778,6 +861,100 @@ export function reviewShown(
             yes: 'Yes, enter the number',
           };
   }
+}
+
+/* ------------------------------------------------- customers without a tax */
+
+export const PROOF_WORDS = {
+  issued:
+    'Bills that are already issued stay as they are. To change one, void it and issue it again.',
+  hidden: 'a customer you may not open',
+} as const;
+export const customerName = (held: ShownProofs, id: string) =>
+  held.names.get(id) ?? PROOF_WORDS.hidden;
+/** The days of a proof; one taken back from its first day has none. */
+export const proofDays = (from: string, until: string | null) =>
+  until === from ? 'on no day: taken back' : daysWords(from, until);
+
+/** The typed proof as the catalog takes it, or a sentence. */
+export function proofProposal(
+  settings: TaxSettings,
+  held: readonly TaxProof[],
+  customer: Pick<TaxCustomer, 'entityId' | 'recordId' | 'name'>,
+  values: Values,
+): Proposal {
+  const { tax } = values;
+  if (!settings.taxes.some((one) => one.componentId === tax))
+    return wrong('Choose the tax this customer is not charged.');
+  const proof = need(
+    values,
+    'proof',
+    'Enter the number or paper, 200 signs at most. It is printed on the bill as the reason.',
+    200,
+  );
+  const from = day(values, 'from', 'the first day of this proof');
+  const last =
+    text(values, 'last') === ''
+      ? null
+      : day(values, 'last', 'the last day of this proof, or leave it empty,');
+  if (last !== null && last < from)
+    return wrong(`The last day cannot be before the first one, ${from}.`);
+  // The catalog keeps the first day that no longer counts.
+  const until = last === null ? null : dayAfter(last, 1);
+  const other = held.find(
+    (one) =>
+      one.customerId === customer.recordId &&
+      one.componentId === tax &&
+      one.effectiveTo !== one.effectiveFrom &&
+      (one.effectiveTo === null || one.effectiveTo > from) &&
+      (until === null || until > one.effectiveFrom),
+  );
+  if (other)
+    return wrong(
+      `${customer.name} already has the proof “${other.proof}” for ${taxName(settings, tax!)}, ${daysWords(other.effectiveFrom, other.effectiveTo)}. Enter its last day first, or choose other days.`,
+    );
+  return {
+    action: 'putProof',
+    body: {
+      companyId: settings.companyId,
+      customerEntityId: customer.entityId,
+      customerId: customer.recordId,
+      componentId: tax,
+      proof,
+      effectiveFrom: from,
+      ...(until !== null && { effectiveTo: until }),
+    },
+  };
+}
+
+/** A last day, or none at all: it never counted. */
+export function proofEnding(
+  settings: TaxSettings,
+  proof: TaxProof,
+  values: Values,
+): Proposal {
+  let effectiveTo = proof.effectiveFrom;
+  if (values.how === 'last') {
+    const last = day(values, 'last', 'the last day of this proof');
+    if (last < proof.effectiveFrom)
+      return wrong(
+        `The last day cannot be before the first one, ${proof.effectiveFrom}. If it never counted, choose that.`,
+      );
+    effectiveTo = dayAfter(last, 1);
+    if (proof.effectiveTo !== null && effectiveTo >= proof.effectiveTo)
+      return wrong(
+        `This proof already ends on ${dayAfter(proof.effectiveTo, -1)}. Enter an earlier day, or a new proof for later days.`,
+      );
+  } else if (values.how !== 'never')
+    return wrong('Choose whether it has a last day or never counted.');
+  return {
+    action: 'endProof',
+    body: {
+      companyId: settings.companyId,
+      proofId: proof.proofId,
+      effectiveTo,
+    },
+  };
 }
 
 /* ------------------------------------------------------------ the account */
@@ -919,6 +1096,17 @@ export interface TaxPageDeps {
     readonly day: string;
     readonly own: boolean;
   }>;
+  /** SALES-TAX-T5: customers of these types by part of their name, first 25. */
+  customers(
+    types: readonly string[],
+    search: string,
+    company: string,
+  ): Promise<TaxCustomers>;
+  /** The names of those of these customers this person may open. */
+  customerNames(
+    customers: readonly Pick<TaxCustomer, 'entityId' | 'recordId'>[],
+    company: string,
+  ): Promise<ReadonlyMap<string, string>>;
   /** One grant for exactly these inputs, or null when they may not. */
   accountReview(
     operationId: string,
@@ -943,7 +1131,7 @@ const CARRIED = [
 /** What a form starts from: the row it was opened on, nothing invented. */
 function opened(
   settings: TaxSettings,
-  form: TaxForm,
+  form: Exclude<TaxForm, 'proof' | 'proofEnd'>,
   asked: Values,
 ): { values: Values; rows: readonly TaxTaxRow[] } | null {
   const none = { rows: [] as readonly TaxTaxRow[] };
@@ -1085,9 +1273,46 @@ export async function taxSettingsPage(
     alert,
   });
   const form = (submission?.taxForm ?? asked.form) as TaxForm | undefined;
+  /** The proofs of these customers, or of all, with the names one may read. */
+  const proofsOf = async (
+    customers: readonly string[] | null,
+    search = '',
+  ): Promise<ShownProofs> => {
+    const read = await screens.readProofs(view, company.recordId, customers);
+    const named = new Map(
+      read.proofs.map((one) => [
+        one.customerId,
+        { entityId: one.customerEntityId, recordId: one.customerId },
+      ]),
+    );
+    return {
+      ...read,
+      search,
+      names: await deps.customerNames([...named.values()], company.recordId),
+    };
+  };
+  const shownProofs = async () => {
+    const search = submission ? '' : text(asked, 'proofsOf').slice(0, 64);
+    if (search === '') return proofsOf(null);
+    const { customerTypes } = await screens.readProofs(
+      view,
+      company.recordId,
+      [],
+    );
+    const { found } = await deps.customers(
+      customerTypes,
+      search,
+      company.recordId,
+    );
+    return proofsOf(
+      found.map((one) => one.recordId),
+      search,
+    );
+  };
   const main = async (alert: string | null = null): Promise<TaxPage> => ({
     ...(await base(alert)),
     kind: 'main',
+    proofs: await shownProofs(),
     saved: alert === null && asked.saved === 'yes',
     status: alert === null ? 200 : 409,
   });
@@ -1097,7 +1322,139 @@ export async function taxSettingsPage(
   const operationId = screens.putAccount(view);
   if (form === 'account' && operationId === null) return { kind: 'denied' };
 
+  if (
+    (form === 'proof' || form === 'proofEnd') &&
+    submission?.taxStep !== 'confirm'
+  ) {
+    const values = submission ?? asked;
+    const page = async (
+      alert: string | null,
+      rest: Partial<Extract<TaxPage, { kind: 'form' }>>,
+    ): Promise<TaxPage> => ({
+      ...(await base(alert)),
+      rows: [],
+      ...rest,
+      kind: 'form',
+      form,
+      values,
+      status: alert === null ? 200 : 422,
+    });
+    const look = async (
+      { action, body }: Proposal,
+      customer: string,
+    ): Promise<TaxPage> => {
+      const reviewed = await screens.review(
+        view,
+        action,
+        body,
+        company.recordId,
+      );
+      // Read after the review: a change since then refuses the yes.
+      const at = await base();
+      const held = await proofsOf([customer]);
+      return {
+        ...at,
+        kind: 'review',
+        shown: {
+          ...reviewShown(at.settings, reviewed, {
+            ...held,
+            names: await deps.customerNames(
+              [
+                {
+                  entityId: String(
+                    body.customerEntityId ??
+                      held.proofs[0]?.customerEntityId ??
+                      '',
+                  ),
+                  recordId: customer,
+                },
+              ],
+              company.recordId,
+            ),
+          }),
+          counts: `For ${company.label} only.`,
+          hidden: {
+            taxForm: form,
+            reviewId: reviewed.reviewId,
+            digest: reviewed.digest,
+            action: reviewed.action,
+          },
+        },
+      };
+    };
+    if (form === 'proofEnd') {
+      const held = await (isRecordId(values.customer)
+        ? proofsOf([values.customer!])
+        : proofsOf([]));
+      const proof = held.proofs.find(
+        (one) =>
+          one.proofId === values.held && one.effectiveTo !== one.effectiveFrom,
+      );
+      if (!proof)
+        return main('This is not in the list any more. Look at it again.');
+      const ending = { proof, name: customerName(held, proof.customerId) };
+      if (submission?.taxStep !== 'review') return page(null, { ending });
+      try {
+        const { settings } = await base();
+        return await look(
+          proofEnding(settings, proof, values),
+          proof.customerId,
+        );
+      } catch (error) {
+        const sentence = taxRefusal(error);
+        if (sentence === null) throw error;
+        return page(sentence, { ending });
+      }
+    }
+    const { customerTypes } = await screens.readProofs(
+      view,
+      company.recordId,
+      [],
+    );
+    const search = text(values, 'find').slice(0, 64);
+    const customers = await deps.customers(
+      customerTypes,
+      search,
+      company.recordId,
+    );
+    // The one chosen before stays a choice when another name is looked for.
+    const [entityId = '', recordId = ''] = (values.customer ?? '').split('|');
+    let chosen = customers.found.find((one) => one.recordId === recordId);
+    if (!chosen && customerTypes.includes(entityId) && isRecordId(recordId)) {
+      const name = (
+        await deps.customerNames([{ entityId, recordId }], company.recordId)
+      ).get(recordId);
+      if (name !== undefined) chosen = { entityId, recordId, name, detail: '' };
+    }
+    const choices = {
+      customers: {
+        ...customers,
+        found:
+          chosen && !customers.found.includes(chosen)
+            ? [chosen, ...customers.found]
+            : customers.found,
+      },
+    };
+    if (submission?.taxStep !== 'review') return page(null, choices);
+    try {
+      if (!chosen) return wrong('Choose the customer. “Find” looks by name.');
+      const { settings } = await base();
+      const { proofs } = await screens.readProofs(view, company.recordId, [
+        chosen.recordId,
+      ]);
+      return await look(
+        proofProposal(settings, proofs, chosen, values),
+        chosen.recordId,
+      );
+    } catch (error) {
+      const sentence = taxRefusal(error);
+      if (sentence === null) throw error;
+      return page(sentence, choices);
+    }
+  }
+
   if (!submission) {
+    if (form === 'proof' || form === 'proofEnd') return { kind: 'denied' };
     const at = await base();
     const start = opened(at.settings, form, { ...asked, today });
     return start
@@ -1187,7 +1544,8 @@ export async function taxSettingsPage(
       return main(sentence);
     }
   }
-  if (step !== 'review') return { kind: 'denied' };
+  if (step !== 'review' || form === 'proof' || form === 'proofEnd')
+    return { kind: 'denied' };
   try {
     const { settings } = await base();
     const { action, body } = taxProposal(settings, form, submission);
