@@ -1,19 +1,27 @@
-Verdict: REVISE
-2d55460efb8711cd79faec5167d9df578d25989a
+Verdict: ACCEPT
+abbfa803b9db3b39d5f7117ddcb4d6fd5788c2fc
 
-Read: what the join did on top of d42f5db7b68ffa864aafdc933319c35742e8bee2 (batch 273), and `still-to-come.ts`. By reading and by small scripts over git output only; no test was run and the lock circle below was not made to happen. One point, one small repair. It moves no wrong amount; it is here because a lock against the order counts as blocking.
+Second reading: the difference from 2d55460efb8711cd79faec5167d9df578d25989a, where the verdict was REVISE for one lock order. By reading only; no test was run, also not the new one against the old code. In the code only `billed-line-removal.ts`, `record-follows-host.ts` and `module-runtime-interpreter.ts` changed; the rest is one test file and the records. The newer tip 40abf0e7e7c6d78eaf3aa0be55fe976a03257930 changes no file, so it is the same tree. All 316 control texts that point at the three files are still found exactly once.
 
 ## Blocking points
 
-1. **Taking a unit's line off a record with a follower locks the draft invoice before the company** (`module-runtime-interpreter.ts` 2524-2542, from merge 79e9b5f871; `billed-line-removal.ts` 80-126; `record-follows-host.ts` 507 and 566).
-   - ADR-0094 point 9: existing line, then company, then header. `lockFollows` now calls `lockFirst` (507), and `holdBilledLine` in it takes the coverage row and then the draft invoice's row `FOR SHARE` (122). Only after that comes the company, `FOR NO KEY UPDATE` (566).
-   - Only the join has it. The ordinary archive of SEVERAL-UNITS-1 (4486-4505) takes no company; RECORD-FOLLOWS-1 alone took the company before any row.
-   - Example. One draft holds unit 1 for 270.00 and unit 2 for 450.00. Unit 1 has a planned collection that follows it. Ann takes unit 1 off: she holds the draft and waits for the company. At the same moment Ben adds "Care plan" 90.00 to that draft by hand: he holds the company (`requireActiveCreateLegalEntity`, 23626) and waits for the draft (`lockTotalledParents`, 9627). Neither can go on.
-   - When: the invoice has a total over its lines that the owner declared; or Ben uses a line fill on it, which takes company, then draft `FOR UPDATE` (2108-2130). With the plain ready-made invoice the hand-typed line takes the draft only `FOR SHARE`, and there is no circle.
-   - Effect: PostgreSQL ends one of the two after about a second. That one is rolled back whole and tried again by itself, so 270.00 is neither lost nor billed twice; if it happens twice, a person sees an error.
-   - Repair: in the follower path take the coverage row and the bookings first, then the company, then the draft's row (split `holdBilledLine`, second half after `lockCompany`). One test on two connections: such a removal beside a hand-typed line on a draft with a total, or beside a line fill. The test in `batch-274-line-leaves` holds only the coverage row.
+None. The one of the first reading is repaired: with a follower, a unit's removal held the draft invoice and then waited for the company.
 
-## What was checked
+## The repair
+
+1. **The order now** (`record-follows-host.ts` 542-573, `billed-line-removal.ts` 92-148): the keys and turns, the order's coverage row, its lines on drafts by ID, the bookings, the company, the draft, and only then the other rows. That is ADR-0094 point 9: existing line, company, header. Without a follower it is the same without the company (`module-runtime-interpreter.ts` 4490-4515).
+2. **The other paths that take two of these:**
+   - A line typed by hand and a line fill: company, then draft. A line fill reads the lines that stand there but locks none.
+   - An edit of a drafted line on an invoice with a total: line, then draft. This also cures what was filed first last time.
+   - Generate: coverage, then draft, then its old lines. A removal takes the coverage first too, so one waits for the other before either has a line.
+   - Issue: draft, then the units and the booking cursors. It locks no line of the invoice, and the removal's booking lock is on other rows.
+   - Credit for unused time: its key, then the coverage. A removal takes keys first too.
+   - Lists of steps: keys, bookings, company, rows; no coverage row.
+3. **Keys and turns against Generate:** no crossing. Generate takes no advisory key while it holds the coverage; the record says so rightly.
+4. **The test** (`batch-274-line-leaves`) goes red with the old order, by reading. In "company, then draft" the old removal holds the draft `FOR SHARE` while it waits for the company, so the other writer's `FOR UPDATE SKIP LOCKED` finds no row and "somebody holds it" fails. In "that line, then the draft" the old one holds the draft while it waits for the line; same failure. Both also ask that PostgreSQL ended nobody, that the 270.00 is off the draft and that the collection is called off. The other writer is played by the same row locks, not by a real line fill; that is enough for the order.
+5. **The record** now has the six pieces, the meeting places, readers, migrations, shards, customer B, the deleted controls with `ci9-shard-estimate-table-drift` and its reason, and the limit about the empty shop.
+
+## What was checked at 2d55460ef (first reading, still counts)
 
 1. Sum of both sides. The six merges were read against what git would have made; every added line of each piece was looked for in the result by script. Nothing is lost: what differs is renumbered, joined with the other side's condition, or reworded. All 25 functions of 0325 and 0326 are in the schema picture word for word, and each restated one is its last earlier text plus only the piece's lines. Readers 236 to 239 are each taken once in their family. Shards 1 to 594 are complete in `package.json`, the matrix script and CI. All 7,758 control texts are found exactly once, no name twice.
 2. Meeting places. Worked out by hand and the same in the tests: 270.00 + 450.00 = 720.00; 45 days from 3 June is 18 July, 14 days is 17 June; both on one draft is refused and names both days, and a typed 1 July holds. 90.00 over 61 days is 44.26 in June and 45.74 in July, so the books read 764.26 and 45.74. A removed line takes its 270.00 off the draft and calls its collection off with one yes; if the collection has left, line and charge both stay.
@@ -21,20 +29,16 @@ Read: what the join did on top of d42f5db7b68ffa864aafdc933319c35742e8bee2 (batc
 4. Permissions. `declareResultMark` is never opened, and `within` is closed, in TypeScript and in SQL; the other new kinds are not in what the installer may open. No new table. The only new grant is EXECUTE on `billing_used_units`, which asks company and price rights itself.
 5. Other locks. No path found, new through the join, that takes a header before its existing line, or two lines unordered.
 6. `still-to-come.ts` is sound. It acts only when the person chose "off", only for lines the page showed as still to come, only with the line's own Update (down to what was received) or Remove (nothing ever came). It asks the right for each line and company, binds the yes to that operation, input and revision, and runs only after the move succeeded.
-7. Late work. Both points of RECORD-FOLLOWS-1 are done: the same sentence whether or not a hidden record exists, and "what is left to do" is shown on the saved page and on the withheld one. The owed test of SEVERAL-UNITS-1 is there. The deleted control is not yet named in the record.
+7. Late work. Both points of RECORD-FOLLOWS-1 are done: the same sentence whether or not a hidden record exists, and "what is left to do" is shown on the saved page and on the withheld one. The owed test of SEVERAL-UNITS-1 is there.
 
 ## Owed by the lane
 
-1. `ci9-shard-estimate-table-drift` was deleted from `CI-9.expected-red.json`; the batch record must name it and say why. The other five that went are named in PLAN-DATES-1 and SEVERAL-UNITS-1.
-2. The batch record still speaks of PLAN-DATES-1 only: the five other pieces, the eight answers, 0325 and 0326, readers 237 to 239, 594 shards, customer B's comparison for the later pieces, the counts.
-3. In that record, under the limits: the shop on an invoice drafted for several units stays empty, so its income is "Not marked" until somebody fills it in.
-4. The full run, and the older controls that moved to 0325 and 0326.
+The full run, the controls the record lists, the unit counts, and the merge of batch 273 after d42f5db7b, whose changes this review has not seen.
 
 ## Filed
 
-1. Of SEVERAL-UNITS-1 itself, not of the join: the removal holds the draft's row and later archives lines of that draft, while an edit of such a line on an invoice with a total takes the line and then the draft. The same kind of circle, and it heals the same way. Worth curing in the same repair if it is cheap.
-2. A shop chosen by hand on a line the button drafted looks like a change of what was billed (`supplied-line-words.ts`, `editsSinceClaim`: only words and tax codes are let through), so Issue should refuse that invoice; the shop on the invoice itself works. No amount is wrong. Read, not tried.
-3. `still-to-come.ts` remembers the amount still to come, not ordered and received apart. If both moved by the same number since the page was shown, the same amount is still taken off. Harmless.
-4. If a follower hangs on an order line, taking off what is still to come is refused in words and the line stays; the person does it on the line.
+1. A shop chosen by hand on a line the button drafted looks like a change of what was billed (`supplied-line-words.ts`, `editsSinceClaim`: only words and tax codes are let through), so Issue should refuse that invoice; the shop on the invoice itself works. No amount is wrong. Read, not tried.
+2. `still-to-come.ts` remembers the amount still to come, not ordered and received apart. If both moved by the same number since the page was shown, the same amount is still taken off. Harmless.
+3. If a follower hangs on an order line, taking off what is still to come is refused in words and the line stays; the person does it on the line.
 
-Not checked: whether `lockFirst` before the keys and turns in `lockFollows` can cross with Generate's own turns; the hashes in the pins and the pairs list; the test data in the re-pointed controls beyond their text being found once.
+Not checked: the hashes in the pins and the pairs list; whether the re-pointed controls still go red.
