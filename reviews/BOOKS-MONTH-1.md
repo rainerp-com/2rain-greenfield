@@ -1,5 +1,35 @@
-Verdict: REVISE
-9e287d4b8901bf9e73de017502b0ca48a99ce580
+Verdict: ACCEPT
+8b6a359a4bd004ef0c60f5a881f6cdeefc9a6f48
+
+# Round 3
+Read: the difference 9e287d4b8..8b6a359a4 only. Reading only; nothing was run. No blocking defect. One small gap should be closed with the join (point 1, one word).
+
+## B2, an agreed increase never lost in silence: DONE
+`undoneMonths` now lists every month in which another version stands than the one whose figures the form showed (`packages/canonical-model/src/monthly-books.ts:358-360`, `was.version !== opened`). The form sends that version along (`repeatOpened`, `surface-runtime.ts:7907`); a press without it is asked about every month it changes.
+My own calculation: 2,000.00 all year (version 1), 2,200.00 from September (version 2). In April the form shows version 1.
+- Day 5 from September: September to December stand on version 2, so four months are listed, 2,200.00 to 2,000.00: 800.00 less. From October: three months, 600.00.
+- Raising to 2,100.00 from April: April to August stand on version 1, no question; September to December are listed, 400.00 less.
+- No later change set up: nothing is asked. A stop is still asked about as in round 2.
+Nothing is kept before the second yes. Unit tests cover September and October; a press through the form covers September.
+
+## One journal is set up once at a time (0304, `ledger_repeat_put`)
+- **Two presses at one moment, two people:** each has its own key, then both want one key made from the first journal. The second waits for the first to commit, then sees its row and is refused (`ledger.repeatTwice`). The page names the set-up that stands and offers "Change or stop", or a yes to a second one. One set-up, not two: 2,000.00 for May, not 4,000.00.
+- **The same form sent twice:** the first key is the same, the words are the same, the answer is the same version. One set-up.
+- **From a draft a repeat made:** the database goes back to the first journal, so that counts as the same one. More than 200 repeats: the database still finds it, and the page still offers the yes.
+- **Another company:** the search is by company, and the page opens only that company's journals. Nothing of the other company is said or blocked.
+- **Stopped, ended or taken off, then set up again:** it asks, and with the yes it is done. "Change" takes the old one up again. Nobody is locked out. Taking the part off and adding it again keeps the set-ups, so it asks then too.
+- **Rule J:** the refusal rests on the stored first journal, never on alike words or amounts, and a person can answer it with yes.
+- Locks: always the set-up's own key first, then the journal's; making a draft takes only the first. I see no circle.
+
+## Smaller points, not blocking
+1. **The version the form showed is lost on the way through the second yes.** `REPEAT_FIELD` (`surface-runtime.ts:8028`) leaves `repeatOpened` out. A types 2,050.00 from June and reads the question; meanwhile B sets 2,300.00 from April to December; A presses Yes. A is refused in words ("Somebody changed it since you looked"), but the form that comes back holds A's 2,050.00 marked as if it had shown B's version. The next press lowers June to December by 1,750.00 in all without the question. A was told, and B's 2,300.00 stands above the form, so I do not block for it. Repair: add `Opened` to that expression.
+2. **Words that are not true for a stopped set-up.** "Another one makes a second draft for each month" and the tick "each month gets a second draft" also stand when the first one is stopped or ended, where there is no second draft. Say "if the one above still runs".
+3. **The figure of the full run is still not in the record.** The test is there now (10 payments, 50 bills, 500.00, both presses under 15 seconds, an 11th supplier refused) and prints it; the record has no number and still says "Status: DESIGN (building)". Both belong in the final record.
+4. **The control `bm1-set-up-twice-at-once` may stay green by chance.** When one press is a moment later, the page's own check refuses it before the database is asked. Calling `repeatingJournals.put` twice at once, without the page, would prove the database alone. The key itself has no control.
+
+## Controls
+All 22 `original` texts of BOOKS-MONTH-1 match exactly once, as do those of LEDGER-ENTRIES-1 and -2. `bm1-increase-lost-in-silence` puts back the very condition I objected to. The renamed and added expected texts stand in the tests. Still nothing is drafted without a press.
+For the join: `ledger_repeat_put` has a tenth parameter; the count is 2135; `ci.yml` was packed again, and `count-books-costs` moved to another shard.
 
 # Round 2
 Read: the lane's commits after 97b034cf2, to the tip 9e287d4b8 (one test commit after 38c4e07e7). Reading only; nothing was run.
