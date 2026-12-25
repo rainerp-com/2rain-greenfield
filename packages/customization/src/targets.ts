@@ -26,6 +26,7 @@ import {
 } from './document-match-targets.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import type { BookingSetTarget } from './booking-set.js';
+import type { ResultMarkOffer } from './change-kinds/declare-result-mark.js';
 import type { JournalTaxOffer } from './change-kinds/declare-journal-tax.js';
 import type { BudgetOffer } from './change-kinds/declare-budget.js';
 import type { OrderedCostOffer } from './change-kinds/declare-ordered-cost.js';
@@ -451,6 +452,7 @@ export interface CustomizationTargets {
   readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
+  readonly resultMarkOffers?: readonly ResultMarkOffer[];
   readonly journalTaxOffers?: readonly JournalTaxOffer[];
   readonly budgetOffers?: readonly BudgetOffer[];
   readonly orderedCostOffers?: readonly OrderedCostOffer[];
@@ -1178,7 +1180,11 @@ export function customizationTargets(definition: {
   readonly documentTaxes?: readonly { readonly entityId: string }[] | undefined;
   readonly costObjects?: readonly { readonly entityId: string }[] | undefined;
   readonly ledgerDimensions?:
-    readonly { readonly entityId: string }[] | undefined;
+    | readonly {
+        readonly entityId: string;
+        readonly label?: string | undefined;
+      }[]
+    | undefined;
   readonly openItems?:
     | readonly {
         readonly entityId: string;
@@ -2597,7 +2603,11 @@ function postingRuleFormsOf(
     String(relations.find((r) => r.relationId === id)?.label ?? id);
   const dimensionTargets = new Set([
     ...(definition.costObjects ?? []).map((c) => c.entityId),
-    ...(definition.ledgerDimensions ?? []).map((d) => d.entityId),
+    // SHOP-RESULT-1A: a posting rule gets the company's own kinds in a later
+    // slice, with its undo.
+    ...(definition.ledgerDimensions ?? [])
+      .filter((d) => d.label === undefined)
+      .map((d) => d.entityId),
   ]);
   const dimensionLinks = (owner: string, scope: string, suffix: string) =>
     relations

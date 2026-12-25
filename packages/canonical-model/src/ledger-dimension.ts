@@ -82,12 +82,15 @@ export function ledgerDimensionCatalog(
     };
   }
   return {
-    kinds: revision.ledgerDimensions.map(({ dimensionId, entityId }) => ({
-      dimensionId,
-      entityId,
-      shared: shared(entityId) === true,
-      read: read(entityId),
-    })),
+    kinds: revision.ledgerDimensions.map(
+      ({ dimensionId, entityId, label }) => ({
+        dimensionId,
+        entityId,
+        ...(label !== undefined && { label }),
+        shared: shared(entityId) === true,
+        read: read(entityId),
+      }),
+    ),
     sources: revision.operations.flatMap((op) => {
       const b = op.documentPosting;
       if (!b || !('dimensions' in b) || op.lifecycle !== 'active') return [];

@@ -1603,6 +1603,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // SALES-TAX-T7A: the same form; parity is asserted in
   // declare-journal-tax-customize.test.ts.
   'declareJournalTax',
+  // SHOP-RESULT-1A: the same form; parity is asserted in
+  // declare-result-mark-customize.test.ts.
+  'declareResultMark',
   // BOOKS-MONTH-1: the same form; parity is asserted in
   // declare-monthly-books-customize.test.ts.
   'declareMonthlyBooks',

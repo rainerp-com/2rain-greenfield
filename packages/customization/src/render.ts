@@ -1,3 +1,4 @@
+import { resultMarkSentences } from './result-mark-words.js';
 import {
   printsLinkedRecords,
   stagesOf,
@@ -325,6 +326,7 @@ export interface DiffDefinition extends LayoutDefinition {
   readonly timeClockRules?: unknown;
   /** TAX-2: document tax declarations (declareDocumentTax). */
   readonly costObjects?: readonly Json[] | undefined;
+  readonly ledgerDimensions?: readonly Json[] | undefined;
   readonly openItemPostings?:
     | readonly {
         id: string;
@@ -1148,6 +1150,7 @@ export function renderReleaseDiff(input: {
       lines.push(
         `Each ${entityLabel(to, String(entityId))} record can collect costs and shows its own profit and loss. No cost already posted to another record moves.`,
       );
+  lines.push(...resultMarkSentences(from, to));
   for (const rule of to.openItemPostings ?? []) {
     if (from.openItemPostings?.some((old) => old.id === rule.id)) continue;
     const roles = rule.counterRole;

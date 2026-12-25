@@ -119,6 +119,7 @@ export const BLOCKS = {
       'endPostingRule',
       'declareDocumentTax',
       'declareJournalTax',
+      'declareResultMark',
     ],
     engines: ['ledger'],
   },

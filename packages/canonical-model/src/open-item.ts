@@ -6,7 +6,7 @@ import { canonicalize } from './canonicalize.js';
 import { inspectPredicateForExecution } from './predicate-kernel.js';
 import { predicateFieldIds } from './line-totals.js';
 import { postedDeliveryPath, receiptOrderFields } from './posted-delivery.js';
-import { postingCounterRole } from './open-item-schema.js';
+import { dimensionLinks, postingCounterRole } from './open-item-schema.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 import {
   BILLING_LINE_WORDS_LIMIT,
@@ -145,6 +145,34 @@ export function declaresHeldPrice(definition: unknown): boolean {
     Array.isArray(definition.openItems) &&
     definition.openItems.some(
       (item) => isRecord(item) && item.heldAs !== undefined,
+    )
+  );
+}
+
+/**
+ * SHOP-RESULT-1A: papers and journals that say which shop, department or place
+ * an income or a cost belongs to. A runtime below this rung would book them
+ * without it, or read only the line's own choice.
+ */
+export const RESULT_MARK_OPERATION_READER = 235;
+export function declaresResultMarks(definition: unknown): boolean {
+  if (!isRecord(definition)) return false;
+  const rows = (key: string) =>
+    Array.isArray(definition[key]) ? definition[key].filter(isRecord) : [];
+  return (
+    rows('ledgerDimensions').some((kind) => kind.label !== undefined) ||
+    rows('openItemPostings').some(
+      (rule) =>
+        isRecord(rule.counterRole) &&
+        rule.counterRole.dimensionLinks !== undefined,
+    ) ||
+    rows('operations').some(
+      ({ documentPosting }) =>
+        isRecord(documentPosting) &&
+        Array.isArray(documentPosting.dimensions) &&
+        documentPosting.dimensions.some(
+          (one) => isRecord(one) && one.otherwise !== undefined,
+        ),
     )
   );
 }
@@ -479,6 +507,7 @@ const itemBinding = z.strictObject({
         stateFieldId: id,
         live: z.array(id).length(3),
         lines: lineBinding,
+        dimensionLinks: dimensionLinks(id).optional(),
       }),
       creditors: z.array(creditorBinding).min(1).max(64),
       uses: z.array(creditUseBinding).max(128),
@@ -1224,6 +1253,61 @@ export function bindOpenItems(
           'The record link is a to-one link from the item’s own lines to a declared cost-object type.',
         );
     }
+    if (role.dimensionLinks) {
+      // SHOP-RESULT-1A: each kind is declared, and each link is a stored
+      // to-one reference from the lines, or the item, to the kind's own list.
+      // A credit of invoice lines copies the invoice's marks, and a credit for
+      // goods sent back books no income or cost of its own, so neither has any.
+      const source =
+        item.lines &&
+        relations.get(item.lines.relationId)?.sourceEntity.targetId;
+      const owned = (entityId: string | undefined) => {
+        const entity = entityId ? activeEntity(entityId) : undefined;
+        return (
+          !!entity &&
+          'companyOwnership' in entity &&
+          entity.companyOwnership === 'entityOwned'
+        );
+      };
+      const gives = (
+        relationId: string | undefined,
+        from: string | undefined,
+        list: string,
+      ) => {
+        if (relationId === undefined) return true;
+        const link = relations.get(relationId);
+        return (
+          from !== undefined &&
+          owned(from) &&
+          link?.lifecycle === 'active' &&
+          link.cardinality === 'manyToOne' &&
+          link.ownership === 'reference' &&
+          link.sourceEntity.targetId === from &&
+          link.targetEntity.targetId === list
+        );
+      };
+      if (
+        postingFloor < MAPPED_POSTING_OPERATION_READER ||
+        item.credits ||
+        item.returned ||
+        role.dimensionLinks.some((link, index, all) => {
+          const kind = v6.ledgerDimensions?.find(
+            (one) => one.dimensionId === link.dimensionId,
+          );
+          const before = all[index - 1];
+          return (
+            !kind ||
+            !activeEntity(kind.entityId) ||
+            (before !== undefined && before.dimensionId >= link.dimensionId) ||
+            !gives(link.lineRelationId, source, kind.entityId) ||
+            !gives(link.headerRelationId, item.entityId, kind.entityId)
+          );
+        })
+      )
+        return reject(
+          'Each mark is a declared kind, given by a to-one link from the lines or from the item to the list of that kind. A credit that takes back invoice lines or goods has none of its own.',
+        );
+    }
     if (role.stockLines) {
       // BILL-CLAIM amendment 1: the item and receipt are the lines' own
       // reference links, the quantity a stored decimal of the lines.
@@ -1803,6 +1887,10 @@ export function bindOpenItems(
           stateFieldId: invoice.stateFieldId,
           live: live(invoice),
           lines: invoice.lines,
+          // SHOP-RESULT-1A: a credited line takes the mark of its invoice line.
+          ...(invoice.posting!.counterRole.dimensionLinks && {
+            dimensionLinks: invoice.posting!.counterRole.dimensionLinks,
+          }),
         },
         creditors: list,
         uses,
