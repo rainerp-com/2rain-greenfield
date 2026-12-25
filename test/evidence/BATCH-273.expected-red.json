@@ -5,7 +5,7 @@
     {
       "name": "b273-held-while-declined",
       "file": "packages/postgres-provider/src/line-stock-hold.ts",
-      "claim": "While a declined approval waits, nothing that arrives or is put back is held for its record: a hold for one line would keep the approved move from holding for the others.",
+      "claim": "While a declined approval waits, nothing that arrives is held for its record: a hold for one line would keep the approved move from holding for the others.",
       "original": "  const declined = await declinePending(client, cols, scope, company, hostId);\n  const written",
       "replacement": "  const declined = false as boolean;\n  const written",
       "test": {
@@ -17,11 +17,24 @@
           "file": "test/postgres/batch-273-declined.test.ts",
           "name": "goods ordered for one line arrive while a declined approval waits: the approved start holds every line",
           "expected": "goods that came while a declined approval waits were held, or went to another record"
-        },
+        }
+      ]
+    },
+    {
+      "name": "b273-freed-before-its-own-line",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "What one line of a record gives up serves the record's own other lines first: settled line by line, the job that waits would get a part that the same change makes this job need.",
+      "original": "          true,\n          written,\n        )),",
+      "replacement": "          true,\n        )),",
+      "test": {
+        "files": ["test/postgres/batch-273-waiting.test.ts"],
+        "namePattern": "^BATCH-273: a saved line and the lines that wait$"
+      },
+      "kills": [
         {
-          "file": "test/postgres/batch-273-declined.test.ts",
-          "name": "parts put back while a declined approval waits: the approved start holds every line",
-          "expected": "a part put back while a declined approval waits was held"
+          "file": "test/postgres/batch-273-waiting.test.ts",
+          "name": "one number of a job lowers line 1 and raises line 2 of the same item: the job keeps the 2, whichever line is written first",
+          "expected": "a job lost to another what its own line still needed"
         }
       ]
     },

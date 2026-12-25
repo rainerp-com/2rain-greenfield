@@ -70,29 +70,40 @@ test(
           );
 
           await t.test(
-            'one number of a job lowers line 1 and raises line 2 of the same item: the 2 go to the job that waits',
+            'one number of a job lowers line 1 and raises line 2 of the same item: the job keeps the 2, whichever line is written first',
             async () => {
-              const item = await w.item('NAIL');
-              await bring(item, '7');
-              // 6 less 1 for each set, and 1 more for each set.
-              const j = await job(
-                'Calculated',
-                [
-                  [item, '6', '-1'],
-                  [item, '1', '1'],
-                ],
-                'open',
-                'pause',
-              );
-              const waits = await job('Waits for nails', [[item, '2']]);
-              const now = () => held(...j.lines, ...waits.lines);
-              assert.deepEqual(await now(), [5, 2, 0]);
-              await change(JOB, j.recordId, { sets: '3' });
-              assert.deepEqual(
-                await now(),
-                [3, 2, 2],
-                'what line 1 gave up was held twice, or for nobody',
-              );
+              for (const [sku, first, second] of [
+                ['NAIL', '0', 'f'],
+                ['RIVET', 'f', '0'],
+              ] as const) {
+                const item = await w.item(sku);
+                const waits = await job(`Waits for ${sku}`, [[item, '2']]);
+                const { recordId } = await job(`Calculated ${sku}`, [], 'open');
+                // Lines are written in the order of their IDs. 6 less 1 for
+                // each set, and 1 more for each set.
+                const lines = [
+                  await add(recordId, 1, [item, '6', '-1'], first),
+                  await add(recordId, 2, [item, '1', '1'], second),
+                ];
+                await bring(item, '9');
+                const now = () => held(...lines, ...waits.lines);
+                assert.deepEqual(await now(), [5, 2, 2]);
+                await change(JOB, recordId, { sets: '3' });
+                assert.deepEqual(
+                  await now(),
+                  [3, 4, 2],
+                  'what line 1 gave up did not serve line 2 of the same job',
+                );
+                // Another job waits for 1. With 2 sets line 2 gives up 1, and
+                // line 1 needs 1 more: written second, it still comes first.
+                const next = await job(`Next ${sku}`, [[item, '1']]);
+                await change(JOB, recordId, { sets: '2' });
+                assert.deepEqual(
+                  await held(...lines, ...waits.lines, ...next.lines),
+                  [4, 3, 2, 0],
+                  'a job lost to another what its own line still needed',
+                );
+              }
             },
           );
 

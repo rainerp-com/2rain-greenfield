@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import type { PartForRecordWorld } from './part-for-record-world.js';
 import { field, JOB } from './part-for-record-designs.js';
 
@@ -6,7 +8,13 @@ const LINES = `${JOB}_lines`;
 /** BATCH-273: the steps of a person whose lines need a worked-out quantity. */
 export function savedSteps(w: PartForRecordWorld) {
   type Part = readonly [item: string, fixed: string, eachSet?: string];
-  const add = async (job: string, k: number, [item, fixed, each]: Part) =>
+  const add = async (
+    job: string,
+    k: number,
+    [item, fixed, each]: Part,
+    /** The first digit of its ID. */
+    digit?: string,
+  ) =>
     (
       await w.world.create(
         LINES,
@@ -17,6 +25,7 @@ export function savedSteps(w: PartForRecordWorld) {
           each_set: each ?? '0',
         },
         { parent: job, product: item },
+        ...(digit ? [digit + randomUUID().slice(1)] : []),
       )
     ).recordId;
   const job = async (

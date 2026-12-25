@@ -1,8 +1,7 @@
 // postgres-suite: postgres-900 (estimate 150 s)
 /**
  * BATCH-273, joined tests on PostgreSQL: while a declined approval waits,
- * nothing is held for its record by any door, an arrival and a put-back
- * included, and nobody else is given its goods. The approved move then holds
+ * nothing that arrives is held for its record, and nobody else is given its goods. The approved move then holds
  * for every line, not only where nothing came in between.
  */
 import assert from 'node:assert/strict';
@@ -37,7 +36,7 @@ test(
           connection,
           pool,
         );
-        const { bring } = waitingSteps(w);
+        const { bring, take } = waitingSteps(w);
         const { job, held } = savedSteps(w);
         const as = <T>(work: (view: RequestRuntimeView) => Promise<T>) =>
           w.runtime.entry.run(w.manager, work);
@@ -57,10 +56,6 @@ test(
           await as((view) =>
             w.runtime.recordApprovals.decide(view, approval, decision, 'Said'),
           );
-        };
-        const start = async (recordId: string) => {
-          await answer(recordId, 'APPROVED');
-          await w.move(JOB, recordId, 'start');
         };
         try {
           await t.test(
@@ -103,7 +98,8 @@ test(
                 [0, 0, 2],
                 'goods that came while a declined approval waits were held, or went to another record',
               );
-              await start(j.recordId);
+              await answer(j.recordId, 'APPROVED');
+              await w.move(JOB, j.recordId, 'start');
               assert.deepEqual(
                 await held(...j.lines),
                 [2, 3],
@@ -113,49 +109,29 @@ test(
           );
 
           await t.test(
-            'parts put back while a declined approval waits: the approved start holds every line',
+            'a part cannot come back in between: its return is confirmed or discarded before the record can ask again',
             async () => {
-              const [belt, disc] = [await w.item('BELT'), await w.item('DISC')];
+              const belt = await w.item('BELT');
               await bring(belt, '2');
-              await bring(disc, '1');
-              const j = await job(
-                'Put back',
-                [
-                  [belt, '2'],
-                  [disc, '1'],
-                ],
-                'open',
-              );
-              await start(j.recordId);
-              const { recordId: slip } = w.succeeded(
-                await w.press(STOCK.takeOperationId, {
-                  recordId: j.recordId,
-                  quantities: [{ lineId: j.lines[0]!, quantity: '2' }],
-                }),
-              );
-              await w.confirmTake(slip);
+              const j = await job('Put back', [[belt, '2']], 'open');
+              await answer(j.recordId, 'APPROVED');
+              await w.move(JOB, j.recordId, 'start');
+              const slip = await take(j.recordId);
               const { recordId } = w.succeeded(
                 await w.press(STOCK.putBackOperationId, {
                   recordId: slip,
                   sendAgain: true,
                 }),
               );
-              await w.move(JOB, j.recordId, 'step_back');
-              assert.deepEqual(await held(...j.lines), [0, 1]);
-              await answer(j.recordId, 'DECLINED');
-              assert.deepEqual(await held(...j.lines), [0, 0]);
+              await assert.rejects(
+                w.move(JOB, j.recordId, 'step_back'),
+                /is waiting\. Take or discard it before this move/u,
+              );
               await w.posted(STOCK.returnOperationId, recordId);
-              assert.deepEqual(
-                await held(...j.lines),
-                [0, 0],
-                'a part put back while a declined approval waits was held',
-              );
-              await start(j.recordId);
-              assert.deepEqual(
-                await held(...j.lines),
-                [2, 1],
-                'the approved start did not hold for every line',
-              );
+              await w.move(JOB, j.recordId, 'step_back');
+              assert.deepEqual(await held(...j.lines), [2]);
+              await answer(j.recordId, 'DECLINED');
+              assert.deepEqual(await held(...j.lines), [0]);
             },
           );
         } finally {

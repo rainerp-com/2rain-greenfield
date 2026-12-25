@@ -94,6 +94,7 @@ import {
   LINE_STOCK_HOLD_REFUSED,
   applyLineStockHold,
   holdsArrivalsFor,
+  type LetGoStock,
   itemsTaken,
   lineStockHoldIdentities,
   holdSavedLine,
@@ -9194,6 +9195,7 @@ async function rederiveHeaderLines(
   if (!dependents?.length) return [];
   const changes: BusinessFieldChangeInput[] = [];
   for (const dependent of dependents) {
+    const written: MutationInput[] = [];
     const changedFields = new Set(
       dependent.fieldIds.filter((fieldId) => Object.hasOwn(patch, fieldId)),
     );
@@ -9258,8 +9260,11 @@ async function rederiveHeaderLines(
           ),
           verifying,
           writeInvariants,
+          true,
+          written,
         )),
       );
+    await settleHeldLines(client, storage, line, request, written);
   }
   return changes;
 }
@@ -9360,6 +9365,8 @@ async function rederiveLine(
   verifying: boolean,
   writeInvariants: BoundWriteInvariants,
   onHeader = true,
+  /** Takes the written line; its caller settles its stock with the others'. */
+  written?: MutationInput[],
 ): Promise<readonly BusinessFieldChangeInput[]> {
   const prior = await loadRawRecord(
     client,
@@ -9412,7 +9419,8 @@ async function rederiveLine(
   await updateRecord(client, line, expandDateTimeInputs(line, prepared.input));
   await keepPartsOut();
   await settleReturnedLine(client, storage, line, request, input);
-  await settleHeldLine(client, storage, line, request, input);
+  if (written) written.push(input);
+  else await settleHeldLine(client, storage, line, request, input);
   return onHeader
     ? prepared.changes.map((change) =>
         Object.freeze({
@@ -12171,48 +12179,64 @@ async function partsOutKept(
 /** PART-FOR-JOB-1: a line that was changed or removed lets go what arrived for
  * it beyond what it still needs, as the stored line says after the write.
  * TAKEN-LINE-1: and while its record holds, it holds what it still needs. */
-async function settleHeldLine(
+const settleHeldLine = (
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   entity: StorageEntity,
   request: SemanticOperationExecutionRequest,
   input: MutationInput,
+): Promise<void> => settleHeldLines(client, storage, entity, request, [input]);
+
+/** The lines one write changed, together: what one of them gives up serves the
+ * record's own others first, in whatever order they were written, and only the
+ * rest goes to the line that waits longest (WAITING-STOCK-1). */
+async function settleHeldLines(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  request: SemanticOperationExecutionRequest,
+  inputs: readonly MutationInput[],
 ): Promise<void> {
   const lines = request.view.projections.operation.payload;
-  if (!holdsArrivalsFor(lines, entity.entityId)) return;
+  const [first] = inputs;
+  if (!first || !holdsArrivalsFor(lines, entity.entityId)) return;
   const company =
-    input.editCompany ??
-    writerCompany(entity, input) ??
-    (await readRecordCompany(client, entity, input.recordId));
+    first.editCompany ??
+    writerCompany(entity, first) ??
+    (await readRecordCompany(client, entity, first.recordId));
   const { kind } = request.definition.effect;
-  const freed =
-    kind === 'createRecordEffect'
-      ? []
-      : await settleArrivedHolds(
+  const letGo: LetGoStock[] = [];
+  if (kind !== 'createRecordEffect')
+    for (const { recordId } of inputs)
+      letGo.push({
+        company,
+        freed: await settleArrivedHolds(
           client,
           storage,
           lines,
           entity.entityId,
-          input.recordId,
+          recordId,
           request.context,
           company,
-        );
-  // Its own need first: only what the line does not take again goes on.
+        ),
+        by: { lineId: recordId },
+      });
   if (kind !== 'archiveRecordEffect')
-    await holdSavedLine(
-      client,
-      storage,
-      lines,
-      entity.entityId,
-      input.recordId,
-      request.context,
-      company,
+    for (const { recordId } of inputs)
+      await holdSavedLine(
+        client,
+        storage,
+        lines,
+        entity.entityId,
+        recordId,
+        request.context,
+        company,
+      );
+  for (const one of letGo)
+    await passOn(
+      { client, target: storage, view: request.view, scope: request.context },
+      one,
     );
-  // WAITING-STOCK-1: what it gave up is held for the next in line.
-  await passOn(
-    { client, target: storage, view: request.view, scope: request.context },
-    { company, freed, by: { lineId: input.recordId } },
-  );
 }
 
 async function executeMutationOnClient(
