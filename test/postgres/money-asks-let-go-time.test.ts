@@ -56,6 +56,8 @@ test(
       const bill = (await s.press(VISIT, visit)).documentId!;
       assert.deepEqual(await amounts(bill), ['182.00']);
       assert.equal((await s.issue(bill, '182')).outcome, 'succeeded');
+      // Later that day, so more hours can be entered.
+      await w.clock(new Date(start + 5 * 3_600_000).toISOString());
       let revision = 2;
       /** The entry is so many minutes long from now on. */
       const lasts = async (minutes: number) => {

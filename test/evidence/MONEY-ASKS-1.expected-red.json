@@ -257,7 +257,7 @@
         {
           "file": "test/postgres/money-asks-let-go-parts.test.ts",
           "name": "goods that came back after \"do not bill it again\"",
-          "expected": "supplyReturnedUnsettled"
+          "expected": "came back, and their bill still charges for them"
         }
       ]
     },

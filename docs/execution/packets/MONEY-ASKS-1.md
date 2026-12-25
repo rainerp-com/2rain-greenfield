@@ -19,6 +19,16 @@ Branch `packet/MONEY-ASKS-1` from `50bda0f31` (batch 270 before its merge). PROO
 3. The document's page says who voided it, when and why. The record's page has "Not to be billed": amount, invoice, person, reason.
 4. "Bill it again" on the voided invoice takes it back, with a reason of its own, once, under Void's own right.
 5. An edit or an archive of such a line is refused as for a billed one, and the refusal names the true way out.
+6. Such a line counts as billed, so nothing bills it twice, and as 0.00 for whatever gives back (review round 1, B1 to B4). One question (`let-go.ts`, `open_item_lines_let_go`) is asked by the time button and its credit, the goods button, the pages of a line's stock, the rent engine, the credit for rent billed ahead, the shares page, the merge's "too much", the worth of (a), and rule 3 of `open_item_supply_lines`. The page says "let go on <day> by <name>: nothing to credit".
+
+| By hand | After "do not bill it again" | After "Bill it again" |
+|---|---|---|
+| 2 h at 91.00, corrected to 1 h / to 3 h | nothing to credit / 91.00 more | 91.00 / 182.00 |
+| 10 at 20.00, 3 back, 5 more | 100.00 | 140.00 (240.00 in all) |
+| 7 days at 30.00, 2 more, then 1 or 5 less | 60.00; then 30.00 or 60.00 too much, never the 210.00 | 210.00 |
+| 1,000.00 and 120.00 ahead, back after 10 days | nothing to credit | 700.00 and 84.00 |
+| 40 % of 1,000.00, deposit 300.00 | 600.00; 120.00 of the deposit is free | 400.00 |
+| a charge of 150.00 | not billed, locked | corrected to 200.00: 200.00 |
 
 ## Doors
 | Door | What happens |
@@ -29,11 +39,12 @@ Branch `packet/MONEY-ASKS-1` from `50bda0f31` (batch 270 before its merge). PROO
 | Hold: page, assistant, API | one check in the engine |
 
 ## For the join
-- **Migration 0304**, provisional. `open_item_mark_supplied` is 0262's text and one branch more; three controls of BILL-TAKEN-1 point at 0304 now, because it holds the live text. Two append-only tables, six functions. EXECUTE for the application's login (one of them also for the module's); no role, permission, account or table grant.
+- **Migration 0304**, provisional. `open_item_mark_supplied` is 0262's text and one branch more; `open_item_supply_lines` is 0280's text and one condition more in rule 3. Eleven controls (BILL-TAKEN-1, EVERY-LINKED-1, MANY-MAKERS-1) point at 0304 now, because it holds the live text. Two append-only tables, six functions of its own. EXECUTE for the application's login (one of them also for the module's); no role, permission, account or table grant.
 - `db/schema.snapshot.json` was made here with `en_US.UTF-8`. It also takes up 12 functions and 6 checks that the base's own migrations changed and its picture did not hold yet. Make it again at the join.
-- **BILLED-STANDS-1** asks what is issued and not credited. The kept lines stand on a VOID invoice; ask the invoice's stage, not the line's `issued_at`, so such a job can be cancelled.
+- **BILLED-STANDS-1** asks what is issued and not credited. The kept lines stand on a VOID invoice; ask the invoice's stage, not the line's `issued_at`, so such a job can be cancelled, and a later share does not keep an earlier one from being voided. Its shares check has to run for "do not bill it again" too.
+- **SECTIONS-ONE-BILL-1** has a migration 0304 as well: renumber one, and re-point the controls with it.
 - PROOF-2 is not on this base, so its two tests were not turned here: `proof2-make-contract` TODAY WRONG 32 becomes a refusal for 10,000.01 and "done" for the second of 100.00 (1,900.00 in all; the brief limits the sum, the scenario refuses any second one). In `proof2-repair-hours` S38 `voided` sends `{}`, which still bills again: send `{ reason, again: 'notBilled' }` for the new half.
-- Shards 451 and 452, provisional.
+- Shards 451, 452, 456 and 486, provisional.
 
 ## A refusal that could stop work that is live today
 A hold above the agreed lines of its record. Way out: put the missing line on the record, or void a hold. The page's Void needs one more screen.
@@ -41,7 +52,8 @@ A hold above the agreed lines of its record. Way out: put the missing line on th
 ## Decisions, one line each
 - The worth is never guessed from a plain number or a money field: hours or a cost would refuse a rightful deposit.
 - A linked record counts in every stage it has, also "Declined": the limit is then too wide, never too narrow. Archive it to take it out.
-- With sales tax nothing is compared: a deposit with the tax would be refused wrongly. **For the owner:** compare with the amount including tax?
+- With sales tax nothing is compared, and the review says so: a deposit with the tax would be refused wrongly. **For the owner:** a company whose invoices add sales tax therefore has no limit on deposits yet. Compare with the amount including tax?
+- What is too much comes off the newest line first, as a credit for it always did: 600.00 let go and 600.00 invoiced, 300.00 less owed: the invoiced one is credited.
 - A hold does not say by itself whether it is a security or a payment, so the type of record decides (it has a Return).
 - A change of the lines after a hold is not asked again.
 
