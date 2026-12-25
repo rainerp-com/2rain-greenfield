@@ -16,6 +16,11 @@
           "file": "test/postgres/batch-272-joined.test.ts",
           "name": "claimed back by hand has its own figure; a payment has none; neither is in the difference",
           "expected": "tax claimed back by hand is not told from a payment"
+        },
+        {
+          "file": "test/postgres/batch-272-joined.test.ts",
+          "name": "the reversal of such an entry takes the figure back on its own day",
+          "expected": "a payment stands among the tax claimed back"
         }
       ]
     },
