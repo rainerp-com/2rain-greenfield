@@ -205,11 +205,11 @@
       ]
     },
     {
-      "name": "t7a-journal-only",
-      "claim": "The tax fields go on a journal posted by hand and on nothing else.",
+      "name": "t7a-journal-once",
+      "claim": "A journal that names its tax already is not given the two fields a second time.",
       "file": "packages/customization/src/apply/declare-journal-tax.ts",
-      "original": "if (!journalsWithoutTax(authored).some((one) => one.entityId === entity))",
-      "replacement": "if (false)",
+      "original": "binding.handTax !== undefined",
+      "replacement": "false",
       "test": {
         "files": ["test/unit/declare-journal-tax-customize.test.ts"]
       },
@@ -217,7 +217,7 @@
         {
           "file": "test/unit/declare-journal-tax-customize.test.ts",
           "name": "declareJournalTax refuses what is no journal, and a second time",
-          "expected": "TODO"
+          "expected": "refused"
         }
       ]
     },
