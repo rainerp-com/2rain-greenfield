@@ -211,6 +211,11 @@
           "file": "test/postgres/own-numbering-edges.test.ts",
           "name": "a number unique over all companies: the press numbers one company’s records, in the one series",
           "expected": "The input did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/own-numbering-edges.test.ts",
+          "name": "a type every company shares is numbered by the press too",
+          "expected": "The input did not match the regular expression"
         }
       ]
     },
@@ -262,6 +267,11 @@
           "file": "test/postgres/own-numbering-large.test.ts",
           "name": "in a new field, called by it",
           "expected": "rows; a search-key rebuild needs the maintenance window"
+        },
+        {
+          "file": "test/postgres/own-numbering-large.test.ts",
+          "name": "taken off again, and found by its number before and after",
+          "expected": "the number finds nothing"
         }
       ]
     },
