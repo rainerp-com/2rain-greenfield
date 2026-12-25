@@ -359,24 +359,31 @@ test('the page of waiting steps asks it too: neither shown nor decided', async (
   });
   const [his, hers] = [randomUUID(), randomUUID()];
   const decided: string[] = [];
-  const server = createSurfaceRuntimeServer(w.world.runtime.entry, {
-    queryGateway: w.world.runtime.queryGateway,
-    operationGateway: w.world.runtime.operationGateway,
-    operationMediation: w.world.runtime.operationMediation,
-    recordApprovals: w.world.runtime.recordApprovals,
-    workflowApprovals: {
-      worklist: () =>
-        Promise.resolve({
-          approvals: [plan(w.ben.worker, his), plan(w.ana.worker, hers)],
-          suspended: [],
-        }),
-      decide: (_: unknown, { runId }: { runId: string }) => {
-        decided.push(runId);
-        return Promise.resolve(true);
-      },
-      remedy: () => Promise.resolve(null),
+  const workflowApprovals = {
+    worklist: () =>
+      Promise.resolve({
+        approvals: [plan(w.ben.worker, his), plan(w.ana.worker, hers)],
+        suspended: [],
+      }),
+    decide: (_: unknown, { runId }: { runId: string }) => {
+      decided.push(runId);
+      return Promise.resolve(true);
     },
-  } as never);
+    remedy: () => Promise.resolve(null),
+  };
+  const { runtime } = w.world;
+  const server = createSurfaceRuntimeServer(
+    runtime.entry,
+    {
+      queryGateway: runtime.queryGateway,
+      operationGateway: runtime.operationGateway,
+      operationMediation: runtime.operationMediation,
+      recordApprovals: runtime.recordApprovals,
+    } as never,
+    undefined,
+    undefined,
+    { workflowApprovals },
+  );
   await new Promise<void>((resolve) =>
     server.listen(0, '127.0.0.1', () => resolve()),
   );

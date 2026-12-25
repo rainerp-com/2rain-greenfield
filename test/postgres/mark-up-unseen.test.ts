@@ -58,10 +58,13 @@ test(
             markUp: [entity(OLD), UP_TO, PERCENT].join(' '),
           }),
         },
-        { name: 'And with this year’s from now on', draft: () => itemRule },
       ],
       async (w) => {
         const s = startingWorld(w);
+        // A release of its own, so that the older rule was live before it.
+        await w.ship([
+          { name: 'With this year’s from now on', draft: () => itemRule },
+        ]);
         await w.ship([{ name: 'Technicians', draft: readsJobs }]);
         await s.band('60');
         const { technician, ship, read } = await technicianOf(w);

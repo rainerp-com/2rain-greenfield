@@ -186,6 +186,20 @@ test('CLOCK-CLOSED-1: time corrected or added after the last stage is settled by
     patch: { [field(`${RATES}_rate`)]: '64' },
   });
   const drop = await nameFor(w, w.ana, [JOB]);
+  // Ben was linked to his worker before those days. (A link is append-only,
+  // so the test turns its guard off once.)
+  const client = await w.admin.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query("SET LOCAL session_replication_role='replica'");
+    await client.query(
+      "UPDATE platform.staff_record_links SET linked_at='2024-01-01T00:00:00Z' WHERE tenant_id=$1 AND unlinked_at IS NULL",
+      [w.tenant],
+    );
+    await client.query('COMMIT');
+  } finally {
+    client.release();
+  }
   // Corrected and added by the test's clock, years after the real closing.
   const start = '2025-03-03T16:00:00Z';
   const wall = async (job: string, minutes: number) =>
