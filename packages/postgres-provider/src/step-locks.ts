@@ -42,6 +42,7 @@ import {
 } from '../../canonical-model/src/open-item.js';
 import { counterpartyLockText } from './issue-locks.js';
 import { readLinkedState } from './linked-step-runner.js';
+import { recordsAbove } from './record-above.js';
 
 export interface StepLockRecord {
   readonly entityId: string;
@@ -250,7 +251,8 @@ export async function creditedCustomers(
 
 /**
  * SECTIONS-ONE-BILL-1: the keys of the drafts that steps which bill in shares
- * may join (`lockShareDraft`): their customer and currency are the record's.
+ * may join (`lockShareDraft`): customer, currency and the record above are the
+ * billed record's.
  * Under the module role.
  */
 export async function sharedDrafts(
@@ -297,7 +299,18 @@ export async function sharedDrafts(
       [scope.tenantId, scope.environmentId, reviewed.targetRecordId],
     );
     const code = 'code' in currency ? currency.code : rows[0]?.currency;
-    if (rows[0]?.customer && code)
+    const above = (
+      await recordsAbove(
+        client,
+        storage,
+        view,
+        scope,
+        entity.entityId,
+        [reviewed.targetRecordId],
+        target.counterpartyRelationId,
+      )
+    ).get(reviewed.targetRecordId);
+    if (rows[0]?.customer && code && above !== undefined)
       keys.push(
         shareDraftKey(
           [scope.tenantId, scope.environmentId],
@@ -305,6 +318,7 @@ export async function sharedDrafts(
           target.documentEntityId,
           rows[0].customer,
           code,
+          above,
         ),
       );
   }

@@ -7,12 +7,13 @@ Branch `packet/SECTIONS-ONE-BILL-1` from `packet/BATCH-270` at 50bda0f31, with `
 ## Design
 **What exists.** Shares: `docgen-bill.ts:2004` picks the draft that holds this record's own lines, then the one another button of the SAME record filled (`openDraftsOf`). One press for many: `docgen-per-linked.ts` (MANY-MAKERS-1) makes a record for each linked one, `rows: []`, and leaves out one that has a live record. "Raised once": 0160 and 0274; a row is let go only when its record is archived. On order: `ordered-for-read.ts`, quantities only. Margin: three figures, `renderRecordProfitability` (posted), `record-invoiced.ts:116` ("Invoiced less cost") and `renderLabourCost` ("Margin after labour").
 
-**(a) One draft for each customer, currency, company and kind of bill.**
+**(a) One draft for the sections of one job** (corrected by the orchestrator: not for the whole customer).
 - Wrong: 2,400.00, 1,500.00 and 700.00 stand on three drafts.
-- Cure: a press that bills in shares and finds no draft of its own record joins the oldest live draft of that customer that already holds a live SHARE of another record. It says so. Never a draft that only a person, whole lines, time or a price rule filled; never an issued one.
-- Two people at once: one key for company, kind of bill, customer and currency, taken after the record's own keys and before the drafts are read; a list of steps takes it with its other keys, in the same order (`step-locks.ts`).
+- Cure: a press that bills in shares and finds no draft of its own record joins the oldest live draft of the same customer, currency, company and kind of bill that already bills a share of a record which belongs to the SAME record above. It says so. Two jobs of one customer keep two drafts; a record that belongs to nothing is billed as today. Never a draft that only a person, whole lines, time or a price rule filled; never an issued one.
+- "Belongs to" (`record-above.ts`) is the owner's own design, the meaning BILLED-STANDS-1 uses: the record above has an action that waits for those that link to it, a press that makes something for each of them, or they are kept as agreed with it. A customer, machine or place that is merely named is none.
+- Two people at once: one key that names that record above, taken after the record's own keys and before the drafts are read; a list of steps takes it with its other keys, in the same order (`step-locks.ts`).
 - 2,400.00 + 1,500.00 = 3,900.00, + 700.00 = 4,600.00; pressed again 4,600.00; issued, receivable 4,600.00; void, each section is billed again once.
-- Stays: whole lines and clocked time keep a draft for each record; every line keeps its own hold, share and deposit; a draft that stands apart today is not merged.
+- Stays: whole lines and clocked time keep a draft for each record; every line keeps its own hold, share and deposit.
 
 **(b) One press copies what the section's own button copies.**
 - Wrong: 3 work orders with 0 tasks; after both are cancelled neither press works again.

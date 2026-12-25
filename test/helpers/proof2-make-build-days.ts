@@ -230,7 +230,7 @@ export async function costAndMargin(w: Workshop) {
   const page = await moneyOf(w, job.id);
   assert.match(page, whole);
   assert.equal(
-    page.match(/Margin/gu)?.length,
+    page.match(/Margin (?:CAD|after)|less cost/gu)?.length,
     1,
     'more than one margin stands on the page',
   );

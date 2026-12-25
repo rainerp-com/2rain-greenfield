@@ -4,10 +4,10 @@
   "entries": [
     {
       "name": "sob-drafts-apart",
-      "claim": "Shares of one customer and currency stand on one draft. The mutant never looks for the draft of another record.",
+      "claim": "Shares of the sections of one job stand on one draft. The mutant never looks for the draft of another record.",
       "file": "packages/postgres-provider/src/docgen-bill.ts",
-      "original": "if (share && lines.length && ownDraft === undefined) {",
-      "replacement": "if (false && share && lines.length && ownDraft === undefined) {",
+      "original": "      if (above !== undefined) {\n        await lockShareDraft(\n",
+      "replacement": "      if (above !== undefined && false) {\n        await lockShareDraft(\n",
       "test": {
         "files": ["test/postgres/sections-one-bill.test.ts"]
       },
@@ -21,9 +21,9 @@
     },
     {
       "name": "sob-two-at-once",
-      "claim": "Two people who bill two records of one customer at the same moment make one draft. The mutant takes no key for it.",
+      "claim": "Two people who bill two sections of one job at the same moment make one draft. The mutant takes no key for it.",
       "file": "packages/postgres-provider/src/docgen-bill.ts",
-      "original": "        await lockShareDraft(\n          client,\n          scope,\n          company,\n          document.entityId,\n          party!,\n          currency!,\n        );\n",
+      "original": "        await lockShareDraft(\n          client,\n          scope,\n          company,\n          document.entityId,\n          party!,\n          currency!,\n          above,\n        );\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/sections-one-bill.test.ts"]
@@ -50,6 +50,23 @@
           "file": "test/postgres/sections-one-bill.test.ts",
           "name": "a draft that a person typed is not joined; a share taken off it leaves the others",
           "expected": "a typed draft was joined"
+        }
+      ]
+    },
+    {
+      "name": "sob-two-jobs-one-draft",
+      "claim": "Two jobs of one customer keep two drafts. The mutant joins the draft of any record that belongs to something.",
+      "file": "packages/postgres-provider/src/docgen-open-drafts.ts",
+      "original": "      if (above === asked.above) together.add(recordId);\n",
+      "replacement": "      if (above) together.add(recordId);\n",
+      "test": {
+        "files": ["test/postgres/sections-one-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sections-one-bill.test.ts",
+          "name": "2,400.00 and 1,500.00 make one draft of 3,900.00, 700.00 more makes 4,600.00, and pressed again nothing",
+          "expected": "two jobs of one customer stand on one draft"
         }
       ]
     },

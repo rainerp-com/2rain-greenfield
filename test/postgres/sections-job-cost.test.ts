@@ -9,8 +9,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { orderedForRead } from '../../packages/postgres-provider/src/ordered-for-read.js';
-import { COMPANY } from '../agent/agent-world.js';
 import {
   BUILD_STEPS,
   JOB,
@@ -49,30 +47,20 @@ test(
       async (company) => {
         const w = await workshop(company);
         await w.enableAll();
-        const { runtime } = w.app;
         const page = (job: string) => w.page(JOB, job);
-        /** The amounts of the panel, line by line, as the page's reader has them. */
+        /** The last column of "Ordered for this record", line by line. */
         const open = async (job: string) => {
-          const supply = await runtime.entry.run(MANAGER, (view) =>
-            orderedForRead(runtime.queryGateway, w.pool).forRecord(
-              view,
-              COMPANY,
-              { entityId: entity(JOB), recordId: job },
+          const html = await (await fetch(w.urlOf(JOB, job), MANAGER)).text();
+          return [
+            ...html.matchAll(
+              /data-column-label="Still to deliver or bill">([^<]*)</gu,
             ),
-          );
-          assert.ok(supply?.status === 'ready', JSON.stringify(supply));
-          return supply.lines.flatMap(({ orders }) =>
-            orders.map((one) =>
-              one.open && one.open !== 'withheld'
-                ? `${String(one.open.currency)} ${one.open.amount}`
-                : one.open,
-            ),
-          );
+          ].map(([, cell]) => cell!);
         };
         const billOf = async (
           line: string | undefined,
           amount: string,
-          quantity?: string,
+          job?: string,
         ) => {
           const bill = await w.create(
             OUTSIDE,
@@ -85,9 +73,12 @@ test(
               line_number: '1',
               item: 'Coating',
               amount,
-              ...(quantity && { quantity }),
             },
-            { parent: bill, ...(line && { order_line: line }) },
+            {
+              parent: bill,
+              ...(line && { order_line: line }),
+              ...(job && { job }),
+            },
           );
           return bill;
         };
@@ -157,7 +148,7 @@ test(
             await without(OUTSIDE, async () => {
               assert.deepEqual(
                 await open(job.id),
-                ['withheld'],
+                ['Not shown to you'],
                 'an amount is told to somebody who may not read the bills',
               );
               const shown = await page(job.id);
@@ -182,7 +173,7 @@ test(
             await w.buy([[valve, '1', '7']], { forLine: other.lines[0]! });
             assert.deepEqual((await open(job.id)).sort(), [
               'CAD 20.00',
-              'CAD 3000.75',
+              'CAD 3,000.75',
             ]);
             assert.match(
               await page(job.id),
@@ -199,9 +190,7 @@ test(
             const job = await w.job('Section', [[clamp, '4']]);
             await w.take(job.id);
             await w.clocked(JOB, job.id, 135);
-            const outside = await billOf(undefined, '98');
-            const [line] = await w.linesOf(OUTSIDE, outside);
-            await w.edit(`${OUTSIDE}_lines`, line!, {}, { job: job.id });
+            const outside = await billOf(undefined, '98', job.id);
             await w.posted(`${OUTSIDE}_action_issue`, outside);
             const price = await w.create(
               PRICE,

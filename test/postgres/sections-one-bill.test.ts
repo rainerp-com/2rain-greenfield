@@ -83,9 +83,24 @@ test(
           assert.equal(await a.drafted(first.documentId), '3900.00');
           assert.match(
             String(second.notes),
-            /Added to the draft bill .*of CAD 3900\.00.*, which holds other work of this customer\./u,
+            /Added to the draft bill .*of CAD 3900\.00.*, which bills other work that belongs together with this\./u,
           );
-          // Another customer's work stands on a draft of its own.
+          // A second job of the same customer has a draft of its own, and so has
+          // another customer's.
+          const job = await working(a, 'Two', [
+            { name: 'A', agreed: '5' },
+            { name: 'B', agreed: '6' },
+          ]);
+          const own = [];
+          for (const section of job.sections)
+            own.push((await a.billUpTo(section, '100')).documentId);
+          assert.equal(new Set(own).size, 1);
+          assert.notEqual(
+            own[0],
+            first.documentId,
+            'two jobs of one customer stand on one draft',
+          );
+          assert.equal(await a.drafted(own[0]!), '11.00');
           const other = await working(b, 'Other', [
             { name: 'A', agreed: '50' },
           ]);

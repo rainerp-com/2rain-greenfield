@@ -85,6 +85,7 @@ import {
   auditFieldId,
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
+import { recordsAbove } from './record-above.js';
 import { mergedInto } from './record-merge-state.js';
 import {
   recordSuppliedLines,
@@ -2026,10 +2027,26 @@ export async function executeBill(
             currency: currency ?? '',
           })))
         : undefined;
-      // SECTIONS-ONE-BILL-1: shares of one customer, currency and kind of bill
-      // stand on one draft, whichever record they come from.
+      // SECTIONS-ONE-BILL-1: shares of records that belong to one and the same
+      // record stand on one draft; two jobs of one customer keep two.
       let joined: string | undefined;
-      if (share && lines.length && ownDraft === undefined) {
+      const above =
+        share && lines.length && ownDraft === undefined
+          ? (
+              await withModuleRuntimeRole(client, () =>
+                recordsAbove(
+                  client,
+                  storage,
+                  r.view,
+                  tenantScope,
+                  source.entityId,
+                  [sourceId],
+                  bill.counterpartyRelationId,
+                ),
+              )
+            ).get(sourceId)
+          : undefined;
+      if (above !== undefined) {
         await lockShareDraft(
           client,
           scope,
@@ -2037,6 +2054,7 @@ export async function executeBill(
           document.entityId,
           party!,
           currency!,
+          above,
         );
         joined = await openShareDraft(client, {
           storage,
@@ -2046,6 +2064,7 @@ export async function executeBill(
           view: r.view,
           counterpartyId: party!,
           currency: currency!,
+          above,
         });
       }
       const documentId = ownDraft ?? joined;
@@ -2113,9 +2132,9 @@ export async function executeBill(
       notes.push(...droppedWordsNotes(written.wordsDropped, invoiceLine));
       if (joined !== undefined)
         notes.push({
-          text: `Added to ${await draftWords(client, storage, issue, tenantScope, joined)}, which holds other work of this customer. Issue it when everything that belongs on it is there.`,
+          text: `Added to ${await draftWords(client, storage, issue, tenantScope, joined)}, which bills other work that belongs together with this. Issue it when everything that belongs on it is there.`,
           plain:
-            'Added to a draft that holds other work of this customer already.',
+            'Added to a draft that bills other work which belongs together with this.',
           about: toldBillLines,
         });
       notes.push(

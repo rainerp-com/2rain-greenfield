@@ -119,10 +119,10 @@ test('sections of a job, clicked', { timeout: 900_000 }, (t) =>
           );
           bills.push(result);
         }
-        assert.doesNotMatch(bills[0]!, /other work of this customer/u);
+        assert.doesNotMatch(bills[0]!, /belongs together/u);
         assert.match(
           bills[1]!,
-          /Added to the draft bill .*of CAD 3900\.00.*, which holds other work of this customer\./u,
+          /Added to the draft bill .*of CAD 3900\.00.*, which bills other work that belongs together with this\./u,
         );
         const all = await o.all(BILL);
         assert.equal(all.length, 1, 'more than one draft was made');
