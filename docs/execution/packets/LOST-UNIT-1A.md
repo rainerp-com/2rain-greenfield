@@ -1,6 +1,7 @@
 # LOST-UNIT-1A: "Report lost", and its undo
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+CI tier: pending full
 Branch `packet/LOST-UNIT-1A` from `28e63b0b0`. Critical: money, stock, bookings. Migration 0294. Review round 1 (REVISE) is answered below.
 Trades that use it: equipment or vehicle hire, and any unit booked for a time. No trade word is in the code; hires and pumps are test names.
 
