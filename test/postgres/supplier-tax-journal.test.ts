@@ -1,4 +1,4 @@
-// postgres-suite: postgres-902 (estimate 90 s)
+// postgres-suite: postgres-489 (estimate 90 s)
 /**
  * SALES-TAX-T7A on PostgreSQL: a journal typed by hand on the account of a tax
  * names that tax and says claimed back or payment. An account nobody chose for

@@ -28,6 +28,8 @@ import {
 import { patchFieldNames } from '../helpers/patch-field-names.js';
 
 const FORMS_MIGRATION = 'db/migrations/0277_staff_change_admissions.sql';
+/** The last text of the list of kinds that are never opened. */
+const NEVER_MIGRATION = 'db/migrations/0304_supplier_tax.sql';
 const PARTS_MIGRATION = 'db/migrations/0289_staff_ready_form_parts.sql';
 const RULING = "the owner's yes of 2026-12-23, Q1";
 
@@ -45,7 +47,7 @@ test('every change kind is openable, waits for its own review or is never opened
     'a new change kind must be put on one of the three lists',
   );
   const list = /kind=ANY\(ARRAY\[([^\]]*)\]\)\) IS NOT FALSE/u.exec(
-    readFileSync(PARTS_MIGRATION, 'utf8'),
+    readFileSync(NEVER_MIGRATION, 'utf8'),
   );
   assert.deepEqual(
     [...list![1]!.matchAll(/'(\w+)'/gu)].map((m) => m[1]).sort(),

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-901 (estimate 170 s)
+// postgres-suite: postgres-488 (estimate 170 s)
 /**
  * SALES-TAX-T7A on PostgreSQL: a bill for goods that were received, with tax
  * claimed in full. The goods keep their cost, the tax stands apart, a void

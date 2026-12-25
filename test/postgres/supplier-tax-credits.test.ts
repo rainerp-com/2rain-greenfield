@@ -1,4 +1,4 @@
-// postgres-suite: postgres-903 (estimate 200 s)
+// postgres-suite: postgres-490 (estimate 200 s)
 /**
  * SALES-TAX-T7A on PostgreSQL: credits for goods sent back give back the tax
  * their bill was issued with, line for line and to the cent, in parts, at once

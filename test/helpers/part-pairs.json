@@ -289,7 +289,15 @@
     ["record.address","view.map","time.job","stage.plain","time.jobStages","time.jobCorrect","time.day"],
     ["time.job","stage.plain","time.jobStages","booking.tracked","booking.hours","view.plan","time.jobCorrect","time.day"],
     ["stage.plain","raise.once","step.makes","time.job","time.day","time.jobStages","time.jobCorrect"],
-    ["record.moment","time.job","time.day","time.jobCorrect"]
+    ["record.moment","time.job","time.day","time.jobCorrect"],
+    ["books.handTax","stage.plain","raise.once","step.makes","record.field","record.lineField","record.billField","record.itemField","record.choice","record.moment","record.address","link.later","link.line","line.second","line.fill","line.structure","stage.more","stage.second","stage.cancels","stage.editable","stage.editableJob","stage.lines","rule.value","rule.linked","rule.linkedWarns","rule.lineAnswers","rule.creditLimit","stock.bought","number.new","role.ticks","role.hides","view.changes"],
+    ["books.handTax","role.byName","stage.locked","kept.while","kept.links","rule.linkedHere","approval.order","approval.job","approval.unit","booking.tracked","rule.notBooked","booking.line","booking.job","booking.stages","booking.exchange","booking.period","booking.blocked","booking.capacity","booking.hours","booking.eligible","booking.class","stock.stage","rule.partsBack","stock.planned","count.delivered","rule.counted","time.job","rule.clocksStopped","time.jobStages","number.name","record.starts","rule.creditLimit"],
+    ["time.job","time.jobCorrect","role.hides","number.name","stock.bought","time.day","role.own","role.ticks","view.changes","books.handTax","number.new","booking.scheduled","booking.set","stock.lines","time.order","time.task","time.log","books.bill","raise.bill","price.day","price.once","price.prepared","books.tax","owed.carryIn","owed.payment","owed.credit","owed.held","cost.order","cost.unit","cost.freight","paper.files","paper.template"],
+    ["books.handTax","stage.plain","stock.lines","rule.partsTaken","approval.edits","stock.plannedLeft","raise.lines","books.lineAccount","raise.billTaken","rule.partsBilled","raise.collect","books.order","books.orderEnds","cost.job","auto.created","auto.moved","calc.totalPlain","calc.amount","calc.total","calc.jobCount","calc.display","calc.block","due.reading","due.time","role.narrow","view.board","view.calendar","view.timeline","view.report","view.measure","view.list","view.metric"],
+    ["books.handTax","stage.plain","approval.order","role.new","approval.role","raise.perLine","books.overTime","view.arrange","step.unit","step.order","step.agree"],
+    ["booking.tracked","booking.stock","books.handTax","stock.partBack","view.rows","step.unitIfItCan","step.field","step.return"],
+    ["stage.plain","books.bill","stock.partBack","raise.billTaken","owed.credit","raise.credit","books.handTax","step.ownField","step.takes","step.opens"],
+    ["books.handTax","paper.template","paper.signature","paper.consent","paper.signatureEnds","paper.view"]
   ],
   "alone": [
     ["approval.edits","booking.stock"],
@@ -1098,7 +1106,12 @@
     ["record.moment","time.jobStages"],
     ["step.return","time.jobStages"],
     ["step.handOver","time.jobStages"],
-    ["time.log","time.jobStages"]
+    ["time.log","time.jobStages"],
+    ["time.day","paper.decideDays"],
+    ["role.own","rule.creditLimit"],
+    ["paper.decideDays","time.jobCorrect"],
+    ["role.own","time.jobStages"],
+    ["due.use","books.handTax"]
   ],
   "differs": [
     ["stage.plain","record.field"],
@@ -2417,7 +2430,11 @@
     ["time.jobStages","view.charge"],
     ["time.jobStages","step.handOver"],
     ["time.jobStages","step.return"],
-    ["time.jobStages","view.plan"]
+    ["time.jobStages","view.plan"],
+    ["time.jobStages","number.name"],
+    ["time.jobStages","record.starts"],
+    ["time.jobCorrect","number.name"],
+    ["time.day","number.name"]
   ],
   "refused": [
     {"first":"approval.edits","second":"paper.decide","at":"paper.decide","where":"compiler","says":"“Order for the customer” lets a customer decide on Orders with “Agree”, and edits of Orders in the stage it leads to need an approval. What a customer agreed to is not edited afterwards. Take the approval of edits off, or choose another action for the customer."},
@@ -2893,6 +2910,7 @@
     {"first":"step.clock","second":"role.own","where":"saved","at":"role.own","says":"CUSTOMIZE_ROLE_READS_INVALID: “Mechanic/Driver” cannot be kept to its own records of Jobs: an action, its condition or its approval of Jobs would still show, or use, those of others. Take that part off first, or give the role all records."},
     {"first":"cost.labour","second":"role.own","where":"saved","at":"role.own","says":"CUSTOMIZE_ROLE_READS_INVALID: “Mechanic/Driver” cannot be kept to its own records of Jobs: the cost of a record of Jobs would still show, or use, those of others. Take that part off first, or give the role all records."},
     {"first":"role.own","second":"step.clock","where":"saved","at":"step.clock","says":"CUSTOMIZE_ROLE_READS_INVALID: “Mechanic/Driver” cannot be kept to its own records of Jobs: an action, its condition or its approval of Jobs would still show, or use, those of others. Take that part off first, or give the role all records."},
-    {"first":"role.own","second":"cost.job","where":"saved","at":"cost.job","says":"CUSTOMIZE_ROLE_READS_INVALID: “Mechanic/Driver” cannot be kept to its own records of Jobs: the cost of a record of Jobs would still show, or use, those of others. Take that part off first, or give the role all records."}
+    {"first":"role.own","second":"cost.job","where":"saved","at":"cost.job","says":"CUSTOMIZE_ROLE_READS_INVALID: “Mechanic/Driver” cannot be kept to its own records of Jobs: the cost of a record of Jobs would still show, or use, those of others. Take that part off first, or give the role all records."},
+    {"first":"rule.creditLimit","second":"paper.decideDays","where":"compiler","at":"paper.decideDays","says":"“Order for the customer” lets a customer decide on Orders with “Agree”, and “Agree” waits for something else first. A customer cannot see to that. Choose another action for the customer, or take that off."}
   ]
 }

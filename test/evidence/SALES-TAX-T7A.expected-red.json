@@ -3,19 +3,255 @@
   "packet": "SALES-TAX-T7A",
   "entries": [
     {
-      "name": "declare-journal-tax-first-party-refused",
-      "claim": "declareJournalTax never writes onto a record type the owner did not build.",
+      "name": "t7a-printed-ignored",
+      "claim": "The tax the supplier printed is what is owed and claimed.",
+      "file": "db/migrations/0304_supplier_tax.sql",
+      "original": "one := one || jsonb_build_object('tax', amount::text, 'recoverable', round(claimed, doc_scale)::text, 'computed', ours::text);",
+      "replacement": "one := one || jsonb_build_object('computed', ours::text);",
+      "test": {
+        "files": ["test/postgres/supplier-tax-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-tax-cost.test.ts",
+          "name": "the supplier prints 5.01: owed 57.01, cost 52.00, A paid 5.01",
+          "expected": "openItem\\.totalChanged"
+        },
+        {
+          "file": "test/postgres/supplier-tax-cost.test.ts",
+          "name": "a printed tax that is not claimed is cost to the cent, over many lines too",
+          "expected": "openItem\\.totalChanged"
+        },
+        {
+          "file": "test/postgres/supplier-tax-cost.test.ts",
+          "name": "a tax claimed by half keeps its share of the printed figure",
+          "expected": "openItem\\.totalChanged"
+        },
+        {
+          "file": "test/postgres/supplier-tax-cost.test.ts",
+          "name": "no tax number for the place: nothing claimed, all of it cost",
+          "expected": "openItem\\.totalChanged"
+        }
+      ]
+    },
+    {
+      "name": "t7a-over-limit",
+      "claim": "A printed tax further from ours than the limit is refused.",
+      "file": "db/migrations/0304_supplier_tax.sql",
+      "original": "IF abs(amount - ours) * power(10::numeric, doc_scale) > limit_minor THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/supplier-tax-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-tax-cost.test.ts",
+          "name": "above the limit, or not to be read: refused in words",
+          "expected": "was accepted"
+        }
+      ]
+    },
+    {
+      "name": "t7a-claimed-without-number",
+      "claim": "A printed tax is never claimed without a tax number for its place.",
+      "file": "db/migrations/0304_supplier_tax.sql",
+      "original": "WHEN tax->>'registrationId' IS NULL OR (tax->>'unrounded')::numeric = 0 THEN 0",
+      "replacement": "WHEN (tax->>'unrounded')::numeric = 0 THEN 0",
+      "test": {
+        "files": ["test/postgres/supplier-tax-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-tax-cost.test.ts",
+          "name": "no tax number for the place: nothing claimed, all of it cost",
+          "expected": "TODO"
+        }
+      ]
+    },
+    {
+      "name": "t7a-printed-cents-split",
+      "claim": "The unclaimed cents of a printed tax reach the cost, none lost.",
+      "file": "db/migrations/0304_supplier_tax.sql",
+      "original": "IF NOT figures ? 'printed' THEN RETURN",
+      "replacement": "IF true THEN RETURN",
+      "test": {
+        "files": ["test/postgres/supplier-tax-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-tax-cost.test.ts",
+          "name": "a printed tax that is not claimed is cost to the cent, over many lines too",
+          "expected": "TODO"
+        }
+      ]
+    },
+    {
+      "name": "t7a-goods-unclaimed",
+      "claim": "Received goods are never billed with tax that is not claimed in full.",
+      "file": "db/migrations/0304_supplier_tax.sql",
+      "original": "  IF FOUND THEN RAISE EXCEPTION 'billClaim.taxNotClaimed: %',unclaimed; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/supplier-tax-goods.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-tax-goods.test.ts",
+          "name": "tax that is not claimed in full waits for the accountant",
+          "expected": "TODO"
+        }
+      ]
+    },
+    {
+      "name": "t7a-credit-printed-cent",
+      "claim": "The credit that takes back the last of a bill takes exactly the rest of its tax.",
+      "file": "db/migrations/0304_supplier_tax.sql",
+      "original": "WHEN own_direction = 'input' AND before.unrounded + g.unrounded >= k.unrounded THEN k.tax - before.tax",
+      "replacement": "WHEN false THEN k.tax - before.tax",
+      "test": {
+        "files": ["test/postgres/supplier-tax-goods.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-tax-goods.test.ts",
+          "name": "the supplier prints 5.01: owed 55.01, the goods unchanged",
+          "expected": "the printed cent stayed behind"
+        }
+      ]
+    },
+    {
+      "name": "t7a-credit-over-bill",
+      "claim": "A credit never gives back more tax than its bill has left.",
+      "file": "db/migrations/0304_supplier_tax.sql",
+      "original": "'overBill', before.unrounded + g.unrounded > k.unrounded",
+      "replacement": "'overBill', false",
+      "test": {
+        "files": ["test/postgres/supplier-tax-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-tax-credits.test.ts",
+          "name": "credited for less, the tax follows; for more than billed, refused",
+          "expected": "it was accepted"
+        }
+      ]
+    },
+    {
+      "name": "t7a-credit-two-bills",
+      "claim": "One credit never takes the tax of one bill for goods of another.",
+      "file": "db/migrations/0304_supplier_tax.sql",
+      "original": "RAISE EXCEPTION 'supplierCredit.taxTwoBills'; END IF;",
+      "replacement": "NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/supplier-tax-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-tax-credits.test.ts",
+          "name": "goods of two bills with tax: one credit for each",
+          "expected": "TODO"
+        }
+      ]
+    },
+    {
+      "name": "t7a-credit-without-tax",
+      "claim": "A credit from before tax never gives back the price and keeps the tax.",
+      "file": "db/migrations/0304_supplier_tax.sql",
+      "original": "(t,e,north_star_internal.tax_live_assessment(company,l->>'billEntity',(l->>'billId')::uuid)) WHERE a.tax_total>0)",
+      "replacement": "(t,e,north_star_internal.tax_live_assessment(company,l->>'billEntity',(l->>'billId')::uuid)) WHERE false)",
+      "test": {
+        "files": ["test/postgres/supplier-tax-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-tax-credits.test.ts",
+          "name": "a credit whose type lost its tax is refused, never without the tax",
+          "expected": "the price would go back and the tax stay"
+        }
+      ]
+    },
+    {
+      "name": "t7a-hand-line-unnamed",
+      "claim": "A hand line on the account of a tax names it.",
+      "file": "db/migrations/0304_supplier_tax.sql",
+      "original": "  IF NOT EXISTS (SELECT FROM platform.ledger_account_bindings b WHERE (b.tenant_id, b.environment_id, b.company_id, b.account_id) = (t, e, company, account)",
+      "replacement": "  IF typed IS NULL AND line->>'taxUse' IS NULL OR NOT EXISTS (SELECT FROM platform.ledger_account_bindings b WHERE (b.tenant_id, b.environment_id, b.company_id, b.account_id) = (t, e, company, account)",
+      "test": {
+        "files": ["test/postgres/supplier-tax-journal.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-tax-journal.test.ts",
+          "name": "what is missing is said in words",
+          "expected": "succeeded"
+        }
+      ]
+    },
+    {
+      "name": "t7a-hand-use-kept",
+      "claim": "What a hand line is for is kept with the entry.",
+      "file": "db/migrations/0304_supplier_tax.sql",
+      "original": "WHERE l ? 'taxUse';",
+      "replacement": "WHERE false;",
+      "test": {
+        "files": ["test/postgres/supplier-tax-journal.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-tax-journal.test.ts",
+          "name": "2.00 paid on tax A, and 3.00 claimed back",
+          "expected": "tax-a payment"
+        }
+      ]
+    },
+    {
+      "name": "t7a-journal-only",
+      "claim": "The tax fields go on a journal posted by hand and on nothing else.",
       "file": "packages/customization/src/apply/declare-journal-tax.ts",
-      "original": "    !isTenantId(String(entity.entityId))\n  )",
-      "replacement": "    (!isTenantId(String(entity.entityId)) && false)\n  )",
+      "original": "if (!journalsWithoutTax(authored).some((one) => one.entityId === entity))",
+      "replacement": "if (false)",
       "test": {
         "files": ["test/unit/declare-journal-tax-customize.test.ts"]
       },
       "kills": [
         {
           "file": "test/unit/declare-journal-tax-customize.test.ts",
-          "name": "declareJournalTax refuses a record type the owner did not build",
-          "expected": "\\+ 'applied'"
+          "name": "declareJournalTax refuses what is no journal, and a second time",
+          "expected": "TODO"
+        }
+      ]
+    },
+    {
+      "name": "t7a-closed-in-the-real-sign-in",
+      "claim": "The real sign-in never opens the journal change.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "  'declareJournalTax',\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "every change kind is openable, waits for its own review or is never opened, and SQL holds the same closed list",
+          "expected": "a new change kind must be put on one of the three lists"
+        }
+      ]
+    },
+    {
+      "name": "t7a-bill-and-credit-together",
+      "claim": "A supplier bill never bears tax without the credit for its goods.",
+      "file": "packages/canonical-model/src/open-item-returned-goods.ts",
+      "original": "taxed.has(own.entityId) !== bills.some((bill) => taxed.has(bill.entityId))",
+      "replacement": "false",
+      "test": {
+        "files": ["test/unit/supplier-tax-design.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/supplier-tax-design.test.ts",
+          "name": "a bill has no tax without the credit for its goods",
+          "expected": "TODO"
         }
       ]
     }

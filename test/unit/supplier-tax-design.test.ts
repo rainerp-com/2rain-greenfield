@@ -5,6 +5,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import { bindOpenItems } from '../../packages/canonical-model/src/open-item.js';
 import { salesTaxForms } from '../../apps/web/src/customize-sales-tax-form.js';
 import {
   applyCustomizationPatches,
@@ -100,4 +102,22 @@ test('the journal names a tax on its lines, once', () => {
     { kind: 'declareJournalTax', entity: JOURNAL } as CustomizationPatch,
   ]);
   assert.match(JSON.stringify(again), /CUSTOMIZE_JOURNAL_TAX_INVALID/u);
+});
+
+test('a bill has no tax without the credit for its goods', () => {
+  const alone = applyCustomizationPatches(design.before, [
+    {
+      kind: 'declareDocumentTax',
+      schemaVersion: 'v6',
+      entity: BILL,
+    } as CustomizationPatch,
+  ]);
+  assert.ok(alone.status === 'applied', JSON.stringify(alone).slice(0, 500));
+  const bound = bindOpenItems(
+    normalizeApplicationPackage(structuredClone(alone.authored) as never),
+  );
+  assert.match(
+    bound.status === 'refused' ? bound.message : bound.status,
+    /have sales tax together or not at all/u,
+  );
 });

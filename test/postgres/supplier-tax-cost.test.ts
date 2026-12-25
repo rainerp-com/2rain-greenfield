@@ -1,4 +1,4 @@
-// postgres-suite: postgres-900 (estimate 90 s)
+// postgres-suite: postgres-487 (estimate 90 s)
 /**
  * SALES-TAX-T7A on PostgreSQL: a supplier's cost bill with tax, ours and as the
  * supplier printed it. Every rate is invented (helpers/supplier-tax-world).
