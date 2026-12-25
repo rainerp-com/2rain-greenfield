@@ -263,6 +263,8 @@ export function preparedBillsWork(
       );
     return { ...read.cells };
   };
+  /** Turns of which a page took too long, until the slow record is found. */
+  const slowAhead = new WeakSet<RequestRuntimeView>();
   return {
     kind: PREPARED_BILLS_KIND,
     due: {
@@ -282,11 +284,13 @@ export function preparedBillsWork(
         const unknown = new Set<string>();
         let cells: Record<string, ChargeSoFar> = {};
         try {
+          if (slowAhead.has(view)) throw new TooSlow('One by one.');
           cells = await withinLimit(PAGE_LIMIT_MS, () =>
             chargesOf(view, companyId, quoteQueryId, records),
           );
         } catch (error) {
           if (!(error instanceof TooSlow)) throw error;
+          slowAhead.add(view);
           // SEVERAL-UNITS-1: one of them takes long. It is listed by name: its
           // own step has a time of its own, and those behind it go on. The day
           // is part of the cause, so tomorrow it is looked at again.
@@ -304,6 +308,8 @@ export function preparedBillsWork(
             } catch (again) {
               if (!(again instanceof TooSlow)) throw again;
               unknown.add(recordId);
+              // Found; what is left of the turn goes page by page again.
+              slowAhead.delete(view);
             }
           }
         }

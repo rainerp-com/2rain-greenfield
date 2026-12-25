@@ -2,7 +2,7 @@
 
 Status: BUILDING (code complete; last suites running)
 CI tier: pending full
-Branch `packet/SEVERAL-UNITS-1`, with `packet/BATCH-270` 7d5a73a14 merged. Critical: money. Built: slices 1, 2a and 2b, which go live together. Not built: 3 (kind beside name for stock, waits for the lost-unit lanes) and 4 (the rhythm follows the customer). Trades: rental yards, tool cribs, loan units of repair shops, events. No trade word stands in the code.
+Branch `packet/SEVERAL-UNITS-1`, with `packet/BATCH-270` 7d5a73a14 and `packet/BATCH-273` cc216395a (it holds 271 and 272) merged. Critical: money. Code review: ACCEPT at 438940067. Built: slices 1, 2a and 2b, which go live together. Not built: 3 (kind beside name for stock, waits for the lost-unit lanes) and 4 (the rhythm follows the customer). Trades: rental yards, tool cribs, loan units of repair shops, events. No trade word stands in the code.
 
 ## What it is
 1. **A price on a line.** The price form and the rate plan form take a line. Dates, booking and stage are the line's; customer and currency are its record's (`bindings.drafts.within`, reader 227). A rule without it keeps its bytes.
@@ -13,14 +13,14 @@ Branch `packet/SEVERAL-UNITS-1`, with `packet/BATCH-270` 7d5a73a14 merged. Criti
 6. **Billed one way:** a time price on lines is refused beside "Bill lines", beside "Bill time" when the line books a person, and beside agreed days of the order itself, in whatever order they are added.
 
 ## The one order of locks, proved with two connections: ALL SIX HOLD (`two writers of one order`, 15 checks)
-Coverage of the ORDER, then of each unit by ID; the draft; the order, then its lines by ID; every booking in ONE call; agreed prices last. Generate, Issue, Void and Return alike.
+Coverage of the ORDER, then of each unit by ID; the draft; the lines by ID, then their order (ADR-0094 point 9, as everywhere); every booking in ONE call; agreed prices last. A return, and an edit of a line on an order with totals, beside the real Generate and the real Issue: each in its turn, PostgreSQL ends none.
 | | Holds | The same done wrong |
 |---|---|---|
 | 1 Two Generates | the second waits, one draft, 720.00 | without the order's row: two drafts |
 | 2 Two Issues sharing both units | the second waits, then goes on | one unit at a time, or a price lock between: PostgreSQL ends one (40P01) |
 | 3 Issue beside the next period's run | one waits, both finish | as 2 |
 | 4 Return or exchange of a unit | waits; the bill has the old use whole or the new | the cursor differs, so an old bill is refused |
-| 5 Edit, add, remove, copy lines | they wait or go beside it; a new line is for the next press | a line held before its order: 40P01 |
+| 5 Edit, add, remove, copy lines | they wait or go beside it; a new line is for the next press | the order held before a line that is there: 40P01 |
 | 6 Void, and a price agreed on a unit | a Void is seen whole when all is read in one statement | unit by unit: half of it; price before coverage: 40P01 |
 
 ## Exact figures on PostgreSQL
@@ -32,8 +32,10 @@ Coverage of the ORDER, then of each unit by ID; the draft; the order, then its l
 | a deposit of the order beside two units | 200.00 + 270.00 + 450.00 on one draft |
 | 28 days ahead with 12 %, back on day 22, found out later | 1,680.00 billed, 224.00 given back, of that unit alone |
 | 60 units, 28 days | 151,200.00 |
+| 720.00 issued, voided and not billed again, then a third unit for 2 days | 180.00, and the page says 180.00 |
+| 40 % of an agreed 1,000.00 beside a deposit and two units | 400.00 and 920.00 on two drafts; issued, voided both ways, billed again: once each |
 
-**60 units on one order**, on this sandbox with other suites beside it: page 11 s, list 10 s, preview 15 s, press 17 s, Issue 3 s, daily run 66 s for its list and its item, each of which has a limit of 60 s. Before the reads were shared the preview took 65 s and the run hit its limit. 120 lines and 600 periods in one press are the most; beyond that it is refused in words, never cut.
+**60 units on one order**, on this sandbox with other suites beside it: page 11 s, list 10 s, preview 15 s, press 17 s, Issue 3 s, daily run 66 s for its list and its item, each of which has a limit of 60 s. Before the reads were shared the preview took 65 s and the run hit its limit. An order whose figure takes longer than 12 s is listed by name and billed by its own step; those behind it go on. 120 lines and 600 periods in one press are the most; beyond that it is refused in words, never cut.
 
 ## Test it yourself
 1. Customize: a record type "Orders" with a lines table "Units", dates on the lines, "Units" books a thing you own. Add a price rule and choose "Units" as what is billed; the form says who pays is of the Orders.
@@ -43,22 +45,27 @@ Coverage of the ORDER, then of each unit by ID; the draft; the order, then its l
 
 ## Controls (`test/evidence/SEVERAL-UNITS-1.expected-red.json`, 16, each run red for its named reason and restored)
 `su-`: order-row-first, use-held-together, two-cursors, billed-unit-never-left-out, stage-of-a-line, taken-back-comes-off, removed-line-comes-off, issued-line-stays, customer-stays, lines-billed-one-way, person-billed-one-way, days-billed-one-way, sum-is-whole, closed-in-sign-in, closed-in-sql, units-need-the-prices.
-Older ones only follow functions restated here (11, in APPROVE-BY-AMOUNT-1, BATCH-266, BATCH-268, BOOKING-1, CLOCK-FIX-1, LINK-DAYS-1, PREPAID-SPREAD-1, ROLE-CHOICES-1): the file they name is 0304 now; not run again.
+Older ones: 16 name 0325 now, which holds the live text of the functions restated here; not run again. Eight in `billing-generate.ts` follow the changed text and ran red again: bb1b2-use-cursor-fence-removed, rf1-preview-writes, rb1-periods-on-one-draft, bm1- (5). Two outside the five areas are deleted, their tests stay: batch-258-press-asks-for-a-second-connection, invoice-words-rates-name-nothing.
 
 ## Gates
 Running.
 
 ## Not verified / gaps
 - No page was clicked in a browser; full CI has not run.
-- The time of the daily run for 60 units is near its limit on a slow machine: scheduled work decides every right anew, by design. More than about 60 units still out on one order: press by hand.
+- 120 units on one order were not measured.
 - Units that are stock are not booked by kind beside a name (slice 3); payment rhythm by customer is slice 4.
 
 ## Decisions
-- The migration is `0325_several_units`, not 0310: the runner refuses a gap in the numbers. The join renumbers. It adds one read (`billing_used_units`) and restates `billing_prepare_runs`, `staff_member_closed_part`, `staff_part_waits`, `booking_projection` and `booking_usage_owner` from their last texts; the last two only read the released design once instead of twice.
+- The migration is `0325_several_units`, the next free number behind 273. It adds one read (`billing_used_units`) and restates `billing_prepare_runs`, `staff_member_closed_part`, `staff_part_waits`, `booking_projection` and `booking_usage_owner` from their last texts; the last two only read the released design once instead of twice.
 - Within one press the lines share the reads that are the same for all (prices of one rule and customer). Every booking is compared again under its lock before anything is written.
 - The stages a line is billed in are those its booking rule names and what follows them, as BOOKED-STAGES-1 does for a record; the owner reads them before the yes. Without such a rule every stage is billed.
 - Closed for signed-in owners until its own review, in the worker and in SQL; no name opens it.
 - No new role, permission, account or tax rule. A line takes the tax code of its own charge.
 
+## Beside 271 to 273 (`several-units-joined`)
+What a void let go is kept for each unit, stops no other one, and the refusals name the true way out. Shares and units never join or take each other's draft. Closing asks once. A renewed charge goes on from the line of its own unit. No step of another press removes a line, agrees a price or generates charges; a test holds that list, because such a step would have to take the coverage rows first.
+
 ## Filed
+- "Generate its charges on the record first" is said for a line with more than 60 periods; the press is on the order. A line whose booking was cancelled is called "not handed over yet". A monthly fee of the order beside unit prices is refused too.
+- A price rule of the order itself without its dates stops the press of the whole order, in words.
 - A stage that leads back to the booked one (reopen) is not billed, for a line as for a record today; the owner reads it beforehand.
