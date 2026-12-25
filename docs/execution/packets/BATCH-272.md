@@ -1,6 +1,6 @@
 # BATCH-272 — the tax pieces joined, and one last text of each function they share
 
-Status: BUILDING (all pieces joined; the last gates are running)
+Status: BUILDING (all pieces of both batches joined; 271's review repairs and the last gates follow)
 CI tier: pending full
 Branch `packet/BATCH-272` from `packet/BATCH-270` `8622e48a0`; batch 270 merged up to `f68c14308`, batch 271 at `081c3616a` (the second join). Integrator lane. Both batches land as one pull request from this branch; batch 271 keeps its own record. The three `-try` branches are not to be merged.
 
@@ -54,7 +54,7 @@ Migrations 0317 to 0322 and readers 232, 233 stand behind 271's. One function is
 | Open bills brought in | 1,500.00 and 450.00: no rule asked, no tax kept, the report stays, also after the Void | `batch-272-opening` |
 | One payment for several taxed bills | 110.00 + 57.00 = 167.00 with one yes; the payment entry has two lines and no tax | `batch-272-monthly` |
 | A journal with tax that repeats | the tax is not copied, the page says so, and the draft is not posted before a person fills it in | the same |
-- **Fault found and cured:** that page named the two fields by their internal IDs. `stepFieldLabels` knows the fields of a form's lines now.
+- **Fault found and cured:** that page named the two fields by their internal IDs. `stepFieldLabels` knows the fields of a form's lines now. A wording, so a test and no control.
 - **Margin:** it reads line amounts, so what was billed before tax. Income over months counts when it is billed, not when it is earned.
 - **Shares and months:** a share drafts a line without months; a person types them on that line, so a later share starts only its own.
 
@@ -65,7 +65,7 @@ T7A: no. A supplier's bill and its credit for goods were refused with any tax; n
 Compared kind by kind with batch 270: `declareDocumentTax` (T7A, T4A), the new `declareJournalTax` (T7A) and their names in `changeSet`. One new offer in Customize: "Tax on journal lines" (T7A). Release, prompt and the approver's text did not move.
 
 ## Controls
-- **Run red and restored here:** `b272-payment-told-from-claimed-back`, `b272-reversal-means-its-entry`, `b272-income-months-open-in-sign-in`, `b272-income-months-open-in-sql`, `t8-hand-not-collected`.
+- **Run red and restored here:** `b272-payment-told-from-claimed-back`, `b272-reversal-means-its-entry`, `b272-income-months-open-in-sign-in`, `b272-income-months-open-in-sql`, `b272-untaxed-line-shown-as-taxed`, `b272-printed-tax-does-not-hold-the-code`, `t8-hand-not-collected`, `t5-the-post-asks`.
 - **For GitHub, new:** all of SALES-TAX-T7A (17), T8 (33), T4A (30), T5 (28), JOB-MARK-1 (5). T8's were to be run on the joined tree: only the one above was.
 - **For GitHub, changed or re-pointed (113):** every entry that names a file 0317 to 0322, and `batch-258-shard-in-no-job`.
 
