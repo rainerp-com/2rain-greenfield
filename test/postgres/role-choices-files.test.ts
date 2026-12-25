@@ -305,7 +305,7 @@ test(
               roleKey: 'technician',
               label: 'Technician',
               applicationPermissions: [`${NS}permission.${ERRAND}_read`],
-              choices: ['openFiles', 'addFiles'],
+              choices: ['addFiles', 'openFiles'],
             },
           });
           await f.live({
