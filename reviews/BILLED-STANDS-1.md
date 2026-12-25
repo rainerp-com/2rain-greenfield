@@ -1,5 +1,42 @@
 Verdict: REVISE
-f134ce20346926ad2c0d2e6aca43546dffd51406
+4b298142803baf6d1de36e003f20ac168022fdf8
+
+# Round 2
+The difference f134ce203..4b2981428, by reading; no suite was run. `billedMove` was called again in a scratch copy (called). The six blocking points of round 1 are repaired where they were found, and no new refusal is wrong. Two things are left: one of the repairs lets unbilled work go against the owner's own rule, and what the packet now lets through passes in silence. Both repairs are small.
+
+## The six points
+1. Machine and customer: gone. Only a link of which the rule needs at least one, or `whileLinked`; the customer of the bills never. Lend, give back and retire tested after a billed 150.00.
+2. Order of stages: gone. The five designs, with and without marks, in a unit table; called again with others (a hire back from Returned to Out, a pause at the first stage): free. What is still held is plain: unfinished work, to a stage every way goes through.
+3. Live work: gone in all three places; 8,000.00 with a rule that lists one stage; the only finished one is held.
+4. Draft, Cancel, Issue: gone, also for clocked time and without stages; the state is read FOR SHARE before the work is asked for, both races tested. Credit notes store neither fence nor hold, so a credit for a cancelled job is still issued. Cancel warns of the draft.
+5. Fixed price with parts: closes. See blocking 1.
+6. Rights: one list of each kind of bill that holds the shares. Tested with 1,200.00.
+
+## Blocking
+**1. "Parts are billed" is switched off as soon as an agreed price is typed, also when nothing at all is billed.** parts-out.ts, `covered` (about line 134), asks only whether a line with an agreed amount above zero exists.
+- An owner's rule: "Close waits until its parts are billed". Order at 150.00 agreed, parts of 54.00 shipped, nothing billed. Before this packet Close was refused with 54.00. Now it is accepted: no share exists, so `restOf` finds nothing to ask (it starts from issued shares), and the parts count as covered. 150.00 is never billed, against a rule the company wrote. The ordinary warning before Confirm speaks only where no action leads back from Closed, and never on a board, by the assistant, a step or a workflow.
+- The new test issues the 150.00 first, so it does not see it.
+- Repair: covered only when a share of the agreed price is issued and stands (then the rest is asked for by claim 2). Else the condition stays unmet and says "bill the agreed price first" with that button, not the parts' button. Test: 150.00 agreed and nothing billed is refused; 40 % asks; 100 % closes; and the same after the only bill is voided.
+
+**2. What is now let through is told to nobody.** RULE J says a guess refuses nothing. It does not say that a known amount passes without a word, and `restAsked` answers `none` before it looks (billed-stands.ts, `billedMove(own, move) !== 'closes'`).
+- Part, Work, Closed, with "Open again", no marks (called: null). 800.00 of 2,000.00 is billed, Close: no question. `moveBillStopWarning` says nothing either: it speaks only when `billStop(to)` is a dead end, and "Open again" makes it none. MAKE 37 is back for every design without a success mark.
+- Quote, Agreed, Closed, with "Back to quote", no "in progress" mark (called: null, also with Closed marked success): 3,200.00 is issued, the job is a quote again, and nothing is said (MAKE 39).
+- Repair, no refusal and no question: on the review page before the yes, beside the other warnings, the same figures as one sentence, "Not billed yet: CAD 1,200.00 of South (40 % is billed)" for any move into a stage where the agreed price is not billed, and "Issued bill B-000004 stands on this record" for a move to the first stage; "You can still confirm", under the same rights. The approver who reads the stages should also be told that the marks "in progress" and "success" decide this. A test for each with the amount.
+
+## Smaller points
+1. `billStop` now counts a stage that only cancelling actions lead to as cancelled, also with a way back; `billStagesOf` (canonical-model/bill-stages.ts, line 93) still asks `isCancelledEnd`. The approver, the billing forms and a customer merge (record-merge-owed.ts, line 191) therefore call a stage billed in which the button bills nothing. Use `isCalledOff` in both, and name in the record that a button without stages stops billing there (a cancellation fee in "Cancelled" with "Bring back").
+2. Work on a draft from before the agreed price: the record says "pressing the button takes the draft's lines off", but beside an agreed price that button is not on the page. A draft of 54.00 is issued beside 150.00. Leave the button there while it has lines on a draft, or say that they are removed by hand.
+3. The read by the record's own lines and the index on `sources` is right, but the 50,000 claims asked for are not measured; write the figure.
+4. An unfinished job archived with 50.00 issued, engine moves, and a purchase order with a supplier's bill are named now; so is rent on a cancelled order.
+5. All nine smaller points of round 1 are otherwise done: words of the ways out, the record's name at Issue, relinking with test and control, credit advised only where it exists.
+
+## Controls
+All 21 match their text exactly once; the re-pointed ones of BILL-LINES-STAGE-1 and INVOICE-WORDS-1 too. Add one for blocking 1.
+
+## For the join
+As in round 1. Also: `held`, `beside` and the withdrawal in docgen-bill.ts meet SECTIONS-ONE-BILL-1; Cancel's warning about drafts and Issue's new refusal meet LOOSE-ENDS-271 (docgen-time.ts).
+
+# Round 1 (at f134ce20346926ad2c0d2e6aca43546dffd51406, REVISE)
 
 Full review of BILLED-STANDS-1 (Critical: money, moves of every record type), own diff 50bda0f31..f134ce203. By reading only: no suite was run. The pure functions `billedMove` and `restsOn` were called in a scratch copy with the designs named below; results marked (called). Files: BM = packages/canonical-model/src/billed-moves.ts, BS = packages/postgres-provider/src/billed-stands.ts.
 
