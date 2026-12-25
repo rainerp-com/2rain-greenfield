@@ -1,7 +1,35 @@
-Verdict: REVISE
-6a698a30b1e403734ddabddff9541f8d8f698534
+Verdict: ACCEPT
+d9720b50858b8306325480d8e59479b7f5f6deab
+
+# Round 5
+The difference 6a698a30b..d9720b508, by reading; no suite was run. The blocking point of round 4 is done. Nothing blocking is left; two sentences for the record are named below and ride the joined batch.
+
+## The blocking point of round 4: DONE
+billed-stands.ts, `restOf`, the filter `open`: a line of a belonging record of which nothing is billed counts only where the stage is not cancelled, not marked Blocked, and is named by a button of the agreed price (`at?.includes(state)`) or marked Success. In PROOF-2's section, whose button names In work and Done:
+- North 8,000.00 and South 2,000.00 billed in full, Extra 700.00 in Declined (Blocked, with "Ask again"): not counted. Nothing is asked and the project closes.
+- Extra in Waiting (neither named nor Success): not counted.
+- Extra in Approved (Success), nothing billed: "CAD 700.00 of Whole Extra" is asked for.
+The new test in billed-stands.test.ts goes through all three with these amounts, and the last press closes the project.
+
+## RULE J
+- No design gains a refusal: the new filter only takes away from the old one, line by line. The record's own lines, the lines billed in part, `isFinished` for the moves and the locks are untouched.
+- Refusals lost against round 4: only of belonging records in a stage the design says nothing about (no mark, not named by the button; also where the button names no stages), and in a Blocked one. Before this packet none of them was refused either, so live work loses nothing.
+
+## Words: DONE
+"stays billed" and "stay billed" (billed-moves.ts, `stays`), with both tests; no "stays owed" is left in these sentences. The record names 150.00 and 32.00: asked on the page, refused on a board, by a step and by an automation; and which stages of a belonging record count.
+
+## Tests and controls
+Nothing is weaker: the two changed expectations follow the new words only. All 675 controls on the files this packet touches match exactly once, the new one too; its message and its test's name stand once in the test.
+
+## Left, words only
+1. The record: a section in an unmarked stage that the button does not name, for example "Finished" without the mark Success, with 2,000.00 of which nothing is billed, beside another section that is billed. The project closes and this amount is neither asked for nor told. Right not to refuse it (RULE J); say it under "Not held, listed", with the cure: mark the stage Success or name it in the button.
+2. The record: two buttons that bill the same line in shares from two amount fields were not checked (round 4); such a line might be named twice.
+
+## For the join of batch 271
+As in round 4. MAKE 37 of PROOF-2 (`closedWhenBilled`) should now go through, by reading; run it at the joined tip.
 
 # Round 4
+Round 4 was read at 6a698a30b1e403734ddabddff9541f8d8f698534 (REVISE).
 The difference 27aa63844..6a698a30b, by reading; no suite was run. The stage rules were called as pure functions in a scratch copy. 6a698a30b is 551d24dac plus one commit to the controls. The open point of round 3 is done for the record that is moved, and done wrongly for what belongs to it: one new blocking point, with a small repair.
 
 ## The open point of round 3
