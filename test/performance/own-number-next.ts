@@ -159,6 +159,7 @@ withEphemeralPostgres(
       await timed('the reading of the old records, and one of them', () =>
         press(1),
       );
+      await timed('one part: the reading, and 25 of them', () => press(25));
       const pressed = await timed('one press of “Give numbers”', () => press());
       console.log('it gave', typeof pressed === 'object' && pressed.given);
       await timed('20 people at once, all of them', () =>

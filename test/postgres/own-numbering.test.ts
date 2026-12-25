@@ -122,8 +122,15 @@ test('records an owner builds number themselves', { timeout: 900_000 }, (t) =>
     };
     const offered = async (company?: string) =>
       words(await (await fetch(giveUrl(company), { headers: MANAGER })).text());
-    const give = async (key: string = randomUUID(), company?: string) =>
-      words(
+    let form: Record<string, string> = {};
+    const give = async (key: string = randomUUID(), company?: string) => {
+      // A page with nothing to give has no form: then the last one is sent
+      // again, as from a second tab.
+      const shown = numbersForm(
+        await (await fetch(giveUrl(company), { headers: MANAGER })).text(),
+      );
+      if (shown.numbersRelease) form = shown;
+      return words(
         await (
           await fetch(giveUrl(company), {
             method: 'POST',
@@ -133,16 +140,13 @@ test('records an owner builds number themselves', { timeout: 900_000 }, (t) =>
               'content-type': 'application/x-www-form-urlencoded',
             },
             body: new URLSearchParams({
-              ...numbersForm(
-                await (
-                  await fetch(giveUrl(company), { headers: MANAGER })
-                ).text(),
-              ),
+              ...form,
               numbersKey: key,
             }).toString(),
           })
         ).text(),
       );
+    };
     const blank = (ids: readonly string[]) =>
       w.pool.query(
         `UPDATE north_star_module."${place.name}" SET "${place.column}" = NULL WHERE record_id = ANY($1::uuid[])`,
