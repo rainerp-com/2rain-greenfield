@@ -21,7 +21,7 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 | FIRST-PAGE-1 | 271 | in review, second round (four small repairs); try its conflicts on the -try branch now |
 | SALES-TAX-T4A | 272 | CODE ACCEPTED at d93cba36c (round 3); only controls, gates and the record are still missing: merge it on the -try branch now, onto packet/BATCH-272 once its record is filled in and the table says ACCEPTED |
 | SALES-TAX-T7A | 272 | ACCEPTED at 4fbc67939; two one-line repairs, controls and record follow: join the code now, take the newest commit by Claude again when its record says BUILT |
-| SALES-TAX-T8 | 272 | in review, second round |
+| SALES-TAX-T8 | 272 | CODE ACCEPTED at ccbf54d42 except one sentence (tax-report.ts:76, its lane replaces it now): join it, take the newest commit by Claude again before the end |
 | SALES-TAX-T5 | 272 | in review, second round (three small repairs); keep it on the -try branch; its control t5-credit-follows-its-invoice must point at T7A text |
 | JOB-MARK-1 | 272 | BUILT at 3ecc7dd54, in review, first round; try its conflicts and its last function texts on the -try branch now |
 ## Crossings, each with a joined test
@@ -50,3 +50,5 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 - FIRST-PAGE-1: readers 227/228 and shards 488/489 clash with SMALL-GAPS-271 and BUDGET-CHARTS-1; one joined test: a linked view of SMALL-GAPS-271 on a first page.
 - staff_member_closed_part is restated by BUDGET-CHARTS-1, SMALL-GAPS-271 and MADE-PLAN-1: ONE last text with all rows, else the last one opens the others' closed parts in the real sign-in; a joined test names every closed part.
 - TAKEN-LINE-1 at the join: with DROP-SHIP-1 `direct` is also needed in line-stock-out.ts and holdSavedLine, where git shows NO conflict, and "what arrives is free stock" is false for direct lines; with WAITING-STOCK-1 the order is settleArrivedHolds, holdSavedLine, passOn; with BILLED-STANDS-1 keep both warnings and both helpers; with MONEY-ASKS-1 Cancel shows both questions; with SHOP-STOCK-1 a pick list may meet a job that is only partly held: joined test.
+- Batch 272 with SALES-TAX-T8: keep try2's column "Tax to claim back, entered by hand"; T7A itself must refuse a credit booked on another account than its bill's; T8's controls name the migration FILE (rename with the number); composition-root.ts: taxReport last in the demo block; recount CLASSIFIED and the learn-tour buttons; run the five tax-report* PostgreSQL files, tax-report-page, batch-272-joined, batch-272-rules-proofs and T8's 28 controls on the joined tree.
+- Migrations: batch 271 holds 0304 to 0310 today; batch 272 lands second and starts after 271's last number.
