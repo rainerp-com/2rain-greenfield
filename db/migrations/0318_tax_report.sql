@@ -74,6 +74,14 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF since_day > through_day THEN RETURN '{"kind":"wrongDays"}'; END IF;
   storage := north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.storage-target');
   queries := north_star_internal.tax_report_queries(released);
+  -- A name is looked up in both lists for every row (ledger_visible_source). Only the entries and words it reads are
+  -- kept: with the whole design, 500 names on paper took longer than a report may.
+  storage := jsonb_build_object('entities',(SELECT coalesce(jsonb_agg(jsonb_build_object('entityId',i->'entityId','legalEntity',i->'legalEntity',
+      'physicalTableName',i->'physicalTableName','recordIdentity',i->'recordIdentity','archive',i->'archive')),'[]')
+    FROM jsonb_array_elements(storage->'entities') i WHERE i#>>'{legalEntity,familyClassification}'='entityOwned'));
+  queries := jsonb_build_object('queries',(SELECT coalesce(jsonb_agg(jsonb_build_object('permissionId',i->'permissionId','sourceEntityId',i->'sourceEntityId',
+      'queryType',i->'queryType','tier',i->'tier','lifecycle',i->'lifecycle','legalEntityScope',i->'legalEntityScope','filter',i->'filter')),'[]')
+    FROM jsonb_array_elements(queries->'queries') i WHERE i->>'queryType'='get' AND i->>'tier'='q0' AND i->>'lifecycle'='active' AND NOT (i ? 'readModel')));
   WITH lines AS MATERIALIZED (
     -- Every line of every tax account in the period, above zero on its normal side.
     SELECT x.entry_id,x.entry_number,x.accounting_date AS day,x.entry_kind,x.reason_code,x.source_type_id,x.record_id,

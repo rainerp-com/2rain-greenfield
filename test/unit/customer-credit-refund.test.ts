@@ -1021,6 +1021,7 @@ test('the two Builder panels share one saved-design read only for the same snaps
     const memo = new Map<string, Promise<unknown>>();
     return {
       policyVersion: '1',
+      openingRead: () => undefined,
       memo<T>(key: string, load: () => Promise<T>) {
         if (!memo.has(key)) memo.set(key, load());
         return memo.get(key) as Promise<T>;

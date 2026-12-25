@@ -33,6 +33,7 @@ for (const [name, run] of [
   ['S37, S38: Complete does not bill, Void does not wait', noStep],
 ] as const)
   test(`CANNOT BE SET UP ${name}`, run);
+test('S3 one of several texts, of those that may be empty', oneOfSeveral);
 
 test('S3: at least one of several texts', oneOfSeveral);
 

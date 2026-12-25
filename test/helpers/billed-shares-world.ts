@@ -324,7 +324,7 @@ export async function sharesWorld(
           `SELECT platform.open_item_supply_lines(s.supplier, 'test', gen_random_uuid(), jsonb_build_array(jsonb_build_object(
                'legalEntityId', s.legal_entity_id, 'itemId', s.item_id, 'lineId', gen_random_uuid(),
                'lineRevision', s.line_revision, 'counterpartyId', s.counterparty_id, 'currency', s.currency,
-               'supplyKey', s.supply_key || 'again', 'sources', s.sources, 'consumeOnce', true,
+               'supplyKey', left(s.supply_key, -1) || ',"again"]', 'sources', s.sources, 'consumeOnce', true,
                'earnedThrough', s.earned_through::text, 'shareLineId', s.share_line_id,
                'shareFrom', (SELECT sum(share_percent) FROM platform.open_item_supplied_lines
                  WHERE share_line_id = $1 AND released_at IS NULL),

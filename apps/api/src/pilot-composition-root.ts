@@ -44,6 +44,7 @@ import { documentSendReader } from '../../../packages/postgres-provider/src/docu
 import { openItemVoids } from '../../../packages/postgres-provider/src/open-item-voids.js';
 import { stockNumberTraceRead } from '../../../packages/postgres-provider/src/stock-number-trace.js';
 import { dailyStockScreens } from '../../../packages/postgres-provider/src/daily-stock-screens.js';
+import { STOCK_PARTS_SHOWN } from '../../../packages/postgres-provider/src/lot-expiry-screens.js';
 import { stockNumbersRead } from '../../../packages/postgres-provider/src/stock-numbers-read.js';
 import { stockTrackingScreens } from '../../../packages/postgres-provider/src/stock-tracking-screens.js';
 import { supplierCreditsWaiting } from '../../../packages/postgres-provider/src/supplier-credits-waiting.js';
@@ -560,7 +561,8 @@ export async function createPilotApplication(options: {
           options.identityCa,
           chat?.signedOut,
         ),
-        readSnapshot: (work, opts) => withReadSnapshot(pool, work, opts),
+        readSnapshot: (work, opts) =>
+          withReadSnapshot(pool, work, { ...opts, opening: STOCK_PARTS_SHOWN }),
         requestWork: createRequestWorkProbe(),
         pageFailed: goLiveProbe(pool, service),
       },
