@@ -40,19 +40,20 @@ Smallest repair: for one that is not seen, one sentence whatever its stage ("Som
 4. A follower whose own rule refuses (an open booking, clocked time) stops the first record's save, with that rule's words. Allowed in this slice; for hire it will be asked for soon.
 
 ## For the join
-- **Reader 234 is taken** by HELD_PRICE in BATCH-273; 235 is claimed by BATCH-273, PLAN-DATES-1 and CUSTOMER-TERMS-1. Shards 540 to 544 are taken by all of them (273 to 553, SEVERAL-UNITS-1 to 556). No migration here.
+- **Reader 234 is taken** by HELD_PRICE in BATCH-273; 235 is claimed by BATCH-273, PLAN-DATES-1 and CUSTOMER-TERMS-1. Shards from 540 on are used by 273 (to 553), SEVERAL-UNITS-1 (to 556), CUSTOMER-TERMS-1 (to 543) and PLAN-DATES-1 (540). No migration here.
 - **`document-generation.ts` with SEVERAL-UNITS-1: a real conflict of rules, not of text.** Both gave `header()` a fourth argument `line`. There a line carries the button that gives unused time back; here every button on a line but "one record, once" is refused before that is asked. Joined carelessly, that credit button on a line is refused. Both must pass, with one test for each.
 - `semantic-operation-gateway.ts`: 273, SEVERAL-UNITS-1, CUSTOMER-TERMS-1 (other places than `invoke`; `issueInvocation` has a fifth argument here).
-- `module-runtime-interpreter.ts`: 273 and SEVERAL-UNITS-1 (also at the line fill, where point 1b is repaired), PLAN-DATES-1 (the work plan only). `serving-gateways.ts`: 271, 273, SEVERAL-UNITS-1.
-- `surface-runtime.ts`, `document-editor.ts`, `plain-refusals.ts`: 271, 273, SEVERAL-UNITS-1. Look at the confirmation page and at the removal of an order's line, which there also takes off draft invoice lines.
+- `module-runtime-interpreter.ts`: 273 and SEVERAL-UNITS-1 (also at the line fill, where point 1b is repaired), PLAN-DATES-1 (the work plan only). `serving-gateways.ts`: 273, SEVERAL-UNITS-1.
+- **BATCH-271 and BATCH-272:** the base holds most of both. What came after it meets this packet only in `module-runtime-interpreter.ts`, `part-pairs.json` and `staff-kind-fields.json`.
+- `surface-runtime.ts`, `document-editor.ts`, `plain-refusals.ts`: 273, SEVERAL-UNITS-1. Look at the confirmation page and at the removal of an order's line, which there also takes off draft invoice lines.
 - New in 273 and SEVERAL-UNITS-1: every new press that moves a stage of an owner's type or makes such a record belongs to point 1. `billed-stands.ts` changed; `billedLines` is used here.
-- `link-set-dependents.ts`: 271, PLAN-DATES-1. `normalize.ts`, `schemas.ts`, `compiler.ts`, `role-reads.ts`, `taken-titles.ts`: 271. `document-posting-engines.ts`: 271, 273, SEVERAL-UNITS-1, CUSTOMER-TERMS-1. `projections.ts`: 271, 273, SEVERAL-UNITS-1.
-- Lists that all of them touch: `reader-rungs.ts`, `staff-review-kinds.ts`, `change-kinds/index.ts`, `change-member.ts`, `patch.ts`, `render.ts`, `targets.ts`, `apply/shared.ts`, `package.json`, `ci.yml`, `run-matrix.sh`, `reachability-producers.ts`, `block-pairs.ts`, `part-pairs.json`, `staff-kind-fields.json`, the evaluation cases and the assistant's list. BATCH-272 meets it only in `staff-kind-fields.json`.
+- `link-set-dependents.ts`: PLAN-DATES-1. `document-posting-engines.ts`: 273, SEVERAL-UNITS-1, CUSTOMER-TERMS-1. `projections.ts`: 273, SEVERAL-UNITS-1.
+- Lists that most of them touch: `reader-rungs.ts`, `staff-review-kinds.ts`, `change-kinds/index.ts`, `change-member.ts`, `patch.ts`, `render.ts`, `targets.ts`, `apply/shared.ts`, `package.json`, `ci.yml`, `run-matrix.sh`, `reachability-producers.ts`, `block-pairs.ts`, `part-pairs.json`, `staff-kind-fields.json`, the evaluation cases and the assistant's list.
 - The files were compared by name and by their changes against f55ba1a51; no merge was tried.
 
 ## Filed
 - "Doors" in the record names "a button that makes a first record"; correct it with point 1.
-- The comment above `followScope`'s locks speaks of a record "not there yet"; for a button that makes the first record no company is known then and those locks come later. The company's own lock keeps the order.
+- The comment in `lockFollows` speaks of a record "not there yet"; for a button that makes the first record no company is known then and those locks come later. The company's own lock keeps the order.
 
 ---
 
