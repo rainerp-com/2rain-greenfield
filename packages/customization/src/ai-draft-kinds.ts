@@ -883,9 +883,12 @@ export const DRAFTER_CATALOG_KINDS = Object.freeze(
 export function drafterKindPurpose(spec: DrafterKind): string {
   const guidance = spec.guidance;
   const first = /^(.+?[.!?])(?:\s|$)/su.exec(guidance)?.[1] ?? guidance;
-  return first.length > MAX_PURPOSE_LENGTH
-    ? `${first.slice(0, MAX_PURPOSE_LENGTH - 1)}…`
-    : first;
+  const short =
+    first.length > MAX_PURPOSE_LENGTH
+      ? `${first.slice(0, MAX_PURPOSE_LENGTH - 1)}…`
+      : first;
+  // The catalog line starts with the kind's name already.
+  return short.replace(/^Use \w+ (?=when |for )/u, '');
 }
 
 /**
