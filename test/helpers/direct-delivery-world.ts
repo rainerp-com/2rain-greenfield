@@ -3,7 +3,7 @@
  * deliver straight to the customer, over the world of PART-FOR-JOB-1.
  */
 import assert from 'node:assert/strict';
-import type { Pool } from 'pg';
+import { Pool } from 'pg';
 import { deriveLineStockIds } from '../../packages/customization/src/index.js';
 import { orderedForRead } from '../../packages/postgres-provider/src/ordered-for-read.js';
 import { withReadSnapshot } from '../../packages/postgres-provider/src/request-context.js';
@@ -121,15 +121,23 @@ export function directSteps(
     );
   /** What an order's page says of its first line. */
   const purpose = async (order: string) => {
-    const orderedFor = orderedForRead(w.runtime.queryGateway, pool);
-    const read = await w.runtime.entry.run(w.manager, (view) =>
-      withReadSnapshot(pool, () =>
-        orderedFor.forOrder(view, COMPANY, {
-          entityId: entity(ORDER),
-          recordId: order,
-        }),
-      ),
-    );
+    // As the page reads it: without the rights of the test's own login.
+    const reader = new Pool({
+      ...pool.options,
+      user: 'north_star_runtime',
+      max: 4,
+    });
+    const orderedFor = orderedForRead(w.runtime.queryGateway, reader);
+    const read = await w.runtime.entry
+      .run(w.manager, (view) =>
+        withReadSnapshot(reader, () =>
+          orderedFor.forOrder(view, COMPANY, {
+            entityId: entity(ORDER),
+            recordId: order,
+          }),
+        ),
+      )
+      .finally(() => reader.end());
     assert.ok(read?.status === 'ready', JSON.stringify(read));
     return read.lines[0]!.says;
   };

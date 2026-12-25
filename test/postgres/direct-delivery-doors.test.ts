@@ -256,7 +256,7 @@ test(
               const item = await w.item('SOFA');
               const job = await d.job('Secret job', [[item, '1', true]]);
               const order = await ordered('Order S', item, [
-                [job.lines[0]!, '1'],
+                [job.lines[0]!, '4'],
               ]);
               const truck = await order.truck(['1']);
               const [tenant, environment] = w.scope;
@@ -277,7 +277,7 @@ test(
                 assert.doesNotMatch(said, /Secret/u, 'the job is named');
                 // More than is needed: not even that is told.
                 assert.equal(
-                  await refusal(d.review(RECEIVE, await order.truck(['5']))),
+                  await refusal(d.review(RECEIVE, await order.truck(['3']))),
                   said,
                   'what the job still needs is told',
                 );

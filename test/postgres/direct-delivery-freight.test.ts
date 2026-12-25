@@ -189,11 +189,15 @@ test(
             const order = await w.order(`${sku} direct`, [
               { item, quantity: needed, for: job.lines[0]!, rate: '75' },
             ]);
-            const deliver = async (quantity: string) => {
+            const deliver = async (
+              quantity: string,
+              at?: ReturnType<typeof w.now>,
+            ) => {
               const arrival = await w.arrival(
                 `${sku} delivery`,
                 order.recordId,
                 [{ item, quantity, origin: order.lines[0]!, cost: '80' }],
+                at,
               );
               await d.confirm(RECEIVE, await d.review(RECEIVE, arrival));
               return arrival;
@@ -203,17 +207,17 @@ test(
           /** The customer brings one of the record's one slip back. */
           const broughtBack = async (job: string) => {
             const [slip] = await d.slips(job);
+            const [line] = await w.linesOf(
+              STOCK.slipEntityId.split(':entity.')[1]!,
+              slip!.id,
+            );
             const { recordId } = w.succeeded(
               await w.press(STOCK.putBackOperationId, {
                 recordId: slip!.id,
+                quantities: [{ lineId: line!, quantity: '1' }],
                 sendAgain: true,
               }),
             );
-            const back = STOCK.returnEntityId.split(':entity.')[1]!;
-            const [line] = await w.linesOf(back, recordId);
-            await d.change(`${back}_lines`, line!, {
-              [`${ns}field.${back}_lines_quantity`]: '1',
-            });
             await w.posted(STOCK.returnOperationId, recordId);
           };
 
@@ -271,7 +275,8 @@ test(
                 ['5', '262.00', '80.00'],
                 'a delivery pays for the freight of other goods',
               );
-              await deliver('1');
+              // Not before the day from which the freight counts.
+              await deliver('1', w.now(0));
               assert.deepEqual(await stands(item, job), [
                 '5',
                 '262.00',
