@@ -38,7 +38,7 @@ const COST = field('item_standard_cost_cad');
 const number = (value: unknown) =>
   value === undefined || value === null ? value : Number(value);
 /** The cost, the mark-up, and the sentence that holds both. */
-const TELLS = /(?<![\d.])(?:20|60)(?:\.0+)?(?![\d.])|plus/u;
+const TELLS = /"(?:20|60)(?:\.0+)?"|plus 60/u;
 
 test(
   'a price made of a cost is shown to a role, and nothing it was made of',

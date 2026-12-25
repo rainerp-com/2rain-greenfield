@@ -286,7 +286,7 @@
         {
           "file": "test/postgres/role-reads-approvals.test.ts",
           "name": "a request tells no hidden value, and who does not see it cannot say yes",
-          "expected": "denied"
+          "expected": "already waiting for a decision"
         }
       ]
     },
@@ -536,6 +536,24 @@
           "file": "test/postgres/role-reads-approvals.test.ts",
           "name": "a waiting step of a workflow is read as a request is",
           "expected": "120"
+        }
+      ]
+    },
+    {
+      "name": "read-scope-page-asks-of-steps",
+      "claim": "The page of waiting steps of workflows asks what this person may see of each, and whose record it is.",
+      "file": "apps/web/src/app-server.ts",
+      "original": "                const read = await gateways?.recordApprovals?.readStep?.(",
+      "replacement": "                const read = await (undefined as typeof gateways)?.recordApprovals?.readStep?.(",
+      "test": {
+        "files": ["test/postgres/role-reads-approvals.test.ts"],
+        "namePattern": "the page of waiting steps"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-reads-approvals.test.ts",
+          "name": "the page of waiting steps asks that question before it shows or decides one",
+          "expected": "a step on another person’s job is shown"
         }
       ]
     }

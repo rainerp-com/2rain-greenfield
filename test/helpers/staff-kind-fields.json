@@ -46,7 +46,7 @@
   "declareJournalCostObject": "entityId operationId relationId scope scope=header scope=line",
   "declareKeptLinks": "entity links",
   "declareKeptWhile": "actions entity link linkedStates states",
-  "declareRoleReads": "entity hiddenFields ownBy roleKey",
+  "declareRoleReads": "entity hiddenFields ownBy roleKey shownPrices",
   "declareLabourCost": "entity worker",
   "declareLifecycle": "addCost apply cancels cap costObject currency direction direction=in direction=out document effectiveAt enteredUnits entity from gathers headerRelation initial item kind=again kind=net kind=reduce kind=stored label lines location locked minus of operation originalLine quantity referenceMatch role role=attention role=blocked role=inProgress role=success sourceLink sourceReference states targetReference to trackingNumber transitions undo unit unitCost usedFor",
   "declareLineFill": "batch fillId from ids lines map mode mode=append mode=emptyOnly quantity recordType round round=halfUp round=up scaled sourceLines sourceLink states to",

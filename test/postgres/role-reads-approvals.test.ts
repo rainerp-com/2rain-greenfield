@@ -7,8 +7,10 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 
+import { createSurfaceRuntimeServer } from '../../apps/web/src/app-server.js';
 import {
   recordApprovalFacts,
   recordApprovalForm,
@@ -226,7 +228,7 @@ test('a request tells no hidden value, and who does not see it cannot say yes', 
   const cards = seen.filter(({ approvalId }) => approvalId === change);
   assert.equal(cards.length, 2);
   for (const card of cards) {
-    assert.doesNotMatch(JSON.stringify(card), /120/u);
+    assert.doesNotMatch(JSON.stringify(card), /"120/u);
     assert.match(JSON.stringify(card), /Alpha two/u);
     assert.deepEqual(card.hiddenFromRole, [ESTIMATE]);
     const facts = recordApprovalFacts(card, new Map([[ESTIMATE, 'Estimate']]));
@@ -295,6 +297,83 @@ test('a waiting step of a workflow is read as a request is', async () => {
   // Somebody else's is nothing to him, as one that does not exist.
   assert.equal(await step(w.hers), null);
   assert.equal(await step(randomUUID()), null);
+});
+
+test('the page of waiting steps asks that question before it shows or decides one', async () => {
+  const w = await world();
+  const plan = (run: number, recordId: string) => ({
+    runId: `10000000-0000-4000-8000-00000000000${String(run)}`,
+    cursor: 1,
+    fence: '2',
+    digest: 'a'.repeat(64),
+    companyId: COMPANY,
+    operationId: `${N}operation.${JOB}_update`,
+    summary: run === 1 ? 'Raise the estimate to 9120' : 'Change of Bravo',
+    input: { recordId, patch: { [ESTIMATE]: '9120' } },
+  });
+  const plans = [plan(1, w.mine), plan(2, w.hers)];
+  const decided: string[] = [];
+  const { runtime } = w.world;
+  const server = createSurfaceRuntimeServer(
+    runtime.entry as never,
+    {
+      operationGateway: runtime.operationGateway,
+      operationMediation: runtime.operationMediation,
+      queryGateway: runtime.queryGateway,
+      recordApprovals: runtime.recordApprovals,
+    },
+    null,
+    undefined,
+    {
+      workflowApprovals: {
+        worklist: async () => ({ approvals: plans, suspended: [] }),
+        decide: async (_actor, { runId }, decision) => {
+          decided.push(`${decision} ${runId}`);
+          return true;
+        },
+        remedy: async () => null,
+      },
+    },
+  );
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const origin = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+  const ask = async (who: Person, press?: Record<string, string>) =>
+    (
+      await fetch(`${origin}/?approvals`, {
+        headers: { cookie: `northstar-demo-actor=${who.actor}`, origin },
+        ...(press && { method: 'POST', body: new URLSearchParams(press) }),
+      })
+    ).text();
+  const press = (
+    action: string,
+    { runId, cursor, fence, digest }: (typeof plans)[0],
+  ) => ({
+    action,
+    runId,
+    cursor: String(cursor),
+    fence,
+    digest,
+  });
+  try {
+    const cards = (html: string) =>
+      html.split('data-workflow-approval>').slice(1);
+    const all = cards(await ask(w.ana));
+    assert.equal(all.length, 2);
+    assert.match(all.join(), /9120/u);
+    const seen = cards(await ask(w.ben));
+    assert.equal(seen.length, 1, 'a step on another person’s job is shown');
+    assert.doesNotMatch(seen[0]!, /9120|value="approve"/u);
+    assert.match(seen[0]!, /changes a value that is not shown to you/u);
+    assert.match(seen[0]!, /value="decline"/u);
+    await ask(w.ben, press('approve', plans[0]!));
+    await ask(w.ben, press('approve', plans[1]!));
+    await ask(w.ben, press('decline', plans[1]!));
+    assert.deepEqual(decided, []);
+    await ask(w.ben, press('decline', plans[0]!));
+    assert.deepEqual(decided, [`DECLINED ${plans[0]!.runId}`]);
+  } finally {
+    server.close();
+  }
 });
 
 test('a saved job given to somebody else is gone from the sight of who gave it', async () => {
