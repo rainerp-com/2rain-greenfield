@@ -26,6 +26,11 @@
           "file": "test/unit/company-budget.test.ts",
           "name": "every direction has its own words, and none says over for income",
           "expected": "over budget"
+        },
+        {
+          "file": "test/unit/company-budget.test.ts",
+          "name": "no budget is never a budget of 0.00, and a sum says what has none",
+          "expected": "over budget"
         }
       ]
     },
@@ -131,7 +136,7 @@
         {
           "file": "test/unit/company-budget.test.ts",
           "name": "what has no budget and what names no account is said, and never added",
-          "expected": "90\\.00"
+          "expected": "77\\.00|3\\.00"
         }
       ]
     },
@@ -341,6 +346,11 @@
           "file": "test/unit/report-chart.test.ts",
           "name": "two currencies are two charts, each with its own total",
           "expected": "2\\.00"
+        },
+        {
+          "file": "test/unit/report-chart.test.ts",
+          "name": "bars over time show the latest side by side, the earlier ones as Other",
+          "expected": "118\\.00"
         }
       ]
     },
@@ -380,6 +390,11 @@
           "file": "test/unit/report-chart.test.ts",
           "name": "many groups: eleven by name and the rest as Other, to the cent of the total",
           "expected": "12"
+        },
+        {
+          "file": "test/unit/report-chart.test.ts",
+          "name": "bars over time show the latest side by side, the earlier ones as Other",
+          "expected": "118\\.00|TypeError|12"
         }
       ]
     },
@@ -490,6 +505,11 @@
           "file": "test/unit/company-budget.test.ts",
           "name": "no budget is never a budget of 0.00, and a sum says what has none",
           "expected": "undefined|No budget"
+        },
+        {
+          "file": "test/unit/company-budget.test.ts",
+          "name": "a period with a budget and nothing posted at all still has its result",
+          "expected": "No budget|undefined"
         }
       ]
     },
@@ -582,8 +602,8 @@
       "name": "chart-goes-with-its-table",
       "claim": "A report that may not be shown has no chart.",
       "file": "packages/runtime/src/declared-report.ts",
-      "original": "  return chart && page.kind === 'page' ? { ...page, chart } : page;",
-      "replacement": "  return { ...page, ...(chart ?? { chart }) } as typeof page;",
+      "original": "  if (page.kind !== 'page') return page;\n  const chart",
+      "replacement": "  if (!page.kind) return page;\n  const chart",
       "test": {
         "files": ["test/unit/report-chart.test.ts"]
       },
@@ -591,7 +611,7 @@
         {
           "file": "test/unit/report-chart.test.ts",
           "name": "a report that may not be shown whole has no chart either",
-          "expected": "narrow"
+          "expected": "chart"
         }
       ]
     },

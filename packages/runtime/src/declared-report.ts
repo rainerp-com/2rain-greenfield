@@ -364,15 +364,13 @@ export function reportPage(
     },
   );
   // After the page's own checks: a report that may not be shown has no chart.
-  const chart =
-    page.kind === 'page'
-      ? reportChart(report, snapshot, {
-          group: (row, i) =>
-            displayGroupKey(report, i, row.keys[i] ?? null, row.keyLabels?.[i]),
-          partition: partitionLabel,
-        })
-      : null;
-  return chart && page.kind === 'page' ? { ...page, chart } : page;
+  if (page.kind !== 'page') return page;
+  const chart = reportChart(report, snapshot, {
+    group: (row, i) =>
+      displayGroupKey(report, i, row.keys[i] ?? null, row.keyLabels?.[i]),
+    partition: partitionLabel,
+  });
+  return chart ? { ...page, chart } : page;
 }
 
 /** Registered read models and generated collections bind the same page contract. */
