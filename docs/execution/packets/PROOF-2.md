@@ -40,7 +40,7 @@ The clocks of bookings and of time. In MAKE and REPAIR: the changes compiled as 
 ## Controls (`test/evidence/PROOF-2.expected-red.json`)
 Each run red for its declared reason and restored here, none on GitHub:
 - `proof2-deposit-of-another-customer` (money): the security of one customer never pays another's invoice.
-- `proof2-finish-undone-while-out` (stock): a finished unit that is out on hire is not taken out of stock by undoing its finish.
+- `proof2-finish-undone-while-out` (stock): a finished unit that is out on hire is not taken out of stock by undoing its finish; the next test reads what that one left, so two fail.
 - `proof2-role-reaches-any-company-record` (rights): a person reaches only what a role of theirs gives them, also by address.
 The other claims rest on lines that older packets' controls break; each TODAY WRONG test is itself red once its cure is in.
 

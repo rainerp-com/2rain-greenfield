@@ -35,6 +35,11 @@
           "file": "test/postgres/proof2-make-build.test.ts",
           "name": "2 two carts without labour, 326.50 each, out on hire, and everything back; 41 numbers",
           "expected": "the finish of a cart that is out on hire was undone"
+        },
+        {
+          "file": "test/postgres/proof2-make-build.test.ts",
+          "name": "TODAY WRONG 2: a cart in the fleet is still stock, 2 / 653.00, expected an asset and 1 in stock",
+          "expected": "Expected values to be strictly equal"
         }
       ]
     },
