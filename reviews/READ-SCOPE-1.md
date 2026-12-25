@@ -1,9 +1,28 @@
 Verdict: ACCEPT
-be94aed820b5640d38e683296fd5843034996be0
+5a9a29b991b0a95c7bc087bd3d3314060d27b63d
 
-READ-SCOPE-1, round 2. Read: the changes since 65a5b607d, through git only; no test was run. One later commit on the branch (9c1869aba) changes only the lane's control file.
+# Closing round
+Read: only the changes since be94aed82, through git; no test was run. **Blocking: none.**
 
-## Blocking
+| Point | State | Where |
+|---|---|---|
+| 1. All roles together decide | done | `runtime/src/role-reads.ts`, `pricesShownToRoles`: the price is shown only when every mark-up field of its rule, now and of older rules, is hidden from this person in the company of the read. Tested with a second role that reads the mark-ups: no 32.00, and back when that role goes. The page says why (`surface-runtime.ts`, `withheldFieldsNote`) |
+| 2. One own link does not lift for another | done | same file, `rolesShowPrice`: all roles must have the very same link. Tested with Technician and Planner; the control follows |
+| 3. The two sentences to the approver | done | `customization/src/role-read-words.ts`: a price that ever started from the cost itself stays hidden; requests on the records of others do not reach this role, somebody else must decide them |
+| 4. Workflow approvals | done | `serving-gateways.ts`, `readStep`, asks the same questions; `apps/web/src/workflow-approvals.ts` refuses the yes, and for somebody else's record also Decline. It asks at each reading, so a request from before the choice is covered. The summary goes too, as it may name the value |
+
+## New, none blocking
+1. **A price can stay hidden from everybody although the tick is on.** `markUpsOf` counts the mark-up tables of OLDER rules too, but the tick hides only the table of today's rule, and `fieldsHiddenFromRoles` answers only for fields that stand in some role's entry. Example: the price once used the table "Mark-ups 2025", now "Mark-ups 2026"; the company then ticks the price for Technician, who has no right to read the old table at all. The old fields count as "seen", so no technician gets the 32.00, and the page gives a reason that is not true ("somebody who also sees the mark-up"). Too little is shown, never too much. Cure: a mark-up field counts as unseen also when none of the person's roles reads its type; and let the approver read that the old table must be hidden too where the role does read it. Until then the company can hide the old table's two fields from that role by hand.
+2. **The record contradicts the code.** Under Limits it still says that a second role with the mark-up table shows both, and that the workflow page prints the whole input. Both are cured. Status still says BUILDING.
+3. The way from the page to `readStep` (`app-server.ts`) is tested on neither side: the unit test hands in its own question, the PostgreSQL test calls `readStep` directly. If that argument fell out, nothing would turn red. One test through the page.
+4. A waiting workflow step that CREATES a record for somebody else is not asked whose it will be. Only possible for one that waited from before the choice.
+
+## Looked for and not found
+Another service that decides an approval: there are two, both ask now, and the workflow list has no upper limit past which a request would go unasked. A request nobody can decide: whoever sees the value and holds the right still can, and Decline stays for the others; the approver is told so. An older test or control made weaker: none; one control was moved to the new text, stricter than before. Somebody with the right to see costs loses nothing, the question is not asked for them.
+
+Round 2 read: the changes since 65a5b607d, through git only; no test was run. One later commit on the branch (9c1869aba) changes only the lane's control file.
+
+## Blocking (round 2, at be94aed82)
 None. B1, B2 and B3 of round 1 are cured, each with a test on PostgreSQL and a control.
 
 ## To know first: part 3 IS in this commit
@@ -50,9 +69,9 @@ Hidden fields leave queries, search, sort, filter, counts, sums, reports, totals
 # For the join (BATCH-270, after BATCH-269)
 - **Order.** Join LOOKUP-KEEP-1 and READ-SCOPE-1 as one: this branch holds both. If LOOKUP-KEEP-1 gets later commits, merge them here first.
 - **One `asRead`.** It is one already (`serving-gateways.ts:492`): it withholds what either packet hides, with the request's company. Keep this version and not LOOKUP-KEEP-1's. Any new caller of `decide` or `applyChange` needs the same check.
-- **Workflow approvals pass by it.** `apps/web/src/workflow-approvals.ts` is another service: it hides all when the record may not be read, and otherwise prints the whole input. Beside a hidden field or own records Customize refuses such a workflow, but a request that waits from BEFORE the choice, or one that sets a guarded price, would still show the value. Send it through `asRead` and the question of whose record it is, no yes to an unseen value, one test for each.
+- **Workflow approvals pass by it (cured since, see Closing round).** `apps/web/src/workflow-approvals.ts` is another service: it hides all when the record may not be read, and otherwise prints the whole input. Beside a hidden field or own records Customize refuses such a workflow, but a request that waits from BEFORE the choice, or one that sets a guarded price, would still show the value. Send it through `asRead` and the question of whose record it is, no yes to an unseen value, one test for each.
 - **Part 3 needs no further piece after the join**, only points 2 to 4 above. It gets its first full CI there.
-- **Reader number.** 221 here is CREDIT-LIMIT-2's too, and 222 is BUY-FROM-LIST-1's: take 223 (`role-reads-schema.ts:70`, `reader-rungs.ts`, `line-host.test.ts`). No migration. Pack the shards again (up to 367 here), run pins and pair list again.
+- **Reader number (done: 223).** 221 here is CREDIT-LIMIT-2's too, and 222 is BUY-FROM-LIST-1's: take 223 (`role-reads-schema.ts:70`, `reader-rungs.ts`, `line-host.test.ts`). No migration. Pack the shards again (up to 367 here), run pins and pair list again.
 - **staff_part_waits, staff_member_closed_part, onNoForm** are not changed; keep 0295's text. Both kinds stand in `STAFF_KINDS_AFTER_OWN_REVIEW`: closed in the real sign-in.
 - **HISTORY-1. Correction to round 1: the closed list does NOT catch it for hidden fields.** `changeHistories` names a type and no field, and the check for hiding looks for fields. So its own read must take hidden fields out: `readableOf` (`record-changes-read.ts:771`) must ask `fieldsWithheldFrom` with the company, for old and new values, also for a value changed before it was hidden. Links are always readable there: a link to another's record must give no name or ID. Decide whether Ben reads the changes from when his job was Ana's. For own records the list refuses it until somebody rules on it.
 - The same for **any new part that names only a type** and then shows its fields: rule on it by hand, or let the hiding check look at types too.
