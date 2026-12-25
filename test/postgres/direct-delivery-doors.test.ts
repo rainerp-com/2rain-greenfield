@@ -1,3 +1,4 @@
+// postgres-suite: postgres-489 (estimate 260 s)
 /**
  * DROP-SHIP-1 on PostgreSQL: every way to the goods of a line that the supplier
  * delivers to the customer. Nothing of it is held, taken from the shelf or put
@@ -156,7 +157,8 @@ test(
             const a = await d.job(
               'Job A',
               [
-                [item, '1', true],
+                // Each order below keeps its first line: one piece for each.
+                [item, '3', true],
                 [item, '1', false],
               ],
               false,
@@ -208,6 +210,51 @@ test(
             assert.equal(await d.onHand(item), 0);
             assert.deepEqual(await d.moved(item), []);
           });
+
+          await t.test(
+            'who may receive and not take delivers nothing',
+            async () => {
+              const item = await w.item('SOFA');
+              const job = await d.job('Secret job', [[item, '1', true]]);
+              const order = await ordered('Order S', item, [
+                [job.lines[0]!, '1'],
+              ]);
+              const truck = await order.truck(['1']);
+              const [tenant, environment] = w.scope;
+              const taken = await pool.query<{ role_id: string }>(
+                `UPDATE platform.current_policy_permission_grants SET revoked_at=now()
+                  WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3 AND revoked_at IS NULL
+                  RETURNING role_id::text`,
+                [tenant, environment, STOCK.issuePermissionId],
+              );
+              assert.ok(taken.rowCount);
+              try {
+                const said = await refusal(d.review(RECEIVE, truck));
+                assert.doesNotMatch(
+                  said,
+                  /straight to the customer|SOFA/u,
+                  'a delivery is shown to who may not take',
+                );
+                assert.doesNotMatch(said, /Secret/u, 'the job is named');
+                assert.deepEqual(await d.moved(item), []);
+                // What is for the shelf is received as before.
+                await stocked('STAND', '1', '10');
+              } finally {
+                await pool.query(
+                  `UPDATE platform.current_policy_permission_grants SET revoked_at=NULL
+                    WHERE tenant_id=$1 AND environment_id=$2 AND permission_id=$3 AND role_id=ANY($4::uuid[])`,
+                  [
+                    tenant,
+                    environment,
+                    STOCK.issuePermissionId,
+                    taken.rows.map((r) => r.role_id),
+                  ],
+                );
+              }
+              await deliver(truck);
+              assert.equal((await d.moved(item)).length, 2);
+            },
+          );
 
           await t.test('two people, one delivery', async () => {
             const item = await stocked('SHELF', '5', '50');

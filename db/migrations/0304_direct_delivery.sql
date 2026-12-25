@@ -19,7 +19,13 @@
 --    function keeps its text and its privileges under another name.
 -- 4. north_star_internal.staff_part_waits: 0303's text, and this part of a design stays closed in the
 --    signed-in Builder until a deployment opens it by its name, directDelivery (0289).
+-- 5. platform.stock_books_claims: one claim for each stock posting of a transaction, and no longer
+--    one for the transaction. A claim still covers exactly the one entry whose digest it holds, and
+--    a second entry that no plan covers is still refused, by the ledger's own writer (0272).
 -- No table, account, ledger role, right or grant to a person.
+
+ALTER TABLE platform.stock_books_claims DROP CONSTRAINT stock_books_claims_pkey,
+  ADD CONSTRAINT stock_books_claims_pkey PRIMARY KEY (claimed_xact, transaction_id);
 
 CREATE FUNCTION platform.delivery_undo_hold(company uuid, slip_lines uuid[], customer_lines uuid[], arrival_lines uuid[])
 RETURNS text LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET lock_timeout = '4s' AS $$

@@ -177,6 +177,7 @@ const suiteDefinitions = [
       'test/unit/derived-chains.test.ts',
       'test/unit/derived-value-member.test.ts',
       'test/unit/dev-environment.test.ts',
+      'test/unit/direct-delivery.test.ts',
       'test/unit/discovery-step.test.ts',
       'test/unit/dispatch-exact-set.test.ts',
       'test/unit/dispatch-timeline.test.ts',

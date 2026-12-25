@@ -21,6 +21,7 @@ import {
   renderReleaseDiff,
   savedRecordAdditions,
 } from '../../packages/customization/src/index.js';
+import { partWaits } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import { freezeStockCosts } from '../../packages/postgres-provider/src/document-stock-cost.js';
 import {
   otherHalves,
@@ -375,4 +376,16 @@ test('DROP-SHIP-1: nothing but the whole member makes the change', () => {
   // Twice, or together with another choice, or without ordering for its lines.
   assert.equal(attempt(member!, direct), 'refused');
   assert.equal(attempt({ ...member, partReturns: true }), 'refused');
+});
+
+test('DROP-SHIP-1: the signed-in Builder keeps it closed until a deployment opens it by name', () => {
+  const recordedChange = preparePatchForRecording(
+    CustomizationPatchSchema.parse(change),
+  );
+  assert.equal(partWaits(recordedChange, new Set()), true);
+  assert.equal(
+    partWaits(recordedChange, new Set(['directDelivery'])),
+    false,
+    'something else of it waits',
+  );
 });

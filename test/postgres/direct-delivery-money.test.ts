@@ -1,3 +1,4 @@
+// postgres-suite: postgres-488 (estimate 220 s)
 /**
  * DROP-SHIP-1 on PostgreSQL: what the supplier delivers straight to the
  * customer, in the books. By hand, with 5 of the same item on the shelf at

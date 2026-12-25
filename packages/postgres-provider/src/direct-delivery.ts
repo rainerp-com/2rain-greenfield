@@ -90,8 +90,21 @@ const UNNAMED = 'the customer’s record';
 const fieldOf = (entityId: string, suffix: string) =>
   `${entityId.replace(':entity.', ':field.')}_${suffix}`;
 
-/** Every "supplier delivers it" of the release, with its order and arrival. */
+const boundsByCatalog = new WeakMap<object, readonly Bound[]>();
+/**
+ * Every "supplier delivers it" of the release, with its order and arrival. A
+ * release's catalog never changes, and every write of a record asks this, so
+ * the answer is kept with it, as the bindings themselves are.
+ */
 export function directBounds(catalog: unknown): readonly Bound[] {
+  if (typeof catalog !== 'object' || catalog === null) return [];
+  const known = boundsByCatalog.get(catalog);
+  if (known) return known;
+  const found = readDirectBounds(catalog);
+  if (Object.isFrozen(catalog)) boundsByCatalog.set(catalog, found);
+  return found;
+}
+function readDirectBounds(catalog: unknown): readonly Bound[] {
   return frozenLineStockBindings(catalog).flatMap(
     ({ operationId, binding }) => {
       const on = binding.host.orderedOn;
