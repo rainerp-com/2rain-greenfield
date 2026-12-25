@@ -44,7 +44,7 @@ test(
             [hose, '5', '50'],
             [part, '1', '40'],
           ]);
-          await w.shelfAt(w.main, [[bare, '1', '7']]);
+          await w.shelfAt(w.main, [[bare, '2', '7']]);
           assert.deepEqual(await w.byShop(), {}, 'goods in are no cost');
 
           let sold = '';
@@ -65,6 +65,21 @@ test(
             await w.partBack(sold, '4');
             assert.deepEqual(await w.byShop(), { North: 24000, South: 25000 });
             await w.belongs('location', north, North);
+          });
+
+          await t.test('the page says whose cost it will be', async () => {
+            const slip = await w.takeSlip(
+              await w.jobFor('Job R', North, [[bare, '1']]),
+            );
+            const read = async () => {
+              const { columns, rows } = await w.review(w.TAKE, slip);
+              return [columns.at(-1), rows[0]!.at(-1)];
+            };
+            assert.deepEqual(await read(), ['Shop', 'North']);
+            assert.deepEqual(await w.withoutShopRead(read), [
+              'Shop',
+              'a shop you may not see',
+            ]);
           });
 
           await t.test('the job decides before the shelf', async () => {

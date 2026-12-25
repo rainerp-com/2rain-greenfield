@@ -54,6 +54,10 @@ test(
               read.summary,
               /at CAD 100\.00\. Job 1 holds CAD 100\.00/u,
             );
+            assert.match(
+              read.summary,
+              /credit 5000 \(5000\) CAD (?:60\.00 of North, 5000 \(5000\) CAD 40\.00 of South|40\.00 of South, 5000 \(5000\) CAD 60\.00 of North), on Job 1\./u,
+            );
             await w.putIn(finish);
             assert.deepEqual(await w.held(frame), ['1', '100.00']);
             assert.deepEqual(await w.byShop(), {});

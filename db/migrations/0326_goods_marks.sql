@@ -570,7 +570,8 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   SELECT minor_unit INTO STRICT scale FROM platform.ledger_currencies WHERE currency_code=currencies[1];
   -- Each account by itself, half up on its size: the last goods take exactly what each still holds.
   WITH part AS (SELECT h.*,round(h.net*quantity/divisor) AS share FROM north_star_internal.stock_finish_held(c,ord.entity,record,kinds) h WHERE h.net<>0)
-  SELECT coalesce(sum(share),0),jsonb_agg(jsonb_build_object('code',code,'label',label,'held',net::text,'share',share::text) ORDER BY code COLLATE "C",members::text COLLATE "C"),
+  SELECT coalesce(sum(share),0),jsonb_agg(jsonb_build_object('code',code,'label',label,'held',net::text,'share',share::text)
+        ||north_star_internal.ledger_dimension_split(members)-'costObject' ORDER BY code COLLATE "C",members::text COLLATE "C"),
       jsonb_agg(jsonb_build_object('accountId',account_id,'roleId',role_id,'side',CASE WHEN share>0 THEN 'C' ELSE 'D' END,'amount',abs(share)::bigint)
         ||north_star_internal.ledger_dimension_split(members) ORDER BY code COLLATE "C",members::text COLLATE "C") FILTER (WHERE share<>0)
     INTO amount,accounts,legs FROM part;
@@ -791,6 +792,110 @@ DECLARE t uuid:=NEW.tenant_id; e uuid:=NEW.environment_id; c uuid:=NEW.company_i
       WHERE posted.net IS DISTINCT FROM used.net) THEN RAISE EXCEPTION 'supplierCredit.postingRequired'; END IF;
   RETURN NULL; END $$;
 
+-- ---- What a person reads before the yes ------------------------------------
+
+-- One mark in words, as far as this person may read the list it stands in: its name, an archived one
+-- too; otherwise that there is one, and nothing else.
+CREATE FUNCTION north_star_internal.stock_mark_name(c uuid,released uuid,member jsonb) RETURNS text
+LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
+DECLARE kind jsonb; named text; label text; BEGIN
+  SELECT k INTO kind FROM jsonb_array_elements(north_star_internal.ledger_release_projection(released,
+    'northstar.compiler:projection-family.query-catalog')#>'{ledgerDimensions,kinds}') k WHERE k->>'dimensionId'=member->>'dimensionId';
+  IF north_star_internal.ledger_may(c,kind#>>'{read,permissionId}',kind#>>'{read,resourceId}') THEN
+    named:=north_star_internal.stock_cost_texts(released,member->>'entityId',kind#>>'{read,labelFieldId}',ARRAY[(member->>'recordId')::uuid])->>(member->>'recordId'); END IF;
+  label:=coalesce(kind->>'label',member->>'dimensionId');
+  RETURN coalesce(named,CASE WHEN label ~* '^[aeiou]' THEN 'an ' ELSE 'a ' END||lower(left(label,1))||substr(label,2)||' you may not see'); END $$;
+CREATE FUNCTION north_star_internal.stock_mark_names(c uuid,released uuid,own jsonb) RETURNS text
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT string_agg(north_star_internal.stock_mark_name(c,released,m),', ' ORDER BY n) FROM jsonb_array_elements(own) WITH ORDINALITY x(m,n)
+$$;
+-- What goods would be marked with if they went now, by movement and kind, in words; null when the release has no such link.
+CREATE FUNCTION platform.stock_marks_shown(released uuid,expected_fence bigint,c uuid,goods jsonb) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE marks jsonb; BEGIN
+  IF NOT EXISTS (SELECT FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id,p.release_id,p.fence)=
+      (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),released,expected_fence)) THEN RETURN NULL; END IF;
+  marks:=north_star_internal.stock_marks_of(released,c,goods);
+  IF marks IS NULL THEN RETURN NULL; END IF;
+  RETURN (SELECT coalesce(jsonb_object_agg(g.key,(SELECT jsonb_object_agg(m->>'dimensionId',north_star_internal.stock_mark_name(c,released,m))
+    FROM jsonb_array_elements(g.value) m)),'{}') FROM jsonb_each(marks) g); END $$;
+
+-- 0261 whole, plus the shop, department or place that line was booked for.
+CREATE OR REPLACE FUNCTION north_star_internal.stock_cost_charged_on(c uuid,released uuid,members jsonb) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT coalesce((SELECT jsonb_build_object('on',north_star_internal.stock_cost_names(c,released,m->>'entityId',ARRAY[(m->>'recordId')::uuid])->>(m->>'recordId'))
+    FROM jsonb_array_elements(members) m WHERE m->>'dimensionId'='costObject'),'{}'::jsonb)
+    ||coalesce((SELECT jsonb_build_object('for',north_star_internal.stock_mark_names(c,released,d.own))
+      FROM (SELECT north_star_internal.ledger_dimension_split(members)->'dimensions' AS own) d WHERE d.own IS NOT NULL),'{}'::jsonb)
+$$;
+
+-- 0261 whole, plus for whom the cost of goods already gone is booked.
+CREATE OR REPLACE FUNCTION platform.stock_cost_review(released uuid,operation text,record uuid,args jsonb) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
+  at record; found_ids uuid[]; answer jsonb; plan jsonb; BEGIN
+  SELECT * INTO at FROM north_star_internal.stock_cost_target(released,operation,record,false);
+  answer:=jsonb_build_object('act',at.act);
+  IF at.act='add' THEN
+    answer:=answer||jsonb_build_object('sources',(SELECT coalesce(jsonb_agg(jsonb_build_object('line',s.line_number,'code',s.code,'label',s.label,'currency',s.currency,
+        'scale',m.minor_unit,'amount',s.amount::text,'left',(s.amount-s.used)::text)||north_star_internal.stock_cost_charged_on(at.company,released,s.members)
+        ORDER BY s.code,s.line_number),'[]')
+      FROM north_star_internal.stock_cost_sources(at.company,at.entity,record) s JOIN platform.ledger_currencies m ON m.currency_code=s.currency));
+    IF args IS NULL THEN
+      -- The last 100 arrivals' lines, newest first.
+      WITH lines AS (SELECT * FROM north_star_internal.stock_cost_receipts(at.company,released) r
+        ORDER BY r.effective_at DESC,r.transaction_id,r.source_line_id LIMIT 101)
+      SELECT array_agg(l.movement_id),answer||jsonb_build_object('receipts',coalesce(jsonb_agg(jsonb_build_object('movement',l.movement_id,
+          'quantity',trim_scale(l.quantity)::text,'unit',l.unit,'currency',l.currency,'cost',l.minor::text,'day',l.day,'scale',m.minor_unit)
+          ORDER BY l.effective_at DESC,l.transaction_id,l.source_line_id),'[]'))
+        INTO found_ids,answer FROM lines l JOIN platform.ledger_currencies m ON m.currency_code=l.currency;
+      RETURN answer||jsonb_build_object('words',north_star_internal.stock_cost_words(at.company,released,coalesce(found_ids,'{}')),
+        -- Arrivals some of whose goods went back to the supplier are not offered; the page says so.
+        'partlyBack',north_star_internal.stock_cost_right(at.company,released) AND EXISTS (SELECT FROM platform.inventory_movement_facts m
+          JOIN platform.inventory_movement_facts b ON (b.tenant_id,b.environment_id,b.company_id,b.reversal_of_movement_id)=(m.tenant_id,m.environment_id,m.company_id,m.movement_id)
+          WHERE (m.tenant_id,m.environment_id,m.company_id)=(t,e,at.company) AND m.effect IN ('receipt','receive') AND m.reversal_of_movement_id IS NULL
+          GROUP BY m.movement_id,m.quantity_delta HAVING -sum(b.quantity_delta)<m.quantity_delta)); END IF;
+    plan:=north_star_internal.stock_cost_plan(released,at.company,at.entity,record,args);
+    RETURN answer||jsonb_build_object('plan',CASE WHEN jsonb_path_exists(plan,'$.gone[*].dimensions') THEN jsonb_set(plan-'legs','{gone}',(
+        SELECT jsonb_agg((g-'dimensions')||CASE WHEN g ? 'dimensions' THEN jsonb_build_object('for',north_star_internal.stock_mark_names(at.company,released,g->'dimensions'))
+          ELSE '{}'::jsonb END ORDER BY n) FROM jsonb_array_elements(plan->'gone') WITH ORDINALITY x(g,n))) ELSE plan-'legs' END,'words',north_star_internal.stock_cost_words(at.company,released,
+      ARRAY(SELECT (l->>'movement')::uuid FROM jsonb_array_elements(plan->'lines') l))); END IF;
+  answer:=answer||jsonb_build_object('additions',(SELECT coalesce(jsonb_agg(jsonb_build_object('addition',a.addition_id,'currency',a.currency_code,
+      'scale',a.minor_scale,'amount',a.amount_minor::text,'date',a.accounting_date,'entry',x.entry_number,'lines',(SELECT count(*) FROM platform.stock_cost_shares s
+        WHERE (s.tenant_id,s.environment_id,s.company_id,s.addition_id)=(t,e,at.company,a.addition_id)))||(
+        SELECT jsonb_build_object('code',s.code,'label',s.label)||north_star_internal.stock_cost_charged_on(at.company,released,s.members)
+          FROM north_star_internal.stock_cost_sources(at.company,at.entity,record) s WHERE (s.entry_id,s.line_number)=(a.source_entry_id,a.source_line_number)) ORDER BY x.entry_number DESC),'[]')
+    FROM platform.stock_cost_additions a JOIN platform.ledger_entries x ON (x.tenant_id,x.environment_id,x.entry_id)=(a.tenant_id,a.environment_id,a.entry_id)
+    WHERE (a.tenant_id,a.environment_id,a.company_id,a.source_entity_id,a.source_record_id)=(t,e,at.company,at.entity,record)
+      AND north_star_internal.stock_cost_standing(at.company,a.addition_id)));
+  IF args IS NULL THEN RETURN answer; END IF;
+  IF coalesce(args->>'addition','') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+    RAISE EXCEPTION 'stockCost.additionUnavailable'; END IF;
+  plan:=north_star_internal.stock_cost_undo_plan(at.company,at.entity,record,(args->>'addition')::uuid);
+  -- What the goods carry of it is a cost; the amount is the bill's own.
+  RETURN answer||jsonb_build_object('plan',CASE WHEN north_star_internal.stock_cost_told(at.company,released,(args->>'addition')::uuid)
+    THEN plan ELSE plan-'stocked' END); END $$;
+
+-- 0288 whole, plus for whom each part of the cost was booked.
+CREATE OR REPLACE FUNCTION north_star_internal.stock_finish_review(operation text,c uuid,released uuid,original uuid,document uuid,record uuid,made uuid,quantity numeric,at timestamptz)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ DECLARE plan jsonb; BEGIN
+  IF north_star_internal.inventory_valued_route(operation,c,released) IS NULL THEN RETURN NULL; END IF;
+  IF NOT EXISTS (SELECT FROM platform.stock_accounting_companies WHERE (tenant_id,environment_id,company_id)=
+      (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c)) THEN RAISE EXCEPTION 'stockFinish.noStockBooks'; END IF;
+  IF NOT north_star_internal.stock_finish_may(c,released,north_star_internal.stock_finish_of(released,operation)) THEN RAISE EXCEPTION 'stockFinish.costRight'; END IF;
+  IF original IS NOT NULL THEN RETURN north_star_internal.stock_finish_undo_plan(c,original,quantity,north_star_internal.ledger_business_day(c,at),NULL)-'entry'; END IF;
+  plan:=north_star_internal.stock_finish_plan(released,operation,c,record,made,quantity,north_star_internal.stock_finish_used(released,operation,c,document),
+    north_star_internal.ledger_business_day(c,at))-'legs';
+  -- The names stand beside what the digest covers, never in it: they depend on who reads.
+  IF jsonb_path_exists(plan,'$.accounts[*].dimensions') THEN plan:=jsonb_set(plan,'{accounts}',(SELECT jsonb_agg((a-'dimensions')||CASE WHEN a ? 'dimensions'
+    THEN jsonb_build_object('for',north_star_internal.stock_mark_names(c,released,a->'dimensions')) ELSE '{}'::jsonb END ORDER BY n)
+    FROM jsonb_array_elements(plan->'accounts') WITH ORDINALITY x(a,n))); END IF;
+  RETURN plan; END $$;
+
 REVOKE ALL ON FUNCTION north_star_internal.stock_marks_of(uuid,uuid,jsonb),north_star_internal.stock_mark(uuid,uuid),
   north_star_internal.stock_marks_fixed(),north_star_internal.stock_cost_journal(uuid,uuid,uuid,text,date,jsonb,uuid,text,jsonb)
   FROM PUBLIC,north_star_runtime,north_star_module_runtime;
+REVOKE ALL ON FUNCTION north_star_internal.stock_mark_name(uuid,uuid,jsonb),north_star_internal.stock_mark_names(uuid,uuid,jsonb),
+  platform.stock_marks_shown(uuid,bigint,uuid,jsonb) FROM PUBLIC,north_star_runtime,north_star_module_runtime;
+-- As every other question a stock page asks; the names it answers are those this person may read.
+GRANT EXECUTE ON FUNCTION platform.stock_marks_shown(uuid,bigint,uuid,jsonb) TO north_star_runtime;

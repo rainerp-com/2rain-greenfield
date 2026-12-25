@@ -1,3 +1,4 @@
+import { goodsMarkColumns } from './result-marks.js';
 import { createHash } from 'node:crypto';
 import {
   finishMoney,
@@ -590,6 +591,26 @@ export class DocumentStockExecutor {
         .join('');
     };
     const giving = await this.#givingWay(request, binding, image);
+    // SHOP-RESULT-2: whose cost these goods will be, where the company says so.
+    const marked =
+      binding.block.effect === 'issue' && (unseen || valued?.stockJournal)
+        ? await goodsMarkColumns(
+            this.service.pool,
+            request.context,
+            request.view,
+            request.company,
+            image.lines.map((line) => ({
+              movement: line.id,
+              lineEntity: binding.line.entityId,
+              line: line.id,
+              entity: binding.header.entityId,
+              record: request.recordId,
+              costEntity: binding.cost.target.entityId,
+              cost: line.costId,
+              location: line.locationId,
+            })),
+          )
+        : undefined;
     const original =
       binding.original && image.original
         ? (await label(binding.original.link, [image.original.record])).get(
@@ -672,8 +693,9 @@ export class DocumentStockExecutor {
             : unseen
               ? ['Cost']
               : []),
+        ...(marked?.columns ?? []),
       ],
-      rows: image.lines.map((l) => [
+      rows: image.lines.map((l, at) => [
         items.get(l.itemId)!,
         locations.get(l.locationId)!,
         ...(numbers ? [l.trackingNumber ?? 'Not tracked'] : []),
@@ -711,6 +733,7 @@ export class DocumentStockExecutor {
             : unseen
               ? ['Recorded, not shown to you']
               : []),
+        ...(marked?.cells[at] ?? []),
       ]),
     };
   }

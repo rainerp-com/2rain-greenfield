@@ -59,6 +59,8 @@ interface Plan {
   readonly gone: readonly {
     readonly record: string | null;
     readonly amount: string;
+    /** SHOP-RESULT-2: the shop, department or place that took the goods. */
+    readonly for?: string;
   }[];
 }
 /** An account the bill charged; `on` names the record it was for, null when that is not shown to this person. */
@@ -66,6 +68,8 @@ interface Charge {
   readonly code: string;
   readonly label: string;
   readonly on?: string | null;
+  /** SHOP-RESULT-2: the shop, department or place that line was booked for. */
+  readonly for?: string;
 }
 interface Answer {
   readonly act: StockCostAct;
@@ -140,7 +144,7 @@ const money = (currency: string, minor: string, scale: number) =>
   `${currency} ${bankDecimal(minor, scale)}`;
 
 const chargeWords = (charge: Charge) =>
-  `${charge.code} ${charge.label}${charge.on === undefined ? '' : ` for ${charge.on ?? 'a record not shown to you'}`}`;
+  `${charge.code} ${charge.label}${charge.on === undefined ? '' : ` for ${charge.on ?? 'a record not shown to you'}`}${charge.for === undefined ? '' : ` (${charge.for})`}`;
 
 /** The table of an addition: every line's part to the cent and its new unit cost. */
 export function additionTable(answer: Answer, plan: Plan) {
@@ -181,12 +185,23 @@ export function additionSummary(plan: Plan, charge: Charge): string {
   const gone = BigInt(plan.amount) - BigInt(stocked);
   const at = (minor: string | bigint) =>
     money(plan.currency, String(minor), plan.scale);
+  const whose = new Map<string, bigint>();
+  if (plan.gone.some((g) => g.for !== undefined))
+    for (const g of plan.gone)
+      if (g.amount !== '0')
+        whose.set(
+          g.for ?? 'not marked',
+          (whose.get(g.for ?? 'not marked') ?? 0n) + BigInt(g.amount),
+        );
   const jobs = plan.gone.filter((g) => g.record !== null && g.amount !== '0');
   return (
     `${at(plan.amount)} moves out of ${chargeWords(charge)} on ${plan.date}: ` +
     `${at(stocked)} into stock and ${at(gone)} into cost of sales, for goods already gone.` +
     (jobs.length
       ? ` ${at(jobs.reduce((sum, g) => sum + BigInt(g.amount), 0n))} of that counts on the records the goods were taken for.`
+      : '') +
+    (whose.size
+      ? ` It is the cost of ${[...whose].map(([name, minor]) => `${name}: ${at(minor)}`).join('; ')}.`
       : '')
   );
 }

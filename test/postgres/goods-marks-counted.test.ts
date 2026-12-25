@@ -38,7 +38,11 @@ test(
               const count = await c.reviewed([{ item: pump, physical: '7' }], {
                 location: north,
               });
-              await c.post(count);
+              const shown = await c.post(count);
+              assert.deepEqual(
+                [shown.columns.at(-1), shown.rows[0]!.at(-1)],
+                ['Shop', 'North'],
+              );
               assert.deepEqual(await w.byShop(), { North: 3000 });
               // Undone by somebody who may not see shops, when the shelf is
               // another shop's: the mirror of what was booked.

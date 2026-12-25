@@ -76,6 +76,49 @@ export function goodsMarksDesign(
   });
 }
 
+/** Net debit of income and cost in cents by shop; `-` is not marked. After every
+ * step all shops and what is not marked are the books, and no balance line has
+ * a mark. */
+export async function shopsInBooks(
+  pool: Pool,
+  names: Readonly<Record<string, string>>,
+) {
+  const { rows } = await pool.query<{ shop: string; net: string }>(
+    `SELECT coalesce($2::jsonb->>(SELECT m->>'recordId' FROM jsonb_array_elements(s.members) m WHERE m->>'dimensionId'='shop'),'-') AS shop,
+            sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)::text AS net
+       FROM platform.ledger_lines l JOIN platform.ledger_core_roles r ON r.role_id=l.role_id AND r.role_class IN ('income','expense')
+       LEFT JOIN platform.ledger_dimension_sets s ON s.set_id=l.dimension_set_id
+      WHERE l.company_id=$1 GROUP BY 1`,
+    [
+      COMPANY,
+      JSON.stringify(
+        Object.fromEntries(Object.entries(names).map(([k, v]) => [v, k])),
+      ),
+    ],
+  );
+  const found = Object.fromEntries(
+    rows.filter((r) => r.net !== '0').map((r) => [r.shop, Number(r.net)]),
+  );
+  const [books] = (
+    await pool.query<{ net: string; stray: string }>(
+      `SELECT coalesce(sum(b.debit_total-b.credit_total),0)::text AS net,
+              (SELECT count(*) FROM platform.ledger_lines l JOIN platform.ledger_core_roles r ON r.role_id=l.role_id
+                WHERE l.company_id=$1 AND l.dimension_set_id IS NOT NULL AND r.role_class NOT IN ('income','expense'))::text AS stray
+         FROM platform.ledger_balances b JOIN platform.ledger_accounts a USING (tenant_id,environment_id,company_id,account_id)
+         JOIN platform.ledger_core_roles r ON r.role_id=a.kind_role_id AND r.role_class IN ('income','expense')
+        WHERE b.company_id=$1`,
+      [COMPANY],
+    )
+  ).rows;
+  assert.equal(
+    Object.values(found).reduce((sum, net) => sum + net, 0),
+    Number(books!.net),
+    'the shops and what is not marked are not the books',
+  );
+  assert.equal(books!.stray, '0', 'a balance line has a mark');
+  return found;
+}
+
 export async function goodsMarksWorld(
   slug: string,
   connection: PoolConfig,
@@ -110,43 +153,8 @@ export async function goodsMarksWorld(
     if (to !== null) await names_('location', place, to);
     return place;
   };
-  /** Net debit of income and cost in cents by shop; `-` is not marked. */
   const byShop = async () => {
-    const { rows } = await pool.query<{ shop: string; net: string }>(
-      `SELECT coalesce($2::jsonb->>(SELECT m->>'recordId' FROM jsonb_array_elements(s.members) m WHERE m->>'dimensionId'='shop'),'-') AS shop,
-              sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)::text AS net
-         FROM platform.ledger_lines l JOIN platform.ledger_core_roles r ON r.role_id=l.role_id AND r.role_class IN ('income','expense')
-         LEFT JOIN platform.ledger_dimension_sets s ON s.set_id=l.dimension_set_id
-        WHERE l.company_id=$1 GROUP BY 1`,
-      [
-        COMPANY,
-        JSON.stringify(
-          Object.fromEntries(Object.entries(names).map(([k, v]) => [v, k])),
-        ),
-      ],
-    );
-    const found = Object.fromEntries(
-      rows.filter((r) => r.net !== '0').map((r) => [r.shop, Number(r.net)]),
-    );
-    // After every step: all shops and what is not marked are the books, and no
-    // balance line has a mark.
-    const [books] = (
-      await pool.query<{ net: string; stray: string }>(
-        `SELECT coalesce(sum(b.debit_total-b.credit_total),0)::text AS net,
-                (SELECT count(*) FROM platform.ledger_lines l JOIN platform.ledger_core_roles r ON r.role_id=l.role_id
-                  WHERE l.company_id=$1 AND l.dimension_set_id IS NOT NULL AND r.role_class NOT IN ('income','expense'))::text AS stray
-           FROM platform.ledger_balances b JOIN platform.ledger_accounts a USING (tenant_id,environment_id,company_id,account_id)
-           JOIN platform.ledger_core_roles r ON r.role_id=a.kind_role_id AND r.role_class IN ('income','expense')
-          WHERE b.company_id=$1`,
-        [COMPANY],
-      )
-    ).rows;
-    assert.equal(
-      Object.values(found).reduce((sum, net) => sum + net, 0),
-      Number(books!.net),
-      'the shops and what is not marked are not the books',
-    );
-    assert.equal(books!.stray, '0', 'a balance line has a mark');
+    const found = await shopsInBooks(pool, names);
     // The stock account still holds what the goods are worth.
     for (const row of await w.reconciled())
       assert.deepEqual(row, { difference: '0', first: null });
@@ -315,6 +323,7 @@ export async function goodsMarksWorld(
     takeFrom,
     partBack,
     IDS,
+    TAKE: STOCK.issueOperationId,
     shelfAt,
     jobFor,
     accountActive,

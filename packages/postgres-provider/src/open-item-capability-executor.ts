@@ -125,6 +125,7 @@ import { readRecordLabels } from './record-labels.js';
 import {
   resultMarkColumns,
   resultMarkNames,
+  goodsKinds,
   type ResultMark,
 } from './result-marks.js';
 import { serviceUseFence } from './service-use-fence.js';
@@ -2352,7 +2353,10 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const given = (
       item.posting?.counterRole.dimensionLinks ??
       item.credits?.invoice.dimensionLinks ??
-      []
+      // SHOP-RESULT-2: a price difference takes the mark of the goods.
+      (item.returned
+        ? goodsKinds(view).map((dimensionId) => ({ dimensionId }))
+        : [])
     ).map(({ dimensionId }) => dimensionId);
     if (!reviewed || !marked || given.length === 0) return reviewed;
     const { columns, cells } = await resultMarkColumns(
