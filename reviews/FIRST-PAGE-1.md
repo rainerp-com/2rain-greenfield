@@ -1,0 +1,49 @@
+Verdict: REVISE
+511ec19eb30e14abde02cbc1e855c1f33a401480
+
+# FIRST-PAGE-1, full review at 511ec19eb (base b07ff7aaa)
+By reading only; nothing was run. Four blocking points, each a small repair. The build is sound otherwise: the parts, the closed days, the company's own day and RULE J are right.
+
+## Blocking
+**B1. Opening the first page can bring the whole program to a standstill.** `/` is drawn while it holds one database connection (`app-server.ts:2154`, `readSnapshot`). Late opens a second one (`step-late-read.ts:269`). The first is given back only by `authorizeOwnOrWholeType`; `previewEligibility` (line 215) takes it again. So it is held whenever the last rule is one the person may not open, or a rule's date is hidden from some role (line 242).
+Example, the lane's own shop: a technician may open Jobs, not Rounds. The rules are asked in the order Jobs, Rounds, Rounds. Six technicians open `/` at 8:00: six connections (the pool has six) are held and each waits for a seventh. The 5-second limit of GENERATE-POOL-1 does not help: it looks at `openTransactions`, and a page's snapshot is not in it. Nobody gets a page until a restart. `/?late` alone is not affected.
+Repair: in `createStepLateGateway.read`, run the whole read as `withoutReadSnapshot(() => read(view, request))`. Test: the technician's `/` through `onPoolOfOne` (`test/helpers/pool-of-one.ts`); control: take the wrapper away.
+
+**B2. Late shows a name that is hidden from the role.** `waitingIn` reads `rule.titleFieldId` (line 108), but only the date is asked for in `fieldsWithheldFrom` (line 242). The title is the first required text whose ID ends in `_name` (`due-again-title.ts`), which need not be the field the record is found by.
+Example: Jobs with "Job number" (first field) and "Customer name", both required. The technician may not add jobs, so "Customer name" can be hidden from them (only the first field is held by the search; a required one is refused only for a role that may add). Their list leaves it out; Late says "Baker Ltd, Open, 3 days late".
+Repair: ask `titleFieldId` for every rule too, and send an empty title when it is hidden (the page then says "Open"). Better: take the title of the type's own list. Test and control with this shop. DUE AGAIN picks its title the same way: a note for a later piece, not for this lane.
+
+**B3. The Late card says 0 where it does not know.** `/?late` says "Something else can be late too, but it is not shown". The card on the first page drops `withheld` (`component-registry.ts:6055-6067`).
+Example: a technician has no late job; three rounds, which they may not open, are late. The card reads "Late 0, Due today: 0". Most people will never press it.
+Repair: with `answer.withheld` above 0, add "Not all is shown" to the line under the number. The clicked test already has this very person (it finds `data-late-withheld` on the Late page): assert it on the card, with a control.
+
+**B4. Late has a bound for each stage, none for the whole read, and it stands in front of `/`.** 20,000 records are allowed per rule and 128 rules are allowed. `end` (line 267) is used only after all the work, for the last check of rights.
+Example: 12 stages with 10,000 open records each. No stage passes its bound, 120,000 rows are read, and the one measured stage may take up to 2 s: up to 24 s before the page appears. Then the last check gets 1 ms and the card says "Unavailable" after all, each time. At worst 128 rules x 3 statements x 2 s.
+Repair: one count of records over all rules against `RECORDS`; before each rule and before `beganOn`, stop with `TooMany` when the 5 s are over; give each statement the smaller of 2 s and what is left. Test two stages that pass the bound only together. Put the measured time in the record.
+
+## Smaller points
+1. **A part that fails disappears without a word** (`surface-runtime.ts:16895`); if all fail, Today opens. A list whose count cannot be read shows only its heading. Add one sentence without a name: "A part of this page could not be read just now. Try again."
+2. **Two roles:** if the page that opens first has no part left for the person, Today opens (line 16955), though their other page has parts, and the choice is not shown. Try the next page before Today.
+3. **A saved view sorted by a hidden date** (`shownPart` looks at `filters` and `before`, not at the sort): the list part asks to sort by a field the reader has taken out, so it should read "unavailable" for ever, while the list itself opens. Put the surface through `surfaceWithoutFields`, as the list page does; that also covers columns and views in one place.
+4. **"Number of records: Expected receipts" counts only "To receive"**, because a list without a view opens its first one; Buying worklist the same. A company's own list is safe (its first view is All). Ask `view=all`, or do not offer the plain choice where the first view is narrowed.
+5. **Stages added to a type that already has records** (by reading, not proven): old records stand in the first stage, and "began" is the day they were made. A job of 1 June, stages published on 10 December, 2 working days: "190 days late". Say so in the approver's text, or run it and say "not known".
+6. **Controls for rights are thin on the page itself:** only the button has one. Add one for a hidden sum, one for a view narrowed by a hidden field, one for a page of a role not held (`firstPagesFor`). No test asks for a sum at all.
+7. The record still has `@@MS@@`, `@@CONTROLS@@` and `@@GATES@@`.
+8. Older, not this lane's: saved views "before today" turn at midnight UTC, so from 17:00 in Edmonton in winter such a card is a day ahead of Late on the same page.
+
+## Looked at and good
+- **Rights:** cards, lists, reports and buttons ask the person's own right each time the page opens; own records only are kept in the SQL of Late; closed days count only for whoever may open all of them; another company's rows, closed days and roles stay out; an address with a role not held is ignored, with a foreign company refused. A changed role holds at the next opening, and the last check comes after the read.
+- **Late:** the company's own day and day boundary from its calendar, for today and for the day a stage began; a date has no time; today is apart; archived records are out; a missing date or beginning is said. The table of the record follows from the code.
+- **RULE J:** nothing is guessed from the shape. A new record's first stage is the one the design names; anything else is "not known".
+- **Taken away later:** a list, view, sum, date, stage or role still needed is refused in words, in Customize and in the compiler.
+- **Nothing set up:** `renderFirstPage` returns before any read, so Today and its bytes stay; `/` with any other parameter is untouched. Company B: release, prompt and approver's text unmoved in the pins; the moved digests were not recomputed here.
+- **The assistant** has both kinds with guidance; the approver reads the parts in order, that nobody gets a right, and that old records count too. Both kinds are closed in the real sign-in.
+- **Controls:** all 12 texts stand exactly once and every test they name exists.
+
+## For the join
+- **Numbers taken three times:** page readers 227 and 228 here and in SMALL-GAPS-271 (`LINKED_VIEW`, `ORDERED_COST`), 228 in BUDGET-CHARTS-1 (`REPORT_CHART`; its 227 is an operation reader). Shards 488 and 489 also clash with both.
+- **`surface-composition.ts`: this lane does not touch it.** SHOP-STOCK-1 and SMALL-GAPS-271 change different places in it.
+- **SMALL-GAPS-271, views by a linked record:** the page's own check does not know `views[].linked`. `needsWithheldName`, which cards and lists both call, should refuse it; add one test with such a view on a first page. Both lanes add to the lists in `role-reads.ts`: keep both.
+- **BUDGET-CHARTS-1:** a report stands on the page as a link, so a chart shows nothing there. Textual conflicts in `projections.ts`, `patch.ts`, `render.ts`, `targets.ts`, `shared.ts`, the pins and the part pairs: keep all sides, then work the pins out again.
+- **SHOP-STOCK-1:** conflicts in `app-server.ts` and `surface-runtime.ts` are imports and routes beside each other.
+- `scripts/new-change-kind.mjs` anchors on the last kind in the list, and the control `first-page-closed-in-sign-in` on `'declareDue'` followed by `'declareLifecycle'`: check both after the join.
