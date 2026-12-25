@@ -524,6 +524,23 @@
           "expected": "northstar.app:field.custom_customer_bill_lines_kind_of_line could change after the tax was worked out from it"
         }
       ]
+    },
+    {
+      "name": "t4a-fill-moves-the-place",
+      "claim": "No \"Fill lines\" sets the place that decides the tax of an invoice.",
+      "file": "packages/canonical-model/src/line-fill.ts",
+      "original": "t.rules ? [t.rules.placeFieldId] : []",
+      "replacement": "t.rules ? [] : []",
+      "test": {
+        "files": ["test/unit/tax-rules-form.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/tax-rules-form.test.ts",
+          "name": "no fill, copy or step writes a reason, and none sets the place that decides the tax",
+          "expected": "a fill may set the place that decides the tax"
+        }
+      ]
     }
   ]
 }

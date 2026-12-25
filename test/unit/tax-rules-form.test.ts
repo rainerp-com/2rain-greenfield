@@ -463,7 +463,10 @@ test('no fill, copy or step writes a reason, and none sets the place that decide
     fill.unwritable(REASON),
     'a fill may write the reason in the name of a person',
   );
-  assert.ok(fill.unwritable(ns + 'field.custom_customer_bill_place'));
+  assert.ok(
+    fill.unwritable(ns + 'field.custom_customer_bill_place'),
+    'a fill may set the place that decides the tax',
+  );
   assert.ok(!fill.unwritable(KIND), 'a kind may be filled');
   const model = normalized(ruled);
   const [orderText] = (ruled.fields as Json[])

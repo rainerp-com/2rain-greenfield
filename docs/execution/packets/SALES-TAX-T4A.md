@@ -35,6 +35,7 @@ Closed in the real sign-in: the change kind is never opened there, and neither t
 - The line's own "Tax code" stays blank where the rule answers; the part "Tax code of each line" shows it.
 - Who may read an invoice reads the place in its reasons, also when it comes from an order that person cannot open. The approver is told. Codes and places are shared by the companies of one customer; rules are not.
 - A code typed with a reason stands where no rule answers.
+- A chosen code follows its charge over days that overlap; where two earlier lines of the charge do, it is named instead.
 - The check is a new function beside those of 0297; only `open_item_post_facts` is wrapped, by renaming, as earlier packets did. `tax_review`, `tax_confirm` and `tax_subject_state` are stated again from 0296, for one more kind of change.
 
 ## Known and left

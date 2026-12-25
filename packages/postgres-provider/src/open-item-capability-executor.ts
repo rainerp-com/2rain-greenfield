@@ -4377,7 +4377,7 @@ export interface SuppliedLine {
   readonly taxCode?: string | undefined;
   /** SALES-TAX-T4A: the kind of line the company's tax rules answer for. */
   readonly taxKind?: string | undefined;
-  /** What a person chose on the line this one replaces (`keptTaxChoice`). */
+  /** What a person chose on the line this one replaces (`keepTaxChoices`). */
   readonly taxChoice?: TaxChoice | undefined;
   /**
    * SALES-TAX-T4A: the withdrawn line this one goes on from where it stands for
