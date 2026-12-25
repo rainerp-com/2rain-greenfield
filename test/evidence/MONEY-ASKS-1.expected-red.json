@@ -21,6 +21,26 @@
           "file": "test/postgres/money-asks-deposit.test.ts",
           "name": "a deposit that was used on a bill of the job still counts",
           "expected": "money used on a bill was forgotten"
+        },
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "an extra linked to the job adds to what it is worth; one put away does not",
+          "expected": "comes to CAD 1,200"
+        },
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "two people hold for one job at once, for two customers: together never above it",
+          "expected": "both holds went through"
+        },
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "whoever may not read the prices is refused without a figure",
+          "expected": "You may not read all of those amounts"
+        },
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "the page of a hold says the same words, and the draft stays a draft",
+          "expected": "a hold above the worth was offered"
         }
       ]
     },
@@ -38,6 +58,16 @@
           "file": "test/postgres/money-asks-deposit.test.ts",
           "name": "a deposit above what the job is worth is refused, with what is still possible",
           "expected": "the first deposit was forgotten"
+        },
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "a deposit that was used on a bill of the job still counts",
+          "expected": "So nothing more"
+        },
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "two people hold for one job at once, for two customers: together never above it",
+          "expected": "both holds went through"
         }
       ]
     },
@@ -123,6 +153,26 @@
           "file": "test/postgres/money-asks-void.test.ts",
           "name": "“Do not bill it again” holds at every button until it is taken back",
           "expected": "work marked as not to be billed was billed"
+        },
+        {
+          "file": "test/postgres/money-asks-void.test.ts",
+          "name": "two people take it back at once: one does",
+          "expected": "billAgainNone"
+        },
+        {
+          "file": "test/postgres/money-asks-void.test.ts",
+          "name": "an invoice typed by hand has nothing to leave out",
+          "expected": "voidNothingDue"
+        },
+        {
+          "file": "test/postgres/money-asks-void.test.ts",
+          "name": "“Bill it again” is asked under the right to void, and refused without it",
+          "expected": "work marked as not to be billed was billed"
+        },
+        {
+          "file": "test/postgres/money-asks-void.test.ts",
+          "name": "clicked in a browser: void, not billed again, and taken back",
+          "expected": "Not to be billed"
         }
       ]
     },

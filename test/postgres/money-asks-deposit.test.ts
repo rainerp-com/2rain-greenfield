@@ -203,7 +203,11 @@ test('a deposit and what the work is worth', { timeout: 900_000 }, (t) =>
         } finally {
           first.release();
         }
-        assert.equal(answers.filter((one) => one === 'done').length, 1);
+        assert.equal(
+          answers.filter((one) => one === 'done').length,
+          1,
+          'both holds went through',
+        );
         assert.match(
           answers.find((one) => one !== 'done')!,
           /So at most CAD (?:300|400)\.00 more can be held for it/u,
@@ -247,7 +251,7 @@ test('a deposit and what the work is worth', { timeout: 900_000 }, (t) =>
           ...form,
           targetIssueSource: money,
         });
-        assert.equal(refused.status, 422);
+        assert.equal(refused.status, 422, 'a hold above the worth was offered');
         assert.match(
           refused.text,
           /at most CAD 50\.00 can be held for it, not CAD 60\.00\. Nothing was held\./u,

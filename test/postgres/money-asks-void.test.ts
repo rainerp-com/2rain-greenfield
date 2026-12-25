@@ -310,7 +310,10 @@ test('a void asks', { timeout: 900_000 }, (t) =>
           assert.match(seen.text, /marked as not to be billed again/u);
           assert.doesNotMatch(seen.html, /name="voidAction"/u);
         });
-        assert.ok(await nothingNew(w, JOB, job.id));
+        assert.ok(
+          await nothingNew(w, JOB, job.id),
+          'work marked as not to be billed was billed',
+        );
         assert.equal(await kept(w, other), undefined);
         // Nor does somebody who asks for another company read why.
         const told = (company: string) =>

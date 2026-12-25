@@ -5,9 +5,9 @@
     {
       "name": "builder-void-form-input",
       "file": "apps/web/src/surface-runtime.ts",
-      "claim": "The signed-in void form submits an explicit empty arguments object when confirming an open item reversal.",
-      "original": "    return { expectedRevision, recordId, arguments: {} };",
-      "replacement": "    return { expectedRevision, recordId };",
+      "claim": "The signed-in void form submits an explicit arguments object, with the words of the void, when confirming an open item reversal.",
+      "original": "      arguments: voidArguments(submission) ?? {},\n",
+      "replacement": "",
       "test": {
         "files": ["test/postgres/staff-receipt-payable.test.ts"],
         "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"
