@@ -71,6 +71,7 @@ const context = (books: boolean) => {
     asked,
     context: {
       pool: { connect: async () => client },
+      currentInstant: () => '2026-12-24T00:00:00.000Z',
     } as never,
   };
 };
@@ -82,6 +83,8 @@ const entered = new AuthenticatedRequestEntryAdapter(async () => ({
 const request = async (input: Record<string, unknown> = {}) =>
   ({
     input,
+    view: { release: { releaseId: LINE }, pointer: { fence: '1' } },
+    definition: { operationId: 'northstar.app:operation.stock_count_post' },
     context: await entered,
   }) as never;
 const preview = async (at: ReturnType<typeof context>) =>

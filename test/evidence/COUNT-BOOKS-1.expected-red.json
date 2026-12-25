@@ -434,7 +434,7 @@
         {
           "file": "test/unit/stock-difference.test.ts",
           "name": "a company without stock in its books meets nothing of this",
-          "expected": "null"
+          "expected": "at.asked.some"
         }
       ]
     },
