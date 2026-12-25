@@ -6,6 +6,7 @@ import type {
   TaxReportGateway,
 } from '../../../packages/postgres-provider/src/tax-report.js';
 import { csvCell } from './list-declaration.js';
+import { groupedAmount, zeroAmount } from './open-accounts.js';
 
 export type { TaxReport, TaxReportAnswer, TaxReportGateway };
 
@@ -18,13 +19,15 @@ export const TAX_REPORT_TITLE = 'Tax report';
 
 /** What each figure is, as its heading and as the title of its bills. */
 export const TAX_FIGURE_WORDS: Readonly<Record<TaxFigure, string>> = {
-  sold: 'All sales on these bills',
+  all: 'All sales',
+  sold: 'On documents with a tax answer',
+  bare: 'On documents without tax settings',
   taxed: 'Sales with this tax',
   untaxed: 'Sales without this tax',
-  collected: 'Collected',
-  claimed: 'Paid and claimed back',
+  collected: 'Tax on sales',
+  claimed: 'Tax on purchases, to claim back',
   difference: 'Difference',
-  unclaimed: 'Paid, not claimed back',
+  unclaimed: 'Tax on purchases, not claimed',
   bills: 'Tax of the bills',
   hand: 'Entered by hand',
   opening: 'Brought over',
@@ -44,6 +47,41 @@ export const TAX_ACCOUNT_COLUMNS = [
   'opening',
   'movement',
 ] as const satisfies readonly TaxFigure[];
+
+export const TAX_SALES_ROWS = [
+  'all',
+  'sold',
+  'bare',
+] as const satisfies readonly TaxFigure[];
+
+/**
+ * What the program does where the answer is the accountant's. The page, the
+ * print and the file say it; nothing here is advice.
+ */
+export const TAX_COUNTING = {
+  title: 'Your accountant decides',
+  lead: 'This is how the program counts. Ask your accountant whether your return counts the same way:',
+  points: [
+    'Which day counts. Here a bill counts on its own date, whether it is paid or not.',
+    'What to do about a void, a credit or a late bill after a return was sent. Here a voided bill stays in its month and comes back as a minus on the day it was voided, and a bill issued late still changes the month of its date.',
+    'Sales at a rate of 0. Here they stand under “Sales with this tax”, and exempt sales under “Sales without this tax”.',
+    'When tax on a supplier’s bill may be claimed. Here it stands under “Tax on purchases, to claim back” as soon as the bill is issued, also when it is not paid.',
+  ],
+} as const;
+export const TAX_HAND_NOTE =
+  'Entries by hand and tax brought over are not in these figures or in the difference; they stand below, by account.';
+export const bareNote = (count: number) =>
+  `${String(count)} ${count === 1 ? 'document has' : 'documents have'} no tax answer: issued before tax was turned on, or of a type without tax. Their sales are not under “Sales without this tax”.`;
+export const earlyNote = (booksStart: string) =>
+  `The books start on ${booksStart}. These bills carry tax and are older, so the books cannot hold them and no figure here counts them. Report their tax from the bills themselves, or ask whoever keeps the books to bring it over with an opening entry.`;
+/** When the figures were read, in the company's own time. */
+export const madeAt = ({ meta }: Pick<TaxReport, 'meta'>) =>
+  `Made on ${new Intl.DateTimeFormat('en-CA', {
+    timeZone: meta.zone,
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    hourCycle: 'h23',
+  }).format(new Date(meta.readInstant))} (${meta.zone})`;
 
 export interface TaxReportAsk {
   readonly company: string | null;
@@ -86,7 +124,10 @@ export function readTaxReportAsk(url: URL): TaxReportAsk | null {
     behind = {
       figure: figure as TaxFigure,
       currency,
-      tax: ofAccount || figure === 'sold' ? null : one('tax'),
+      tax:
+        ofAccount || TAX_SALES_ROWS.some((name) => name === figure)
+          ? null
+          : one('tax'),
       account,
     };
   }
@@ -119,7 +160,7 @@ export function taxReportHref(ask: Partial<TaxReportAsk> = {}): string {
 }
 
 export const TAX_REPORT_REFUSALS: Readonly<
-  Record<Exclude<TaxReportAnswer['kind'], 'report'>, string>
+  Record<Exclude<TaxReportAnswer['kind'], 'report' | 'narrow'>, string>
 > = {
   unavailable:
     'This report is not available to you for this company. It is for people who may read the ledger reports of the company.',
@@ -127,25 +168,37 @@ export const TAX_REPORT_REFUSALS: Readonly<
     'This company has not started its books, so there is nothing to compare its bills with. Set the day its books start first.',
   badDate: 'Enter each day as a full date, for example 2026-12-31.',
   wrongDays: 'Choose a first day that is not after the last day.',
-  narrow:
-    'There are too many bills to add up at once, or adding them up took too long. No figure is shown. Choose a shorter period.',
   tooManyRows:
     'There are more than 500 rows behind this figure, too many for one print or spreadsheet. Choose a shorter period.',
   failed:
     'The report could not be worked out just now, so no figure is shown. Try again; if it keeps happening, ask for help.',
 };
 
+/** Too much at once: no figure, and the longest period that works. */
+export const narrowSentence = (
+  answer: Extract<TaxReportAnswer, { kind: 'narrow' }>,
+) =>
+  `There are too many bills in this period to add up at once, so no figure is shown. ${
+    answer.longest
+      ? `From ${answer.from ?? ''} the longest period that works ends on ${answer.longest}.`
+      : 'Choose a shorter period.'
+  }`;
+
 export const taxReportName = (row: {
   readonly label: string | null;
   readonly tax: string | null;
 }) => row.label ?? row.tax ?? 'Tax not named';
+
+/** An account whose entries are more or less than what stands behind them. */
+export const leftOverSentence = (row: TaxReport['accounts'][number]) =>
+  `Account ${row.code} ${row.label}, ${row.currency}: ${groupedAmount(row.difference)} is left over.`;
 
 /** What does not tie, one sentence each; `bill` is its name or "A bill". */
 export function brokenSentence(
   row: TaxReport['broken'][number],
   bill: string,
 ): string {
-  const tax = `${taxReportName(row)}, ${row.collects ? 'collected' : 'claimed back'}`;
+  const tax = `${taxReportName(row)}, ${row.collects ? 'on sales' : 'on purchases'}`;
   const account = row.account ? ` on account ${row.account}` : '';
   const { stored, booked, currency } = row;
   switch (row.why) {
@@ -185,26 +238,58 @@ export function taxReportCsv(
   const name = (document: TaxReport['broken'][number]['document']) =>
     document
       ? `${typeName(document.type)} ${document.number ?? ''}`.trim()
-      : '';
+      : 'A document you may not open';
   const head = [
     [TAX_REPORT_TITLE, company],
     ['From', from],
     ['Through', through],
+    [madeAt(report)],
     [
       'Agrees with the books',
       report.ties ? 'Yes' : 'No: see Does not agree below',
     ],
   ];
-  const broken = report.broken.length
+  const leftOver = report.accounts.filter((row) => !zeroAmount(row.difference));
+  const broken = !report.ties
     ? [
         [],
         ['Does not agree', `${String(report.brokenCount)} in all`],
+        ...leftOver.map((row) => [leftOverSentence(row)]),
         ...report.broken.map((row) => [
           row.day,
-          brokenSentence(row, name(row.document) || 'A document'),
+          brokenSentence(row, name(row.document)),
         ]),
+        ...(report.brokenCount > report.broken.length
+          ? [[`And ${String(report.brokenCount - report.broken.length)} more`]]
+          : []),
       ]
     : [];
+  const early = report.early.length
+    ? [
+        [],
+        ['Older than the books', earlyNote(report.meta.booksStart)],
+        ...report.early.map((row) => [
+          row.day,
+          name(row.document),
+          row.currency,
+          row.stored,
+        ]),
+        ...(report.earlyCount > report.early.length
+          ? [[`And ${String(report.earlyCount - report.early.length)} more`]]
+          : []),
+      ]
+    : [];
+  const counting = [
+    [],
+    [TAX_COUNTING.title],
+    [TAX_COUNTING.lead],
+    ...TAX_COUNTING.points.map((point) => [point]),
+    ['Nothing is filed from here.'],
+  ];
+  const { unposted } = report;
+  const missing = unposted
+    ? unposted.counts.reduce((sum, row) => sum + row.count, 0)
+    : 0;
   if (behind && report.behind)
     return sheet([
       ...head,
@@ -226,13 +311,14 @@ export function taxReportCsv(
       ...report.behind.rows.map((row) => [
         row.day,
         row.entry ?? '',
-        name(row.document),
+        row.document || row.source ? name(row.document) : 'Journal entry',
         originWords(row),
         behind.currency,
         row.amount,
       ]),
       ['Total', '', '', '', behind.currency, report.behind.sum],
       ...broken,
+      ...counting,
     ]);
   return sheet([
     ...head,
@@ -250,6 +336,18 @@ export function taxReportCsv(
       ...TAX_COLUMNS.map((column) => row[column]),
     ]),
     [],
+    [TAX_HAND_NOTE],
+    [],
+    ['Currency', 'Sales', 'Amount'],
+    ...report.sales.flatMap((row) => [
+      ...TAX_SALES_ROWS.map((figure) => [
+        row.currency,
+        TAX_FIGURE_WORDS[figure],
+        row[figure],
+      ]),
+      ...(row.bareCount ? [[row.currency, bareNote(row.bareCount)]] : []),
+    ]),
+    [],
     [
       'Currency',
       'Account',
@@ -265,15 +363,29 @@ export function taxReportCsv(
       row.difference,
     ]),
     ...broken,
+    ...early,
     [],
-    ['Issued without an entry in the books'],
-    ...(report.unposted
-      ? report.unposted.counts.map((row) => [
-          row.currency ?? 'No currency',
-          String(row.count),
-          unpostedWords(row.reason),
-        ])
+    ['Issued, but not in the books'],
+    ...(unposted
+      ? [
+          ...unposted.counts.map((row) => [
+            row.currency ?? 'No currency',
+            String(row.count),
+            unpostedWords(row.reason),
+          ]),
+          ...unposted.rows.map((row) => [
+            row.day ?? '',
+            name(row.document),
+            row.currency ?? 'No currency',
+            unpostedWords(row.reason),
+          ]),
+          ...(missing > unposted.rows.length
+            ? [[`And ${String(missing - unposted.rows.length)} more`]]
+            : []),
+          ...(missing ? [] : [['None']]),
+        ]
       : [['Could not be counted']]),
+    ...counting,
   ]);
 }
 

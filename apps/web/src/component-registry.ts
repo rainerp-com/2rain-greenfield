@@ -179,14 +179,22 @@ import {
   type OpenAccountsAsk,
 } from './open-accounts.js';
 import {
+  bareNote,
   brokenSentence,
+  earlyNote,
+  leftOverSentence,
+  madeAt,
+  narrowSentence,
   originWords,
   TAX_ACCOUNT_COLUMNS,
   TAX_COLUMNS,
+  TAX_COUNTING,
   TAX_FIGURE_WORDS,
+  TAX_HAND_NOTE,
   TAX_REPORT_PARAMETER,
   TAX_REPORT_REFUSALS,
   TAX_REPORT_TITLE,
+  TAX_SALES_ROWS,
   taxReportName,
   taxReportHref,
   unpostedWords,
@@ -10363,7 +10371,7 @@ function taxTieHtml(report: TaxReport, links: TaxReportLinks): string {
     .filter((row) => !zeroAmount(row.difference))
     .map(
       (row) =>
-        `<li data-tax-account-differs>Account ${escapeHtml(row.code)} ${escapeHtml(row.label)}, ${escapeHtml(row.currency)}: ${escapeHtml(groupedAmount(row.difference))} is left over.</li>`,
+        `<li data-tax-account-differs>${escapeHtml(leftOverSentence(row))}</li>`,
     )
     .join('')}${report.broken
     .map((row) => {
@@ -10377,6 +10385,23 @@ function taxTieHtml(report: TaxReport, links: TaxReportLinks): string {
       '',
     )}${more > 0 ? `<li>And ${String(more)} more.</li>` : ''}</ul></section>`;
 }
+
+/** Bills older than the books: named once, with what can be done. */
+function taxEarlyHtml(report: TaxReport, links: TaxReportLinks): string {
+  if (!report.earlyCount) return '';
+  const more = report.earlyCount - report.early.length;
+  return `<section class="print-section" data-tax-early><h2>Older than the books</h2><p>${escapeHtml(earlyNote(report.meta.booksStart))}</p><ul>${report.early
+    .map(
+      (row) =>
+        `<li>${escapeHtml(row.day)}: ${taxDocumentHtml(row.document, links, 'A document you may not open')}, ${escapeHtml(row.currency)} ${escapeHtml(groupedAmount(row.stored))}</li>`,
+    )
+    .join(
+      '',
+    )}${more > 0 ? `<li>And ${String(more)} more.</li>` : ''}</ul></section>`;
+}
+
+const taxCountingHtml = () =>
+  `<section class="print-section" data-tax-counting><h2>${TAX_COUNTING.title}</h2><p>${TAX_COUNTING.lead}</p><ul>${TAX_COUNTING.points.map((point) => `<li>${point}</li>`).join('')}</ul></section>`;
 
 function taxUnpostedHtml(report: TaxReport, links: TaxReportLinks): string {
   const { unposted } = report;
@@ -10422,7 +10447,7 @@ export function taxReportBody(
   if (!report)
     return {
       title: TAX_REPORT_TITLE,
-      html: `<header><h1>${TAX_REPORT_TITLE}</h1></header>${form}${answer && answer.kind !== 'report' ? `<p role="alert" data-tax-report="${answer.kind}">${escapeHtml(TAX_REPORT_REFUSALS[answer.kind])}</p>` : '<p>Choose a company.</p>'}`,
+      html: `<header><h1>${TAX_REPORT_TITLE}</h1></header>${form}${answer && answer.kind !== 'report' ? `<p role="alert" data-tax-report="${answer.kind}">${escapeHtml(answer.kind === 'narrow' ? narrowSentence(answer) : TAX_REPORT_REFUSALS[answer.kind])}</p>` : '<p>Choose a company.</p>'}`,
     };
   const print = ask.output === 'print';
   const named: TaxReportLinks = print ? { ...links, link: () => null } : links;
@@ -10446,7 +10471,7 @@ export function taxReportBody(
   );
   const title =
     behind && report.behind
-      ? `${TAX_FIGURE_WORDS[behind.figure]}${account ? `: account ${account.code} ${account.label}` : behind.figure === 'sold' ? '' : `: ${tax ? taxReportName(tax) : (behind.tax ?? 'Tax not named')}`}`
+      ? `${TAX_FIGURE_WORDS[behind.figure]}${account ? `: account ${account.code} ${account.label}` : TAX_SALES_ROWS.some((name) => name === behind.figure) ? '' : `: ${tax ? taxReportName(tax) : (behind.tax ?? 'Tax not named')}`}`
       : TAX_REPORT_TITLE;
   const tie = taxTieHtml(report, named);
   let body: string;
@@ -10498,9 +10523,11 @@ export function taxReportBody(
                           }),
                       ).join('')}</tr>`,
                   )
-                  .join('')}</tbody></table></div>`
+                  .join(
+                    '',
+                  )}</tbody></table></div><p>${escapeHtml(TAX_HAND_NOTE)}</p>`
               : ''
-          }${sales ? `<table data-tax-table="sales"><tbody><tr><th scope="row">${TAX_FIGURE_WORDS.sold}</th>${amount(sales.net, { figure: 'sold', currency, tax: null, account: null })}</tr></tbody></table>` : ''}${
+          }${sales ? `<h3>Sales</h3><div class="print-table"><table data-tax-table="sales"><tbody>${TAX_SALES_ROWS.map((figure) => `<tr><th scope="row">${TAX_FIGURE_WORDS[figure]}</th>${amount(sales[figure], { figure, currency, tax: null, account: null })}</tr>`).join('')}</tbody></table></div>${sales.bareCount ? `<p data-tax-bare>${escapeHtml(bareNote(sales.bareCount))}</p>` : ''}` : ''}${
             accounts.length
               ? `<h3>Compared with the books</h3><div class="print-table"><table data-tax-table="accounts"><thead><tr>${heads(['Account', ...TAX_ACCOUNT_COLUMNS.map((c) => TAX_FIGURE_WORDS[c]), 'Left over'], 1)}</tr></thead><tbody>${accounts
                   .map(
@@ -10519,12 +10546,14 @@ export function taxReportBody(
               : ''
           }</section>`;
         })
-        .join('') || '<p>No bill with tax in this period.</p>';
-    body += taxUnpostedHtml(report, named);
+        .join('') || '<p>No sale and no bill with tax in this period.</p>';
+    body += taxEarlyHtml(report, named) + taxUnpostedHtml(report, named);
   }
   const facts = `${escapeHtml(company)}${company ? ' · ' : ''}${escapeHtml(from)} to ${escapeHtml(through)} · ${escapeHtml(report.meta.zone)}`;
-  const guidance =
-    '<p>By the date of each bill; a voided bill counts again, as a minus, on the day it was voided. Nothing is filed from here.</p>';
+  const guidance = `${taxCountingHtml()}<p>${escapeHtml(madeAt(report))}. Nothing is filed from here.</p>`;
+  const opened = report.meta.opened
+    ? '<p data-tax-opened>This is the current month. Choose other days for another period.</p>'
+    : '';
   if (print)
     return {
       title,
@@ -10532,7 +10561,7 @@ export function taxReportBody(
     };
   return {
     title,
-    html: `<header><h1>${escapeHtml(title)}</h1><p>${facts}</p></header><p>${behind ? `<a href="${escapeHtml(taxReportHref({ ...at, behind: null }))}">${TAX_REPORT_TITLE}</a> · ` : ''}<a href="${escapeHtml(taxReportHref({ ...at, output: 'print' }))}">Print</a> · <a download href="${escapeHtml(taxReportHref({ ...at, output: 'csv' }))}">Export CSV</a></p>${behind ? '' : form}${tie}${body}${guidance}`,
+    html: `<header><h1>${escapeHtml(title)}</h1><p>${facts}</p></header><p>${behind ? `<a href="${escapeHtml(taxReportHref({ ...at, behind: null }))}">${TAX_REPORT_TITLE}</a> · ` : ''}<a href="${escapeHtml(taxReportHref({ ...at, output: 'print' }))}">Print</a> · <a download href="${escapeHtml(taxReportHref({ ...at, output: 'csv' }))}">Export CSV</a></p>${behind ? '' : form + opened}${tie}${body}${guidance}`,
   };
 }
 
