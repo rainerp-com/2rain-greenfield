@@ -1,4 +1,4 @@
-// postgres-suite: postgres-452 (estimate 180 s)
+// postgres-suite: postgres-553 (estimate 240 s)
 /**
  * PAPERS-LINKED-1 on PostgreSQL: a paper prints the records that link to its
  * record, what stands under each, their sum and the total the page works out,

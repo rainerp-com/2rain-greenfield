@@ -1,4 +1,4 @@
-// postgres-suite: postgres-903 (estimate 300 s)
+// postgres-suite: postgres-542 (estimate 460 s)
 /**
  * BATCH-273, joined tests on PostgreSQL: a line that follows its stock when it
  * is saved (TAKEN-LINE-1) beside a supplier who delivers to the customer

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-904 (estimate 200 s)
+// postgres-suite: postgres-549 (estimate 350 s)
 /**
  * BATCH-273, joined tests on PostgreSQL: "Do not bill it again" (MONEY-ASKS-1)
  * on a bill with sales tax (BATCH-272). Invented: tax A 10 %, tax B 4 %. The

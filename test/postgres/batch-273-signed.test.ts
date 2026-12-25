@@ -1,4 +1,4 @@
-// postgres-suite: postgres-901 (estimate 200 s)
+// postgres-suite: postgres-540 (estimate 650 s)
 /**
  * BATCH-273, joined tests on PostgreSQL: a paper of linked records that the
  * customer signed (PAPERS-LINKED-1), and the office that bills those records in

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-486 (estimate 200 s)
+// postgres-suite: postgres-541 (estimate 700 s)
 /**
  * MONEY-ASKS-1 on PostgreSQL: rent after "do not bill it again". At 30.00 for
  * each started day 7 days are 210.00 and 9 days 270.00. Rent billed ahead:

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-902 (estimate 200 s)
+// postgres-suite: postgres-544 (estimate 300 s)
 /**
  * BATCH-273, joined tests on PostgreSQL: "Do not bill it again" (MONEY-ASKS-1)
  * where a bill holds its record (BILLED-STANDS-1) and the sections of a job
