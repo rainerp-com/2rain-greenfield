@@ -40,13 +40,16 @@ Page, list, board, assistant, workflow, import and a step pass `prepareMutationO
 - Where the button of the agreed price also bills in Closed, closing at 40 % says nothing: the rest can still be billed there.
 - "Cancelled" now means the same to the button, the approver, the forms and a merge of customers: also a stage that only cancelling actions lead to and from which a record may come back. A button without stages stops billing there; a fee for the cancellation is billed by hand.
 
-**Speed:** Cancel of a job with nothing billed takes 110 to 143 ms with 50,000 claims in the company, 127 to 193 ms with a few; a refusal 244 ms. It reads by the record and its lines, not by the type.
+**Speed** (measured in round 2): Cancel of a job with nothing billed takes 110 to 143 ms with 50,000 claims in the company, 127 to 193 ms with a few; a refusal 244 ms. It reads by the record and its lines, not by the type.
 
 ## Not held, listed
 - A customer's answer on a link (`contact_decide`, SQL): open since BILLED-CHARGE-1, needs a decision and a migration.
 - A move an engine makes at a person's press (undoing a hand-over): `assertRecordStateMove` does not ask this. An UNFINISHED job with 50.00 issued can be archived. A purchase order with a supplier's issued bill can be cancelled where only its own guards look.
 - Rent drafted by a rate plan is still issued after its order was cancelled: used days are owed.
 - Work billed first and given an agreed price afterwards is not compared with it. A draft from before is still issued beside it by whoever does not press its button. A section's draft is still issued after its project went back to a quote with nothing issued.
+
+- A section of a project with nothing billed, in a stage that is not marked and that no button of its agreed price names, is neither asked for nor told of when the project closes. Cure: mark that stage Success, or name it in the button.
+- Not checked: two buttons that bill one line in shares from two different amount fields. If a design may have that, such a line is named twice.
 
 ## For the join
 - PROOF-2: "TODAY WRONG" 30, 31, 37, "38, 39" and S36 turn; their files are on `claude/wip-BILLED-STANDS-1-proof2`. The four `proof2-*` helpers here are PROOF-2's own.

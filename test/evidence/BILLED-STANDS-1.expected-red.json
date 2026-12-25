@@ -423,6 +423,16 @@
           "file": "test/postgres/billed-stands-free.test.ts",
           "name": "what an unmarked design lets go is said with the amount or the bill",
           "expected": "closed at 800.00 of 2,000.00 without a word"
+        },
+        {
+          "file": "test/postgres/billed-stands-free.test.ts",
+          "name": "a loaner is lent again and retired whatever its old repairs billed",
+          "expected": "a machine is retired without a word of its bill"
+        },
+        {
+          "file": "test/postgres/billed-stands-free.test.ts",
+          "name": "an agreed line of which nothing is billed is not billed yet either",
+          "expected": "closed at nothing of 2,000.00 without a word"
         }
       ]
     },
