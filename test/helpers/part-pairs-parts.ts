@@ -1580,6 +1580,7 @@ part(
   {
     kind: 'declareOpenItemCarryIn',
     entity: entity(BILL),
+    dueDateField: 'new',
   },
   { needs: ['posting'] },
 );

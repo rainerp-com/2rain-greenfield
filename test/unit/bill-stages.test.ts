@@ -14,6 +14,7 @@ import {
 import {
   billStagesOf,
   chosenBillStages,
+  isCalledOff,
   isCancelledEnd,
   normalizeApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
@@ -383,6 +384,24 @@ test('the approver reads where nothing is billed, and when a later change starts
   );
   // A change that touches neither says nothing.
   assert.deepEqual(billStageChanges(normalized(to), normalized(to)), []);
+});
+
+test('BATCH-271: the first stage is never called off, though only a cancelling action leads back to it', () => {
+  const moves = [
+    { from: 'new', to: 'planned', cancels: false },
+    { from: 'planned', to: 'new', cancels: true },
+    { from: 'planned', to: 'dropped', cancels: true },
+    { from: 'dropped', to: 'planned', cancels: false },
+  ];
+  const off = (first: string | undefined, blocked = false) =>
+    ['new', 'planned', 'dropped'].filter((stage) =>
+      isCalledOff(stage, moves, blocked, first),
+    );
+  assert.deepEqual(off('new'), ['dropped'], 'a new record is cancelled');
+  assert.deepEqual(off('dropped'), ['new']);
+  // Not known, as on a page: only a stage that is marked Blocked as well.
+  assert.deepEqual(off(undefined), []);
+  assert.deepEqual(off(undefined, true), ['new', 'dropped']);
 });
 
 test('a stage added after the owner chose is not billed, and the approver reads it', () => {

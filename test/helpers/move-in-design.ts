@@ -11,7 +11,11 @@ export const BILL = 'custom_supplier_bills';
 
 const openBills = (local: string) => ({
   name: `Open bills on ${local}`,
-  draft: () => ({ kind: 'declareOpenItemCarryIn', entity: entity(local) }),
+  draft: () => ({
+    kind: 'declareOpenItemCarryIn',
+    entity: entity(local),
+    dueDateField: 'new',
+  }),
 });
 export const MOVE_IN_STEPS = [
   ...STEPS.slice(0, DISTRIBUTION_STARTER.steps.length),

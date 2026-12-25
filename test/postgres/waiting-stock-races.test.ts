@@ -20,6 +20,7 @@ import {
   withWaits,
 } from '../helpers/part-for-record-designs.js';
 import { partForRecordWorld } from '../helpers/part-for-record-world.js';
+import { twoSessions } from '../helpers/two-sessions.js';
 import { waitingSteps } from '../helpers/waiting-stock-steps.js';
 
 test(
@@ -36,44 +37,7 @@ test(
           pool,
         );
         const { bring, held, truck } = waitingSteps(w);
-        const waits = async (n: number) => {
-          for (let i = 0; ; i += 1) {
-            const { rows } = await pool.query<{ on: string }>(
-              `SELECT wait_event AS on FROM pg_stat_activity
-                WHERE datname = current_database() AND wait_event_type = 'Lock' ORDER BY 1`,
-            );
-            if (rows.length >= n) return rows.map((r) => r.on);
-            assert.ok(i < 400, `only ${String(rows.length)} sessions queued`);
-            await sleep(25);
-          }
-        };
-        /** `first` runs until it writes to `table`; `second` starts then. */
-        const inOrder = async (
-          table: string,
-          first: () => Promise<unknown>,
-          second: () => Promise<unknown>,
-        ) => {
-          const blocker = await pool.connect();
-          const both: Promise<unknown>[] = [];
-          let queued: string[] = [];
-          try {
-            await blocker.query('BEGIN');
-            await blocker.query(`LOCK TABLE ${table} IN SHARE MODE`);
-            both.push(first());
-            await waits(1);
-            both.push(second());
-            queued = await waits(2);
-            await blocker.query('COMMIT');
-          } catch (error) {
-            await blocker.query('ROLLBACK').catch(() => undefined);
-            throw error;
-          } finally {
-            blocker.release();
-            await Promise.allSettled(both);
-          }
-          await Promise.all(both);
-          return queued;
-        };
+        const { inOrder, deadlocks: ended } = twoSessions(pool);
         const RESERVATION = w.table(entity('reservation')).name;
         const BALANCE = w.table(entity('posted_stock_balance')).name;
         try {
@@ -195,14 +159,6 @@ test(
             const rods = await truck(rod, '4');
             // The cancel has K and wants L, for its rings; the arrival has L
             // and wants K, which waits for rods. PostgreSQL ends one of them.
-            const ended = async () =>
-              Number(
-                (
-                  await pool.query<{ n: string }>(
-                    'SELECT deadlocks::text AS n FROM pg_stat_database WHERE datname = current_database()',
-                  )
-                ).rows[0]!.n,
-              );
             const before = await ended();
             await inOrder(
               RESERVATION,

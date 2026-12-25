@@ -129,6 +129,12 @@ export function applyOpeningBills(
   patch: Extract<SingleCustomizationPatch, { kind: 'declareOpenItemCarryIn' }>,
   addField: (into: Json, entity: string, field: CustomField) => Outcome | null,
 ): Outcome | null {
+  // Recorded before MOVE-IN-1: the same bytes as then, or the company that has
+  // it could save nothing more. Nothing is added and nothing asked.
+  if (patch.dueDateField === undefined) {
+    const problem = applyDeclareOpenItemCarryIn(authored, patch);
+    return problem ? fail(problem) : null;
+  }
   const item = list(authored, 'openItems').find(
     (entry) => entry.entityId === patch.entity,
   );
@@ -146,7 +152,7 @@ export function applyOpeningBills(
   const bill = list(authored, 'openItems').find(
     (entry) => entry.entityId === patch.entity,
   );
-  const chosen = patch.dueDateField;
+  const chosen = patch.dueDateField === 'new' ? undefined : patch.dueDateField;
   if (!bill || bill.side !== 'debit' || bill.dueDateFieldId !== undefined)
     return chosen === undefined || chosen === bill?.dueDateFieldId
       ? null

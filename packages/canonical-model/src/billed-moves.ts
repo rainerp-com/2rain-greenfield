@@ -69,7 +69,12 @@ const liesBefore = (book: StageBook, through: string, state: string) =>
 
 /** Called off by its own design, also where one may be brought back. */
 export const isCancelled = (book: StageBook, state: string): boolean =>
-  isCalledOff(state, real(book), book.means(state, 'blocked'));
+  isCalledOff(
+    state,
+    real(book),
+    book.means(state, 'blocked'),
+    book.initial ?? undefined,
+  );
 
 /** Where actions lead from a stage, but for calling it off. */
 const onward = (book: StageBook, state: string) =>

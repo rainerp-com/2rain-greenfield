@@ -35,6 +35,7 @@ import {
 import { supplyRefusalSentence } from '../../runtime/src/refusal-sentences.js';
 import { billStop } from '../../runtime/src/bill-stages.js';
 import { pressStop, pressStopReads } from './billed-stands.js';
+import { firstStageOf } from './first-stage.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
@@ -76,6 +77,7 @@ import {
   openDraftsOf,
   openShareDraft,
   sharesOnDrafts,
+  sharesTogether,
   openCredits,
   type ClaimCredit,
 } from './docgen-open-drafts.js';
@@ -1088,7 +1090,8 @@ export async function executeBill(
         throw unbound();
       const state = blank(head.cells.state);
       // BILL-LINES-STAGE-1: not billed in this stage, and why.
-      const stop = billStop(r.view, generation, state);
+      const first = firstStageOf(source, stateFieldId);
+      const stop = billStop(r.view, generation, state, first);
       const stopped = (): PressSentence =>
         ofRecord(
           stop!.sentence(recordName),
@@ -2054,21 +2057,23 @@ export async function executeBill(
       // SECTIONS-ONE-BILL-1: shares of records that belong to one and the same
       // record stand on one draft; two jobs of one customer keep two.
       let joined: string | undefined;
+      const aboveNow = async () =>
+        (
+          await withModuleRuntimeRole(client, () =>
+            recordsAbove(
+              client,
+              storage,
+              r.view,
+              tenantScope,
+              source.entityId,
+              [sourceId],
+              bill.counterpartyRelationId,
+            ),
+          )
+        ).get(sourceId);
       const above =
         share && lines.length && ownDraft === undefined
-          ? (
-              await withModuleRuntimeRole(client, () =>
-                recordsAbove(
-                  client,
-                  storage,
-                  r.view,
-                  tenantScope,
-                  source.entityId,
-                  [sourceId],
-                  bill.counterpartyRelationId,
-                ),
-              )
-            ).get(sourceId)
+          ? await aboveNow()
           : undefined;
       if (above !== undefined) {
         await lockShareDraft(
@@ -2156,22 +2161,33 @@ export async function executeBill(
       });
       notes.push(...droppedWordsNotes(written.wordsDropped, invoiceLine));
       // What else stands on the draft is issued with it, also by a list.
+      const onDraft = { storage, issue, ...tenantScope, company, view: r.view };
       const beside = share
         ? (
             await sharesOnDrafts(
               client,
-              { storage, issue, ...tenantScope, company, view: r.view },
+              onDraft,
               written.documentId ? [written.documentId] : [],
             )
           ).filter((row) => row.record_id !== sourceId)
         : [];
-      if (beside.length)
+      if (beside.length) {
+        // One that was moved since keeps the draft it had: nothing untrue.
+        const together = await sharesTogether(
+          client,
+          onDraft,
+          beside,
+          above ?? (await aboveNow()),
+        );
+        const others = beside.every((row) => together.has(row.record_id))
+          ? ['that belong together with', 'which belong together with']
+          : ['that do not all belong together with', 'beside'];
         notes.push({
-          text: `It stands on ${await draftWords(client, storage, issue, tenantScope, written.documentId!)}. ${currency!} ${centsText(beside.reduce((sum, row) => sum + BigInt(row.minor), 0n))} of that bills other records that belong together with ${recordName}: whoever issues it issues that too.`,
-          plain:
-            'It stands on a draft that also bills other records which belong together with this one: whoever issues it issues that too.',
+          text: `It stands on ${await draftWords(client, storage, issue, tenantScope, written.documentId!)}. ${currency!} ${centsText(beside.reduce((sum, row) => sum + BigInt(row.minor), 0n))} of that bills other records ${others[0]!} ${recordName}: whoever issues it issues that too.`,
+          plain: `It stands on a draft that also bills other records ${others[1]!} this one: whoever issues it issues that too.`,
           about: toldBillLines,
         });
+      }
       notes.push(
         ...(await editedLines(
           withdraw,
