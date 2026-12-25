@@ -481,6 +481,7 @@ export function createTaxReportGateway({
         claimed: money(row.claimed, row.currency),
         difference: money(row.difference, row.currency),
         unclaimed: money(row.unclaimed, row.currency),
+        claimedByHand: money(row.claimedByHand, row.currency),
       })),
       accounts: facts.accounts.map((row) => ({
         ...row,

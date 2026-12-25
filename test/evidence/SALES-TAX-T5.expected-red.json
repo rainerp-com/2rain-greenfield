@@ -320,7 +320,7 @@
     {
       "name": "t5-credit-follows-its-invoice",
       "claim": "A credit gives back no tax that its invoice was issued without.",
-      "file": "db/migrations/0297_document_tax_credits.sql",
+      "file": "db/migrations/0304_supplier_tax.sql",
       "original": "'unrounded', (CASE WHEN p.exemption_scope IS NULL THEN",
       "replacement": "'unrounded', (CASE WHEN p.exemption_scope IS DISTINCT FROM 'line' THEN",
       "test": {

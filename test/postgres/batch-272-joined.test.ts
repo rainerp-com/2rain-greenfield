@@ -75,7 +75,6 @@ test(
             amount: string,
             use?: 'claimed_back' | 'payment',
           ])[],
-          reverseOn?: string,
         ) => {
           const id = randomUUID();
           const tax = `${NS}field.custom_${LINE}_tax`;
@@ -90,9 +89,6 @@ test(
                 [`${NS}field.${HEAD}_kind`]: `${NS}option.${HEAD}_kind_manual`,
                 [`${NS}field.${HEAD}_currency`]: 'CAD',
                 [`${NS}field.${HEAD}_date`]: '2026-03-20',
-                ...(reverseOn && {
-                  [`${NS}field.${HEAD}_reverse_on`]: reverseOn,
-                }),
               },
             }),
           );
@@ -208,12 +204,15 @@ test(
         await t.test(
           'the reversal of such an entry takes the figure back on its own day',
           async () => {
-            await byHand(
-              [
-                ['1000', 'credit', '4'],
-                ['1300', 'debit', '4', 'claimed_back'],
-              ],
-              '2026-04-01',
+            const id = await byHand([
+              ['1000', 'credit', '4'],
+              ['1300', 'debit', '4', 'claimed_back'],
+            ]);
+            // Its reversal is due, as a journal with a "Reverse on" date leaves it.
+            await w.pool.query(
+              `INSERT INTO platform.ledger_scheduled_reversals (tenant_id,environment_id,company_id,original_entry_id,currency_code,reverse_on,state)
+               SELECT tenant_id,environment_id,company_id,entry_id,'CAD','2026-04-01','due' FROM platform.ledger_entries WHERE record_id=$1`,
+              [id],
             );
             const APRIL = { from: '2026-04-01', through: '2026-04-30' };
             assert.deepEqual(await taxA(MARCH), ['0.00', '7.00', '0.00']);
