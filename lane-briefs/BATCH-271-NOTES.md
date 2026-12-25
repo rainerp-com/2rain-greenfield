@@ -9,7 +9,7 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 | BILLED-STANDS-1 | 271 | in review, third round (two small repairs); try its conflicts on the -try branch now |
 | SECTIONS-ONE-BILL-1 | 271 | ACCEPTED at 00d525434; controls and record follow: join the code now, take the newest commit by Claude again when its record says BUILT |
 | BOOKS-MONTH-1 | 271 | in review, third round (one condition left); try its conflicts on the -try branch now |
-| SHOP-STOCK-1 | 271 | ACCEPTED at 82af8f99a; its controls and record follow: take the newest commit by Claude once the record says BUILT, the code can be joined now |
+| SHOP-STOCK-1 | 271 | ACCEPTED at 82af8f99a and joined; its later product change b75889182 is being read: do not take it before this row says so |
 | WAITING-STOCK-1 | 271 | in review, second round |
 | LOOSE-ENDS-271 | 271 | ACCEPTED at 2f7b333ac (code); one PostgreSQL case, controls and record follow: join the code now, take the newest commit by Claude again when its record says BUILT |
 | MADE-PLAN-1 | 271 | in review, second round |
