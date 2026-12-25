@@ -204,6 +204,7 @@ import {
   taxSettingsScreens,
   type TaxSettingsScreens,
 } from './tax-settings-page.js';
+import { createTaxReportGateway, type TaxReportGateway } from './tax-report.js';
 
 const compiledApplicationVersion =
   'northstar.web:compiled-application-release/v1' as const;
@@ -369,6 +370,8 @@ export interface ComposedApplicationRuntime {
   /** SALES-TAX-T2: the Sales tax page's reads and confirmed changes. */
   readonly taxSettings: TaxSettingsScreens;
   readonly taxReasons: ReturnType<typeof taxReasonsRead>;
+  /** SALES-TAX-T8: the tax report and its tie to the books. Reads only. */
+  readonly taxReport: TaxReportGateway;
   readonly stockNumbers: ReturnType<typeof stockNumbersRead> & {
     readonly trace: ReturnType<typeof stockNumberTraceRead>;
   };
@@ -747,6 +750,7 @@ export async function createComposedApplicationRuntime(
       stockTracking: stockTrackingScreens(runtimePool),
       taxSettings: taxSettingsScreens(runtimePool, policy),
       taxReasons: taxReasonsRead(runtimePool),
+      taxReport: createTaxReportGateway({ pool: runtimePool, queryGateway }),
       stockNumbers: {
         ...stockNumbersRead(runtimePool, queryGateway),
         trace: stockNumberTraceRead(runtimePool, queryGateway),

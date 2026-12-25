@@ -938,6 +938,8 @@ td[data-cell-role=actions] a:not([class]){color:var(--muted);font-size:12px}
 [data-tax-page],[data-tax-places],[data-tax-rates],[data-tax-numbers],[data-tax-accounts],[data-tax-missing],[data-tax-history],[data-tax-review]{margin-bottom:16px}
 [data-tax-rates] section,[data-tax-rates] :is(section,ul)+p,[data-tax-review]>p{margin-block:12px}
 [data-tax-page] .open-accounts-form{margin-block:12px}
+[data-tax-report-page]{grid-template-columns:minmax(0,1fr)}
+@media(max-width:900px){[data-tax-report-page] table a{display:inline-flex;align-items:center;justify-content:end;min-width:44px;min-height:44px}[data-tax-report-page] table th a{justify-content:start}}
 .open-accounts-form .form-hint{grid-column:1/-1}
 .print-block h2{margin:0 0 4px;color:var(--muted);font-size:11px;font-weight:500;letter-spacing:.06em;text-transform:uppercase}
 .print-totals{display:grid;gap:4px;justify-self:end;min-width:16rem;margin:0}

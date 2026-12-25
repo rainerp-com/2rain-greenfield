@@ -210,7 +210,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // MAKE-STOCK-1: + Preview finished goods, on Add to a record type.
     // SEND-MAIL-1 adds five: Send by email, Change it and Read and approve
     // here; Review the email and Yes, send it below. No declared Task has them.
-    '<button type="submit">': 38,
+    // SALES-TAX-T8: Show, on the tax report.
+    '<button type="submit">': 39,
     '<button class="primary-action" type="submit">': 2,
     // SIGNIN-CARE-1: Review the reversal, on a posted journal; it opens the
     // review and saves nothing.
