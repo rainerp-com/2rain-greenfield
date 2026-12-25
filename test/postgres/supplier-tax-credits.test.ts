@@ -205,11 +205,41 @@ test(
             )();
             const after = await w.balances();
             assert.equal(
-              Number(after.tax_recoverable) - Number(before.tax_recoverable),
+              Number(after.tax_recoverable ?? 0) -
+                Number(before.tax_recoverable ?? 0),
               -1000,
               'two credits at once gave back another tax than the bill bore',
             );
             await w.agree('after two at once');
+          },
+        );
+
+        await t.test(
+          'a credit whose type lost its tax is refused, never without the tax',
+          async () => {
+            const lot = await bought('10', '5');
+            await w.confirm(
+              await draft(lot, '10', '5', '50', 'ONLY-A'),
+              op.issueBill,
+            );
+            const sent = await back(lot, '4');
+            const id = await credit(sent, '4', '20');
+            // The binding of a release from before tax was turned on.
+            const plan = (without: boolean) =>
+              w.scoped<{ total: string }>(
+                `WITH r AS (SELECT p.release_id FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=($1,$2)),
+                   b AS (SELECT CASE WHEN $5 THEN b - 'tax' ELSE b END AS binding FROM r, north_star_internal.open_item_post_binding(
+                     r.release_id,$6,'northstar.openitem:capability.open_item_issue') b)
+                 SELECT north_star_internal.open_item_post_plan(b.binding,$3,$4,north_star_internal.open_item_post_facts(b.binding,
+                     north_star_internal.ledger_release_projection(r.release_id,'northstar.compiler:projection-family.storage-target'),$4,$3),
+                   '[]')->>'total' AS total FROM r, b`,
+                [...w.keys, id, without, op.issueCredit],
+              );
+            await assert.rejects(
+              plan(true),
+              /supplierCredit\.taxed/u,
+              'the price would go back and the tax stay',
+            );
           },
         );
 

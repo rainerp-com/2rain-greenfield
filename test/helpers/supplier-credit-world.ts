@@ -106,13 +106,15 @@ export async function withSupplierCredit(
   );
 }
 
-async function prepare(
+export async function prepare(
   runtime: Awaited<ReturnType<typeof createComposedApplicationRuntime>>,
   pool: Pool,
   databaseUrl: string,
   database: string,
   slug: string,
   books: boolean,
+  /** The application brought the seed's own records already. */
+  seeded = false,
 ) {
   const world = worldOver(runtime, database, databaseUrl, slug);
   const scope = (
@@ -160,7 +162,10 @@ async function prepare(
     assert.equal(made.outcome, 'succeeded', kind);
     return recordId;
   };
-  const location = await master('location');
+  const location = seeded
+    ? seed.find((r) => r.operationId === `${NS}operation.location_create`)!
+        .recordId
+    : await master('location');
   /** LOT-SERIAL-2: `by` follows it by lot ('batch') or serial number. */
   const item = (sku: string, by?: 'batch' | 'unit') =>
     master('item', {

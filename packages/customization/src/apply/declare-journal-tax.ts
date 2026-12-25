@@ -1,7 +1,8 @@
 import { LEDGER_GENERAL_LEDGER_CAPABILITY } from '../../../canonical-model/src/ledger-document-posting.js';
+import { fieldDefinition } from '../../../canonical-model/src/record-field.js';
 import type { SingleCustomizationPatch } from '../patch.js';
-import { editorField } from './editor.js';
-import { fieldDefinition } from './field-definition.js';
+// Not from editor.js or field-definition.js: they read patch.ts, which reads
+// this kind's schema while it is made.
 import {
   type Json,
   type Outcome,
@@ -119,7 +120,20 @@ export function applyJournalTax(
   for (const surface of list(authored, 'surfaces')) {
     const editor = surface.documentEditor as Json | undefined;
     if (editor?.parentRelationId === relationId)
-      (editor.lineFields as Json[]).push(editorField(tax), editorField(use));
+      (editor.lineFields as Json[]).push(
+        { fieldId: tax.fieldId, label: tax.label },
+        {
+          fieldId: use.fieldId,
+          label: use.label,
+          presentation: {
+            kind: 'choice',
+            options: [claimedBack!, payment!].map(({ label, optionId }) => ({
+              label,
+              value: optionId,
+            })),
+          },
+        },
+      );
   }
   return null;
 }

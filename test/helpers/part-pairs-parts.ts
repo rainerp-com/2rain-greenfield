@@ -1483,6 +1483,12 @@ part(
   },
   { needs: ['posting'] },
 );
+part(
+  'books.handTax',
+  'Journal lines name their sales tax',
+  'declareJournalTax',
+  { kind: 'declareJournalTax', entity: entity('bookkeeping_draft') },
+);
 const orderPosts = {
   kind: 'addPostingRule',
   schemaVersion: v,

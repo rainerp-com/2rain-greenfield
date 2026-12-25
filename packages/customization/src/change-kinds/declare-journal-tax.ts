@@ -48,9 +48,11 @@ export const journalTaxKind = defineChangeKind({
     ],
   },
   builder: {
-    reviewLabel: (label) => `Tax on the lines of “${label}”`,
+    reviewLabel: (label) =>
+      label ? `Tax on journal lines: “${label}”` : 'Tax on journal lines',
     fields: [],
     offerInput: (offer) => ({ entity: (offer as JournalTaxOffer).entityId }),
     offerLabel: (offer) => (offer as JournalTaxOffer).label,
+    listed: true,
   },
 });

@@ -47,6 +47,7 @@
   "declareBuyingOrders": "amount entity expected ordering ordering=fromList ordering=no price supplier",
   "declareDue": "about doneDay doneStates entity every everyField followUp label meter remove remove=yes soonDays startDay startReading unit unit=day unit=month useAmount useField useSoon",
   "declareItemFlow": "baseUnitField direction direction=demand direction=supply field item kind=field kind=lineStock kind=none label lines quantity recordType settled states",
+  "declareJournalTax": "entity",
   "declareJournalCostObject": "entityId operationId relationId scope scope=header scope=line",
   "declareKeptLinks": "entity links",
   "declareKeptWhile": "actions entity link linkedStates states",
