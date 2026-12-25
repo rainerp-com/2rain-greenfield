@@ -252,7 +252,7 @@ test(
               op.issueBill,
             );
             const sent = await back(lot, '10');
-            await taxes.move(TAX_A, '1310');
+            await taxes.move(TAX_A, '1320');
             const id = await credit(sent, '10', '50');
             await w.confirm(id, op.issueCredit);
             assert.deepEqual(

@@ -8,6 +8,7 @@ import { startComposedApplication } from '../../apps/api/src/composition-root.js
 import { worldOver } from '../agent/agent-world.js';
 import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
+import { supplierTaxes } from '../helpers/supplier-tax-world.js';
 
 // INTERCOMPANY-1 (migration 0185), with INTERCOMPANY-2 (0189). Three companies
 // share ONE tenant and environment: live legal-entity records of the composed
@@ -871,6 +872,7 @@ test('ledger intercompany', { timeout: 600_000 }, async (t) => {
             );
             const onTax = { ...input(hi, lo, 20_000), toAccount: account };
             const older = await post(owner, onTax);
+            await supplierTaxes(pool, [tenant, environment, lo.id]);
             await admin.query(
               `INSERT INTO platform.ledger_account_bindings(tenant_id,environment_id,company_id,role_id,qualifier,account_id)
                VALUES ($1,$2,$3,$4,'tax-a',$5)`,

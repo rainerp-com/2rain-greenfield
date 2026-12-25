@@ -148,7 +148,7 @@
     },
     {
       "name": "t7a-credit-two-bills",
-      "claim": "One credit never takes the tax of one bill for goods of another.",
+      "claim": "Goods of two bills with tax are refused on one credit, in words that say what to do (without this check a second one still refuses).",
       "file": "db/migrations/0304_supplier_tax.sql",
       "original": "RAISE EXCEPTION 'supplierCredit.taxTwoBills'; END IF;",
       "replacement": "NULL; END IF;",
@@ -159,7 +159,7 @@
         {
           "file": "test/postgres/supplier-tax-credits.test.ts",
           "name": "goods of two bills with tax: one credit for each",
-          "expected": "TODO"
+          "expected": "names a line of another invoice"
         }
       ]
     },
