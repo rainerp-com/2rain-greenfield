@@ -567,14 +567,13 @@ export async function openShareDraft(
     drafts.map(({ id }) => id),
   );
   const together = await sharesTogether(client, asked, shares, asked.above);
-  for (const id of new Set(shares.map((row) => row.item_id)))
-    if (
-      shares.every(
-        (row) => row.item_id !== id || together.has(row.record_id),
-      ) &&
-      (asked.admits === undefined || (await asked.admits(id)))
-    )
-      return id;
+  const fits = shares
+    .map((row) => row.item_id)
+    .filter((id) =>
+      shares.every((row) => row.item_id !== id || together.has(row.record_id)),
+    );
+  for (const id of new Set(fits))
+    if (asked.admits === undefined || (await asked.admits(id))) return id;
   return undefined;
 }
 
