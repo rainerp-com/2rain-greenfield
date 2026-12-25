@@ -12,6 +12,7 @@ export declare const MATRIX_LIMIT: number;
 export declare const CI_SHARD_JOBS: readonly string[];
 export declare function ciShardJobs(
   shards: readonly GeneralShard[],
+  jobs?: readonly string[],
 ): { readonly job: string; readonly shards: readonly number[] }[];
 export declare function checkMatrixSize(
   job: string,
