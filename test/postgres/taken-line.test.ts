@@ -1,4 +1,4 @@
-// postgres-suite: postgres-288 (estimate 200 s)
+// postgres-suite: postgres-452 (estimate 170 s)
 /**
  * TAKEN-LINE-1 (PROOF-2: REPAIR S26, S30, MAKE 23) on PostgreSQL. A line whose
  * parts are out keeps asking for them; a part added to an open job is held as
