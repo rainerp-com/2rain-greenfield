@@ -16,6 +16,11 @@
           "file": "test/unit/company-budget.test.ts",
           "name": "income below its budget reads minus, a cost above its budget reads over",
           "expected": "under budget"
+        },
+        {
+          "file": "test/unit/company-budget.test.ts",
+          "name": "a period with a budget and nothing posted at all still has its result",
+          "expected": "over budget"
         }
       ]
     },
@@ -321,6 +326,11 @@
           "file": "test/unit/report-chart.test.ts",
           "name": "many groups: eleven by name and the rest as Other, to the cent of the total",
           "expected": "437\\.90"
+        },
+        {
+          "file": "test/unit/report-chart.test.ts",
+          "name": "two currencies are two charts, each with its own total",
+          "expected": "2\\.00"
         }
       ]
     },
@@ -355,6 +365,11 @@
           "file": "test/unit/report-chart.test.ts",
           "name": "two currencies are two charts, each with its own total",
           "expected": "USD"
+        },
+        {
+          "file": "test/unit/report-chart.test.ts",
+          "name": "many groups: eleven by name and the rest as Other, to the cent of the total",
+          "expected": "12"
         }
       ]
     },
@@ -371,7 +386,7 @@
         {
           "file": "test/unit/report-chart.test.ts",
           "name": "a line keeps the calendar: a month without records breaks it",
-          "expected": "over the missing month"
+          "expected": "3 !== 2"
         }
       ]
     },
