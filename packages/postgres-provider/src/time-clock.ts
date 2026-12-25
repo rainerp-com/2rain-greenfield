@@ -57,6 +57,8 @@ import type {
   PostgresCapabilityOperationExecutorContext,
   PostgresCapabilityOperationExecutorFactory,
 } from './capability-operation-executor-factory.js';
+import { overStagesOf } from '../../canonical-model/src/clock-stages.js';
+import type { ClockStageRule } from '../../canonical-model/src/time-clock.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
   withIdempotentRecordWrite,
@@ -142,6 +144,16 @@ function labourRateDecision(
   return { lineId: result.lineId, effectiveFrom: result.effectiveFrom };
 }
 
+/** The stage a record starts in, as its storage fills the field. */
+const firstStage =
+  (entity: StorageTargetPayloadV1['entities'][number] | undefined) =>
+  (stateFieldId: string): string | undefined => {
+    const filled = entity?.columns.find(
+      ({ canonicalFieldId }) => canonicalFieldId === stateFieldId,
+    )?.defaultValue as { readonly value?: unknown } | null | undefined;
+    return typeof filled?.value === 'string' ? filled.value : undefined;
+  };
+
 class TimeCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
   readonly capabilityId = TIME_CAPABILITY;
   private readonly prepared = new WeakMap<Authorization, Preparation>();
@@ -214,6 +226,34 @@ class TimeCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
     return authorization;
   }
 
+  /** LOOSE-ENDS-271: the stages of the record, and of the one it is a line of,
+   * at which the work is over; the writer asks them under its locks. */
+  #over(view: RequestRuntimeView, entityId: string): readonly ClockStageRule[] {
+    const { entities, relations } = this.service.projection(
+      PROJECTION_FAMILY_IDS.storageTarget,
+    ).payload as StorageTargetPayloadV1;
+    const parent = relations.find(
+      (link) =>
+        link.sourceEntityId === entityId &&
+        link.ownership === 'parentScopedChild',
+    )?.targetEntityId;
+    const operations = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    );
+    const { surfaces } = view.projections.surface.payload as {
+      readonly surfaces?: unknown;
+    };
+    return [entityId, ...(parent ? [parent] : [])].flatMap(
+      (type) =>
+        overStagesOf(
+          operations,
+          surfaces,
+          type,
+          firstStage(entities.find(({ entityId: id }) => id === type)),
+        ) ?? [],
+    );
+  }
+
   async execute(request: Execution): Promise<SemanticOperationResultEnvelope> {
     const prepared = this.prepared.get(request.authorization);
     this.prepared.delete(request.authorization);
@@ -232,11 +272,20 @@ class TimeCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
     )
       return refused();
     const actor = await this.service.actorIssuer.issue(request.context);
+    const over =
+      binding.operation === 'clockIn'
+        ? JSON.stringify(this.#over(request.view, binding.entityId))
+        : null;
     const result = await withIdempotentRecordWrite(
       this.service.pool,
       request.context,
-      async (client) =>
-        (
+      async (client) => {
+        if (over !== null)
+          await client.query(
+            "SELECT set_config('north_star.clock_over',$1,true)",
+            [over],
+          );
+        return (
           await client.query<{ result: WriterResult }>(
             // LABOUR-COST-2: Add a pay rate appends a rate line; the rate
             // writer checks the add permission and the rate read in SQL.
@@ -257,7 +306,8 @@ class TimeCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
               },
             ],
           )
-        ).rows[0]!.result,
+        ).rows[0]!.result;
+      },
     );
     if (result.refused) return refused(result.refused);
     let record: SemanticOperationResultEnvelope['readBack'] = null;

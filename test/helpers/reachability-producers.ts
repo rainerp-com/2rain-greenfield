@@ -414,6 +414,7 @@ export const reachabilityProducers = [
     'test/unit/declare-numbering-customize.test.ts',
     'test/unit/starting-values.test.ts',
     'test/unit/budget-paste.test.ts',
+    'test/unit/time-correction-words.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-6.test.ts',
@@ -506,6 +507,7 @@ export const reachabilityProducers = [
     'test/unit/approve-by-amount.test.ts',
     'test/unit/day-clock.test.ts',
     'test/unit/company-budget.test.ts',
+    'test/unit/whole-shops-amounts.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

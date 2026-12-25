@@ -178,13 +178,142 @@ test('CLOCK-FIX-1: time corrected or freed after its invoice stands in the way w
   await drop();
 });
 
+test('CLOCK-CLOSED-1: time corrected or added after the last stage is settled by hand, and does not stand in the way', async () => {
+  const { s, w, time, workOnly, close, rate } = await shop();
+  await s.invoke(`${RATES}_update`, {
+    recordId: rate,
+    expectedRevision: await s.revisionOf(RATES, rate),
+    patch: { [field(`${RATES}_rate`)]: '64' },
+  });
+  const drop = await nameFor(w, w.ana, [JOB]);
+  // Ben was linked to his worker before those days. (A link is append-only,
+  // so the test turns its guard off once.)
+  const client = await w.admin.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query("SET LOCAL session_replication_role='replica'");
+    await client.query(
+      "UPDATE platform.staff_record_links SET linked_at='2024-01-01T00:00:00Z' WHERE tenant_id=$1 AND unlinked_at IS NULL",
+      [w.tenant],
+    );
+    await client.query('COMMIT');
+  } finally {
+    client.release();
+  }
+  // Corrected and added by the test's clock, years after the real closing.
+  const start = '2025-03-03T16:00:00Z';
+  const wall = async (job: string, minutes: number) =>
+    wallMinute(
+      new Date(Date.parse(start) + minutes * 60_000).toISOString(),
+      (await w.entries('manager', JOB, job))[0]!.zone as string | null,
+    );
+  const put = async (job: string, asked: Record<string, unknown>) => {
+    const done = await w.invoke(w.ana.actor, `${JOB}_correct_time`, {
+      recordId: job,
+      arguments: { reason: 'Left later', ...asked },
+    });
+    assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+  };
+  const job = await workOnly('Job 4');
+  const entryId = await s.clocked(w.ben, JOB, job, start, 120);
+  const unbilled = await workOnly('Job 5');
+  const other = await s.clocked(
+    w.ben,
+    JOB,
+    unbilled,
+    '2025-03-04T16:00:00Z',
+    60,
+  );
+  await close(job);
+  await close(unbilled);
+  const invoice = (await s.press(JOB, job)).documentId!;
+  assert.equal((await s.issue(invoice, '128')).outcome, 'succeeded');
+  assert.equal(await time(job), false);
+  assert.equal(await time(unbilled), true, 'an hour nobody billed is lost');
+
+  await w.clock('2031-02-03T16:00:00Z');
+  await put(job, {
+    act: 'correct',
+    entryId,
+    entryRevision: 2,
+    startedAt: await wall(job, 0),
+    endedAt: await wall(job, 150),
+  });
+  // 2:30 is 160.00 and 128.00 stands: the button never bills the 32.00.
+  assert.match(
+    await s.refusedPress(JOB, job),
+    /1 time entry is not approved: it ended, or was corrected, after Job 4 was approved\. Job 4 cannot be approved again: bill that time by hand\./u,
+    'the press sends a person to an approval that cannot come',
+  );
+  assert.equal(await time(job), false, 'what no button can bill blocks');
+  // The same for time no invoice holds: corrected, and added.
+  const zone = (await w.entries('manager', JOB, unbilled))[0]!.zone as string;
+  const day = (at: string) => wallMinute(`2025-03-04T${at}:00Z`, zone);
+  await put(unbilled, {
+    act: 'correct',
+    entryId: other,
+    entryRevision: 2,
+    startedAt: day('16:00'),
+    endedAt: day('17:30'),
+  });
+  assert.equal(await time(unbilled), false, 'corrected time blocks for ever');
+  await put(unbilled, {
+    act: 'add',
+    workerRecordId: w.ben.worker,
+    startedAt: day('18:00'),
+    endedAt: day('18:30'),
+  });
+  assert.equal(await time(unbilled), false, 'added time blocks for ever');
+  await drop();
+});
+
+test('a history that does not show the approval stops the merge with a way out', async () => {
+  const { s, w, jobs, workOnly, close } = await shop();
+  const job = await workOnly('Job 6');
+  await w.clock('2025-03-05T16:00:00Z');
+  await s.clocked(w.ben, JOB, job, '2025-03-05T16:00:00Z', 60);
+  await close(job);
+  // A record taken over from elsewhere has no history of its approval; here
+  // it is put away, with the guard of the history off for that.
+  const client = await w.admin.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query("SET LOCAL session_replication_role='replica'");
+    const { rowCount } = await client.query(
+      'DELETE FROM platform.trust_business_change_documents WHERE record_id=$1',
+      [job],
+    );
+    assert.ok(rowCount);
+    await client.query('COMMIT');
+  } finally {
+    client.release();
+  }
+  const why = (await jobs()).get(job);
+  assert.deepEqual(why, [{ kind: 'timeUnapproved' }]);
+  assert.match(
+    mergeReason(why),
+    /history does not show when it was approved.*bill by hand what it leaves, then archive this record/u,
+  );
+  await s.invoke(`${JOB}_archive`, {
+    recordId: job,
+    expectedRevision: await s.revisionOf(JOB, job),
+  });
+  assert.equal((await jobs()).get(job), undefined, 'the way out leads nowhere');
+});
+
 test('time after the approval is never billed, and does not stand in the way', async () => {
   const { s, w, time, workOnly, close } = await shop();
   const late = await workOnly('Job 2');
+  // Started before the closing (no clock starts on a closed job), forgotten
+  // for a day, so the closing does not wait for it, and stopped after it, by
+  // the test's clock years later.
+  await w.clock('2031-03-05T16:00:00Z');
+  const entry = await w.clockIn(w.ben, JOB, late);
+  await w.clock('2031-03-06T16:30:00Z');
   await close(late);
-  assert.equal(await time(late), false);
-  // Recorded now, and clocked by the test's clock years later.
-  await s.clocked(w.ben, JOB, late, '2031-01-06T16:00:00Z', 60);
+  await w.clock('2031-03-06T17:00:00Z');
+  const ended = await w.clockOut(w.ben, JOB, late, String(entry.entryId), 1);
+  assert.equal(ended.seconds, 25 * 3600);
   assert.match(await s.refusedPress(JOB, late), /not approved|No new time/u);
   assert.equal(await time(late), false, 'time no button bills blocks');
 });

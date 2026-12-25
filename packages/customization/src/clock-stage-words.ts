@@ -27,8 +27,8 @@ export function clockStageChangeSentences(from: unknown, to: unknown) {
       if (!now) {
         out.push(
           words(owner) === null
-            ? `People can clock in on ${self} at every stage again, also when it is over.`
-            : `People can clock in on ${self} at every stage of its ${owner.label} again, also when it is over.`,
+            ? `People can clock in on ${self} at every stage again at which its work is not over.`
+            : `People can clock in on ${self} at every stage of its ${owner.label} again at which the work is not over.`,
         );
         continue;
       }

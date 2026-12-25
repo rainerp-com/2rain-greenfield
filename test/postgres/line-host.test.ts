@@ -636,9 +636,12 @@ test('closing the record while somebody clocks in on its line: one comes after t
   );
   assert.deepEqual(heard.rows, [{ record_id: line, times: 2 }]);
   assert.equal((await read(w, 'manager', JOB, job)).values[JOB_LINES], '0.50');
-  // The other way round, a clock-in meets the closed record: a record allows
-  // that today, and it counts.
+  // The other way round, a clock-in meets the closed record: no clock starts
+  // where the work is over (LOOSE-ENDS-271), and nothing is counted.
   assert.equal(await press(w, job, 'close'), null);
-  await clocked({ w, at }, TASK, line, 30);
-  assert.equal((await read(w, 'manager', JOB, job)).values[JOB_LINES], '1.00');
+  assert.equal(
+    await outcome(w.clockIn(w.ana, TASK, line)),
+    'timeClock.recordOver',
+  );
+  assert.equal((await read(w, 'manager', JOB, job)).values[JOB_LINES], '0.50');
 });

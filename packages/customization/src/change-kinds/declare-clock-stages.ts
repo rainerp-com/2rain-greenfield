@@ -17,7 +17,8 @@ export interface ClockStagesOffer {
   readonly ofLabel: string;
   /** Never a stage in which that record is over. */
   readonly states: readonly { readonly id: string; readonly label: string }[];
-  /** The labels chosen now; empty, a clock starts at every stage. */
+  /** The labels chosen now; empty, a clock starts at every stage
+   * at which the work is not over. */
   readonly now: readonly string[];
 }
 
@@ -70,7 +71,7 @@ export const clockStagesKind = defineChangeKind({
     code: 'CUSTOMIZE_CLOCK_STAGES_INVALID',
     repairable: true,
     rules: [
-      'declareClockStages names a listed record type people clock in on, one of the listed `of` for it (the type itself, or the record whose line it is), and listed stages of that `of`. A stage in which that record is over is not listed: no action leads on from it and it is not marked as in progress, or only a cancelling action leads to it. No stages at all takes the rule off again. It is refused when it changes nothing.',
+      'declareClockStages names a listed record type people clock in on, one of the listed `of` for it (the type itself, or the record whose line it is), and listed stages of that `of`. A stage in which that record is over is not listed: it is marked as finished and no action leads on from it, or only a cancelling action leads to it. No stages at all takes the rule off again. It is refused when it changes nothing.',
     ],
   },
   replayEntity: (patch) => patch.entity,
@@ -79,7 +80,7 @@ export const clockStagesKind = defineChangeKind({
   drafter: {
     input: ClockStagesPatch,
     guidance:
-      'Use declareClockStages when the owner says at which stages people may clock in ("only clock in while the job is in progress", "nobody starts a clock on a finished job"). states lists the stages in which a clock may start; at every other stage Clock in is refused. Clock out is always possible, and a clock that is already running keeps running when the record moves on. For a clock on lines, `of` may be the record the lines belong to. states replaces the stages chosen before; an empty list lets a clock start at every stage again. It needs time entries on the record type first (addTimeEntries). Publishing adds no permissions and changes no time entry.',
+      'Use declareClockStages when the owner says at which stages people may clock in ("only clock in while the job is in progress", "nobody starts a clock on a finished job"). states lists the stages in which a clock may start; at every other stage Clock in is refused. Clock out is always possible, and a clock that is already running keeps running when the record moves on. For a clock on lines, `of` may be the record the lines belong to. states replaces the stages chosen before; an empty list lets a clock start again at every stage at which the work is not over. It needs time entries on the record type first (addTimeEntries). Publishing adds no permissions and changes no time entry.',
     examples: [
       {
         kind: 'declareClockStages',
@@ -98,7 +99,7 @@ export const clockStagesKind = defineChangeKind({
       {
         name: 'states',
         label:
-          'People can clock in only at these stages (none ticked: at every stage). Clock out is always possible.',
+          'People can clock in only at these stages (none ticked: at every stage at which the work is not over). Clock out is always possible.',
         control: 'checkboxes',
         options: (offer) =>
           (offer as ClockStagesOffer).states.map((state) => ({

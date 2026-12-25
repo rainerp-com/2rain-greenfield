@@ -106,12 +106,13 @@ test('a stage in which the record is over is not offered and is refused', () => 
     [
       ['Job', 'Job', 'Open,Paused'],
       ['Tasks', 'Job', 'Open,Paused'],
-      ['Tasks', 'Tasks', 'To do,Doing'],
+      // A line's stages carry no mark, so its last one is not told as over.
+      ['Tasks', 'Tasks', 'To do,Doing,Done'],
     ],
   );
   assert.match(
     refused(clockStages(JOB_ID, JOB_ID, [stageOf(JOB, 'closed')])),
-    /At Closed the work on Job is over: no action leads on from it/u,
+    /At Closed the work on Job is over: it is marked as finished and no action leads on from it/u,
   );
   // An action marked as cancelling later on may not leave such a stage behind.
   const design = authored(
@@ -187,7 +188,7 @@ test('the approver reads where a clock may start, that it always stops, and of a
     assert.ok(read.includes(sentence), `${sentence}\n---\n${read}`);
   assert.match(
     lines(ruled, plain),
-    /People can clock in on Job at every stage again, also when it is over\./u,
+    /People can clock in on Job at every stage again at which its work is not over\./u,
   );
   const grown = authored(
     ...RULES,
