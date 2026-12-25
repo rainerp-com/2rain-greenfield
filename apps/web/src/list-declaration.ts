@@ -1139,7 +1139,7 @@ export function declaredRowAction(
 
 // A leading = + - @ (or tab/CR) makes a spreadsheet evaluate the cell. The
 // export is data, so such a cell is prefixed with an apostrophe.
-function csvCell(value: string | null): string {
+export function csvCell(value: string | null): string {
   const text = value ?? '';
   const safe = /^[=+\-@\t\r]/u.test(text) ? `'${text}` : text;
   return /[",\r\n]/u.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;

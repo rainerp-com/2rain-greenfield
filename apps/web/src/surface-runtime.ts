@@ -233,6 +233,13 @@ import {
   type OpenAccountsPageGateway,
 } from './open-accounts.js';
 import {
+  readTaxReportAsk,
+  TAX_REPORT_TITLE,
+  taxReportCsv,
+  taxReportHref,
+  type TaxReportGateway,
+} from './tax-report.js';
+import {
   landingWords,
   readRecordMergeAsk,
   type LandingPart,
@@ -514,6 +521,7 @@ import {
   groupedReportHtml,
   mergedNoticeHtml,
   openAccountsBody,
+  taxReportBody,
   duePageBody,
   taxSettingsBody,
   giveNumbersBody,
@@ -1122,6 +1130,8 @@ export interface SurfaceRuntimeGateways {
   readonly stockTracking?: StockTrackingScreens;
   /** SALES-TAX-T2: the Sales tax page; absent in the real sign-in. */
   readonly taxSettings?: TaxSettingsScreens;
+  /** SALES-TAX-T8: the tax report; absent in the real sign-in. */
+  readonly taxReport?: TaxReportGateway;
   /** SUPPLIER-CREDIT-1: "Returned, credit expected" for this record. */
   readonly creditsWaiting?: (
     view: RuntimeViewContract.RequestRuntimeView,
@@ -16436,6 +16446,100 @@ export async function renderOpenAccounts(
   });
 }
 
+/** SALES-TAX-T8: the tax of a period and its tie to the books; it only reads. */
+export async function renderTaxReport(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: SurfaceRuntimeGateways,
+): Promise<SurfaceRuntimeResponse> {
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  await loadShellMenu(view, gateways);
+  const asked = readTaxReportAsk(url);
+  if (!asked || !gateways.taxReport)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const companies = await openAccountsCompanies(view, gateways.queryGateway);
+  const company =
+    asked.company ?? (companies.length === 1 ? companies[0]!.recordId : null);
+  const ask = { ...asked, company };
+  const answer =
+    company === null
+      ? null
+      : await gateways.taxReport.read(view, {
+          company,
+          from: ask.from ?? undefined,
+          through: ask.through ?? undefined,
+          behind: ask.behind ?? undefined,
+          page: ask.page,
+          whole: ask.output !== 'page',
+        });
+  const recordSurface = (type: string) =>
+    selection.surfaces.find(
+      (s) =>
+        s.surfaceRole === 'record' &&
+        s.lifecycle === 'active' &&
+        surfaceSourceEntityId(view, s) === type,
+    );
+  const typeName = (type: string) => {
+    const surface = recordSurface(type);
+    return surface ? entityLabel(surface) : 'Document';
+  };
+  if (ask.output === 'csv' && answer?.kind === 'report')
+    return Object.freeze({
+      download: Object.freeze({
+        body: taxReportCsv(
+          answer,
+          companies.find((c) => c.recordId === company)?.label ?? '',
+          typeName,
+          ask.behind,
+        ),
+        contentType: 'text/csv; charset=utf-8' as const,
+        fileName: exportFileName(
+          `${TAX_REPORT_TITLE} ${answer.meta.from} ${answer.meta.through}`,
+          new Date(answer.meta.readInstant),
+        ),
+      }),
+      html: '',
+      statusCode: 200,
+    });
+  const { title, html } = taxReportBody(ask, answer, companies, {
+    typeName,
+    link: (type, recordId) => {
+      const target = recordSurface(type);
+      return target && company
+        ? surfaceHref(target, recordId, false, {
+            view,
+            legalEntitySelection: [company],
+          })
+        : null;
+    },
+  });
+  const statusCode =
+    !answer || answer.kind === 'report' || answer.kind === 'booksNotStarted'
+      ? 200
+      : answer.kind === 'unavailable'
+        ? 404
+        : answer.kind === 'failed'
+          ? 503
+          : 422;
+  if (ask.output === 'print' && answer?.kind === 'report')
+    return printDocumentPage(view, title, html, statusCode);
+  return Object.freeze({
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      null,
+      `<section class="panel open-accounts" data-tax-report-page>${html}</section>`,
+      null,
+      false,
+      null,
+      title,
+    ),
+    statusCode,
+  });
+}
+
 /** The idempotency key of one yes: the same grant is always the same change. */
 const keyOfGrant = (grant: string) => {
   const hex = createHash('sha256').update(grant).digest('hex');
@@ -17592,6 +17696,9 @@ function shellDocument(
   const salesTax = loadedShellMenus.get(view)?.salesTax
     ? `<a href="${escapeHtml(taxHref())}">${TAX_TITLE}</a>`
     : '';
+  const taxReport = loadedShellMenus.get(view)?.taxReport
+    ? `<a href="${escapeHtml(taxReportHref({ company: workspaceContext?.selectedRecordId ?? null }))}">${TAX_REPORT_TITLE}</a>`
+    : '';
   const sidebarHtml = renderSidebarNavigation(
     view,
     withoutUnusedList(view, sidebarNavigation(navigation, launcher)),
@@ -17632,7 +17739,7 @@ function shellDocument(
           ${launcher ? renderShellSearch(view, launcher, workspaceContext) : ''}
           <details class="shell-account"><summary aria-label="Account and diagnostics"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span></summary><div class="shell-account__menu">
           <div class="principal" aria-label="Signed-in principal">Signed in</div>
-          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${timeClock ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${due}${salesTax}
+          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${timeClock ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${due}${salesTax}${taxReport}
           <details class="shell-diagnostics"><summary>Diagnostics</summary><dl><dt>Tenant</dt><dd>${escapeHtml(view.tenantId)}</dd><dt>Environment</dt><dd>${escapeHtml(view.environmentId)}</dd><dt>Principal</dt><dd>${escapeHtml(view.principalId)}</dd><dt>Pinned release</dt><dd>${escapeHtml(view.release.releaseId)}</dd><dt>Release root</dt><dd>${escapeHtml(view.release.contentHash)}</dd><dt>Fence</dt><dd>${view.pointer.fence}</dd></dl></details>
           </div></details>
         </header>
@@ -18183,6 +18290,8 @@ async function loadPostedQueueCounts(
  */
 interface ShellMenu {
   readonly salesTax: boolean;
+  /** SALES-TAX-T8: who may read the ledger reports, where tax is on. */
+  readonly taxReport: boolean;
   /** The built-in list of one-rate tax codes, where it has no record. */
   readonly unusedList: string | null;
 }
@@ -18195,13 +18304,18 @@ const usedLists = new WeakMap<SemanticQueryGateway, Set<string>>();
 
 export async function loadShellMenu(
   view: RuntimeViewContract.RequestRuntimeView,
-  gateways: Pick<SurfaceRuntimeGateways, 'queryGateway' | 'taxSettings'>,
+  gateways: Pick<
+    SurfaceRuntimeGateways,
+    'queryGateway' | 'taxReport' | 'taxSettings'
+  >,
 ): Promise<void> {
   if (loadedShellMenus.has(view)) return;
   loadedShellMenus.set(view, {
     // A menu that cannot be worked out names nothing new and hides nothing.
     salesTax:
       (await gateways.taxSettings?.offered(view).catch(() => false)) ?? false,
+    taxReport:
+      (await gateways.taxReport?.offered(view).catch(() => false)) ?? false,
     // Where the new page is not offered the list is the only door, so it stays.
     unusedList: gateways.taxSettings
       ? await unusedTaxCodes(view, gateways.queryGateway).catch(() => null)

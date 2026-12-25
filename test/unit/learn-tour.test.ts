@@ -210,8 +210,9 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // MAKE-STOCK-1: + Preview finished goods, on Add to a record type.
     // SEND-MAIL-1 adds five: Send by email, Change it and Read and approve
     // here; Review the email and Yes, send it below. No declared Task has them.
+    // SALES-TAX-T8: Show, on the tax report.
     // CREDIT-LIMIT-2: + Preview change, on the form of the rule.
-    '<button type="submit">': 39,
+    '<button type="submit">': 40,
     // SALES-TAX-T2: the steps of the "Sales tax" page; no step of a declared
     // Task, so no tour names them.
     '<button class="primary-action" type="submit" name="taxStep" value="revie': 1,
