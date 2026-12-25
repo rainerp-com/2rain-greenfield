@@ -51,7 +51,7 @@ The core is right: cancelling a job with a live bill, the yes to an unbilled res
 - Page, list, board, assistant, workflow, import and steps pass `prepareMutationOnClient`; `kept` is called at the press and at a linked step; only channel UI can carry the yes.
 - Lines at 0.00, credits in part and in full by line, void bills with kept claims, credits of unused time and supplier lines hold nothing. Rent billed ahead and a hire ended early: no refusal by itself.
 - Voids last first across several records, in the customer's turn. Without the right to bills no number and no amount is told; the history shows the reason only.
-- No migration, SQL function, permission or option; company-rule pins unchanged. The thirteen controls I read match once and turn red for the reason they name.
+- No migration, SQL function, permission or option; company-rule pins unchanged. The fourteen controls each match their text once, and their tests carry the reason they name; I did not run them.
 
 ## For the join
 - MONEY-ASKS-1: both change `#void` and what is `told` there; keep this check before the lines are released, and its kept lines on a void bill holding nothing.
