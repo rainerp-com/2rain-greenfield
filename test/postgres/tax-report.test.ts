@@ -266,9 +266,12 @@ test(
                 '12.00',
                 '0.00',
               ]);
-              assert.equal(
-                taxes(report)[0]![4],
-                '10.00',
+              assert.deepEqual(
+                taxes(report).map((r) => [r[1], r[4]]),
+                [
+                  ['Tax A', '10.00'],
+                  ['Tax B', '4.00'],
+                ],
                 'an entry by hand counts as tax collected',
               );
               assert.equal(report.ties, true);

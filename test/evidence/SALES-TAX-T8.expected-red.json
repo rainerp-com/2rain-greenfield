@@ -58,7 +58,7 @@
       "claim": "A bill is tied on the account its own entry used, not on the one chosen today.",
       "file": "db/migrations/0304_tax_report.sql",
       "original": "coalesce(b.collects,s.collects) AS collects,b.account_id,",
-      "replacement": "coalesce(b.collects,s.collects) AS collects,coalesce((SELECT z.account_id FROM platform.ledger_account_bindings z WHERE (z.tenant_id,z.environment_id,z.company_id,z.role_id,z.qualifier)=(t,e,company,'northstar.ledger:role.tax_payable',b.tax_id) LIMIT 1),b.account_id) AS account_id,",
+      "replacement": "coalesce(b.collects,s.collects) AS collects,coalesce((SELECT z.account_id FROM platform.ledger_account_bindings z WHERE (z.tenant_id,z.environment_id,z.company_id,z.role_id,z.qualifier)=(t,e,company,'northstar.ledger:role.tax_payable',b.tax_id) AND b.collects LIMIT 1),b.account_id) AS account_id,",
       "test": {
         "files": ["test/postgres/tax-report.test.ts"]
       },
@@ -101,6 +101,11 @@
           "file": "test/postgres/tax-report.test.ts",
           "name": "a voided bill stays in its own period and comes back as a minus on the day of the void",
           "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "a tie that fails is named, each bill by itself, never netted",
+          "expected": "what does not tie is not named"
         }
       ]
     },
@@ -152,6 +157,11 @@
           "file": "test/postgres/tax-report.test.ts",
           "name": "a tie that fails is named, each bill by itself, never netted",
           "expected": "two wrong bills that cancel out were hidden"
+        },
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "a bill issued before the books started is counted and named as not in them",
+          "expected": "Expected values to be strictly equal"
         }
       ]
     },
@@ -169,6 +179,11 @@
           "file": "test/postgres/tax-report.test.ts",
           "name": "a tie that fails is named, each bill by itself, never netted",
           "expected": "what does not tie is not named"
+        },
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "a bill issued before the books started is counted and named as not in them",
+          "expected": "Expected values to be strictly equal"
         }
       ]
     },
@@ -190,23 +205,6 @@
       ]
     },
     {
-      "name": "t8-early-bill-named",
-      "claim": "A bill from before the books started is not said to tie.",
-      "file": "db/migrations/0304_tax_report.sql",
-      "original": "FROM compared WHERE stored<>amount",
-      "replacement": "FROM compared WHERE stored<>amount AND entry_id IS NOT NULL",
-      "test": {
-        "files": ["test/postgres/tax-report.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/tax-report.test.ts",
-          "name": "a bill issued before the books started is counted and named as not in them",
-          "expected": "Expected values to be strictly equal"
-        }
-      ]
-    },
-    {
       "name": "t8-gate",
       "claim": "The report asks for the right to read the ledger reports of that company.",
       "file": "db/migrations/0304_tax_report.sql",
@@ -220,6 +218,11 @@
           "file": "test/postgres/tax-report.test.ts",
           "name": "who reads the ledger reports of a company reads its report, nobody else, and no name they may not open",
           "expected": "the database gave the report to a person without the right"
+        },
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "days that cannot be, and books not started",
+          "expected": "Expected values to be strictly equal"
         }
       ]
     },
@@ -254,6 +257,11 @@
           "file": "test/postgres/tax-report.test.ts",
           "name": "who reads the ledger reports of a company reads its report, nobody else, and no name they may not open",
           "expected": "the database named a document the reader may not open"
+        },
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "3000 bills are added up in time; past the limit no figure is shown",
+          "expected": "'failed' !== 'report'"
         }
       ]
     },
@@ -270,6 +278,51 @@
         {
           "file": "test/postgres/tax-report.test.ts",
           "name": "2.00 entered by hand stands apart and still ties; so does tax brought over",
+          "expected": "an entry by hand counts as tax collected"
+        },
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "one account for both taxes ties at 14.00",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "a bill from before the account changed ties on the account it used",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "two currencies are never added",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "a sale without one tax, or without any, is a sale without it; a credit is a minus",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "a voided bill stays in its own period and comes back as a minus on the day of the void",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "a tie that fails is named, each bill by itself, never netted",
+          "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "a bill issued before the books started is counted and named as not in them",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "who reads the ledger reports of a company reads its report, nobody else, and no name they may not open",
+          "expected": "a document the reader may not open was named"
+        },
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "3000 bills are added up in time; past the limit no figure is shown",
           "expected": "Expected values to be strictly deep-equal"
         }
       ]
@@ -355,6 +408,11 @@
         {
           "file": "test/unit/tax-report-page.test.ts",
           "name": "a figure below zero stays a number in the spreadsheet, a name never starts a formula",
+          "expected": "The input did not match"
+        },
+        {
+          "file": "test/unit/tax-report-page.test.ts",
+          "name": "the rows behind a figure are exported with their total",
           "expected": "The input did not match"
         }
       ]

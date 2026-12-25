@@ -186,7 +186,7 @@ test('SALES-TAX-T8 clicks', { timeout: 900_000 }, async (t) => {
         );
         await t.test(
           'a tie that fails is said above the figures and names the bill',
-          async () => {
+          async (t) => {
             const shift = (cents: number) =>
               w.planted(
                 `UPDATE platform.ledger_lines l SET amount = l.amount + $2 FROM platform.ledger_entries x
@@ -194,6 +194,8 @@ test('SALES-TAX-T8 clicks', { timeout: 900_000 }, async (t) => {
                 [invoice, cents],
               );
             await shift(-100);
+            // Also when the case fails, so that the next one starts whole.
+            t.after(() => shift(100));
             await open();
             await quarter();
             const alert = page.locator('[data-tax-tie="differs"]');
@@ -216,7 +218,6 @@ test('SALES-TAX-T8 clicks', { timeout: 900_000 }, async (t) => {
               /Does not agree with the books/iu,
               'the print hides a tie that fails',
             );
-            await shift(100);
           },
         );
         await t.test(

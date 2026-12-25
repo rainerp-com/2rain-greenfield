@@ -179,7 +179,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       FROM accounts x JOIN platform.ledger_accounts a ON (a.tenant_id,a.environment_id,a.company_id,a.account_id)=(t,e,company,x.account_id)),
     'brokenCount',(SELECT count(*) FROM broken),
     'broken',(SELECT coalesce(jsonb_agg(jsonb_build_object('currency',l.currency_code,'why',l.why,'day',l.day,'entry',l.entry_number::text,
-        'void',l.reason_code='openItem.void','tax',l.tax_id,'label',c.label,'account',a.account_code,'collects',l.collects,'stored',trim_scale(l.stored)::text,
+        'void',coalesce(l.reason_code='openItem.void',false),'tax',l.tax_id,'label',c.label,'account',a.account_code,'collects',l.collects,'stored',trim_scale(l.stored)::text,
         'booked',l.amount::text,'type',l.visible->>'source_type_id','record',l.visible->>'record_id') ORDER BY l.n),'[]')
       FROM listed_named l LEFT JOIN platform.tax_components c ON (c.tenant_id,c.environment_id,c.component_id)=(t,e,l.tax_id)
       LEFT JOIN platform.ledger_accounts a ON (a.tenant_id,a.environment_id,a.company_id,a.account_id)=(t,e,company,l.account_id)))
