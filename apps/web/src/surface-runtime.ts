@@ -409,7 +409,6 @@ import {
   workProblems,
   worksToMake,
   type MadePage,
-  type PlanInto,
   type ReviewedWork,
 } from './made-plan-page.js';
 import { madePlanDeclared } from '../../../packages/canonical-model/src/made-plan.js';
@@ -7464,10 +7463,7 @@ async function orderFromList(
           cut,
           problems,
           chosen: picks.length ? new Set(picks.map((p) => p.itemId)) : null,
-          links: {
-            list: links.list,
-            record: (_, recordId) => links.order(recordId),
-          },
+          links: { list: links.list },
           supplier: (row) => supplierSelect(rows.get(row.item.itemId)!),
           step: BUY_STEP,
           pick: PICK_ITEM,

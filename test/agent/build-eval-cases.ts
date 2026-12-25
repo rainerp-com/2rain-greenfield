@@ -13,7 +13,7 @@
  */
 // Kept free of the database world so unit tests can read the cases.
 import { BUYING, orderTypeChange } from '../helpers/buying-orders.js';
-import { planBase, PLANNING_DAYS } from '../helpers/made-plan.js';
+import { KEEPING, planBase, PLANNING_DAYS } from '../helpers/made-plan.js';
 import { EMAIL, quoteTypes } from '../helpers/document-email-changes.js';
 import { DUE, dueTypes } from '../helpers/due-changes.js';
 import type { RatePlanPrices } from './rate-plan-pricing.js';
@@ -142,6 +142,7 @@ export type Expectation =
         | 'documentEmail'
         | 'buyingOrders'
         | 'madePlan'
+        | 'costPlan'
         | 'numbering';
       readonly entity: string;
       /** Drafted member keys and the value each must have. */
@@ -995,6 +996,20 @@ export const BUILD_CASES: readonly BuildCase[] = [
         price: BUYING.price,
         amount: BUYING.amount,
       },
+    },
+  },
+  // MADE-PLAN-1: what a job was planned to cost, beside what it cost.
+  {
+    id: 'CP01',
+    split: 'test',
+    category: 'follow-up',
+    base: planBase(),
+    request:
+      'When one of our Jobs is opened, keep what its parts are planned to cost, and show it on the job beside what it really cost.',
+    expect: {
+      outcome: 'costPlan',
+      entity: KEEPING.entity,
+      parts: { keeping: KEEPING.keeping, stage: KEEPING.stage },
     },
   },
   // MADE-PLAN-1: what open orders need, through the parts lists.
@@ -3778,6 +3793,7 @@ export function scoredKinds(c: BuildCase): readonly string[] {
   if (e.outcome === 'documentEmail') return ['declareDocumentEmail'];
   if (e.outcome === 'buyingOrders') return ['declareBuyingOrders'];
   if (e.outcome === 'madePlan') return ['declareMadePlan'];
+  if (e.outcome === 'costPlan') return ['declareCostPlan'];
   if (e.outcome === 'numbering') return ['declareNumbering'];
   if (e.outcome === 'openItemPosting') return ['declareOpenItemPosting'];
   if (e.outcome === 'postingRule') return ['addPostingRule'];
@@ -4268,6 +4284,7 @@ export function dueDraftProblem(
         | 'documentEmail'
         | 'buyingOrders'
         | 'madePlan'
+        | 'costPlan'
         | 'numbering';
     }
   >,
@@ -4283,9 +4300,11 @@ export function dueDraftProblem(
           ? 'declareBuyingOrders'
           : expect.outcome === 'madePlan'
             ? 'declareMadePlan'
-            : expect.outcome === 'numbering'
-              ? 'declareNumbering'
-              : 'declareDue';
+            : expect.outcome === 'costPlan'
+              ? 'declareCostPlan'
+              : expect.outcome === 'numbering'
+                ? 'declareNumbering'
+                : 'declareDue';
   if (member?.kind !== kind || member.entity !== expect.entity)
     return `The accepted change is not one ${kind} on the requested record type.`;
   const wrong = Object.entries(expect.parts).filter(

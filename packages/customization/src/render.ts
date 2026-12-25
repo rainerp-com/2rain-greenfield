@@ -164,6 +164,7 @@ import {
 import { stockActionStopSentences } from './stock-action-meaning.js';
 import { preparedBillsSentences } from './apply/declare-prepared-bills.js';
 import { buyingOrdersSentences } from './apply/declare-buying-orders.js';
+import { costPlanSentences } from './apply/declare-cost-plan.js';
 import { madePlanSentences } from './apply/declare-made-plan.js';
 import { stockCostChangeSentences } from './stock-cost-words.js';
 import { lineFillSentences } from './line-fill.js';
@@ -834,6 +835,9 @@ export function renderReleaseDiff(input: {
     to as unknown as Json,
   ))
     lines.push(sentence);
+  lines.push(
+    ...costPlanSentences(from as unknown as Json, to as unknown as Json),
+  );
   // FREIGHT-COST-1: a bill whose costs a person may add to stock.
   for (const sentence of stockCostChangeSentences(from, to))
     lines.push(sentence);

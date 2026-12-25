@@ -1600,6 +1600,8 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // MADE-PLAN-1: the same form; parity is asserted in
   // declare-made-plan-customize.test.ts and case MP01.
   'declareMadePlan',
+  // declare-cost-plan-customize.test.ts and case CP01.
+  'declareCostPlan',
   // LABOUR-COST-2: the same declarative descriptor form; form-drafter parity
   // is asserted in declare-labour-cost-customize.test.ts.
   'declareLabourCost',

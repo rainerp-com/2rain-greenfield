@@ -1,5 +1,5 @@
 import { BUYING, withoutBuying } from '../helpers/buying-orders.js';
-import { PLANNING_DAYS, withoutPlan } from '../helpers/made-plan.js';
+import { KEEPING, PLANNING_DAYS, withoutPlan } from '../helpers/made-plan.js';
 import { WORKSHOP, shopWithPlan } from '../helpers/work-plan-shop.js';
 import {
   DUE,
@@ -1827,6 +1827,14 @@ const cases = {
     change: { ...BUYING },
     code: 'RETIRED_TARGET',
     subject: BUYING.entity,
+  },
+  // MADE-PLAN-1: likewise the one whose planned cost is kept.
+  declareCostPlan: {
+    source: plannable,
+    conflict: retiredPlannable,
+    change: { ...KEEPING },
+    code: 'RETIRED_TARGET',
+    subject: KEEPING.entity,
   },
   // MADE-PLAN-1: a retired kind of record identifies it.
   declareMadePlan: {

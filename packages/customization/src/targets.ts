@@ -27,6 +27,7 @@ import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.j
 import type { BookingSetTarget } from './booking-set.js';
 import type { ChangeHistoryOffer } from './change-kinds/declare-change-history.js';
 import type { BuyingOrdersOffer } from './change-kinds/declare-buying-orders.js';
+import type { CostPlanOffer } from './change-kinds/declare-cost-plan.js';
 import type { MadePlanOffer } from './change-kinds/declare-made-plan.js';
 import type { NumberingOffer } from './change-kinds/declare-numbering.js';
 import type { TimeCorrectionsOffer } from './change-kinds/declare-time-corrections.js';
@@ -414,6 +415,7 @@ export interface CustomizationTargets {
   readonly changeHistoryOffers?: readonly ChangeHistoryOffer[];
   readonly buyingOrdersOffers?: readonly BuyingOrdersOffer[];
   readonly madePlanOffers?: readonly MadePlanOffer[];
+  readonly costPlanOffers?: readonly CostPlanOffer[];
   readonly numberingOffers?: readonly NumberingOffer[];
   readonly startingValueOffers?: readonly StartingValueOffer[];
   readonly clockStagesOffers?: readonly ClockStagesOffer[];

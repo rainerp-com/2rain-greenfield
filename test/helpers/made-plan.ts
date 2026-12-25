@@ -5,6 +5,7 @@ import {
   entity,
   field,
   JOB,
+  ns,
   ORDER,
   orderDraft,
   relation,
@@ -34,6 +35,14 @@ export const PLANNING_DAYS = Object.freeze({
   ...PLANNING,
   due: DUE,
   neededOn: NEEDED_ON,
+});
+
+/** Part 2: a job keeps what it was planned to cost when it is opened. */
+export const KEEPING = Object.freeze({
+  kind: 'declareCostPlan' as const,
+  entity: entity(JOB),
+  keeping: 'whenOpened' as const,
+  stage: `${ns}state.${JOB}_open`,
 });
 
 const day = (type: string, label: string) => ({

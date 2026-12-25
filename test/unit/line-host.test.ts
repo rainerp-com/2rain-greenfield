@@ -210,7 +210,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
   // SEND-MAIL-1, SHOP-PLAN-1, COMPANY-RULES-1, REPEAT-BILL-1, PRICE-KIND-1,
   // HIRE-RIGHT-1, JOB-RIGHT-1, LOOKUP-KEEP-1, NUMBER-OWN-1, HIRE-CORRECT-1 with
   // one number for the page and the operation it presses, CREDIT-LIMIT-2,
-  // READ-SCOPE-1) stands above it, and no two of a
+  // READ-SCOPE-1, MADE-PLAN-1) stands above it, and no two of a
   // family share one.
   assert.equal(QUERY_READER_MAXIMUM, ROLE_READS_QUERY_READER);
   const joined = [
@@ -257,6 +257,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     226,
     // MADE-PLAN-1.
     227,
+    229,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

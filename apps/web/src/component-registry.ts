@@ -1,5 +1,9 @@
 import { NOT_SHOWN_FOR_ROLE } from '../../../packages/canonical-model/src/role-reads.js';
 import { startsAsNote } from './starting-value-words.js';
+import {
+  COST_PLAN_HEADS,
+  costPlanWords,
+} from '../../../packages/canonical-model/src/cost-plan.js';
 import { finishStandingWords } from '../../../packages/canonical-model/src/stock-finish.js';
 import {
   journalReversalWords,
@@ -6642,9 +6646,29 @@ function renderCostObjectProfitAndLoss(
           .join('') +
         '</div>'
       : '') +
+    renderCostPlan(record?.costPlan) +
     invoiced +
     renderLabourCost(record) +
     linked +
+    '</section>'
+  );
+}
+
+/** MADE-PLAN-1: planned when it was opened, the cost so far, the difference. */
+function renderCostPlan(standing: SemanticRecordDto['costPlan']): string {
+  if (!standing) return '';
+  const { rows, notes } = costPlanWords(standing);
+  return (
+    '<section class="cost-plan" aria-label="Planned and actual cost"><h3>Planned and actual cost</h3>' +
+    (rows.length
+      ? `<table><thead><tr>${COST_PLAN_HEADS.map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${rows
+          .map(
+            (row) =>
+              `<tr>${row.map((cell, k) => `<td data-label="${COST_PLAN_HEADS[k]!}">${escapeHtml(cell)}</td>`).join('')}</tr>`,
+          )
+          .join('')}</tbody></table>`
+      : '') +
+    notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('') +
     '</section>'
   );
 }

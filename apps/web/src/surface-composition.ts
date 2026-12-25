@@ -8781,12 +8781,17 @@ export function depositChangedSentence(error: unknown): string | null {
  * what each step produced.
  */
 function withoutLabour(record: SemanticRecordDto): SemanticRecordDto {
-  const kept: { labourCost?: unknown; finishedGoods?: unknown } = {
+  const kept: {
+    labourCost?: unknown;
+    finishedGoods?: unknown;
+    costPlan?: unknown;
+  } = {
     ...record,
   };
   delete kept.labourCost;
   // MAKE-STOCK-1: nor what a record's goods cost.
   delete kept.finishedGoods;
+  delete kept.costPlan;
   return kept as unknown as SemanticRecordDto;
 }
 /** What a Task's journal stores of a step's read-back. */

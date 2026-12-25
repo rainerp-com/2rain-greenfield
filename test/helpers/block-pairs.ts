@@ -80,6 +80,7 @@ export const BLOCKS = {
       'declareItemFlow',
       'declareBuyingOrders',
       'declareMadePlan',
+      'declareCostPlan',
     ],
     engines: ['stock-posting'],
   },

@@ -196,6 +196,14 @@ export const LineStockBinding = z.strictObject({
         keptReleases: z.array(id).min(1).max(64).optional(),
       })
       .optional(),
+    /**
+     * MADE-PLAN-1: the stages in which the record counts as opened. The move
+     * into one keeps what its lines were planned to cost then (migration
+     * 0305); `state` is the record's own stage field.
+     */
+    costPlan: z
+      .strictObject({ state: id, states: z.array(id).min(1).max(8) })
+      .optional(),
   }),
   slip: z.strictObject({
     issueOperation: id,
@@ -913,6 +921,17 @@ export function hasLineStockOrderedOn(value: unknown): boolean {
       record(lineStock) &&
       record(lineStock.host) &&
       Object.hasOwn(lineStock.host, 'orderedOn'),
+  );
+}
+
+/** MADE-PLAN-1: an older runtime would open a record and keep no plan. */
+export const COST_PLAN_OPERATION_READER = 229;
+export function hasCostPlan(value: unknown): boolean {
+  return rows(value, 'operations').some(
+    ({ lineStock }) =>
+      record(lineStock) &&
+      record(lineStock.host) &&
+      Object.hasOwn(lineStock.host, 'costPlan'),
   );
 }
 
@@ -1682,6 +1701,22 @@ export function lineStockDeclarationProblem(
         JSON.stringify(on.releaseMoves) !== JSON.stringify(derived.releaseMoves)
       )
         return fail('lineStock.orderedOn');
+    }
+    // MADE-PLAN-1: stages of this record's own lifecycle, never the one it
+    // starts in, which no move opens.
+    if (b.host.costPlan !== undefined) {
+      const { state, states } = b.host.costPlan;
+      const known = rows(machine, 'states').map((st) => String(st.stateId));
+      if (
+        !machine ||
+        state !==
+          String(machine.machineId).replace(':', ':derived_state_field.') ||
+        new Set(states).size !== states.length ||
+        states.some(
+          (st) => !known.includes(st) || st === target(machine.initialState),
+        )
+      )
+        return fail('lineStock.costPlan');
     }
     // APPROVAL-COMPOSES-1: the take states are states of this record's own
     // lifecycle, and the leave moves are exactly every move out of them.

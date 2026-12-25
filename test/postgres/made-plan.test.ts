@@ -117,8 +117,10 @@ test(
           assert.match(made.text, /Drafts made/u);
           const [job, ...others] = await m.jobs(pool);
           assert.deepEqual(others, []);
+          const jobId = String(job?.id);
           assert.deepEqual(job, {
-            ...job,
+            id: jobId,
+            name: job?.name,
             makes: frame,
             many: '4',
             due: companyDay(30),
@@ -162,7 +164,7 @@ test(
           );
 
           await t.test('opened, its parts are promised once', async () => {
-            await w.move(JOB, String(job!.id), 'open');
+            await w.move(JOB, jobId, 'open');
             const opened = await p.open();
             assert.deepEqual(figures(opened, 'PART').slice(0, 6), [
               '0 EA',
@@ -175,7 +177,7 @@ test(
           });
 
           await t.test('a draft called off is missing again', async () => {
-            await w.move(JOB, String(job!.id), 'cancel');
+            await w.move(JOB, jobId, 'cancel');
             const missing = await p.open();
             assert.deepEqual(figures(missing, 'FRAME').slice(3, 6), [
               '0 EA',

@@ -138,6 +138,7 @@ const KIND_EFFECTS: Readonly<
   // BUY-FROM-LIST-1: drafts a person confirms, with the rights they have.
   declareBuyingOrders: NONE,
   declareMadePlan: NONE,
+  declareCostPlan: NONE,
   // JOB-RIGHT-1: what may still be changed or archived, and when.
   declareKeptWhile: LIFECYCLE,
   declareClockStages: LIFECYCLE,
@@ -231,6 +232,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declarePreparedBills: 'Says when invoices are prepared',
   declareBuyingOrders: 'Makes orders from the buying list',
   declareMadePlan: 'Plans what open orders still need to be made and bought',
+  declareCostPlan: 'Keeps what a record was planned to cost',
   declareDocumentEmail: 'Sends a document by email',
   declareStockCosts: 'Lets a bill’s costs be added to stock',
   declareStartingValue: 'Says what a field starts as',

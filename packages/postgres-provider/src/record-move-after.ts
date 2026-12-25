@@ -22,6 +22,7 @@ import {
   declaresLinkedStep,
   type RegisteredOperationDefinition,
 } from '../../runtime/src/semantic-operation-gateway.js';
+import { frozenLineStockBindings } from './line-stock-guard.js';
 import { ModuleRuntimeInterpreterError } from './module-runtime-interpreter.js';
 import {
   PostingRuleRefusal,
@@ -147,6 +148,26 @@ function requireDoorRunsAll(move: RecordMoveWritten): void {
     );
 }
 
+/** The plan is worked out and kept in the database (migration 0305), from the
+ * lines as they stand after this move. */
+async function keepCostPlan(
+  client: PoolClient,
+  { view, entityId, recordId }: RecordMoveWritten,
+  stage: string,
+): Promise<void> {
+  if (
+    !frozenLineStockBindings(view.projections.operation.payload).some(
+      ({ binding: { host } }) =>
+        host.entity === entityId && host.costPlan?.states.includes(stage),
+    )
+  )
+    return;
+  await client.query(
+    'SELECT north_star_internal.cost_plan_keep($1::uuid, $2::text, $3::uuid)',
+    [view.release.releaseId, entityId, recordId],
+  );
+}
+
 export function recordMoveAfter(move: RecordMoveWritten): RecordMoveAfter {
   requireDoorRunsAll(move);
   const { definition } = move;
@@ -221,6 +242,13 @@ export function recordMoveAfter(move: RecordMoveWritten): RecordMoveAfter {
     async engines(client, steps) {
       next('totals', 'engines');
       if (write) await post(client, transitionId, write);
+      // MADE-PLAN-1: a record that is opened keeps what it was planned to cost.
+      if (
+        definition.effect.kind === 'transitionStateEffect' &&
+        move.companyOwned &&
+        !move.verifying
+      )
+        await keepCostPlan(client, move, definition.effect.toStateId);
       // LINKED-STEP S1 (A3): the write, its occurrence, its posting, then the
       // steps, all in this transaction.
       return steps ? steps() : null;

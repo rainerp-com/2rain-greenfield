@@ -297,10 +297,7 @@ export interface PlanWords {
   readonly cut: readonly string[];
   readonly problems: readonly string[];
   readonly chosen: ReadonlySet<string> | null;
-  readonly links: {
-    readonly list: string;
-    readonly record: (entityId: string, recordId: string) => string | null;
-  };
+  readonly links: { readonly list: string };
   /** The select of a supplier, as "Order from this list" shows it. */
   readonly supplier: (row: MadeRow) => string;
   readonly step: string;

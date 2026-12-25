@@ -1,0 +1,366 @@
+// postgres-suite: postgres-465 (estimate 150 s)
+/**
+ * MADE-PLAN-1, part 1, on PostgreSQL: goods that are partly finished, parts
+ * that are partly taken, lists inside lists, another company's records, and
+ * people who may not read or make all of it. Worked out by hand.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+import { finishChange, finishSteps } from '../helpers/finish-world.js';
+import { buyingPages, type Page } from '../helpers/buying-orders-pages.js';
+import { LIST, PLANNING_DAYS, withoutPlan } from '../helpers/made-plan.js';
+import { madeSteps } from '../helpers/made-plan-world.js';
+import { OUTSIDE, withBills } from '../helpers/part-for-record-bills.js';
+import {
+  changed,
+  companyDay,
+  entity,
+  field,
+  JOB,
+  ns,
+  relation,
+} from '../helpers/part-for-record-designs.js';
+import { partForRecordService } from '../helpers/part-for-record-world.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
+
+/** The same business, whose finished goods go into stock at their cost. */
+function finishing() {
+  const costed = changed(withBills(withoutPlan()), {
+    kind: 'declareStockCosts',
+    entity: entity(OUTSIDE),
+  });
+  return changed(costed, finishChange(costed));
+}
+
+test(
+  'MADE-PLAN-1: what is half made, half taken, elsewhere or not to be seen',
+  { timeout: 900_000 },
+  async (t) => {
+    await withEphemeralPostgres(
+      'made-plan-edges',
+      async ({ connection, pool }) => {
+        const service = await partForRecordService(
+          finishing(),
+          PLANNING_DAYS,
+          'made-plan-edges',
+          connection,
+          pool,
+        );
+        try {
+          const w = await finishSteps(service, pool);
+          const p = buyingPages(service, pool, 'plan');
+          const m = madeSteps(service);
+          /** Needed, on hand, promised, on the way, on drafts, missing. */
+          const figures = (page: Page, sku: string) => {
+            const row = p.row(page, sku);
+            return [
+              'Needed for made parts',
+              'On hand',
+              'Promised',
+              'On the way',
+              'On drafts',
+              'Missing',
+            ].map((label) => row[label]!.split(' EA')[0]);
+          };
+          const job = async (
+            name: string,
+            makes: string,
+            count: string,
+            parts: readonly (readonly [string, string])[],
+          ) => {
+            const { recordId } = await w.world.create(
+              JOB,
+              { name, how_many: count },
+              { location: w.main, makes },
+            );
+            for (const [k, [product, needed]] of parts.entries())
+              await w.world.create(
+                `${JOB}_lines`,
+                { line_number: String(k + 1), description: 'Part', needed },
+                { parent: recordId, product },
+              );
+            await w.move(JOB, recordId, 'open');
+            return recordId;
+          };
+          const frame = await w.item('FRAME', { lead_time_days: '5' });
+          const sub = await w.item('SUB', { lead_time_days: '2' });
+          const tube = await w.item('TUBE', { lead_time_days: '10' });
+          const bolt = await w.item('BOLT');
+          // A frame: 2 subs, and a set of bolts built inside: 6 bolts make 3.
+          const set = await m.partsList('Set of bolts', null, [[bolt, '6']], {
+            makes: '3',
+          });
+          const list = await m.partsList('Frame list', frame, [[sub, '2']], {
+            usual_one: true,
+          });
+          await w.world.create(
+            `${LIST}_lines`,
+            { line_number: '2', qty: '1' },
+            { parent: list, sub_list: set },
+          );
+          await m.partsList('Sub list', sub, [[tube, '3']], {
+            usual_one: true,
+          });
+          await w.shelf([
+            [sub, '1', '4'],
+            [tube, '20', '1'],
+            [bolt, '100', '0.1'],
+          ]);
+          await m.sale('Sale 1', [[frame, '4']], companyDay(60));
+
+          await t.test('each level takes off its own stock first', async () => {
+            const page = await p.open();
+            assert.deepEqual(figures(page, 'FRAME'), [
+              '0',
+              '0',
+              '4',
+              '0',
+              '0',
+              '4',
+            ]);
+            // 4 x 2 - 1.
+            assert.deepEqual(figures(page, 'SUB'), [
+              '8',
+              '1',
+              '0',
+              '0',
+              '0',
+              '7',
+            ]);
+            // 7 x 3 - 20.
+            assert.deepEqual(figures(page, 'TUBE'), [
+              '21',
+              '20',
+              '0',
+              '0',
+              '0',
+              '1',
+            ]);
+            // 4 frames, 6 bolts for 3 sets: 2 each.
+            assert.deepEqual(figures(page, 'BOLT'), [
+              '8',
+              '100',
+              '0',
+              '0',
+              '0',
+              '0',
+            ]);
+            assert.equal(
+              p.row(page, 'SUB')['Order or start by'],
+              companyDay(53),
+            );
+            assert.equal(
+              p.row(page, 'TUBE')['Order or start by'],
+              companyDay(43),
+            );
+          });
+
+          await t.test(
+            'what is finished stands in stock and is not still to come',
+            async () => {
+              const making = await job('Job 1', frame, '4', [
+                [sub, '1'],
+                [bolt, '8'],
+              ]);
+              await w.take(making);
+              const taken = await p.open();
+              assert.deepEqual(figures(taken, 'FRAME'), [
+                '0',
+                '0',
+                '4',
+                '4',
+                '0',
+                '0',
+              ]);
+              // Its parts are out, so nothing of them is promised any more.
+              assert.deepEqual(figures(taken, 'BOLT').slice(2), [
+                '0',
+                '0',
+                '0',
+                '0',
+              ]);
+              await w.putIn(await w.finished(making, frame, '1'));
+              const half = await p.open();
+              assert.deepEqual(
+                figures(half, 'FRAME'),
+                ['0', '1', '4', '3', '0', '0'],
+                'a finished frame is counted in stock and as still to come',
+              );
+              await w.move(JOB, making, 'close');
+              assert.deepEqual(figures(await p.open(), 'FRAME'), [
+                '0',
+                '1',
+                '4',
+                '0',
+                '0',
+                '3',
+              ]);
+            },
+          );
+
+          await t.test(
+            'two default lists of one item: named, not proposed',
+            async () => {
+              const second = await m.partsList(
+                'Frame list B',
+                frame,
+                [[tube, '1']],
+                {
+                  usual_one: true,
+                },
+              );
+              const page = await p.open();
+              assert.match(
+                page.text,
+                /Sample FRAME has more than one parts list: “Frame list”, “Frame list B”/u,
+              );
+              assert.doesNotMatch(
+                page.html,
+                new RegExp(`name="pick_${frame}"`, 'u'),
+              );
+              const refused = await p.review(page, { [frame]: null });
+              assert.equal(refused.status, 422);
+              const lines = await pool.query<{ id: string }>(
+                `SELECT record_id::text AS id FROM ${w.table(entity(`${LIST}_lines`)).name}
+                WHERE ${w.table(entity(`${LIST}_lines`)).link(relation(`${LIST}_lines_parent`))} = $1`,
+                [second],
+              );
+              for (const [type, id] of [
+                [`${LIST}_lines`, lines.rows[0]!.id],
+                [LIST, second],
+              ] as const)
+                w.succeeded(
+                  await w.world.invoke(`${type}_archive`, {
+                    recordId: id,
+                    expectedRevision: (await w.world.read(type, id)).revision,
+                  }),
+                );
+            },
+          );
+
+          await t.test(
+            'what another company makes covers nothing here',
+            async () => {
+              const elsewhere = randomUUID();
+              w.succeeded(
+                await w.world.invoke('legal_entity_create', {
+                  recordId: elsewhere,
+                  relations: {},
+                  values: {
+                    [`${ns}field.legal_entity_name`]: 'Second company',
+                    [`${ns}field.legal_entity_code`]: 'SECOND',
+                    [`${ns}field.legal_entity_is_default`]: false,
+                    [`${ns}field.legal_entity_status`]: `${ns}option.legal_entity_status_active`,
+                  },
+                }),
+              );
+              w.succeeded(
+                await w.world.invoke(`${JOB}_create`, {
+                  recordId: randomUUID(),
+                  legalEntityId: elsewhere,
+                  values: {
+                    [field(`${JOB}_name`)]: 'Made elsewhere',
+                    [field(`${JOB}_how_many`)]: '9',
+                  },
+                  relations: {
+                    [relation(`${JOB}_location`)]: w.main,
+                    [relation(`${JOB}_makes`)]: frame,
+                  },
+                }),
+              );
+              const page = await p.open();
+              assert.deepEqual(
+                figures(page, 'FRAME'),
+                ['0', '1', '4', '0', '0', '3'],
+                'another company’s draft covers this one’s need',
+              );
+              assert.doesNotMatch(page.text, /Made elsewhere/u);
+            },
+          );
+
+          const right = async (local: string, on: boolean) => {
+            const { rowCount } = await pool.query(
+              `UPDATE platform.current_policy_permission_grants SET revoked_at=${on ? 'NULL' : 'statement_timestamp()'}
+                WHERE permission_id=$1 AND revoked_at IS ${on ? 'NOT NULL' : 'NULL'}`,
+              [`${ns}permission.${local}`],
+            );
+            assert.ok(rowCount, `nobody holds ${local}`);
+          };
+          await t.test(
+            'one kind of record not to be read: no plan, and it says so',
+            async () => {
+              await right(`${LIST}_read`, false);
+              const page = await p.open();
+              await right(`${LIST}_read`, true);
+              assert.equal(page.status, 403);
+              assert.match(
+                page.text,
+                /There is no plan now\. You may not read all/u,
+              );
+              assert.doesNotMatch(page.text, /Sample/u);
+            },
+          );
+
+          await t.test(
+            'who may only read sees no tick for what they may not make',
+            async () => {
+              const open = await p.open();
+              await right(`${JOB}_create`, false);
+              const page = await p.open();
+              assert.match(
+                page.text,
+                /You may read this plan but not make “Jobs”/u,
+              );
+              assert.doesNotMatch(
+                page.html,
+                new RegExp(`name="pick_${frame}"`, 'u'),
+              );
+              assert.match(page.html, new RegExp(`name="pick_${tube}"`, 'u'));
+              const forced = await p.review(open, { [frame]: null });
+              await right(`${JOB}_create`, true);
+              assert.equal(forced.status, 422);
+              assert.match(
+                forced.text,
+                /You may not make “Jobs” for Sample FRAME/u,
+              );
+            },
+          );
+
+          await t.test(
+            'all or none: a refused job leaves no order behind',
+            async () => {
+              const page = await p.open();
+              const review = await p.review(page, {
+                [frame]: null,
+                [tube]: w.supplier,
+              });
+              assert.equal(review.status, 200, review.text.slice(-600));
+              const before = await p.count();
+              // The orders are written first; the place of the job is no place.
+              const refused = await p.confirm(review, {
+                [`work_${frame}_place`]: randomUUID(),
+              });
+              assert.notEqual(refused.status, 200);
+              assert.equal(
+                await p.count(),
+                before,
+                'a press that failed part way left an order behind',
+              );
+              const made = await p.confirm(review, {
+                [`work_${frame}_place`]: w.main,
+              });
+              assert.match(made.text, /Drafts made/u);
+            },
+          );
+        } finally {
+          await service.close();
+        }
+      },
+      LINEAGE_INSTALL_VOLUME,
+    );
+  },
+);
