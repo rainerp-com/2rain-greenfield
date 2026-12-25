@@ -1,4 +1,4 @@
-// postgres-suite: postgres-488 (estimate 130 s)
+// postgres-suite: postgres-323 (estimate 130 s)
 /**
  * BUDGET-CHARTS-1, round 2: rows that lack a part, a budget for some of the
  * months, many accounts and many rows, a budget that cannot be read whole,

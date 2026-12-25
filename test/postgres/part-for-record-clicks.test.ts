@@ -1,4 +1,4 @@
-// postgres-suite: postgres-403 (estimate 225 s)
+// postgres-suite: postgres-532 (estimate 225 s)
 /**
  * PART-FOR-JOB-1, review round 1, in Chromium: two forms are open for the same
  * need. The second is asked before anything is written, by name and figure;

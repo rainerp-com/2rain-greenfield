@@ -1,4 +1,4 @@
-// postgres-suite: postgres-415 (estimate 248 s)
+// postgres-suite: postgres-539 (estimate 248 s)
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import test, { before, after } from 'node:test';

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-145 (estimate 422 s)
+// postgres-suite: postgres-104 (estimate 537 s)
 /**
  * The CI-gated, scripted-model half of the AGENT-3 development set (no model
  * key in CI). For every task 11-34 it proves the arrangement runs and the

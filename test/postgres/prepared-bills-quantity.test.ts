@@ -1,4 +1,4 @@
-// postgres-suite: postgres-49 (estimate 594 s)
+// postgres-suite: postgres-35 (estimate 733 s)
 /**
  * REPEAT-BILL-1 on PostgreSQL (review round 1, B1): 250.00 a month for each unit,
  * and the quantity changes on the way. What was invoiced never changes and is

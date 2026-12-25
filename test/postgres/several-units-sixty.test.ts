@@ -1,4 +1,4 @@
-// postgres-suite: postgres-555 (estimate 600 s)
+// postgres-suite: postgres-584 (estimate 600 s)
 /**
  * SEVERAL-UNITS-1, slice 2b on PostgreSQL: sixty units on one order. The page,
  * the preview, the list, the press and the daily run all bill it whole, each

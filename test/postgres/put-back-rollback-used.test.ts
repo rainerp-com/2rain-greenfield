@@ -1,4 +1,4 @@
-// postgres-suite: postgres-434 (estimate 241 s)
+// postgres-suite: postgres-254 (estimate 391 s)
 /**
  * RETURN-PART-2, review round 1 (defect 2): "Roll back the latest change" gives
  * a design whose returns have no lines, so a return of a part would read as the

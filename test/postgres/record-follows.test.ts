@@ -1,4 +1,4 @@
-// postgres-suite: postgres-540 (estimate 120 s)
+// postgres-suite: postgres-593 (estimate 120 s)
 /**
  * RECORD-FOLLOWS-1 on a database: the dates of the charter, by three trades
  * that share one part (`record-follows-fixture.ts`).

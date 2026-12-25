@@ -1,4 +1,4 @@
-// postgres-suite: postgres-557 (estimate 600 s)
+// postgres-suite: postgres-583 (estimate 600 s)
 /**
  * SEVERAL-UNITS-1 beside BATCH-271 to 273 on PostgreSQL: an order with units,
  * a deposit and an agreed part billed in shares, through issue, both ways of

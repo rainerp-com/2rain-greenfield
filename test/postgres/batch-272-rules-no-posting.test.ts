@@ -1,4 +1,4 @@
-// postgres-suite: postgres-152 (estimate 60 s)
+// postgres-suite: postgres-205 (estimate 60 s)
 /**
  * BATCH-272: a type that is issued and never posts, whose lines take their code
  * from the company's rules (SALES-TAX-T4A), for a customer with a proof (T5).

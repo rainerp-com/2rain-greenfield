@@ -1,4 +1,4 @@
-// postgres-suite: postgres-444 (estimate 191 s)
+// postgres-suite: postgres-547 (estimate 246 s)
 /**
  * PAUSE-RENT-1 on the record's own page: down time is entered, read back
  * before the yes, said on the record, on the review of the charges and on the

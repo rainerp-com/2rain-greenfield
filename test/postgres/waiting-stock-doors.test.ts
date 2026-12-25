@@ -1,4 +1,4 @@
-// postgres-suite: postgres-494 (estimate 600 s)
+// postgres-suite: postgres-75 (estimate 600 s)
 /**
  * WAITING-STOCK-1 on PostgreSQL, round 2: the doors that write stock, each by
  * itself, in a business whose lines wait from Open on. Goods finished into

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-5 (estimate 852 s)
+// postgres-suite: postgres-11 (estimate 852 s)
 /**
  * PROOF-1, SCENARIOS-REPAIR.md: repair jobs, billed once. One workshop built by the changes of
  * Customize, its owner signed in and pressing the pages' own buttons.

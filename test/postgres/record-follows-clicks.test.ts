@@ -1,4 +1,4 @@
-// postgres-suite: postgres-542 (estimate 120 s)
+// postgres-suite: postgres-594 (estimate 120 s)
 /**
  * RECORD-FOLLOWS-1, clicked in a real browser: the person reads what follows
  * before the yes, on the order's own form with its lines, on a record's form

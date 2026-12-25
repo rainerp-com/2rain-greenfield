@@ -1,4 +1,4 @@
-// postgres-suite: postgres-560 (estimate 120 s)
+// postgres-suite: postgres-591 (estimate 240 s)
 /**
  * BATCH-274: work that follows another record (RECORD-FOLLOWS-1) on the shop
  * plan (PLAN-DATES-1). A job that is made or moved with its unit stands on its

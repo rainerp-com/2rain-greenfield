@@ -1,4 +1,4 @@
-// postgres-suite: postgres-205 (estimate 109 s)
+// postgres-suite: postgres-282 (estimate 109 s)
 import assert from 'node:assert/strict';
 import { visibleText } from '../helpers/visible-text.js';
 import { randomUUID } from 'node:crypto';

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-40 (estimate 626 s)
+// postgres-suite: postgres-64 (estimate 626 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openReviewKinds } from '../../apps/api/src/staff-customize.js';

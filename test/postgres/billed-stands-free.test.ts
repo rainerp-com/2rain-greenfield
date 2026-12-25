@@ -1,4 +1,4 @@
-// postgres-suite: postgres-452 (estimate 110 s)
+// postgres-suite: postgres-284 (estimate 110 s)
 /**
  * BILLED-STANDS-1, review round 1, on PostgreSQL: what ordinary designs share
  * is no reason to refuse, and what is left open by a button that names no

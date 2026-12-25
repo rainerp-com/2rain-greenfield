@@ -1,4 +1,4 @@
-// postgres-suite: postgres-387 (estimate 218 s)
+// postgres-suite: postgres-498 (estimate 264 s)
 /**
  * BILL-LINES-STAGE-1 on PostgreSQL: in which stages a record's lines and its
  * clocked time are billed. Pressed by Ben Okafor, a buyer, not the owner.

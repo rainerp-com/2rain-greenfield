@@ -1,4 +1,4 @@
-// postgres-suite: postgres-559 (estimate 150 s)
+// postgres-suite: postgres-592 (estimate 240 s)
 /**
  * BATCH-274: an order with two units (SEVERAL-UNITS-1) beside the days to pay
  * (CUSTOMER-TERMS-1) and beside income booked over months. By hand: 90.00 a

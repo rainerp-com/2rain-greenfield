@@ -1,4 +1,4 @@
-// postgres-suite: postgres-388 (estimate 218 s)
+// postgres-suite: postgres-481 (estimate 273 s)
 /**
  * HIRE-CORRECT-1 beside PAUSE-RENT-1: down time and a stop of the charge follow
  * the real return, whatever was put right before. By hand at 30.00 a day: 12

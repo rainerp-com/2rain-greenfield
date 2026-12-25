@@ -1,4 +1,4 @@
-// postgres-suite: postgres-347 (estimate 283 s)
+// postgres-suite: postgres-368 (estimate 320 s)
 /**
  * HIRE-CORRECT-1 where a company keeps its stock in the books: a hand-over put
  * right or taken back moves the unit between its two places and no value.

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-512 (estimate 120 s)
+// postgres-suite: postgres-434 (estimate 120 s)
 /**
  * BOOKS-MONTH-1 in Chromium: a bookkeeper repeats the rent from its journal,
  * makes the month's draft, marks it ready; pays two bills with one yes; and

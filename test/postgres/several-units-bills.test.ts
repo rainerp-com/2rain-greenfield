@@ -1,4 +1,4 @@
-// postgres-suite: postgres-554 (estimate 900 s)
+// postgres-suite: postgres-582 (estimate 900 s)
 /**
  * SEVERAL-UNITS-1, slices 2a and 2b on PostgreSQL: one press for an order with
  * several units, through the product alone. What is left out is named, a line

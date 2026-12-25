@@ -1,4 +1,4 @@
-// postgres-suite: postgres-261 (estimate 328 s)
+// postgres-suite: postgres-226 (estimate 408 s)
 /**
  * THREE-IN-ONE-1, in its own copy of the configured company, a unit's repair between two rentals: the unit that a
  * rental order books is the unit a job repairs, with parts from the stock

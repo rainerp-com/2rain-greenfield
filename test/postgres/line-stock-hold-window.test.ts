@@ -1,4 +1,4 @@
-// postgres-suite: postgres-192 (estimate 381 s)
+// postgres-suite: postgres-267 (estimate 381 s)
 /**
  * CUSTOM-RESERVATION-SOURCE-1 review fixes on PostgreSQL, each scenario on a
  * stocked item of its own:

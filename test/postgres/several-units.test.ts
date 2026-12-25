@@ -1,4 +1,4 @@
-// postgres-suite: postgres-556 (estimate 470 s)
+// postgres-suite: postgres-585 (estimate 470 s)
 /**
  * SEVERAL-UNITS-1 on PostgreSQL: one order with a line for each unit, in one
  * world: the units, their money, and the locks two writers of it take.

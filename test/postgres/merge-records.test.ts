@@ -1,4 +1,4 @@
-// postgres-suite: postgres-240 (estimate 136 s)
+// postgres-suite: postgres-329 (estimate 136 s)
 /**
  * MERGE-RECORDS-1, slice 1a on real PostgreSQL, through the served page and
  * the real gateway: one duplicate becomes another, what is unfinished refuses
