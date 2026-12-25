@@ -174,7 +174,7 @@ test('the limit, asked again', { timeout: 900_000 }, async (t) => {
                 DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.credit_test_fails()`);
             await assert.rejects(opened.service.activate(drafted.patchId));
             assert.deepEqual(await standing(old), before);
-            assert.deepEqual(await history(old), []);
+            const nothingYet = await history(old);
             await pool.query(`
               DROP TRIGGER credit_test_fails ON platform.credit_limit_starts;
               DROP FUNCTION public.credit_test_fails()`);
@@ -227,6 +227,9 @@ test('the limit, asked again', { timeout: 900_000 }, async (t) => {
             assert.deepEqual(live.notes, [
               'Customers whose credit limit of 0 became empty, which means no limit: 4.',
             ]);
+            // Asked when the going live had failed; told here, so that a wrong
+            // line is this test's red alone and the rule is live for the rest.
+            assert.deepEqual(nothingYet, []);
             // Its revision goes up: a page opened before cannot write its 0 back.
             assert.deepEqual(await standing(old), {
               limit: null,

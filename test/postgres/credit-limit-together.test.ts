@@ -7,7 +7,9 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import type { CompiledMoveCondition } from '../../packages/canonical-model/src/move-condition.js';
 import { CREDIT_AMOUNTS } from '../../packages/canonical-model/src/credit-limit.js';
 import { recordFactReads } from '../../packages/canonical-model/src/record-fact.js';
@@ -66,6 +68,54 @@ test('one limit for everybody', { timeout: 900_000 }, (t) =>
           }),
         );
 
+      /**
+       * Two presses that overlap for certain. A press that passes its check
+       * writes its change document after it, in the same transaction. A third
+       * connection lets nobody write there until each press has its answer or
+       * stands waiting: at that table past its own check, or for the customer's
+       * lock. So without that lock both have decided before either is stored.
+       */
+      const DECIDED = 'platform.trust_business_change_documents';
+      const overlapping = async (
+        presses: readonly (() => Promise<string>)[],
+      ): Promise<string[]> => {
+        const gate = await company.pool.connect();
+        let answered = 0;
+        try {
+          await gate.query('BEGIN');
+          await gate.query(`LOCK TABLE ${DECIDED} IN SHARE MODE`);
+          const said = Promise.all(
+            presses.map((press) =>
+              press().finally(() => {
+                answered += 1;
+              }),
+            ),
+          );
+          // Its failure is read below, where it is awaited.
+          said.catch(() => undefined);
+          let past = 0;
+          let queued = 0;
+          for (let turn = 0; turn < 1500; turn += 1) {
+            const { rows } = await gate.query<{ past: number; queued: number }>(
+              `SELECT count(*) FILTER (WHERE relation = $1::regclass)::int AS past,
+                      count(*) FILTER (WHERE locktype = 'advisory')::int AS queued
+                 FROM pg_locks WHERE NOT granted`,
+              [DECIDED],
+            );
+            ({ past, queued } = rows[0]!);
+            if (answered + past + queued === presses.length) break;
+            await delay(10);
+          }
+          assert.ok(past > 0, 'nobody stands past its check');
+          assert.equal(answered + past + queued, presses.length, 'no overlap');
+          await gate.query('COMMIT');
+          return await said;
+        } finally {
+          await gate.query('ROLLBACK');
+          gate.release();
+        }
+      };
+
       await t.test('two at once never use the same room', async () => {
         for (let round = 0; round < 6; round += 1) {
           const customer = await buyer('1000');
@@ -73,7 +123,7 @@ test('one limit for everybody', { timeout: 900_000 }, (t) =>
             await draft(`Pair ${String(round)} a`, customer, ['600']),
             await draft(`Pair ${String(round)} b`, customer, ['600']),
           ];
-          const said = await Promise.all(pair.map((one) => move(one.id)));
+          const said = await overlapping(pair.map((one) => () => move(one.id)));
           const open = (
             await Promise.all(pair.map((one) => stage(one.id)))
           ).filter((one) => one === 'open');
@@ -148,7 +198,10 @@ test('one limit for everybody', { timeout: 900_000 }, (t) =>
           const customer = await buyer('1000');
           const own = await draft(`Mixed ${String(round)}`, customer, ['600']);
           const built = await sale(customer, '600');
-          const said = await Promise.all([move(own.id), release(built)]);
+          const said = await overlapping([
+            () => move(own.id),
+            () => release(built),
+          ]);
           assert.equal(
             said.filter((one) => one === 'accepted').length,
             1,
@@ -347,48 +400,167 @@ test('one limit for everybody', { timeout: 900_000 }, (t) =>
         },
       );
 
+      /** The other company; it sorts before this one: found first, it is wrong. */
+      const legal = '00000000-0000-4000-8000-00000000abce';
+      const stateOf = (machine: string) =>
+        physicalNameFor(
+          'column',
+          `${NS}derived_state_field.machine.${machine}`,
+        );
+      /** Copies rows of this company to the other one, each `set` differently. */
+      const twinned = async (
+        copies: readonly {
+          readonly name: string;
+          readonly key: string;
+          readonly id: string;
+          readonly set?: Readonly<Record<string, string>>;
+        }[],
+      ) => {
+        const { table, pool } = company;
+        const writer = await pool.connect();
+        try {
+          await writer.query('BEGIN');
+          await writer.query("SET LOCAL session_replication_role='replica'");
+          for (const { name, key, id, set = {} } of copies) {
+            const { rows } = await writer.query<{ name: string }>(
+              `SELECT attname AS name FROM pg_attribute
+                WHERE attrelid=$1::regclass AND attnum>0
+                  AND NOT attisdropped AND attgenerated=''`,
+              [table(name)],
+            );
+            const names = rows.map((one) => one.name);
+            const as: Record<string, string> = {
+              legal_entity_id: `'${legal}'::uuid`,
+              ...set,
+            };
+            for (const one of Object.keys(as)) assert.ok(names.includes(one));
+            const { rowCount } = await writer.query(
+              `INSERT INTO ${table(name)}(${names.map((one) => `"${one}"`).join(', ')})
+               SELECT ${names.map((one) => as[one] ?? `"${one}"`).join(', ')}
+                 FROM ${table(name)} WHERE ${key}=$1 AND legal_entity_id<>$2`,
+              [id, legal],
+            );
+            assert.equal(rowCount, 1);
+          }
+          await writer.query('COMMIT');
+        } finally {
+          await writer.query('ROLLBACK');
+          writer.release();
+        }
+      };
+
       await t.test(
         'a record of another company with the same id is another record',
         async () => {
-          const customer = await buyer('100');
+          const { col, link } = company;
+          const customer = await buyer('100000');
+          const figures = async (id: string) =>
+            /agreed and not billed (CAD [\d,.]+), (\w+ CAD [\d,.]+):/u
+              .exec((await company.shown(id)).join(' '))
+              ?.slice(1);
+          // One is a draft and asks, the other is agreed work beside the next.
           const twin = await draft('Twin', customer, ['50']);
-          const { table, col, pool, link } = company;
-          const writer = await pool.connect();
-          try {
-            await writer.query('BEGIN');
-            await writer.query("SET LOCAL session_replication_role='replica'");
-            // It sorts before this company: the first row found is the wrong one.
-            const legal = '00000000-0000-4000-8000-00000000abce';
-            for (const name of [ORDER, `${ORDER}_lines`]) {
-              const { rows } = await writer.query<{ names: string }>(
-                `SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) AS names
-                   FROM pg_attribute WHERE attrelid=$1::regclass AND attnum>0
-                    AND NOT attisdropped AND attgenerated='' AND attname<>'legal_entity_id'`,
-                [table(name)],
-              );
-              const { names } = rows[0]!;
-              const key =
-                name === ORDER ? 'record_id' : link(`${ORDER}_lines_parent`);
-              await writer.query(
-                `INSERT INTO ${table(name)}(legal_entity_id, ${names})
-                 SELECT $2::uuid, ${names} FROM ${table(name)} WHERE ${key}=$1`,
-                [twin.id, legal],
-              );
-            }
-            const { rowCount } = await writer.query(
-              `UPDATE ${table(`${ORDER}_lines`)} SET ${col(`${ORDER}_lines_charge`)}=9000
-                WHERE legal_entity_id=$1`,
-              [legal],
-            );
-            assert.equal(rowCount, 1);
-            await writer.query('COMMIT');
-          } finally {
-            await writer.query('ROLLBACK');
-            writer.release();
+          const agreed = await draft('Agreed', customer, ['60']);
+          const next = await draft('Next', customer, ['1']);
+          assert.equal(await move(agreed.id), 'accepted');
+          for (const { id } of [twin, agreed]) {
+            const lines = {
+              name: `${ORDER}_lines`,
+              key: link(`${ORDER}_lines_parent`),
+              id,
+            };
+            const charge = col(`${ORDER}_lines_charge`);
+            // Two lines there: one under the id of the line here, which could
+            // take that line's place, and one of its own, which is added.
+            await twinned([
+              {
+                name: ORDER,
+                key: 'record_id',
+                id,
+                set: { [stateOf(ORDER)]: `'${NS}state.${ORDER}_draft'` },
+              },
+              { ...lines, set: { [charge]: '9000' } },
+              {
+                ...lines,
+                set: { record_id: 'gen_random_uuid()', [charge]: '7000' },
+              },
+            ]);
           }
-          assert.match(
-            (await company.shown(twin.id)).join(' '),
-            /Twin CAD 50\.00: together CAD 50\.00\./u,
+          assert.deepEqual(
+            [await figures(twin.id), await figures(next.id)],
+            [
+              ['CAD 60.00', 'Twin CAD 50.00'],
+              ['CAD 60.00', 'Next CAD 1.00'],
+            ],
+          );
+          await setLimit(customer, '61');
+          assert.equal(await move(next.id), 'accepted');
+        },
+      );
+
+      await t.test(
+        'a built-in order of another company with the same id is another order',
+        async () => {
+          const { col, link } = company;
+          const figure = async (customer: string) => {
+            const asks = await draft('Asks', customer, ['1']);
+            return /agreed and not billed (CAD [\d,.]+),/u.exec(
+              (await company.shown(asks.id)).join(' '),
+            )?.[1];
+          };
+          // A draft there: its line is not added to the confirmed order here.
+          const drafted = await buyer('100000');
+          const here = await sale(drafted, '400');
+          assert.equal(await release(here), 'accepted');
+          await twinned([
+            {
+              name: 'sales_order',
+              key: 'record_id',
+              id: here,
+              set: {
+                [stateOf('sales_order_lifecycle')]:
+                  `'${NS}state.sales_order_draft'`,
+              },
+            },
+            {
+              name: 'sales_order_line',
+              key: link('sales_order_line_order'),
+              id: here,
+              set: {
+                record_id: 'gen_random_uuid()',
+                [col('sales_order_line_unit_price')]: '9000',
+              },
+            },
+          ]);
+          const lines = await figure(drafted);
+
+          // An invoice there takes nothing off the order here.
+          const billed = await buyer('100000');
+          const open = await sale(billed, '300');
+          assert.equal(await release(open), 'accepted');
+          const { recordId: invoice } = await world.create(
+            'customer_invoice',
+            {
+              state: `${NS}option.customer_invoice_state_draft`,
+              invoice_date: new Date().toISOString(),
+            },
+            { order: open },
+          );
+          await twinned([
+            {
+              name: 'customer_invoice',
+              key: 'record_id',
+              id: invoice,
+              set: {
+                [col('customer_invoice_state')]:
+                  `'${NS}option.customer_invoice_state_paid'`,
+                [col('customer_invoice_total')]: '300',
+              },
+            },
+          ]);
+          assert.deepEqual(
+            { lines, invoice: await figure(billed) },
+            { lines: 'CAD 400.00', invoice: 'CAD 300.00' },
           );
         },
       );
