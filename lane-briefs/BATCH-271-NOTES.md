@@ -15,7 +15,7 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 | MADE-PLAN-1 | 271 | in review, third round (one small repair: the unit); keep it on the -try branch |
 | PAPERS-LINKED-1 | 271 | in review, third round (one small repair: the printed stage); keep it on the -try branch |
 | TAKEN-LINE-1 | 271 | in review, second round (two small repairs in line-stock-hold.ts); keep it on the -try branch |
-| MOVE-IN-1 | 271 | ACCEPTED at e1a0fe7d3: join the code now (its database picture lacks platform.opening_bills_taken_back; yours is made at the end anyway); take the newest commit by Claude again when its record says BUILT |
+| MOVE-IN-1 | 271 | ACCEPT at e1a0fe7d3; its later product change 5a965b818 read and right: TAKE THIS TIP; record follows |
 | SMALL-GAPS-271 | 271 | ACCEPT at 9174a3f66: JOIN NOW; migrations 0312 and 0313, readers 230 and 231; its record and one small tab repair follow |
 | DROP-SHIP-1 | 271 | ACCEPT at 271178e58 (code cd58d9055): JOIN NOW; renumber its migration (0311 or later) and its reader (227 and 228 are taken); record follows |
 | FIRST-PAGE-1 | 271 | in review, second round (four small repairs); try its conflicts on the -try branch now |
