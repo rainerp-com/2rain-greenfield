@@ -1,6 +1,6 @@
 # BILLED-STANDS-1: work that is billed is not cancelled, turned back or billed past its price
 
-Status: BUILDING (code final, round 2; controls and gates running)
+Status: BUILDING (code final, round 3; controls and gates running)
 CI tier: pending full
 Branch `packet/BILLED-STANDS-1` from `packet/BATCH-270` at 50bda0f31. Money: Critical. No migration, permission, role, grant, ledger account, tax rule, option, change kind or dependency.
 
@@ -13,7 +13,9 @@ Branch `packet/BILLED-STANDS-1` from `packet/BATCH-270` at 50bda0f31. Money: Cri
 3. **What a bill rests on stays.** The last work order behind a billed section is not cancelled, put away unfinished or moved to another section; a second one that is not cancelled, done ones too, lets it go. MAKE 38.
 4. **No bill without the work.** A section whose every work order was cancelled is not billed again. MAKE 31. Issue refuses a draft of a cancelled record or of one whose work is gone, also where the button names no stages, and names the record; the button takes the line off, and Cancel warns of the draft before the yes.
 5. **Shares are taken back last first.** Void of 33.00 waits for 33.01 and 34.00 and names the record and the bills. MAKE 30.
-6. **Beside an agreed price** the other bill buttons are off the page and bill nothing by any door. "Parts are billed" takes the parts of such a job as covered, so it closes; an hourly job in the same type still waits for its 54.00. An extra is a line with its own price beside the agreed one: 32.00, tested. Agreed price taken off: 214.00.
+6. **Beside an agreed price** the other bill buttons are off the page and bill nothing by any door. "Parts are billed" takes the parts of such a job as covered **once a part of that price is issued and stands**; until then Close is refused with "bill the agreed price first": 150.00 agreed and nothing billed, a draft, and a void bill. An hourly job in the same type still waits for its 54.00. A draft of 54.00 from before the price was agreed goes off by its own button, which stays on the page until then. An extra is a line with its own price beside the agreed one: 32.00, tested. Agreed price taken off: 214.00.
+
+7. **What is let go is said** (review round 2). Closed without the mark Success and with a way back: "Not billed yet: CAD 1,200.00 of South (40 % is billed). You can still confirm." Back to the first stage without the mark In progress: "Issued bill B-000004 stands on this record". The page, the board, the assistant and an approver read it (`previewMoveWarnings`), under their own rights. The approver of a design reads which mark decides it.
 
 **What belongs to a record:** records that link to it, of which its own rule needs at least one (`linkedHereIn`), or that are kept as agreed with it (`whileLinked`). A rule content with none holds nothing: a machine is lent again whatever its old jobs billed. The customer of the bills is never held.
 
@@ -31,15 +33,19 @@ Page, list, board, assistant, workflow, import and a step pass `prepareMutationO
 - An action that closes work and needs an approval, or that closes another record by its step, cannot carry the answer: close that record by its own button.
 
 ## Decisions
-- An end is a stage no action leads on from, or one marked as a success from which each action leads back. **Without that mark a stage with a way back may be a pause, so it asks nothing:** the review's words would have asked "why will this never be billed" of a job put on hold. An unmarked "Closed" with "Open again" is therefore not asked.
+- An end is a stage no action leads on from, or one marked as a success from which each action leads back. **Without that mark a stage with a way back may be a pause, so it asks nothing:** the review's words would have asked "why will this never be billed" of a job put on hold. An unmarked "Closed" with "Open again" is therefore told of, not asked.
 - An unmarked stage with only ends and ways back after it is finished work, so "Agreed" needs its "in progress" mark to be held from "Back to quote".
 - Putting an old finished record away is not refused.
+- Where the button of the agreed price also bills in Closed, closing at 40 % says nothing: the rest can still be billed there.
+- "Cancelled" now means the same to the button, the approver, the forms and a merge of customers: also a stage that only cancelling actions lead to and from which a record may come back. A button without stages stops billing there; a fee for the cancellation is billed by hand.
+
+**Speed:** Cancel of a job with nothing billed takes 110 to 143 ms with 50,000 claims in the company, 127 to 193 ms with a few; a refusal 244 ms. It reads by the record and its lines, not by the type.
 
 ## Not held, listed
 - A customer's answer on a link (`contact_decide`, SQL): open since BILLED-CHARGE-1, needs a decision and a migration.
 - A move an engine makes at a person's press (undoing a hand-over): `assertRecordStateMove` does not ask this. An UNFINISHED job with 50.00 issued can be archived. A purchase order with a supplier's issued bill can be cancelled where only its own guards look.
 - Rent drafted by a rate plan is still issued after its order was cancelled: used days are owed.
-- Work billed first, or on a draft, and given an agreed price afterwards is not compared with it; pressing the button takes the draft's lines off. A section's draft is still issued after its project went back to a quote with nothing issued.
+- Work billed first and given an agreed price afterwards is not compared with it. A draft from before is still issued beside it by whoever does not press its button. A section's draft is still issued after its project went back to a quote with nothing issued.
 
 ## For the join
 - PROOF-2: "TODAY WRONG" 30, 31, 37, "38, 39" and S36 turn; their files are on `claude/wip-BILLED-STANDS-1-proof2`. The four `proof2-*` helpers here are PROOF-2's own.
