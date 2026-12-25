@@ -27,7 +27,8 @@ export const BudgetPatch = z.strictObject({
   entity: draftId,
   account: draftId.optional(),
   month: draftId.optional(),
-  amount: draftId.optional(),
+  // Not `amount`: in an approval that is an object (as in declareBuyingOrders).
+  amountField: draftId.optional(),
   remove: z.literal('yes').optional(),
 });
 
@@ -115,7 +116,7 @@ export const budgetKind = defineChangeKind({
         entity: 'northstar.app:entity.custom_example',
         account: 'northstar.app:field.custom_example_account',
         month: 'northstar.app:field.custom_example_month',
-        amount: 'northstar.app:field.custom_example_amount',
+        amountField: 'northstar.app:field.custom_example_amount',
       },
     ],
   },
@@ -141,7 +142,7 @@ export const budgetKind = defineChangeKind({
             : choices((offer as BudgetOffer).months),
       },
       {
-        name: 'amount',
+        name: 'amountField',
         label: 'Amount',
         control: 'select',
         options: (offer) =>

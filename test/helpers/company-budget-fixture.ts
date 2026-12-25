@@ -34,7 +34,7 @@ export const isBudget: Json = {
   entity: BUDGET,
   account: budgetField('account'),
   month: budgetField('month'),
-  amount: budgetField('amount'),
+  amountField: budgetField('amount'),
 };
 export const noBudget: Json = {
   kind: 'declareBudget',

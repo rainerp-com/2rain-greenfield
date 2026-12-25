@@ -42,7 +42,7 @@ export function applyBudget(
         ? `“${type}” is your budget already. To choose other fields, take it off first.`
         : 'Another record type is your budget already. Take that off first: two budgets would leave open which one is compared.',
     );
-  if (!patch.account || !patch.month || !patch.amount)
+  if (!patch.account || !patch.month || !patch.amountField)
     return refuse(
       `Choose the fields of “${type}” that hold the account code, the month and the amount.`,
     );
@@ -50,7 +50,7 @@ export function applyBudget(
     entityId: patch.entity,
     accountFieldId: patch.account,
     monthFieldId: patch.month,
-    amountFieldId: patch.amount,
+    amountFieldId: patch.amountField,
   };
   const problem = companyBudgetProblem(authored, budget);
   if (problem) return refuse(problem.message);

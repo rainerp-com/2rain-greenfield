@@ -2359,7 +2359,7 @@ part(
         entity: entity('custom_budget_row'),
         account: 'northstar.app:field.custom_budget_row_account',
         month: 'northstar.app:field.custom_budget_row_month',
-        amount: 'northstar.app:field.custom_budget_row_amount',
+        amountField: 'northstar.app:field.custom_budget_row_amount',
       },
     ],
   },

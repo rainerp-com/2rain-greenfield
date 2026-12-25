@@ -64,7 +64,7 @@ test('declareBudget refuses what would leave a figure open', () => {
     /Nothing else may be required/u,
   );
   refusedWith(
-    [budgetType(), { ...isBudget, amount: budgetField('month') }],
+    [budgetType(), { ...isBudget, amountField: budgetField('month') }],
     /money field with one fixed currency/u,
   );
   refusedWith(
@@ -86,7 +86,7 @@ test('declareBudget refuses what would leave a figure open', () => {
         entity: 'northstar.app:entity.custom_second_row',
         account: other('account'),
         month: other('month'),
-        amount: other('amount'),
+        amountField: other('amount'),
       },
     ],
     /Another record type is your budget already/u,
@@ -160,7 +160,7 @@ test('declareBudget: the builder form and the AI drafter propose the same member
   const input = customization.changeKindFormInput(budgetKind, offers[index], {
     account: budgetField('account'),
     month: budgetField('month'),
-    amount: budgetField('amount'),
+    amountField: budgetField('amount'),
   });
   assert.deepEqual(input, isBudget);
   const [built] = customization.changeKindMembers(budgetKind, input, targets);

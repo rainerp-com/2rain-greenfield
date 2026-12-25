@@ -33,7 +33,8 @@ export const OrderedCostPatch = z.strictObject({
   entity: draftId,
   /** From an order's line to that record, or to a line of it. */
   link: draftId,
-  amount: draftId.optional(),
+  /** Not `amount`: in an approval that is an object (declareBuyingOrders). */
+  lineAmount: draftId.optional(),
   stages: z.array(draftId).max(12).optional(),
   remove: z.literal('yes').optional(),
 });
@@ -131,13 +132,13 @@ export const orderedCostKind = defineChangeKind({
   drafter: {
     input: OrderedCostPatch,
     guidance:
-      'Use declareOrderedCost when work or services ordered from somebody else should count for a job, project or other record from the order on, before the bill comes ("the grinding is ordered at 120, show it in the cost of the job"). `entity` is the record that collects costs, `link` the listed link from the order line to it, `amount` the listed amount of that line and `stages` the listed stages of the order at which it counts: ask which ones when the request does not say. The page then shows posted cost, ordered and not billed, and both together, each under its name. An issued bill whose line names the ordered line takes its place; void, it counts again. Nothing is posted. Naming the same `link` again changes it; `remove: "yes"` takes it off. When no offer is listed, the bill lines lack a link to the order line or the record as their cost: say so.',
+      'Use declareOrderedCost when work or services ordered from somebody else should count for a job, project or other record from the order on, before the bill comes ("the grinding is ordered at 120, show it in the cost of the job"). `entity` is the record that collects costs, `link` the listed link from the order line to it, `lineAmount` the listed amount of that line and `stages` the listed stages of the order at which it counts: ask which ones when the request does not say. The page then shows posted cost, ordered and not billed, and both together, each under its name. An issued bill whose line names the ordered line takes its place; void, it counts again. Nothing is posted. Naming the same `link` again changes it; `remove: "yes"` takes it off. When no offer is listed, the bill lines lack a link to the order line or the record as their cost: say so.',
     examples: [
       {
         kind: 'declareOrderedCost',
         entity: 'northstar.app:entity.custom_example',
         link: 'northstar.app:relation.custom_example_orders_lines_example',
-        amount: 'northstar.app:field.custom_example_orders_lines_amount',
+        lineAmount: 'northstar.app:field.custom_example_orders_lines_amount',
         stages: ['northstar.app:state.custom_example_orders_open'],
       },
     ],
@@ -147,7 +148,7 @@ export const orderedCostKind = defineChangeKind({
     reviewLabel: () => 'Ordered cost',
     fields: [
       {
-        name: 'amount',
+        name: 'lineAmount',
         label: 'What an ordered line comes to',
         control: 'select',
         options: (offer) => (offer as OrderedCostOffer).amounts,
