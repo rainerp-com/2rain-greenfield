@@ -77,7 +77,8 @@ const clockBinding = z.strictObject({
   entityId: id,
   /** The record type's read permission; clock in checks it in SQL (A2). */
   recordReadPermission: id,
-  /** CLOCK-FIX-1: only on Clock in; absent, a clock starts at every stage. */
+  /** CLOCK-FIX-1: only on Clock in; absent, a clock starts at every stage
+   * at which the work is not over (`overStagesOf`). */
   stages: z.array(clockStageRule).min(1).max(2).optional(),
   day: dayMark,
 });

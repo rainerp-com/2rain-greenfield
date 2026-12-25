@@ -256,14 +256,16 @@ test('CLOCK-CLOSED-1: time corrected or added after the last stage is settled by
 test('time after the approval is never billed, and does not stand in the way', async () => {
   const { s, w, time, workOnly, close } = await shop();
   const late = await workOnly('Job 2');
-  // Started before the closing (no clock starts on a closed job) and stopped
-  // after it, by the test's clock years later.
-  await w.clock('2031-03-06T16:00:00Z');
+  // Started before the closing (no clock starts on a closed job), forgotten
+  // for a day, so the closing does not wait for it, and stopped after it, by
+  // the test's clock years later.
+  await w.clock('2031-03-05T16:00:00Z');
   const entry = await w.clockIn(w.ben, JOB, late);
+  await w.clock('2031-03-06T16:30:00Z');
   await close(late);
   await w.clock('2031-03-06T17:00:00Z');
   const ended = await w.clockOut(w.ben, JOB, late, String(entry.entryId), 1);
-  assert.equal(ended.seconds, 3600);
+  assert.equal(ended.seconds, 25 * 3600);
   assert.match(await s.refusedPress(JOB, late), /not approved|No new time/u);
   assert.equal(await time(late), false, 'time no button bills blocks');
 });

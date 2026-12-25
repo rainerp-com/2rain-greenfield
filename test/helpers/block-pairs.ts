@@ -775,7 +775,7 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'time',
       'together',
-      'An action after which no other leads on, or one marked as cancelling, waits until everybody has clocked out; a clock open longer than the business flags stops nothing and is named on the page. Limit: people can still clock in on a record that is closed already; only an archived one refuses.',
+      'An action after which no other leads on, or one marked as cancelling, waits until everybody has clocked out; a clock open longer than the business flags stops nothing and is named on the page. No clock starts on a record whose work is over (LOOSE-ENDS-271).',
       T + 'has-now.test.ts',
       'a hire with a running clock does not close or get called off; clocked out, it does',
     ],

@@ -178,12 +178,13 @@ test('a clock that runs is stopped on a closed record, and the first press keeps
   const job = await w.record(JOB, 'O-RUNS');
   const key = randomUUID();
   const entry = await w.clockIn(w.ana, JOB, job, key);
-  await at(90);
+  // A clock its person forgot does not hold the closing back (HAS-NOW-1).
+  await at(25 * 60);
   await press(w, JOB, job, 'close');
   const again = await w.clockIn(w.ana, JOB, job, key);
   assert.equal(again.entryId, entry.entryId, 'a repeated press was refused');
   const out = await w.clockOut(w.ana, JOB, job, String(entry.entryId), 1);
-  assert.deepEqual([out.state, out.seconds], ['closed', 5400]);
+  assert.deepEqual([out.state, out.seconds], ['closed', 25 * 3600]);
   assert.equal(await outcome(w.clockIn(w.ana, JOB, job)), OVER);
   assert.equal(await entriesOn(w, job), 1);
 });

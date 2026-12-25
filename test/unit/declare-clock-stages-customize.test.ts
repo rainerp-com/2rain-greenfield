@@ -187,7 +187,7 @@ test('the approver reads where a clock may start, that it always stops, and of a
     assert.ok(read.includes(sentence), `${sentence}\n---\n${read}`);
   assert.match(
     lines(ruled, plain),
-    /People can clock in on Job at every stage again, also when it is over\./u,
+    /People can clock in on Job at every stage again at which its work is not over\./u,
   );
   const grown = authored(
     ...RULES,
