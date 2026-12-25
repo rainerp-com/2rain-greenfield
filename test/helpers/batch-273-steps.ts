@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { CONTRACT_STEPS } from './proof2-make-contract.js';
 import type { PartForRecordWorld } from './part-for-record-world.js';
 import { field, JOB } from './part-for-record-designs.js';
 
@@ -65,3 +66,8 @@ export function savedSteps(w: PartForRecordWorld) {
   };
   return { add, job, change, held };
 }
+
+/** Deposits held for a project, which `STANDS_STEPS` leaves out. */
+export const HELD_STEPS = CONTRACT_STEPS.filter(
+  ({ name }) => name === 'Deposits held for a project',
+);

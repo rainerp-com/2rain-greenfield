@@ -1,0 +1,36 @@
+# BATCH-273 — three accepted pieces joined, their three repairs, and their crossings with batches 271 and 272
+
+Status: BUILDING (all pieces joined; the quick checks and the last database files are running)
+CI tier: pending full
+Branch `packet/BATCH-273` from `packet/BATCH-271` `081c3616a`; since 25 December its base is `packet/BATCH-272` (271 and 272 as one pull request), with `origin/main` `96d3ec037`. Integrator lane: no new feature.
+
+## Pieces
+| Piece | Joined at | Migration, reader | For the owner |
+|---|---|---|---|
+| TAKEN-LINE-1 | `a6a4d32ac` (BUILT) | none | A line whose parts are out keeps asking for them until they are back. A part added to an open job is held at once, and before Close you decide what happens to parts that are still on order. |
+| MONEY-ASKS-1 | `99b50d92e` (ACCEPT `b811eac8e`; record finished here) | 0323, operation reader 234 | Before you hold a deposit, the review says how much the work bills. Void asks why, and whether the work is billed again. |
+| PAPERS-LINKED-1 | `4b9bcf4d1` (ACCEPT; record finished here) | 0324, surface reader 235 | A contract prints the sections of a job, their parts and the total, so nobody types them again. The signed move waits when something printed has changed. |
+
+## The three repairs of the notes, each red first
+1. **While a declined approval waits, nothing that arrives is held** (`applyPutBackHold`, `line-stock-hold.ts`). Red: 2 straps ordered for the job arrived and were held, and the approved Start then held no bolts. Now nothing is held, no other job is given the job's own goods, and Start holds 2 and 3. A put-back cannot come in between: its return is confirmed or discarded before the record can go back to the step that asks. The case says so.
+2. **"Bill it again" asks for later shares, as Void does** (`open-item-voids.ts`, in the same transaction, after the customer's lock). Red: 40 % of 1,000.00 waived, 600.00 issued after it, and the 40 % was freed. Now it is refused and names the bill that is voided first.
+3. **What a button made or billed is refused for a paper at the draft**, also inside a worked-out total (`linked-paper.ts`). Unit test, no control (owner's ruling: outside the five areas).
+
+## Binding notes, and how each stands
+- **Order when a line is saved:** its own hold is settled, then the line holds what it still needs, then the rest goes to the line that waits longest. Found at the join: lines that one change writes were settled one after the other in the order of their IDs, so chance decided whether a freed part served the same job or the next one. They settle together now: the record's own lines first. One control.
+- **DROP-SHIP-1:** `direct` stands in `line-stock-out.ts`, `holdSavedLine` and `held-in-part.ts`. A direct line holds 0. The words at Close and Cancel and of the refusal are its own: after Close it can still be received, after Cancel it cannot. An order line with a confirmed delivery is not offered for removal.
+- **BILLED-STANDS-1:** both warnings before a move and both helpers stay; the check of later shares runs for both answers of Void. A waived bill holds no job, and a waived later share does not hold an earlier one.
+- **`staff_member_closed_part`:** 0316's text plus the two paper rows, now in 0324; six controls point there. `customerDisclosePermission` stays in `serving-gateways.ts`.
+- **MONEY-ASKS-1's SQL:** no migration of 271 or 272 restates its two functions, so its texts are the last ones.
+- **General rule** (a compile check that becomes stricter about something live): none of the three does. TAKEN-LINE-1 has no compile check; MONEY-ASKS-1's change kind and PAPERS-LINKED-1's two blocks are new.
+
+## Joined tests (new files)
+| File | What it shows |
+|---|---|
+| `batch-273-declined` | repair 1; the put-back that waits |
+| `batch-273-waiting` | 5 to 3 passes 2 on, once; one number lowers line 1 and raises line 2, in both orders of writing; two jobs lowered at one moment pass to each other |
+| `batch-273-direct` | a direct line added to an open job; what was delivered keeps its line; pick list 2 here and 3 short; the plan counts 5 once |
+| `batch-273-let-go` | 182.00 waived and the job cancelled; shares under both answers; three sections, one waived: 3,900.00 billed, and a deposit is compared with 3,900.00 |
+| `batch-273-signed` | half a section billed: open; a stage: open or refused as the paper prints it; moved, archived, cancelled: refused; made again: printed once; signing while billing: no deadlock |
+| `batch-273-taxed` | tax taken back once, charged once when billed again; a deposit beside tax is not compared; income over months ends with a void that says why |
+| `money-asks-let-go-parts` (changed) | its last case expected that the 40 % is freed under a standing 60 %; by the ruling it is refused, and freed after the later bill is void |

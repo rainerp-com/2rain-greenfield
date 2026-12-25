@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { COMPANY } from '../agent/agent-world.js';
+import { HELD_STEPS } from '../helpers/batch-273-steps.js';
 import { CREDIT, STANDS_STEPS } from '../helpers/billed-stands-fixture.js';
 import { standsWorld } from '../helpers/billed-stands-world.js';
 import { billAgain, letGo } from '../helpers/let-go.js';
@@ -28,6 +29,7 @@ import { set } from '../helpers/three-in-one-setup.js';
 const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
 const TAXED_STEPS = [
   ...STANDS_STEPS,
+  ...HELD_STEPS,
   {
     name: 'A section says where it is made',
     draft: () => ({
@@ -200,7 +202,7 @@ test(
         // Typed by hand: no button would bring this line back.
         assert.match(
           await w.said(invoice.void({ reason: 'Agreed', again: 'notBilled' })),
-          /voidNothingDue/u,
+          /^Nothing on this document would be billed again by itself/u,
         );
         await invoice.void({ reason: 'Wrong customer', again: 'bill' });
         await w.runAll(owner, 1).catch(() => undefined);
