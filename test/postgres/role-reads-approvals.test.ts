@@ -34,7 +34,7 @@ import {
   visitCalendar,
 } from '../helpers/role-reads-fixture.js';
 import { COMPANY, roleReadsWorldOf } from '../helpers/role-reads-world.js';
-import type { Person } from '../helpers/time-clock-world.js';
+import { headers, type Person } from '../helpers/time-clock-world.js';
 
 const N = 'northstar.app:';
 let shared: ReturnType<typeof shop> | undefined;
@@ -299,80 +299,107 @@ test('a waiting step of a workflow is read as a request is', async () => {
   assert.equal(await step(randomUUID()), null);
 });
 
-test('the page of waiting steps asks that question before it shows or decides one', async () => {
+test('the page of waiting workflow steps asks the same question before it shows or decides one', async () => {
   const w = await world();
-  const plan = (run: number, recordId: string) => ({
-    runId: `10000000-0000-4000-8000-00000000000${String(run)}`,
-    cursor: 1,
-    fence: '2',
+  const { runtime } = w.world;
+  const step = (runId: string, recordId: string, name: string) => ({
+    runId,
+    cursor: 0,
+    fence: '7',
     digest: 'a'.repeat(64),
     companyId: COMPANY,
     operationId: `${N}operation.${JOB}_update`,
-    summary: run === 1 ? 'Raise the estimate to 9120' : 'Change of Bravo',
-    input: { recordId, patch: { [ESTIMATE]: '9120' } },
+    summary: `Raise the estimate of ${name} to 7431`,
+    input: {
+      recordId,
+      patch: { [ESTIMATE]: '7431', [field(`${JOB}_name`)]: name },
+    },
   });
-  const plans = [plan(1, w.mine), plan(2, w.hers)];
+  const mine = step(randomUUID(), w.mine, 'Alpha step');
+  const hers = step(randomUUID(), w.hers, 'Bravo step');
   const decided: string[] = [];
-  const { runtime } = w.world;
+  // Only the worker's list is made up: the server, the page, the gateways and
+  // the rights are the ones that serve.
   const server = createSurfaceRuntimeServer(
-    runtime.entry as never,
+    runtime.entry,
     {
       operationGateway: runtime.operationGateway,
       operationMediation: runtime.operationMediation,
       queryGateway: runtime.queryGateway,
       recordApprovals: runtime.recordApprovals,
     },
-    null,
+    undefined,
     undefined,
     {
       workflowApprovals: {
-        worklist: async () => ({ approvals: plans, suspended: [] }),
+        worklist: async () => ({ approvals: [mine, hers], suspended: [] }),
         decide: async (_actor, { runId }, decision) => {
-          decided.push(`${decision} ${runId}`);
+          decided.push(`${runId} ${decision}`);
           return true;
         },
         remedy: async () => null,
       },
     },
   );
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-  const origin = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
-  const ask = async (who: Person, press?: Record<string, string>) =>
-    (
-      await fetch(`${origin}/?approvals`, {
-        headers: { cookie: `northstar-demo-actor=${who.actor}`, origin },
-        ...(press && { method: 'POST', body: new URLSearchParams(press) }),
-      })
-    ).text();
-  const press = (
-    action: string,
-    { runId, cursor, fence, digest }: (typeof plans)[0],
-  ) => ({
-    action,
-    runId,
-    cursor: String(cursor),
-    fence,
-    digest,
-  });
+  await new Promise<void>((resolve) =>
+    server.listen(0, '127.0.0.1', () => resolve()),
+  );
+  const base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+  const page = async (
+    who: Person,
+    press?: { readonly action: string; readonly plan: typeof mine },
+  ) => {
+    const { cookie } = headers(who.actor).headers;
+    const response = await fetch(new URL('/?approvals', base), {
+      headers: { cookie, ...(press ? { origin: base } : {}) },
+      ...(press
+        ? {
+            method: 'POST',
+            body: new URLSearchParams({
+              action: press.action,
+              runId: press.plan.runId,
+              cursor: String(press.plan.cursor),
+              fence: press.plan.fence,
+              digest: press.plan.digest,
+            }),
+          }
+        : {}),
+    });
+    const html = await response.text();
+    assert.equal(response.status, 200, html.slice(0, 2_000));
+    return html;
+  };
   try {
-    const cards = (html: string) =>
-      html.split('data-workflow-approval>').slice(1);
-    const all = cards(await ask(w.ana));
-    assert.equal(all.length, 2);
-    assert.match(all.join(), /9120/u);
-    const seen = cards(await ask(w.ben));
-    assert.equal(seen.length, 1, 'a step on another person’s job is shown');
-    assert.doesNotMatch(seen[0]!, /9120|value="approve"/u);
-    assert.match(seen[0]!, /changes a value that is not shown to you/u);
-    assert.match(seen[0]!, /value="decline"/u);
-    await ask(w.ben, press('approve', plans[0]!));
-    await ask(w.ben, press('approve', plans[1]!));
-    await ask(w.ben, press('decline', plans[1]!));
-    assert.deepEqual(decided, []);
-    await ask(w.ben, press('decline', plans[0]!));
-    assert.deepEqual(decided, [`DECLINED ${plans[0]!.runId}`]);
+    // Ana sees both whole.
+    const whole = await page(w.ana);
+    assert.match(whole, /7431/u);
+    assert.match(whole, /Alpha step/u);
+    assert.match(whole, /Bravo step/u);
+    // Ben: his own without the hidden estimate, and nothing of hers.
+    const his = await page(w.ben);
+    assert.match(his, /Alpha step/u);
+    assert.ok(
+      !/(?<![0-9a-f-])7431/u.test(his),
+      'the page shows a hidden value',
+    );
+    assert.ok(!his.includes(hers.runId), 'the page shows a step on her job');
+    assert.doesNotMatch(his, /Bravo/u);
+    for (const [action, plan] of [
+      ['approve', mine],
+      ['approve', hers],
+      ['decline', hers],
+    ] as const)
+      await page(w.ben, { action, plan });
+    assert.deepEqual(decided, [], 'he decided what he may not see');
+    await page(w.ben, { action: 'decline', plan: mine });
+    await page(w.ana, { action: 'approve', plan: hers });
+    assert.deepEqual(decided, [
+      `${mine.runId} DECLINED`,
+      `${hers.runId} APPROVED`,
+    ]);
   } finally {
-    server.close();
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
 

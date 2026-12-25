@@ -540,20 +540,20 @@
       ]
     },
     {
-      "name": "read-scope-page-asks-of-steps",
-      "claim": "The page of waiting steps of workflows asks what this person may see of each, and whose record it is.",
+      "name": "read-scope-the-page-asks-too",
+      "claim": "The page of waiting workflow steps shows and decides a step only as the question of requests on records answers it.",
       "file": "apps/web/src/app-server.ts",
       "original": "                const read = await gateways?.recordApprovals?.readStep?.(",
-      "replacement": "                const read = await (undefined as typeof gateways)?.recordApprovals?.readStep?.(",
+      "replacement": "                const read = await (\n                  undefined as typeof gateways\n                )?.recordApprovals?.readStep?.(",
       "test": {
         "files": ["test/postgres/role-reads-approvals.test.ts"],
-        "namePattern": "the page of waiting steps"
+        "namePattern": "the page of waiting workflow steps"
       },
       "kills": [
         {
           "file": "test/postgres/role-reads-approvals.test.ts",
-          "name": "the page of waiting steps asks that question before it shows or decides one",
-          "expected": "a step on another person’s job is shown"
+          "name": "the page of waiting workflow steps asks the same question before it shows or decides one",
+          "expected": "the page shows a hidden value"
         }
       ]
     }
