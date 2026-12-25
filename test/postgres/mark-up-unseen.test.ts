@@ -13,7 +13,6 @@ import { hide } from '../helpers/role-reads-fixture.js';
 import { readsJobs, showItemPrice } from '../helpers/shown-prices-fixture.js';
 import { technicianOf } from '../helpers/shown-prices-world.js';
 import {
-  changeSet,
   entity,
   field,
   ITEM_PRICE,
@@ -51,7 +50,7 @@ test(
       [
         ...STARTING_SETUP,
         ITEM_STEPS[0]!,
-        { name: 'Last year’s mark-ups', draft: () => changeSet([OLD_TABLE]) },
+        { name: 'Last year’s mark-ups', draft: () => OLD_TABLE },
         {
           name: 'The price is made with them',
           draft: () => ({
