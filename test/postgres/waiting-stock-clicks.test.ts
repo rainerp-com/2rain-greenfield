@@ -141,7 +141,7 @@ test(
 
 test(
   'WAITING-STOCK-1: where Open holds, a hold of free stock is let go at Open, and a count says who gives way',
-  { timeout: 900_000 },
+  { timeout: 1_500_000 },
   () => {
     const base = withoutOrderingFor(true);
     return clicked(

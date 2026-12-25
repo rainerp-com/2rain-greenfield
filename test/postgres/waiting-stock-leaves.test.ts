@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
@@ -37,7 +38,7 @@ const said = async (work: Promise<unknown>) => {
 
 test(
   'WAITING-STOCK-1: holds of free stock give way to goods that must leave',
-  { timeout: 900_000 },
+  { timeout: 1_800_000 },
   async (t) => {
     await withEphemeralPostgres(
       'waiting-stock-leaves',
@@ -201,7 +202,14 @@ test(
               const sold = await w.job('Sold', [[cog, '5']]);
               await take(sold.recordId);
               assert.deepEqual(await held(k, l), [4, 4]);
-              const back = await w.sendBack(truck, o.lines, ['3', '1']);
+              // A return is dated to the minute, and after the sale.
+              await sleep(60_000 - (Date.now() % 60_000));
+              const back = await w.sendBack(
+                truck,
+                o.lines,
+                ['3', '1'],
+                w.now(0),
+              );
               assert.match(
                 await review(back),
                 /the youngest line first: Cog L, line 1: 1 of the 4 EA held\./u,
