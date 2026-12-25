@@ -10,6 +10,7 @@ import type {
 } from './document-generation-schema.js';
 import { sourceTitleFieldId } from './due-again-title.js';
 import { LINE_STOCK_DRAFT_CAPABILITY } from './line-stock.js';
+import { mergedSteps, stepsOfMove } from './merged-steps.js';
 import type { RecordFollower } from './record-follower-schema.js';
 
 export * from './record-follower-schema.js';
@@ -75,7 +76,8 @@ const unfit = (sentence: string): never => {
 
 /** The one lifecycle of a type: its first stage and its actions. */
 export function followerActions(def: unknown, entityId: string) {
-  const machine = rows(def, 'stateMachines').find(
+  const design = mergedSteps(def);
+  const machine = rows(design, 'stateMachines').find(
     (one) => active(one) && ref(one.entity) === entityId,
   );
   const operations = rows(def, 'operations').filter(active);
@@ -99,11 +101,11 @@ export function followerActions(def: unknown, entityId: string) {
               from: ref(move.fromState),
               to: ref(move.toState),
               /** Pressed with nothing but the record: no value, approval or
-               * step of its own that a person would have to read first. */
+               * step, its own or one that a company rule proposes, that a person would have to read first. */
               plain:
                 move.approval === undefined &&
                 rows(move, 'argumentFields').length === 0 &&
-                rows(move, 'linkedSteps').length === 0,
+                stepsOfMove(design, move).length === 0,
             },
           ]
         : [];

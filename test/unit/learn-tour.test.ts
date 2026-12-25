@@ -328,7 +328,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // MONEY-TO-BANK-1: + Review, after picking the cash account.
     // REPEAT-BILL-1: + Issue, on the review of the ticked invoices.
     // PREPAID-SPREAD-1: + Review the rest, after picking a cost to end early.
-    '<button class="primary-action" type="submit">': 7,
+    // RECORD-FOLLOWS-1: + Confirm, on a save that changes records that follow.
+    '<button class="primary-action" type="submit">': 8,
     // REPEAT-BILL-1: the presses of "Ready to check"; no step of a declared
     // Task, so no tour names them.
     '<button type="submit" class="secondary-action" name="checkPress" value="': 1,

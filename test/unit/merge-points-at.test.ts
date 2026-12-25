@@ -364,6 +364,8 @@ const DESIGN: Readonly<Record<string, string>> = {
     'history: names a record type; the changes stay with the record they were made on',
   dueRules:
     'asked: finished follow-ups and first figures newer than those of the one that stays, `dueLeftBehind`',
+  recordFollowers:
+    'asked: a duplicate whose follower stands is not merged away, through the link and what the button made',
   workflows: 'gap: a workflow that waits for the record is not asked',
   ...Object.fromEntries(
     [
