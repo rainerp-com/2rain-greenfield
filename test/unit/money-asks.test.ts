@@ -30,6 +30,7 @@ import {
   BILL,
   EXTRA,
   HELD,
+  HIRE_STEPS,
   JOB,
   MONEY_STEPS,
   PAYMENT,
@@ -52,37 +53,45 @@ interface Application {
   };
 }
 
-const file = initialOf(composeSteps(MONEY_STEPS)).compiled as unknown as {
-  readonly application?: Application;
-  readonly applications?: readonly Application[];
-};
-const application = file.applications?.at(-1) ?? file.application!;
-const decode = (hash: string): Json =>
-  JSON.parse(
-    Buffer.from(
-      application.artifacts.find((one) => one.contentHash === hash)!
-        .canonicalBytesBase64,
-      'base64',
-    ).toString('utf8'),
-  ) as Json;
-const payload = (family: string) => {
-  const { artifactRoot } = application.releaseManifest.projections.find((one) =>
-    one.familyId.endsWith(`.${family}`),
-  )!;
-  const { chunks } = decode(artifactRoot) as {
-    chunks: readonly { contentHash: string }[];
+const released = (steps: typeof MONEY_STEPS) => {
+  const file = initialOf(composeSteps(steps)).compiled as unknown as {
+    readonly application?: Application;
+    readonly applications?: readonly Application[];
   };
-  return decode(chunks[0]!.contentHash);
+  const application = file.applications?.at(-1) ?? file.application!;
+  const decode = (hash: string): Json =>
+    JSON.parse(
+      Buffer.from(
+        application.artifacts.find((one) => one.contentHash === hash)!
+          .canonicalBytesBase64,
+        'base64',
+      ).toString('utf8'),
+    ) as Json;
+  const payload = (family: string) => {
+    const { artifactRoot } = application.releaseManifest.projections.find(
+      (one) => one.familyId.endsWith(`.${family}`),
+    )!;
+    const { chunks } = decode(artifactRoot) as {
+      chunks: readonly { contentHash: string }[];
+    };
+    return decode(chunks[0]!.contentHash);
+  };
+  return {
+    payloads: {
+      operation: payload('operation-catalog'),
+      query: payload('query-catalog'),
+      surface: payload('surface-manifest'),
+    },
+    storage: payload('storage-target') as never,
+  };
 };
-const payloads = {
-  operation: payload('operation-catalog'),
-  query: payload('query-catalog'),
-  surface: payload('surface-manifest'),
-};
-const storage = payload('storage-target') as never;
+const { payloads, storage } = released(MONEY_STEPS);
 /** The release's view, with one part of it told otherwise. */
-const view = (change: (all: typeof payloads) => void = () => undefined) => {
-  const all = structuredClone(payloads);
+const view = (
+  change: (all: typeof payloads) => void = () => undefined,
+  of = payloads,
+) => {
+  const all = structuredClone(of);
   change(all);
   return {
     projections: Object.fromEntries(
@@ -165,13 +174,28 @@ test('without an agreed amount, or with work whose sum is open or taxed, nothing
   );
 });
 
+test('where something is handed over that comes back, the money may be a security', () => {
+  const hire = released(HIRE_STEPS);
+  const plan = heldWorthPlan(
+    view(undefined, hire.payloads),
+    hire.storage,
+    entity(HELD),
+  )!;
+  assert.equal(plan.unknown, 'comesBack');
+  assert.ok(plan.priced.length, 'the hire has an agreed price all the same');
+});
+
 test('“Bill it again” is derived for a customer invoice alone, under the right of its Void', () => {
   const operations = parsePinnedOperationCatalog(
     view().projections.operation.payload,
   );
   const bill = voidOf(operations, entity(BILL))!;
   assert.ok(bill.again);
-  assert.equal(bill.again.permissionId, bill.operation.permissionId);
+  assert.equal(
+    bill.again.permissionId,
+    bill.operation.permissionId,
+    'another right may take a void back',
+  );
   assert.equal(
     bill.again.operationId,
     `${bill.operation.operationId}.bill_again`,

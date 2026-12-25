@@ -613,11 +613,15 @@ export function ownerClicks(
      */
     /** MONEY-ASKS-1: Void, and the answer to what it asks; what stands then
      * is the review with "Confirm Void". */
-    async pressVoid(reason: string, again?: 'bill' | 'notBilled') {
+    async pressVoid(
+      reason: string,
+      /** Asked only where its lines would become due again. */
+      again: 'bill' | 'notBilled' = 'bill',
+    ) {
       await api.press('Void');
       const asked = text(await main.innerText());
       await api.fill('Why is it voided?', reason);
-      if (again)
+      if (await main.locator('input[name="voidAgain"]').count())
         await api.tick(
           again === 'bill' ? 'Bill it again' : 'Do not bill it again',
         );

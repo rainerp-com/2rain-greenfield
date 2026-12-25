@@ -12,6 +12,10 @@ import type { Pool } from 'pg';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import {
+  bookableResourceTargets,
+  bookingOwnerTargets,
+  draftBookableResource,
+  draftBookingSlot,
   draftLineBilling,
   draftSettlement,
   lineBillingKey,
@@ -125,6 +129,48 @@ export const MONEY_STEPS: readonly Step[] = [
   held('Deposits held', 'D', JOB),
 ];
 
+/** The same, where a job also hands over a unit that comes back. */
+export const HIRE_STEPS: readonly Step[] = [
+  ...MONEY_STEPS,
+  {
+    name: 'Tents that a job books',
+    draft: () => recordType('Tents', [named]),
+  },
+  {
+    name: 'A job books a tent, hands it over and takes it back',
+    draft: (authored) => {
+      const resources = bookableResourceTargets(authored as never);
+      const resource = draftBookableResource(resources, {
+        kind: 'declareBookableResource',
+        bookableResource: {
+          action: 'declare',
+          entityId: entity('custom_tents'),
+        },
+      });
+      return set([
+        resource,
+        draftBookingSlot(
+          resources,
+          bookingOwnerTargets(authored as never),
+          {
+            kind: 'declareBookingSlot',
+            bookingSlot: {
+              action: 'declare',
+              ownerEntityId: entity(JOB),
+              resourceEntityId: entity('custom_tents'),
+              role: 'unit',
+              roleLabel: 'Tent',
+              fulfilment: 'tracked',
+              maxBackdateDays: 31,
+            },
+          },
+          [resource],
+        ),
+      ]);
+    },
+  },
+];
+
 const words = visibleText;
 const plain = (amount: string) => String(Number(amount));
 export const said = (run: Promise<unknown>) =>
@@ -142,7 +188,9 @@ export const formsOf = (html: string) =>
         [
           ...one
             .split('</form>')[0]!
-            .matchAll(/<input[^>]*?name="([^"]+)"[^>]*?value="([^"]*)"/gu),
+            .matchAll(
+              /<input(?! type="radio")[^>]*?name="([^"]+)"[^>]*?value="([^"]*)"/gu,
+            ),
         ].map(([, name, value]) => [
           name!,
           value!
@@ -305,7 +353,7 @@ async function office(
   const billAndIssue = async (type: string, id: string) =>
     issue((await bill(type, id))!);
 
-  const receive = async (amount: string) => {
+  const receive = async (amount: string, from = customer) => {
     const id = await create(
       PAYMENT,
       {
@@ -314,12 +362,17 @@ async function office(
         document_date: day,
         amount: plain(amount),
       },
-      { customer },
+      { customer: from },
     );
     await posted(`${PAYMENT}_action_issue`, id);
     return id;
   };
-  const draftHold = (type: string, record: string, amount: string) =>
+  const draftHold = (
+    type: string,
+    record: string,
+    amount: string,
+    from = customer,
+  ) =>
     create(
       type,
       {
@@ -328,7 +381,7 @@ async function office(
         document_date: day,
         amount: plain(amount),
       },
-      { customer, held_for: record },
+      { customer: from, held_for: record },
     );
   /** So much of a payment held for a record: the review's words, or why not. */
   const hold = async (
@@ -397,6 +450,26 @@ async function office(
       ...formsOf(html).find((one) => one.operationId ?? one.voidAction)!,
       ...answers,
     });
+  /** "Review held money", then "Confirm use of held money", on the payment's
+   * own page. */
+  const useHeld = async (payment: string, bill: string, amount: string) => {
+    const page = urlOf(PAYMENT, payment);
+    page.searchParams.set('openBalances', 'held');
+    const offered = formsOf((await visit(page)).html).find(
+      (one) => one.paymentAction === 'heldUseReview',
+    );
+    assert.ok(offered, 'no held amount is offered');
+    const reviewed = await visit(page, {
+      ...offered,
+      balanceTarget: bill,
+      balanceAmount: amount,
+    });
+    const confirm = formsOf(reviewed.html).find(
+      (one) => one.paymentAction === 'heldUse',
+    );
+    assert.ok(confirm, reviewed.text.slice(-900));
+    assert.equal((await visit(page, confirm)).status, 303);
+  };
   /** Nobody holds this right while it runs. */
   const without = async (permission: string, run: () => Promise<void>) => {
     const set = (at: string) =>
@@ -453,6 +526,7 @@ async function office(
     goOn,
     booked,
     without,
+    useHeld,
     page: async (type: string, id: string) =>
       (await visit(urlOf(type, id))).text,
   };

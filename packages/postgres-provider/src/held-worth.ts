@@ -7,8 +7,13 @@
  * else is guessed to be a price: a plain number may be hours, and a money
  * field may be a cost. Where part of the work is billed by time, by what was
  * taken or by a price rule, nobody knows the sum yet; where the invoice adds
- * sales tax, a deposit may rightly be more than the amounts before it. Then
- * nothing is compared, and the review says so.
+ * sales tax, a deposit may rightly be more than the amounts before it. And
+ * where something is handed over that comes back, a hired unit or lent goods,
+ * the money may be a security for it and no payment towards the price: a hold
+ * itself does not say which. Then nothing is compared, and the review says so.
+ *
+ * Money that was held for the record and is used on a bill of it since counts
+ * as held: it is a part of the price that the customer paid ahead.
  */
 import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
@@ -45,6 +50,8 @@ const GenerationsSchema =
 
 /** Why nothing is compared, as the review says it. */
 const UNKNOWN = {
+  comesBack:
+    'something is handed over with it that comes back, and the money may be a security for that',
   noAmount: 'it has no amount that is billed as agreed',
   open: 'part of it is billed by time, by what was taken or by a price rule, and that sum is not known yet',
   tax: 'its amounts are before sales tax, and a deposit may be with it',
@@ -63,6 +70,13 @@ interface Priced {
   readonly amountFieldId: string;
   readonly currency: Bill['currency'];
 }
+/** One type of application: from a payment, to a hold or a bill. */
+interface Funding {
+  readonly entityId: string;
+  readonly sourceRelationId: string;
+  readonly targetRelationId: string;
+  readonly amountFieldId: string;
+}
 export interface HeldWorthPlan {
   readonly heldForEntityId: string;
   readonly linkRelationId: string;
@@ -70,12 +84,23 @@ export interface HeldWorthPlan {
   readonly priced: readonly Priced[];
   /** The hold types of this record type, each with its "Held for". */
   readonly holds: readonly {
+    readonly funding: Funding;
     readonly entityId: string;
     readonly relationId: string;
     readonly totalFieldId: string;
     readonly stateFieldId: string;
     readonly live: readonly string[];
     readonly currencyFieldId: string;
+  }[];
+  /** How a payment that was held is used on a customer's bill. */
+  readonly uses: readonly {
+    readonly funding: Funding;
+    readonly paymentEntityId: string;
+    readonly billEntityId: string;
+    readonly billLines: {
+      readonly entityId: string;
+      readonly relationId: string;
+    };
   }[];
   /** What a person has to be able to read to be told the figures. */
   readonly reads: readonly string[];
@@ -105,10 +130,14 @@ export function heldWorthPlan(
     surface.documentGenerations === undefined
       ? []
       : GenerationsSchema.parse(surface.documentGenerations);
+  const catalog = parsePinnedOperationCatalog(operation);
+  const comesBack = returningOwners(view, catalog);
   const priced: Priced[] = [];
+  let returns = false;
   let open = false;
   let taxed = false;
   const from = (sourceEntityId: string, link: string | null) => {
+    const before = priced.length;
     for (const { sourceEntityId: source, target } of generations) {
       if (target.kind === 'collect') {
         open ||= target.sources.some(
@@ -152,6 +181,16 @@ export function heldWorthPlan(
         registeredSemanticQueryFromPinnedView(view, bindings.quoteQueryId)
           ?.sourceEntityId === sourceEntityId,
     );
+    // The record that is held for, and each that counts towards its worth.
+    if (link === null || priced.length > before)
+      returns ||=
+        comesBack.has(sourceEntityId) ||
+        storage.relations.some(
+          (one) =>
+            one.targetEntityId === sourceEntityId &&
+            one.relationId.endsWith('_parent') &&
+            comesBack.has(one.sourceEntityId),
+        );
   };
   from(heldForEntityId, null);
   for (const relation of storage.relations)
@@ -160,7 +199,7 @@ export function heldWorthPlan(
       relation.sourceEntityId !== heldForEntityId
     )
       from(relation.sourceEntityId, relation.relationId);
-  const holds = parsePinnedOperationCatalog(operation).flatMap((one) => {
+  const holds = catalog.flatMap((one) => {
     const binding = 'openItem' in one ? one.openItem : undefined;
     if (!isOpenItemTargetIssue(binding) || !holdsMoney(binding)) return [];
     const { item } = binding.issue;
@@ -168,6 +207,7 @@ export function heldWorthPlan(
     return relationTo(relationId)?.targetEntityId === heldForEntityId
       ? [
           {
+            funding: binding.apply.application,
             entityId: item.entityId,
             relationId,
             totalFieldId: item.totalFieldId,
@@ -182,10 +222,42 @@ export function heldWorthPlan(
         ]
       : [];
   });
+  const paid = new Set(
+    catalog.flatMap((one) => {
+      const binding = 'openItem' in one ? one.openItem : undefined;
+      return isOpenItemTargetIssue(binding) && holdsMoney(binding)
+        ? [binding.apply.source.entityId]
+        : [];
+    }),
+  );
+  const uses = catalog.flatMap((one) => {
+    const binding = 'openItem' in one ? one.openItem : undefined;
+    return binding?.bindingVersion === 'openItem.apply/v1' &&
+      paid.has(binding.source.entityId) &&
+      isCustomerInvoice(binding.target)
+      ? [
+          {
+            funding: binding.application,
+            paymentEntityId: binding.source.entityId,
+            billEntityId: binding.target.entityId,
+            billLines: binding.target.lines!,
+          },
+        ]
+      : [];
+  });
   return {
     heldForEntityId,
     linkRelationId,
-    unknown: open ? 'open' : !priced.length ? 'noAmount' : taxed ? 'tax' : null,
+    unknown: returns
+      ? 'comesBack'
+      : open
+        ? 'open'
+        : !priced.length
+          ? 'noAmount'
+          : taxed
+            ? 'tax'
+            : null,
+    uses,
     priced,
     holds: holds.filter(
       (one, k) => holds.findIndex((o) => o.entityId === one.entityId) === k,
@@ -194,9 +266,38 @@ export function heldWorthPlan(
       ...new Set([
         ...priced.flatMap((one) => [one.sourceEntityId, one.lineEntityId]),
         ...holds.map((one) => one.entityId),
+        ...uses.flatMap((one) => [one.paymentEntityId, one.billEntityId]),
       ]),
     ],
   };
+}
+
+/** The record types from which something is handed over that comes back: a
+ * booked unit with its Return, or goods lent. */
+function returningOwners(
+  view: View,
+  catalog: ReturnType<typeof parsePinnedOperationCatalog>,
+): ReadonlySet<string> {
+  const owners = new Set<string>();
+  for (const one of catalog) {
+    if (one.lifecycle !== 'active') continue;
+    const booking = 'booking' in one ? one.booking : undefined;
+    if (
+      booking &&
+      'operation' in booking &&
+      booking.operation === 'return' &&
+      'ownerEntity' in booking
+    )
+      owners.add(booking.ownerEntity);
+    const custody = 'custody' in one ? one.custody : undefined;
+    if (custody?.action === 'return')
+      for (const queryId of [custody.recordQueryId, custody.parent?.queryId]) {
+        const of =
+          queryId && registeredSemanticQueryFromPinnedView(view, queryId);
+        if (of) owners.add(of.sourceEntityId);
+      }
+  }
+  return owners;
 }
 
 const SCALE = 18;
@@ -284,15 +385,16 @@ export async function heldWorth(
       [...at, target],
     );
   let worth = 0n;
-  let lines = 0;
+  const lines: { entityId: string; id: string }[] = [];
   for (const one of plan.priced) {
     const source = entityOf(one.sourceEntityId);
     const line = entityOf(one.lineEntityId);
     const { rows } = await client.query<{
+      id: string;
       amount: string | null;
       currency: string | null;
     }>(
-      `SELECT l.${column(line, one.amountFieldId)}::text AS amount,
+      `SELECT l.record_id::text AS id, l.${column(line, one.amountFieldId)}::text AS amount,
               ${'code' in one.currency ? '$4::text' : `h.${column(source, one.currency.fieldId)}::text`} AS currency
          FROM ${fulfillmentTable(source)} h
          JOIN ${fulfillmentTable(line)} l
@@ -306,10 +408,67 @@ export async function heldWorth(
         return notCompared('unfilled');
       if (row.currency !== ask.currency) return notCompared('currency');
       worth += units(row.amount);
-      lines += 1;
+      lines.push({ entityId: one.lineEntityId, id: row.id });
     }
   }
-  if (!lines) return notCompared('noAmount');
+  if (!lines.length) return notCompared('noAmount');
+  /** Of each payment that was once held for this record: what of it stands on
+   * bills of its work now, and never more than was held of it. */
+  const usedOnBills = async (): Promise<bigint> => {
+    const once = new Map<string, bigint>();
+    for (const one of plan.holds) {
+      const entity = entityOf(one.entityId);
+      const funding = entityOf(one.funding.entityId);
+      const { rows } = await client.query<{ payment: string; total: string }>(
+        `SELECT p.payment, sum(h.${column(entity, one.totalFieldId)})::text AS total
+           FROM ${fulfillmentTable(entity)} h
+          CROSS JOIN LATERAL (SELECT a.${column(funding, one.funding.sourceRelationId)}::text AS payment
+              FROM ${fulfillmentTable(funding)} a
+             WHERE (a.tenant_id,a.environment_id,a.${column(funding, one.funding.targetRelationId)})=(h.tenant_id,h.environment_id,h.record_id)
+             LIMIT 1) p
+          WHERE h.tenant_id=$1 AND h.environment_id=$2 AND h.${column(entity, one.relationId)}=$3 AND h.archived_at IS NULL
+            AND h.${column(entity, one.stateFieldId)}::text <> ALL($4::text[]) AND h.${column(entity, one.currencyFieldId)}::text=$5
+            AND h.record_id<>$6
+          GROUP BY 1`,
+        [...at, target, [...one.live], ask.currency, ask.holdId],
+      );
+      for (const { payment, total } of rows)
+        once.set(payment, (once.get(payment) ?? 0n) + units(total));
+    }
+    if (!once.size) return 0n;
+    const { rows: billed } = await client.query<{ id: string }>(
+      `SELECT DISTINCT v.line_id::text AS id FROM unnest($1::text[],$2::uuid[]) l(entity,id)
+        CROSS JOIN LATERAL north_star_internal.open_item_line_invoiced(l.entity,l.id) v WHERE v.issued`,
+      [lines.map((one) => one.entityId), lines.map((one) => one.id)],
+    );
+    if (!billed.length) return 0n;
+    const paid = new Map<string, bigint>();
+    for (const one of plan.uses) {
+      const funding = entityOf(one.funding.entityId);
+      const line = entityOf(one.billLines.entityId);
+      const { rows } = await client.query<{ payment: string; amount: string }>(
+        `SELECT a.${column(funding, one.funding.sourceRelationId)}::text AS payment,
+                sum(a.${column(funding, one.funding.amountFieldId)})::text AS amount
+           FROM ${fulfillmentTable(funding)} a
+          WHERE a.tenant_id=$1 AND a.environment_id=$2 AND a.archived_at IS NULL
+            AND a.${column(funding, one.funding.sourceRelationId)} = ANY($3::uuid[])
+            AND EXISTS (SELECT FROM ${fulfillmentTable(line)} b
+              WHERE (b.tenant_id,b.environment_id,b.${column(line, one.billLines.relationId)})
+                   =(a.tenant_id,a.environment_id,a.${column(funding, one.funding.targetRelationId)})
+                AND b.record_id = ANY($4::uuid[]))
+          GROUP BY 1`,
+        [...at, [...once.keys()], billed.map((row) => row.id)],
+      );
+      for (const { payment, amount } of rows)
+        paid.set(payment, (paid.get(payment) ?? 0n) + units(amount));
+    }
+    let sum = 0n;
+    for (const [payment, amount] of paid) {
+      const most = once.get(payment)!;
+      sum += amount < most ? amount : most;
+    }
+    return sum;
+  };
   let held = 0n;
   for (const one of plan.holds) {
     const entity = entityOf(one.entityId);
@@ -322,18 +481,23 @@ export async function heldWorth(
     );
     for (const { total } of rows) held += units(total ?? '0');
   }
+  const used = await usedOnBills();
   const now = units(ask.amount);
-  const possible = worth - held;
+  const possible = worth - held - used;
   const money = (amount: bigint) => `${ask.currency} ${text(amount)}`;
   const about = plan.reads;
-  const already = held ? `, and ${money(held)} is held for it already` : '';
+  const already =
+    (held ? `, and ${money(held)} is held for it already` : '') +
+    (used
+      ? `${held ? ' and' : ', and'} ${money(used)} that was held for it is used on its bills`
+      : '');
   if (now > possible)
     return {
       refused: {
         text:
           `What that record bills comes to ${money(worth)}${already}. ` +
           (possible > 0n
-            ? `So at most ${money(possible)}${held ? ' more' : ''} can be held for it, not ${money(now)}.`
+            ? `So at most ${money(possible)}${held + used ? ' more' : ''} can be held for it, not ${money(now)}.`
             : 'So nothing more can be held for it.') +
           ' Nothing was held.',
         plain:

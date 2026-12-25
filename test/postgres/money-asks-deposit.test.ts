@@ -1,0 +1,271 @@
+// postgres-suite: postgres-451 (estimate 150 s)
+/**
+ * MONEY-ASKS-1 on PostgreSQL: money is held for a record only up to what its
+ * work is worth (PROOF-2, MAKE 32), with what is held or used already.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import {
+  EXTRA,
+  formsOf,
+  HELD,
+  JOB,
+  PAYMENT,
+  said,
+  withMoneyWorld,
+  type MoneyWorld,
+} from '../helpers/money-asks-world.js';
+import { N, entity } from '../helpers/proof-names.js';
+
+test('a deposit and what the work is worth', { timeout: 900_000 }, (t) =>
+  withMoneyWorld('money-asks-deposit', async (w) => {
+    await t.test(
+      'a deposit above what the job is worth is refused, with what is still possible',
+      async () => {
+        const job = await w.priced(JOB, 'Gate', [
+          ['North', '8000.00'],
+          ['South', '2000.00'],
+        ]);
+        const money = await w.receive('20000.02');
+        assert.equal(
+          await said(w.hold(money, job.id, '10000.01')),
+          'What that record bills comes to CAD 10,000.00. So at most CAD 10,000.00 can be held for it, not CAD 10,000.01. Nothing was held.',
+          'a deposit above the worth was held',
+        );
+        const first = await w.hold(money, job.id, '1800');
+        assert.match(
+          first.summary,
+          /What that record bills comes to CAD 10,000\.00\. After this at most CAD 8,200\.00 more can be held for it\./u,
+        );
+        assert.equal(
+          await said(w.hold(money, job.id, '8200.01')),
+          'What that record bills comes to CAD 10,000.00, and CAD 1,800.00 is held for it already. So at most CAD 8,200.00 more can be held for it, not CAD 8,200.01. Nothing was held.',
+          'the first deposit was forgotten',
+        );
+        assert.equal(await w.booked('other_current_liability'), -1800);
+        await w.hold(money, job.id, '8200');
+        assert.match(
+          await said(w.hold(money, job.id, '0.01')),
+          /So nothing more can be held for it\./u,
+        );
+        assert.equal(await w.booked('other_current_liability'), -10000);
+        // Undo: the first one is given back and voided, and so much is free.
+        const { rows } = await w.pool.query<{ id: string }>(
+          `SELECT a.record_id::text AS id FROM north_star_module.${await tableOf(w, 'custom_deposits_held_uses')} a
+            WHERE a.archived_at IS NULL AND to_jsonb(a)::text LIKE '%' || $1 || '%'`,
+          [first.id],
+        );
+        await w.press('custom_deposits_held_uses_archive', {
+          recordId: money,
+          expectedRevision: (await w.read(PAYMENT, money)).revision,
+          arguments: { applicationIds: [rows[0]!.id] },
+        });
+        await w.press(
+          `${HELD}_action_void`,
+          await w.onRecord(HELD, first.id, { reason: 'Paid back' }),
+        );
+        assert.match(
+          await said(w.hold(money, job.id, '1800.01')),
+          /at most CAD 1,800\.00 more can be held/u,
+        );
+        await w.hold(money, job.id, '1800');
+      },
+    );
+
+    await t.test(
+      'a deposit that was used on a bill of the job still counts',
+      async () => {
+        const job = await w.priced(JOB, 'Used', [
+          ['North', '8000'],
+          ['South', '2000'],
+        ]);
+        const money = await w.receive('1800');
+        await w.hold(money, job.id, '1800');
+        const bill = await w.billAndIssue(JOB, job.id);
+        await w.useHeld(money, bill, '1800');
+        const more = await w.receive('9000');
+        assert.equal(
+          await said(w.hold(more, job.id, '8200.01')),
+          'What that record bills comes to CAD 10,000.00, and CAD 1,800.00 that was held for it is used on its bills. So at most CAD 8,200.00 more can be held for it, not CAD 8,200.01. Nothing was held.',
+          'money used on a bill was forgotten',
+        );
+        await w.hold(more, job.id, '8200');
+        // The same payment used on another job's bill takes nothing off here.
+        const other = await w.priced(JOB, 'Elsewhere', [['Work', '500']]);
+        const third = await w.receive('500');
+        await w.hold(third, other.id, '500');
+        assert.match(
+          await said(w.hold(more, other.id, '1')),
+          /comes to CAD 500\.00, and CAD 500\.00 is held for it already\. So nothing more/u,
+        );
+      },
+    );
+
+    await t.test(
+      'an extra linked to the job adds to what it is worth; one put away does not',
+      async () => {
+        const job = await w.priced(JOB, 'Fence', [['Fence', '1000']]);
+        const extra = await w.priced(EXTRA, 'Lock', [['Lock', '200']], {
+          job: job.id,
+        });
+        const money = await w.receive('5000');
+        assert.match(
+          await said(w.hold(money, job.id, '1200.01')),
+          /comes to CAD 1,200\.00\./u,
+        );
+        await w.press(`${EXTRA}_lines_archive`, {
+          ...(await w.onRecord(`${EXTRA}_lines`, extra.lines[0]!)),
+        });
+        assert.match(
+          await said(w.hold(money, job.id, '1000.01')),
+          /comes to CAD 1,000\.00\./u,
+        );
+        await w.hold(money, job.id, '1000');
+      },
+    );
+
+    await t.test(
+      'a record without an amount stays as it was, and the review says so',
+      async () => {
+        const money = await w.receive('9000');
+        const job = await w.priced(JOB, 'Open', [['Later', null]]);
+        assert.match(
+          (await w.hold(money, job.id, '100')).summary,
+          /not compared with what that record is worth: an amount on it is not filled in\./u,
+        );
+        const empty = await w.priced(JOB, 'Empty', []);
+        assert.match(
+          (await w.hold(money, empty.id, '100')).summary,
+          /it has no amount that is billed as agreed\./u,
+        );
+        const dollars = await w.priced(
+          JOB,
+          'Dollars',
+          [['Work', '10']],
+          {},
+          'USD',
+        );
+        assert.match(
+          (await w.hold(money, dollars.id, '100')).summary,
+          /its amounts are in another currency\./u,
+        );
+      },
+    );
+
+    await t.test(
+      'two people hold for one job at once, for two customers: together never above it',
+      async () => {
+        const job = await w.priced(JOB, 'Shed', [['Shed', '1000']]);
+        const op = `${HELD}_action_issue`;
+        const ready = [];
+        for (const [amount, customer] of [
+          ['700', w.customer],
+          ['600', await w.create('party', { number: 'C-2', name: 'B' })],
+        ] as const) {
+          const money = await w.receive(amount, customer);
+          const id = await w.draftHold(HELD, job.id, amount, customer);
+          ready.push(
+            await w.review(op, id, {
+              source: money,
+              applicationId: randomUUID(),
+            }),
+          );
+        }
+        // Somebody else is in the middle of holding for this very job.
+        const first = await w.pool.connect();
+        const answers: string[] = [];
+        try {
+          await first.query('BEGIN');
+          await first.query(
+            `SELECT pg_advisory_xact_lock(hashtextextended(
+               'northstar.openitem:heldFor:' || p.tenant_id || ':' || p.environment_id || ':' || $1::text, 0))
+               FROM platform.active_release_pointers p`,
+            [job.id],
+          );
+          const both = ready.map((one) =>
+            said(w.confirm(op, one)).then((answer) => answers.push(answer)),
+          );
+          const waiting = async () =>
+            (
+              await w.pool.query(
+                `SELECT FROM pg_locks WHERE locktype='advisory' AND NOT granted`,
+              )
+            ).rowCount!;
+          for (let k = 0; k < 200 && !answers.length; k += 1) {
+            if ((await waiting()) === 2) break;
+            await new Promise((done) => setTimeout(done, 50));
+          }
+          assert.deepEqual(answers, [], 'a hold did not wait for the other');
+          await first.query('COMMIT');
+          await Promise.all(both);
+        } finally {
+          first.release();
+        }
+        assert.equal(answers.filter((one) => one === 'done').length, 1);
+        assert.match(
+          answers.find((one) => one !== 'done')!,
+          /So at most CAD (?:300|400)\.00 more can be held for it/u,
+        );
+      },
+    );
+
+    await t.test(
+      'whoever may not read the prices is refused without a figure',
+      async () => {
+        const job = await w.priced(JOB, 'Secret', [['Work', '1234.56']]);
+        const money = await w.receive('9999');
+        await w.without(`${N}permission.${EXTRA}_read`, async () => {
+          const refused = await said(w.hold(money, job.id, '1234.57'));
+          assert.match(
+            refused,
+            /You may not read all of those amounts; ask someone who may\. Nothing was held\./u,
+          );
+          assert.doesNotMatch(refused, /1,234/u, 'a hidden price was told');
+          assert.doesNotMatch(
+            (await w.hold(money, job.id, '1')).summary,
+            /1,234/u,
+            'a hidden price was told',
+          );
+        });
+      },
+    );
+
+    await t.test(
+      'the page of a hold says the same words, and the draft stays a draft',
+      async () => {
+        const job = await w.priced(JOB, 'Page', [['Work', '50']]);
+        const money = await w.receive('60');
+        const id = await w.draftHold(HELD, job.id, '60');
+        const page = await w.visit(w.urlOf(HELD, id));
+        const form = formsOf(page.html).find((one) =>
+          one.operationId?.endsWith(`${HELD}_action_issue`),
+        );
+        assert.ok(form);
+        const refused = await w.visit(w.urlOf(HELD, id), {
+          ...form,
+          targetIssueSource: money,
+        });
+        assert.equal(refused.status, 422);
+        assert.match(
+          refused.text,
+          /at most CAD 50\.00 can be held for it, not CAD 60\.00\. Nothing was held\./u,
+        );
+        assert.match(await w.page(HELD, id), /Draft/u);
+      },
+    );
+  }),
+);
+
+async function tableOf(w: MoneyWorld, local: string): Promise<string> {
+  const { rows } = await w.pool.query<{ name: string }>(
+    `SELECT DISTINCT e->>'physicalTableName' AS name
+       FROM platform.active_release_pointers p,
+            jsonb_array_elements(north_star_internal.booking_projection(p.tenant_id,p.environment_id,p.release_id,'storageTargetPayload')->'entities') e
+      WHERE e->>'entityId'=$1`,
+    [entity(local)],
+  );
+  assert.equal(rows.length, 1, local);
+  return `"${rows[0]!.name}"`;
+}

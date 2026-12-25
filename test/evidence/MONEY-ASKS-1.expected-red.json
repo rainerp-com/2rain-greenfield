@@ -1,0 +1,181 @@
+{
+  "version": 1,
+  "packet": "MONEY-ASKS-1",
+  "entries": [
+    {
+      "name": "deposit-above-the-worth",
+      "claim": "A deposit of 10,000.01 for a job of 10,000.00 is not held.",
+      "file": "packages/postgres-provider/src/held-worth.ts",
+      "original": "  if (now > possible)\n",
+      "replacement": "  if (now > possible && !now)\n",
+      "test": {
+        "files": ["test/postgres/money-asks-deposit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "a deposit above what the job is worth is refused, with what is still possible",
+          "expected": "a deposit above the worth was held"
+        },
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "a deposit that was used on a bill of the job still counts",
+          "expected": "money used on a bill was forgotten"
+        }
+      ]
+    },
+    {
+      "name": "second-deposit-over-the-sum",
+      "claim": "What is held already counts: 1,800.00 held leaves 8,200.00.",
+      "file": "packages/postgres-provider/src/held-worth.ts",
+      "original": "    for (const { total } of rows) held += units(total ?? '0');\n",
+      "replacement": "    for (const { total } of rows) void total;\n",
+      "test": {
+        "files": ["test/postgres/money-asks-deposit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "a deposit above what the job is worth is refused, with what is still possible",
+          "expected": "the first deposit was forgotten"
+        }
+      ]
+    },
+    {
+      "name": "used-deposit-forgotten",
+      "claim": "A deposit that is used on a bill of the job still counts: 1,800.00 used leaves 8,200.00.",
+      "file": "packages/postgres-provider/src/held-worth.ts",
+      "original": "  const used = await usedOnBills();\n",
+      "replacement": "  void usedOnBills;\n  const used = 0n;\n",
+      "test": {
+        "files": ["test/postgres/money-asks-deposit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "a deposit that was used on a bill of the job still counts",
+          "expected": "money used on a bill was forgotten"
+        }
+      ]
+    },
+    {
+      "name": "two-deposits-at-once",
+      "claim": "Two people who hold for one job at the same moment never pass its worth together: the second waits and counts the first.",
+      "file": "packages/postgres-provider/src/held-worth.ts",
+      "original": "  if (ask.lock)\n",
+      "replacement": "  if (ask.lock && !plan)\n",
+      "test": {
+        "files": ["test/postgres/money-asks-deposit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "two people hold for one job at once, for two customers: together never above it",
+          "expected": "a hold did not wait for the other"
+        }
+      ]
+    },
+    {
+      "name": "worth-told-without-the-right",
+      "claim": "Whoever may not read the prices of a job is not told them by a refused deposit.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "        sayFor([answer.refused], told)[0]!.text,\n",
+      "replacement": "        answer.refused.text,\n",
+      "test": {
+        "files": ["test/postgres/money-asks-deposit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "whoever may not read the prices is refused without a figure",
+          "expected": "You may not read all of those amounts"
+        }
+      ]
+    },
+    {
+      "name": "security-taken-for-a-payment",
+      "claim": "500.00 of security for a tent hired out at 300.00 is not refused as if it were a payment.",
+      "file": "packages/postgres-provider/src/held-worth.ts",
+      "original": "      owners.add(booking.ownerEntity);\n",
+      "replacement": "      void booking.ownerEntity;\n",
+      "test": {
+        "files": ["test/unit/money-asks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/money-asks.test.ts",
+          "name": "where something is handed over that comes back, the money may be a security",
+          "expected": "comesBack"
+        }
+      ]
+    },
+    {
+      "name": "not-billed-again-billed",
+      "claim": "Work that a void left as not to be billed is billed by no button until it is taken back.",
+      "file": "db/migrations/0304_void_asks.sql",
+      "original": "    IF g.input#>>'{arguments,again}' = 'notBilled' THEN\n",
+      "replacement": "    IF false THEN\n",
+      "test": {
+        "files": ["test/postgres/money-asks-void.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-void.test.ts",
+          "name": "“Do not bill it again” holds at every button until it is taken back",
+          "expected": "work marked as not to be billed was billed"
+        }
+      ]
+    },
+    {
+      "name": "void-asks-no-choice",
+      "claim": "A void that makes work due again is not confirmed before a person says whether it is billed again.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "    if (!answer || (due.status !== 'none' && !answer.again))\n",
+      "replacement": "    if (!answer)\n",
+      "test": {
+        "files": ["test/postgres/money-asks-void.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-void.test.ts",
+          "name": "Void asks why, shows what becomes due line by line, and bills again",
+          "expected": "a void was offered without the answer"
+        }
+      ]
+    },
+    {
+      "name": "bill-again-by-another-right",
+      "claim": "“Bill it again” is asked under the right to void, no other.",
+      "file": "packages/runtime/src/bill-again-operations.ts",
+      "original": "        permissionId: voiding.permissionId,\n",
+      "replacement": "        permissionId: 'northstar.app:permission.party_read',\n",
+      "test": {
+        "files": ["test/unit/money-asks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/money-asks.test.ts",
+          "name": "“Bill it again” is derived for a customer invoice alone, under the right of its Void",
+          "expected": "another right may take a void back"
+        }
+      ]
+    },
+    {
+      "name": "void-words-to-another-company",
+      "claim": "Why a document was voided is not told to a reader of another company.",
+      "file": "db/migrations/0304_void_asks.sql",
+      "original": "      AND x.company_id = ANY(companies) AND x.record_id = ANY(records) $$;",
+      "replacement": "      AND x.record_id = ANY(records) $$;",
+      "test": {
+        "files": ["test/postgres/money-asks-void.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-void.test.ts",
+          "name": "“Bill it again” is asked under the right to void, and refused without it",
+          "expected": "another company read why it was voided"
+        }
+      ]
+    }
+  ]
+}
