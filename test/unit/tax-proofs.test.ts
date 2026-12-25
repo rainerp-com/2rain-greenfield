@@ -242,7 +242,15 @@ test('a credit that names no invoice: the person is told of the proof and decide
     proofWords(held, true),
     'This customer has a proof for Tax B from 2026-01-01: “Paper 9”. This credit names no invoice, so it gives back the taxes of the codes on its lines. If the invoice was issued without Tax B, type a code without it.',
   );
-  assert.equal(proofWords([{ ...held[0]!, counts: false }], true), '');
+  // It had ended by the tax date typed: the invoice may still have followed it.
+  assert.match(
+    proofWords(
+      [{ ...held[0]!, effectiveTo: '2026-02-01', counts: false }],
+      true,
+    ),
+    /^This customer has a proof for Tax B from 2026-01-01 until 2026-01-31: “Paper 9”\. This credit names no invoice, .*type a code without it\.$/u,
+  );
+  assert.equal(proofWords([], true), '');
 });
 
 test('every refusal of a proof has its own sentence', () => {
