@@ -298,6 +298,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     DUE_TERMS_OPERATION_READER,
     RECORD_FOLLOWER_OPERATION_READER,
     RESULT_MARK_OPERATION_READER,
+    // PARTS-BY-SECTION-1.
+    240,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

@@ -17,7 +17,7 @@ import {
   SECTION,
 } from './proof2-make-build.js';
 import type { Workshop } from './proof2-make-world.js';
-import { N, entity, relation } from './proof-names.js';
+import { entity } from './proof-names.js';
 import { link, recordType, set, type Step } from './three-in-one-setup.js';
 
 export const PROJECT = 'custom_projects';
@@ -41,35 +41,6 @@ export const SECTION_STEPS: readonly Step[] = [
     draft: (authored) => declareCostPlanChoice(authored, entity(JOB)),
   },
 ];
-
-export const MOVE_LINE = `${PART}_set_for_section`;
-export const MOVE_SECTION = `${SECTION}_set_project`;
-/**
- * Design data no change kind writes yet (LINK-SET-LATER, S3): the link of a
- * saved line, or of a saved section, is set by its own action.
- */
-export function withLinksSetLater(authored: Record<string, unknown>) {
-  const operations = authored.operations as Record<string, unknown>[];
-  for (const [type, operation, to] of [
-    [PART, MOVE_LINE, `${PART}_for_section`],
-    [SECTION, MOVE_SECTION, `${SECTION}_project`],
-  ] as const) {
-    const update = operations.find(
-      (o) => o.operationId === `${N}operation.${type}_update`,
-    )!;
-    operations.push({
-      ...update,
-      operationId: `${N}operation.${operation}`,
-      label: 'Set the link',
-      confirmation: 'humanRequired',
-      effect: {
-        ...(update.effect as object),
-        kind: 'setRelationEffect',
-        relationId: relation(to),
-      },
-    });
-  }
-}
 
 /** What the tests read and press of sections. */
 export function sectionWorld(w: Workshop) {
@@ -175,6 +146,46 @@ export function sectionWorld(w: Workshop) {
         [release, COMPANY, entity(OUTSIDE), bill, addition, rows[0]!.digest],
       );
     });
+  /**
+   * The link of a saved line or section set to another record, or to none, with
+   * what the writer asks before and after it (`line-cost-for.ts`). No page does
+   * it yet: the compiler refuses such an action on lines (LINK-SET-LATER, A9).
+   */
+  const set = (
+    what: 'line' | 'section',
+    id: string,
+    to: string | null,
+  ): Promise<void> =>
+    scoped(async (db, release) => {
+      const type = entity(what === 'line' ? PART : SECTION);
+      const { rows } = await db.query<Record<string, string>>(
+        'SELECT * FROM north_star_internal.line_cost_rules($1)',
+        [release],
+      );
+      const [table, column] =
+        what === 'line'
+          ? [rows[0]!.line_tab, rows[0]!.line_part]
+          : [rows[0]!.part_tab, rows[0]!.part_above];
+      const place = () =>
+        what === 'line' &&
+        db.query('SELECT north_star_internal.line_cost_place($1,$2,$3)', [
+          release,
+          type,
+          id,
+        ]);
+      await place();
+      await db.query(
+        `UPDATE north_star_module."${table!}" SET "${column!}"=$2 WHERE record_id=$1`,
+        [id, to],
+      );
+      const { rows: after } = await db.query<{ stray: unknown }>(
+        'SELECT north_star_internal.line_cost_stray($1,$2,$3) AS stray',
+        [release, type, id],
+      );
+      if (after[0]!.stray)
+        throw new Error(`stray ${JSON.stringify(after[0]!.stray)}`);
+      await place();
+    });
   return {
     project,
     section,
@@ -186,5 +197,6 @@ export function sectionWorld(w: Workshop) {
     scoped,
     addCost,
     undoCost,
+    set,
   };
 }

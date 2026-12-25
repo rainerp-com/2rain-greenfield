@@ -87,5 +87,4 @@ export const withMakeWorld = (
   slug: string,
   steps: readonly Step[],
   run: (world: MakeWorld) => Promise<void>,
-  amend?: (authored: Record<string, unknown>) => void,
-) => withRepairWorld(slug, steps, (w) => run(pages(w)), amend);
+) => withRepairWorld(slug, steps, (w) => run(pages(w)));

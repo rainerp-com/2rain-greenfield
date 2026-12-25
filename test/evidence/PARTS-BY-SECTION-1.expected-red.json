@@ -1,0 +1,157 @@
+{
+  "version": 1,
+  "packet": "PARTS-BY-SECTION-1",
+  "entries": [
+    {
+      "name": "pbs-other-job-refused",
+      "claim": "A line never puts its cost on a section of another job.",
+      "file": "db/migrations/0327_line_cost_places.sql",
+      "original": "    IF stray IS NOT NULL THEN",
+      "replacement": "    IF false AND stray IS NOT NULL THEN",
+      "test": {
+        "files": ["test/postgres/parts-by-section.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-by-section.test.ts",
+          "name": "a section of another job is refused, and nothing is saved",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "pbs-only-where-one",
+      "claim": "With two sections no line is put on one of them unasked.",
+      "file": "db/migrations/0327_line_cost_places.sql",
+      "original": "p.archived_at IS NULL LIMIT 2)",
+      "replacement": "p.archived_at IS NULL LIMIT 1)",
+      "test": {
+        "files": ["test/postgres/parts-by-section.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-by-section.test.ts",
+          "name": "the only section is filled in; with two, or none, the line stays empty",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "pbs-later-cost-forgotten",
+      "claim": "A cost that comes later is told on the section of each line it is part of.",
+      "file": "db/migrations/0327_line_cost_places.sql",
+      "original": "x(i,v) WHERE v<>0;",
+      "replacement": "x(i,v) WHERE false;",
+      "test": {
+        "files": ["test/postgres/parts-by-section.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-by-section.test.ts",
+          "name": "a cost that comes later follows the lines, to the cent",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "pbs-return-forgotten",
+      "claim": "What is put back comes off the section its line names.",
+      "file": "db/migrations/0327_line_cost_places.sql",
+      "original": "b.reversal_of_movement_id)=($1,$2,$3,k.movement_id))",
+      "replacement": "b.reversal_of_movement_id)=($1,$2,$3,k.movement_id) AND false)",
+      "test": {
+        "files": ["test/postgres/parts-by-section.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-by-section.test.ts",
+          "name": "what comes back comes off its own section",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/parts-by-section.test.ts",
+          "name": "a cost that comes later follows the lines, to the cent",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "pbs-move-rewrites-months",
+      "claim": "A line that goes to another section leaves the months before as they were.",
+      "file": "db/migrations/0327_line_cost_places.sql",
+      "original": "CASE WHEN known THEN ARRAY(",
+      "replacement": "CASE WHEN false THEN ARRAY(",
+      "test": {
+        "files": ["test/postgres/parts-by-section-moved.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-by-section-moved.test.ts",
+          "name": "next month: 21.75 leaves the frame and comes to the gate, this month stays",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/parts-by-section-moved.test.ts",
+          "name": "what comes back and what costs more later go to where the line is now",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/parts-by-section-moved.test.ts",
+          "name": "books closed up to today: the move counts on the first open day",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "pbs-into-closed-month",
+      "claim": "A move never counts in a month that is closed.",
+      "file": "db/migrations/0327_line_cost_places.sql",
+      "original": "greatest(today,closed+1)",
+      "replacement": "today",
+      "test": {
+        "files": ["test/postgres/parts-by-section-moved.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-by-section-moved.test.ts",
+          "name": "books closed up to today: the move counts on the first open day",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "pbs-cost-told",
+      "claim": "Who may not see what items cost reads no cost of a section (a wider right).",
+      "file": "db/migrations/0327_line_cost_places.sql",
+      "original": "    IF NOT seen_any AND NOT north_star_internal.stock_cost_right(c,released) THEN",
+      "replacement": "    IF false AND NOT north_star_internal.stock_cost_right(c,released) THEN",
+      "test": {
+        "files": ["test/postgres/parts-by-section-moved.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-by-section-moved.test.ts",
+          "name": "who may not see what items cost reads no figure of it",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "pbs-margin-without-parts",
+      "claim": "The margin of a section takes off the parts of its lines.",
+      "file": "apps/web/src/record-invoiced.ts",
+      "original": "      combined([billed, zero], [spent, taken, time]),",
+      "replacement": "      combined([billed, zero], [spent, time]),",
+      "test": {
+        "files": ["test/unit/parts-by-section.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/parts-by-section.test.ts",
+          "name": "the margin of a section holds its own parts: 600.00 less 21.75 is 578.25",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    }
+  ]
+}

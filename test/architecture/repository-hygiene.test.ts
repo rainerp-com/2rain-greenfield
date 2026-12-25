@@ -334,6 +334,7 @@ const suiteDefinitions = [
       'test/unit/part-pairs-5.test.ts',
       'test/unit/part-pairs-6.test.ts',
       'test/unit/part-pairs.test.ts',
+      'test/unit/parts-by-section.test.ts',
       'test/unit/party-definition.test.ts',
       'test/unit/pause-rent-amounts.test.ts',
       'test/unit/pause-rent-customize.test.ts',
