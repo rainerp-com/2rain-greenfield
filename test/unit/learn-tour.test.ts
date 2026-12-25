@@ -191,6 +191,9 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
   'apps/web/src/component-registry.ts': {
     '<button class="secondary-action bulk-ready" type="reset">': 1,
     '<button type="submit" form="${escapeHtml(taskLookupFormId(context.surfac': 1,
+    // BUDGET-CHARTS-1: reading pasted rows, and the yes that adds them.
+    '<button type="submit" class="primary-action" name="budgetStep" value="ad': 1,
+    '<button type="submit" name="budgetStep" value="check"${state.kind === \'r': 1,
     anchored: 3,
     // Includes separate refund preview, draft and review controls, and the
     // same three for a staff role (ROLE-PUBLISH-SIGNED-1), three for the
@@ -282,7 +285,16 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // this again; neither is a step of a declared Task, so no tour names it.
     '<button type="submit" class="secondary-action" name="${PICK}${row.record': 1,
     // BUY-FROM-LIST-1: + Read the orders, on "Order from this list".
-    '<button type="submit">': 7,
+    // BOOKS-MONTH-1: + Show, for another period of the cash flow.
+    '<button type="submit">': 8,
+    // BOOKS-MONTH-1: a journal set up to repeat, its drafts, its change and its
+    // end; several bills picked, read and paid. No step of a declared Task.
+    '<button class="primary-action" type="submit" name="${BOOKS_STEP}" value=': 1,
+    '<button type="submit" name="${BOOKS_STEP}" value="${form.step}">': 1,
+    '<button type="submit" name="${BOOKS_STEP}" value="change">': 1,
+    '<button type="submit" name="${BOOKS_STEP}" value="make">': 1,
+    '<button type="submit" name="${BOOKS_STEP}" value="review">': 2,
+    '<button type="submit" name="${BOOKS_STEP}" value="stop">': 1,
     // DELIVER-UNIT-1: "Use this time" on the review of an action; it only
     // reads the review again.
     '<button class="secondary-action" type="submit" name="${WHEN_USE}" value=': 1,
