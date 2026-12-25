@@ -191,15 +191,10 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
       draft.kind === 'adjustment'
         ? await this.#previewed(request, this.#adjusted(draft))
         : null;
-    if (books?.kind === 'refused')
-      throw new InventoryPostingError(
-        'INVENTORY_STOCK_ACCOUNTING_REFUSED',
-        books.message,
-        { sentence: books.message },
-      );
+    const figures = books?.kind === 'preview' ? books : null;
     return {
       input: {
-        ...books?.carries,
+        ...figures?.carries,
         recordId: request.recordId,
         expectedRevision: draft.currentRevision,
         arguments: {
@@ -221,10 +216,12 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
         l.quantity,
         l.unitId,
       ]),
-      ...(books && {
-        summary: books.summary,
-        columns: books.columns,
-        rows: books.rows,
+      // Refused: the review says why, and Post refuses it again.
+      ...(books?.kind === 'refused' && { summary: books.message }),
+      ...(figures && {
+        summary: figures.summary,
+        columns: figures.columns,
+        rows: figures.rows,
       }),
     };
   }

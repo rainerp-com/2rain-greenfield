@@ -37,7 +37,7 @@
         {
           "file": "test/postgres/count-books.test.ts",
           "name": "found with no known cost: held until one is given",
-          "expected": "Missing expected rejection"
+          "expected": "What this would book changed since you read it"
         }
       ]
     },
@@ -54,7 +54,7 @@
         {
           "file": "test/postgres/count-books.test.ts",
           "name": "costs only for a person who may read them",
-          "expected": "Missing expected rejection"
+          "expected": "Nobody has read yet what this would book"
         }
       ]
     },
