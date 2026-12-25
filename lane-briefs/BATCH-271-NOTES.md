@@ -19,7 +19,7 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 | SMALL-GAPS-271 | 271 | ACCEPT at 9174a3f66: JOIN NOW; migrations 0312 and 0313, readers 230 and 231; its record and one small tab repair follow |
 | DROP-SHIP-1 | 271 | ACCEPT at 271178e58 (code cd58d9055): JOIN NOW; renumber its migration (0311 or later) and its reader (227 and 228 are taken); record follows |
 | FIRST-PAGE-1 | 271 | in review, third round (two small repairs in shownPart); keep it on the -try branch |
-| SALES-TAX-T4A | 272 | ACCEPT: JOIN at its tip 830fed1c5 (since d93cba36c only a comment and tests changed); its lane has ended: the joining lane fills in the record, controls ride the batch |
+| SALES-TAX-T4A | 272 | BUILT at ff49482ba, its lane wrote the record after all: JOIN this commit, do not write the record yourself |
 | SALES-TAX-T7A | 272 | ACCEPT at 4fbc67939; three small product changes to 533e0d5a3 read and right: TAKE THAT TIP; record follows |
 | SALES-TAX-T8 | 272 | ACCEPT, round 3 at 2442574cb, read by the orchestrator: right; joined |
 | SALES-TAX-T5 | 272 | in review, second round (three small repairs); keep it on the -try branch; its control t5-credit-follows-its-invoice must point at T7A text |
