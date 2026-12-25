@@ -64,8 +64,8 @@
       "name": "added-part-not-held",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
       "claim": "A part added to a record that holds is held by its save: were it not, another record would take it while this one is open.",
-      "original": "  if (kind !== 'archiveRecordEffect')\n    await holdSavedLine(",
-      "replacement": "  if (kind === 'archiveRecordEffect')\n    await holdSavedLine(",
+      "original": "  if (kind !== 'archiveRecordEffect')\n    for (const { recordId } of inputs)\n      await holdSavedLine(",
+      "replacement": "  if (kind === 'archiveRecordEffect')\n    for (const { recordId } of inputs)\n      await holdSavedLine(",
       "test": {
         "files": ["test/postgres/taken-line.test.ts"],
         "namePattern": "^TAKEN-LINE-1: parts that are out, a part added later, two of five on the shelf$"

@@ -12205,10 +12205,10 @@ async function settleHeldLines(
     writerCompany(entity, first) ??
     (await readRecordCompany(client, entity, first.recordId));
   const { kind } = request.definition.effect;
-  const letGo: LetGoStock[] = [];
+  const givenUp: LetGoStock[] = [];
   if (kind !== 'createRecordEffect')
     for (const { recordId } of inputs)
-      letGo.push({
+      givenUp.push({
         company,
         freed: await settleArrivedHolds(
           client,
@@ -12232,10 +12232,10 @@ async function settleHeldLines(
         request.context,
         company,
       );
-  for (const one of letGo)
+  for (const freed of givenUp)
     await passOn(
       { client, target: storage, view: request.view, scope: request.context },
-      one,
+      freed,
     );
 }
 
