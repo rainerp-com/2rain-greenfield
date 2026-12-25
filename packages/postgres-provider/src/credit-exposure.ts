@@ -23,7 +23,11 @@ import {
   DOCGEN_CAPABILITY,
 } from '../../canonical-model/src/document-generation.js';
 import { parseExact } from './commercial-amounts.js';
-import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import type {
+  CurrentPolicyGateway,
+  RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
+import { ownRecordsFor } from '../../runtime/src/role-reads.js';
 
 type Work = CompiledCreditLimit['works'][number];
 type Query = Pick<PoolClient, 'query'>;
@@ -69,6 +73,33 @@ export const companyCreditLimit = (
   creditLimitRules(view.projections.operation.payload).find(
     (rule) => rule.customerEntityId === customerEntityId,
   ) ?? null;
+
+/**
+ * CREDIT-LIMIT-2 with READ-SCOPE-1: the figures add up every record that
+ * counts for the customer, whoever's it is. Who sees only their own records of
+ * one of those types, or of the customers, is told no amount and no name.
+ */
+export async function countsOthersRecords(
+  policy: CurrentPolicyGateway,
+  view: RequestRuntimeView,
+  rules: readonly CompiledCreditLimit[],
+  company: string | null,
+): Promise<boolean> {
+  const own = await ownRecordsFor(policy, view, company ? [company] : []);
+  return rules.some((rule) =>
+    [
+      rule.customerEntityId,
+      ...rule.works.flatMap((work) => [
+        work.entityId,
+        ...work.lines.map((line) => line.entityId),
+      ]),
+      ...rule.charges.flatMap((charge) => [
+        charge.entityId,
+        ...('lines' in charge && charge.lines ? [charge.lines.entityId] : []),
+      ]),
+    ].some((entityId) => own.has(entityId)),
+  );
+}
 
 /** Amounts are added up exactly, at the scale an amount is stored with. */
 const SCALE = 18;

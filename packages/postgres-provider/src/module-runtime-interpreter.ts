@@ -403,8 +403,7 @@ import {
   throughRefusal,
 } from './credit-limit-fact.js';
 import { fieldsWithheldFrom } from '../../runtime/src/agreed-prices.js';
-import { ownRecordsFor } from '../../runtime/src/role-reads.js';
-import { creditLimitRules } from './credit-exposure.js';
+import { countsOthersRecords, creditLimitRules } from './credit-exposure.js';
 import { requireAgreedWithinLimit } from './credit-limit-kept.js';
 import {
   CREDIT_AMOUNTS,
@@ -13591,32 +13590,6 @@ const creditReadsOfWrite = (
       : [],
   );
 };
-/**
- * CREDIT-LIMIT-2 with READ-SCOPE-1: the figures add up every record that
- * counts for the customer, whoever's it is. Who sees only their own records of
- * one of those types, or of the customers, is told no amount and no name.
- */
-async function countsOthersRecords(
-  policy: CurrentPolicyGateway,
-  view: SemanticOperationExecutionRequest['view'],
-  rules: ReturnType<typeof creditLimitRules>,
-  company: string | null,
-): Promise<boolean> {
-  const own = await ownRecordsFor(policy, view, company ? [company] : []);
-  return rules.some((rule) =>
-    [
-      rule.customerEntityId,
-      ...rule.works.flatMap((work) => [
-        work.entityId,
-        ...work.lines.map((line) => line.entityId),
-      ]),
-      ...rule.charges.flatMap((charge) => [
-        charge.entityId,
-        ...('lines' in charge && charge.lines ? [charge.lines.entityId] : []),
-      ]),
-    ].some((entityId) => own.has(entityId)),
-  );
-}
 /** CREDIT-LIMIT-2: a move's credit limits, looked at without holding anything. */
 const creditLimitsOf = (definition: MoveDefinition) =>
   [

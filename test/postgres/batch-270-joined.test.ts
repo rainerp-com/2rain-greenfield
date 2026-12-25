@@ -465,6 +465,60 @@ test('a credit limit counts everybody’s deals and tells who sees only their ow
   assert.match(through, /you cannot see the figures\. Somebody who may/u);
   assert.doesNotMatch(through, /CAD|\d,\d|Hush|Zinnia/u);
 
+  // The built-in order counts the same deals; how much is over tells them.
+  const { recordId: order } = await w.world.create('sales_order', {
+    customer_party_id: zinnia,
+    order_date: new Date().toISOString(),
+    currency: 'CAD',
+    ship_to_street: '1 Main Street',
+    ship_to_city: 'Halifax',
+    ship_to_postal_code: 'B3H 1A1',
+    ship_to_country: 'Canada',
+  });
+  const item = randomUUID();
+  const stocked = await w.world.invoke('item_create', {
+    recordId: item,
+    values: {
+      [field('item_sku')]: 'JOINED-1',
+      [field('item_name')]: 'Rope',
+      [field('item_base_unit')]: 'EA',
+      [field('item_inventory_policy')]:
+        `${N}option.item_inventory_policy_stocked`,
+    },
+    relations: {},
+  });
+  assert.equal(stocked.outcome, 'succeeded', JSON.stringify(stocked));
+  await w.world.create(
+    'sales_order_line',
+    {
+      item_id: item,
+      unit_id: 'EA',
+      line_number: '1',
+      ordered_quantity: '1',
+      unit_price: '600',
+      list_price: '600',
+      tax_code_id: 'NONE',
+      tax_rate_percent: '0',
+    },
+    { order },
+  );
+  const confirm = async (who: Person) =>
+    w.said(
+      w.invokeAs(who, 'sales_order_release', {
+        recordId: order,
+        expectedRevision: await w.revision('sales_order', order),
+      }),
+    );
+  // 4,800.00 of Ana's and 100.00 of Ben's are agreed.
+  assert.match(await confirm(w.ana), /credit limit by 500\.00 CAD/u);
+  const built = await confirm(w.ben);
+  assert.match(
+    built,
+    /would exceed the customer's credit limit\. You cannot see by how much\./u,
+    'the built-in order',
+  );
+  assert.doesNotMatch(built, /\d|CAD/u);
+
   // A colleague's deal without a price is not named either.
   await w.admin.query(
     `UPDATE north_star_module.${physicalNameFor('table', entity(PHASE))}

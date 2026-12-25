@@ -137,6 +137,23 @@
           "expected": "automatic"
         }
       ]
+    },
+    {
+      "name": "b270-built-in-order-tells-how-much",
+      "claim": "Confirm of the built-in sales order tells who sees only their own records of a type that counts that the limit is passed, never by how much.",
+      "file": "packages/postgres-provider/src/settlement-capability-executor.ts",
+      "original": "              tellsOver ? formatCents(exposure + total - limit) : null,",
+      "replacement": "              formatCents(exposure + total - limit),",
+      "test": {
+        "files": ["test/postgres/batch-270-joined.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-270-joined.test.ts",
+          "name": "a credit limit counts everybody’s deals and tells who sees only their own no amount and no name",
+          "expected": "the built-in order"
+        }
+      ]
     }
   ]
 }

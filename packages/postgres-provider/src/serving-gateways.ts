@@ -392,6 +392,7 @@ export function composeServingGateways(
         ...(options.approvalPool ? { approvalPool: options.approvalPool } : {}),
         projection: release.projection,
         queryGateway: routed.queryGateway ?? queryGateway,
+        policy,
         unfilteredQueries: options.queryPolicyNarrowing === 'none',
         releaseContentHash: release.releaseRoot,
         releaseId: release.releaseId,
