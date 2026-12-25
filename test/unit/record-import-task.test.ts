@@ -1,11 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
-import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
-import {
-  RECORD_IMPORT_SURFACE_READER,
-  releaseRecordImports,
-} from '../../packages/canonical-model/src/record-import.js';
+import { RECORD_IMPORT_SURFACE_READER } from '../../packages/canonical-model/src/record-import.js';
 import {
   RECORD_IMPORT_COMPONENT,
   ReleasedRecordImportSchema,
@@ -305,29 +301,5 @@ test('a column the program numbers itself is said to be left out, not ignored', 
   assert.doesNotMatch(
     renderRecordImportSlot(target, 'North', state, 'scanInput'),
     /data-import-numbered/u,
-  );
-});
-
-test('SALES-TAX-T4A: a file never gives the reason for another tax code', () => {
-  const { model, task } = example();
-  const { operationId, fields } = task.recordImport;
-  const taken = (rules: object | undefined) =>
-    releaseRecordImports(
-      {
-        ...normalizeApplicationPackage(structuredClone(model) as never),
-        ...(rules && { documentTaxes: [{ rules }] }),
-      } as never,
-      [
-        {
-          operationId,
-          inputContract: { writableFieldIds: fields.map((f) => f.fieldId) },
-        },
-      ],
-    ).size;
-  assert.equal(taken(undefined), 1);
-  assert.throws(
-    () => taken({ lineReasonFieldId: fields[1]!.fieldId }),
-    /distinct writable scalar/u,
-    'an import may write a reason in the name of a person',
   );
 });

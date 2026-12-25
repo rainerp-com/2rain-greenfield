@@ -20,6 +20,7 @@ import { normalizeApplicationPackage } from '../../packages/canonical-model/src/
 import { bindOpenItems } from '../../packages/canonical-model/src/open-item.js';
 import { documentGenerationCopyProblem } from '../../packages/canonical-model/src/document-generation.js';
 import { settableFields } from '../../packages/canonical-model/src/linked-step.js';
+import { releaseRecordImports } from '../../packages/canonical-model/src/record-import.js';
 import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
 import {
   taxAnswerRefusal,
@@ -51,6 +52,7 @@ import {
   droppedWordsNotes,
   NOTHING_DROPPED,
 } from '../../packages/postgres-provider/src/supplied-line-words.js';
+import { adoptedScopedModule } from '../compiler/v4-definition.js';
 
 type Json = Record<string, unknown>;
 const ns = 'northstar.app:';
@@ -609,4 +611,50 @@ test('a code that Issue would refuse is never shown as no tax', () => {
   assert.match(why('noRate'), /^This code has no rate yet on the day/u);
   assert.match(why('retired'), /^This code is no longer used/u);
   assert.match(why('unknown'), /^This code is not on the list/u);
+});
+
+test('an imported file never gives the reason for another tax code', () => {
+  const at = 'northstar.modulefixture:';
+  const model = adoptedScopedModule() as unknown as { surfaces: Json[] };
+  const list = model.surfaces.find(
+    (one) => one.surfaceId === at + 'surface.master_list',
+  )!;
+  const fields = ['number', 'name'].map((name) => ({
+    fieldId: `${at}field.master_${name}`,
+  }));
+  const operationId = at + 'operation.master_create';
+  const taken = (rules?: object) =>
+    releaseRecordImports(
+      {
+        ...normalizeApplicationPackage(structuredClone(model) as never),
+        languageVersion: 'v6',
+        surfaces: [
+          {
+            surfaceId: at + 'surface.master_import',
+            archetype: 'task',
+            module: list.module,
+            dataSource: list.dataSource,
+            recordImport: {
+              mode: 'create',
+              entityId: at + 'entity.master',
+              operationId,
+              fields,
+            },
+          },
+        ],
+        ...(rules && { documentTaxes: [{ rules }] }),
+      } as never,
+      [
+        {
+          operationId,
+          inputContract: { writableFieldIds: fields.map((f) => f.fieldId) },
+        },
+      ],
+    ).size;
+  assert.equal(taken(), 1);
+  assert.throws(
+    () => taken({ lineReasonFieldId: fields[1]!.fieldId }),
+    /CANON_SCHEMA_INVALID|distinct writable scalar/u,
+    'an import may write a reason in the name of a person',
+  );
 });

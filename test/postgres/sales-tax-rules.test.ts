@@ -371,11 +371,26 @@ test(
         );
 
         await t.test(
-          "a person's code and reason stay when the price changes and the button is pressed again: 110.00, not 154.00",
+          "a person's code and reason stay when the button drafts 1,000.00 again as 1,100.00: tax 110.00, not 154.00",
           async () => {
-            const on = await billed('Place 2');
+            // Two weeks and two days are 1,000.00, one day more is 1,100.00.
+            const on = await hire(RULED_HIRES, AGREED, 90, party);
+            await rules.change(HIRE_TYPE, on.recordId, {
+              [HANDED_OVER]: 'Place 2',
+            });
+            const own = await review(on, ['100', '400', '1100', '10'], 'own');
+            const saved = await on.post(
+              controls(own.html, 'confirmationGrant'),
+            );
+            assert.equal(saved.status, 303, words(saved.html));
+            await publishedEarlier({ pool });
+            await on.out(16 * DAY);
+            await on.elapsed(20 * DAY);
+            await on.generate();
+            const bill = (await on.lines())[0]!.invoice;
+            await books.date(bill, DATE);
             const chosen = async () => {
-              const rent = (await rules.drafted(on.bill))[1]!;
+              const rent = (await rules.drafted(bill))[1]!;
               const values = await tax.stored(`${INVOICE}_lines`, rent.id);
               return [
                 rent.id,
@@ -388,12 +403,9 @@ test(
             await rules.change(`${INVOICE}_lines`, first as string, {
               [lineField('reason_for_another_tax_code')]: 'Agreed in writing',
             });
-            const own = await review(on, ['100', '400', '1100', '10'], 'own');
-            const saved = await on.post(
-              controls(own.html, 'confirmationGrant'),
-            );
-            assert.equal(saved.status, 303, words(saved.html));
-            await publishedEarlier({ pool });
+            assert.match(await said(bill), /Total CAD 1,?200\.00/u);
+            await on.correct({ end: DAY });
+            await on.elapsed(40 * DAY);
             await on.generate();
             const [now, ...kept] = await chosen();
             assert.notEqual(now, first, 'the line was not drafted again');
@@ -402,8 +414,8 @@ test(
               ['ONLY-A', 'Agreed in writing'],
               'a chosen code was lost when the button was pressed again',
             );
-            await issue(on.bill);
-            assert.deepEqual((await figures(on.bill)).slice(0, 3), [
+            await issue(bill);
+            assert.deepEqual((await figures(bill)).slice(0, 3), [
               '1210.00',
               '110.00',
               '1320.00',
