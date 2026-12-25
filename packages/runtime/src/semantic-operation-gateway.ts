@@ -865,7 +865,7 @@ export interface SemanticOperationExecutor {
     }[];
   }): Promise<'new' | 'done'>;
   /** DROP-SHIP-1: the two halves of this press, or null for an ordinary one.
-   * `open`: inside the press's own transaction, everything both halves touch
+   * `open`: inside the press's own unit of work, everything both halves touch
    * is locked first; `done` says that this very press was carried out before. */
   readPairedPress?(request: {
     readonly view: IssuedRequestRuntimeView;
@@ -4868,7 +4868,7 @@ export class SemanticOperationGateway {
   }
 
   /**
-   * DROP-SHIP-1: both halves in one transaction, each through the call its own
+   * DROP-SHIP-1: both halves in one unit of work, each through the call its own
    * button makes: the right, the review and the receipt of that operation. What
    * they show together is what the person's yes binds; anything else undoes
    * all of it. With `shown` the same run is undone whole, for the review.
@@ -4973,12 +4973,12 @@ export class SemanticOperationGateway {
             return;
           }
           const id = step.do === 'pressed' ? operationId : step.operationId;
-          const source = step.do === 'pressed' ? recordId : made;
-          if (!source) throw new SemanticOperationExecutionFailedError();
+          const from = step.do === 'pressed' ? recordId : made;
+          if (!from) throw new SemanticOperationExecutionFailedError();
           const { review } = await this.prepareIssueConfirmation(
             asker,
             id,
-            source,
+            from,
             company,
             undefined,
             undefined,
@@ -6150,7 +6150,7 @@ function assertClosedOperationArguments(
   )
     for (const key of LINE_STOCK_PUT_BACK_KEYS) admitted.add(key);
   // DROP-SHIP-1: the slip, or the Put back, that is one half of a delivery. The
-  // executor asks the database whether the other half belongs to this press.
+  // executor asks where they are kept whether the other half belongs to this press.
   if (
     definition.effect.kind === 'registeredCapabilityEffect' &&
     definition.effect.capability.targetId === LINE_STOCK_DRAFT_CAPABILITY &&
