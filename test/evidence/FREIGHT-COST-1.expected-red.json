@@ -125,7 +125,7 @@
     {
       "name": "late-cost-undo-closed-month",
       "claim": "An undo dated in a closed month is refused in its own words, before anything is written.",
-      "file": "db/migrations/0261_stock_cost_additions.sql",
+      "file": "db/migrations/0299_stock_differences.sql",
       "original": "IF books.closed_through IS NOT NULL AND undone<=books.closed_through THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -142,7 +142,7 @@
     {
       "name": "late-cost-undo-after-leaving",
       "claim": "A cost is not undone while stock that took a part of it is out.",
-      "file": "db/migrations/0261_stock_cost_additions.sql",
+      "file": "db/migrations/0299_stock_differences.sql",
       "original": "<-m.quantity_delta) THEN\n    RAISE EXCEPTION 'stockCost.stockLeftSince'; END IF;",
       "replacement": "<-m.quantity_delta) AND false THEN\n    RAISE EXCEPTION 'stockCost.stockLeftSince'; END IF;",
       "test": {
@@ -194,7 +194,7 @@
     {
       "name": "late-cost-relief-carries",
       "claim": "A take after the cost relieves its part of the added cents.",
-      "file": "db/migrations/0261_stock_cost_additions.sql",
+      "file": "db/migrations/0299_stock_differences.sql",
       "original": "FROM platform.stock_cost_shares s JOIN demand d ON d.item_id=s.item_id",
       "replacement": "FROM platform.stock_cost_shares s JOIN demand d ON d.item_id=s.item_id AND false",
       "test": {
@@ -592,7 +592,7 @@
     {
       "name": "late-cost-undo-day",
       "claim": "A cost taken out after its goods went and came back is dated when they were back, never on a day the stock account needs it.",
-      "file": "db/migrations/0261_stock_cost_additions.sql",
+      "file": "db/migrations/0299_stock_differences.sql",
       "original": "SELECT greatest(a.accounting_date,max(b.day)) INTO undone",
       "replacement": "SELECT greatest(a.accounting_date,max(a.accounting_date)) INTO undone",
       "test": {
@@ -680,7 +680,7 @@
     {
       "name": "late-cost-undo-leaves-less",
       "claim": "An undo is refused when what is left would be worth less than nothing.",
-      "file": "db/migrations/0261_stock_cost_additions.sql",
+      "file": "db/migrations/0299_stock_differences.sql",
       "original": "stock_cost_lowest(c,z.item_id,undone)<z.added) THEN",
       "replacement": "stock_cost_lowest(c,z.item_id,undone)<z.added AND false) THEN",
       "test": {
@@ -792,7 +792,7 @@
     {
       "name": "late-cost-undo-waits",
       "claim": "A cost is not taken out while goods that brought it back wait for the books.",
-      "file": "db/migrations/0261_stock_cost_additions.sql",
+      "file": "db/migrations/0299_stock_differences.sql",
       "original": "IF north_star_internal.stock_cost_waiting(c,ARRAY(SELECT s.item_id FROM",
       "replacement": "IF false AND north_star_internal.stock_cost_waiting(c,ARRAY(SELECT s.item_id FROM",
       "test": {
@@ -887,7 +887,7 @@
     {
       "name": "late-cost-merged-said",
       "claim": "A cost that went along with a merged part is said to be merged, not to have left.",
-      "file": "db/migrations/0261_stock_cost_additions.sql",
+      "file": "db/migrations/0299_stock_differences.sql",
       "original": "THEN\n    RAISE EXCEPTION 'stockCost.mergedSince'; END IF;",
       "replacement": "AND false THEN\n    RAISE EXCEPTION 'stockCost.mergedSince'; END IF;",
       "test": {
@@ -921,7 +921,7 @@
     {
       "name": "late-cost-digest-withheld",
       "claim": "The code that binds an undo is not made from a figure that is withheld.",
-      "file": "db/migrations/0261_stock_cost_additions.sql",
+      "file": "db/migrations/0299_stock_differences.sql",
       "original": "sha256(convert_to((plan-'stocked')::text",
       "replacement": "sha256(convert_to(plan::text",
       "test": {

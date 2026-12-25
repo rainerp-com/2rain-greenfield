@@ -1,0 +1,555 @@
+import { randomUUID } from 'node:crypto';
+
+import type { Pool } from 'pg';
+
+import {
+  parseStockDifferenceInput,
+  STATED_COST,
+  STOCK_DIFFERENCE_INPUT,
+  type StatedStockCost,
+  type StockDifferenceInput,
+} from '../../canonical-model/src/stock-difference.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type ImmutableJsonValue,
+} from '../../runtime/src/request-runtime-view.js';
+import type {
+  RegisteredCapabilityOperationExecutionRequest,
+  TaskStepPreview,
+  TaskStepPreviewRequest,
+} from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  SEMANTIC_QUERY_REQUEST_VERSION,
+  SemanticQueryPolicyDeniedError,
+} from '../../runtime/src/semantic-query-gateway.js';
+import type { PostgresCapabilityOperationExecutorContext } from './capability-operation-executor-factory.js';
+import { approvalRequired } from './document-stock.js';
+import { InventoryPostingError } from './inventory-posting-error.js';
+import { getOf } from './line-stock-position-read.js';
+import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import { stockInBooks } from './record-merge-carry.js';
+import { reservedFor, reservedForWords } from './reserved-unit-refusal.js';
+import { withTrustedRequestTransaction } from './request-context.js';
+import type { LegacyStockApproval } from './stock-accounting-approval.js';
+
+/**
+ * COUNT-BOOKS-1: a count, scrap or damage in a company that keeps its stock in
+ * the books. The database (0299 `stock_difference_*`) values and books it;
+ * this file asks it what a document would book, in words, before the yes, and
+ * hands the yes over. In any other company every function here answers null
+ * and the document posts exactly as it always did.
+ */
+export type DifferenceEffect = 'adjustment' | 'correction' | 'count';
+export interface DifferenceDocument {
+  readonly company: string;
+  readonly effect: DifferenceEffect;
+  readonly entityId: string;
+  /** The instant the movements are effective at; null: when it is posted. */
+  readonly effectiveAt: string | null;
+  readonly countedAt?: string;
+  /** Takes back an earlier count whole: nothing is valued anew. */
+  readonly reversal: boolean;
+  readonly opening: boolean;
+  readonly lines: readonly {
+    readonly id: string;
+    readonly number: string;
+    readonly itemId: string;
+    readonly locationId: string;
+    readonly unitId: string;
+    readonly quantity: string;
+    readonly trackingNumber: string | null;
+  }[];
+}
+
+const OPENING =
+  'This company keeps its stock in the books, so opening stock cannot be entered as an adjustment. Nothing was changed.';
+
+const SENTENCES: Readonly<Record<string, string>> = {
+  'stockDifference.notOpen':
+    'This company keeps its stock in the books. Posting counts and stock adjustments into the books is not open here yet. Nothing was changed. The owner can ask whoever set this system up to open it.',
+  'stockDifference.unread':
+    'Nobody has read yet what this would book, so nothing was posted and stock did not change. Open the document and press Post there: it shows the figures first.',
+  'stockDifference.noAccount':
+    'This company keeps its stock in the books and has no account for stock differences yet, so nothing was posted and stock did not change. On the company page, use Put account to add one of the kind stock_differences, for example 5200 Stock differences.',
+  'stockDifference.manyAccounts':
+    'This company has more than one active account for stock differences, so nothing was posted and stock did not change. On the company page, use Put account to switch off all but one.',
+  'stockDifference.costNeeded':
+    'Something was found that has no known cost, so nothing was posted and stock did not change. Open Post again and enter what one costs.',
+  'stockDifference.costInvalid':
+    'A cost is a number with at most six decimals and a currency this company can book. Nothing was changed.',
+  'stockDifference.costKnown':
+    'A product that had no known cost has one now. Nothing was changed. Review the figures again.',
+  'stockDifference.changed':
+    'What this would book changed since you read it. Nothing was changed. Review the figures again.',
+  'stockDifference.costUnknown':
+    'The cost of a missing product is not known exactly: an earlier movement of it still waits for the books, or it was bought in two currencies. Nothing was posted and stock did not change.',
+  'stockDifference.currencies':
+    'The products on this document are kept in different currencies, and one entry has one currency. Nothing was posted and stock did not change. Use one document for each currency.',
+  'stockDifference.costRight':
+    'Something was found that has no known cost, and only a person who may see what items cost can state one. Nothing was posted and stock did not change. Ask somebody with that right to post this.',
+  'stockDifference.leftSince':
+    'Stock that was found on this count has left since, so the count cannot be reversed. Nothing was changed. Count these products again instead.',
+};
+
+/** The database's refusal in words, or null when it is not one of these. */
+export function stockDifferenceSentence(message: string): string | null {
+  const closed =
+    /^stockDifference\.closed: (\d{4}-\d{2}-\d{2}) (\d{4}-\d{2}-\d{2})$/u.exec(
+      message,
+    );
+  const currency = /^stockDifference\.otherCurrency: ([A-Z or]+)$/u.exec(
+    message,
+  );
+  if (currency)
+    return `This product is kept in ${currency[1]!}, so what one costs has to be stated in ${currency[1]!}. Nothing was posted and stock did not change.`;
+  if (closed)
+    return `This would be booked on ${closed[1]!}, and the books are closed through ${closed[2]!}. Nothing was posted and stock did not change. Reopen the month, or count again on an open day.`;
+  return SENTENCES[message] ?? null;
+}
+
+const refusal = (sentence: string) =>
+  new InventoryPostingError('INVENTORY_STOCK_ACCOUNTING_REFUSED', sentence, {
+    sentence,
+  });
+
+const inBooks = (
+  context: PostgresCapabilityOperationExecutorContext,
+  request: Pick<TaskStepPreviewRequest, 'context'>,
+  company: string,
+) =>
+  withTrustedRequestTransaction(context.pool, request.context, (client) =>
+    withModuleRuntimeRole(client, () => stockInBooks(client, company)),
+  );
+export const companyKeepsStockInBooks = inBooks;
+
+/** The person's yes for one document, or undefined outside the books. */
+export async function differenceApproval(
+  context: PostgresCapabilityOperationExecutorContext,
+  request: RegisteredCapabilityOperationExecutionRequest,
+  document: DifferenceDocument,
+): Promise<LegacyStockApproval> {
+  const said = parseStockDifferenceInput(
+    (request.input as Readonly<Record<string, unknown>>)[
+      STOCK_DIFFERENCE_INPUT
+    ],
+  );
+  if (!said)
+    throw new InventoryPostingError(
+      'INVENTORY_POSTING_INPUT_INVALID',
+      'the figures confirmed with this document are malformed',
+    );
+  if (!(await inBooks(context, request, document.company))) {
+    if (Object.keys(said).length)
+      throw new InventoryPostingError(
+        'INVENTORY_POSTING_INPUT_INVALID',
+        'this company books no stock differences',
+      );
+    return undefined;
+  }
+  if (document.opening) throw refusal(OPENING);
+  // Throws unless this very input was confirmed by this person. The stored yes
+  // names that confirmation. Its own key is new for each try: a count is booked
+  // at the instant of the try, so a second one is not the first one again.
+  const confirmationId = context.verifyConfirmation?.(
+    request.view,
+    request.definition,
+    request.input,
+    request.confirmationGrant ?? null,
+  );
+  if (!confirmationId || !context.approvalPool) return approvalRequired();
+  return {
+    lineSetDigest: undefined,
+    grantId: randomUUID(),
+    confirmationId,
+    issuer: context.approvalPool,
+    operationId: request.definition.operationId,
+    fence: request.view.pointer.fence,
+    binding: {
+      bindingVersion: 'stockAccounting/v1',
+      familyId: document.entityId,
+      effect: document.effect,
+      assetRole: 'northstar.ledger:role.inventory_asset',
+      counterRole: 'northstar.ledger:role.stock_differences',
+    },
+    difference: said,
+  };
+}
+
+/** The refusals of the posting itself that a counter has to act on, naming the
+ * product where the kernel named it. Anything else stays as it is. */
+export async function differenceRefusal(
+  error: unknown,
+  document: DifferenceDocument,
+  nameOf: (itemId: string) => Promise<string>,
+  holders: (error: InventoryPostingError) => Promise<string>,
+): Promise<unknown> {
+  if (!(error instanceof InventoryPostingError) || error.details.sentence)
+    return error;
+  const counts = document.effect !== 'adjustment';
+  const again = counts
+    ? 'Press Return to counting, count what moved again, then review and post.'
+    : 'Set its date and time to now and post it again.';
+  const { itemId, trackingNumber } = error.details;
+  const line = document.lines.find(
+    (l) =>
+      l.itemId === itemId &&
+      (!trackingNumber ||
+        !l.trackingNumber ||
+        l.trackingNumber === trackingNumber),
+  );
+  const named = async () =>
+    line
+      ? `Line ${line.number}, ${await nameOf(line.itemId)}${trackingNumber ? ` number ${trackingNumber}` : ''}`
+      : 'A product';
+  const sentence =
+    error.details.reason === 'costOrder' ||
+    error.code === 'INVENTORY_COUNT_EXPECTED_STALE'
+      ? `Stock of a product on this document moved ${counts ? 'at this place after it was counted' : 'after the time it states'}. Nothing was posted and stock did not change. ${again}`
+      : error.code === 'FULFILLMENT_RESERVATION_SHORTAGE'
+        ? `${await named()}: fewer would be left than are held for ${await holders(error)}. Nothing was posted and stock did not change. Let go of that first, then post again.`
+        : error.code === 'INVENTORY_STOCK_ACCOUNTING_REFUSED'
+          ? error.message.slice(error.code.length + 2)
+          : null;
+  return sentence
+    ? new InventoryPostingError(error.code, sentence, {
+        ...error.details,
+        sentence,
+      })
+    : error;
+}
+
+interface Previewed {
+  readonly account: { readonly code: string; readonly name: string };
+  readonly needed: readonly string[];
+  readonly currency: string | null;
+  /** By line that needs a cost: the one currency its product has. */
+  readonly currencies: Readonly<Record<string, string>>;
+  readonly day: string;
+  readonly mayState: boolean;
+  readonly withheld?: true;
+  readonly digest?: string;
+  readonly lines?: Readonly<
+    Record<string, { currency: string; scale: number; minor: string }>
+  >;
+}
+
+const money = (minor: bigint, scale: number, currency: string) => {
+  const digits = (minor < 0n ? -minor : minor)
+    .toString()
+    .padStart(scale + 1, '0');
+  const cents = scale ? '.' + digits.slice(-scale) : '';
+  return `${currency} ${minor < 0n ? '-' : ''}${scale ? digits.slice(0, -scale) : digits}${cents}`;
+};
+
+/** "3.25", or "CAD 3.25" where the company books in more than one currency. */
+function statedCost(
+  typed: string,
+  currency: string | null,
+): StatedStockCost | null {
+  const match = /^(?:([A-Za-z]{3})\s+)?(\S+)$/u.exec(typed.trim());
+  const code = match?.[1]?.toUpperCase() ?? currency;
+  return match && code && STATED_COST.test(match[2]!)
+    ? { unitCost: match[2]!, currency: code }
+    : null;
+}
+
+/** What Post would book, for the page that asks for the yes. */
+export async function previewDifference(
+  context: PostgresCapabilityOperationExecutorContext,
+  request: Omit<TaskStepPreviewRequest, 'recordId' | 'expectedRevision'>,
+  document: DifferenceDocument,
+  nameOf: (itemId: string) => Promise<string>,
+  holders: (error: InventoryPostingError) => Promise<string>,
+  translate: (error: unknown) => unknown,
+): Promise<TaskStepPreview | null> {
+  if (!(await inBooks(context, request, document.company))) return null;
+  if (document.opening) return { kind: 'refused', message: OPENING };
+  const different = document.lines.filter(
+    (l) => !/^-?0(?:\.0+)?$/u.test(l.quantity),
+  );
+  const names = new Map<string, string>();
+  for (const { itemId } of different)
+    if (!names.has(itemId)) names.set(itemId, await nameOf(itemId));
+  const label = (line: DifferenceDocument['lines'][number]) =>
+    names.get(line.itemId)! +
+    (line.trackingNumber === null ? '' : ` ${line.trackingNumber}`);
+  const quantity = (line: DifferenceDocument['lines'][number]) =>
+    `${line.quantity.startsWith('-') ? '' : '+'}${line.quantity} ${line.unitId}`;
+  const ask = (
+    stated: Readonly<Record<string, StatedStockCost>>,
+    lines = document.lines,
+  ) =>
+    withTrustedRequestTransaction(
+      context.pool,
+      request.context,
+      async (client) =>
+        (
+          await client.query<{ preview: Previewed | null }>(
+            'SELECT platform.stock_difference_preview($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb) AS preview',
+            [
+              request.view.release.releaseId,
+              request.view.pointer.fence,
+              request.definition.operationId,
+              document.company,
+              document.entityId,
+              document.effectiveAt ?? context.currentInstant(),
+              JSON.stringify(
+                lines.map((l) => ({
+                  line: l.id,
+                  item: l.itemId,
+                  location: l.locationId,
+                  unit: l.unitId,
+                  quantity: l.quantity,
+                })),
+              ),
+              JSON.stringify(stated),
+            ],
+          )
+        ).rows[0]!.preview,
+    );
+  /** A refusal of the database in words; anything else is thrown on. */
+  const said = async (error: unknown): Promise<TaskStepPreview> => {
+    const refused = await differenceRefusal(
+      translate(error),
+      document,
+      nameOf,
+      holders,
+    );
+    if (refused instanceof InventoryPostingError && refused.details.sentence)
+      return { kind: 'refused', message: refused.details.sentence };
+    throw error;
+  };
+  if (document.reversal) {
+    // Asked with no lines: whether it is open here and has its account.
+    try {
+      if (!(await ask({}, []))) return null;
+    } catch (error) {
+      return said(error);
+    }
+    return {
+      kind: 'preview',
+      summary:
+        'This takes back the entry of the count it reverses, to the cent, on the same accounts.',
+      columns: ['Line', 'Product', 'Difference'],
+      rows: different.map((l) => [l.number, label(l), quantity(l)]),
+    };
+  }
+  let preview: Previewed | null;
+  const foundCosts: Record<string, StatedStockCost> = {};
+  try {
+    preview = await ask({});
+    if (!preview) return null;
+    if (preview.needed.length) {
+      const { currencies } = preview;
+      const currencyOf = (line: string) =>
+        currencies[line] ?? preview!.currency;
+      const asked = document.lines.filter((l) =>
+        preview!.needed.includes(l.id),
+      );
+      if (!preview.mayState)
+        return {
+          kind: 'refused',
+          message: `${asked.map((l) => `Line ${l.number}, ${label(l)}, was found and has no known cost.`).join(' ')} Only a person who may see what items cost can state one: ask somebody with that right to post this. Until then it waits. Nothing was posted and stock did not change.`,
+        };
+      const asks = asked.map((l) => ({
+        id: l.id,
+        label: `Line ${l.number} · ${label(l)} · ${quantity(l)} found, no known cost · what one costs${currencyOf(l.id) ? ` in ${currencyOf(l.id)!}` : ', with its currency, such as CAD 3.25'}`,
+      }));
+      const missing: string[] = [];
+      for (const line of asked) {
+        const typed = request.answers?.[line.id]?.trim() ?? '';
+        const currency = currencyOf(line.id);
+        const cost = statedCost(typed, currency);
+        if (cost) foundCosts[line.id] = cost;
+        else
+          missing.push(
+            typed
+              ? !currency && STATED_COST.test(typed)
+                ? `Line ${line.number}, ${label(line)}: “${typed}” needs its currency, such as CAD ${typed}.`
+                : `Line ${line.number}, ${label(line)}: “${typed}” is not a cost.`
+              : `Line ${line.number}, ${label(line)}, was found and has no known cost.`,
+          );
+      }
+      if (missing.length)
+        return {
+          kind: 'refused',
+          message: `${missing.join(' ')} This waits until somebody gives it a cost: open Post again and enter what one costs. Nothing was posted and stock did not change.`,
+          asks,
+        };
+      preview = (await ask(foundCosts))!;
+    }
+  } catch (error) {
+    return said(error);
+  }
+  const account = `${preview.account.code} ${preview.account.name}`;
+  const amounts = preview.lines ?? {};
+  const total = (sign: 1n | -1n) =>
+    Object.values(amounts).reduce((sum, { minor }) => {
+      const cents = BigInt(minor) * sign;
+      return cents > 0n ? sum + cents : sum;
+    }, 0n);
+  const [first] = Object.values(amounts);
+  const sums = first && {
+    out: money(total(-1n), first.scale, first.currency),
+    in: money(total(1n), first.scale, first.currency),
+  };
+  const less = different.some((l) => l.quantity.startsWith('-'));
+  const more = different.some((l) => !l.quantity.startsWith('-'));
+  const summary = !different.length
+    ? 'Nothing is different, so no entry is booked.'
+    : [
+        less &&
+          `${sums ? sums.out : 'The cost of what is gone'} goes from Inventory to ${account}.`,
+        more &&
+          `${sums ? sums.in : 'The cost of what was found'} goes from ${account} to Inventory.`,
+        preview.withheld && 'The amounts are not shown to you.',
+        document.countedAt
+          ? `Counted ${document.countedAt.slice(0, 16).replace('T', ' ')} UTC, booked on the day you post it.`
+          : `Booked on ${preview.day}, the day this document states.`,
+      ]
+        .filter(Boolean)
+        .join(' ');
+  const input: StockDifferenceInput = {
+    ...(Object.keys(foundCosts).length && { foundCosts }),
+    ...(preview.digest && { digest: preview.digest }),
+  };
+  return {
+    kind: 'preview',
+    summary,
+    columns: [
+      'Line',
+      'Product',
+      'Difference',
+      ...(preview.withheld ? [] : ['Inventory changes by']),
+    ],
+    rows: different.map((l) => {
+      const amount = amounts[l.id];
+      return [
+        l.number,
+        label(l),
+        quantity(l),
+        ...(preview.withheld
+          ? []
+          : [
+              amount
+                ? money(BigInt(amount.minor), amount.scale, amount.currency)
+                : '—',
+            ]),
+      ];
+    }),
+    ...(Object.keys(input).length && {
+      carries: {
+        [STOCK_DIFFERENCE_INPUT]: input as unknown as ImmutableJsonValue,
+      },
+    }),
+  };
+}
+
+/** Who holds the stock in the way, as this person's own reads name them. */
+export const stockHolders =
+  (
+    context: PostgresCapabilityOperationExecutorContext,
+    view: TaskStepPreviewRequest['view'],
+    company: string,
+  ) =>
+  async (error: InventoryPostingError) =>
+    reservedForWords(
+      await reservedFor(context.queryGateway, view, company, error),
+    );
+
+/** A product's name as this person's own reads show it. */
+export const productNames =
+  (
+    context: Pick<PostgresCapabilityOperationExecutorContext, 'queryGateway'>,
+    view: TaskStepPreviewRequest['view'],
+    entityId: string,
+  ) =>
+  async (itemId: string): Promise<string> => {
+    const ns = entityId.split(':')[0]!;
+    try {
+      const read = await context.queryGateway.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: getOf(`${ns}:entity.item`),
+        arguments: { recordId: itemId, includeArchived: true },
+      });
+      const name = read.records[0]?.values[`${ns}:field.item_name`];
+      return typeof name === 'string' && name ? name : 'a product';
+    } catch (error) {
+      if (error instanceof SemanticQueryPolicyDeniedError)
+        return 'a product you may not open';
+      throw error;
+    }
+  };
+
+/**
+ * What a posted count or stock document booked, for its own page: sentences,
+ * and none outside the books. The entry, the amounts and a cost somebody
+ * stated only for a person who may read what items cost.
+ */
+export function stockDifferenceRead(
+  pool: Pool,
+  queryGateway: PostgresCapabilityOperationExecutorContext['queryGateway'],
+) {
+  return async (
+    view: TaskStepPreviewRequest['view'],
+    company: string,
+    entityId: string,
+    recordId: string,
+  ): Promise<readonly string[]> => {
+    const booked = await withTrustedRequestTransaction(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      async (client) =>
+        (
+          await client.query<{
+            booked: {
+              readonly bookedOn: string;
+              readonly countedOn: string | null;
+              readonly withheld?: true;
+              readonly entry?: number | null;
+              readonly by?: string | null;
+              readonly lines?: readonly {
+                readonly line: string;
+                readonly item: string;
+                readonly quantity: string;
+                readonly currency: string;
+                readonly scale: number;
+                readonly minor: string;
+                readonly stated: StatedStockCost | null;
+              }[];
+            } | null;
+          }>(
+            'SELECT platform.stock_difference_read($1,$2,$3,$4,$5,$6) AS booked',
+            [
+              view.release.releaseId,
+              view.pointer.fence,
+              `${entityId.replace(':entity.', ':query.')}_get`,
+              company,
+              entityId,
+              recordId,
+            ],
+          )
+        ).rows[0]!.booked,
+    );
+    if (!booked) return [];
+    const counted = booked.countedOn ? `; counted on ${booked.countedOn}` : '';
+    if (booked.withheld)
+      return [
+        `Its difference was booked on ${booked.bookedOn}${counted}. The amounts are not shown to you.`,
+      ];
+    const nameOf = productNames({ queryGateway }, view, entityId);
+    const lines: string[] = [];
+    for (const line of booked.lines ?? []) {
+      const { stated } = line;
+      lines.push(
+        `Line ${line.line}, ${await nameOf(line.item)}: ${line.quantity.startsWith('-') ? '' : '+'}${line.quantity}, ${money(BigInt(line.minor), line.scale, line.currency)}.${stated ? ` The cost of ${stated.currency} ${stated.unitCost} each was stated by ${booked.by ?? 'the person who posted it'}.` : ''}`,
+      );
+    }
+    return [
+      booked.entry
+        ? `Its difference was booked on ${booked.bookedOn} as journal entry ${String(booked.entry)}${counted}.`
+        : `It was posted on ${booked.bookedOn}${counted}, and there was nothing to book.`,
+      ...lines,
+    ];
+  };
+}

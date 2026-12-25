@@ -1,7 +1,19 @@
 import { canonicalizeAndHash } from '@north-star/canonical-model';
 import { reviewsStockTransfer } from '../../canonical-model/src/stock-accounting.js';
 import { approvalRequired, unavailable } from './document-stock.js';
-import { legacyStockApproval } from './stock-accounting-approval.js';
+import {
+  legacyStockApproval,
+  type LegacyStockApproval,
+} from './stock-accounting-approval.js';
+import {
+  companyKeepsStockInBooks,
+  differenceApproval,
+  differenceRefusal,
+  previewDifference,
+  productNames,
+  stockHolders,
+  type DifferenceDocument,
+} from './stock-difference.js';
 import { DocumentStockExecutor } from './document-stock-executor.js';
 import { legacyInventoryRoute } from '../../canonical-model/src/inventory-document-posting.js';
 import {
@@ -21,6 +33,8 @@ import {
   type RegisteredCapabilityOperationExecutor,
   type RegisteredCapabilityOperationDefinition,
   type SemanticOperationResultEnvelope,
+  type TaskStepPreview,
+  type TaskStepPreviewRequest,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   SEMANTIC_QUERY_REQUEST_VERSION,
@@ -36,6 +50,7 @@ import {
   INVENTORY_POSTING_DEPENDENCY_SET_ROOT,
   InventoryPostingError,
   PostgresInventoryPostingService,
+  translateInventoryPostingError,
   type InventoryAdjustmentPostingCommandV1,
   type InventoryTransferPostingCommandV1,
 } from './inventory-posting-service.js';
@@ -170,8 +185,16 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
     );
     assertDocumentSource(draft, request.recordId);
     assertDocumentLines(draft);
+    // COUNT-BOOKS-1: a release that reviews its transfers reviews an adjustment
+    // the same way; in the books that review is what the adjustment books.
+    const books =
+      draft.kind === 'adjustment'
+        ? await this.#previewed(request, this.#adjusted(draft))
+        : null;
+    const figures = books?.kind === 'preview' ? books : null;
     return {
       input: {
+        ...figures?.carries,
         recordId: request.recordId,
         expectedRevision: draft.currentRevision,
         arguments: {
@@ -193,12 +216,39 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
         l.quantity,
         l.unitId,
       ]),
+      // Refused: the review says why, and Post refuses it again.
+      ...(books?.kind === 'refused' && {
+        summary: books.asks
+          ? 'Something on this document was found and has no known cost, and this review has no place to type one. Enter the product on a stock count instead: its Post asks what one costs. Nothing was posted and stock did not change.'
+          : books.message,
+      }),
+      ...(figures && {
+        summary: figures.summary,
+        columns: figures.columns,
+        rows: figures.rows,
+      }),
     };
+  }
+
+  #previewed(
+    request: Omit<TaskStepPreviewRequest, 'recordId' | 'expectedRevision'>,
+    document: DifferenceDocument,
+  ) {
+    return previewDifference(
+      this.context,
+      request,
+      document,
+      productNames(this.context, request.view, document.entityId),
+      stockHolders(this.context, request.view, document.company),
+      translateInventoryPostingError,
+    );
   }
 
   async #readDraft(
     request:
-      RegisteredCapabilityOperationAuthorizationRequest | IssueReviewRequest,
+      | RegisteredCapabilityOperationAuthorizationRequest
+      | IssueReviewRequest
+      | Omit<TaskStepPreviewRequest, 'recordId' | 'expectedRevision'>,
     record: string,
     company: string,
   ) {
@@ -445,22 +495,28 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
             command: adjustmentCommand(request, input, draft),
           } as const);
     const actor = await this.context.actorIssuer.issue(request.context);
-    const posted =
+    // COUNT-BOOKS-1: scrap, damage or something found, in the books.
+    const difference =
+      command.kind === 'adjustment' ? this.#adjusted(draft) : null;
+    const post = async () =>
       command.kind === 'transfer'
-        ? await this.#posting.postTransfer(
+        ? this.#posting.postTransfer(
             request.context,
             actor,
             command.command,
             request.view.pointer,
             legacyStockApproval(this.context, request),
           )
-        : await this.#posting.postAdjustment(
+        : this.#posting.postAdjustment(
             request.context,
             actor,
             command.command,
             request.view.pointer,
-            legacyStockApproval(this.context, request),
+            await this.#approval(request, difference!),
           );
+    const posted = await (difference
+      ? post().catch(this.#refusedDifference(request, difference))
+      : post());
     let readBack;
     try {
       readBack = await this.context.queryGateway.invoke(request.view, {
@@ -481,6 +537,151 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
       throw inputError('the posted transaction did not read back exactly');
     }
     return postingResult(request, posted, record);
+  }
+
+  /** The yes: for the books where this company keeps its stock there, else
+   * whatever the release itself declares, as before. */
+  async #approval(
+    request: RegisteredCapabilityOperationExecutionRequest,
+    document: DifferenceDocument,
+  ): Promise<LegacyStockApproval> {
+    const declared = legacyStockApproval(this.context, request);
+    const difference = await differenceApproval(
+      this.context,
+      request,
+      document,
+    );
+    return difference
+      ? { ...difference, lineSetDigest: declared?.lineSetDigest }
+      : declared;
+  }
+
+  #counted(count: HydratedStockCount): DifferenceDocument {
+    return {
+      company: count.legalEntityId,
+      effect: count.kind === 'initial' ? 'count' : 'correction',
+      entityId: this.#count!.count.entityId,
+      effectiveAt: null,
+      countedAt: count.countedAt,
+      reversal: count.kind === 'reversal',
+      opening: false,
+      lines: count.lines.map((line) => ({
+        id: line.stockCountLineId,
+        number: line.lineNumber,
+        itemId: line.itemId,
+        locationId: count.locationId,
+        unitId: line.unitId,
+        quantity: line.varianceQuantity,
+        trackingNumber: line.trackingNumber,
+      })),
+    };
+  }
+
+  #adjusted(draft: HydratedAdjustmentDraft): DifferenceDocument {
+    return {
+      company: draft.legalEntityId,
+      effect: 'adjustment',
+      entityId: this.#binding.transaction.entityId,
+      effectiveAt: requiredInstant(
+        draft.values[
+          fieldId(draft.values, 'inventory_transaction_effective_at')
+        ],
+        'effectiveAt',
+      ),
+      reversal: false,
+      opening: isOpening(draft),
+      lines: adjustmentLines(draft).map((line) => ({
+        id: line.transactionLineId,
+        number: line.sourceLine,
+        itemId: line.itemId,
+        locationId: line.locationId,
+        unitId: line.unitId,
+        quantity: line.quantityDelta,
+        trackingNumber:
+          'trackingNumber' in line ? (line.trackingNumber ?? null) : null,
+      })),
+    };
+  }
+
+  /** COUNT-BOOKS-1: in the books, a refusal says what to do. Elsewhere every
+   * refusal stays what it was. */
+  #refusedDifference(
+    request: RegisteredCapabilityOperationExecutionRequest,
+    document: DifferenceDocument,
+  ) {
+    return async (error: unknown): Promise<never> => {
+      throw (await companyKeepsStockInBooks(
+        this.context,
+        request,
+        document.company,
+      ).catch(() => false))
+        ? await differenceRefusal(
+            error,
+            document,
+            productNames(this.context, request.view, document.entityId),
+            stockHolders(this.context, request.view, document.company),
+          )
+        : error;
+    };
+  }
+
+  /** COUNT-BOOKS-1: what Post of a count or adjustment would book; null
+   * outside the books and for every other command. */
+  async previewTaskStep(
+    request: TaskStepPreviewRequest,
+  ): Promise<TaskStepPreview | null> {
+    const route = postingRoute(request, this.#binding, this.#count);
+    let document: DifferenceDocument;
+    let revision: number;
+    if (route === 'post') {
+      const count = await hydrateStockCount(
+        this.context,
+        this.#count!,
+        request.context,
+        request.recordId,
+      );
+      if (count.state !== this.#count!.states.reviewed) return null;
+      revision = count.currentRevision;
+      document = this.#counted(count);
+    } else if (route === 'document') {
+      const draft = await this.#readDraft(
+        request,
+        request.recordId,
+        request.company,
+      );
+      if (draft.kind !== 'adjustment') return null;
+      assertDocumentLines(draft);
+      revision = draft.currentRevision;
+      document = this.#adjusted(draft);
+    } else return null;
+    if (
+      document.company !== request.company ||
+      revision !== request.expectedRevision
+    )
+      return null;
+    return this.#previewed(request, document);
+  }
+
+  /** COUNT-BOOKS-1: a count or an adjustment of a company with stock in its
+   * books; a transfer books nothing. A document that does not exist yet may
+   * become either, so it counts as one that does. */
+  async showsFiguresFirst(
+    request: Parameters<
+      NonNullable<RegisteredCapabilityOperationExecutor['showsFiguresFirst']>
+    >[0],
+  ): Promise<boolean> {
+    const route = postingRoute(request, this.#binding, this.#count);
+    if (route !== 'post' && route !== 'document') return false;
+    if (
+      !(await companyKeepsStockInBooks(this.context, request, request.company))
+    )
+      return false;
+    return (
+      route === 'post' ||
+      request.recordId === null ||
+      (await this.#readDraft(request, request.recordId, request.company))
+        .kind === 'adjustment'
+    );
   }
 
   /**
@@ -505,13 +706,17 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
     const trust =
       count.command === 'post'
         ? (
-            await this.#posting.postStockCount(
-              request.context,
-              await this.context.actorIssuer.issue(request.context),
-              stockCountPostingCommand(request, input, count.hydrated),
-              request.view.pointer,
-              legacyStockApproval(this.context, request),
-            )
+            await this.#posting
+              .postStockCount(
+                request.context,
+                await this.context.actorIssuer.issue(request.context),
+                stockCountPostingCommand(request, input, count.hydrated),
+                request.view.pointer,
+                await this.#approval(request, this.#counted(count.hydrated)),
+              )
+              .catch(
+                this.#refusedDifference(request, this.#counted(count.hydrated)),
+              )
           ).trust
         : await executeStockCountChange(
             this.context,
@@ -625,6 +830,18 @@ export const INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY = Object.freeze({
       async execute(request) {
         return executorFor(request.definition).execute(request);
       },
+      async showsFiguresFirst(request) {
+        const executor = executorFor(request.definition);
+        return executor instanceof InventoryPostingCapabilityExecutor
+          ? executor.showsFiguresFirst(request)
+          : false;
+      },
+      async previewTaskStep(request) {
+        const executor = executorFor(request.definition);
+        return executor instanceof InventoryPostingCapabilityExecutor
+          ? executor.previewTaskStep(request)
+          : null;
+      },
     };
   },
 } satisfies PostgresCapabilityOperationExecutorFactory);
@@ -638,7 +855,8 @@ export const INVENTORY_POSTING_CAPABILITY_EXECUTOR_FACTORY = Object.freeze({
 function postingRoute(
   request:
     | RegisteredCapabilityOperationAuthorizationRequest
-    | RegisteredCapabilityOperationExecutionRequest,
+    | RegisteredCapabilityOperationExecutionRequest
+    | Pick<TaskStepPreviewRequest, 'definition' | 'readBackDefinition'>,
   binding: InventoryDraftBinding,
   count: StockCountBinding | null,
 ): 'document' | StockCountCommand {

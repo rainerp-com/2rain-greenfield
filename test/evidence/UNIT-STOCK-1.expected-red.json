@@ -167,7 +167,7 @@
     {
       "name": "unit-stock-book-history",
       "claim": "In a company not in stock accounting, a unit's hand-over leaves every costed stock document working. Without the custody branch the first hand-over makes the company's cost history unavailable for good.",
-      "file": "db/migrations/0258_merged_stock.sql",
+      "file": "db/migrations/0299_stock_differences.sql",
       "original": "    WHEN m.effect IN ('transferOut','transferIn') AND a.reviewed ? 'custody' THEN\n      a.operation_id<>m.operation_id OR a.source_entity_id<>m.source_entity_id OR a.source_record_id<>m.source_record_id\n      OR a.source_revision<>m.source_revision OR m.disposition<>'quantityOnly'\n      OR north_star_internal.inventory_cost_matches(a,m) IS DISTINCT FROM true\n",
       "replacement": "",
       "test": {
@@ -185,7 +185,7 @@
     {
       "name": "unit-stock-history-proof",
       "claim": "A transfer with neither a legacy grant nor a custody grant still withholds the company's cost history. The mutant takes any transfer without a custody grant for a neutral one.",
-      "file": "db/migrations/0258_merged_stock.sql",
+      "file": "db/migrations/0299_stock_differences.sql",
       "original": "\n    ELSE legacy.grant_id IS NULL OR legacy.operation_id<>m.operation_id OR\n",
       "replacement": "\n    WHEN m.effect IN ('transferOut','transferIn') AND legacy.grant_id IS NULL THEN false\n    ELSE legacy.grant_id IS NULL OR legacy.operation_id<>m.operation_id OR\n",
       "test": {

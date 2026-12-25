@@ -5,7 +5,7 @@
     {
       "name": "bs1-booked-unit-shipped",
       "claim": "A unit that is booked, or out on a booking, is never moved to somebody else. Without the check at commit, a transfer takes it and nobody is told. (A sale is already stopped when it reserves; bs1-reserved-unit-shipped covers its shipment.)",
-      "file": "db/migrations/0258_merged_stock.sql",
+      "file": "db/migrations/0299_stock_differences.sql",
       "original": "  PERFORM north_star_internal.booking_stock_keep(to_jsonb(NEW),coalesce(pg_partition_root(TG_RELID),TG_RELID));\n",
       "replacement": "",
       "test": {

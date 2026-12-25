@@ -16,6 +16,11 @@ import {
 } from './module-runtime-interpreter.js';
 import { withTrustedRequestRead } from './request-context.js';
 
+const DIFFERENCES: ReadonlySet<string> = new Set([
+  'inventoryTransaction',
+  'stockCount',
+]);
+
 /**
  * OWNER-DISTRIBUTION-1: the costs stored when stock was posted, for the
  * inventory value page. The database (`inventory_value_costs`) judges each
@@ -31,7 +36,11 @@ export async function readFrozenCostBook(
   company: string,
   history: readonly CostMovement[],
 ): Promise<FrozenCostBook | undefined> {
-  if (!history.some((m) => m.sourceType === 'documentStock')) return undefined;
+  // COUNT-BOOKS-1: a count or adjustment may be the only one with a stored
+  // cost. Without any, everything is stated as if there were no book.
+  const documents = history.some((m) => m.sourceType === 'documentStock');
+  if (!documents && !history.some((m) => DIFFERENCES.has(m.sourceType)))
+    return undefined;
   const book = await withTrustedRequestRead(
     pool,
     trustedContextForRequestRuntimeView(view),
@@ -54,6 +63,8 @@ export async function readFrozenCostBook(
     },
     MODULE_RUNTIME_READ_ROLE,
   );
+  if (!documents && !Object.values(book?.facts ?? {}).some(Boolean))
+    return undefined;
   return book && readableCostBook(book, history);
 }
 

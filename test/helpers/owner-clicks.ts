@@ -445,6 +445,13 @@ export function ownerClicks(
       await settled();
       return text(await main.innerText());
     },
+    /** OWNER-COUNT-1: the words on every button a person can press. */
+    async buttons() {
+      await settled();
+      return (
+        await main.locator('button').filter({ visible: true }).allInnerTexts()
+      ).map(text);
+    },
     /** The record the address bar names (what a person can copy). */
     record() {
       const id = new URL(page.url()).searchParams.get('record');
@@ -675,6 +682,59 @@ export function ownerClicks(
     },
 
     /**
+     * OWNER-COUNT-1: a task that opens, or answers, in a dialog over the same
+     * page (no page load): press it, wait for the server's answer, and return
+     * what the page then says (a refusal stays in the dialog; a finished task
+     * closes it and says so on the page). A dialog that opens fetches its
+     * review by itself; `next` is the button it ends with, waited for as a
+     * person does.
+     */
+    async inDialog(name: string, next?: string) {
+      note('in dialog ' + name);
+      await settled();
+      const dialog = main.locator('dialog[data-composition-task]');
+      const inside = (await dialog.count()) > 0 && (await dialog.isVisible());
+      const named = (button: string, within: Locator) =>
+        within
+          .locator('button, a')
+          .filter({ visible: true, hasText: exactly(button) });
+      const control = await one(
+        named(name, inside ? dialog : main),
+        '"' + name + '"',
+      );
+      const before = scripted;
+      const began = Date.now();
+      await control.click({ timeout: STEP_WAIT });
+      await until(() => scripted > before, name + ' asked the server nothing');
+      if (inside)
+        await until(
+          async () => (await control.count()) === 0,
+          name + ' was not answered',
+        );
+      if (next)
+        await until(
+          async () => (await named(next, dialog).count()) === 1,
+          name + ' did not offer ' + next,
+        );
+      await settled();
+      timed.push({ step, ms: Date.now() - began });
+      return text(await main.innerText());
+    },
+
+    /** OWNER-COUNT-1: take the one line off a document being entered. */
+    async removeOnlyLine() {
+      note('remove line');
+      await settled();
+      const remove = await one(
+        main.locator('button').filter({ visible: true, hasText: exactly('×') }),
+        'line to remove',
+      );
+      await remove.click();
+      await remove.waitFor({ state: 'detached', timeout: STEP_WAIT });
+      await settled();
+    },
+
+    /**
      * OWNER-JOURNEYS-5: the form a person recognises by its submit button
      * (`button`), to find a field among several forms with the same labels.
      */
@@ -861,7 +921,13 @@ export function ownerClicks(
      * box a person finds by its label, wait for the offered records and
      * click the one named `option`. The editor keeps the chosen name.
      */
-    async choose(label: string, search: string, option: string) {
+    async choose(
+      label: string,
+      search: string,
+      option: string,
+      /** What the list offers when it adds a detail to the name (a code). */
+      shownAs: string = option,
+    ) {
       note('choose ' + label + ': ' + option);
       // The box shows the typed words until a choice is applied, so the
       // chosen name below can only be read once the choice has landed.
@@ -912,7 +978,7 @@ export function ownerClicks(
       await box.fill(search);
       await idle(shown);
       // Only the open result list of this box is visible.
-      const offered = page.getByRole('option', { name: option, exact: true });
+      const offered = page.getByRole('option', { name: shownAs, exact: true });
       await offered.waitFor({ state: 'visible', timeout: 10_000 });
       // The editor's script records the choice in place (no page load).
       await (await one(offered, 'offered ' + option)).click();

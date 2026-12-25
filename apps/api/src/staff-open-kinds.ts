@@ -29,6 +29,8 @@ const ALONE_TITLES: Readonly<Record<string, string>> = {
   goodsBack: 'Goods of an arrival can go back to the supplier',
   pricedBy: 'Prices of a rule can differ by what is billed and for whom',
   fillGaps: 'A price that was left out comes from the price for everyone',
+  stockDifferences:
+    'Counts, scrap and damage post into the books of a company that keeps its stock there',
   approvalStock: 'An approval says in which stages goods are taken from stock',
 };
 export const kindTitle = (kind: string): string =>

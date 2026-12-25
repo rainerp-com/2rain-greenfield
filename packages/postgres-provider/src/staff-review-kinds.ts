@@ -214,6 +214,9 @@ export const STAFF_PARTS_CLOSED: Readonly<
  * and BATCH-268, money, asked by the same function (last text: migration 0295):
  *   pricedBy       prices that differ by the record, its type or the customer
  *   fillGaps       a price that was left out comes from the price for everyone
+ * and COUNT-BOOKS-1, no part of a design at all: whether a count, scrap or
+ * damage may post into the books, asked by the posting itself (migration 0299):
+ *   stockDifferences
  */
 export const STAFF_PARTS_OPENABLE = Object.freeze([
   'finishedGoods',
@@ -221,6 +224,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'approvalStock',
   'pricedBy',
   'fillGaps',
+  'stockDifferences',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 

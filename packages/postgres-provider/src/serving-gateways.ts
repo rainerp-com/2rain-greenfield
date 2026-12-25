@@ -1061,6 +1061,13 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     return withoutReadSnapshot(() => gateway.previewTaskStep(...args));
   }
 
+  override async showsFiguresFirst(
+    ...args: Parameters<SemanticOperationGateway['showsFiguresFirst']>
+  ): ReturnType<SemanticOperationGateway['showsFiguresFirst']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.showsFiguresFirst(...args));
+  }
+
   override async previewTaskEligibility(
     ...args: Parameters<SemanticOperationGateway['previewTaskEligibility']>
   ): ReturnType<SemanticOperationGateway['previewTaskEligibility']> {

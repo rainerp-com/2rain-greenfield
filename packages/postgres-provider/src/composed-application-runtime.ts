@@ -169,6 +169,7 @@ import {
 } from './bank-completion-review.js';
 import { chargesSoFar } from './charge-so-far.js';
 import { preparedBills } from './prepared-bills.js';
+import { stockDifferenceRead } from './stock-difference.js';
 import { returnCreditRead } from './docgen-credit.js';
 import { whoHasRead } from './who-has-read.js';
 import { unbilledLinesRead } from './unbilled-lines-read.js';
@@ -339,6 +340,8 @@ export interface ComposedApplicationRuntime {
   readonly preparedBills: ReturnType<typeof preparedBills>;
   /** RETURN-CREDIT-1: billed goods that came back, on the pages. */
   readonly returnCredit: ReturnType<typeof returnCreditRead>;
+  /** COUNT-BOOKS-1: what a posted count or stock document booked. */
+  readonly stockDifferences: ReturnType<typeof stockDifferenceRead>;
   /** MARK-SENT-1: what was recorded about sending an issued document. */
   readonly documentSends: ReturnType<typeof documentSendReader>;
   /** SEND-MAIL-1: the emails of a document and what became of each. */
@@ -702,6 +705,7 @@ export async function createComposedApplicationRuntime(
       ratePrices: ratePrices(runtimePool),
       chargesSoFar: chargesSoFar(runtimePool, queryGateway),
       preparedBills: preparedBills(runtimePool, queryGateway),
+      stockDifferences: stockDifferenceRead(runtimePool, queryGateway),
       returnCredit: returnCreditRead(
         runtimePool,
         queryGateway,

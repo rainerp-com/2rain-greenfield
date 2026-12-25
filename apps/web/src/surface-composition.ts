@@ -244,6 +244,14 @@ import {
   type SlipStockPositionGateway,
 } from './line-position.js';
 import type { UnbilledLinesGateway } from './bill-stage-words.js';
+import {
+  asksOnlyFoundCosts,
+  foundCostAnswers,
+  offerFoundCosts,
+  postsStock,
+  stockDifferenceRefusal,
+  type StockDifferencesGateway,
+} from './stock-difference.js';
 import { offerShareBoxes, shareProblems, typedShares } from './share-boxes.js';
 import { LINE_STOCK_QUANTITIES } from '../../../packages/canonical-model/src/line-stock.js';
 import {
@@ -395,6 +403,8 @@ export interface CompositionData {
   lineOf?: LineRecord;
   /** BILL-LINES-STAGE-1: why it is not billed in the stage it is in. */
   billStops?: readonly string[];
+  /** COUNT-BOOKS-1: what this posted count or stock document booked. */
+  stockBooked?: readonly string[];
   /** UNIT-EXCHANGE-1: the units of its exchanged bookings, or the exchanged
    * bookings this unit was out on. */
   exchanges?: readonly ExchangeNote[];
@@ -1145,6 +1155,10 @@ export async function loadSurfaceComposition(
   const lineOf = await lineRecordOf(view, gateways, surface, record, scope);
   if (lineOf) data.lineOf = lineOf;
   const offeredActionIds = new Set<string>();
+  if (gateways.stockDifferences && scope && postsStock(record.entityId))
+    data.stockBooked = await gateways
+      .stockDifferences(view, scope, record.entityId, record.recordId)
+      .catch(() => ['What this booked could not be read just now.']);
   // RETURN-CREDIT-1: read once for the button and the words beside it. When
   // it cannot be read the button is not offered: no rights are assumed.
   const creditActions = returnCreditOperations(view);
@@ -3470,6 +3484,11 @@ export function renderCompositionActions(
         (sentence) => `<p role="status" data-bill-stop>${h(sentence)}</p>`,
       ),
     )
+    .concat(
+      (data.stockBooked ?? []).map(
+        (sentence) => `<p role="status" data-stock-booked>${h(sentence)}</p>`,
+      ),
+    )
     .concat((data.exchanges ?? []).map(exchangeNoteHtml))
     .join('');
   if (presentation) {
@@ -4035,6 +4054,8 @@ interface TaskSession {
     >;
     /** PRICE-FORMS-2: exactly what the step's own preview showed, if it did. */
     readonly stepShown?: string;
+    /** COUNT-BOOKS-1: what the step's confirmed input carries of it. */
+    readonly stepCarries?: Readonly<Record<string, ImmutableJsonValue>>;
   } | null;
   /** BOOKING-TIMES-1: when it happened, as typed. */
   when?: { readonly at: string; readonly offset: string };
@@ -5322,6 +5343,13 @@ async function submitTaskStage(
     await applyTaskDefaults(view, gateways, session);
     // TAKE-QUANTITY-1: one box per line that is still owed stock.
     const boxes =
+      (await offerFoundCosts(
+        view,
+        gateways.operationGateway,
+        action,
+        scope,
+        data.record,
+      )) ??
       (await offerShareBoxes(
         view,
         gateways.unbilledLines,
@@ -5882,7 +5910,7 @@ async function submitTaskStage(
     const [only, ...others] = current.action.steps;
     return only &&
       !others.length &&
-      !current.action.inputs.length &&
+      asksOnlyFoundCosts(current.action) &&
       current.data.scope
       ? gateways.operationGateway
           .previewTaskStep(view, only.operation.targetId, {
@@ -5890,6 +5918,9 @@ async function submitTaskStage(
             expectedRevision: current.data.record.revision,
             company: current.data.scope,
             ...(retryOf !== undefined && { retryOf }),
+            ...(current.action.inputs.length && {
+              answers: foundCostAnswers(current.inputs),
+            }),
           })
           .catch((error: unknown) => {
             // A retry that cannot be looked into stays a retry.
@@ -6560,7 +6591,7 @@ async function submitTaskStage(
       if (stepPreview?.kind === 'refused')
         return taskDocument(
           () =>
-            `<div role="alert" data-task-review-refusal><p>${h(stepPreview.message)}</p></div>${back}`,
+            `<div role="alert" data-task-review-refusal><p>${h(stepPreview.message)}</p></div>${'asks' in stepPreview && stepPreview.asks ? `<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>` : ''}${back}`,
         );
       const opened = opensSentence(
         view,
@@ -6732,6 +6763,7 @@ async function submitTaskStage(
         ...(reviewed?.kind === 'reviewed' &&
           reviewed.rowInputs && { boundRowInputs: reviewed.rowInputs }),
         ...(stepPreview && { stepShown: shownStep(stepPreview) }),
+        ...(stepPreview?.carries && { stepCarries: stepPreview.carries }),
       });
       current.prepared = prepared;
       if (apply && !earlyNotice) applyPrepared = true;
@@ -6938,6 +6970,7 @@ async function submitTaskStage(
       if (quantities) object[LINE_STOCK_QUANTITIES] = quantities;
       Object.assign(object, putBackAnswers(current.action, values));
       Object.assign(object, typedShares(current.action, values));
+      Object.assign(object, current.prepared?.stepCarries);
       return object;
     };
     // TASKS-SURVIVE-1: before the first step, in one statement, the plan,
@@ -7607,7 +7640,10 @@ async function submitTaskStage(
         }
         // BILL-TAKEN-1: the first step's engine said no, in its own words.
         const words =
-          current.next === 0 ? engineRefusalSentence(failure) : null;
+          current.next === 0
+            ? (engineRefusalSentence(failure) ??
+              stockDifferenceRefusal(failure))
+            : null;
         if (words)
           return taskDocument(
             () =>
@@ -7617,6 +7653,13 @@ async function submitTaskStage(
         const rule = runningOperationId
           ? validationRefusalForOperation(view, runningOperationId, failure)
           : undefined;
+        // COUNT-BOOKS-1: Reverse makes and reviews its count before it posts.
+        const later = stockDifferenceRefusal(failure);
+        if (later)
+          return taskDocument(
+            () =>
+              `<div role="alert" data-plain-refusal><p>${h(later)}</p><p>The steps before this one are done and stay done.</p></div>${previewInputs()}<form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button name="taskStage" value="retry">Retry same request</button></form>${back}`,
+          );
         error =
           'The operation could not be verified. Earlier steps may have committed. Retry uses the same inputs and request keys; inspect the order if needed.';
         return taskDocument(
@@ -8439,6 +8482,8 @@ interface CompositionGateways {
   readonly slipStockPosition?: SlipStockPositionGateway;
   /** RETURN-CREDIT-1: whether billed goods that came back can be credited. */
   readonly returnCredit?: ReturnCreditGateway;
+  /** COUNT-BOOKS-1: what a posted count or stock document booked. */
+  readonly stockDifferences?: StockDifferencesGateway;
   readonly taskInputReview?: TaskInputReviewGateway;
   /** HIRE-CORRECT-1: what a record would cost for the dates it could have. */
   readonly chargesSoFar?: {

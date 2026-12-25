@@ -222,6 +222,7 @@ export const reachabilityProducers = [
     'test/unit/work-plan-read.test.ts',
     'test/unit/xlsx-writer.test.ts',
     'test/unit/sales-tax-page.test.ts',
+    'test/unit/stock-difference-live-bodies.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/part-pairs-3.test.ts',
@@ -311,6 +312,7 @@ export const reachabilityProducers = [
     'test/unit/work-plan.test.ts',
     'test/unit/zone-data-guard.test.ts',
     'test/unit/sales-tax-form.test.ts',
+    'test/unit/stock-difference.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-4.test.ts',
