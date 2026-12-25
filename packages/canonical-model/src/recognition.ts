@@ -254,9 +254,9 @@ export function costSpreadSentence(message: string): string | null {
           'This bill has no months left to book. Nothing was changed.',
         // JOB-MARK-1: a line that names a record which collects costs.
         'recognition.creditRecord':
-          'The months of this invoice belong to one record or more, and the lines of the credit note do not all name that same one. Give every line of the credit note the record of the invoice, or void the invoice and issue it again. Nothing was changed.',
+          'The months of this invoice belong to one record or more, and the lines of the credit note do not all name that same one. Give every line of the credit note the record of the invoice; if that record is archived, restore it first and archive it again afterwards. If the lines have no field for a record, the owner can add it to the lines of this credit note. Or void the invoice and issue it again. Nothing was changed.',
         'ledger.costObjectUnavailable':
-          'A line names a record that is archived, that you may not read, or that is not in this company. Choose another record or ask for access to it, then try again. Nothing was booked.',
+          'A line names a record that is archived, that you may not read, or that is not in this company. Restore the record, ask for access to it, or choose another one, then try again. Nothing was booked.',
         'openItemPost.costObjectRole':
           'Only a line of income or cost can name a record that collects costs. Choose such an account for the line, or clear its record. Nothing was booked.',
       } as Readonly<Record<string, string>>

@@ -29,7 +29,14 @@ Branch `packet/JOB-MARK-1` from `packet/BATCH-270` b07ff7aaa. Critical: money, o
 - The check at commit (`ledger_recognition_run_complete`) compares a run by account, not by job.
 - A credit note that names a job, against an invoice whose months name none, is admitted as before: the job keeps the credit, the months stay without one.
 - A job merged into another keeps its months, as it keeps the lines already posted.
-- Spreading costs is closed in the real sign-in, as before.
+- Spreading costs is closed in the real sign-in, as before. **Income over months is not on that closed list** (`staff_part_waits` names `spreadCosts` only) and was not before; the orchestrator has ruled that batch 272 adds it.
+- An invoice with 900.00 over months on J and 50.00 at once on K: a credit of the 50.00 on K that names the invoice is refused, though it is right. Naming J instead passes and takes 50.00 off the wrong job: do not do that.
+- Freight spread later over goods on an archived job, and finished goods, still ask for the job (0261, 0288), and the sentence cannot help there but by restoring the job. For SHOP-RESULT-1, which lists both as derived or copied.
+- The page of a job counts months as invoice and bill lines, but its table calls them "Journal", and it looks for them in the first 200 postings only.
+- The review of a run reads the name of each job one after another; 300 jobs in one run were not measured.
+
+## Review
+ACCEPT at 3ecc7dd54, no blocking defect, nine smaller points. Done after it: both sentences name the way out for an archived job, and for a credit note without a field for the job (1, 2); the undo's review reads no names (5); the changed test names its refusal: new goods on an archived job stop before the ledger, when the slip is read; that the ledger itself still asks for a chosen job is proved on an invoice (`job-chosen-is-still-asked`). Listed above: 3, 4, 6, 7, and the check by account (8, for slice 1a). The old comment in 0231 stays: a migration that has landed is not edited (9).
 
 ## Changed tests
 `document-stock-part-return-books`, "the record of an archived job takes no new cost line": it asserted the refusal that this packet is told to lift. It is now "part comes back from an archived job, at the same cents and on that job", and still asserts that new goods are refused on an archived job.
@@ -50,7 +57,7 @@ Sandbox, Node 22.22.2, PostgreSQL 16, en_US.UTF-8.
 - Run after 'code final', no failure: `stock-cost-races` 14, `merge-returns-books` 8, `put-back-owed` 6, `put-back-rollback` 2, `-again` 1, `-later` 3, `-used` 4, `put-back-upgrade` 4, `put-back-numbered` 1, `stock-cost-for-record` 3, `part-for-record-cost` 1, `stock-cost-random` 1, `staff-return-credit` 1, `posted-freeze` 1.
 - 106 unit and architecture files that touch what changed: 1,393 green, 8 red. Three need Docker; four are red on the base too, run there (the matrix lock deadline, mirror reason codes, LEARN-1 buttons, the merge answers of a design); one refused because this record was being edited while it ran.
 - Typecheck, eslint, prettier, boundaries, `regen-shared --check`, shard check, static check of all controls: green.
-**Not verified:** full CI; the rest of the unit suite; the fresh-tenant replay picture (its generator was stopped after 400 seconds here; make it again at the join); the choice clicked in Customize; a poster without the right to read the job (the same branch as an archive, not run); the time of a run with thousands of months for many jobs.
+**Not verified:** full CI; the rest of the unit suite; the fresh-tenant replay picture (its generator was stopped after 400 seconds here; make it again at the join); the choice clicked in Customize; the older 55 controls red on 0304; a poster without the right to read the job (the same branch as an archive, not run); the time of a run with thousands of months for many jobs.
 
 ## Test it yourself
 1. `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/job-months-bill.test.ts` (100 seconds): every amount of points 1 and 2.
