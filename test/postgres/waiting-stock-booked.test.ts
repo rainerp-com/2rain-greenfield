@@ -10,8 +10,11 @@ import pg from 'pg';
 
 import { NS, withAgentWorlds } from '../agent/agent-world.js';
 import {
+  ARRIVAL,
   changed,
+  companyDay,
   entity,
+  ORDER,
   orderingChange,
   withOrders,
   type Json,
@@ -71,6 +74,59 @@ test(
           ).recordId;
         };
         const [inYard, inShop] = [await waits(yard), await waits(shop)];
+        const entry = {
+          line_number: '1',
+          description: 'Entry',
+          unit: 'EA',
+        };
+        const act = async (type: string, id: string, local: string) =>
+          world.invoke(`${type}_action_${local}`, {
+            recordId: id,
+            expectedRevision: (await world.read(type, id)).revision,
+          });
+        /** One is ordered for nobody and received at `place`. */
+        const arrives = async (place: string) => {
+          const order = await world.create(
+            ORDER,
+            { name: 'Order', currency: 'CAD' },
+            { supplier, location: place },
+          );
+          const { recordId: origin } = await world.create(
+            `${ORDER}_lines`,
+            { ...entry, requested: '1', unit_rate: '4', amount: '4' },
+            { parent: order.recordId, product: item },
+          );
+          await act(ORDER, order.recordId, 'open');
+          const truck = await world.create(
+            ARRIVAL,
+            {
+              name: 'Truck',
+              currency: 'CAD',
+              received_at: {
+                schemaVersion: 'northstar.date-time-value/v1',
+                civil: `${companyDay(-1)}T12:00`,
+              },
+            },
+            { source: order.recordId, location: place },
+          );
+          await world.create(
+            `${ARRIVAL}_lines`,
+            { ...entry, arrived: '1', unit_cost: '4' },
+            {
+              parent: truck.recordId,
+              product: item,
+              origin,
+              stock_location: place,
+            },
+          );
+          await act(ARRIVAL, truck.recordId, 'mark_ready');
+          await (
+            await work.reviewed(
+              `${NS}:operation.${ARRIVAL}_action_receive_stock`,
+              truck.recordId,
+            )
+          )();
+        };
         const reservation = u.storage.entities.find(
           (e) => e.entityId === entity('reservation'),
         )!;
@@ -89,14 +145,14 @@ test(
               [line, `${NS}:option.reservation_state_active`],
             )
           ).rows[0]!.n;
-        await work.receive(item, yard);
-        assert.ok((await u.onHand(yard, item)) > 0, 'nothing came');
+        await arrives(yard);
+        assert.equal(await u.onHand(yard, item), 1);
         assert.equal(
           await heldFor(inYard),
           '0',
           'what came for a booked unit was held for a line that waits',
         );
-        await work.receive(item, shop);
+        await arrives(shop);
         assert.equal(await heldFor(inShop), '1');
       } finally {
         await admin.end();

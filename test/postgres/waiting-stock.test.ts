@@ -17,10 +17,7 @@ import {
   withOrderingFor,
 } from '../helpers/part-for-record-designs.js';
 import { partForRecordWorld } from '../helpers/part-for-record-world.js';
-import {
-  waitingSteps,
-  withItemChange,
-} from '../helpers/waiting-stock-steps.js';
+import { waitingSteps } from '../helpers/waiting-stock-steps.js';
 
 test(
   'WAITING-STOCK-1: free stock goes to the line that waits longest',
