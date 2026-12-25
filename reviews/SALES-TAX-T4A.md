@@ -1,5 +1,43 @@
 Verdict: REVISE
-248fa8f2c9700583c472b39eda020205ef224ce7
+dff98521289df3e5b1fc195c55dad00793afb482
+
+# Round 2
+
+The difference 248fa8f2c..dff985212, read only; no test or control was run. B1 and B3 are gone. B2 is gone for every case in which the choice can stay. Where it cannot stay, one door still drops it without a word. None of the repairs has a control. Both are small.
+
+## Blocking
+
+**R2-1. Generate charges still drops a person's code and reason in silence** (`packages/postgres-provider/src/billing-generate.ts:2998`).
+The press now collects the dropped codes (`alsoDropped`, line 2809), and `droppedWordsNotes` has a sentence for them. But the result writes its notes only when `dropped.anew.length || dropped.gone.length || other.size`. `dropped.codes` is not asked. When a code is all that was dropped, nothing is said. This is the door of all rent and charges. Bill lines, time and collect always pass their notes on and are right.
+- Example: a drafted Rent of 1,000.00, the rule for Rent says BOTH (140.00). The clerk sets the kind to Fee, the code to ONLY-A and the reason "Agreed in writing" (100.00). A changed kind is an edit, so the next press drafts the line again as Rent, without the code. The bill issues with 140.00 instead of 100.00, and the press only said "done".
+- Repair: add `dropped.codes?.length` to that condition, or test whether the list of notes is empty.
+- Test: exactly this through Generate charges; the page of the press names "ONLY-A, Agreed in writing". The present unit test calls `droppedWordsNotes` directly and cannot see this.
+
+**R2-2. No repair has a control, and the record is not finished.**
+`test/evidence/SALES-TAX-T4A.expected-red.json` has not changed since round 1: 13 entries, none for round 2, though one control per repair was asked. The record still says "BUILDING (design)" and names none of the new decisions or gates.
+- Repair, one control each: the reason in `lineFillGuardedFields`; `taxChoice` on the new line; `now.taxReason === null` in `edited`; the condition of R2-1; the four frozen classes; `unusable` on a draft; the place of a source in `fieldsWithMeaning`. The new tests already carry fitting messages for most of them. Then finish the record.
+
+## Is each point gone
+
+- **B1: gone.** A fill cannot write the reason or the place, a button's copy cannot write the reason, an import cannot offer it, and steps and defaults were closed already. The kind stays fillable. All of this rests on `documentTaxes[].rules`, which the design says plainly, so RULE J holds. Records and imports of types without rules are untouched.
+- **B2: gone for prices, dates and quantities.** The choice is carried onto the new line, also when the amount is another, and a fixed code beside a reason no longer drafts the line again. All four suppliers go through the same function. The test has the amounts: 1,000.00 drafted again as 1,100.00, with the fee 1,210.00, tax 110.00, total 1,320.00. The fixed charge: 400.00 with 0.00.
+- **B3: gone.** All four keys are frozen. The place of an order freezes only by the order type's own posted states, as ruled: the freeze is asked for each type by its own declarations. No test shows a posted source type; add one line to the record.
+- **Smaller points of round 1:** "no rate yet", "no longer used" and "not on the list" are said on the draft (done). A step may not set the place of a source (done). The words picker leaves out the kind and the reason (done). The record (not done).
+
+## Smaller points of this round
+
+1. `open-item-capability-executor.ts:4508`, `line.taxChoice?.code ?? line.taxCode`. A person who clears a fixed code and types a reason gets the fixed code back on the next draft, now with that reason. Example: the charge says NONE, the rule BOTH; the clerk clears NONE and writes "should be taxed"; after a price change the line has NONE with that reason and issues 0.00 instead of 140.00. Rare, and one line to repair: when there is a `taxChoice`, take its code also when it is blank. Worth doing now.
+2. A code typed without a reason over a fixed one is kept on the first new draft and lost on the second, because the new line no longer knows who chose it. Issue then stops in words, so no money is wrong.
+3. The sentence "A tax code a person chose was not kept" can be untrue: after a charge moves from a fixed code to a kind, an open draft holds the button's own old code, and it would be named as a person's. Say "the tax code that stood on the line".
+4. A step that already writes the order's place now stops the rules from being turned on. That is right, but the sentence lists what a step may set and does not mention the place that decides the tax. Add it.
+
+## Checked
+
+- Without `rules` nothing changes: the new cells, the kept choice and the extra column apply only to types with rules.
+- The snapshot holds the same text of `document_tax_reasons` as migration 0304.
+- Every older control whose file this lane touches still matches exactly once.
+
+# Round 1 (at 248fa8f2c)
 
 SALES-TAX-T4A, full review against base 50bda0f31. Reading only: no test, control or page was run. The core is right: one check in the database for every line, refused in words where nothing is set, issued bills never change, and no rate, place or treatment is chosen in the code. Three things block. Two are doors around "a person's choice stands, and the reason is that person's own". One is a unit test that goes red. `M` is `db/migrations/0304_tax_rules.sql`.
 
