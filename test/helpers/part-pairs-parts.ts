@@ -2554,8 +2554,13 @@ part(
   'Agreeing an order prepares its slip',
   STEP,
   step(ORDER, 'Agree', (authored) => ({
-    operation: operationWhere(authored, 'taking stock', (op) =>
-      String(op.operationId).endsWith('_stock_draft_take'),
+    operation: operationWhere(
+      authored,
+      'taking stock',
+      (op) =>
+        // Of the orders: kits take their parts from stock too.
+        String(op.operationId).includes(`:operation.${ORDER}_`) &&
+        String(op.operationId).endsWith('_stock_draft_take'),
     ),
   })),
   { needs: ['stages', 'stock'] },

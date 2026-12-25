@@ -25,7 +25,7 @@ Branch `packet/MADE-PLAN-1` from `packet/BATCH-270` 50bda0f31. Critical by conte
 4. **Billed so far was open in the real sign-in:** closed in the worker and in the database (`addDerivedValue`, `kind=made`).
 5. **Many invoices:** the links are read by the record through an index, for the panel "invoiced" too; the test asks the database how it walks that function. A total without a value says why (more than 50,000 lines, another currency, no amount), and the record always opens. **Measured with 5,201 lines of one order and 50,000 of others, in a busy sandbox: its page 312 ms; 25 orders of a list page 5,103 ms, and 4,578 ms before those lines existed.** The list's time is the ordinary read of 25 records, one after the other.
 6. **Rule J, stages:** a work order is on the way in the stage a new one starts in (written into the change from the lifecycle's own start) and in the stages whose lines are promised, in no other; the page says so. Before, that was worked out from the shape of the lifecycle. A raised record is left out only when a move into its stage is marked as cancelling, or is the form's own Cancel into a stage marked Blocked. "Order from this list" keeps its own reading.
-7. **Rule J, units (round 2's B1):** only the unit the design names counts; without one a line is in the item's own unit, as Take has it: "ea" and "Unit 7" are 20.00 and 12.00, planned and taken. Capitals and spaces do not matter. Where it is named, 2 BOX have no known cost, and Take refuses them.
+7. **Rule J, units (round 2's B1):** only the unit the design names counts; without one a line is in the item's own unit, as Take has it: "ea" and "Unit 7" are 20.00 and 12.00, planned and taken. The plan for made parts reads it by the same rule (round 3): 2 on such a line are 2. Where a unit is named, 2 BOX have no known cost, Take refuses them and the plan names the line; capitals and spaces do not matter.
 8. Smaller: a merged item is one row; who sees only their own parts lists gets no plan; a rental yard and a building repairer in the database tests.
 
 ## The correction, and one difference from what it says
@@ -42,8 +42,8 @@ It asks for the reading the panel "invoiced" already uses. On this base that pan
 ## Company B (`company-rule-pins.json` moved; both texts printed and compared)
 Its release bytes and the approver's text are the same; no line went or changed, except that two sentences name one more source of a total. New: `targets` has empty `madePlanOffers` and `costPlanOffers`, and `madeTotals` naming what its button makes; the prompt says that in one paragraph; `schema` and `words` have the two new kinds and the source `made`.
 
-## Controls (`test/evidence/MADE-PLAN-1.expected-red.json`, 30)
-One for each claim about money, stock and rights, and one for each repair of the reviews: `mp-` the plan (11), `cp-` the planned cost (11), `mt-` the totals (8).
+## Controls (`test/evidence/MADE-PLAN-1.expected-red.json`, 31)
+One for each claim about money, stock and rights, and one for each repair of the reviews: `mp-` the plan (12), `cp-` the planned cost (10), `mt-` the totals (9).
 
 ## Gates (Node 22.22.2, PostgreSQL 16 in the sandbox)
 - Typecheck, ESLint and Prettier on the touched files, boundaries, `regen-shared --check`, `check:schema`, `check:app-release` (the shipped release did not move), release lineage, expected-red validate: green.
@@ -63,6 +63,7 @@ Hosted CI; the real sign-in (closed there); a real model call (cases MP01 and CP
 ## Limits
 - One record type is planned, with one date for orders. Built-in sales orders have no day; goods on the way count whatever day they come; lead times are calendar days; a minimum is not looked at (that is "Order from this list"). Up to 2,000 items, else no plan and it says so.
 - Found on the way, not touched: checking a release reads the shape of "ordered for" again at every write (`ordered-for-facts.ts`), most of the four minutes the largest test design takes to go live.
+- A draft the plan makes fills a line's own field "Unit" with the item's unit, because such a field is usually required.
 - "Fill lines" pressed on a draft the plan made adds the parts a second time.
 - A record opened before the change has no plan. Clocked hours stand beside planned work only where the record has a total of them.
 - A made total reads up to 50,000 lines, cannot be used in a rule or in a total of totals, and is offered only where a button bills.
