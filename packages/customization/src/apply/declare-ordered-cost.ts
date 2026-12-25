@@ -36,14 +36,14 @@ export function applyOrderedCost(
     write(others);
     return null;
   }
-  if (!patch.amount || !patch.stages?.length)
+  if (!patch.amountField || !patch.stages?.length)
     return refuse(
       'Choose the amount of an ordered line and the stages of the order at which it counts.',
     );
   const next: OrderedCost = {
     entityId: patch.entity,
     relationId: patch.link,
-    amountFieldId: patch.amount,
+    amountFieldId: patch.amountField,
     stateIds: patch.stages,
   };
   const was = declared.find(({ relationId }) => relationId === patch.link);

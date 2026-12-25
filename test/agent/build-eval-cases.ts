@@ -995,7 +995,7 @@ export const BUILD_CASES: readonly BuildCase[] = [
       entity: countsForAssemblies.entity,
       parts: {
         link: countsForAssemblies.link,
-        amount: countsForAssemblies.amount,
+        amountField: countsForAssemblies.amountField,
         stages: [stage('open')],
       },
     },
