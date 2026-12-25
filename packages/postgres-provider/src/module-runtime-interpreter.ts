@@ -2180,6 +2180,14 @@ export class PostgresModuleRuntimeInterpreter
               request.parentGuards,
               view.projections.operation.payload,
             );
+            // TAKEN-LINE-1: a copied line is held as an added one is.
+            await settleHeldLine(
+              client,
+              scope.storage,
+              line,
+              writer,
+              prepared.input,
+            );
             generated.push(id);
           }
           const entity = requiredEntity(scope.storage, binding.targetEntity);
@@ -6876,11 +6884,19 @@ async function refillAfterLinkSet(
     writeInvariants,
   );
   refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
+  const keepPartsOut = await partsOutKept(
+    client,
+    storage,
+    entity,
+    asEdit,
+    prepared.input,
+  );
   await updateRecord(
     client,
     entity,
     expandDateTimeInputs(entity, prepared.input),
   );
+  await keepPartsOut();
   const lines = await rederiveHeaderLines(
     client,
     storage,

@@ -18,18 +18,22 @@ import {
   entity,
   field,
   JOB,
+  type Json,
   ns,
   ORDER,
+  relation,
   withOrderingFor,
 } from '../helpers/part-for-record-designs.js';
 import { partForRecordWorld } from '../helpers/part-for-record-world.js';
 import { stillToComeWarning } from '../../packages/postgres-provider/src/ordered-for-end.js';
 import {
   deriveLineStockIds,
+  draftLinkedDocument,
   draftRecordAdditions,
 } from '../../packages/customization/src/index.js';
 
 const LINES = `${JOB}_lines`;
+const KIT = 'custom_kits';
 const STOCK = deriveLineStockIds(entity(LINES));
 
 const refusal = async (work: Promise<unknown>) => {
@@ -50,7 +54,64 @@ test(
       partReturns: true,
     });
     assert.ok(parts, 'putting back a part is not offered');
-    const authored = changed(changed(ordering, parts), {
+    // A kit whose items are copied into a job, also while it is open.
+    const withKits = [
+      draftLinkedDocument(
+        ordering,
+        entity('location'),
+        'Kits',
+        'exactDecimal',
+        {
+          linesLabel: 'Items',
+          valueLabel: 'Each',
+          reference: { label: 'Product', target: entity('item') },
+        },
+      ),
+      {
+        kind: 'addField',
+        entity: entity(JOB),
+        field: { label: 'Kit count', type: 'decimal', scale: 2 },
+      },
+      {
+        kind: 'addLink',
+        entity: entity(JOB),
+        label: 'Kit',
+        target: entity(KIT),
+        required: false,
+      },
+      {
+        kind: 'declareLineFill',
+        schemaVersion: 'v6',
+        recordType: entity(JOB),
+        lines: relation(`${LINES}_parent`),
+        sourceLink: relation(`${JOB}_kit`),
+        sourceLines: relation(`${KIT}_lines_parent`),
+        quantity: field(`${JOB}_kit_count`),
+        mode: 'append',
+        map: [
+          ...(['line_number', 'description'] as const).map((name) => ({
+            from: field(`${KIT}_lines_${name}`),
+            to: field(`${LINES}_${name}`),
+            scaled: false,
+          })),
+          {
+            from: field(`${KIT}_lines_each`),
+            to: field(`${LINES}_needed`),
+            scaled: true,
+          },
+          {
+            from: relation(`${KIT}_lines_product`),
+            to: relation(`${LINES}_product`),
+            scaled: false,
+          },
+        ],
+        states: [`${ns}state.${JOB}_open`],
+      },
+    ].reduce<Json>(
+      (release, patch) => changed(release, patch),
+      changed(ordering, parts),
+    );
+    const authored = changed(withKits, {
       kind: 'extendLifecycle',
       entity: entity(JOB),
       states: [],
@@ -228,6 +289,45 @@ test(
               assert.deepEqual(
                 (await w.holds()).filter((h) => h.record === j.recordId),
                 [],
+              );
+            },
+          );
+
+          await t.test(
+            'lines copied from a kit into an open job are held as typed ones are',
+            async () => {
+              const clip = await w.item('CLIP');
+              await shelve('Shelf K', clip, '10');
+              const kit = await w.world.create(
+                KIT,
+                { name: 'Kit 1' },
+                { location: w.main },
+              );
+              await w.world.create(
+                `${KIT}_lines`,
+                { line_number: '1', description: 'Clips', each: '4' },
+                { parent: kit.recordId, product: clip },
+              );
+              const { recordId } = await w.world.create(
+                JOB,
+                { name: 'Kit job', kit_count: '2' },
+                { customer: w.customer, location: w.main, kit: kit.recordId },
+              );
+              await w.move(JOB, recordId, 'open');
+              const fill = `${JOB}_fill_kit`;
+              const seen = await w.runtime.entry.run(w.manager, (view) =>
+                w.runtime.operationGateway.previewLineFill(
+                  view,
+                  `${ns}operation.${fill}`,
+                  recordId,
+                ),
+              );
+              const filled = await w.world.invoke(fill, seen.input);
+              const { lines } = filled.capabilityResult as { lines: string[] };
+              assert.equal(
+                await w.heldFor(lines[0]!),
+                8,
+                'a line copied into an open job is not held',
               );
             },
           );

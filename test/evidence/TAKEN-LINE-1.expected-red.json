@@ -79,6 +79,24 @@
       ]
     },
     {
+      "name": "copied-line-not-held",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "A line copied into a record that holds is held as an added one is: were the copy to pass the hold by, its parts would go to another record.",
+      "original": "              writer,\n              prepared.input,\n            );\n            generated.push(id);",
+      "replacement": "              { ...writer, view: { projections: { operation: { payload: {} } } } } as never,\n              prepared.input,\n            );\n            generated.push(id);",
+      "test": {
+        "files": ["test/postgres/taken-line.test.ts"],
+        "namePattern": "^TAKEN-LINE-1: parts that are out, a part added later, two of five on the shelf$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-line.test.ts",
+          "name": "lines copied from a kit into an open job are held as typed ones are",
+          "expected": "a line copied into an open job is not held"
+        }
+      ]
+    },
+    {
       "name": "saved-line-holds-over-free",
       "file": "packages/postgres-provider/src/line-stock-hold.ts",
       "claim": "A saved line never holds more than is free at its place: were the shelf not asked, 19 would be held of 18.",
