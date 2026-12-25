@@ -66,15 +66,16 @@ const lastDay = (until: string) => {
 
 /**
  * A credit that names no invoice keeps the tax its lines say: whether the
- * invoice was issued with the proof is for the person to answer.
+ * invoice was issued with the proof is for the person to answer. A proof that
+ * has ended is told as well: the invoice may be of its days.
  */
 const creditWords = (proofs: readonly ProofOnBill[]): string =>
   proofs.length === 0
     ? ''
     : [
         ...proofs.map(
-          ({ taxName, proof, effectiveFrom }) =>
-            `This customer has a proof for ${taxName} from ${effectiveFrom}: “${proof}”.`,
+          ({ taxName, proof, effectiveFrom, effectiveTo }) =>
+            `This customer has a proof for ${taxName} from ${effectiveFrom}${effectiveTo === null ? '' : ` until ${lastDay(effectiveTo)}`}: “${proof}”.`,
         ),
         `This credit names no invoice, so it gives back the taxes of the codes on its lines. If the invoice was issued without ${proofs.map((one) => one.taxName).join(' or ')}, type a code without it.`,
       ].join(' ');
@@ -88,7 +89,7 @@ export const proofWords = (
   proofs: readonly ProofOnBill[],
   credit = false,
 ): string => {
-  if (credit) return creditWords(proofs.filter((one) => one.counts));
+  if (credit) return creditWords(proofs);
   const said = proofs.map(({ taxName, proof, effectiveTo, counts }) =>
     counts || effectiveTo === null
       ? `${taxName} is not charged: “${proof}”.`

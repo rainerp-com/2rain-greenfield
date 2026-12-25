@@ -582,7 +582,7 @@
       "name": "t5-credit-is-told",
       "claim": "The review of a credit that names no invoice says that there is a proof.",
       "file": "packages/postgres-provider/src/tax-proofs.ts",
-      "original": "  if (credit) return creditWords(proofs.filter((one) => one.counts));",
+      "original": "  if (credit) return creditWords(proofs);",
       "replacement": "  if (credit) return '';",
       "test": {
         "files": [
@@ -651,6 +651,31 @@
           "file": "test/postgres/sales-tax-proofs-clicks.test.ts",
           "name": "whoever may keep one company’s tax numbers enters and reads its proofs, and no other company’s",
           "expected": "the proof of a customer was told on a bill this person may not read"
+        }
+      ]
+    },
+    {
+      "name": "t5-credit-told-of-an-ended-proof",
+      "claim": "The review of a credit that names no invoice also says that a proof has ended.",
+      "file": "packages/postgres-provider/src/tax-proofs.ts",
+      "original": "  if (credit) return creditWords(proofs);",
+      "replacement": "  if (credit) return creditWords(proofs.filter((one) => one.counts));",
+      "test": {
+        "files": [
+          "test/postgres/document-tax-issue.test.ts",
+          "test/unit/tax-proofs.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-tax-issue.test.ts",
+          "name": "SALES-TAX-T5: a proof of the customer on a type without posting, beside a line exemption, and not on a typed credit",
+          "expected": "does not say that a proof has ended"
+        },
+        {
+          "file": "test/unit/tax-proofs.test.ts",
+          "name": "a credit that names no invoice: the person is told of the proof and decides",
+          "expected": "did not match the regular expression"
         }
       ]
     }

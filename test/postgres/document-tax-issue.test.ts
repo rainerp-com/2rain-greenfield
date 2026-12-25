@@ -971,35 +971,45 @@ async function run(
       ]);
       // A credit without an invoice keeps the tax of its codes; the person is
       // told of the proof and decides.
-      const made = await world.invoke('custom_credit_note_create', {
-        recordId: randomUUID(),
-        legalEntityId: COMPANY,
-        values: {
-          [credit('name')]: 'Returned service',
-          [credit('currency')]: 'CAD',
-          [credit('document_date')]: '2026-07-05',
-          [credit('tax_point')]: '2026-03-15',
-        },
-        relations: { [CREDIT_ACCOUNT]: account },
-      });
-      assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
-      const creditId = made.readBack!.recordId;
-      const added = await world.invoke('custom_credit_note_lines_create', {
-        recordId: randomUUID(),
-        legalEntityId: COMPANY,
-        values: {
-          [creditLine('line_number')]: String(++lineNumber),
-          [creditLine('item')]: 'Returned',
-          [creditLine('amount')]: '10.1',
-          [creditLine('tax_code')]: 'TEST-GST-PST',
-        },
-        relations: { [CREDIT_LINES_PARENT]: creditId },
-      });
-      assert.equal(added.outcome, 'succeeded', JSON.stringify(added));
+      const typedCredit = async (taxPoint: string) => {
+        const made = await world.invoke('custom_credit_note_create', {
+          recordId: randomUUID(),
+          legalEntityId: COMPANY,
+          values: {
+            [credit('name')]: 'Returned service',
+            [credit('currency')]: 'CAD',
+            [credit('document_date')]: '2026-07-05',
+            [credit('tax_point')]: taxPoint,
+          },
+          relations: { [CREDIT_ACCOUNT]: account },
+        });
+        assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+        const creditId = made.readBack!.recordId;
+        const added = await world.invoke('custom_credit_note_lines_create', {
+          recordId: randomUUID(),
+          legalEntityId: COMPANY,
+          values: {
+            [creditLine('line_number')]: String(++lineNumber),
+            [creditLine('item')]: 'Returned',
+            [creditLine('amount')]: '10.1',
+            [creditLine('tax_code')]: 'TEST-GST-PST',
+          },
+          relations: { [CREDIT_LINES_PARENT]: creditId },
+        });
+        assert.equal(added.outcome, 'succeeded', JSON.stringify(added));
+        return creditId;
+      };
+      const creditId = await typedCredit('2026-03-15');
       assert.match(
         await reviewed(creditId, 'credit_note'),
-        /^Total CAD 11\.32\. .*This customer has a proof for ca-bc\.pst from 2026-03-01: “Paper 31”\..*type a code without it\./u,
+        /^Total CAD 11\.32\. .*This customer has a proof for ca-bc\.pst from 2026-03-01 until 2026-03-31: “Paper 31”\..*type a code without it\./u,
         'the review of a typed credit does not say that there is a proof',
+      );
+      // Typed after the proof has ended, for an invoice it may have counted for.
+      assert.match(
+        await reviewed(await typedCredit('2026-05-15'), 'credit_note'),
+        /^Total CAD 11\.32\. .*a proof for ca-bc\.pst from 2026-03-01 until 2026-03-31: “Paper 31”\./u,
+        'the review of a typed credit does not say that a proof has ended',
       );
       assert.equal(
         await issue('credit_note', creditId, '11.32'),
