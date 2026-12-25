@@ -20,7 +20,7 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 | DROP-SHIP-1 | 271 | ACCEPT at 271178e58 (code cd58d9055): JOIN NOW; renumber its migration (0311 or later) and its reader (227 and 228 are taken); record follows |
 | FIRST-PAGE-1 | 271 | in review, third round (two small repairs in shownPart); keep it on the -try branch |
 | SALES-TAX-T4A | 272 | CODE ACCEPTED at d93cba36c (round 3); only controls, gates and the record are still missing: merge it on the -try branch now, onto packet/BATCH-272 once its record is filled in and the table says ACCEPTED |
-| SALES-TAX-T7A | 272 | ACCEPTED at 4fbc67939; two one-line repairs, controls and record follow: join the code now, take the newest commit by Claude again when its record says BUILT |
+| SALES-TAX-T7A | 272 | ACCEPT at 4fbc67939; three small product changes to 533e0d5a3 read and right: TAKE THAT TIP; record follows |
 | SALES-TAX-T8 | 272 | CODE ACCEPTED at ccbf54d42 except one sentence (tax-report.ts:76, its lane replaces it now): join it, take the newest commit by Claude again before the end |
 | SALES-TAX-T5 | 272 | in review, second round (three small repairs); keep it on the -try branch; its control t5-credit-follows-its-invoice must point at T7A text |
 | JOB-MARK-1 | 272 | ACCEPT at 3ecc7dd54: JOIN NOW (renumber its 0304, with its 60 controls and the kernel note) |
