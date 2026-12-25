@@ -8,6 +8,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
+import { raisedTable } from '../../canonical-model/src/document-generation.js';
 import { dueAgainOf } from '../../canonical-model/src/due-again.js';
 import {
   boundFollowersOf,
@@ -27,12 +28,14 @@ import type {
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import { billedLines } from './billed-stands.js';
-import { overStates } from './docgen-per-linked.js';
+import { copiedMoment } from './date-time-storage.js';
+import { overStates, raisedAgainst } from './docgen-per-linked.js';
 import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import { linkableBooking } from '../../canonical-model/src/linked-step.js';
 import { stepFamily } from '../../canonical-model/src/step-catalog.js';
 import { counterpartyLockText } from './issue-locks.js';
 import {
@@ -81,6 +84,22 @@ const cell = (
   if (!name) throw new Error(`follows: storage is missing ${id}`);
   return `${alias}.${identifier(name)}::text`;
 };
+
+/** The date a rule follows, or the follower's own: its day, or its time too. */
+const dayCell = (
+  entity: Entity,
+  alias: string,
+  id: string | undefined,
+  { moment }: BoundFollower,
+): string =>
+  (id &&
+    copiedMoment(
+      entity,
+      id,
+      moment === 'time',
+      (name) => `${alias}.${identifier(name)}`,
+    )) ||
+  cell(entity, alias, id);
 
 /** The column of a type's stage. A type that only engines move (an invoice) has
  * no action of its own to read it from; its state field is stored all the same. */
@@ -194,7 +213,7 @@ export async function followSources(
       }>(
         `SELECT s.record_id::text AS id, s.revision::text AS revision,
                 s.${identifier(source.legalEntity!.column)}::text AS company,
-                ${cell(source, 's', entry.date?.from)} AS day,
+                ${dayCell(source, 's', entry.date?.from, entry)} AS day,
                 ${cell(source, 's', entry.sourceTitleFieldId)} AS title,
                 ${stage(source, 's')} AS state,
                 ${above ? stage(above, 'a') : 'NULL::text'} AS above_state,
@@ -258,6 +277,8 @@ export const followersLetGo = (
  * made, by the once-store (0274); only where nothing it made stands, one that
  * a person made by hand, by its link back. The link alone would take any
  * record of the type that names the first one for its follower.
+ * RECORD-FOLLOWS-2: where the button tells its own apart (`apart`), another
+ * rule may make the same type, so only what this very button made follows.
  */
 export async function followersOf(
   scope: FollowScope,
@@ -270,14 +291,7 @@ export async function followersOf(
     ...overStates(view, entity),
     column: stageColumn(scope, entity),
   };
-  const raised = await client.query<{ entity: string; record: string }>(
-    `SELECT target_entity_id AS entity, target_record_id::text AS record
-       FROM platform.docgen_raised_for($1, $2)`,
-    [source.company, source.recordId],
-  );
-  const made = raised.rows.flatMap(({ entity: type, record }) =>
-    type === entry.entityId ? [record] : [],
-  );
+  const made = await madeBy(scope, entry, source);
   const offs = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   ).flatMap(({ effect, operationId }) =>
@@ -295,16 +309,16 @@ export async function followersOf(
       state: string | null;
     }>(
       `SELECT f.record_id::text AS id, f.revision::text AS revision,
-              ${cell(entity, 'f', entry.date?.to)} AS day,
+              ${dayCell(entity, 'f', entry.date?.to, entry)} AS day,
               ${cell(entity, 'f', entry.titleFieldId)} AS title,
               ${over.column ? `f.${over.column}::text` : 'NULL::text'} AS state
          FROM ${fulfillmentTable(entity)} f
         WHERE ${HERE('f')}
-          AND (f.${linkOf(scope, entry.backLinkRelationId)} = $1 OR f.record_id = ANY($3::uuid[]))
+          AND (($4 AND f.${linkOf(scope, entry.backLinkRelationId)} = $1) OR f.record_id = ANY($3::uuid[]))
           AND f.${identifier(entity.legalEntity!.column)} = $2
           AND f.archived_at IS NULL
         ORDER BY f.record_id`,
-      [source.recordId, source.company, made],
+      [source.recordId, source.company, made, !entry.apart],
     );
     const found = rows.map((row) => ({
       ...row,
@@ -340,6 +354,41 @@ export async function followersOf(
     }
     return out;
   });
+}
+
+/** The records the button of a rule made from a first one and that still
+ * answer for it, by the store. */
+async function madeBy(
+  { client, view }: FollowScope,
+  entry: BoundFollower,
+  { company, recordId }: FollowSource,
+): Promise<readonly string[]> {
+  if (!entry.apart) {
+    const { rows } = await client.query<{ entity: string; record: string }>(
+      `SELECT target_entity_id AS entity, target_record_id::text AS record
+         FROM platform.docgen_raised_for($1, $2)`,
+      [company, recordId],
+    );
+    return rows.flatMap(({ entity, record }) =>
+      entity === entry.entityId ? [record] : [],
+    );
+  }
+  const button = generationsOf(view).find(
+    ({ operationId }) => operationId === entry.operationId,
+  );
+  if (!button) throw new Error(`follows: no button ${entry.operationId}`);
+  const rows = await raisedAgainst(client, [
+    {
+      legalEntityId: company,
+      sourceEntityId: entry.sourceEntityId,
+      sourceRecordId: recordId,
+      sourceLineId: null,
+      targetEntityId: entry.entityId,
+      operationId: entry.operationId,
+      sourceTable: raisedTable(button),
+    },
+  ]);
+  return rows.map(({ target }) => target);
 }
 
 /** What the buttons of these types made under these keys. */
@@ -468,6 +517,33 @@ async function lockedRecords(
   return { rows, sources };
 }
 
+/** RECORD-FOLLOWS-2: a change of a booking's dates as the locks know a step on
+ * it: its diary before the company, and its unit among the rows. The unit is
+ * read by the role's Hand over; a role without one has the diary alone. */
+export function bookedStep(
+  view: RequestRuntimeView,
+  definition: object,
+  { entityId, recordId }: FollowRecord,
+): ListedStep {
+  const slotOf = (one: object) =>
+    (one as { readonly booking?: { readonly slotId?: string } }).booking
+      ?.slotId;
+  const handOver = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find(
+    (op) =>
+      slotOf(op) === slotOf(definition) &&
+      linkableBooking(op)?.operation === 'start',
+  );
+  return {
+    compiled: {
+      operationId: handOver?.operationId ?? '',
+      targetEntityId: entityId,
+    },
+    reviewed: { targetRecordId: recordId },
+  } as unknown as ListedStep;
+}
+
 /**
  * The locks of the press and its deeds, as a list of steps takes them
  * (`#lockStepList`): the buttons' keys, the company, the number series, then
@@ -484,6 +560,8 @@ export async function lockFollows(
     readonly entries: readonly BoundFollower[];
     /** The steps the action does itself: their keys are taken among these. */
     readonly steps: readonly ListedStep[];
+    /** RECORD-FOLLOWS-2: the booking the press changes, as a step on it. */
+    readonly booked?: ListedStep;
   },
   lockCompany: (company: string) => Promise<unknown>,
   /** What the press itself takes before any row. */
@@ -503,7 +581,10 @@ export async function lockFollows(
       compiled: { operationId: id },
       reviewed: { targetRecordId: recordId },
     }) as unknown as ListedStep;
-  const listed = press.steps.filter(({ compiled }) => !compiled.madeBy);
+  const listed = [
+    ...press.steps.filter(({ compiled }) => !compiled.madeBy),
+    ...(press.booked ? [press.booked] : []),
+  ];
   await lockFirst?.();
   const own = records[0]?.recordId;
   if (company) {

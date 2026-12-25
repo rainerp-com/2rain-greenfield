@@ -10,6 +10,7 @@ import type {
   CompiledLinkedStep,
   ReviewedStep,
 } from '../../canonical-model/src/linked-step.js';
+import { dateWrite } from '../../canonical-model/src/copied-moment.js';
 import {
   withArticle,
   type BoundFollower,
@@ -374,7 +375,9 @@ async function pressed<V, R extends FollowResult>(
         );
     };
     try {
-      const patch = entry.date && { [entry.date.to]: source.day };
+      const patch = entry.date && {
+        [entry.date.to]: dateWrite(source.day) as ImmutableJsonValue,
+      };
       if (deed === 'make')
         await part('make', entry.operationId, source.recordId, source.revision);
       else if (deed === 'move')

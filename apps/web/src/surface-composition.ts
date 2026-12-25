@@ -141,6 +141,11 @@ import {
 import { operationMessageRef } from './gateway-error-codes.js';
 import { plainRefusalSentence } from './plain-refusals.js';
 import {
+  FOLLOWS_AGAIN,
+  RecordFollowsRefusal,
+  RecordFollowsReview,
+} from '../../../packages/runtime/src/record-follows.js';
+import {
   closeStoppedWords,
   reversalStopsClose,
   type JournalReversalsGateway,
@@ -4903,6 +4908,66 @@ function taskRefusalSentence(
     : `${message.sentence}.`;
 }
 
+/** RECORD-FOLLOWS-2: the review of a change of dates with what the press would
+ * do to the records that follow, found by the press itself, undone. */
+async function withDatesFollows(
+  view: RequestRuntimeView,
+  gateway: Pick<SemanticOperationGateway, 'previewFollows'>,
+  mediation: Pick<
+    SemanticOperationMediationAuthority,
+    'issueInvocation' | 'issueOrdinaryGrant'
+  >,
+  step: SurfaceComposition['actions'][number]['steps'][number],
+  data: Parameters<typeof resolveValue>[1],
+  inputs: Readonly<Record<string, string>>,
+  dates: DatesReview,
+): Promise<DatesReview | { readonly refusal: string }> {
+  const input: Record<string, ImmutableJsonValue> = {};
+  for (const { path, value } of step.bindings) {
+    const found = resolveValue(value, data, inputs, {}, {});
+    const bound =
+      value.source === 'input' && typeof found === 'string' && found[0] === '{'
+        ? (JSON.parse(found) as ImmutableJsonValue)
+        : found;
+    if (path.length === 1) input[path[0]!] = bound;
+    else
+      input[path[0]!] = {
+        ...(input[path[0]!] as Record<string, ImmutableJsonValue>),
+        [path[1]!]: bound,
+      };
+  }
+  input.arguments = {
+    ...(input.arguments as Record<string, ImmutableJsonValue>),
+    ...dates.arguments,
+  };
+  const operationId = step.operation.targetId;
+  const operation = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((one) => one.operationId === operationId);
+  try {
+    const follows = await gateway.previewFollows(
+      view as never,
+      {
+        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+        operationId,
+        input,
+        confirmationGrant:
+          operation?.confirmation === 'humanRequired'
+            ? mediation.issueOrdinaryGrant(view as never, operationId, input)
+            : null,
+        idempotencyKey: randomUUID(),
+      },
+      mediation.issueInvocation(view as never, 'UI', data.scope),
+    );
+    return follows ? { ...dates, follows } : dates;
+  } catch (error) {
+    // Any other refusal is the confirmation's own, and is said there.
+    if (error instanceof RecordFollowsRefusal)
+      return { refusal: plainRefusalSentence(error)! };
+    return dates;
+  }
+}
+
 /**
  * TASKS-SURVIVE-3 (B1): every door a Task step reaches through the operation
  * gateway writes its receipt under the step's request key in the transaction
@@ -6071,7 +6136,7 @@ async function submitTaskStage(
           current.action.presentation.task,
           current.prepared.presentation,
         )
-      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}${current.prepared?.when ? `<p class="composition-task-booking" data-task-when>${h(current.prepared.when.words)}</p>` : ''}${(current.prepared?.downTime ?? []).map((line) => `<p class="composition-task-booking" data-task-down-time>${h(line)}</p>`).join('')}${(current.prepared?.exchange ?? []).map((line) => `<p class="composition-task-booking" data-task-exchange>${h(line)}</p>`).join('')}${(current.prepared?.dates?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-dates>${h(line)}</p>`).join('')}${(current.prepared?.correction?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-correction>${h(line)}</p>`).join('')}${(current.prepared?.stock?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-stock>${h(line)}</p>`).join('')}${periodReview()}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs
+      : `${reviewedBooking && 'unit' in reviewedBooking ? `<p class="composition-task-booking" data-task-booking><strong>${h(reviewedBooking.unit)}</strong> · ${h(reviewedBooking.hours)} · ${h(reviewedBooking.held)}</p>` : ''}${current.prepared?.when ? `<p class="composition-task-booking" data-task-when>${h(current.prepared.when.words)}</p>` : ''}${(current.prepared?.downTime ?? []).map((line) => `<p class="composition-task-booking" data-task-down-time>${h(line)}</p>`).join('')}${(current.prepared?.exchange ?? []).map((line) => `<p class="composition-task-booking" data-task-exchange>${h(line)}</p>`).join('')}${(current.prepared?.dates?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-dates>${h(line)}</p>`).join('')}${current.prepared?.dates?.follows ? `<section data-follows><p>This also changes records that follow:</p><ul>${current.prepared.dates.follows.sentences.map((line) => `<li>${h(line)}</li>`).join('')}</ul></section>` : ''}${(current.prepared?.correction?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-correction>${h(line)}</p>`).join('')}${(current.prepared?.stock?.lines ?? []).map((line) => `<p class="composition-task-booking" data-task-stock>${h(line)}</p>`).join('')}${periodReview()}<dl class="composition-reviewed-inputs">${sourcesReview()}${headerInputs
           .filter((input) => input.inputId !== move?.inputId)
           .map(
             (input) =>
@@ -6855,7 +6920,7 @@ async function submitTaskStage(
           () =>
             `<div role="alert" data-task-review-refusal><p>${h(exchange.refusal)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>${back}`,
         );
-      const dates = await datesReview(
+      const reviewedDates = await datesReview(
         view,
         current.action,
         current.data.bookings,
@@ -6886,6 +6951,20 @@ async function submitTaskStage(
         return taskDocument(() =>
           compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
         );
+      const dates =
+        reviewedDates &&
+        !('refusal' in reviewedDates) &&
+        Object.keys(reviewedDates.record).length
+          ? await withDatesFollows(
+              view,
+              gateways.operationGateway,
+              gateways.operationMediation,
+              current.action.steps[0]!,
+              current.data,
+              inputs,
+              reviewedDates,
+            )
+          : reviewedDates;
       if (dates && 'refusal' in dates)
         return taskDocument(
           () =>
@@ -7657,6 +7736,8 @@ async function submitTaskStage(
             view,
             'UI',
             current.data.scope,
+            undefined,
+            current.prepared?.dates?.follows?.digest,
           ),
         );
         if (result.outcome !== 'succeeded')
@@ -7978,7 +8059,21 @@ async function submitTaskStage(
             )
           )?.get(refusedUnit) ?? null)
         : null;
+      // RECORD-FOLLOWS-2: what follows changed since it was read, or cannot be
+      // done: all of it went back, and the dates are reviewed again.
+      const followsRefused =
+        current.next === 0 && current.prepared?.dates
+          ? failure instanceof RecordFollowsReview
+            ? { sentence: FOLLOWS_AGAIN, returnsToEntry: true }
+            : failure instanceof RecordFollowsRefusal
+              ? {
+                  sentence: plainRefusalSentence(failure)!,
+                  returnsToEntry: true,
+                }
+              : null
+          : null;
       const refusal =
+        followsRefused ??
         (moveRefused && {
           sentence: moveRefused.message,
           returnsToEntry: true,

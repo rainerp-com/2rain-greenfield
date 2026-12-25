@@ -117,6 +117,26 @@ export function ownerBookingsQuery(
   return ids.length === 1 ? ids[0]! : null;
 }
 
+/** RECORD-FOLLOWS-2: the type whose record a Change dates writes with its
+ * booking, by its own Edit; undefined for every other operation. */
+export const datedOwner = (
+  view: Pick<RequestRuntimeView, 'projections'>,
+  definition: object,
+): string | undefined => {
+  const { booking } = definition as {
+    readonly booking?: {
+      readonly operation?: string;
+      readonly slotId?: string;
+      readonly ownerEntity?: string;
+    };
+  };
+  return booking?.operation === 'changeInterval' &&
+    booking.slotId &&
+    ownerDatesOf(view, booking.slotId)
+    ? booking.ownerEntity
+    : undefined;
+};
+
 /** HIRE-CORRECT-1: what that update is asked: these values on this record. */
 export const ownerDatesInput = (
   values: Readonly<Record<string, ImmutableJsonValue>>,

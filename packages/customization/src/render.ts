@@ -1451,6 +1451,12 @@ export function renderReleaseDiff(input: {
         ...changedWordsSentences(to, before, generation),
         ...changedDraftName(from, to, before, generation),
       );
+      // RECORD-FOLLOWS-2: a live button that writes a choice from now on.
+      const now = buttonMarkWords(to, generation);
+      if (now && now !== buttonMarkWords(from, before))
+        lines.push(
+          `“${generation.label}”: ${now} Records it made before keep what they have.`,
+        );
       continue;
     }
     lines.push(documentGenerationSentence(to, generation));
@@ -4983,6 +4989,20 @@ function changedWordsSentences(
   });
 }
 
+/** RECORD-FOLLOWS-2: the choice a button writes into what it makes. */
+function buttonMarkWords(
+  def: DiffDefinition,
+  { target }: DocumentGenerationDeclaration,
+): string {
+  const mark = target.kind === 'create' ? target.mark : undefined;
+  if (!mark) return '';
+  const field = def.fields.find((f) => f.fieldId === mark.fieldId);
+  const option = (
+    ((field?.fieldType as Json | undefined)?.options ?? []) as Json[]
+  ).find((o) => o.optionId === mark.optionId);
+  return `Each one it makes gets “${String(option?.label ?? mark.optionId)}” in “${String(field?.label ?? mark.fieldId)}”.`;
+}
+
 /** X5-DOCGEN §7: the preview of a Raise button, in plain words. */
 function documentGenerationSentence(
   to: DiffDefinition,
@@ -5400,6 +5420,9 @@ function documentGenerationSentence(
     (target.repeat === 'once'
       ? `Pressing it again names the ${entity(target.entityId)} it made; once that is archived, or cancelled for good, it makes another.`
       : `Each press creates another ${entity(target.entityId)}.`) +
+    (target.mark
+      ? ` ${buttonMarkWords(to, generation)} Another button may make the same type from the same record with another choice; each makes its own, once.`
+      : '') +
     // Fix round 1 (n7): the button has its own permission; holding the new
     // record's create permission alone does not give it.
     ' Who can use it: whoever holds this button’s own permission (at first, roles that hold every permission) and may read the first one.'

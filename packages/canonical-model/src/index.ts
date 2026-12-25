@@ -255,6 +255,7 @@ export * from './grouped-aggregate.js';
 export * from './grouped-aggregate-v2.js';
 export * from './report-pivot.js';
 export * from './date-time-field.js';
+export * from './copied-moment.js';
 export * from './logical-field.js';
 export * from './logical-field-bindings.js';
 export * from './line-rows.js';
