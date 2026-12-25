@@ -193,6 +193,9 @@ test('every journal mirror reason code is one the fixed-asset register knows', (
     // DEFERRED-REVENUE-1: mirrors a recognition entry (deferred revenue to
     // revenue roles only), never a fixed-asset-role debit.
     'recognition.reverse',
+    // COUNT-BOOKS-1 (0299): mirrors a count, scrap or damage, whose lines are
+    // on Inventory and Stock differences only (asserted below).
+    'stock.differenceMirror',
     'stock.receiptMirror',
     'stock.shipmentMirror',
     // STOCK-ACCOUNTING: stock-owned accounts only, as the stock mirrors.
