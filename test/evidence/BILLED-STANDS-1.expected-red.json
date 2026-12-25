@@ -313,6 +313,11 @@
           "file": "test/unit/billed-moves.test.ts",
           "name": "ordinary designs move as freely as before, with and without marks",
           "expected": "reopened, billed once done"
+        },
+        {
+          "file": "test/unit/billed-moves.test.ts",
+          "name": "a move let go without a mark is told of, with a mark it is asked or refused",
+          "expected": "refused without the mark that says so"
         }
       ]
     },
@@ -345,6 +350,11 @@
           "file": "test/unit/billed-moves.test.ts",
           "name": "ordinary designs move as freely as before, with and without marks",
           "expected": "a shortcut to the end is no way back"
+        },
+        {
+          "file": "test/unit/billed-moves.test.ts",
+          "name": "a move let go without a mark is told of, with a mark it is asked or refused",
+          "expected": "a marked end is not asked about"
         }
       ]
     },
