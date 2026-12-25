@@ -243,6 +243,46 @@ test(
           },
         );
 
+        await t.test(
+          'another account chosen for the tax: the credit gives back on the one the bill used',
+          async () => {
+            const lot = await bought('10', '5');
+            await w.confirm(
+              await draft(lot, '10', '5', '50', 'ONLY-A'),
+              op.issueBill,
+            );
+            const sent = await back(lot, '10');
+            await taxes.move(TAX_A, '1310');
+            const id = await credit(sent, '10', '50');
+            await w.confirm(id, op.issueCredit);
+            assert.deepEqual(
+              await taxes.entries(id),
+              [['issue', '1300 tax-a C 500', '2000 D 5500', '2100 C 5000']],
+              'the tax went back to an account the bill never used',
+            );
+            await w.voidIt(T.credit, id);
+            assert.deepEqual((await taxes.entries(id))[1], [
+              'void',
+              '1300 tax-a D 500',
+              '2000 C 5500',
+              '2100 D 5000',
+            ]);
+            const again = await credit(sent, '10', '50');
+            await w.pool.query(
+              "UPDATE platform.ledger_accounts SET active=false WHERE account_code='1300'",
+            );
+            assert.match(
+              await refused(w.review(again, op.issueCredit)),
+              /was booked on 1300 1300, and that account is switched off/u,
+            );
+            await w.pool.query(
+              "UPDATE platform.ledger_accounts SET active=true WHERE account_code='1300'",
+            );
+            await w.confirm(again, op.issueCredit);
+            await w.agree('on the account of the bill');
+          },
+        );
+
         await t.test('a rate entered later changes no credit', async () => {
           const lot = await bought('10', '5');
           await w.confirm(

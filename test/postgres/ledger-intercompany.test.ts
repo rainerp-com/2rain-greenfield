@@ -860,6 +860,41 @@ test('ledger intercompany', { timeout: 600_000 }, async (t) => {
               );
           },
         );
+
+        await t.test(
+          'SALES-TAX-T7A: a tax account is refused; an older step on it is still reversed',
+          async () => {
+            const account = randomUUID();
+            await admin.query(
+              'SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$3,true)',
+              [lo.id, account, '1300', role('tax_recoverable')],
+            );
+            const onTax = { ...input(hi, lo, 20_000), toAccount: account };
+            const older = await post(owner, onTax);
+            await admin.query(
+              `INSERT INTO platform.ledger_account_bindings(tenant_id,environment_id,company_id,role_id,qualifier,account_id)
+               VALUES ($1,$2,$3,$4,'tax-a',$5)`,
+              [tenant, environment, lo.id, role('tax_recoverable'), account],
+            );
+            const before = await entries(lo);
+            for (const step of [
+              onTax,
+              {
+                ...input(lo, hi, 20_000),
+                fromAccount: account,
+              },
+            ])
+              assert.match(
+                await settled(post(owner, step)),
+                /ledger\.intercompanyTaxAccount/u,
+                'a step between two companies booked a tax without its name',
+              );
+            assert.equal(await entries(lo), before);
+            await post(owner, input(hi, lo));
+            await reverse(owner, older.transactionId);
+            assert.equal(await net(lo, account), 0);
+          },
+        );
       } finally {
         for (const s of sessions) s.release();
         await runtime.end();

@@ -1249,8 +1249,15 @@ export function renderReleaseDiff(input: {
   // and overbooking of a named resource, added, changed or retired.
   lines.push(...resourcePlanChangeSentences(from, to));
   for (const tax of to.documentTaxes ?? []) {
-    if (from.documentTaxes?.some((t) => t.entityId === tax.entityId)) continue;
     const name = (fieldId: string) => `“${fieldLabel(to, fieldId)}”`;
+    const before = from.documentTaxes?.find((t) => t.entityId === tax.entityId);
+    if (before) {
+      if (before.printedTaxLimitMinor !== tax.printedTaxLimitMinor)
+        lines.push(
+          `Changes how far a printed tax on “${entityLabel(to, tax.entityId)}” may differ from the platform's figure: ${before.printedTaxLimitMinor === undefined ? 'until now it could not be typed' : `until now ${String(before.printedTaxLimitMinor)} cents`}, now at most ${String(tax.printedTaxLimitMinor)} cents. The figure typed in ${name(tax.printedTaxFieldId!)} is then owed and claimed.`,
+        );
+      continue;
+    }
     // SALES-TAX-T3A: a credit of invoice lines gives back what they bore.
     if (
       tax.lineTaxCodeFieldId === undefined &&

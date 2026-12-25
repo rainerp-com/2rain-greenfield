@@ -63,6 +63,25 @@ export function declareDocumentTax(
       (declared) => declared.entityId === entityId,
     )
   ) {
+    // SALES-TAX-T7A: how far a printed tax may differ is often known later, so
+    // it is added or changed by itself, under the same review.
+    if (
+      patch.printedTax &&
+      patch.taxPoint === undefined &&
+      patch.lineExemptions === undefined
+    ) {
+      const limited = limitPrintedTax(
+        authored,
+        label,
+        item,
+        patch.printedTax.limitCents,
+        previous,
+      );
+      return (
+        limited ??
+        nameLineCodes(authored, label, entityId, patch.lineCodes ?? [])
+      );
+    }
     // Tax is on: only the codes of what drafts its lines can still be named.
     if (
       patch.lineCodes?.length &&
@@ -224,6 +243,48 @@ export function declareDocumentTax(
     },
   ];
   return nameLineCodes(authored, label, entityId, patch.lineCodes ?? []);
+}
+
+function limitPrintedTax(
+  authored: Json,
+  label: string,
+  item: Json,
+  limitCents: number,
+  previous: readonly SingleCustomizationPatch[],
+): Outcome | null {
+  const entityId = String(item.entityId);
+  const tax = (authored.documentTaxes as Json[]).find(
+    (declared) => declared.entityId === entityId,
+  )!;
+  if (item.direction !== 'payable' || tax.lineTaxCodeFieldId === undefined)
+    return unsupported(
+      'a printed tax on a document that is not a supplier bill',
+      `${label} takes no tax as printed: it is not a supplier's document with tax codes of its own.`,
+    );
+  if (tax.printedTaxLimitMinor === limitCents)
+    return refusal(
+      'CUSTOMIZE_DUPLICATE_LABEL',
+      `A printed tax on ${label} may differ by ${String(limitCents)} cents already.`,
+    );
+  if (tax.printedTaxFieldId === undefined) {
+    const outcome = addField(
+      authored,
+      {
+        kind: 'addField',
+        entity: entityId,
+        field: { label: PRINTED_TAX_LABEL, type: 'text' },
+      },
+      previous,
+    );
+    if (outcome) return outcome;
+    tax.printedTaxFieldId = list(authored, 'fields').find(
+      (field) =>
+        (field.entity as Json).targetId === entityId &&
+        field.label === PRINTED_TAX_LABEL,
+    )!.fieldId;
+  }
+  tax.printedTaxLimitMinor = limitCents;
+  return null;
 }
 
 /**

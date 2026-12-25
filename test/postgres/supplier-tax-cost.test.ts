@@ -27,8 +27,7 @@ import { supplierTaxes, TAX_A } from '../helpers/supplier-tax-world.js';
 const NS = 'northstar.app:';
 const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };
 const NOTE = 'custom_fee_note';
-const field = (suffix: string) => `${NS}field.${NOTE}_${suffix}`;
-const ISSUE = `${NS}operation.${NOTE}_action_issue`;
+const CREDIT = 'custom_credit_note';
 const role = (name: string) => 'northstar.ledger:role.' + name;
 interface Line {
   readonly amount: string;
@@ -99,28 +98,36 @@ test(
               values: { [`${NS}field.custom_account_name`]: 'Supplier' },
             }),
           );
-          const bill = async (lines: readonly Line[], printed?: string) => {
+          const bill = async (
+            lines: readonly Line[],
+            printed?: string,
+            type = NOTE,
+          ) => {
+            const field = (suffix: string) => `${NS}field.${type}_${suffix}`;
             const id = randomUUID();
             await made(
-              world.invoke(`${NOTE}_create`, {
+              world.invoke(`${type}_create`, {
                 recordId: id,
                 legalEntityId: COMPANY,
                 values: {
                   [field('name')]: 'Bill',
                   [field('currency')]: 'CAD',
                   [field('document_date')]: '2026-03-15',
+                  ...(type === CREDIT && {
+                    [field('tax_point')]: '2026-03-15',
+                  }),
                   ...(printed !== undefined && {
                     [field('tax_as_printed')]: printed,
                   }),
                 },
-                relations: { [`${NS}relation.${NOTE}_account`]: supplier },
+                relations: { [`${NS}relation.${type}_account`]: supplier },
               }),
             );
             const ids: { recordId: string; revision: number }[] = [];
             for (const line of lines) {
               const recordId = randomUUID();
               await made(
-                world.invoke(`${NOTE}_lines_create`, {
+                world.invoke(`${type}_lines_create`, {
                   recordId,
                   legalEntityId: COMPANY,
                   values: {
@@ -129,13 +136,13 @@ test(
                     [field('lines_amount')]: line.amount,
                     [field('lines_tax_code')]: line.code ?? 'BOTH',
                   },
-                  relations: { [`${NS}relation.${NOTE}_lines_parent`]: id },
+                  relations: { [`${NS}relation.${type}_lines_parent`]: id },
                 }),
               );
               ids.push({ recordId, revision: 1 });
             }
             const preview = () =>
-              previewPosting(pool, world, `${NOTE}_action_issue`, id, COMPANY);
+              previewPosting(pool, world, `${type}_action_issue`, id, COMPANY);
             return {
               id,
               preview,
@@ -144,7 +151,7 @@ test(
                   await runtime.entry.run(manager, (view) =>
                     runtime.operationGateway.prepareIssueConfirmation(
                       view,
-                      ISSUE,
+                      `${NS}operation.${type}_action_issue`,
                       id,
                       COMPANY,
                     ),
@@ -152,7 +159,7 @@ test(
                 ).review,
               issue: async (total: string, digest?: string) =>
                 outcome(
-                  world.invoke(`${NOTE}_action_issue`, {
+                  world.invoke(`${type}_action_issue`, {
                     recordId: id,
                     expectedRevision: 1,
                     arguments: {
@@ -164,7 +171,7 @@ test(
                 ),
               void: () =>
                 outcome(
-                  world.invoke(`${NOTE}_action_void`, {
+                  world.invoke(`${type}_action_void`, {
                     recordId: id,
                     expectedRevision: 2,
                     arguments: {},
@@ -192,7 +199,7 @@ test(
               );
               return true;
             });
-            await taxes.account('1300', [TAX_A, 'tax-h', 'tax-n']);
+            await taxes.account('1300', [TAX_A, 'tax-h', 'tax-n', 'tax-c']);
           });
 
           await t.test(
@@ -284,6 +291,48 @@ test(
             },
           );
 
+          await t.test('our own figure typed again moves no cent', async () => {
+            for (const printed of [undefined, 'Tax H 5.01']) {
+              const one = await bill(
+                [{ amount: '50.05', code: 'ONLY-H' }],
+                printed,
+              );
+              assert.equal(await one.issue('55.06'), 'succeeded');
+              assert.deepEqual(
+                await taxes.entries(one.id),
+                [['issue', '1300 tax-h D 250', '2000 C 5506', '6000 D 5256']],
+                'typing our own figure changed what is claimed',
+              );
+            }
+          });
+
+          await t.test(
+            'a tax whose name holds a comma and a semicolon can be typed too',
+            async () => {
+              const one = await bill(
+                [{ amount: '50', code: 'ONLY-C' }, { amount: '50' }],
+                'tax c, special; part 2 5.01, Tax A 5.02; Tax B 2.00',
+              );
+              assert.equal(await one.issue('112.03'), 'succeeded');
+              assert.deepEqual(await taxes.evidence(one.id), [
+                'tax-a 5.02 5.02 5.00',
+                'tax-b 2.00 0.00 2.00',
+                'tax-c 5.01 5.01 5.00',
+              ]);
+            },
+          );
+
+          await t.test(
+            'a typed credit takes the printed cent back',
+            async () => {
+              const one = await bill(fifty, 'Tax A 5.01', CREDIT);
+              assert.equal(await one.issue('57.01'), 'succeeded');
+              assert.deepEqual(await taxes.entries(one.id), [
+                ['issue', '1300 tax-a C 501', '2000 D 5701', '6000 C 5200'],
+              ]);
+            },
+          );
+
           await t.test(
             'no tax number for the place: nothing claimed, all of it cost',
             async () => {
@@ -351,7 +400,9 @@ test(
                 world.invoke(`${NOTE}_update`, {
                   recordId: one.id,
                   expectedRevision: 1,
-                  patch: { [field('tax_as_printed')]: 'Tax A 5.02' },
+                  patch: {
+                    [`${NS}field.${NOTE}_tax_as_printed`]: 'Tax A 5.02',
+                  },
                 }),
               );
               assert.notEqual(

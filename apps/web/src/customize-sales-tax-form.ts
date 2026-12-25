@@ -15,7 +15,7 @@ export function salesTaxForms(targets: readonly SalesTaxTarget[]): string {
       const id = escapeHtml(t.invoice);
       const paper = t.supplier ? 'bill' : 'invoice';
       const explained = t.on
-        ? `<fieldset class="panel"><legend>Tax codes on ${escapeHtml(t.label)}</legend><p>Sales tax is on for this ${paper}, and these draft its lines without a tax code. ${t.supplier ? 'A bill' : 'An invoice'} with such a line cannot be issued until somebody types one.</p>`
+        ? `<fieldset class="panel"><legend>${t.supplier && !t.makers.length ? 'Tax as printed' : 'Tax codes'} on ${escapeHtml(t.label)}</legend><p>${t.supplier && !t.makers.length ? 'Sales tax is on for this bill.</p>' : `Sales tax is on for this ${paper}, and these draft its lines without a tax code. ${t.supplier ? 'A bill' : 'An invoice'} with such a line cannot be issued until somebody types one.</p>`}`
         : '';
       return `<form method="post" data-sales-tax-form>${explained || `<fieldset class="panel"><legend>Sales tax on ${escapeHtml(t.label)}</legend><p>${t.supplier ? 'Each line of the bill gets a tax code. When a person issues the bill, the tax is worked out from the list of tax codes. What your company claims back goes to the account of each tax, the rest into the cost.' : 'Each line of the invoice gets a tax code. When a person issues the invoice, the tax is worked out from the list of tax codes and booked to the account of each tax.'} What is issued already does not change.</p>`}${
         t.lineCredits.length
@@ -27,8 +27,12 @@ export function salesTaxForms(targets: readonly SalesTaxTarget[]): string {
             `<label><input type="checkbox" name="taxCredit:${escapeHtml(c.entity)}"> ${escapeHtml(c.label)} too. It names no ${t.supplier ? 'goods of a bill' : 'line of an invoice'}, so its tax code and the day of the original ${paper} are typed by hand.</label>`,
         )
         .join('')}${
-        t.supplier && !t.on
-          ? '<label>The tax printed on the bill may be typed, and may differ from ours by at most this many cents <input name="taxPrintedLimit" inputmode="numeric" maxlength="4" autocomplete="off"></label><p>Leave it blank and only our own figure counts. Ask your accountant which limit to use.</p>'
+        t.supplier
+          ? '<label>The tax printed on the bill may be typed, and may differ from ours by at most this many cents <input name="taxPrintedLimit" inputmode="numeric" maxlength="4" autocomplete="off"></label><p>' +
+            (t.printedLimit === undefined
+              ? 'Leave it blank and only our own figure counts. You can add it here later. Ask your accountant which limit to use.'
+              : `Now ${String(t.printedLimit)}. Ask your accountant which limit to use.`) +
+            '</p>'
           : ''
       }${
         t.makers.length

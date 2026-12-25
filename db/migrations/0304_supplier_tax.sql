@@ -42,14 +42,24 @@ CREATE FUNCTION north_star_internal.tax_printed_figures(figures jsonb, printed t
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   doc_scale integer := (figures->>'scale')::integer; part text; typed text[]; amount numeric; named text[]; tax jsonb; ours numeric; claimed numeric;
-  components jsonb := '[]'; one jsonb; stated jsonb := '{}'; said jsonb := '[]'; sum_tax numeric; BEGIN
+  components jsonb := '[]'; one jsonb; stated jsonb := '{}'; said jsonb := '[]'; sum_tax numeric; split text[]; at integer; BEGIN
   IF printed IS NULL OR figures IS NULL THEN RETURN figures; END IF;
   IF figures->>'direction' IS DISTINCT FROM 'input' OR limit_minor IS NULL OR limit_minor < 0 THEN
     RAISE EXCEPTION 'tax.printedUnavailable'; END IF;
+  -- A tax whose own name holds a comma or a semicolon is taken out whole first,
+  -- the longest name before a shorter one, and put back once the text is apart.
+  SELECT array_agg(k.label ORDER BY length(k.label) DESC, k.label) INTO split FROM jsonb_array_elements(figures->'components') c
+    JOIN platform.tax_components k ON (k.tenant_id, k.environment_id, k.component_id) = (t, e, c->>'componentId') WHERE k.label ~ '[,;]';
+  IF printed ~ '[\x01\x02]' THEN RAISE EXCEPTION 'tax.printedUnreadable'; END IF;
+  FOR at IN 1 .. coalesce(cardinality(split), 0) LOOP
+    printed := regexp_replace(printed, regexp_replace(regexp_replace(btrim(split[at]), '([^[:alnum:][:space:]])', '\\\1', 'g'), '[[:space:]]+', '[[:space:]]+', 'g'),
+      E'\x01' || at || E'\x02', 'gi'); END LOOP;
   FOR part IN SELECT btrim(x, E' \t\r') FROM regexp_split_to_table(printed, E'[,;\n]') x LOOP
     CONTINUE WHEN part = '';
     typed := regexp_match(part, '^(.*[^[:space:]:=])[[:space:]:=]+([0-9]{1,15}([.][0-9]{1,6})?)$');
     IF typed IS NULL THEN RAISE EXCEPTION 'tax.printedUnreadable'; END IF;
+    IF typed[1] ~ '^\x01[0-9]+\x02$' THEN typed[1] := split[btrim(typed[1], E'\x01\x02')::integer];
+    ELSIF typed[1] ~ '[\x01\x02]' THEN RAISE EXCEPTION 'tax.printedUnreadable'; END IF;
     amount := typed[2]::numeric;
     IF amount <> round(amount, doc_scale) THEN RAISE EXCEPTION 'tax.printedUnreadable'; END IF;
     SELECT array_agg(k.component_id ORDER BY k.component_id) INTO named FROM jsonb_array_elements(figures->'components') c
@@ -69,6 +79,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       IF abs(amount - ours) * power(10::numeric, doc_scale) > limit_minor THEN
         RAISE EXCEPTION 'tax.printedOverLimit: % % % %', amount, ours, round(limit_minor * power(10::numeric, -doc_scale), doc_scale), tax->>'name'; END IF;
       SELECT CASE WHEN tax->>'registrationId' IS NULL OR (tax->>'unrounded')::numeric = 0 THEN 0
+          -- Our own figure typed again moves no cent.
+          WHEN amount = ours THEN (tax->>'recoverable')::numeric
           ELSE amount * sum((p->>'unrounded')::numeric * (p->>'recoverable')::numeric) / (100 * (tax->>'unrounded')::numeric) END INTO claimed
         FROM jsonb_array_elements(figures->'parts') p WHERE p->>'componentId' = tax->>'componentId';
       one := one || jsonb_build_object('tax', amount::text, 'recoverable', round(claimed, doc_scale)::text, 'computed', ours::text);
@@ -87,7 +99,7 @@ DECLARE doc_scale integer := (figures->>'scale')::integer; factor numeric := pow
   split jsonb := north_star_internal.tax_allocate_input(figures)->'parts'; allocated jsonb; BEGIN
   IF NOT figures ? 'printed' THEN RETURN jsonb_set(figures, '{parts}', split); END IF;
   WITH weights AS (
-    SELECT part, c.computed IS NOT NULL AS stated, c."componentId" AS component_id, (part->>'lineId')::uuid AS line_id,
+    SELECT part, c.computed <> c.tax AS stated, c."componentId" AS component_id, (part->>'lineId')::uuid AS line_id,
       (c.tax - c.recoverable) * factor AS target,
       (part->>'unrounded')::numeric * CASE WHEN c."registrationId" IS NULL THEN 100 ELSE 100 - (part->>'recoverable')::numeric END AS weight
     FROM jsonb_array_elements(split) part JOIN jsonb_to_recordset(figures->'components')
@@ -231,14 +243,35 @@ CREATE TABLE platform.ledger_hand_tax_lines (
 CREATE TRIGGER ledger_hand_tax_lines_append_only BEFORE UPDATE OR DELETE OR TRUNCATE
   ON platform.ledger_hand_tax_lines FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.ledger_append_only();
 
+CREATE FUNCTION north_star_internal.ledger_hand_tax_line_agrees() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF NOT EXISTS (SELECT FROM platform.ledger_lines l WHERE (l.tenant_id, l.environment_id, l.company_id, l.entry_id, l.line_number, l.qualifier)
+      = (NEW.tenant_id, NEW.environment_id, NEW.company_id, NEW.entry_id, NEW.line_number, NEW.component_id)) THEN
+    RAISE EXCEPTION 'ledger.invalidEntry'; END IF;
+  RETURN NEW; END $$;
+CREATE TRIGGER ledger_hand_tax_lines_agree BEFORE INSERT ON platform.ledger_hand_tax_lines
+  FOR EACH ROW EXECUTE FUNCTION north_star_internal.ledger_hand_tax_line_agrees();
+
+-- The taxes an account is about: those it is chosen for, those it was ever
+-- chosen for, and those already booked on it. An account that was a tax's and
+-- still holds its money is never an ordinary one.
+CREATE FUNCTION north_star_internal.ledger_account_taxes(company uuid, account uuid) RETURNS SETOF text
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  WITH scope AS (SELECT north_star_internal.trusted_tenant_id() AS t, north_star_internal.trusted_environment_id() AS e)
+  SELECT b.qualifier FROM scope, platform.ledger_account_bindings b WHERE (b.tenant_id, b.environment_id, b.company_id, b.account_id) = (t, e, $1, $2)
+    AND b.qualifier IS NOT NULL AND b.role_id IN ('northstar.ledger:role.tax_payable', 'northstar.ledger:role.tax_recoverable')
+  UNION SELECT r.qualifier FROM scope, platform.ledger_account_map_receipts r WHERE (r.tenant_id, r.environment_id, r.company_id) = (t, e, $1)
+    AND $2 IN (r.account_id, r.prior_account_id) AND r.qualifier IS NOT NULL
+    AND r.role_id IN ('northstar.ledger:role.tax_payable', 'northstar.ledger:role.tax_recoverable')
+  UNION SELECT l.qualifier FROM scope, platform.ledger_lines l WHERE (l.tenant_id, l.environment_id, l.company_id, l.account_id) = (t, e, $1, $2)
+    AND l.qualifier IS NOT NULL AND l.role_id IN ('northstar.ledger:role.tax_payable', 'northstar.ledger:role.tax_recoverable') $$;
+
 -- One typed line: NULL when its account is no tax's and the line names none.
--- An account counts as a tax's when somebody chose it for one with Put account.
 CREATE FUNCTION north_star_internal.ledger_hand_tax(company uuid, account uuid, fields jsonb, line jsonb) RETURNS jsonb
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   typed text := nullif(regexp_replace(btrim(line->>'taxName'), '[[:space:]]+', ' ', 'g'), ''); found record; hand_use text; BEGIN
-  IF NOT EXISTS (SELECT FROM platform.ledger_account_bindings b WHERE (b.tenant_id, b.environment_id, b.company_id, b.account_id) = (t, e, company, account)
-      AND b.qualifier IS NOT NULL AND b.role_id IN ('northstar.ledger:role.tax_payable', 'northstar.ledger:role.tax_recoverable')) THEN
+  IF NOT EXISTS (SELECT FROM north_star_internal.ledger_account_taxes(company, account)) THEN
     IF typed IS NOT NULL OR line->>'taxUse' IS NOT NULL THEN RAISE EXCEPTION 'ledger.handTaxElsewhere: %', line->>'account'; END IF;
     RETURN NULL; END IF;
   IF fields IS NULL THEN RAISE EXCEPTION 'ledger.handTaxNoPlace: %', line->>'account'; END IF;
@@ -246,8 +279,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF typed IS NULL OR hand_use IS NULL THEN RAISE EXCEPTION 'ledger.handTaxMissing: %', line->>'account'; END IF;
   SELECT count(*) AS n, min(k.component_id) AS id, min(k.label) AS name INTO found FROM platform.tax_components k
     WHERE (k.tenant_id, k.environment_id) = (t, e) AND lower(regexp_replace(btrim(k.label), '[[:space:]]+', ' ', 'g')) = lower(typed)
-      AND EXISTS (SELECT FROM platform.ledger_account_bindings b WHERE (b.tenant_id, b.environment_id, b.company_id, b.account_id, b.qualifier)
-        = (t, e, company, account, k.component_id));
+      AND k.component_id IN (SELECT north_star_internal.ledger_account_taxes(company, account));
   IF found.n = 0 THEN RAISE EXCEPTION 'ledger.handTaxUnknown: %', line->>'account'; END IF;
   IF found.n > 1 THEN RAISE EXCEPTION 'ledger.handTaxAmbiguous: %', line->>'account'; END IF;
   RETURN jsonb_build_object('qualifier', found.id, 'taxUse', hand_use, 'name', found.name); END $$;
@@ -872,7 +904,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 CREATE OR REPLACE FUNCTION north_star_internal.open_item_post_credit_plan(binding jsonb,company uuid,item_id uuid,facts jsonb,components jsonb) RETURNS jsonb
 LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
-  goods jsonb:=facts->'returnedGoods'; plan jsonb; control jsonb; clearing jsonb; lines jsonb; over jsonb; total bigint; difference bigint; minor smallint; taxes jsonb;
+  goods jsonb:=facts->'returnedGoods'; plan jsonb; control jsonb; clearing jsonb; lines jsonb; over jsonb; total bigint; difference bigint; minor smallint; taxes jsonb; booked jsonb := '[]'; tax_leg jsonb; kept uuid[]; retired text;
   variance constant text:='northstar.ledger:role.purchase_price_variance'; BEGIN
   IF NOT (binding->'item') ? 'returned' THEN
     RETURN north_star_internal.open_item_post_base_plan(binding,company,item_id,facts,components); END IF;
@@ -936,8 +968,21 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
      OR jsonb_array_length(plan->'legs')<>2+jsonb_array_length(taxes) THEN
     RAISE EXCEPTION 'openItemPost.unbalanced'; END IF;
   difference:=total-(SELECT sum((l->>'creditedMinor')::bigint) FROM jsonb_array_elements(lines) l);
+  -- Each tax goes back to the account the bill booked it on, whatever account is
+  -- chosen for it today (as 0297 does for a customer's credit).
+  FOR tax_leg IN SELECT l FROM jsonb_array_elements(taxes) l LOOP
+    SELECT array_agg(DISTINCT l.account_id),min(a.account_code||' '||a.label) FILTER (WHERE NOT a.active) INTO kept,retired
+      FROM (SELECT DISTINCT g->>'billEntity' AS entity,(g->>'billId')::uuid AS record FROM jsonb_array_elements(goods->'lines') g) b
+      JOIN platform.ledger_entries x ON (x.tenant_id,x.environment_id,x.company_id,x.source_type_id,x.record_id,x.reason_code,x.entry_kind)=
+        (t,e,company,b.entity,b.record,'openItem.issue','posting')
+      JOIN platform.ledger_lines l ON (l.tenant_id,l.environment_id,l.entry_id,l.role_id,l.qualifier,l.side)=
+        (t,e,x.entry_id,tax_leg->>'roleId',tax_leg->>'qualifier','D')
+      JOIN platform.ledger_accounts a ON (a.tenant_id,a.environment_id,a.company_id,a.account_id)=(t,e,company,l.account_id);
+    IF coalesce(cardinality(kept),0)<>1 THEN RAISE EXCEPTION 'supplierCredit.taxAccount'; END IF;
+    IF retired IS NOT NULL THEN RAISE EXCEPTION 'supplierCredit.taxAccountRetired: %',retired; END IF;
+    booked:=booked||jsonb_build_array(tax_leg||jsonb_build_object('accountId',kept[1])); END LOOP;
   plan:=(plan-'postingDigest')||jsonb_build_object('returnedGoods',goods||jsonb_build_object('lines',lines,'differenceMinor',difference::text),
-    'legs',jsonb_build_array(control)||coalesce(clearing,'[]')||taxes||CASE WHEN difference=0 THEN '[]'::jsonb ELSE (
+    'legs',jsonb_build_array(control)||coalesce(clearing,'[]')||booked||CASE WHEN difference=0 THEN '[]'::jsonb ELSE (
       SELECT jsonb_build_array(l||jsonb_build_object('amount',abs(difference)::text,'side',CASE WHEN difference>0 THEN 'D' ELSE 'C' END))
         FROM jsonb_array_elements(plan->'legs') l WHERE l->>'roleId'=variance) END);
   RETURN plan||jsonb_build_object('postingDigest',encode(sha256(convert_to(plan::text,'UTF8')),'hex')); END $$;
@@ -1216,6 +1261,37 @@ DECLARE tenant uuid := north_star_internal.trusted_tenant_id(); environment uuid
       CASE WHEN doc.reverse_on IS NULL THEN '[]'::jsonb
         ELSE jsonb_build_array(jsonb_build_object('fact', 'reverseOn', 'old', NULL, 'new', doc.reverse_on)) END); END $$;
 
+-- 0189's plan of a step between two companies, for its review and its post; a
+-- tax's account is booked by a journal that names the tax. A reversal mirrors.
+CREATE OR REPLACE FUNCTION north_star_internal.ledger_intercompany_plan(from_company uuid, to_company uuid, amount bigint,
+  offset_from uuid, offset_to uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
+  from_pair platform.ledger_intercompany_accounts; to_pair platform.ledger_intercompany_accounts; BEGIN
+  SELECT * INTO from_pair FROM platform.ledger_intercompany_accounts d
+    WHERE (d.tenant_id, d.environment_id, d.company_id, d.counterparty_company_id) = (t, e, from_company, to_company);
+  SELECT * INTO to_pair FROM platform.ledger_intercompany_accounts d
+    WHERE (d.tenant_id, d.environment_id, d.company_id, d.counterparty_company_id) = (t, e, to_company, from_company);
+  IF from_pair.company_id IS NULL OR to_pair.company_id IS NULL THEN RAISE EXCEPTION 'ledger.intercompanyNotDesignated'; END IF;
+  -- The step never offsets against a designated account (a manual journal
+  -- still can; the consolidated read then shows the difference).
+  IF offset_from IS NULL OR offset_to IS NULL OR EXISTS (SELECT FROM platform.ledger_intercompany_accounts d
+      WHERE (d.tenant_id, d.environment_id) = (t, e)
+      AND ((d.company_id = from_company AND offset_from IN (d.due_from_account_id, d.due_to_account_id))
+        OR (d.company_id = to_company AND offset_to IN (d.due_from_account_id, d.due_to_account_id))))
+    THEN RAISE EXCEPTION 'ledger.intercompanyOffsetRefused'; END IF;
+  -- SALES-TAX-T7A: this step has no place to name a tax. The journal has.
+  IF EXISTS (SELECT FROM north_star_internal.ledger_account_taxes(from_company, offset_from))
+     OR EXISTS (SELECT FROM north_star_internal.ledger_account_taxes(to_company, offset_to)) THEN
+    RAISE EXCEPTION 'ledger.intercompanyTaxAccount'; END IF;
+  RETURN jsonb_build_object(
+    from_company::text, jsonb_build_array(
+      jsonb_build_object('accountId', from_pair.due_from_account_id, 'side', 'D', 'amount', amount),
+      jsonb_build_object('accountId', offset_from, 'side', 'C', 'amount', amount)),
+    to_company::text, jsonb_build_array(
+      jsonb_build_object('accountId', offset_to, 'side', 'D', 'amount', amount),
+      jsonb_build_object('accountId', to_pair.due_to_account_id, 'side', 'C', 'amount', amount))); END $$;
+
 -- 0277's list of kinds the real sign-in never opens, with the journal's tax.
 CREATE OR REPLACE FUNCTION north_star_internal.staff_kind_never_opened(kind text) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
@@ -1228,8 +1304,8 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
 DO $access$ DECLARE routine regprocedure; BEGIN
   FOR routine IN SELECT p.oid::regprocedure FROM pg_proc p WHERE p.pronamespace = 'north_star_internal'::regnamespace
       AND p.proname = ANY (ARRAY['open_item_printed_tax', 'tax_printed_figures', 'tax_allocate_printed', 'tax_keep_evidence', 'tax_assess_printed',
-        'open_item_assessed_tax', 'supplier_credit_tax_lines', 'tax_compute_credit', 'tax_assess_credit', 'ledger_hand_tax']) LOOP
+        'open_item_assessed_tax', 'supplier_credit_tax_lines', 'tax_compute_credit', 'tax_assess_credit', 'ledger_hand_tax', 'ledger_account_taxes', 'ledger_hand_tax_line_agrees']) LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, north_star_runtime, north_star_module_runtime', routine); END LOOP; END $access$;
 ALTER TABLE platform.ledger_hand_tax_lines ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform.ledger_hand_tax_lines FORCE ROW LEVEL SECURITY;
-REVOKE ALL ON platform.ledger_hand_tax_lines FROM PUBLIC, north_star_runtime;
+REVOKE ALL ON platform.ledger_hand_tax_lines FROM PUBLIC, north_star_runtime, north_star_module_runtime;

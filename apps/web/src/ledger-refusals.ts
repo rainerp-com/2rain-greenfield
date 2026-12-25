@@ -38,6 +38,8 @@ export const LEDGER_REFUSAL_SENTENCES: Readonly<Record<string, string>> =
       'One of these accounts is not chosen for the tax this line names. Write the tax by its name on the list of taxes, or use the account of that tax.',
     'ledger.handTaxAmbiguous':
       'Two taxes with this name use the same account, so the line cannot say which one it means. Give one of them an account of its own first.',
+    'ledger.intercompanyTaxAccount':
+      'One of these accounts is the account of a sales tax, and a step between two companies has no place to say which tax. Book it by hand with a journal in each company, and name the tax and what it is for on that line.',
     'ledger.handTaxElsewhere':
       'A line names a sales tax, but its account is no tax account of this company. Clear Tax and Tax is on that line, or use the account of that tax.',
   });

@@ -21,6 +21,8 @@ export function supplierCreditRefusal(error: unknown): string | undefined {
   // SALES-TAX-T7A: the detail is the tax, as the list of taxes names it.
   if (key === 'taxOverBill')
     return `This credit would give back more “${detail}” than the bill of these goods has left. Lower the amounts, or look at the other credits for them. Nothing was issued.`;
+  if (key === 'taxAccountRetired')
+    return `The tax of these goods was booked on ${detail}, and that account is switched off. Switch it on before crediting these goods. Nothing was issued.`;
   if (key === 'taxNotClaimed')
     return `“${detail}” on the bill of these goods was not claimed back in full, so it cannot be given back here. Nothing was issued.`;
   return key === undefined ? undefined : (REFUSALS[key] ?? REFUSALS.fallback);
@@ -29,7 +31,9 @@ const REFUSALS: Readonly<Record<string, string>> = {
   taxed:
     'The bill of these goods was issued with sales tax, and this kind of credit has none now, so it would not give the tax back. Turn sales tax on for the credit first, in Customize.',
   taxTwoBills:
-    'These goods were billed on two bills, and at least one of them has sales tax. Enter one credit for the goods of each bill.',
+    'These goods were billed on two bills, and each bill keeps its own sales tax codes. Enter one credit for the goods of each bill.',
+  taxAccount:
+    'The account the tax of these goods was booked on was not found on their bill, so it cannot be given back. Ask your bookkeeper.',
   taxLinesDiffer:
     'One arrival was billed on two lines with different sales tax, so it cannot be told which of them came back. Ask your bookkeeper to correct the bill first.',
   returnMissing:

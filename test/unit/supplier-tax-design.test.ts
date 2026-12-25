@@ -11,6 +11,8 @@ import { salesTaxForms } from '../../apps/web/src/customize-sales-tax-form.js';
 import {
   applyCustomizationPatches,
   draftSalesTax,
+  salesTaxSentences,
+  salesTaxTargets,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import {
@@ -120,4 +122,43 @@ test('a bill has no tax without the credit for its goods', () => {
     bound.status === 'refused' ? bound.message : bound.status,
     /have sales tax together or not at all/u,
   );
+});
+
+test('the limit is added and changed after tax is on, under the same review', () => {
+  const apply = (from: Row, change: CustomizationPatch) => {
+    const done = applyCustomizationPatches(from, [change]);
+    assert.ok(done.status === 'applied', JSON.stringify(done).slice(0, 600));
+    return done.authored as Row;
+  };
+  const plain = apply(
+    design.before,
+    draftSalesTax([design.target], {
+      invoice: BILL,
+      otherCredits: [PLAIN],
+    }),
+  );
+  let now = plain;
+  for (const [printedLimit, says, before] of [
+    ['3', /until now it could not be typed/u, undefined],
+    ['5', /until now 3/u, 3],
+  ] as const) {
+    const targets = salesTaxTargets(now);
+    const target = targets.find((one) => one.invoice === BILL)!;
+    assert.equal(target.printedLimit, before);
+    assert.match(salesTaxForms([target]), /name="taxPrintedLimit"/u);
+    const choice = { invoice: BILL, printedLimit };
+    assert.match(salesTaxSentences(target, choice).join(' '), says);
+    now = apply(now, draftSalesTax(targets, choice));
+    for (const entity of [BILL, PLAIN])
+      assert.equal(
+        (now.documentTaxes as Row[]).find((tax) => tax.entityId === entity)!
+          .printedTaxLimitMinor,
+        Number(printedLimit),
+      );
+    assert.throws(
+      () => draftSalesTax(salesTaxTargets(now), choice),
+      /may differ by \d cents already/u,
+    );
+  }
+  normalizeApplicationPackage(structuredClone(now) as never);
 });

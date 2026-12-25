@@ -87,6 +87,11 @@
           "file": "test/postgres/supplier-tax-cost.test.ts",
           "name": "a tax claimed by half keeps its share of the printed figure",
           "expected": "openItemPost\\.unbalanced"
+        },
+        {
+          "file": "test/postgres/supplier-tax-cost.test.ts",
+          "name": "no tax number for the place: nothing claimed, all of it cost",
+          "expected": "openItemPost\\.unbalanced"
         }
       ]
     },
@@ -179,8 +184,8 @@
       "name": "t7a-hand-line-unnamed",
       "claim": "A hand line on the account of a tax names it.",
       "file": "db/migrations/0304_supplier_tax.sql",
-      "original": "  IF NOT EXISTS (SELECT FROM platform.ledger_account_bindings b WHERE (b.tenant_id, b.environment_id, b.company_id, b.account_id) = (t, e, company, account)",
-      "replacement": "  IF typed IS NULL AND line->>'taxUse' IS NULL OR NOT EXISTS (SELECT FROM platform.ledger_account_bindings b WHERE (b.tenant_id, b.environment_id, b.company_id, b.account_id) = (t, e, company, account)",
+      "original": "  IF NOT EXISTS (SELECT FROM north_star_internal.ledger_account_taxes(company, account)) THEN\n    IF typed",
+      "replacement": "  IF typed IS NULL AND line->>'taxUse' IS NULL OR NOT EXISTS (SELECT FROM north_star_internal.ledger_account_taxes(company, account)) THEN\n    IF typed",
       "test": {
         "files": ["test/postgres/supplier-tax-journal.test.ts"]
       },
@@ -188,6 +193,11 @@
         {
           "file": "test/postgres/supplier-tax-journal.test.ts",
           "name": "what is missing is said in words",
+          "expected": "succeeded"
+        },
+        {
+          "file": "test/postgres/supplier-tax-journal.test.ts",
+          "name": "the balance of a tax moved to its new account keeps the total of the tax",
           "expected": "succeeded"
         }
       ]
@@ -240,6 +250,74 @@
           "file": "test/unit/staff-review-kinds.test.ts",
           "name": "every change kind is openable, waits for its own review or is never opened, and SQL holds the same closed list",
           "expected": "a new change kind must be put on one of the three lists"
+        }
+      ]
+    },
+    {
+      "name": "t7a-credit-on-the-bills-account",
+      "claim": "A supplier's credit gives the tax back on the account the bill booked it on.",
+      "file": "db/migrations/0304_supplier_tax.sql",
+      "original": "booked:=booked||jsonb_build_array(tax_leg||jsonb_build_object('accountId',kept[1]));",
+      "replacement": "booked:=booked||jsonb_build_array(tax_leg);",
+      "test": {
+        "files": ["test/postgres/supplier-tax-credits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-tax-credits.test.ts",
+          "name": "another account chosen for the tax: the credit gives back on the one the bill used",
+          "expected": "the tax went back to an account the bill never used"
+        }
+      ]
+    },
+    {
+      "name": "t7a-former-tax-account",
+      "claim": "An account that was a tax account is never an ordinary one.",
+      "file": "db/migrations/0304_supplier_tax.sql",
+      "original": "  IF NOT EXISTS (SELECT FROM north_star_internal.ledger_account_taxes(company, account)) THEN",
+      "replacement": "  IF NOT EXISTS (SELECT FROM platform.ledger_account_bindings b WHERE (b.tenant_id, b.environment_id, b.company_id, b.account_id) = (t, e, company, account)\n      AND b.qualifier IS NOT NULL) THEN",
+      "test": {
+        "files": ["test/postgres/supplier-tax-journal.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-tax-journal.test.ts",
+          "name": "the balance of a tax moved to its new account keeps the total of the tax",
+          "expected": "an account that was a tax account took a line without its tax"
+        }
+      ]
+    },
+    {
+      "name": "t7a-intercompany-tax-account",
+      "claim": "A step between two companies never books a tax without its name.",
+      "file": "db/migrations/0304_supplier_tax.sql",
+      "original": "    RAISE EXCEPTION 'ledger.intercompanyTaxAccount'; END IF;",
+      "replacement": "    NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/ledger-intercompany.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/ledger-intercompany.test.ts",
+          "name": "SALES-TAX-T7A: a tax account is refused; an older step on it is still reversed",
+          "expected": "a step between two companies booked a tax without its name"
+        }
+      ]
+    },
+    {
+      "name": "t7a-own-figure-typed",
+      "claim": "Typing our own figure moves no cent.",
+      "file": "db/migrations/0304_supplier_tax.sql",
+      "original": "          WHEN amount = ours THEN (tax->>'recoverable')::numeric\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/supplier-tax-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/supplier-tax-cost.test.ts",
+          "name": "our own figure typed again moves no cent",
+          "expected": "typing our own figure changed what is claimed"
         }
       ]
     }

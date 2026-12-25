@@ -175,6 +175,43 @@ test(
           );
         });
 
+        await t.test(
+          'the balance of a tax moved to its new account keeps the total of the tax',
+          async () => {
+            const total = async () =>
+              (
+                await w.pool.query<{ cents: string }>(
+                  `SELECT sum(CASE side WHEN 'D' THEN amount ELSE -amount END)::text AS cents FROM platform.ledger_lines
+                    WHERE qualifier=$1 AND role_id LIKE '%tax_recoverable'`,
+                  [TAX_A],
+                )
+              ).rows[0]!.cents;
+            const before = await total();
+            await taxes.move(TAX_A, '1310');
+            const named = { tax: 'Tax A', use: 'payment' } as const;
+            const to = { account: '1310', side: 'debit', amount: '5' } as const;
+            const from = {
+              account: '1300',
+              side: 'credit',
+              amount: '5',
+            } as const;
+            assert.match(
+              String(await refused([{ ...to, ...named }, from])),
+              /fill in Tax and Tax is/u,
+              'an account that was a tax account took a line without its tax',
+            );
+            const moved = await journal([
+              { ...to, ...named },
+              { ...from, ...named },
+            ]);
+            assert.equal((await moved.post()).outcome, 'succeeded');
+            assert.deepEqual(await taxes.entries(moved.id), [
+              ['hand', '1300 tax-a C 500', '1310 tax-a D 500'],
+            ]);
+            assert.equal(await total(), before);
+          },
+        );
+
         await t.test('any other account works as before', async () => {
           const { id, post } = await journal([
             { account: '2390', side: 'debit', amount: '2' },

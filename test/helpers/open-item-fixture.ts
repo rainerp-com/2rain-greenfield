@@ -880,6 +880,9 @@ export function openItemAuthored(
           schemaVersion: 'v6',
           entity: CREDIT,
           taxPoint: true,
+          ...(options.printedTax !== undefined && {
+            printedTax: { limitCents: options.printedTax },
+          }),
         },
       ].map((patch) => customization.CustomizationPatchSchema.parse(patch)),
     );

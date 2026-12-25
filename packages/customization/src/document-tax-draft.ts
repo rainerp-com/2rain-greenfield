@@ -25,6 +25,10 @@ export interface SalesTaxTarget {
   readonly on?: true;
   /** SALES-TAX-T7A: a supplier's bill, whose tax may be typed as printed. */
   readonly supplier?: true;
+  /** How far a printed tax may differ now, in cents. */
+  readonly printedLimit?: number;
+  /** Typed supplier credits with tax: their limit moves with the bill's. */
+  readonly printedCredits?: readonly string[];
   /** Credits that take back its lines: always turned on with it. */
   readonly lineCredits: readonly {
     readonly entity: string;
@@ -54,7 +58,9 @@ export function salesTaxTargets(
   const def = definition as Json;
   const rows = (key: string) => (def[key] ?? []) as Json[];
   const items = rows('openItems');
-  const taxed = new Set(rows('documentTaxes').map((tax) => tax.entityId));
+  const taxed = new Map(
+    rows('documentTaxes').map((tax) => [tax.entityId, tax]),
+  );
   const live = new Map(
     rows('entities')
       .filter((e) => e.lifecycle !== 'retired')
@@ -104,6 +110,23 @@ export function salesTaxTargets(
         label: live.get(String(item.entityId))!,
         ...(on && { on: true as const }),
         ...(item.direction === 'payable' && { supplier: true as const }),
+        ...(typeof taxed.get(item.entityId)?.printedTaxLimitMinor ===
+          'number' && {
+          printedLimit: taxed.get(item.entityId)!
+            .printedTaxLimitMinor as number,
+        }),
+        ...(on &&
+          item.direction === 'payable' && {
+            printedCredits: items
+              .filter(
+                (one) =>
+                  one.side === 'credit' &&
+                  one.direction === 'payable' &&
+                  sameParty(one) &&
+                  taxed.get(one.entityId)?.lineTaxCodeFieldId !== undefined,
+              )
+              .map((one) => String(one.entityId)),
+          }),
         lineCredits: lineCredits.map(named),
         otherCredits: credits
           .filter(
@@ -118,7 +141,7 @@ export function salesTaxTargets(
           .map(({ maker, label }) => ({ maker, label })),
       };
     })
-    .filter((target) => !target.on || target.makers.length)
+    .filter((target) => !target.on || target.supplier || target.makers.length)
     .sort((left, right) => left.label.localeCompare(right.label));
 }
 
@@ -190,10 +213,14 @@ export function draftSalesTax(
       );
     return [{ maker, code }];
   });
-  if (target.on && !codes.length)
-    throw new Error('Type a tax code for one of its charges or buttons.');
   const typed = choice.printedLimit?.trim() ?? '';
-  if (typed && (!target.supplier || target.on))
+  if (target.on && !codes.length && !typed)
+    throw new Error(
+      target.supplier
+        ? 'Type how many cents a printed tax may differ, or a tax code for one of its buttons.'
+        : 'Type a tax code for one of its charges or buttons.',
+    );
+  if (typed && !target.supplier)
     throw new Error('Only a supplier bill takes the tax as printed.');
   if (
     typed &&
@@ -208,13 +235,22 @@ export function draftSalesTax(
     entity,
     ...more,
   });
+  const printed = typed ? { printedTax: { limitCents: Number(typed) } } : {};
+  if (typed && target.printedLimit === Number(typed))
+    throw new Error(
+      `A printed tax may differ by ${typed} cents already. Type another number.`,
+    );
   const patches = [
     on(target.invoice, {
       ...(codes.length ? { lineCodes: codes } : {}),
-      ...(typed ? { printedTax: { limitCents: Number(typed) } } : {}),
+      ...printed,
     }),
     ...target.lineCredits.map(({ entity }) => on(entity)),
-    ...others.map((entity) => on(entity, { taxPoint: true })),
+    ...others.map((entity) => on(entity, { taxPoint: true, ...printed })),
+    // A typed credit of a cost bill takes the printed cent back the same way.
+    ...(typed ? (target.printedCredits ?? []) : []).map((entity) =>
+      on(entity, printed),
+    ),
   ];
   return patches.length === 1
     ? patches[0]!
@@ -237,9 +273,15 @@ export function salesTaxSentences(
     const code = choice.codes?.[m.maker]?.trim();
     return code ? [`${m.label} drafts its lines with tax code ${code}.`] : [];
   });
+  const limit = choice.printedLimit?.trim();
   if (target.on)
     return [
       ...named,
+      ...(limit
+        ? [
+            `From now on a tax typed as “${target.label}” prints it may differ from our own figure by at most ${limit} cents${target.printedLimit === undefined ? '; until now it could not be typed' : `; until now ${String(target.printedLimit)}`}.`,
+          ]
+        : []),
       'What is issued already does not change. A draft takes the code when its button is pressed again.',
     ];
   if (target.supplier)
@@ -247,9 +289,14 @@ export function salesTaxSentences(
       `Every line of “${target.label}” gets a place for a tax code. When a bill is issued, the tax of each line is worked out from the list of tax codes, and a bill with a line that has no code is stopped, by the name of the line.`,
       'What your company claims back of each tax is what somebody entered with its rate on the Sales tax page, and nothing without a tax number for its place. The rest is part of the cost of the line.',
       'Tax on goods that were received and billed: only a tax claimed back in full can be on such a bill. Any other is refused until your accountant says what it does to the cost of the goods.',
-      choice.printedLimit?.trim()
-        ? `A person may type each tax as the bill prints it, by its name. That figure is then what you owe and claim, when it differs from ours by at most ${choice.printedLimit.trim()} cents.`
-        : 'The tax is always our own figure; what the bill prints cannot be typed.',
+      limit
+        ? `A person may type each tax as the bill prints it, by its name. That figure is then what you owe and claim, when it differs from ours by at most ${limit} cents.`
+        : 'The tax is always our own figure; what the bill prints cannot be typed until you say here how far it may differ.',
+      ...(limit && others.length
+        ? [
+            'A credit you type by hand takes the tax as its paper prints it too, so that a printed cent goes back.',
+          ]
+        : []),
       'What is issued or voided already stays exactly as it is. Drafts that are open now ask for a code on each line before they can be issued.',
       ...(target.lineCredits.length
         ? [

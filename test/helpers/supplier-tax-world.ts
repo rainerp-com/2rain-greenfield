@@ -16,11 +16,14 @@ export const TAX_B = 'tax-b';
 export const TAX_H = 'tax-h';
 /** A tax of the place where the company has no number. */
 export const TAX_N = 'tax-n';
+/** A tax whose own name holds a comma and a semicolon. */
+export const TAX_C = 'tax-c';
 const TAXES = {
   [TAX_A]: ['Tax A', 'place-1', '10', '100'],
   [TAX_B]: ['Tax B', 'place-1', '4', '0'],
   [TAX_H]: ['Tax H', 'place-1', '10', '50'],
   [TAX_N]: ['Tax N', 'place-2', '10', '100'],
+  [TAX_C]: ['Tax C, special; part 2', 'place-1', '10', '100'],
 } as const;
 
 export async function supplierTaxes(
@@ -70,6 +73,7 @@ export async function supplierTaxes(
   await code('ONLY-A', [TAX_A]);
   await code('ONLY-H', [TAX_H]);
   await code('ONLY-N', [TAX_N]);
+  await code('ONLY-C', [TAX_C]);
   await code('NONE', []);
   await pool.query(
     `INSERT INTO platform.tax_registrations(tenant_id,environment_id,registration_id,company_id,jurisdiction_id,
@@ -119,7 +123,22 @@ export async function supplierTaxes(
         [recordId],
       )
     ).rows.map(({ row }) => row);
-  return { code, account, entries, evidence };
+  /** Another account is chosen for a tax, as Put account records it. */
+  const move = async (tax: string, number: string) => {
+    const id = randomUUID();
+    const at = [tenant, environment, company];
+    const kind = 'northstar.ledger:role.tax_recoverable';
+    await pool.query(
+      `INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label)
+       VALUES ($1,$2,$3,$4,$5,$6,true,$5)`,
+      [...at, id, number, kind],
+    );
+    await pool.query(
+      'UPDATE platform.ledger_account_bindings SET account_id=$6 WHERE (tenant_id,environment_id,company_id,role_id,qualifier)=($1,$2,$3,$4,$5)',
+      [...at, kind, tax, id],
+    );
+  };
+  return { code, account, entries, evidence, move };
 }
 
 /** The supplier design with these taxes: bought, billed, sent back, credited. */
