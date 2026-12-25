@@ -81,16 +81,15 @@ async function twoCarts(w: Workshop) {
   return { frame, axle, cart, job, slip, net };
 }
 /** The cost without labour, over both carts; then everything back. */
-export async function cartsWithoutLabour(w: Workshop) {
+export async function cartsWithoutLabour(
+  w: Workshop,
+  /** What the accounts gained while the carts are built. */
+  whileBuilding: (net: Readonly<Record<string, string>>) => void,
+) {
   const { frame, axle, cart, job, slip, net } = await twoCarts(w);
   // The parts and the coating stand on the work order until it is finished.
   const building = await net();
-  assert.deepEqual(building, {
-    '1200': '-551.00',
-    '2000': '-102.00',
-    '5000': '551.00',
-    '6000': '102.00',
-  });
+  whileBuilding(building);
   assert.match(
     await moneyOf(w, job.id),
     /0 of 2 finished and in stock\. CAD 653\.00 of cost stands on this record/u,

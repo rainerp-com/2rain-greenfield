@@ -38,10 +38,24 @@ test(
         },
       );
       let fleet: string | undefined;
+      let building: Readonly<Record<string, string>> | undefined;
       await t.test(
         '2 two carts without labour, 326.50 each, out on hire, and everything back; 41 numbers',
         async () => {
-          fleet = await days.cartsWithoutLabour(w);
+          fleet = await days.cartsWithoutLabour(w, (net) => {
+            building = net;
+          });
+        },
+      );
+      await t.test(
+        'TODAY WRONG 2: while the carts are built 551.00 stands in cost of goods sold and 102.00 in expense, expected 0.00 there',
+        () => {
+          assert.deepEqual(building, {
+            '1200': '-551.00',
+            '2000': '-102.00',
+            '5000': '551.00',
+            '6000': '102.00',
+          });
         },
       );
       await t.test(

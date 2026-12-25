@@ -431,6 +431,8 @@ export async function doneThenBilled(o: Office) {
   await o.move(WORK, work!, 'finish');
   await o.move(SECTION, deal.sections[0]!.id, 'finish');
   assert.equal(await o.state(SECTION, deal.sections[0]!.id), 'done');
+  // Nowhere is it listed as ready to bill: that list exists only where a price
+  // rule drafts the charges.
   const ready = await o.readyToBill(SECTION);
   // Undo: the work again, one task open; it cannot be finished.
   await o.move(WORK, work!, 'reopen');

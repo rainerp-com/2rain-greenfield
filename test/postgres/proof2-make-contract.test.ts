@@ -130,7 +130,7 @@ test('work agreed in sections', { timeout: 1_200_000 }, (t) =>
       ready = await days.doneThenBilled(o);
     });
     await t.test(
-      'TODAY WRONG 29: a section that is done stands on no list "Ready to bill", expected there until 100 %',
+      '29 CANNOT BE SET UP: a list "Ready to bill" of sections; it exists only where a price rule drafts the charges',
       () => {
         assert.deepEqual(ready, { offered: false, asked: 404 });
       },
