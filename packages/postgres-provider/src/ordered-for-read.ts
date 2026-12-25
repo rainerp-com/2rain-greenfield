@@ -548,7 +548,7 @@ export function orderedForRead(
           ? `${cameOnOrderLineSql(
               at,
               receipt as SupplyRead,
-              `l.${at.id(line)}`,
+              `ol.${at.id(line)}`,
               '$2::uuid',
               (value) => `$${String(values.push(value))}`,
             )} > 0`
@@ -560,17 +560,17 @@ export function orderedForRead(
           state: string;
           receipted: boolean;
         }>(
-          `SELECT l.${at.id(line)}::text AS id,
-                  l.${at.column(line, fieldOf(order.lineEntityId, 'line_number'))}::text AS number,
-                  l.${at.revision(line)}::int AS revision,
+          `SELECT ol.${at.id(line)}::text AS id,
+                  ol.${at.column(line, fieldOf(order.lineEntityId, 'line_number'))}::text AS number,
+                  ol.${at.revision(line)}::int AS revision,
                   o.${at.column(header, order.stateField)}::text AS state,
                   ${brought} AS receipted
-             FROM ${at.table(line)} l
+             FROM ${at.table(line)} ol
              JOIN ${at.table(header)} o
-               ON o.${at.id(header)} = l.${at.relation(line, order.parent)}
-              AND o.${at.company(header)} = l.${at.company(line)}
-            WHERE l.${at.id(line)} = ANY($1::uuid[])
-              AND l.${at.company(line)} = $2::uuid`,
+               ON o.${at.id(header)} = ol.${at.relation(line, order.parent)}
+              AND o.${at.company(header)} = ol.${at.company(line)}
+            WHERE ol.${at.id(line)} = ANY($1::uuid[])
+              AND ol.${at.company(line)} = $2::uuid`,
           values,
         );
         const byId = new Map(rows.map((row) => [row.id, row]));
