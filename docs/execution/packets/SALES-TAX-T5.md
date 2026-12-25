@@ -39,10 +39,8 @@ One table, 16 new functions. Six are restated whole from their last text, each w
 - **T8:** what a proof left untaxed is `document_tax_line_components.exemption_scope = 'party'`; the base stands in `exempt_base`.
 - Locks: 0296's confirm, the company's proof lock, the customer FOR SHARE. An issue holds that lock shared from its assessment, before codes and numbers.
 
-## Round 1 of the review (REVISE), what changed
-B1 signs the paper lacks; B2 credits that name no invoice; B3 a control for the call in the post (`t5-the-post-asks`: a reason altered between the assessment and the books is refused). Smaller points 1 to 6 as above: the reason is part of the yes; the search says when there are more customers and finds archived ones; the merge from the day after; the proof lock before the customer; the form; "taken back from its first day" in the history. Of point 7 the bill a person may not read is tested. A proof brought by the caller is no longer refused at the assessment, because 0081 and its older test allow it; the post refuses it where the type posts.
-
-The second look said ACCEPT, with one more: a credit that names no invoice is told of an ended proof too.
+## The two rounds of the review (REVISE, then ACCEPT), what changed
+B1 signs the paper lacks; B2 credits that name no invoice; B3 a control for the call in the post (`t5-the-post-asks`: a reason altered between the assessment and the books is refused). Smaller points 1 to 6 as above: the reason is part of the yes; the search says when there are more customers and finds archived ones; the merge from the day after; the proof lock before the customer; the form; "taken back from its first day" in the history. Of point 7 the bill a person may not read is tested. A proof brought by the caller is no longer refused at the assessment, because 0081 and its older test allow it; the post refuses it where the type posts. The second look said ACCEPT, with one more: a credit that names no invoice is told of an ended proof too.
 
 ## Decisions, one line each
 - One text, not a kind and a number: a kind would be a list in the program. The printed reason is what the company typed.
