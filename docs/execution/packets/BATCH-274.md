@@ -2,7 +2,7 @@
 
 Status: BUILDING (PLAN-DATES-1 joined; the other pieces are not BUILT yet)
 CI tier: pending full
-Branch `packet/BATCH-274` from `packet/BATCH-273` `79e378220`, with `d8c905252` merged (272 BUILT). Integrator lane: no new feature.
+Branch `packet/BATCH-274` from `packet/BATCH-273` `79e378220`, with `d977a47d0` merged (272 BUILT). Integrator lane: no new feature.
 
 ## Pieces
 | Piece | Joined at | Migration, reader | For the owner |
@@ -12,7 +12,7 @@ Branch `packet/BATCH-274` from `packet/BATCH-273` `79e378220`, with `d8c905252` 
 ## The general rule: does a compile check become stricter for something that could be live?
 PLAN-DATES-1: no. Its refusal (the same link for both choices) needs the new choice.
 
-## Found on the way (both red on batch 273 already)
+## Found on the way (both cured on batch 273 too meanwhile; both cures are kept)
 - The assistant's short list of changes was 16,576 B of 16,384. Each line repeated the name of its own kind; it does not any more (`drafterKindPurpose`). No limit moved.
 - `link-set-later`, the closed list of doors that mint a confirmation: `still-to-come.ts` (TAKEN-LINE-1) was not on it. Read and listed: the person's own Update or Remove of an order line, only when chosen, only for what the page showed. **For the join review: please read that door too.**
 

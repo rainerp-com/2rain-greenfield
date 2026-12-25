@@ -888,7 +888,7 @@ export function drafterKindPurpose(spec: DrafterKind): string {
       ? `${first.slice(0, MAX_PURPOSE_LENGTH - 1)}…`
       : first;
   // The catalog line starts with the kind's name already.
-  return short.replace(/^Use \w+ (?=when |for )/u, '');
+  return short.replace(/^Use \w+ (?=when |for |to )/u, '');
 }
 
 /**
