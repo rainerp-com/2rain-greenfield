@@ -28,7 +28,7 @@
         {
           "file": "test/postgres/record-follows-people.test.ts",
           "name": "P1: without the right the press is refused, or goes on and says so; who may then makes it",
-          "expected": "Something that belongs to this record may have to change with it"
+          "expected": "You may not change the date of a Collection"
         }
       ]
     }
