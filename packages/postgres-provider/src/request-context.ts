@@ -1315,7 +1315,8 @@ export async function callStaffReviewFunction<R extends QueryResultRow>(
     | 'staff_review_open_kinds'
     | 'staff_review_request_status'
     | 'staff_withdraw_review_request'
-    | 'staff_role_holder_losses',
+    | 'staff_role_holder_losses'
+    | 'staff_role_waiting',
   args: readonly unknown[],
 ): Promise<R[] | null> {
   const session = staffSessions.get(context);

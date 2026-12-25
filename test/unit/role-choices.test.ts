@@ -1,0 +1,301 @@
+/**
+ * ROLE-CHOICES-1: the ticks on a role of the company: what each one is, the
+ * change that sets it, its words for the author and the approver, the version
+ * it makes, and the wall it waits behind. The definition is the released
+ * application.
+ */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import test from 'node:test';
+
+import {
+  ROLE_CHOICES,
+  ROLE_CHOICES_OPERATION_READER,
+  VersionedNormalizedApplicationPackageSchema,
+  normalizeApplicationPackage,
+  postingOperationReaderFloors,
+  roleChoiceGrants,
+  sharedRecordFieldIds,
+  sharedRecordPermissionId,
+  sharedRecordRelationIds,
+  standardCostFieldIds,
+  type RoleChoice,
+} from '../../packages/canonical-model/src/index.js';
+import { OPERATION_READER_MAXIMUM } from '../../packages/canonical-model/src/reader-rungs.js';
+import { applyCustomizationPatches } from '../../packages/customization/src/apply.js';
+import {
+  composeStaffRole,
+  ownFieldsNotShown,
+  roleChoiceOpens,
+} from '../../packages/customization/src/index.js';
+import { CustomizationPatchSchema } from '../../packages/customization/src/patch.js';
+import { renderReleaseDiff } from '../../packages/customization/src/render.js';
+import {
+  openedKinds,
+  partWaits,
+} from '../../packages/postgres-provider/src/staff-review-kinds.js';
+
+const ns = 'northstar.app:';
+const authored = JSON.parse(
+  readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
+) as Record<string, unknown>;
+const definition = normalizeApplicationPackage(authored);
+const read = (type: string) => `${ns}permission.${type}_read`;
+const all = new Set<string>(definition.permissions.map((p) => p.permissionId));
+const compose = (
+  ticks: readonly RoleChoice[],
+  permissionIds = [read('sales_order')],
+) =>
+  composeStaffRole(definition, all, { label: 'Counter', permissionIds, ticks });
+const changeOf = (composed: ReturnType<typeof compose>) => {
+  assert.ok(composed.status === 'proposed', JSON.stringify(composed));
+  return CustomizationPatchSchema.parse(composed.change);
+};
+
+const rendered = (from: unknown, to: unknown) =>
+  renderReleaseDiff({
+    diff: { changes: [] },
+    from,
+    to,
+    storage: [],
+  } as never).text;
+
+test('a shared record shows the release’s own fields and never a cost', () => {
+  for (const type of ['party', 'party_address', 'party_role', 'location'])
+    assert.deepEqual(
+      [...sharedRecordFieldIds(`${ns}entity.${type}`)].sort(),
+      definition.fields
+        .filter((f) => f.entity.targetId === `${ns}entity.${type}`)
+        .map((f) => f.fieldId)
+        .sort(),
+      type,
+    );
+  // A new field of the release starts hidden, and this test asks about it.
+  assert.deepEqual(
+    definition.fields
+      .filter((f) => f.entity.targetId === `${ns}entity.item`)
+      .map((f) => String(f.fieldId))
+      .filter((id) => !sharedRecordFieldIds(`${ns}entity.item`).has(id))
+      .sort(),
+    [...standardCostFieldIds(`${ns}entity.item`)].sort(),
+  );
+  // The same of its links: only those the release itself put on the type.
+  for (const type of [
+    'item',
+    'item_alias',
+    'location',
+    'party',
+    'party_address',
+    'party_role',
+  ])
+    assert.deepEqual(
+      [...sharedRecordRelationIds(`${ns}entity.${type}`)].sort(),
+      definition.relations
+        .filter((r) => r.sourceEntity.targetId === `${ns}entity.${type}`)
+        .map((r) => String(r.relationId))
+        .sort(),
+      type,
+    );
+  for (const type of ['legal_entity', 'tax_code', 'price_list', 'custom_bay'])
+    assert.equal(sharedRecordPermissionId(`${ns}entity.${type}`), null, type);
+});
+
+test('a tick brings only its own grants, over what the same role reads', () => {
+  const grants = (choices: RoleChoice[], reads: string[]) =>
+    roleChoiceGrants(definition, {
+      applicationPermissions: reads,
+      choices,
+    }).map(([permission]) => permission);
+  assert.deepEqual(grants(['items'], []), [
+    'northstar.roles:permission.sees_item',
+    'northstar.roles:permission.sees_item_alias',
+  ]);
+  assert.deepEqual(grants(['openFiles'], [read('sales_order')]), [
+    'northstar.documents:permission.download',
+    'northstar.documents:permission.view',
+  ]);
+  assert.deepEqual(
+    grants(['addFiles', 'openFiles'], [read('sales_order')]).filter((id) =>
+      id.includes('document_attach_'),
+    ),
+    [`${ns}permission.document_attach_sales_order`],
+    'files are added on a type the role may not read',
+  );
+  const figures = grants(['reportFigures'], [read('item'), read('shipment')]);
+  assert.ok(figures.length > 5);
+  for (const id of figures) {
+    assert.match(id, /custom_report_field_(?:item|shipment)_/u);
+    assert.doesNotMatch(id, /standard_cost/u);
+  }
+  assert.ok(
+    !grants(['reportFigures', 'openFiles'], [read('item')]).some((id) =>
+      /report_export|void-signature/u.test(id),
+    ),
+  );
+  assert.deepEqual(
+    roleChoiceGrants(definition, {
+      applicationPermissions: 'all',
+      choices: ROLE_CHOICES,
+    }),
+    [],
+    'all rights take a tick',
+  );
+});
+
+test('no two grants of one role name one permission', () => {
+  // The database keeps one resource for a permission of a role.
+  const ids = roleChoiceGrants(definition, {
+    applicationPermissions: [...all],
+    choices: ROLE_CHOICES,
+  }).map(([permission]) => permission);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.ok(ids.every((id) => !all.has(id)));
+});
+
+test('a role stores its ticks sorted, and a role without them keeps its bytes', () => {
+  const change = changeOf(compose(['items', 'customers']));
+  assert.deepEqual(change, {
+    kind: 'saveStaffRole',
+    role: {
+      roleKey: 'counter',
+      label: 'Counter',
+      applicationPermissions: [read('sales_order')],
+      choices: ['customers', 'items'],
+    },
+  });
+  assert.ok(!('choices' in (changeOf(compose([])) as { role: object }).role));
+  assert.equal(compose(['addFiles']).status, 'refused', 'files unopened');
+  for (const choices of [[], ['items', 'customers'], ['items', 'items'], ['x']])
+    assert.equal(
+      CustomizationPatchSchema.safeParse({
+        kind: 'saveStaffRole',
+        role: {
+          roleKey: 'counter',
+          label: 'Counter',
+          applicationPermissions: [read('item')],
+          choices,
+        },
+      }).success,
+      false,
+      JSON.stringify(choices),
+    );
+  const applied = applyCustomizationPatches(authored, [change]);
+  assert.ok(applied.status === 'applied', JSON.stringify(applied));
+  const next = normalizeApplicationPackage(applied.authored);
+  assert.equal(
+    postingOperationReaderFloors(next)[0],
+    ROLE_CHOICES_OPERATION_READER,
+  );
+  assert.ok(
+    (postingOperationReaderFloors(definition)[0] ?? 0) <
+      ROLE_CHOICES_OPERATION_READER,
+  );
+  assert.ok(OPERATION_READER_MAXIMUM >= ROLE_CHOICES_OPERATION_READER);
+  // Said again, it is no change; "all rights" cannot carry one.
+  assert.equal(
+    applyCustomizationPatches(applied.authored, [change]).status,
+    'refused',
+  );
+  const everything = structuredClone(definition) as unknown as {
+    staffRoles: { choices?: readonly string[] }[];
+  };
+  everything.staffRoles[0]!.choices = ['items'];
+  assert.equal(
+    VersionedNormalizedApplicationPackageSchema.safeParse(everything).success,
+    false,
+  );
+});
+
+test('the approver reads who will see and do what, and which own fields stay hidden', () => {
+  const own = applyCustomizationPatches(authored, [
+    CustomizationPatchSchema.parse({
+      kind: 'addField',
+      entity: `${ns}entity.party`,
+      field: { label: 'IBAN', type: 'text' },
+    }),
+    CustomizationPatchSchema.parse({
+      kind: 'addRecordType',
+      label: 'Risk class',
+      companyOwnership: 'tenantShared',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    }),
+    CustomizationPatchSchema.parse({
+      kind: 'addLink',
+      entity: `${ns}entity.party`,
+      target: `${ns}entity.custom_risk_class`,
+      label: 'Supply rule',
+      required: false,
+    }),
+  ]);
+  assert.ok(own.status === 'applied', JSON.stringify(own));
+  const before = normalizeApplicationPackage(own.authored);
+  const added = applyCustomizationPatches(own.authored, [
+    changeOf(compose(ROLE_CHOICES)),
+  ]);
+  assert.ok(added.status === 'applied', JSON.stringify(added));
+  const after = normalizeApplicationPackage(added.authored);
+  const text = rendered(before, after);
+  assert.match(text, /Access change: Sees every customer and supplier/u);
+  assert.match(text, /those of your other companies too/u);
+  assert.match(
+    text,
+    /Fields and links your company added stay hidden, because they could hold bank details: “IBAN”, “Supply rule”\./u,
+  );
+  assert.match(text, /Never the standard cost/u);
+  // The box is not the button: a role that names none is told so.
+  assert.match(text, /names no permission to take stock.*gives it nothing/u);
+  const withButton = {
+    ...definition,
+    operations: [
+      {
+        documentPosting: { effect: 'issue' },
+        permission: { targetId: `${ns}permission.take` },
+      },
+    ],
+  };
+  assert.match(
+    roleChoiceOpens(withButton, 'takeStock', [`${ns}permission.take`]),
+    /is told that a cost is recorded, never how much/u,
+  );
+  assert.match(
+    roleChoiceOpens(withButton, 'takeStock', []),
+    /gives it nothing/u,
+  );
+  assert.equal(
+    ownFieldsNotShown(before),
+    'Own fields and links of customers are not shown: “IBAN”, “Supply rule”.',
+  );
+  assert.equal(ownFieldsNotShown(definition), null);
+  assert.match(text, /Not the export to a file/u);
+  // Said as it is: no paper made here, and what a stock button does.
+  assert.match(text, /A PDF made here cannot be made or opened by a role yet/u);
+  assert.match(
+    text,
+    /who signed it only where this role may see that contact/u,
+  );
+  assert.doesNotMatch(text, /makes the PDF/u);
+  assert.match(text, /a stock button this role may press/u);
+  assert.match(text, /given again after each new field or report/u);
+  for (const tick of ROLE_CHOICES)
+    assert.ok(
+      text.includes(roleChoiceOpens(after, tick, [read('sales_order')])),
+      tick,
+    );
+  // Taken away again: named, and nothing opened is claimed.
+  const fewer = applyCustomizationPatches(added.authored, [
+    changeOf(compose(['customers'])),
+  ]);
+  assert.ok(fewer.status === 'applied', JSON.stringify(fewer));
+  const less = rendered(after, normalizeApplicationPackage(fewer.authored));
+  assert.match(less, /removes “Sees items, the whole record without costs”/u);
+  assert.doesNotMatch(less, /Access change: .*Sees every item/u);
+});
+
+test('a role with ticks waits for its own yes where people sign in', () => {
+  const change = changeOf(compose(['items']));
+  assert.equal(partWaits(change, openedKinds([])), true);
+  assert.equal(partWaits(change, openedKinds(['pricedBy'])), true);
+  assert.equal(partWaits(change, openedKinds(['roleChoices'])), false);
+  assert.equal(partWaits(changeOf(compose([])), openedKinds([])), false);
+});

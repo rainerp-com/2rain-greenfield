@@ -113,6 +113,7 @@ import {
   ConsentRevisionSchema,
   ConsentTextSchema,
   ConsentTitleSchema,
+  RoleChoicesSchema,
   WorkflowDefinitionSchema,
 } from '../../canonical-model/src/schemas.js';
 import { LogicBlockDefinitionSchema } from '../../canonical-model/src/logic-block.js';
@@ -1001,6 +1002,8 @@ const singlePatchKinds = [
       // SHARED-NAMES-1: sees the names every company shares. Absent, never
       // false: the same role is one change on every channel.
       sharedNames: z.literal(true).optional(),
+      // ROLE-CHOICES-1: what the company ticks for the role. Absent, never [].
+      choices: RoleChoicesSchema.optional(),
     }),
   }),
   z.strictObject({

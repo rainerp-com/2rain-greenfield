@@ -133,6 +133,7 @@ export const reachabilityProducers = [
     'test/unit/x3-guarded-moves.test.ts',
     'test/unit/customer-link-days.test.ts',
     'test/unit/declare-buying-orders-customize.test.ts',
+    'test/unit/role-choices.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-1.test.ts',

@@ -233,6 +233,8 @@ function report(
 
 class ScriptedPolicy implements CurrentPolicyGateway {
   readonly denied = new Set<string>();
+  /** ROLE-CHOICES-1: denied, but a tick shows records of the type whole. */
+  readonly ticked = new Set<string>();
   /** The live epoch a view is issued at, and the epoch decisions report. */
   entryVersion = 'epoch-1';
   decisionVersion = 'epoch-1';
@@ -251,6 +253,10 @@ class ScriptedPolicy implements CurrentPolicyGateway {
       decisionVersion: CURRENT_POLICY_DECISION_VERSION,
       policyVersion:
         this.epochOf.get(request.permissionId) ?? this.decisionVersion,
+      ...(this.denied.has(request.permissionId) &&
+        this.ticked.has(request.permissionId) && {
+          sharedRecord: true as const,
+        }),
     });
   }
 }
@@ -661,6 +667,44 @@ test('RB-3a measure via: a hidden link that a measure reads through withholds th
     'a hidden link summed by a measure was treated as a Restricted group',
   );
   assert.equal(w.executed.length, 1);
+});
+
+test('ROLE-CHOICES-1: a tick on a linked list shows its names in a report, and withholds a report that reads a field it does not show', async () => {
+  // The linked type as a location, with its name as a location's own.
+  const located = <T>(value: T): T =>
+    JSON.parse(
+      JSON.stringify(value)
+        .replaceAll(`${ns}entity.t_site`, `${ns}entity.location`)
+        .replaceAll(SITE_NAME, `${ns}field.location_name`),
+    ) as T;
+  const names = world(located(report({ siteGroup: true })), located);
+  names.policy.denied.add(SITE_READ);
+  assert.equal((await names.run()).kind, 'page', EVERY_GRANT);
+  assert.deepEqual(names.executed[0]!.linkFilterPlans, [null]);
+  names.policy.ticked.add(SITE_READ);
+  assert.equal((await names.run()).kind, 'page');
+  assert.notDeepEqual(
+    names.executed[1]!.linkFilterPlans,
+    [null],
+    'a ticked list is still one Restricted group',
+  );
+  // The area is no field of a location that a tick shows.
+  const area = world(
+    located(report({ siteGroup: true, siteMeasure: true })),
+    located,
+  );
+  area.policy.denied.add(SITE_READ);
+  area.policy.ticked.add(SITE_READ);
+  assert.equal(
+    served(await area.run()),
+    false,
+    'a report added up a field that the tick does not show',
+  );
+  // Nor does a tick on a linked list open the list a report is about.
+  const own = world(report());
+  own.policy.denied.add(LIST_READ);
+  own.policy.ticked.add(LIST_READ);
+  assert.equal(served(await own.run()), false);
 });
 
 test('TRAIN-9 pivot field: an omitted operand still needs its column permission', async () => {

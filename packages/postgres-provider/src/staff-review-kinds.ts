@@ -212,7 +212,7 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   finishedGoods  "What it makes goes into stock" (MAKE-STOCK-1)
  *   goodsBack      "Goods can go back to the supplier" (SUPPLIER-CREDIT-1)
  *   approvalStock  an approval with the stages where Take works (PAIRS-FIX-1)
- * and BATCH-268, money, asked by the same function (last text: migration 0300):
+ * and BATCH-268, money, asked by the same function (last text: migration 0301):
  *   pricedBy       prices that differ by the record, its type or the customer
  *   fillGaps       a price that was left out comes from the price for everyone
  * and COUNT-BOOKS-1, no part of a design at all: whether a count, scrap or
@@ -220,6 +220,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   stockDifferences
  * and APPROVE-BY-AMOUNT-1, rights by money (migration 0300):
  *   approvalAmount who approves depends on the amount
+ * and ROLE-CHOICES-1, rights (migration 0301):
+ *   roleChoices    what a company ticks for a role of its own
  */
 export const STAFF_PARTS_OPENABLE = Object.freeze([
   'finishedGoods',
@@ -229,6 +231,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'fillGaps',
   'stockDifferences',
   'approvalAmount',
+  'roleChoices',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 
@@ -255,6 +258,9 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
         one.kind === 'requireApproval' && one.steps !== undefined,
     )
       ? ['approvalAmount' as const]
+      : []),
+    ...((change as { role?: { choices?: unknown } }).role?.choices !== undefined
+      ? ['roleChoices' as const]
       : []),
   ];
 };

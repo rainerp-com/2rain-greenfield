@@ -450,7 +450,9 @@ export class PostgresDocumentGateway implements DocumentGateway {
         const found = checked.lines
           .flatMap((l) => l.checked)
           .find((x) => x.o.outcomeId === outcomeId);
-        if (!found || found.verified.length === 0 || !checked.keys)
+        // Not on this record, or on a paper this person may not read.
+        if (!found) return { failed: checked.failed, bundle: undefined };
+        if (found.verified.length === 0 || !checked.keys)
           return { failed: checked.failed, bundle: null };
         const row = (
           await c.query<{
@@ -484,6 +486,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
       },
     );
     await this.flagSeals(view, failed);
+    if (bundle === undefined) throw notFound();
     if (
       !bundle ||
       !verifyReceiptBundle(bundle, { keySet: bundle.keys, rootKids }).ok

@@ -59,7 +59,7 @@
     {
       "name": "admit-off-needs-owner",
       "claim": "Wider authority: a change that takes an approval off is reviewable only while its author holds the owner seat.",
-      "file": "db/migrations/0277_staff_change_admissions.sql",
+      "file": "db/migrations/0301_role_choices.sql",
       "original": "((x.terms->0->'change'->'required' IS DISTINCT FROM 'false'::jsonb\n              AND NOT (x.terms->0->'change' ? 'approver'))",
       "replacement": "((true\n              AND NOT (x.terms->0->'change' ? 'approver'))",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "admit-approver-needs-owner",
       "claim": "Wider authority: a change that names who approves is reviewable only while its author holds the owner seat.",
-      "file": "db/migrations/0277_staff_change_admissions.sql",
+      "file": "db/migrations/0301_role_choices.sql",
       "original": "\n              AND NOT (x.terms->0->'change' ? 'approver'))",
       "replacement": ")",
       "test": {

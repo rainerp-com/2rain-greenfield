@@ -385,6 +385,7 @@ const suiteDefinitions = [
       'test/unit/return-credit.test.ts',
       'test/unit/returned-unit.test.ts',
       'test/unit/reverse-on-surface.test.ts',
+      'test/unit/role-choices.test.ts',
       'test/unit/rollups-nested.test.ts',
       'test/unit/sales-definition.test.ts',
       'test/unit/sales-tax-form.test.ts',

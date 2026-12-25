@@ -237,6 +237,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // SALES-TAX-T3A.
     224,
     CHANGE_HISTORY_OPERATION_READER,
+    // ROLE-CHOICES-1.
+    226,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

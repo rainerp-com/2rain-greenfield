@@ -980,6 +980,12 @@ function roleNotDelegable(permissionId: string) {
   );
 }
 
+/** People who have not been given a role's newer, wider version yet. */
+export interface StaffRoleWaiting {
+  readonly roleLabel: string;
+  readonly people: readonly string[];
+}
+
 export type DraftOutcome =
   | {
       readonly canonicalDiffDigest: string;
@@ -3657,6 +3663,22 @@ export class PostgresCustomizationService {
               change.role.sharedNames === true,
             );
             if (missing !== null) throw roleNotDelegable(missing);
+            // ROLE-CHOICES-1: nor give by a tick what the author does not hold.
+            if (
+              change.role.choices &&
+              !(
+                await client.query<{ held: boolean }>(
+                  'SELECT platform.staff_role_choices_held($1,$2,$3,$4::jsonb) AS held',
+                  [
+                    context.tenantId,
+                    context.environmentId,
+                    context.principalId,
+                    JSON.stringify(change.role),
+                  ],
+                )
+              ).rows[0]?.held
+            )
+              throw roleNotDelegable(change.role.choices.join(', '));
           }
           // LABOUR-COST-1 (owner ruling 3): only a person who holds the
           // permissions an unmark opens may author it (the signed terms
@@ -4205,6 +4227,36 @@ export class PostgresCustomizationService {
       targetReleaseId: identity.releaseId,
     });
     return { prepared, preparationId };
+  }
+
+  /** ROLE-CHOICES-1: who holds an older version of a role that has more now. */
+  async staffRoleWaiting(
+    actor: TrustedRequestContext,
+  ): Promise<readonly StaffRoleWaiting[]> {
+    if (!isStaffRequest(actor)) return [];
+    const rows = await withTrustedRequestRead(
+      this.connection.runtimePool,
+      actor,
+      (client) =>
+        callStaffReviewFunction<{ role: string; person: string }>(
+          client,
+          actor,
+          'staff_role_waiting',
+          [],
+        ),
+    ).catch((error: unknown) => {
+      throw staffReviewSqlRefusal(error);
+    });
+    const waiting = new Map<string, Set<string>>();
+    for (const { role, person } of rows ?? [])
+      waiting.set(role, (waiting.get(role) ?? new Set()).add(person));
+    // The database names 200 at most, sorted by role; say that there are more.
+    const last = [...waiting.values()].at(-1);
+    if (last && rows!.length >= 200) last.add('and more people');
+    return [...waiting].map(([roleLabel, people]) => ({
+      roleLabel,
+      people: [...people],
+    }));
   }
 
   /**

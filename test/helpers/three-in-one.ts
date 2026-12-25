@@ -185,6 +185,7 @@ const TAKES = {
   sale: 'Take from stock (Sales orders order lines slip)',
   saleBack: 'Put back in stock (Sales orders order lines return)',
   job: 'Take from stock (Jobs work lines slip)',
+  jobBack: 'Put back in stock (Jobs work lines return)',
   /** Only with `costs`: a rental's supplies. */
   rental: 'Take from stock (Rental orders supplies slip)',
 } as const;

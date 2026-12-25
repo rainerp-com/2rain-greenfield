@@ -26,6 +26,7 @@ import {
   SHARED_NAMES_RESOURCE_ID,
   hasSharedName,
   ITEM_COST_POLICY_INPUT_KIND,
+  sharedRecordPermissionId,
 } from '@north-star/canonical-model';
 import type { Pool, PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
@@ -154,6 +155,8 @@ interface GrantRow {
   policy_version: string;
   /** SHARED-NAMES-1: this same role also carries the shared names mark. */
   shared_names?: boolean;
+  /** ROLE-CHOICES-1: not the asked permission but the tick for its type. */
+  record_mark?: boolean;
 }
 
 const SHARED_NAMES_BINDING = Object.freeze({
@@ -173,6 +176,18 @@ const SHARED_NAME_READ_KINDS: ReadonlySet<string> = new Set([
   'registeredSemanticListSearchChildPolicyInput',
   'registeredSemanticQueryPolicyInput',
 ]);
+/** ROLE-CHOICES-1: the same reads, and the filter of a pick list. */
+const SHARED_RECORD_READ_KINDS: ReadonlySet<string> = new Set([
+  ...SHARED_NAME_READ_KINDS,
+  'registeredSemanticListRelatedFilterPolicyInput',
+]);
+/** The tick that shows whole records of the type a read is about. */
+const recordMarkOf = (
+  binding: CurrentPolicyPermissionBinding,
+): string | null =>
+  binding.action === 'read' && binding.scopeMode !== 'membershipOnly'
+    ? sharedRecordPermissionId(binding.resourceId)
+    : null;
 
 /**
  * AI-EMPLOYEE-S1: managing AI employees (create, assign a role, stop, edit
@@ -383,7 +398,8 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
                      AND mark.role_id = role.role_id
                      AND mark.permission_id = $6
                      AND mark.resource_id = $7
-                     AND mark.revoked_at IS NULL) AS shared_names
+                     AND mark.revoked_at IS NULL) AS shared_names,
+                permission_grant.permission_id = $8 AS record_mark
            FROM policy_version
            LEFT JOIN platform.current_policy_memberships AS membership
              ON membership.tenant_id = $1
@@ -399,7 +415,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
              ON permission_grant.tenant_id = role.tenant_id
             AND permission_grant.environment_id = role.environment_id
             AND permission_grant.role_id = role.role_id
-            AND permission_grant.permission_id = $4
+            AND permission_grant.permission_id IN ($4, $8)
             AND permission_grant.resource_id = $5
             AND permission_grant.revoked_at IS NULL`,
             [
@@ -410,6 +426,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
               binding.resourceId,
               SHARED_NAMES_PERMISSION_ID,
               SHARED_NAMES_RESOURCE_ID,
+              recordMarkOf(binding),
             ],
           );
     const evaluate = async (
@@ -417,6 +434,8 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
       client: PoolClient | null,
     ) => {
       const version = policyVersion(result.rows[0]?.policy_version);
+      // ROLE-CHOICES-1: a tick is never the permission that was asked for.
+      const granted = result.rows.filter((row) => row.record_mark !== true);
       const liveRows = (rows: readonly GrantRow[]) =>
         rows.filter(
           (row) =>
@@ -432,7 +451,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
         );
       const membershipsOf = (rows: readonly GrantRow[]) =>
         liveRows(rows).map((row) => row.legal_entity_id?.toLowerCase() ?? null);
-      const memberships = membershipsOf(result.rows);
+      const memberships = membershipsOf(granted);
       // COST-HIDDEN-1: an item's cost is one figure for every company, so the
       // question names none and a refusal says where this read is held. Only
       // companies the decision itself would allow by name are listed.
@@ -617,7 +636,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
         isRecord(input) &&
         typeof input.kind === 'string' &&
         SHARED_NAME_READ_KINDS.has(input.kind) &&
-        liveRows(result.rows).some(
+        liveRows(granted).some(
           (row) =>
             row.shared_names === true &&
             (!this.grantCeiling ||
@@ -627,11 +646,36 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
                 row.legal_entity_id,
               )),
         );
+      // ROLE-CHOICES-1: still a refusal, for a tick of exactly this type held
+      // in a live role; where a company is named, held in that company.
+      const markId = recordMarkOf(binding);
+      const sharedRecord =
+        !allowed &&
+        markId !== null &&
+        isRecord(input) &&
+        typeof input.kind === 'string' &&
+        SHARED_RECORD_READ_KINDS.has(input.kind) &&
+        result.rows.some(
+          (row) =>
+            row.record_mark === true &&
+            row.grant_role_id !== null &&
+            (row.legal_entity_id === null ||
+              scope.legalEntityIds.every(
+                (id) => id === row.legal_entity_id!.toLowerCase(),
+              )) &&
+            (!this.grantCeiling ||
+              this.grantCeiling(
+                { ...binding, permissionId: markId },
+                row.grant_role_id,
+                row.legal_entity_id,
+              )),
+        );
       return Object.freeze({
         decision: allowed ? ('ALLOW' as const) : ('DENY' as const),
         decisionVersion: CURRENT_POLICY_DECISION_VERSION,
         policyVersion: version,
         ...(namesOnly ? { namesOnly: true as const } : {}),
+        ...(sharedRecord ? { sharedRecord: true as const } : {}),
         ...(allowed ? {} : heldIn(memberships)),
       });
     };
@@ -1009,7 +1053,9 @@ function snapshotGrantRows(
   legal_entity_id: string | null;
   policy_version: string;
   shared_names?: boolean;
+  record_mark?: boolean;
 }[] {
+  const recordMark = recordMarkOf(binding);
   const marked = new Set(
     grants
       .filter(
@@ -1022,7 +1068,8 @@ function snapshotGrantRows(
   const rows = grants
     .filter(
       (grant) =>
-        grant.permissionId === binding.permissionId &&
+        (grant.permissionId === binding.permissionId ||
+          grant.permissionId === recordMark) &&
         grant.resourceId === binding.resourceId,
     )
     .map((grant) => ({
@@ -1031,6 +1078,7 @@ function snapshotGrantRows(
       legal_entity_id: grant.legalEntityId,
       policy_version: snapshotPolicyVersion,
       shared_names: marked.has(grant.roleId),
+      record_mark: grant.permissionId === recordMark,
     }));
   return rows.length > 0
     ? rows

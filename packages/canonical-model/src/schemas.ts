@@ -85,6 +85,7 @@ import { documentTaxSchemas } from './document-tax-schema.js';
 import { documentMatchSchemas } from './document-match-schema.js';
 import { postingRuleSchemas } from './posting-rule-schema.js';
 import { documentGenerationSchemas } from './document-generation-schema.js';
+import { ROLE_CHOICES } from './role-choices.js';
 import { LEGAL_ENTITY_SCOPE_CONTRACT_V1 } from './legal-entity-scope-kernel.js';
 
 const nodeVersion = z.enum(SUPPORTED_LANGUAGE_VERSIONS);
@@ -4095,6 +4096,19 @@ export const WorkflowProjectionSchema = z.strictObject({
     .max(32),
 });
 
+/** ROLE-CHOICES-1: sorted, each once, so one selection has one spelling. */
+export const RoleChoicesSchema = z
+  .array(z.enum(ROLE_CHOICES))
+  .min(1)
+  .max(ROLE_CHOICES.length)
+  .refine((ticks) => ticks.every((tick, i) => !i || ticks[i - 1]! < tick), {
+    message: 'Ticks are sorted, each once',
+  })
+  .refine(
+    (ticks) => !ticks.includes('addFiles') || ticks.includes('openFiles'),
+    { message: 'Who may add files may open them' },
+  );
+
 const staffRoles = z
   .array(
     z.strictObject({
@@ -4111,6 +4125,8 @@ const staffRoles = z
       // SHARED-NAMES-1: absent means unchanged, so existing roles keep their
       // bytes and their version (shared-names.ts).
       sharedNames: z.literal(true).optional(),
+      // ROLE-CHOICES-1: the same, for what the company ticks (role-choices.ts).
+      choices: RoleChoicesSchema.optional(),
     }),
   )
   .min(1)
@@ -4129,6 +4145,14 @@ const staffRoles = z
           role.applicationPermissions !== 'all',
       ),
     { message: 'Only a role made of selected permissions sees shared names' },
+  )
+  .refine(
+    (roles) =>
+      roles.every(
+        (role) =>
+          role.choices === undefined || role.applicationPermissions !== 'all',
+      ),
+    { message: 'Only a role made of selected permissions has ticks' },
   )
   .optional();
 

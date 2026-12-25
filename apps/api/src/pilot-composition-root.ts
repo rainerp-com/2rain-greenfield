@@ -444,6 +444,8 @@ export async function createPilotApplication(options: {
             submit: options.drafting.requestStaffReview,
             withheld: options.drafting.staffReviewWithheld,
             losses: options.drafting.staffRoleHolderLosses,
+            waiting: options.drafting.staffRoleWaiting,
+            openedKinds: options.drafting.staffOpenedKinds,
           }),
         }),
         // APPROVAL-FORM-1: the approval of a move, same draft writer.

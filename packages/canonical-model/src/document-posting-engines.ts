@@ -235,6 +235,10 @@ import {
   SHARED_NAMES_OPERATION_READER,
   declaresSharedNames,
 } from './shared-names.js';
+import {
+  ROLE_CHOICES_OPERATION_READER,
+  declaresRoleChoices,
+} from './role-choices.js';
 import { COST_OBJECT_OPERATION_READER } from './ledger-cost-object.js';
 import { LEDGER_DIMENSION_OPERATION_READER } from './ledger-dimension.js';
 import { LEDGER_DOCUMENT_POSTING_ENGINE } from './ledger-document-posting.js';
@@ -523,6 +527,9 @@ export function postingOperationReaderFloors(
   // decide, that a role sees the names every company shares.
   if (declaresSharedNames(revision))
     declared.push(SHARED_NAMES_OPERATION_READER);
+  // ROLE-CHOICES-1: nor one below this rung what a role was given by a tick.
+  if (declaresRoleChoices(revision))
+    declared.push(ROLE_CHOICES_OPERATION_READER);
   // OPEN-ITEM-TARGET-CONTRACT-1: a runtime below rung 126 would issue the
   // target without applying its source.
   if (declaresTargetIssue(revision))

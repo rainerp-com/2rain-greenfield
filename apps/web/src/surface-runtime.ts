@@ -1826,19 +1826,20 @@ async function renderSurfaceRuntimeWithDataInContext(
   // SHARED-NAMES-1: a person who may see only the names of this type reads a
   // page of its own. It names no company, so none is asked for; the ordinary
   // page and its sections are never built.
-  const names =
+  const ownPage =
     !building &&
     !explicitReport &&
     (selection.selected.surfaceRole === 'list' ||
-      selection.selected.surfaceRole === 'record')
-      ? await sharedNamesPage(
-          view,
-          gateways.queryGateway,
-          binding.query,
-          url,
-          // The ordinary page asks again, and says what is wrong.
-        ).catch(() => null)
-      : null;
+      selection.selected.surfaceRole === 'record');
+  let names = ownPage
+    ? await sharedNamesPage(
+        view,
+        gateways.queryGateway,
+        binding.query,
+        url,
+        // The ordinary page asks again, and says what is wrong.
+      ).catch(() => null)
+    : null;
   const entry =
     explicitReport || names
       ? null
@@ -1848,9 +1849,19 @@ async function renderSurfaceRuntimeWithDataInContext(
           url,
           gateways.queryGateway,
         );
+  // ROLE-CHOICES-1: the page asks for a company this person cannot name for
+  // its sections; the shared record itself is shown on a page of its own.
+  if (ownPage && !names && entry && (entry.invalid || !entry.options.length))
+    names = await sharedNamesPage(
+      view,
+      gateways.queryGateway,
+      binding.query,
+      url,
+      true,
+    ).catch(() => null);
   if (entry?.redirect)
     return { html: '', statusCode: 303, location: entry.redirect };
-  if (entry?.invalid)
+  if (entry?.invalid && !names)
     return renderApplicationDiagnostic(422, {
       code: 'WORKSPACE_COMPANY_UNAVAILABLE',
     });
@@ -4076,6 +4087,9 @@ async function renderSurfaceRuntimeWithDataInContext(
                   (shown.role.sharedNames?.on === true) !==
                     (roleRequest.sharedNames === true) ||
                   JSON.stringify(
+                    (shown.role.ticks ?? []).map(({ tick }) => tick).sort(),
+                  ) !== JSON.stringify([...(roleRequest.ticks ?? [])].sort()) ||
+                  JSON.stringify(
                     shown.role.permissions.map((p) => p.permissionId),
                   ) !== JSON.stringify([...roleRequest.permissionIds].sort())))
             )
@@ -4108,6 +4122,10 @@ async function renderSurfaceRuntimeWithDataInContext(
                 role: {
                   choices: shown.choices,
                   ...(shown.unread?.length && { unread: shown.unread }),
+                  ticksOpen: shown.ticksOpen === true,
+                  anyTicked: shown.anyTicked === true,
+                  ownFields: shown.ownFields ?? null,
+                  ...(shown.waiting?.length && { waiting: shown.waiting }),
                   request: roleRequest,
                   ...(shown.status === 'preview' && { terms: shown.role }),
                   ...(roleDraft &&
@@ -4126,6 +4144,10 @@ async function renderSurfaceRuntimeWithDataInContext(
                 ...data.fieldPreview,
                 role: {
                   choices: shown.choices,
+                  ticksOpen: shown.ticksOpen === true,
+                  anyTicked: shown.anyTicked === true,
+                  ownFields: shown.ownFields ?? null,
+                  ...(shown.waiting?.length && { waiting: shown.waiting }),
                   ...(shown.unread?.length && { unread: shown.unread }),
                   ...(shown.status === 'ready' &&
                     shown.saved && { saved: shown.saved }),

@@ -41,7 +41,7 @@
     {
       "name": "kinds-storage-wall",
       "claim": "Release that should be refused: a reviewer is never shown a change WITH prepared storage whose kind is not on the list (before, only the worker looked).",
-      "file": "db/migrations/0277_staff_change_admissions.sql",
+      "file": "db/migrations/0301_role_choices.sql",
       "original": "      AND (SELECT north_star_internal.staff_change_admitted(t,e,k.channel,x.terms->0->'change')\n",
       "replacement": "      AND (SELECT true\n",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "kinds-wall-before-staging",
       "claim": "Release that should be refused: the database refuses a closed kind before any storage is staged and again when the review is inserted.",
-      "file": "db/migrations/0277_staff_change_admissions.sql",
+      "file": "db/migrations/0301_role_choices.sql",
       "original": "    ELSIF NOT north_star_internal.staff_change_admitted(t,e,k.channel,convert_from(k.payload,'UTF8')::jsonb)\n      OR NOT",
       "replacement": "    ELSIF NOT",
       "test": {

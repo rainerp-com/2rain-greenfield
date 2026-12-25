@@ -11,7 +11,10 @@
  */
 import assert from 'node:assert/strict';
 
-import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import {
+  normalizeApplicationPackage,
+  ROLE_CHOICES,
+} from '../../packages/canonical-model/src/index.js';
 import {
   applyCustomizationPatches,
   bookableResourceTargets,
@@ -2045,6 +2048,30 @@ part(
     return (composed as { change: unknown }).change;
   },
   { slot: 'role', needs: ['approval'] },
+);
+// ROLE-CHOICES-1: with every box ticked, over a type the owner built.
+part(
+  'role.ticks',
+  'A staff role with every box of what it may see and do',
+  'saveStaffRole',
+  (authored: Row) => {
+    const definition = normal(authored);
+    const composed = composeStaffRole(
+      definition as never,
+      new Set(definition.permissions.map((p) => String(p.permissionId))),
+      {
+        label: 'Counter',
+        permissionIds: [
+          `${NS}:permission.${JOB}_read`,
+          `${NS}:permission.legal_entity_read`,
+        ],
+        ticks: ROLE_CHOICES,
+      },
+    );
+    assert.equal(composed.status, 'proposed', JSON.stringify(composed));
+    return (composed as { change: unknown }).change;
+  },
+  { slot: 'role' },
 );
 part('role.byName', 'Orders are seen by name only', 'declarePermissionByName', {
   kind: 'declarePermissionByName',
