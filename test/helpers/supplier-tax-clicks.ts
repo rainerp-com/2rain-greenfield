@@ -33,7 +33,7 @@ export async function supplierTaxClicks(
   const customize = () => page.goto(new URL('/?customize=', baseUrl).href);
   const goLive = async () => {
     await press('Approve');
-    await press('Activate');
+    await press('Activate now');
     assert.match(await said(), /live/iu);
   };
   const record = (type: string, id: string) => {

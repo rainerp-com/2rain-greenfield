@@ -199,7 +199,7 @@ const NO_RECORD = [
     ledger_approval_grants ledger_balances ledger_chart_starter_accounts
     ledger_companies ledger_core_roles ledger_currencies
     ledger_dimension_sets ledger_entry_counters
-    ledger_intercompany_accounts ledger_intercompany_reversals
+    ledger_hand_tax_lines ledger_intercompany_accounts ledger_intercompany_reversals
     ledger_intercompany_transactions ledger_origin_accounts
     ledger_recognition_postings ledger_scheduled_reversals open_item_approval_grants
     open_item_number_counters progress_chain_releases receipt_key_events
