@@ -153,10 +153,11 @@ test(
           },
         );
 
-        await t.test(
-          'an owner who is also a lead gives one yes while another lead is there, and both without one',
-          async () => {
-            await alsoHolds('owner', 'lead', async () => {
+        // One more seat for the owner, for the two cases that need it.
+        await alsoHolds('owner', 'lead', async () => {
+          await t.test(
+            'an owner who is also a lead gives one yes while another lead is there, and both without one',
+            async () => {
               const asked = await claim('12000');
               const first = await ask(asked);
               assert.equal(await decide(owner, first), 'nextStep');
@@ -207,14 +208,12 @@ test(
               );
               await nowIs('lea', 'Lead');
               await nowIs('leo', 'Lead');
-            });
-          },
-        );
+            },
+          );
 
-        await t.test(
-          'whoever asks again gives no other step of their own request',
-          async () => {
-            await alsoHolds('owner', 'lead', async () => {
+          await t.test(
+            'whoever asks again gives no other step of their own request',
+            async () => {
               const asked = await claim('12000');
               const first = await ask(asked);
               assert.equal(await decide(owner, first), 'nextStep');
@@ -230,18 +229,17 @@ test(
                 'sameDecider',
                 'APPROVE-BY-AMOUNT-1 asker: a lead gave a step of what they asked for themselves',
               );
-              assert.deepEqual(
-                (await history(asked, owner)).find(
-                  ({ approvalId }) => approvalId === second,
-                )?.viewerInstead,
-                { step: 1, names: ['Leo Lead'] },
+              const theirs = (await history(asked, people.leo)).find(
+                ({ approvalId }) => approvalId === first,
               );
+              assert.equal(theirs?.viewerMayDecide, true);
+              assert.deepEqual(theirs?.lapsed, 'step');
               assert.equal(await decide(people.leo, first), 'nextStep');
               assert.equal(await decide(owner, second), 'decided');
               assert.equal(await press(asked), 'succeeded');
-            });
-          },
-        );
+            },
+          );
+        });
 
         await t.test(
           'whoever gave a later step does not replace an earlier one that lapsed',
