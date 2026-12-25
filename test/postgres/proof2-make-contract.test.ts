@@ -54,6 +54,12 @@ test('work agreed in sections', { timeout: 1_200_000 }, (t) =>
     );
     await t.test('31 when a section can be billed', () => days.whenBilled(o));
     await t.test(
+      'TODAY WRONG 31: a section whose only work order is cancelled is billed again, 3,200.00, expected refused',
+      async () => {
+        assert.equal(await days.billedWithoutWork(o), '3200.00');
+      },
+    );
+    await t.test(
       'TODAY WRONG 33: three sections billed in shares stand on three drafts, expected one',
       async () => {
         assert.equal(await days.oneInvoice(o), 3);
@@ -119,8 +125,15 @@ test('work agreed in sections', { timeout: 1_200_000 }, (t) =>
     await t.test('15 and 16 an extra: declined, alone, joined, waiting', () =>
       days.extras(o),
     );
-    await t.test('29 every task done, then the section', () =>
-      days.doneThenBilled(o),
+    let ready: Awaited<ReturnType<typeof days.doneThenBilled>> | undefined;
+    await t.test('29 every task done, then the section', async () => {
+      ready = await days.doneThenBilled(o);
+    });
+    await t.test(
+      'TODAY WRONG 29: a section that is done stands on no list "Ready to bill", expected there until 100 %',
+      () => {
+        assert.deepEqual(ready, { offered: false, asked: 404 });
+      },
     );
   }),
 );

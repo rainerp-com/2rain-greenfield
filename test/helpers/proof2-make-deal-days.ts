@@ -431,6 +431,7 @@ export async function doneThenBilled(o: Office) {
   await o.move(WORK, work!, 'finish');
   await o.move(SECTION, deal.sections[0]!.id, 'finish');
   assert.equal(await o.state(SECTION, deal.sections[0]!.id), 'done');
+  const ready = await o.readyToBill(SECTION);
   // Undo: the work again, one task open; it cannot be finished.
   await o.move(WORK, work!, 'reopen');
   await status(first, 'open');
@@ -439,6 +440,7 @@ export async function doneThenBilled(o: Office) {
     /MODULE_TRANSITION_GUARD_REFUSED/u,
   );
   await o.move(SECTION, deal.sections[0]!.id, 'work_again');
+  return ready;
 }
 
 /** 31: when a section can be billed. */
@@ -457,13 +459,28 @@ export async function whenBilled(o: Office) {
   const work = await o.startByHand(deal.id, north.id);
   const bill = await issued(o, north, '40');
   assert.equal(await o.total(bill), '3200.00');
-  // Undo: the charge and the work order taken back.
+  // Undo: the charge and the work order taken back, and by two presses more
+  // the section is no longer in work.
   assert.equal(await o.voided(BILL, bill), 'succeeded');
   await o.edit(WORK, work, { reason: 'Drawing withdrawn' });
   await o.move(WORK, work, 'cancel');
   await o.move(DEAL, deal.id, 'back_to_quote');
   await o.move(SECTION, north.id, 'take_back_the_start');
   assert.match(await refused(o.billUpTo(north, '40')), NOT_NOW);
+}
+
+/** 31, the undo alone: the charge and the only work order are taken back, and
+ * "Bill up to" is pressed again. */
+export async function billedWithoutWork(o: Office) {
+  const deal = await o.deal('Without', GATE);
+  const north = deal.sections[0]!;
+  await o.move(DEAL, deal.id, 'agree');
+  const work = await o.startByHand(deal.id, north.id);
+  const bill = await issued(o, north, '40');
+  assert.equal(await o.voided(BILL, bill), 'succeeded');
+  await o.edit(WORK, work, { reason: 'Drawing withdrawn' });
+  await o.move(WORK, work, 'cancel');
+  return o.total(await issued(o, north, '40'));
 }
 
 /** 33: sections billed one after the other: how many drafts they stand on. */

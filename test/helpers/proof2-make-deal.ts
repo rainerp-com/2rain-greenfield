@@ -291,6 +291,24 @@ export function office(w: MakeWorld, customer: string) {
     return (await visit(page, confirm)).status;
   };
 
+  /** The list of a record type: does its page lead to "Ready to bill", and
+   * what does that page answer when it is asked for by its address. */
+  const readyToBill = async (type: string) => {
+    const list = new URL('/', app.baseUrl);
+    list.searchParams.set('surface', `${N}surface.${type}_list`);
+    list.searchParams.set(
+      `${N}parameter.${type}_list_legal_entity_scope`,
+      COMPANY,
+    );
+    const page = await visit(list);
+    assert.match(words(page.html), /Sections/u, 'the list was not shown');
+    list.searchParams.set('ready', '1');
+    return {
+      offered: /Ready to bill/u.test(page.html),
+      asked: (await visit(list)).status,
+    };
+  };
+
   /** What the books hold by role, debit less credit, in dollars. */
   const books = async () => {
     const { rows } = await pool.query<{ role: string; net: string }>(
@@ -334,6 +352,7 @@ export function office(w: MakeWorld, customer: string) {
     hold,
     useHeld,
     release,
+    readyToBill,
     since,
     balance: (bill: string) => money(BILL, bill, 'balance'),
     total: (bill: string) => money(BILL, bill, 'total'),
