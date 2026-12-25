@@ -45,7 +45,10 @@ Answers 20 to 22 reached this lane as commits on its own branch.
 - A draft that already carries the rent is taken over; other drafts stay and are counted on the page.
 
 ## Gates
-Still running; the numbers follow.
+On `0dc1aa1b2`, Node 22.22.2, PostgreSQL 16 in the sandbox:
+- Typecheck, production build, eslint and prettier on every touched file, `regen-shared --check`, control validation, `check-records.sh`: clean.
+- The nine `loss-report*` files: 52 passed, 0 failed (main 11, money 10, billed 5, clicks in a real browser 1, dates 3, people 12, plain 4, ahead 3, unbooked 3). `standing-authority`: 15.
+- Controls and neighbouring files: still running.
 
 ## Test it yourself
 1. In Customize, on a type with a booked unit and a price rule: "Report lost". Choose the unit, the customer, the replacement price and who may press.
