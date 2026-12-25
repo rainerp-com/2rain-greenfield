@@ -135,6 +135,7 @@ import {
   linkedFiguresWords,
   marginColumns,
   marginWords,
+  partsForWords,
   type MarginParts,
   type RaisedFromRecords,
 } from './record-invoiced.js';
@@ -7363,6 +7364,7 @@ function renderCostObjectProfitAndLoss(
     posted: report,
     labour: record.labourCost,
     invoiced: billed,
+    partsFor: record.partsFor,
   };
   const one = hasOneMargin(parts);
   const body =
@@ -7401,11 +7403,30 @@ function renderCostObjectProfitAndLoss(
         '</div>'
       : '') +
     renderCostPlan(record?.costPlan, clocked) +
+    renderPartsFor(record.partsFor) +
     invoiced +
     renderLabourCost(record) +
     (one ? renderOneMargin(parts) : '') +
     linked +
     '</section>'
+  );
+}
+
+/** PARTS-BY-SECTION-1: the parts by what their lines name. */
+function renderPartsFor(partsFor: SemanticRecordDto['partsFor']): string {
+  const words = partsForWords(partsFor);
+  if (!words) return '';
+  return (
+    '<div data-parts-for>' +
+    (words.rows.length
+      ? htmlTable(
+          'Parts by what their lines name',
+          [...words.heads],
+          words.rows.map((row) => [...row]),
+        )
+      : '') +
+    words.notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('') +
+    '</div>'
   );
 }
 

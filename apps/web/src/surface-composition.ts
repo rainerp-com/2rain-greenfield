@@ -8904,6 +8904,7 @@ function withoutLabour(record: SemanticRecordDto): SemanticRecordDto {
     labourCost?: unknown;
     finishedGoods?: unknown;
     costPlan?: unknown;
+    partsFor?: unknown;
   } = {
     ...record,
   };
@@ -8911,6 +8912,7 @@ function withoutLabour(record: SemanticRecordDto): SemanticRecordDto {
   // MAKE-STOCK-1: nor what a record's goods cost.
   delete kept.finishedGoods;
   delete kept.costPlan;
+  delete kept.partsFor;
   return kept as unknown as SemanticRecordDto;
 }
 /** What a Task's journal stores of a step's read-back. */

@@ -456,6 +456,11 @@ import {
   linePartsOut,
   linePartsOutRefusal,
 } from './line-stock-out.js';
+import {
+  costForKept,
+  LINE_COST_OTHER_RECORD,
+  onlyCostFor,
+} from './line-cost-for.js';
 import { ownClockOuts } from './record-finish.js';
 import { factCatalogs, type FactSubject } from './record-facts.js';
 import {
@@ -2242,7 +2247,7 @@ export class PostgresModuleRuntimeInterpreter
               client,
               line,
               request.create,
-              seed,
+              await withOnlyCostFor(client, view, line, request.create, seed),
               this.#documentNumbers,
             );
             const derived = await deriveStoredDecimals(
@@ -2296,6 +2301,14 @@ export class PostgresModuleRuntimeInterpreter
               view.projections.operation.payload,
             );
             generated.push(id);
+            await keepCostFor(
+              client,
+              scope.storage,
+              view,
+              line,
+              id,
+              request.create.operationId,
+            );
             // TAKEN-LINE-1: a copied line is held as an added one is.
             await settleHeldLine(
               client,
@@ -3597,7 +3610,15 @@ export class PostgresModuleRuntimeInterpreter
                   client,
                   currentEntity,
                   request.definition,
-                  parsedInput,
+                  verifier
+                    ? parsedInput
+                    : await withOnlyCostFor(
+                        client,
+                        request.view,
+                        currentEntity,
+                        request.definition,
+                        parsedInput,
+                      ),
                   this.#documentNumbers,
                 );
                 const numbered = touchesDateTime
@@ -3747,6 +3768,7 @@ export class PostgresModuleRuntimeInterpreter
                     expanded,
                     request.readBackDefinition.selections,
                     this.#capabilityFactories,
+                    this.#documentNumbers === 'verificationSentinel',
                   );
                   await validateSelectionSources(
                     client,
@@ -3995,6 +4017,15 @@ export class PostgresModuleRuntimeInterpreter
                       request.parentGuards,
                       request.view.projections.operation.payload,
                     );
+                    if (!verifier)
+                      await keepCostFor(
+                        client,
+                        currentStorage,
+                        request.view,
+                        line,
+                        seed.recordId,
+                        request.definition.operationId,
+                      );
                     await validateSelectionSources(
                       client,
                       currentStorage,
@@ -5315,6 +5346,7 @@ export class PostgresModuleRuntimeInterpreter
           ),
           request.readBackDefinition.selections,
           this.#capabilityFactories,
+          this.#documentNumbers === 'verificationSentinel',
         );
         await validateSelectionSources(
           client,
@@ -7240,6 +7272,7 @@ async function refillAfterLinkSet(
     entity,
     asEdit,
     prepared.input,
+    verifying,
   );
   await updateRecord(
     client,
@@ -9597,6 +9630,7 @@ async function rederiveLine(
     line,
     request,
     input,
+    verifying,
   );
   refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
   await updateRecord(client, line, expandDateTimeInputs(line, prepared.input));
@@ -12331,6 +12365,7 @@ async function partsOutKept(
   entity: StorageEntity,
   request: SemanticOperationExecutionRequest,
   input: MutationInput,
+  verifying: boolean,
 ): Promise<() => Promise<void>> {
   const { definition, view } = request;
   const company = async () =>
@@ -12348,7 +12383,20 @@ async function partsOutKept(
       company,
     },
   );
+  // PARTS-BY-SECTION-1: what the line's parts are for, wherever it is written.
+  // Verification arranges records that belong to nothing and archives them.
+  const costFor =
+    verifying || definition.effect.kind === 'archiveRecordEffect'
+      ? null
+      : await costForKept(client, view, storage, {
+          entityId: entity.entityId,
+          recordId: input.recordId,
+          creates: definition.effect.kind === 'createRecordEffect',
+        });
   return async () => {
+    const other = await costFor?.();
+    if (other)
+      throw failure(LINE_COST_OTHER_RECORD, other, definition.operationId);
     if (!before.length) return;
     const refused = await linePartsOutRefusal(
       client,
@@ -12360,6 +12408,51 @@ async function partsOutKept(
     if (refused)
       throw failure(LINE_STOCK_PARTS_OUT, refused, definition.operationId);
   };
+}
+
+/** PARTS-BY-SECTION-1: a line written beside its record's own press (copied,
+ * filled in, raised with it) says what its parts are for as a typed one does. */
+async function keepCostFor(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  view: SemanticOperationExecutionRequest['view'],
+  line: StorageEntity,
+  recordId: string,
+  operationId: string,
+): Promise<void> {
+  const other = await (
+    await costForKept(client, view, storage, {
+      entityId: line.entityId,
+      recordId,
+      creates: true,
+    })
+  )();
+  if (other) throw failure(LINE_COST_OTHER_RECORD, other, operationId);
+}
+
+/** The links of a new line, with the only record its parts can be for. */
+async function withOnlyCostFor(
+  client: PoolClient,
+  view: SemanticOperationExecutionRequest['view'],
+  entity: StorageEntity,
+  definition: SemanticOperationExecutionRequest['definition'],
+  input: MutationInput,
+): Promise<MutationInput> {
+  if (definition.effect.kind !== 'createRecordEffect') return input;
+  const only = await onlyCostFor(client, view, {
+    entityId: entity.entityId,
+    relations: input.relations,
+    company: writerCompany(entity, input),
+    writes: (definition.inputContract?.relationInputs ?? []).map(
+      (relation) => relation.relationId,
+    ),
+  });
+  return Object.keys(only).length
+    ? Object.freeze({
+        ...input,
+        relations: Object.freeze({ ...input.relations, ...only }),
+      })
+    : input;
 }
 
 /** PART-FOR-JOB-1: a line that was changed or removed lets go what arrived for
@@ -12433,6 +12526,7 @@ async function executeMutationOnClient(
   input: MutationInput,
   readBackSelections: readonly { readonly fieldId: string }[],
   factories: readonly PostgresCapabilityOperationExecutorFactory[],
+  verifying: boolean,
 ): Promise<SemanticRecordDto> {
   const definition = request.definition;
   // PART-FOR-JOB-1: an order's line that is for a line of a record. Nobody
@@ -12493,6 +12587,7 @@ async function executeMutationOnClient(
     entity,
     request,
     input,
+    verifying,
   );
   switch (definition.effect.kind) {
     case 'createRecordEffect':

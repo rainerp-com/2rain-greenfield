@@ -185,6 +185,35 @@ export interface SemanticQueryRequestEnvelope {
   readonly schemaVersion: typeof SEMANTIC_QUERY_REQUEST_VERSION;
 }
 
+export type PartsFor =
+  | { readonly status: 'withheld' }
+  | {
+      readonly status: 'available';
+      readonly own: boolean;
+      /** What a line names, as the company calls it. */
+      readonly kind: string;
+      /** Movements of these lines that are not in the books yet. */
+      readonly waiting: number;
+      readonly parts: readonly {
+        /** Null: the lines that name none. */
+        readonly record: string | null;
+        /** Null: this person may not read it. */
+        readonly name: string | null;
+        readonly currency: string;
+        readonly amount: string;
+      }[];
+      readonly totals: readonly {
+        readonly currency: string;
+        readonly amount: string;
+      }[];
+      /** Only of the record itself. */
+      readonly months: readonly {
+        readonly month: string;
+        readonly currency: string;
+        readonly amount: string;
+      }[];
+    };
+
 export interface SemanticRecordDto {
   /**
    * SHARED-NAMES-1: only the name and what identifies the record are here.
@@ -216,6 +245,10 @@ export interface SemanticRecordDto {
   readonly finishedGoods?: FinishStanding;
   /** MADE-PLAN-1: what its parts were planned to cost, beside what they did. */
   readonly costPlan?: CostPlanStanding;
+  /** PARTS-BY-SECTION-1: parts by the record each line names. `own`: this is
+   * such a record, and its cost is not posted to it but to where they were
+   * taken; so it is told here and in its own margin, and nowhere summed twice. */
+  readonly partsFor?: PartsFor;
   readonly costObjectProfitAndLoss?:
     | { readonly status: 'withheld' }
     | {

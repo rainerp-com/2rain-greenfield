@@ -26,10 +26,12 @@ async function openRepairWorld(
   { connection: c, pool }: Database,
   slug: string,
   steps: readonly Step[],
+  /** Design data that no change of Customize writes yet. */
+  amend?: (authored: Record<string, unknown>) => void,
 ) {
   const made = composeSteps(steps);
   const app = await startComposedApplication({
-    compiledApplication: initialOf(made).compiled,
+    compiledApplication: initialOf(made, amend).compiled,
     databaseUrl: `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`,
     port: 0,
     tenantSlug: slug,
@@ -279,11 +281,17 @@ export const withRepairWorld = (
   slug: string,
   steps: readonly Step[],
   run: (world: RepairWorld) => Promise<void>,
+  amend?: (authored: Record<string, unknown>) => void,
 ) =>
   withEphemeralPostgres(
     slug,
     async (database) => {
-      const { close, ...world } = await openRepairWorld(database, slug, steps);
+      const { close, ...world } = await openRepairWorld(
+        database,
+        slug,
+        steps,
+        amend,
+      );
       try {
         await run(world);
       } finally {

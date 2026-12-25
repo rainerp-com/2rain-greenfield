@@ -238,6 +238,16 @@ export const LineStockBinding = z.strictObject({
     costPlan: z
       .strictObject({ state: id, states: z.array(id).min(1).max(8) })
       .optional(),
+    /**
+     * PARTS-BY-SECTION-1: whose cost the parts of a line are. `relation` is
+     * the link of the line that names it (a section of a job, a machine of a
+     * repair). `part`, a link of that record, says what it belongs to: what
+     * `host`, a link of the line's record, names, or that record itself.
+     * Told beside the books (migration 0327); nothing is posted for it.
+     */
+    costFor: z
+      .strictObject({ relation: id, part: id, host: id.optional() })
+      .optional(),
   }),
   slip: z.strictObject({
     issueOperation: id,
@@ -1057,6 +1067,17 @@ export function hasCostPlan(value: unknown): boolean {
       record(lineStock) &&
       record(lineStock.host) &&
       Object.hasOwn(lineStock.host, 'costPlan'),
+  );
+}
+
+/** PARTS-BY-SECTION-1: an older runtime would keep no place of a line. */
+export const LINE_COST_OPERATION_READER = 240;
+export function hasLineCostFor(value: unknown): boolean {
+  return rows(value, 'operations').some(
+    ({ lineStock }) =>
+      record(lineStock) &&
+      record(lineStock.host) &&
+      Object.hasOwn(lineStock.host, 'costFor'),
   );
 }
 
@@ -1899,6 +1920,26 @@ export function lineStockDeclarationProblem(
         )
       )
         return fail('lineStock.costPlan');
+    }
+    // PARTS-BY-SECTION-1: the line names a record of its own company that
+    // belongs to this record, or to the one this record belongs to.
+    if (b.host.costFor !== undefined) {
+      const { relation: names, part, host: above } = b.host.costFor;
+      const named = target(relation(names)?.targetEntity);
+      const shared =
+        above === undefined
+          ? b.host.entity
+          : target(relation(above)?.targetEntity);
+      if (
+        named === undefined ||
+        shared === undefined ||
+        named === b.host.entity ||
+        entity(named)?.companyOwnership !== 'entityOwned' ||
+        !link(names, b.host.lineEntity, named) ||
+        !link(part, named, shared) ||
+        (above !== undefined && !link(above, b.host.entity, shared))
+      )
+        return fail('lineStock.costFor');
     }
     // APPROVAL-COMPOSES-1: the take states are states of this record's own
     // lifecycle, and the leave moves are exactly every move out of them.

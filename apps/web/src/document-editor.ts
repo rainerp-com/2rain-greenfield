@@ -3424,8 +3424,9 @@ async function editorResponse(
                   // TAKEN-LINE-1: the line's parts are out; said in words.
                   const partsOut =
                     error instanceof Error &&
-                    (error as { code?: unknown }).code ===
-                      'LINE_STOCK_PARTS_OUT';
+                    ['LINE_STOCK_PARTS_OUT', 'LINE_COST_OTHER_RECORD'].includes(
+                      String((error as { code?: unknown }).code),
+                    );
                   buffer.notice =
                     error instanceof RecordFollowsRefusal
                       ? `<div role="alert" class="draft-note draft-note--problem" data-follows-refused><p>${h(plainRefusalSentence(error)!)}</p></div>`
@@ -3454,6 +3455,7 @@ async function editorResponse(
                         'MODULE_RESOLUTION_HEADER_LOCKED',
                         'ORDERED_FOR_EXTRA',
                         'LINE_STOCK_PARTS_OUT',
+                        'LINE_COST_OTHER_RECORD',
                         ...dated.flatMap((r) =>
                           Object.values(r.selectionPolicy!.refusals),
                         ),
