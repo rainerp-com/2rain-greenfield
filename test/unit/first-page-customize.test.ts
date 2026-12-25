@@ -34,10 +34,13 @@ import {
   byPromise,
   deadline,
   officePage,
+  officePageWithReport,
   officeRole,
   page,
   pageManifest,
+  reportPart,
   roundsInTwo,
+  roundsReport,
   surface,
   technicianPage,
 } from '../helpers/first-page-fixture.js';
@@ -106,6 +109,18 @@ test('a page offers a role only what it has the right to', () => {
     ),
     'Late is offered although nothing can be late',
   );
+});
+
+test('a report stands on a page of whoever may open its list', () => {
+  const design = made(roundsReport, byPromise, officePageWithReport);
+  const offers = targetsOf(design).firstPageOffers!;
+  const report = reportPart(design);
+  const has = (roleKey: string) =>
+    offers
+      .find((one) => one.roleKey === roleKey)!
+      .parts.some(({ value }) => value === report);
+  assert.ok(has(OFFICE));
+  assert.ok(!has(TECHNICIAN));
 });
 
 test('what cannot be said is refused in words', () => {

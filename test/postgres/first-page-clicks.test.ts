@@ -171,15 +171,36 @@ test('two roles: both pages are named, one press changes, and the last one opens
   ]);
   assert.match(await part(PART.roundsList).innerText(), /North round/u);
   assert.match(await part(PART.machines).innerText(), /Machines\s+1/u);
+  // The report opens in the page's company.
+  await page.getByRole('link', { name: 'Rounds by day' }).first().click();
+  await page.waitForLoadState('load');
+  assert.match(await o.text(), /Rounds by day/u);
+  assert.doesNotMatch(await o.text(), /not available/u);
+  await o.visit(app.baseUrl);
   await choice.getByRole('link', { name: 'Technician' }).click();
   await page.waitForLoadState('load');
   assert.equal(await page.locator('main h1').innerText(), 'Technician');
   await o.visit(app.baseUrl);
   assert.equal(await page.locator('main h1').innerText(), 'Technician');
   // A page of a role they do not have is not opened by its address.
-  await w.holdsOnly(w.ben, { key: OFFICE, may: all });
+  await w.holdsOnly(w.ben, {
+    key: OFFICE,
+    may: (id) => !/custom_rounds/u.test(id),
+  });
   await o.visit(`${app.baseUrl}/?home=${TECHNICIAN}`);
   assert.equal(await page.locator('main h1').innerText(), 'Office');
+  assert.deepEqual(
+    await page
+      .locator('main [data-first-page-part]')
+      .evaluateAll((shown) =>
+        shown.map((one) => one.getAttribute('data-first-page-part')),
+      ),
+    [PART.machines, 'late'],
+  );
+  assert.doesNotMatch(
+    await page.locator('main').innerHTML(),
+    /Rounds|custom_rounds/u,
+  );
 });
 
 test('who has no page opens Today exactly as before', async () => {
@@ -253,6 +274,7 @@ test('the company says by when, and makes a page, in Customize', async () => {
   await place(2).selectOption(PART.roundsList);
   await place(3).selectOption('');
   await place(4).selectOption('');
+  await place(5).selectOption('');
   await publish(
     /Who has the role “Office” first meets this page, in this order: 1\. Late: what is late and what is due today; 2\. List: Rounds\./u,
   );

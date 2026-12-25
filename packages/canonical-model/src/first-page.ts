@@ -145,7 +145,11 @@ export function firstPageChoices(def: unknown): readonly FirstPageChoice[] {
     const query = queries.get(ref(surface.dataSource));
     const list = surface.list as Row | undefined;
     if (surface.report)
-      add({ kind: 'report', surface: id }, `Report: ${label}`, null);
+      add(
+        { kind: 'report', surface: id },
+        `Report: ${label}`,
+        query ? ref(query.permission) : null,
+      );
     if (
       surface.surfaceRole !== 'list' ||
       surface.report ||

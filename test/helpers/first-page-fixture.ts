@@ -3,6 +3,14 @@
  * date, a delivery round of another trade and the days the company is closed.
  * Test words only: no runtime code knows them.
  */
+import assert from 'node:assert/strict';
+
+import {
+  firstPageChoices,
+  normalizeApplicationPackage,
+} from '../../packages/canonical-model/src/index.js';
+import { draftReport } from '../../packages/customization/src/index.js';
+import { reportTargets } from '../../packages/customization/src/report-revision.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { projectionPayload } from './module-storage-retire-harness.js';
@@ -73,6 +81,30 @@ export const TRADES = [
     ],
   },
 ] as const;
+
+/** How many rounds leave on each day. */
+export const roundsReport = (authored: Row) => {
+  const normal = normalizeApplicationPackage(
+    structuredClone(authored) as never,
+  );
+  const target = reportTargets(normal as never).find(
+    ({ source }) => source.listSurfaceId === surface(`${ROUND}_list`),
+  );
+  assert.ok(target, 'no report can be made on rounds');
+  return draftReport(target, 'Rounds by day', {
+    dimensions: [{ kind: 'direct', fieldId: field(`${ROUND}_leaves`) }],
+    filters: [],
+    measures: [
+      {
+        kind: 'inline',
+        measureId: `${N}measure.custom_count`,
+        label: 'Count',
+        operator: { kind: 'count' },
+      },
+    ],
+    outputs: [{ kind: 'table' }, { kind: 'csv' }],
+  } as never);
+};
 
 /** A second role, with all that has to do with the company's own types. */
 export const officeRole = (authored: Row) => ({
@@ -151,6 +183,19 @@ export const officePage = page(
   'late',
 );
 export const ownBy = relation(`${JOB}_technician`);
+/** The report's part, by the name the design gives it. */
+export const reportPart = (authored: Row): string =>
+  firstPageChoices(authored).find(
+    ({ label }) => label === 'Report: Rounds by day',
+  )!.value;
+/** The office's page, with the report beside the button. */
+export const officePageWithReport = (authored: Row) =>
+  page(
+    OFFICE,
+    PART.newRound,
+    reportPart(authored),
+    ...officePage.parts.slice(1),
+  );
 
 /** The page manifest of the compiled design, and the reader it asks for. */
 export function pageManifest(...changes: readonly unknown[]): {

@@ -289,7 +289,12 @@
     ["record.address","view.map","time.job","stage.plain","time.jobStages","time.jobCorrect","time.day"],
     ["time.job","stage.plain","time.jobStages","booking.tracked","booking.hours","view.plan","time.jobCorrect","time.day"],
     ["stage.plain","raise.once","step.makes","time.job","time.day","time.jobStages","time.jobCorrect"],
-    ["record.moment","time.job","time.day","time.jobCorrect"]
+    ["record.moment","time.job","time.day","time.jobCorrect"],
+    ["role.firstPage","step.unitIfItCan","stage.plain","stage.late","record.field","record.lineField","record.billField","record.itemField","record.choice","record.moment","record.address","link.later","link.line","line.second","line.fill","line.structure","stage.more","stage.second","stage.cancels","stage.editable","stage.editableJob","stage.lines","rule.value","rule.linked","rule.linkedWarns","rule.lineAnswers","rule.creditLimit","kept.while","kept.links","rule.linkedHere","approval.unit","booking.tracked"],
+    ["role.firstPage","calc.amount","calc.total","stage.locked","stage.late","approval.order","approval.job","booking.scheduled","rule.notBooked","booking.line","booking.job","booking.stages","booking.period","booking.blocked","booking.capacity","booking.hours","booking.eligible","booking.class","stock.stage","rule.partsBack","stock.planned","stock.bought","count.delivered","rule.counted","time.job","rule.clocksStopped","time.jobStages","time.jobCorrect","time.day","time.order","time.task","time.log"],
+    ["stage.plain","books.bill","stock.partBack","raise.billTaken","owed.credit","raise.credit","stage.late","role.firstPage","rule.partsTaken","rule.partsBilled","approval.edits","stock.plannedLeft","raise.once","raise.collect","price.day","price.once","price.prepared","books.order","books.orderEnds","owed.carryIn","owed.payment","owed.held","cost.order","cost.job","cost.unit","cost.freight","paper.files","paper.template","paper.email","paper.signature","paper.signatureEnds","paper.view"],
+    ["paper.template","paper.signature","paper.sign","stage.plain","stage.late","rule.signed","role.firstPage","stock.lines","raise.lines","books.lineAccount","raise.bill","books.tax","paper.consent","auto.created","auto.moved","calc.totalPlain","calc.jobCount","calc.display","calc.block","due.reading","due.time","number.new","number.name","role.ticks","role.byName","role.hides","role.narrow","view.board","view.calendar","view.timeline","view.report","view.measure"],
+    ["stage.plain","approval.values","role.firstPage","raise.perLine","stage.late","books.overTime","role.new","approval.role","view.list","view.metric","view.changes","view.arrange","step.unit","step.order","step.agree","record.starts"]
   ],
   "alone": [
     ["approval.edits","booking.stock"],
@@ -2417,7 +2422,20 @@
     ["time.jobStages","view.charge"],
     ["time.jobStages","step.handOver"],
     ["time.jobStages","step.return"],
-    ["time.jobStages","view.plan"]
+    ["time.jobStages","view.plan"],
+    ["booking.tracked","stage.late"],
+    ["rule.notBooked","stage.late"],
+    ["booking.scheduled","stage.late"],
+    ["booking.period","stage.late"],
+    ["booking.blocked","stage.late"],
+    ["booking.capacity","stage.late"],
+    ["booking.hours","stage.late"],
+    ["booking.eligible","stage.late"],
+    ["time.order","stage.late"],
+    ["time.log","stage.late"],
+    ["price.day","stage.late"],
+    ["price.once","stage.late"],
+    ["price.prepared","stage.late"]
   ],
   "refused": [
     {"first":"approval.edits","second":"paper.decide","at":"paper.decide","where":"compiler","says":"“Order for the customer” lets a customer decide on Orders with “Agree”, and edits of Orders in the stage it leads to need an approval. What a customer agreed to is not edited afterwards. Take the approval of edits off, or choose another action for the customer."},

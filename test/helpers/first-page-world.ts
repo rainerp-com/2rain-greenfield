@@ -15,10 +15,11 @@ import {
   byPromise,
   helperReads,
   helperRole,
-  officePage,
+  officePageWithReport,
   officeRole,
   roundsInTwo,
   roundsOut,
+  roundsReport,
   technicianPage,
 } from './first-page-fixture.js';
 import {
@@ -33,9 +34,12 @@ import { roleReadsWorldOf } from './role-reads-world.js';
 import type { Person } from './time-clock-world.js';
 
 export type LateList = Extract<LateAnswer, { kind: 'late' }>;
+let made: unknown;
+/** Once: a report gets an ID of its own each time it is drafted. */
 export const firstPageRelease = () =>
-  roleReadsRelease(
+  (made ??= roleReadsRelease(
     ...TRADES,
+    roundsReport,
     officeRole,
     helperRole,
     ownJobs,
@@ -44,8 +48,8 @@ export const firstPageRelease = () =>
     roundsInTwo,
     roundsOut,
     technicianPage,
-    officePage,
-  );
+    officePageWithReport,
+  ));
 /** What the role of the design may do, by the permissions' own names. */
 export const technicianMay = (id: string) =>
   /:permission\.custom_(?:jobs|machines|visits)/u.test(id) ||
