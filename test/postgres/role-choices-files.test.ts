@@ -316,14 +316,19 @@ test(
             ownBy: `${NS}relation.${ERRAND}_technician`,
           });
           live = await design();
-          const party = async (name: string) =>
-            (
-              await f.world.create('party', {
-                name,
-                number: `P-${name.split(' ')[0]!}`,
-                contact_summary: 'In person',
-              })
-            ).recordId;
+          const party = async (name: string) => {
+            const recordId = randomUUID();
+            const done = await f.world.invoke('party_create', {
+              recordId,
+              values: {
+                [`${NS}field.party_name`]: name,
+                [`${NS}field.party_number`]: `P-${name.split(' ')[0]!}`,
+                [`${NS}field.party_contact_summary`]: 'In person',
+              },
+            });
+            assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+            return recordId;
+          };
           const [me, colleague] = [
             await party('Sam Own'),
             await party('Robin Other'),
