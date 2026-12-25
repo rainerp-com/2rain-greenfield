@@ -7,7 +7,7 @@ Branch `packet/BATCH-272` from `packet/BATCH-270` `8622e48a0`; batch 270 merged 
 ## Pieces, each in its BUILT state
 | Piece | Joined at | Migration, reader | For the owner |
 |---|---|---|---|
-| SALES-TAX-T7A | `c5ea27aec` | 0317, reader 232 | A supplier's bill takes its tax, also as the paper prints it, within a limit you type. Goods sent back give back exactly the tax of their bill. |
+| SALES-TAX-T7A | `10ce765fa` | 0317, reader 232 | A supplier's bill takes its tax, also as the paper prints it, within a limit you type. Goods sent back give back exactly the tax of their bill. |
 | SALES-TAX-T8 | `b81ee97d4` | 0318 | One page shows the tax of a period and compares it with your books. What does not agree is named. |
 | JOB-MARK-1 | `b7c7a5b2b` | 0319 | A cost spread over months keeps its job. Part of the goods comes back from an archived job too. |
 | this lane | | 0320 | Income spread over months waits for a review of its own in the real sign-in. Costs over months did already. |
