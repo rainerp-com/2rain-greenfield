@@ -79,7 +79,11 @@ test(
               const page = await w.read(INVOICE, TWO, {
                 billsTotal: '1510.00',
               });
-              assert.equal(page.status, 422);
+              assert.equal(
+                page.status,
+                422,
+                'a sum that is not the old total passed',
+              );
               assert.match(
                 page.text,
                 /add up to 1,500\.00, and the total of the old system is 1,510\.00: 10\.00 is missing/u,
@@ -131,7 +135,7 @@ test(
             const typed = await w.read(INVOICE, [
               ['Birch & Co', 'inv-71 ', '2025-11-20', '', '1200'],
             ]);
-            assert.equal(typed.status, 422);
+            assert.equal(typed.status, 422, 'a number that is there passed');
             assert.match(typed.text, /number is there already/u);
             assert.deepEqual(await w.net(), { 1100: 150000, 3900: -150000 });
           });
@@ -164,9 +168,9 @@ test(
             const changed = await w.confirm(INVOICE, page, {
               bill_0_amount: '10000.00',
             });
-            assert.equal(changed.status, 422);
+            assert.equal(changed.status, 422, 'booked without a yes to it');
             const without = await w.confirm(INVOICE, page, { grant_0: '' });
-            assert.equal(without.status, 422);
+            assert.equal(without.status, 422, 'booked without a yes to it');
             assert.equal((await w.net())['1100'], 154000);
           });
 

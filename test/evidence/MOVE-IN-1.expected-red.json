@@ -45,7 +45,23 @@
       "test": {
         "files": ["test/postgres/opening-stock.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/opening-stock.test.ts",
+          "name": "the same item at a second place, its own cost",
+          "expected": "has moved already"
+        },
+        {
+          "file": "test/postgres/opening-stock.test.ts",
+          "name": "undone while nothing followed, and entered again",
+          "expected": "a reversal reverses one posted count"
+        },
+        {
+          "file": "test/postgres/opening-stock.test.ts",
+          "name": "two people at one moment, at two places",
+          "expected": "has moved already"
+        }
+      ]
     },
     {
       "name": "mi1-opening-closed",
@@ -94,7 +110,7 @@
         {
           "file": "test/postgres/opening-stock.test.ts",
           "name": "two currencies, two accounts, a closed day",
-          "expected": ""
+          "expected": "\"kind\":\"preview\""
         }
       ]
     },
@@ -116,7 +132,7 @@
         {
           "file": "test/postgres/opening-bills.test.ts",
           "name": "sent again, and typed again: nothing new",
-          "expected": ""
+          "expected": "a number that is there passed"
         }
       ]
     },
@@ -133,7 +149,7 @@
         {
           "file": "test/postgres/opening-bills.test.ts",
           "name": "a sum that is not the old total enters nothing",
-          "expected": ""
+          "expected": "a sum that is not the old total passed"
         }
       ]
     },
@@ -150,7 +166,7 @@
         {
           "file": "test/postgres/opening-bills.test.ts",
           "name": "nothing is booked that nobody read",
-          "expected": ""
+          "expected": "booked without a yes to it"
         }
       ]
     },

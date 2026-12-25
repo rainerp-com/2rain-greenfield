@@ -26,6 +26,7 @@ import {
 } from '../helpers/three-in-one.js';
 import { countTask, openCount } from '../helpers/owner-clicks-count.js';
 import { INVOICE, MOVE_IN_STEPS } from '../helpers/move-in-world.js';
+import { companyToday } from '../helpers/owner-clicks-journey.js';
 import { setStaffPart } from '../helpers/staff-parts.js';
 import { entity } from '../helpers/three-in-one-setup.js';
 
@@ -134,11 +135,15 @@ test(
         });
         await issue(o);
         await applyTo(o, 'INV-71 · CAD 1200.00', '500.00');
-        await money(o, 'Credits given', {
-          name: 'Credit 1',
-          customer: 'Customer A',
-          amount: '100.00',
-        });
+        await ownList(o, 'Credits given');
+        await o.press('New');
+        await o.fill('Name', 'Credit 1');
+        await o.fill('Currency', 'CAD');
+        await o.fill('Document date', companyToday());
+        await o.choose('Customer', 'Customer', 'Customer A');
+        await o.fill('Line 1 item', 'Allowance on the old invoice');
+        await o.fill('Line 1 amount', '100');
+        await o.press('Save draft');
         await issue(o);
         await applyTo(o, 'INV-71 · CAD 700.00', '100.00');
         await o.home();
