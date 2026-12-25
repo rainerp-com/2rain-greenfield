@@ -39,7 +39,7 @@ Lane 2026-12-24, `packet/PAPERS-LINKED-1` from `packet/BATCH-270` b07ff7aaa. Cri
 - A maker who sees a shared list only by a tick of the role gets "unavailable", not the question.
 
 ## Controls
-19, all prefixed `papers-linked-`; the last one named, `uncounted-stops-signing`, is still running. The other 18: each red for its declared words and restored, one by one with the repository's runner, on 4b9bcf4d1 with the test corrections below: `left-out-unasked`, `currencies-added`, `draft-currency`, `figure-without-sources`, `old-paper-closed`, `stale-signed`, `move-on-old-paper`, `figure-undisclosed`, `closed-for-staff`, `opened-unasked`, `hidden-cost-opened`, `bundle-unasked`, `part-offered`, `cancelled-printed`, `stage-unsaid`, `stage-undisclosed`, `link-hides-stage`, `remark-stops-signing`, `uncounted-stops-signing`.
+19, all prefixed `papers-linked-`, each red for its declared words and restored, one by one with the repository's runner, on 4b9bcf4d1 with the test corrections below: `left-out-unasked`, `currencies-added`, `draft-currency`, `figure-without-sources`, `old-paper-closed`, `stale-signed`, `move-on-old-paper`, `figure-undisclosed`, `closed-for-staff`, `opened-unasked`, `hidden-cost-opened`, `bundle-unasked`, `part-offered`, `cancelled-printed`, `stage-unsaid`, `stage-undisclosed`, `link-hides-stage`, `remark-stops-signing`, `uncounted-stops-signing`.
 Older ones that follow restated text to 0304 (only `validate` was run on the present text): DOCS-1 (3), SIGNED-MOVE-1 (5), X14-CUSTOMER-LINKS-S1 (1), BATCH-266 (1), BATCH-268 (2), DOC-GRANTS-1 (2).
 
 ## Gates
