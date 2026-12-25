@@ -442,6 +442,7 @@ export const reachabilityProducers = [
     'test/unit/supplier-tax-design.test.ts',
     'test/unit/linked-paper.test.ts',
     'test/unit/several-units-twice.test.ts',
+    'test/unit/declare-result-mark-customize.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-6.test.ts',

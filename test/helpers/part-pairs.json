@@ -404,7 +404,17 @@
     ["booking.tracked","booking.eligible","raise.once","stage.plain","step.follows","step.handOver"],
     ["paper.template","paper.signature","paper.signatureEnds","raise.once","stage.plain","step.follows","paper.view"],
     ["raise.once","stage.plain","step.follows","paper.template","paper.signature","paper.sign","paper.consent"],
-    ["booking.scheduled","raise.once","stage.plain","step.follows","booking.set"]
+    ["booking.scheduled","raise.once","stage.plain","step.follows","booking.set"],
+    ["books.bill","books.resultMark","due.reading","due.use","stage.plain","record.field","record.lineField","record.billField","record.itemField","record.choice","record.moment","record.address","link.later","link.line","line.second","line.fill","line.structure","stage.more","stage.second","stage.cancels","stage.editable","stage.editableJob","stage.lines","rule.value","rule.linked","rule.linkedWarns","rule.lineAnswers","rule.creditLimit","kept.while","rule.linkedHere","approval.unit","booking.tracked"],
+    ["books.bill","books.resultMark","calc.jobCount","stage.locked","approval.order","approval.job","booking.scheduled","rule.notBooked","booking.line","booking.job","booking.stages","booking.period","booking.blocked","booking.capacity","booking.hours","booking.eligible","booking.class","stock.stage","rule.partsBack","stock.planned","stock.bought","stock.costPlan","stock.madePlan","count.delivered","rule.counted","time.job","rule.clocksStopped","time.jobStages","time.jobCorrect","time.day","time.order","time.task"],
+    ["books.lineAccount","books.resultMark","stock.lines","time.log","raise.once","raise.bill","raise.collect","price.day","price.once","price.prepared","books.tax","books.handTax","owed.carryIn","owed.days","owed.payment","owed.held","owed.heldPrice","cost.order","cost.job","cost.unit","cost.freight","paper.files","paper.template","paper.signature","paper.signatureEnds","paper.view","auto.created","calc.totalPlain","calc.amount","calc.total","calc.display","calc.block"],
+    ["books.bill","books.resultMark","booking.tracked","booking.exchange","booking.stock","stock.partBack","raise.lines","raise.billTaken","price.booked","owed.credit","due.time","number.new","number.name","role.ticks","role.byName","role.hides","role.narrow","role.firstPage","view.calendar","view.rows","view.timeline","view.report","view.measure","view.list","view.charge","view.metric","view.changes","view.budget","view.books","view.arrange","step.unit","step.field"],
+    ["stage.plain","books.bill","stock.lines","raise.billTaken","rule.partsBilled","books.resultMark","rule.partsTaken","approval.edits","stock.plannedLeft","raise.perLine","books.order","books.orderEnds","auto.moved","stage.late","view.board","step.unitIfItCan","step.ownField","step.makes","step.takes","step.opens","record.starts"],
+    ["books.bill","books.resultMark","stage.plain","paper.template","paper.decide","paper.email","paper.decideDays"],
+    ["raise.once","stage.plain","step.follows","books.bill","books.resultMark","approval.values","role.new","approval.role","step.order","step.agree"],
+    ["books.bill","books.resultMark","booking.tracked","step.return","step.handOver"],
+    ["time.job","calc.totalTime","books.bill","books.resultMark","raise.billTime","step.clock"],
+    ["stage.plain","paper.template","paper.signature","rule.signed","books.bill","books.resultMark","paper.consent","paper.sign"]
   ],
   "alone": [
     ["approval.edits","booking.stock"],
@@ -1359,7 +1369,21 @@
     ["view.charge","step.follows"],
     ["step.handOver","step.follows"],
     ["view.plan","step.follows"],
-    ["stage.locked","step.follows"]
+    ["stage.locked","step.follows"],
+    ["books.lineJob","books.resultMark"],
+    ["approval.lines","books.resultMark"],
+    ["paper.retired","books.resultMark"],
+    ["books.resultMark","stock.hold"],
+    ["books.resultMark","view.plan"],
+    ["number.name","books.resultMark"],
+    ["books.resultMark","stock.cost"],
+    ["books.resultMark","cost.labour"],
+    ["books.resultMark","booking.set"],
+    ["books.resultMark","raise.credit"],
+    ["view.map","books.resultMark"],
+    ["books.resultMark","calc.totalLinked"],
+    ["books.overTime","books.resultMark"],
+    ["step.bills","books.resultMark"]
   ],
   "differs": [
     ["stage.plain","record.field"],
@@ -2728,7 +2752,8 @@
     ["step.follows","view.charge"],
     ["price.booked","step.follows"],
     ["step.follows","view.plan"],
-    ["booking.set","step.follows"]
+    ["booking.set","step.follows"],
+    ["books.resultMark","number.name"]
   ],
   "refused": [
     {"first":"approval.edits","second":"paper.decide","at":"paper.decide","where":"compiler","says":"“Order for the customer” lets a customer decide on Orders with “Agree”, and edits of Orders in the stage it leads to need an approval. What a customer agreed to is not edited afterwards. Take the approval of edits off, or choose another action for the customer."},
@@ -3218,6 +3243,10 @@
     {"first":"role.own","second":"step.follows","where":"saved","at":"raise.once","says":"CUSTOMIZE_ROLE_READS_INVALID: “Mechanic/Driver” cannot be kept to its own records of Jobs: a button that makes another record or an invoice (“Make job”) would still show, or use, those of others. Take that part off first, or give the role all records."},
     {"first":"step.follows","second":"paper.decideDays","where":"saved","at":"paper.decideDays","says":"CUSTOMIZE_FOLLOWER_INVALID: By “Order for the customer” the customer moves an Orders from “Draft” to “Agreed”, and nobody of the company then reads that a Jobs follows. Choose stages that this answer does not change, or do without one of the two."},
     {"first":"step.follows","second":"calc.totalLinked","where":"compiler","at":"calc.totalLinked","says":"A total cannot count records the server writes itself (postings, receipts, settlements, open items): it could not hold their line maximum. “Make job” makes Jobs itself. Total records that people add themselves, or take that action off first."},
-    {"first":"paper.decideDays","second":"step.follows","where":"saved","at":"step.follows","says":"CUSTOMIZE_FOLLOWER_INVALID: By “Order for the customer” the customer moves an Orders from “Draft” to “Agreed”, and nobody of the company then reads that a Jobs follows. Choose stages that this answer does not change, or do without one of the two."}
+    {"first":"paper.decideDays","second":"step.follows","where":"saved","at":"step.follows","says":"CUSTOMIZE_FOLLOWER_INVALID: By “Order for the customer” the customer moves an Orders from “Draft” to “Agreed”, and nobody of the company then reads that a Jobs follows. Choose stages that this answer does not change, or do without one of the two."},
+    {"first":"books.resultMark","second":"kept.links","where":"saved","at":"kept.links","says":"CUSTOMIZE_KEPT_LINKS_INVALID: One of these links cannot stay when a Jobs record is archived: a posting, a stock slip, a count, a linked step or a rule on an action rests on it, or it names no Jobs record. Leave that link out, or take off first what rests on it."},
+    {"first":"books.resultMark","second":"role.own","where":"saved","at":"role.own","says":"CUSTOMIZE_ROLE_READS_INVALID: “Mechanic/Driver” cannot be kept to its own records of Jobs: an action (“Post”) would still show, or use, those of others. Take that part off first, or give the role all records."},
+    {"first":"role.own","second":"books.resultMark","where":"saved","at":"books.resultMark","says":"CUSTOMIZE_ROLE_READS_INVALID: “Mechanic/Driver” cannot be kept to its own records of Jobs: an action (“Post”) would still show, or use, those of others. Take that part off first, or give the role all records."},
+    {"first":"kept.links","second":"books.resultMark","where":"compiler","at":"books.resultMark","says":"a link stays after an archive only where it is an optional or required reference from a record type the owner built, to one that is not booked, and no posting, stock slip, count, linked step or rule on an action rests on it. Leave the link out, or take off first what rests on it"}
   ]
 }

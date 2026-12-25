@@ -141,6 +141,7 @@ const KIND_EFFECTS: Readonly<
   declareBuyingOrders: NONE,
   // SALES-TAX-T7A: what a journal by hand must say before it posts.
   declareJournalTax: POSTING,
+  declareResultMark: POSTING,
   // BOOKS-MONTH-1: pages where a person makes drafts, pays and reads, with
   // the rights they have.
   declareMonthlyBooks: NONE,
@@ -249,6 +250,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declarePreparedBills: 'Says when invoices are prepared',
   declareBuyingOrders: 'Makes orders from the buying list',
   declareJournalTax: 'Names the tax of a journal line',
+  declareResultMark: 'Keeps income and costs apart by a list of your own',
   declareMonthlyBooks: 'Adds a part to the monthly books',
   declareOrderedCost: 'Counts what is ordered beside the cost',
   declareMadePlan: 'Plans what open orders still need to be made and bought',

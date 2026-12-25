@@ -184,6 +184,7 @@ const suiteDefinitions = [
       'test/unit/declare-ordered-cost-customize.test.ts',
       'test/unit/declare-permission-by-name-customize.test.ts',
       'test/unit/declare-prepared-bills-customize.test.ts',
+      'test/unit/declare-result-mark-customize.test.ts',
       'test/unit/declare-stock-costs-customize.test.ts',
       'test/unit/delivered-unit-customize.test.ts',
       'test/unit/delivered-unit-words.test.ts',

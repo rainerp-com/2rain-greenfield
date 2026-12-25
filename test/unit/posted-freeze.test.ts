@@ -209,6 +209,13 @@ test('every value an issued line posts from is frozen: account role, recognition
       receiptLink: 'x.y:relation.line_receipt',
     },
     costObjectLink: 'x.y:relation.line_job',
+    dimensionLinks: [
+      {
+        dimensionId: 'shop',
+        lineRelationId: 'x.y:relation.line_shop',
+        headerRelationId: 'x.y:relation.bill_shop',
+      },
+    ],
     recognition: {
       startFieldId: id('start'),
       endFieldId: id('end'),
@@ -222,6 +229,8 @@ test('every value an issued line posts from is frozen: account role, recognition
     id('stock_quantity'),
     'x.y:relation.line_receipt',
     'x.y:relation.line_job',
+    'x.y:relation.line_shop',
+    'x.y:relation.bill_shop',
     id('start'),
     id('end'),
   ])

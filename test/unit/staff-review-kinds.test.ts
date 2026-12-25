@@ -29,7 +29,7 @@ import { patchFieldNames } from '../helpers/patch-field-names.js';
 
 const FORMS_MIGRATION = 'db/migrations/0277_staff_change_admissions.sql';
 /** The last text of the list of kinds that are never opened. */
-const NEVER_MIGRATION = 'db/migrations/0317_supplier_tax.sql';
+const NEVER_MIGRATION = 'db/migrations/0326_result_marks.sql';
 const RULING = "the owner's yes of 2026-12-23, Q1";
 
 const partsClosed = (kind: string) =>

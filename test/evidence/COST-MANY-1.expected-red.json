@@ -57,7 +57,7 @@
       "name": "cost-many-journal-moved",
       "claim": "A manual journal that names one record type cannot be pointed at another by a later design. The mutant accepts a journal that is already bound.",
       "file": "packages/customization/src/apply/ledger-cost-object.ts",
-      "original": "    binding.bindingVersion !== 'documentPosting/v1'\n",
+      "original": "    !namesNoRecord(binding)\n",
       "replacement": "    binding.bindingVersion === undefined\n",
       "test": {
         "files": ["test/unit/cost-many.test.ts"]

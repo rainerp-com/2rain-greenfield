@@ -105,10 +105,12 @@ import {
   declaresCreditLines,
   declaresDocumentSending,
   declaresHeldPrice,
+  declaresResultMarks,
   declaresCreditQuantity,
   declaresTargetIssue,
   DOCUMENT_SENDING_OPERATION_READER,
   HELD_PRICE_OPERATION_READER,
+  RESULT_MARK_OPERATION_READER,
   ISSUE_APPLY_OPERATION_READER,
   TARGET_ISSUE_OPERATION_READER,
   openItemPostingReaderFloors,
@@ -597,6 +599,9 @@ export function postingOperationReaderFloors(
   // CUSTOMER-TERMS-1: a runtime below this rung would issue without the due
   // date the release declares.
   if (declaresDueTerms(revision)) declared.push(DUE_TERMS_OPERATION_READER);
+  // SHOP-RESULT-1A: nor which shop an income or a cost belongs to.
+  if (declaresResultMarks(revision))
+    declared.push(RESULT_MARK_OPERATION_READER);
   // SERVICE-DUE-1: a runtime below this rung would store a lower meter
   // reading without a word.
   if (declaresDueAgain(revision)) declared.push(DUE_AGAIN_OPERATION_READER);

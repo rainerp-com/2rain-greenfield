@@ -45,6 +45,7 @@ import { TimelineViewRevisionSchema } from './timeline-view-revision.js';
 import { BookingSetPatch } from './booking-set.js';
 import { DueTermsPatch } from './change-kinds/declare-due-terms.js';
 import { FollowerPatch } from './change-kinds/declare-follower.js';
+import { ResultMarkPatch } from './change-kinds/declare-result-mark.js';
 import { JournalTaxPatch } from './change-kinds/declare-journal-tax.js';
 import { BudgetPatch } from './change-kinds/declare-budget.js';
 import { OrderedCostPatch } from './change-kinds/declare-ordered-cost.js';
@@ -935,6 +936,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   StepDeadlinePatch,
   DueTermsPatch,
   FollowerPatch,
+  ResultMarkPatch,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
   AddMeasureRevisionSchema,

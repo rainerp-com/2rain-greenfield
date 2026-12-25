@@ -123,6 +123,11 @@ import {
 } from './ordered-for-cost.js';
 import { readRecordLabels } from './record-labels.js';
 import {
+  resultMarkColumns,
+  resultMarkNames,
+  type ResultMark,
+} from './result-marks.js';
+import {
   serviceUseFence,
   StaleUseError,
   useFencesTogether,
@@ -249,6 +254,9 @@ const CREDIT_REFUSALS: Readonly<Record<string, string>> = {
     'A credit line has no amount to take back. Enter an amount above zero, or remove the line.',
   creditQuantityInvalid:
     'A credit line takes back a quantity of zero or less. Enter how much comes back, or leave the quantity blank to credit an amount only.',
+  // SHOP-RESULT-1A: the invoice's lines now name another one than was booked.
+  creditMarkUnknown:
+    'The invoice was booked for more than one shop, department or place, and one of its lines now names another one than it was booked for. So the books do not say whose income goes back. Correct it with a journal entry instead.',
   creditInvoiceAccounts:
     'The invoice was booked on more than one account, or on another account than its lines use now, so the books do not say where each line goes back to. Correct it with a journal entry instead.',
   // SALES-TAX-T3A: a release from before tax was turned on, put back.
@@ -257,6 +265,18 @@ const CREDIT_REFUSALS: Readonly<Record<string, string>> = {
   creditInvoiceNotPosted:
     'The invoice has no entry in the books to take back. It may have been issued before the books started, so correct it with a journal entry instead.',
 };
+/** SHOP-RESULT-1A: the lines of a reviewed entry, and what waits for months. */
+interface MarkedReview {
+  readonly legs: readonly {
+    readonly roleId: string;
+    readonly dimensions?: readonly ResultMark[];
+  }[];
+  readonly months: readonly {
+    readonly dimensions: readonly ResultMark[];
+    readonly amount: string;
+  }[];
+}
+
 /** CREDIT-PART-1: the credit's own void comes first. */
 const INVOICE_CREDITED =
   'A credit note takes back lines of this invoice, so voiding the invoice would take the same revenue back twice. Void the credit note first.';
@@ -2377,6 +2397,51 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     );
   }
 
+  /**
+   * SHOP-RESULT-1A: the review says which shop, department or place each income
+   * and cost is booked for, by the name this person may read. A paper that gives
+   * no such kind keeps the columns it had.
+   */
+  async #withMarks(
+    view: IssueReviewRequest['view'],
+    company: string,
+    { item }: OpenItemIssueBinding,
+    reviewed: OperationReview | undefined,
+    marked: MarkedReview | undefined,
+  ): Promise<OperationReview | undefined> {
+    const given = (
+      item.posting?.counterRole.dimensionLinks ??
+      item.credits?.invoice.dimensionLinks ??
+      []
+    ).map(({ dimensionId }) => dimensionId);
+    if (!reviewed || !marked || given.length === 0) return reviewed;
+    const { columns, cells } = await resultMarkColumns(
+      this.context.queryGateway,
+      view,
+      company,
+      given,
+      marked.legs,
+    );
+    const nameOf = await resultMarkNames(
+      this.context.queryGateway,
+      view,
+      company,
+      marked.months,
+    );
+    const months = marked.months
+      .filter(({ dimensions }) => dimensions.length > 0)
+      .map(
+        ({ amount, dimensions }) =>
+          ` The months of ${amount} are booked for ${dimensions.map(nameOf).join(', ')}.`,
+      );
+    return {
+      ...reviewed,
+      summary: reviewed.summary + months.join(''),
+      columns: [...reviewed.columns, ...columns],
+      rows: reviewed.rows.map((row, at) => [...row, ...cells[at]!]),
+    };
+  }
+
   /** The same before the yes, naming what this person may read. */
   async #refuseCostedTwice(
     { view, context }: IssueReviewRequest,
@@ -2483,6 +2548,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     await this.#refuseCostedTwice(request, binding, company, recordId);
     const item = this.#storage.item(binding.item);
     const credits = binding.item.credits;
+    let marked: MarkedReview | undefined;
     let counted:
       | {
           currency: string;
@@ -2629,6 +2695,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                     periods: { month: string; date: string; amount: string }[];
                     /** JOB-MARK-1: the record every month is booked on. */
                     costObject?: { recordId: string };
+                    /** SHOP-RESULT-1A: the marks every month is booked with. */
+                    dimensions?: readonly ResultMark[];
                   }[];
                 };
                 legs: {
@@ -2642,6 +2710,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                   amount: string;
                   /** JOB-PROFITABILITY-2: the record a line names. */
                   costObject?: { entityId: string; recordId: string };
+                  /** SHOP-RESULT-1A: the shop, department or place. */
+                  dimensions?: readonly ResultMark[];
                 }[];
               };
             }>(
@@ -2734,6 +2804,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             `Debit ${currency}`,
             `Credit ${currency}`,
           ];
+          marked = {
+            legs: plan.legs,
+            months: (plan.recognition?.lines ?? []).map((line) => ({
+              dimensions: line.dimensions ?? [],
+              amount: `${currency} ${decimal(BigInt(line.amount), plan.minorUnit)}`,
+            })),
+          };
           rows = plan.legs.map((leg) => {
             if (!leg.label || !leg.code)
               return refused('ledger.accountUnavailable');
@@ -2907,7 +2984,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     // Only after the original posting refusal rolled back. No privileged
     // comparison runs on a record GET and no result can reach grant issuance.
     try {
-      const reviewed = await review;
+      const reviewed = await this.#withMarks(
+        view,
+        company,
+        binding,
+        await review,
+        marked,
+      );
       if (!reviewed) return reviewed;
       if (creditedGoods)
         return {

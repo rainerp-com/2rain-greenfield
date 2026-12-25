@@ -3715,6 +3715,8 @@ const ledgerDimensions = z
         .regex(/^[a-z][A-Za-z0-9]{0,63}$/u)
         .refine((id) => id !== 'costObject'),
       entityId: CanonicalIdSchema,
+      /** SHOP-RESULT-1A: what the company calls this kind, in its own words. */
+      label: LabelSchema.optional(),
     }),
   )
   .min(1)

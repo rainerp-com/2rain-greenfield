@@ -538,6 +538,23 @@ export function documentPostingDeclarationProblem(
             (d.scope === 'header' ? header.entityId : lineEntityId)
         )
           return refuse('dimensions');
+        // SHOP-RESULT-1A: the header's link stands in for the line's, so it is
+        // another link to the same list.
+        if (d.otherwise !== undefined) {
+          const own = pkg.relations.find((r) => r.relationId === d.otherwise);
+          if (
+            d.scope !== 'line' ||
+            d.dimensionId === 'costObject' ||
+            own?.lifecycle !== 'active' ||
+            own.cardinality !== 'manyToOne' ||
+            own.ownership !== 'reference' ||
+            own.required ||
+            !context.storedLink(own) ||
+            own.sourceEntity.targetId !== header.entityId ||
+            own.targetEntity.targetId !== link.targetEntity.targetId
+          )
+            return refuse('dimensions');
+        }
       }
     }
     // SALES-TAX-T7A: two optional fields of the journal's own lines, beside

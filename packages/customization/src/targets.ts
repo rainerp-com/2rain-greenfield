@@ -28,6 +28,7 @@ import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.j
 import type { BookingSetTarget } from './booking-set.js';
 import type { DueTermsOffer } from './due-terms-offers.js';
 import type { FollowerOffer } from './change-kinds/declare-follower.js';
+import type { ResultMarkOffer } from './change-kinds/declare-result-mark.js';
 import type { JournalTaxOffer } from './change-kinds/declare-journal-tax.js';
 import type { BudgetOffer } from './change-kinds/declare-budget.js';
 import type { OrderedCostOffer } from './change-kinds/declare-ordered-cost.js';
@@ -154,7 +155,7 @@ import {
   type CustomerUploadTarget,
 } from './customer-link.js';
 import { LEDGER_GENERAL_LEDGER_CAPABILITY } from '../../canonical-model/src/ledger-document-posting.js';
-import { DOCUMENT_POSTING_BINDING_VERSION } from '../../canonical-model/src/document-posting-schema.js';
+import { namesNoRecord } from './apply/shared.js';
 import {
   postingCostObjectLinks,
   creditInvoiceLinks,
@@ -455,6 +456,7 @@ export interface CustomizationTargets {
   readonly bookingSets?: readonly BookingSetTarget[];
   readonly dueTermsOffers?: readonly DueTermsOffer[];
   readonly followerOffers?: readonly FollowerOffer[];
+  readonly resultMarkOffers?: readonly ResultMarkOffer[];
   readonly journalTaxOffers?: readonly JournalTaxOffer[];
   readonly budgetOffers?: readonly BudgetOffer[];
   readonly orderedCostOffers?: readonly OrderedCostOffer[];
@@ -769,7 +771,7 @@ export function journalCostObjectTargets(definition: {
     if (
       op.lifecycle === 'retired' ||
       binding?.engine !== LEDGER_GENERAL_LEDGER_CAPABILITY ||
-      binding.bindingVersion !== DOCUMENT_POSTING_BINDING_VERSION ||
+      !namesNoRecord(binding) ||
       !header
     )
       return [];
@@ -1182,7 +1184,11 @@ export function customizationTargets(definition: {
   readonly documentTaxes?: readonly { readonly entityId: string }[] | undefined;
   readonly costObjects?: readonly { readonly entityId: string }[] | undefined;
   readonly ledgerDimensions?:
-    readonly { readonly entityId: string }[] | undefined;
+    | readonly {
+        readonly entityId: string;
+        readonly label?: string | undefined;
+      }[]
+    | undefined;
   readonly openItems?:
     | readonly {
         readonly entityId: string;
@@ -2601,7 +2607,11 @@ function postingRuleFormsOf(
     String(relations.find((r) => r.relationId === id)?.label ?? id);
   const dimensionTargets = new Set([
     ...(definition.costObjects ?? []).map((c) => c.entityId),
-    ...(definition.ledgerDimensions ?? []).map((d) => d.entityId),
+    // SHOP-RESULT-1A: a posting rule gets the company's own kinds in a later
+    // slice, with its undo.
+    ...(definition.ledgerDimensions ?? [])
+      .filter((d) => d.label === undefined)
+      .map((d) => d.entityId),
   ]);
   const dimensionLinks = (owner: string, scope: string, suffix: string) =>
     relations

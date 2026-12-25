@@ -118,6 +118,16 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     reason:
       'a credit note names the deferred invoice whose unrecognized revenue its next recognition run reduces (DEFERRED-REVENUE-1, open-item.ts)',
   },
+  'openItemPostings[].counterRole.dimensionLinks[].lineRelationId': {
+    class: 'never',
+    reason:
+      'an issued line is booked for the shop, department or place it names (SHOP-RESULT-1A, open-item-schema.ts)',
+  },
+  'openItemPostings[].counterRole.dimensionLinks[].headerRelationId': {
+    class: 'never',
+    reason:
+      'the lines of an issued paper are booked for the shop, department or place it names (SHOP-RESULT-1A, open-item-schema.ts)',
+  },
   'openItemPostings[].receiptComparison.orderAccountRelationId': {
     class: 'never',
     reason:

@@ -1,0 +1,207 @@
+{
+  "version": 1,
+  "packet": "SHOP-RESULT-1A",
+  "entries": [
+    {
+      "name": "mark-paper-gives-it",
+      "claim": "The cost of a bill is booked for the shop its bill names. Without it the bill is booked all the same, and the shop never sees its cost.",
+      "file": "db/migrations/0326_result_marks.sql",
+      "original": "        UNION ALL SELECT p FROM jsonb_array_elements(coalesce(line->'paperDimensions', '[]')) p\n          WHERE EXISTS (",
+      "replacement": "        UNION ALL SELECT p FROM jsonb_array_elements(coalesce(line->'paperDimensions', '[]')) p\n          WHERE false AND EXISTS (",
+      "test": {
+        "files": ["test/postgres/result-marks-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/result-marks-bill.test.ts",
+          "name": "a machine of 5,000.00 and oil of 80.00 for North: 80.00 on North, the machine without a mark",
+          "expected": "the review does not say which shop"
+        },
+        {
+          "file": "test/postgres/result-marks-bill.test.ts",
+          "name": "the line decides before its bill, and a line without either is not marked",
+          "expected": "a line of a bill is on the wrong shop"
+        },
+        {
+          "file": "test/postgres/result-marks-bill.test.ts",
+          "name": "a department all companies share stands beside the shop",
+          "expected": "the review does not show both kinds"
+        },
+        {
+          "file": "test/postgres/result-marks-bill.test.ts",
+          "name": "a job and a shop stand on one line together",
+          "expected": "the shop lost its cost beside a job"
+        },
+        {
+          "file": "test/postgres/result-marks-bill.test.ts",
+          "name": "1,200.00 for North over 12 months: 100.00 a month on North, and back",
+          "expected": "are booked for North"
+        },
+        {
+          "file": "test/postgres/result-marks-bill.test.ts",
+          "name": "who may see the list of shops and who may not post the same bill to North",
+          "expected": "the review does not name the shop"
+        },
+        {
+          "file": "test/postgres/result-marks-bill.test.ts",
+          "name": "an archived shop still takes its bill",
+          "expected": "the cost of an archived shop is not on it"
+        },
+        {
+          "file": "test/postgres/result-marks-bill.test.ts",
+          "name": "while somebody saves the address of North, two bills of 50.00 go through",
+          "expected": "two bills are not on their shop"
+        },
+        {
+          "file": "test/postgres/result-marks-bill.test.ts",
+          "name": "a supplier credit takes its own shop, and its void gives it back",
+          "expected": "the credit was not taken off its shop"
+        }
+      ]
+    },
+    {
+      "name": "mark-month-keeps-its-shop",
+      "claim": "A month of a dated line is booked for the shop its schedule holds. Without it the month is booked for none.",
+      "file": "db/migrations/0326_result_marks.sql",
+      "original": "       ELSE '{}'::jsonb END || CASE WHEN l ? 'dimensions' THEN jsonb_build_object('dimensions', l->'dimensions') ELSE '{}'::jsonb END ORDER BY n)",
+      "replacement": "       ELSE '{}'::jsonb END ORDER BY n)",
+      "test": {
+        "files": ["test/postgres/result-marks-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/result-marks-bill.test.ts",
+          "name": "1,200.00 for North over 12 months: 100.00 a month on North, and back",
+          "expected": "the month is not booked on its shop"
+        }
+      ]
+    },
+    {
+      "name": "mark-credit-follows-the-books",
+      "claim": "A credit of an invoice line goes back to the shop the invoice was booked for, also when its paper names another one since.",
+      "file": "db/migrations/0326_result_marks.sql",
+      "original": "      mark := booked->0; END IF;",
+      "replacement": "      mark := mark; END IF;",
+      "test": {
+        "files": ["test/postgres/result-marks-credit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/result-marks-credit.test.ts",
+          "name": "the entry has the last word: a line whose shop changed since goes back where it was booked",
+          "expected": "a credit followed the paper and not the books"
+        }
+      ]
+    },
+    {
+      "name": "mark-credit-takes-its-line",
+      "claim": "A credit of an invoice line is taken off the shop of that line. Without it the shop keeps income that was given back.",
+      "file": "db/migrations/0326_result_marks.sql",
+      "original": "jsonb_build_array(line || north_star_internal.ledger_dimension_split(mark)); END LOOP;",
+      "replacement": "jsonb_build_array(line); END LOOP;",
+      "test": {
+        "files": ["test/postgres/result-marks-credit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/result-marks-credit.test.ts",
+          "name": "1,000.00 for North and 200.00 credited: 800.00 on North",
+          "expected": "the review of the credit does not name the shop"
+        },
+        {
+          "file": "test/postgres/result-marks-credit.test.ts",
+          "name": "two shops on one invoice: each line goes back to its own, archived or not to be seen",
+          "expected": "a credited line went to another shop"
+        },
+        {
+          "file": "test/postgres/result-marks-credit.test.ts",
+          "name": "the entry has the last word: a line whose shop changed since goes back where it was booked",
+          "expected": "a credit followed the paper and not the books"
+        }
+      ]
+    },
+    {
+      "name": "mark-books-do-not-depend-on-who-presses",
+      "claim": "A shop the saved bill names is not asked for again: neither the right of who issues it, nor an archive, nor an open edit decides where the cost goes.",
+      "file": "db/migrations/0326_result_marks.sql",
+      "original": "        IF north_star_internal.ledger_mark_derived(released, company, kind, provenance, member) THEN",
+      "replacement": "        IF false THEN",
+      "test": {
+        "files": ["test/postgres/result-marks-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/result-marks-bill.test.ts",
+          "name": "a department all companies share stands beside the shop",
+          "expected": "ledger\\.dimensionUnavailable"
+        },
+        {
+          "file": "test/postgres/result-marks-bill.test.ts",
+          "name": "who may see the list of shops and who may not post the same bill to North",
+          "expected": "ledger\\.dimensionUnavailable"
+        },
+        {
+          "file": "test/postgres/result-marks-bill.test.ts",
+          "name": "an archived shop still takes its bill",
+          "expected": "a bill that names an archived shop was refused"
+        },
+        {
+          "file": "test/postgres/result-marks-bill.test.ts",
+          "name": "while somebody saves the address of North, two bills of 50.00 go through",
+          "expected": "an open edit of the shop stopped a bill"
+        }
+      ]
+    },
+    {
+      "name": "mark-of-this-company-only",
+      "claim": "A record of another company is as unknown as none: a mark is looked up in the company of the entry.",
+      "file": "db/migrations/0326_result_marks.sql",
+      "original": "THEN 'legal_entity_id=$4' ELSE",
+      "replacement": "THEN '$4::uuid IS NOT NULL' ELSE",
+      "test": {
+        "files": ["test/postgres/result-marks-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/result-marks-bill.test.ts",
+          "name": "a shop of another company is as unknown to this one as none at all",
+          "expected": "a shop of another company can be booked on this one"
+        }
+      ]
+    },
+    {
+      "name": "mark-journal-for-all-its-lines",
+      "claim": "A journal line that names no shop takes the one of its journal.",
+      "file": "db/migrations/0326_result_marks.sql",
+      "original": "      IF target IS NULL AND dim ? 'otherwiseAt' AND role_class IN ('income','expense') THEN",
+      "replacement": "      IF false THEN",
+      "test": {
+        "files": ["test/postgres/result-marks-journal.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/result-marks-journal.test.ts",
+          "name": "line before journal, a job beside it, and the balance line free",
+          "expected": "the review does not show the shop of each line"
+        }
+      ]
+    },
+    {
+      "name": "mark-closed-in-the-real-sign-in",
+      "claim": "The real sign-in never opens “Result by...”.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "  'declareResultMark',\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "every change kind is openable, waits for its own review or is never opened, and SQL holds the same closed list",
+          "expected": "a new change kind must be put on one of the three lists"
+        }
+      ]
+    }
+  ]
+}
