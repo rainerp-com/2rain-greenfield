@@ -12,10 +12,15 @@ import {
   draftBookingSlot,
   draftBookingStates,
   draftPriceRule,
+  draftRatePlanBinding,
+  draftSettlement,
+  ratePlanBindingTargets,
   draftSlotStock,
   pricePlan,
   slotStockTargets,
 } from '../../packages/customization/src/index.js';
+import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
+import { withUnusedTimeCredit } from '../../packages/customization/src/unused-time-draft.js';
 import type { PriceRuleChoice } from '../../packages/customization/src/booked-record-draft.js';
 import {
   bookingClassTargets,
@@ -33,6 +38,7 @@ import {
   draftSlotPeriod,
   slotPeriodTargets,
 } from '../../packages/customization/src/booking-slot-period.js';
+import { AHEAD_PLAN, aheadPlan } from './credit-ahead-plan.js';
 import { ZONE, N, entity, field, relation, type Json } from './proof-names.js';
 import { link, recordType, set, type Step } from './three-in-one-setup.js';
 
@@ -296,23 +302,97 @@ export const OPEN_STEPS: readonly Step[] = [
 ];
 /** A deposit of the order itself, charged once, at its start. */
 export const DEPOSIT = 'Deposit';
+const depositChoice: PriceRuleChoice = {
+  record: entity(ORDER),
+  name: DEPOSIT,
+  unit: 'atStart',
+  schedule: 'days28',
+  currency: 'CAD',
+  customer: relation(`${ORDER}_customer`),
+  currencyField: field(`${ORDER}_currency`),
+  start: field(`${ORDER}_from`),
+  end: field(`${ORDER}_until`),
+  zone: ZONE,
+  invoice: { target: entity(INVOICE) },
+};
 export const deposit: Step = {
   name: 'A deposit of the order',
-  draft: (authored) =>
-    draftPriceRule(authored, {
-      record: entity(ORDER),
-      name: DEPOSIT,
-      unit: 'atStart',
-      schedule: 'days28',
-      currency: 'CAD',
-      customer: relation(`${ORDER}_customer`),
-      currencyField: field(`${ORDER}_currency`),
-      start: field(`${ORDER}_from`),
-      end: field(`${ORDER}_until`),
-      zone: ZONE,
-      invoice: { target: entity(INVOICE) },
-    }),
+  draft: (authored) => draftPriceRule(authored, depositChoice),
 };
+/** Units billed 28 days ahead, whose unused time a button gives back. */
+export const AHEAD_STEPS: readonly Step[] = [
+  pumps,
+  orders,
+  orderDates,
+  dates,
+  booking,
+  itsDates,
+  stock,
+  {
+    name: 'A deposit of the order, on a new invoice',
+    draft: (authored) =>
+      draftPriceRule(authored, {
+        ...depositChoice,
+        invoice: { newLabel: 'Order invoice', prefix: 'OI' },
+      }),
+  },
+  {
+    name: 'A credit note that takes invoice lines back',
+    draft: (authored) =>
+      draftSettlement(authored, 'Order credit', {
+        target: entity(INVOICE),
+        applicationLabel: 'Use order credit',
+        prefix: 'OC',
+        creditRole: CREDIT_INVOICE_LINES,
+      }),
+  },
+  {
+    name: 'A rate plan for 28 days ahead',
+    draft: () => ({
+      kind: 'addRatePlanVersion',
+      schemaVersion: 'v6',
+      ratePlan: aheadPlan({ bound: false }),
+    }),
+  },
+  {
+    name: 'It bills a unit, and gives back what was not used',
+    draft: (authored) => {
+      const targets = ratePlanBindingTargets(authored);
+      const invoice = targets.invoices.find(
+        (one) => one.entityId === entity(INVOICE),
+      )!;
+      return set(
+        withUnusedTimeCredit(
+          targets,
+          draftRatePlanBinding(targets, {
+            kind: 'bindRatePlan',
+            plan: { id: AHEAD_PLAN, version: '1' },
+            billedType: entity(UNIT),
+            roles: {
+              customer: relation(`${ORDER}_customer`),
+              currency: field(`${ORDER}_currency`),
+              start: field(`${UNIT}_starts_at`),
+              end: field(`${UNIT}_ends_at`),
+              zone: ZONE,
+            },
+            source: {
+              kind: 'bookingPossession',
+              slotId: SLOT,
+              earlyReturn: { bill: 'actualEnd' },
+            },
+            timing: {
+              time: { when: 'advance', earlyEnd: 'prorateAndRefund' },
+            },
+            drafts: {
+              documentType: entity(INVOICE),
+              wordsField: invoice.lineTexts![0]!.id,
+            },
+          }),
+        ),
+      );
+    },
+  },
+];
 /** A kind of pump, reserved by number on a unit's line; pumps are its members. */
 export const KIND = 'custom_kinds';
 export const kinds: readonly Step[] = [

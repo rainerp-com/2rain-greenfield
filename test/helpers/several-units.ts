@@ -113,7 +113,14 @@ export async function severalUnits(
         confirm: () => step('confirm', now()),
         cancel: () => step('cancel', { ...now(), reason: null }),
         out: () => step('start', { ...now(), reason: null }),
-        back: () => step('return', { ...now(), reason: null }),
+        /** Now, or written down now for an earlier time. */
+        back: (effectiveAt?: string) =>
+          step('return', {
+            ...now(),
+            ...(effectiveAt
+              ? { effectiveAt, reason: 'Written down later' }
+              : { reason: null }),
+          }),
         exchange: (other: string) =>
           step(
             'exchange',

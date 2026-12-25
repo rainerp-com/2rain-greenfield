@@ -1,4 +1,4 @@
-// postgres-suite: postgres-499 (estimate 620 s)
+// postgres-suite: postgres-499 (estimate 900 s)
 /**
  * SEVERAL-UNITS-1, slices 2a and 2b on PostgreSQL: one press for an order with
  * several units, through the product alone. What is left out is named, a line
@@ -22,12 +22,14 @@ import { wall } from '../helpers/proof-hire-price.js';
 import { relation } from '../helpers/proof-names.js';
 import { HOUR, withProofWorld } from '../helpers/proof-world.js';
 import {
+  AHEAD_STEPS,
   INVOICE,
   openOrders,
   OPEN_STEPS,
   ORDER,
   UNIT,
 } from '../helpers/several-units.js';
+import { unitAhead } from '../helpers/several-units-ahead.js';
 import { unitRun } from '../helpers/several-units-run.js';
 
 const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
@@ -236,3 +238,9 @@ test('one order, one bill', { timeout: 1_200_000 }, async (t) => {
     await t.test('many hands and many days', (own) => unitRun(own, w, s));
   });
 });
+
+test(
+  'time billed ahead: one unit back early gets its own days back',
+  { timeout: 900_000 },
+  () => withProofWorld('several-units-ahead', AHEAD_STEPS, unitAhead),
+);
