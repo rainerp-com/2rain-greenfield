@@ -52,6 +52,23 @@
           "expected": "the tick of a second role shows the field"
         }
       ]
+    },
+    {
+      "name": "b270-limit-tells-colleagues-money",
+      "claim": "Who sees only their own records of a type that counts is told no figure and no name of a credit limit.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": " &&\n        !(await countsOthersRecords(policy, view, rules, company))",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/batch-270-joined.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-270-joined.test.ts",
+          "name": "a credit limit counts everybody’s deals and tells who sees only their own no amount and no name",
+          "expected": "review"
+        }
+      ]
     }
   ]
 }
