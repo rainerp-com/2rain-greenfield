@@ -1,4 +1,4 @@
-// postgres-suite: postgres-489 (estimate 300 s)
+// postgres-suite: postgres-489 (estimate 420 s)
 /**
  * MADE-PLAN-1, part 2, on PostgreSQL: a job keeps what its parts were planned
  * to cost when it is opened, and its page shows that beside what it cost. By
@@ -346,30 +346,13 @@ test(
             },
           );
 
-          await t.test(
-            'taken off, nothing is shown and the kept plan stays stored',
-            async () => {
-              await service.publish({
-                kind: KEEPING.kind,
-                entity: KEEPING.entity,
-                keeping: 'no',
-              });
-              assert.equal(await standing(id), undefined);
-              assert.doesNotMatch(await page(id), /Planned and actual cost/u);
-              const { rows } = await pool.query<{ lines: unknown }>(
-                'SELECT lines FROM platform.cost_plans WHERE record_id = $1',
-                [id],
-              );
-              assert.equal(rows.length, 2);
-              // In the database too, a total of what was billed is closed for
-              // a signed-in owner until its own review.
-              const closed = await pool.query<{ made: boolean; time: boolean }>(
-                `SELECT north_star_internal.staff_member_closed_part('{"kind":"addDerivedValue","value":{"kind":"total","source":{"kind":"made","entityId":"x"}}}') AS made,
-                        north_star_internal.staff_member_closed_part('{"kind":"addDerivedValue","value":{"kind":"total","source":{"kind":"timeEntries"}}}') AS time`,
-              );
-              assert.deepEqual(closed.rows, [{ made: true, time: false }]);
-            },
+          // In the database too, a total of what was billed is closed for a
+          // signed-in owner until its own review.
+          const closed = await pool.query<{ made: boolean; time: boolean }>(
+            `SELECT north_star_internal.staff_member_closed_part('{"kind":"addDerivedValue","value":{"kind":"total","source":{"kind":"made","entityId":"x"}}}') AS made,
+                    north_star_internal.staff_member_closed_part('{"kind":"addDerivedValue","value":{"kind":"total","source":{"kind":"timeEntries"}}}') AS time`,
           );
+          assert.deepEqual(closed.rows, [{ made: true, time: false }]);
         } finally {
           await service.close();
         }

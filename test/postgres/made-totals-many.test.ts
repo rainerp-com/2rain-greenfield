@@ -48,10 +48,10 @@ const copies = (db: PoolClient, order: string, many: number, own: boolean) =>
      SELECT (jsonb_populate_record(s, jsonb_build_object('line_id', n.id, 'supply_key',
               jsonb_set(jsonb_set(s.supply_key::jsonb, '{4}', to_jsonb(gen_random_uuid()::text)), '{3}',
                 CASE WHEN $3 THEN s.supply_key::jsonb->3 ELSE to_jsonb(gen_random_uuid()::text) END)::text))).*
-       FROM (SELECT * FROM platform.open_item_supplied_lines
-              WHERE supply_key::jsonb->>3 = $1 LIMIT 1) s
+       FROM platform.open_item_supplied_lines s
       CROSS JOIN (SELECT gen_random_uuid() AS id FROM generate_series(1, $2)) n
-     RETURNING line_id`,
+      WHERE s.line_id = (SELECT line_id FROM platform.open_item_supplied_lines
+              WHERE supply_key::jsonb->>3 = $1 LIMIT 1) RETURNING line_id`,
     [order, many, own],
   );
 
@@ -60,6 +60,20 @@ test('5,201 lines of one order among 50,000 of others: read by the order, and qu
   await w.pressed('hours', order.id);
   const [invoice] = await w.invoices('Many');
   await w.issue(invoice!.id, '600.00');
+  const timed = async <T>(run: () => Promise<T>) => {
+    const from = performance.now();
+    const value = await run();
+    return { value, ms: Math.round(performance.now() - from) };
+  };
+  const few = await w.order('Few', [['1', '10']], []);
+  // A page of the list reads the total of each of its 25 rows.
+  const page25 = () =>
+    timed(async () => {
+      for (let row = 0; row < 25; row += 1)
+        await w.world.read('custom_work_order', few.id);
+    });
+  await page25();
+  const alone = await page25();
   const lines = w.table('invoice_lines');
   await past(async (db) => {
     const { rows } = await copies(db, order.id, 5200, true);
@@ -88,22 +102,12 @@ test('5,201 lines of one order among 50,000 of others: read by the order, and qu
     await copies(db, order.id, 50_000, false);
   });
   await w.pool.query('ANALYZE platform.open_item_supplied_lines');
-  const timed = async <T>(run: () => Promise<T>) => {
-    const from = performance.now();
-    const value = await run();
-    return { value, ms: Math.round(performance.now() - from) };
-  };
   const page = await timed(() => w.world.read('custom_work_order', order.id));
   assert.equal(Number(page.value.values[BILLED]), 1120);
   assert.equal(Number(page.value.values[LEFT]), -520);
-  const few = await w.order('Few', [['1', '10']], []);
-  // A page of the list reads the total of each of its 25 rows.
-  const list = await timed(async () => {
-    for (let row = 0; row < 25; row += 1)
-      await w.world.read('custom_work_order', few.id);
-  });
+  const list = await page25();
   t.diagnostic(
-    `the order with 5,201 lines: ${String(page.ms)} ms; 25 orders of a page: ${String(list.ms)} ms`,
+    `the order with 5,201 lines: ${String(page.ms)} ms; 25 orders of a page: ${String(list.ms)} ms, before there were 55,200 lines ${String(alone.ms)} ms`,
   );
   // By the order: the plan of the one read never walks the whole type.
   const { rows: plan } = await w.pool.query<{ 'QUERY PLAN': string }>(
@@ -117,7 +121,10 @@ test('5,201 lines of one order among 50,000 of others: read by the order, and qu
     plan.map((r) => r['QUERY PLAN']).join('\n'),
     /open_item_supplied_lines_record/u,
   );
-  assert.ok(list.ms < 25_000, `25 rows took ${String(list.ms)} ms`);
+  assert.ok(
+    list.ms < alone.ms * 3 + 1000,
+    `25 rows took ${String(list.ms)} ms, and ${String(alone.ms)} ms before`,
+  );
 });
 
 test('an invoice in another currency: the record opens, and both totals say why', async () => {

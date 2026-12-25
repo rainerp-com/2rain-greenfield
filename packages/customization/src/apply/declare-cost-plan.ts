@@ -134,7 +134,7 @@ export function costPlanSentences(from: Row, to: Row): string[] {
       ];
     const stage = host.stages.find((s) => s.value === host.opened)?.label;
     return [
-      `When a “${host.label}” moves to “${String(stage)}”, what its lines need and what each part costs then are kept: the item’s standard cost, or its average in stock where it has none. The plan does not change afterwards.`,
+      `When a “${host.label}” moves to “${String(stage)}”, what its lines need and what each part costs then are kept: the item’s standard cost, or its average in stock where it has none. The cost is always compared with the first plan; opened again, a record shows beside it what changed. Work and services are not kept in stock, so they are named and not compared.`,
       `Its page shows planned, actual and the difference for each part, supplier bills and the total, only to people who may see what items cost. Records opened before this have no plan. Hours and overhead are in neither figure, nothing is posted and no permission is added.`,
     ];
   });

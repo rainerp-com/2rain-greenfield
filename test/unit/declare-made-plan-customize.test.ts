@@ -9,6 +9,7 @@ import {
   madePlanOf,
   normalizeApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
+import { readMadePlan } from '../../packages/postgres-provider/src/made-plan-read.js';
 import * as customization from '../../packages/customization/src/index.js';
 import { madePlanSentences } from '../../packages/customization/src/apply/declare-made-plan.js';
 import { madePlanKind } from '../../packages/customization/src/change-kinds/index.js';
@@ -270,4 +271,51 @@ test('which stages count is what the design names, whatever the lifecycle looks 
   const narrowed = madePlanOf(normalizeApplicationPackage(open))!;
   assert.deepEqual(narrowed.flow.states, [`${ns}state.${JOB}_open`]);
   assert.equal(narrowed.draft, `${ns}state.${JOB}_draft`);
+});
+
+test('who sees only their own parts lists, or orders, gets no plan', async () => {
+  const design = planned as {
+    relations: {
+      relationId: string;
+      sourceEntity: { targetId: string };
+      targetEntity: { targetId: string };
+    }[];
+  };
+  const plan = madePlanOf(planned)!;
+  const asked = async (own: string | null) =>
+    readMadePlan(
+      {
+        connect: () => Promise.reject(new Error('it reads the plan')),
+      } as never,
+      {
+        previewEligibility: () => Promise.resolve('eligible'),
+        previewOwnRecordsOnly: (_: unknown, queryId: string) =>
+          Promise.resolve(own !== null && queryId.includes(own)),
+      } as never,
+      {
+        tenantId: '00000000-0000-4000-8000-000000000001',
+        environmentId: '00000000-0000-4000-8000-000000000002',
+        projections: {
+          surface: { payload: planned },
+          operation: { payload: planned },
+        },
+      } as never,
+      {
+        relations: design.relations.map((r) => ({
+          relationId: r.relationId,
+          sourceEntityId: r.sourceEntity.targetId,
+          targetEntityId: r.targetEntity.targetId,
+        })),
+      } as never,
+      {
+        flow: plan.flow,
+        entityId: entity(JOB),
+        lineEntityId: entity(`${JOB}_lines`),
+      } as never,
+      '00000000-0000-4000-8000-000000000003',
+      new Map(),
+    );
+  for (const own of [LIST, SALE, JOB])
+    assert.equal(await asked(own), 'withheld', `${own}: a plan of a part`);
+  await assert.rejects(asked(null));
 });

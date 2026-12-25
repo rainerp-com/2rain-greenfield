@@ -135,6 +135,18 @@ test(
               path: `${process.env.MADE_PLAN_SHOTS}-cost.png`,
               fullPage: true,
             });
+          // Taken off, it is shown nowhere; what was kept stays stored.
+          await w.publish({
+            kind: KEEPING.kind,
+            entity: KEEPING.entity,
+            keeping: 'no',
+          });
+          await o.visit(job);
+          assert.doesNotMatch(await o.text(), /Planned and actual cost/u);
+          const { rows } = await pool.query<{ kept: number }>(
+            'SELECT count(*)::int AS kept FROM platform.cost_plans',
+          );
+          assert.deepEqual(rows, [{ kept: 1 }]);
           const plan = await buyingPages(w, pool, 'plan').open();
           assert.match(plan.text, /Nothing is missing for the open orders/u);
         } finally {
