@@ -1,8 +1,8 @@
 Verdict: ACCEPT
-006ff02f2791b6fa420f2ee50d79b1b615f4f0fc
+a83fddc83a67d5cc7dd44c34cefcc8afd42788da
 
 # SHOP-STOCK-1, round 4
-Read: the difference 1d780c4cd..006ff02f2 (product code: 241bec645), with b75889182 again. Read only: no test was run. The record still says "last controls and gates running", so those are not proven here. Nothing blocks.
+Read: the difference 1d780c4cd..a83fddc83 (product code: 241bec645), with b75889182 again. a83fddc83 came while this was read; after 006ff02f2 it only adds the second test that `ss1-date-without-the-right` turns red, which is right. Read only: no test was run. The record still says "last controls and gates running", so those are not proven here. Nothing blocks.
 
 ## B4: done
 - `packages/postgres-provider/src/lot-expiry-screens.ts`, `bringStockIn`: from the receiving capability only the receipt's post (`orderActionCatalog(...)?.inbound?.post`, else the legacy name); from the posting capability only the routes `document` and `post` of the existing list; an owner's own document only where its effect is `receive`. Purchase order close, reopen, cancel and amend, and count cancel, are out. Where the catalog cannot be read whole, the legacy name is asked, which only refuses more.
