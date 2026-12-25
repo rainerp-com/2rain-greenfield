@@ -1,6 +1,6 @@
 import {
+  bindMonthlyBooks,
   declaresMonthlyBooks,
-  monthlyBooksOf,
 } from '../../canonical-model/src/monthly-books.js';
 import {
   bindChangeHistories,
@@ -1245,7 +1245,7 @@ export function lowerBaseProjectionPayloads(
     )!;
     surface.payload = {
       ...(surface.payload as object),
-      monthlyBooks: monthlyBooksOf(verificationPackageRevision),
+      ...bindMonthlyBooks(verificationPackageRevision),
     };
   }
   // X5-DOCGEN: the declared generations ride the surface manifest, read by

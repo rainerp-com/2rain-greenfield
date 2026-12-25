@@ -400,6 +400,7 @@ export async function startComposedApplication(
         // BOOKS-MONTH-1: the local demo only; closed in the real sign-in.
         ...(runtime.identityMode === 'LOCAL_DEMO' && {
           repeatingJournals: runtime.repeatingJournals,
+          paymentRun: runtime.paymentRun,
         }),
         whoHas: runtime.whoHas,
         stockTracking: runtime.stockTracking,

@@ -43,6 +43,13 @@ const PARTS: Readonly<
     off: (label) =>
       `“${label}” no longer repeats. Drafts that were made stay, and so does what was set up: it stands again when the part is added again.`,
   },
+  paymentRun: {
+    name: 'Pay several bills',
+    on: (label) =>
+      `“${label}” gets “Pay several bills”: a person ticks open supplier bills, reads one payment for each supplier with its total and what the books take, and confirms once. Each payment is made, issued into the books and used on its bills; all of them, or none. A bill somebody paid meanwhile is left out and named, and the person reads the new totals before a new yes. No bank file is made and nothing is sent: the money itself is moved at the bank. It needs the rights to make, issue and apply a “${label}”, which some roles have already. No permission is added.`,
+    off: (label) =>
+      `“${label}” no longer pays several bills at once. Payments that were made stay.`,
+  },
 };
 
 type Row = Record<string, unknown>;
@@ -95,7 +102,7 @@ export const monthlyBooksKind = defineChangeKind({
   drafter: {
     input: MonthlyBooksPatch,
     guidance:
-      'Use declareMonthlyBooks when an owner wants help with a normal month in the books. part repeatingJournal: a journal that is the same every month (rent, a fixed cost) stands ready again on its day until a month they choose, and a person posts it. Choose a listed pair of part and record type. show false takes the part off. Publishing adds no permissions, posts nothing and sends nothing.',
+      'Use declareMonthlyBooks when an owner wants help with a normal month in the books. part repeatingJournal: a journal that is the same every month (rent, a fixed cost) stands ready again on its day until a month they choose, and a person posts it. part paymentRun: open supplier bills are ticked and paid with one review, one payment for each supplier; it makes no bank file. Choose a listed pair of part and record type. show false takes the part off. Publishing adds no permissions, posts nothing and sends nothing.',
     examples: [
       {
         kind: 'declareMonthlyBooks',

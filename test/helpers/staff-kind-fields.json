@@ -39,7 +39,7 @@
   "declareBookingSet": "cancel choices confirm hold operationIds ownerEntity permissionId permissions predecessor queryId setId setKey setLabel setRevision slotId slotRevision slots usage",
   "declareBookingSlot": "book bookings cancel changeInterval choices confirm declarationRevision entityId fulfilment fulfilment=scheduled fulfilment=tracked hold maxBackdateDays maxCorrectionAgeDays operationIds operationIds{} owner permissionId queryId readPermission resource return role roleLabel slotId slotRevision start steward taskIds writePermission",
   "declareChangeHistory": "entity show",
-  "declareMonthlyBooks": "entity part part=repeatingJournal show",
+  "declareMonthlyBooks": "entity part part=paymentRun part=repeatingJournal show",
   "declareClockStages": "entity of states",
   "declareDayClock": "entity",
   "declareDocumentEmail": "address customer entity finalAction remindDays remindSubject remindWords remove remove=yes stages subject template words",

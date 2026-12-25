@@ -250,6 +250,8 @@ versions, shown as "waiting on held version n", until cleared. A re-post or free
   In a transaction with a plan the writer accepts only entries whose rows are in it, read from stored rows: a slip at
   cost and a customer's invoice, in one company. Everything else keeps one entry in a transaction. The intercompany
   pair keeps its own rule. Another kind is added only together with every row it locks.
+  **Amended 2026-12-25 (BOOKS-MONTH-1):** a supplier payment may stand in a plan too: payable against cash and no other
+  line. Its rows are those of a customer's invoice (its number series, the books row); applying it writes no entry.
   **Amended 2026-12-23 (LEDGER-ENTRIES-2): mirrors.** `platform.ledger_plan_mirrors` plans the undo of several entries:
   the void of a customer's issued invoice and the whole put-back of a slip at cost, in one company. The caller names the
   documents, the database finds their entries. First it asks, without waiting, for what a caller holds already: invoice

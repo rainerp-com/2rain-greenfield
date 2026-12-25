@@ -1,5 +1,6 @@
 import { orderedForRead } from './ordered-for-read.js';
 import { buyingOrders } from './buying-orders.js';
+import { paymentRun } from './payment-run.js';
 import { repeatingJournals } from './repeating-journals.js';
 import { supplierCreditsWaiting } from './supplier-credits-waiting.js';
 import { customCatalogOverride } from '../../runtime/src/priced-customer.js';
@@ -363,6 +364,7 @@ export interface ComposedApplicationRuntime {
   readonly buyingOrders: ReturnType<typeof buyingOrders>;
   /** BOOKS-MONTH-1: absent where people sign in, until its own review. */
   readonly repeatingJournals: ReturnType<typeof repeatingJournals>;
+  readonly paymentRun: ReturnType<typeof paymentRun>;
   readonly whoHas: ReturnType<typeof whoHasRead>;
   /** COST-MANY-1: figures of the cost-collecting records that link here. */
   readonly linkedFigures: ReturnType<typeof recordLinkedFiguresRead>;
@@ -741,6 +743,13 @@ export async function createComposedApplicationRuntime(
         operationMediation,
       ),
       repeatingJournals: repeatingJournals(
+        runtimePool,
+        policy,
+        queryGateway,
+        operationGateway,
+        operationMediation,
+      ),
+      paymentRun: paymentRun(
         runtimePool,
         policy,
         queryGateway,

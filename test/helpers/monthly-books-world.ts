@@ -14,8 +14,10 @@ import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/index.j
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import {
   applyCustomizationPatches,
+  draftSupplierSettlement,
   parseCustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { seedBusinessCalendar } from './business-calendar-seed.js';
 import { setClosedThroughAsOwner } from './ledger-closed-through-fixture.js';
@@ -31,6 +33,23 @@ export const repeats = (show = true): Json => ({
   entity: DRAFT,
   show,
 });
+export const BILL_TYPE = `${NS}:entity.custom_office_bill`;
+export const PAYMENT_TYPE = `${NS}:entity.custom_office_payment`;
+export const paysBills = (show = true): Json => ({
+  kind: 'declareMonthlyBooks',
+  part: 'paymentRun',
+  entity: PAYMENT_TYPE,
+  show,
+});
+/** Supplier bills and their payments, as the Builder's own form makes them. */
+export const supplierTypes = (): Json =>
+  draftSupplierSettlement(baseAuthored(), 'Office bill', {
+    target: `${NS}:entity.party`,
+    prefix: 'OB',
+    paymentLabel: 'Office payment',
+    paymentPrefix: 'OP',
+    applicationLabel: 'Office allocation',
+  }) as unknown as Json;
 export const baseAuthored = (): Json =>
   JSON.parse(
     readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
@@ -353,6 +372,124 @@ async function worldOf(
       return found;
     },
     accounts,
+    async supplier(name: string) {
+      const recordId = randomUUID();
+      const done = await world.invoke('party_create', {
+        recordId,
+        relations: {},
+        values: {
+          [`${NS}:field.party_number`]: name.replaceAll(' ', '-').toUpperCase(),
+          [`${NS}:field.party_name`]: name,
+        },
+      } as never);
+      assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+      return recordId;
+    },
+    /** A document of these types, issued into the books on its own form's way. */
+    async issue(type: string, recordId: string, account?: string) {
+      const operationId = `${NS}:operation.${type}_action_issue`;
+      return app.runtime.entry.run(
+        { headers: { cookie: 'northstar-demo-actor=manager' } },
+        async (view) => {
+          const { review, grant } =
+            await app.runtime.operationGateway.prepareIssueConfirmation(
+              view,
+              operationId,
+              recordId,
+              COMPANY,
+              undefined,
+              account,
+            );
+          const done = await app.runtime.operationGateway.invoke(
+            view,
+            {
+              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+              operationId,
+              input: review.input,
+              idempotencyKey: randomUUID(),
+              confirmationGrant: grant,
+            },
+            app.runtime.operationMediation.issueInvocation(view, 'UI'),
+          );
+          assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+        },
+      );
+    },
+    /** An issued supplier bill of one line. */
+    async bill(supplier: string, name: string, amount: string, date = today()) {
+      const own = (local: string) => `${NS}:field.custom_office_bill_${local}`;
+      const recordId = randomUUID();
+      const made = async (local: string, input: Json) => {
+        const done = await world.invoke(local, input as never);
+        assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+      };
+      await made('custom_office_bill_create', {
+        recordId,
+        legalEntityId: COMPANY,
+        values: {
+          [own('name')]: name,
+          [own('currency')]: 'CAD',
+          [own('document_date')]: date,
+        },
+        relations: { [`${NS}:relation.custom_office_bill_supplier`]: supplier },
+      });
+      await made('custom_office_bill_lines_create', {
+        recordId: randomUUID(),
+        legalEntityId: COMPANY,
+        values: {
+          [own('lines_line_number')]: '1',
+          [own('lines_item')]: name,
+          [own('lines_amount')]: amount,
+        },
+        relations: {
+          [`${NS}:relation.custom_office_bill_lines_parent`]: recordId,
+        },
+      });
+      await this.issue('custom_office_bill', recordId);
+      return recordId;
+    },
+    /** Every document of a type: name, amount, still open, and its state. */
+    async documents(entityId: string) {
+      const t = table(entityId);
+      const local = entityId.slice(entityId.indexOf('.', 12) + 1);
+      const f = (name: string) =>
+        t.column(`${entityId.replace(':entity.', ':field.')}_${name}`);
+      const { rows: found } = await pool.query<{
+        id: string;
+        name: string;
+        total: string | null;
+        balance: string | null;
+        state: string;
+      }>(
+        `SELECT record_id AS id, ${f('name')} AS name, trim_scale(${f('total')})::text AS total,
+                trim_scale(${f('balance')})::text AS balance,
+                ${t.column(`${entityId.replace(':entity.', ':derived_state_field.machine.')}`)} AS state
+           FROM ${t.name} ORDER BY 2, 3`,
+      );
+      // The release's own verification leaves records of every type.
+      return found
+        .filter((row) => !/^V-[a-p]{64}$/u.test(row.name))
+        .map((row) => ({
+          ...row,
+          state: row.state.split(`${local}_`).at(-1)!,
+        }));
+    },
+    /** What each account stands at, in cents, debit less credit. */
+    async books(company: string = COMPANY) {
+      const { rows: found } = await pool.query<{ code: string; net: string }>(
+        `SELECT a.account_code AS code, sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END)::text AS net
+           FROM platform.ledger_lines l JOIN platform.ledger_accounts a USING (tenant_id, environment_id, company_id, account_id)
+          WHERE l.company_id = $1 GROUP BY 1 ORDER BY 1`,
+        [company],
+      );
+      return Object.fromEntries(found.map((r) => [r.code, r.net]));
+    },
+    async entries() {
+      const { rows: found } = await pool.query<{ n: string }>(
+        'SELECT count(*)::text AS n FROM platform.ledger_entries',
+      );
+      return Number(found[0]!.n);
+    },
   };
 }
 export type MonthlyBooksWorld = Awaited<ReturnType<typeof worldOf>>;

@@ -1,3 +1,4 @@
+import { MOVE_APPROVAL_REQUIRED } from '../../../packages/canonical-model/src/move-approval.js';
 import {
   dayInMonth,
   monthsOn,
@@ -15,6 +16,11 @@ import type {
   RepeatingJournals,
   RepeatWords,
 } from '../../../packages/postgres-provider/src/repeating-journals.js';
+import type {
+  OpenBill,
+  PaymentRun,
+  PaymentRunInput,
+} from '../../../packages/postgres-provider/src/payment-run.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import { moneyText } from './list-declaration.js';
 import { plainRefusalSentence } from './plain-refusals.js';
@@ -27,6 +33,7 @@ import { plainRefusalSentence } from './plain-refusals.js';
 export const BOOKS = 'books';
 export const BOOKS_STEP = 'booksStep';
 export const REPEAT = 'repeat';
+export const PAY = 'pay';
 /** Drafts one press makes. The next press makes the next ones. */
 export const MOST_MONTHS = 25;
 
@@ -59,6 +66,42 @@ export interface RepeatingJournalsGateway {
     company: string,
     wanted: MonthToMake,
   ): Promise<MonthMade | 'withheld'>;
+}
+
+export interface PaymentRunGateway {
+  beside(
+    view: RequestRuntimeView,
+    entityId: string,
+  ): Promise<{
+    readonly supplierEntityId: string;
+    readonly operationIds: readonly string[];
+  } | null>;
+  bills(
+    view: RequestRuntimeView,
+    company: string,
+    entityId: string,
+  ): Promise<
+    | {
+        readonly today: string;
+        readonly bills: readonly OpenBill[];
+        readonly total: number;
+      }
+    | 'withheld'
+  >;
+  review(
+    view: RequestRuntimeView,
+    company: string,
+    entityId: string,
+    wanted: PaymentRunInput,
+  ): Promise<PaymentRun>;
+  pay(
+    view: RequestRuntimeView,
+    company: string,
+    entityId: string,
+    key: string,
+    wanted: PaymentRunInput,
+    digest: string,
+  ): Promise<PaymentRun>;
 }
 
 type Submission = Readonly<Record<string, string>>;
@@ -268,3 +311,75 @@ export const madeWords = (name: string, month: string, made: MonthMade) =>
 
 export const dayOfMonth = (day: string) => String(Number(day.slice(8, 10)));
 export { dayInMonth, dayWords };
+
+// ---- A payment run -----------------------------------------------------------
+export const BILL = 'bill_';
+const UUID = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
+const DAY = /^\d{4}-\d{2}-\d{2}$/u;
+export const isDay = (value: string | undefined): value is string =>
+  value !== undefined &&
+  DAY.test(value) &&
+  !Number.isNaN(Date.parse(value)) &&
+  new Date(value).toISOString().slice(0, 10) === value;
+
+/** The bills a form names, each with the revision that was read. */
+export const tickedBills = (submission: Submission) =>
+  Object.entries(submission).flatMap(([name, value]) => {
+    const match = new RegExp(`^${BILL}(${UUID})$`, 'u').exec(name);
+    return match && /^[1-9]\d{0,8}$/u.test(value)
+      ? [{ billId: match[1]!, revision: Number(value) }]
+      : [];
+  });
+
+/** The day a bill is due by: its due date, else its own date. */
+export const dueBy = (bill: OpenBill) => bill.due ?? bill.date;
+export const billName = (bill: OpenBill) =>
+  bill.number ? `${bill.number}, ${bill.name}` : bill.name;
+
+const cents = (amount: string) => {
+  const [whole = '0', part = ''] = amount.split('.');
+  return BigInt(whole + part.padEnd(FOUR, '0').slice(0, FOUR));
+};
+export const money = (currency: string, amount: string) => {
+  const [whole = '0', part = ''] = amount.split('.');
+  return `${currency} ${moneyText(`${whole}.${part.replace(/0+$/u, '').padEnd(2, '0')}`)}`;
+};
+/** "CAD 175.00", or one sum for each currency. */
+export function sumWords(
+  all: readonly { readonly currency: string; readonly amount: string }[],
+): string {
+  const sums = new Map<string, bigint>();
+  for (const { currency, amount } of all)
+    sums.set(currency, (sums.get(currency) ?? 0n) + cents(amount));
+  return [...sums]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([currency, sum]) => {
+      const digits = String(sum).padStart(FOUR + 1, '0');
+      return money(
+        currency,
+        `${digits.slice(0, -FOUR)}.${digits.slice(-FOUR)}`,
+      );
+    })
+    .join(' and ');
+}
+
+/** Why nothing was paid, for a refusal of one payment of the run. */
+export function runRefusal(error: unknown): string {
+  const said = error instanceof Error ? error.message : '';
+  const code = (error as { code?: unknown } | null)?.code;
+  const closed = /\bledger\.closedBooks(?:: (\d{4}-\d{2}-\d{2}))?/u.exec(said);
+  if (closed)
+    return `the books are closed through ${closed[1] ? dayWords(closed[1]) : 'that day'}. Choose a later payment date.`;
+  if (/\bledger\.beforeBooksStart/u.test(said))
+    return 'the payment date is before the books start.';
+  if (/\bledger\.booksNotStarted/u.test(said))
+    return 'the books of this company have not started yet.';
+  if (code === '55P03' || code === '40P01' || code === '57014')
+    return 'somebody else is posting at this moment. Try again.';
+  if (code === MOVE_APPROVAL_REQUIRED)
+    return 'this payment needs an approval first. Make it on its own form.';
+  return (
+    plainRefusalSentence(error) ??
+    'it was refused. Make this payment on its own form to see why.'
+  );
+}

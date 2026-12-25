@@ -195,3 +195,40 @@ REVOKE ALL ON FUNCTION north_star_internal.ledger_repeat_immutable(), north_star
 GRANT EXECUTE ON FUNCTION platform.ledger_repeats(uuid, uuid),
   platform.ledger_repeat_put(uuid, uuid, uuid, integer, uuid, date, date, integer, jsonb),
   platform.ledger_repeat_take(uuid, uuid, uuid, date, integer, uuid) TO north_star_runtime;
+
+-- 2. A payment run: several supplier payments in one transaction (LEDGER-ENTRIES-1). 0273's text whole,
+--    plus one kind of entry: a supplier payment, money owed to a supplier against a cash account and
+--    nothing else. Its locks are those of a customer's invoice: its number series, then the company's books
+--    row. It takes no row the plan does not hold: no clearing row, no origin key, no supplied line. The
+--    payments are applied to bills in the same transaction; an application writes no entry.
+CREATE OR REPLACE FUNCTION north_star_internal.ledger_entry_planned(company uuid, kind text, lines jsonb, provenance jsonb, original uuid)
+RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE WHEN cardinality(s.mirrors) > 0
+    THEN s.company_id = company AND north_star_internal.ledger_mirror_planned(s, kind, provenance, original)
+    ELSE coalesce(kind = 'posting' AND original IS NULL AND s.company_id = company
+      AND CASE provenance->>'reasonCode'
+        -- A slip at cost: each item its stock movements name.
+        WHEN 'stock.shipment' THEN provenance->>'sourceTypeId' = 'northstar.stock:transaction'
+          AND EXISTS (SELECT FROM platform.inventory_movement_facts m WHERE (m.tenant_id, m.environment_id, m.company_id, m.transaction_id) =
+            (s.tenant_id, s.environment_id, s.company_id, (provenance->>'recordId')::uuid))
+          AND NOT EXISTS (SELECT FROM platform.inventory_movement_facts m WHERE (m.tenant_id, m.environment_id, m.company_id, m.transaction_id) =
+            (s.tenant_id, s.environment_id, s.company_id, (provenance->>'recordId')::uuid)
+              AND (m.effect <> 'issue' OR m.item_id <> ALL (s.items)))
+        -- A customer's invoice, or a payment to a supplier: the series its number came from.
+        WHEN 'openItem.issue' THEN EXISTS (SELECT FROM platform.open_item_issued_numbers n
+            WHERE (n.tenant_id, n.environment_id, n.legal_entity_id, n.record_id) =
+              (s.tenant_id, s.environment_id, s.company_id, (provenance->>'recordId')::uuid) AND n.sequence_id = ANY (s.sequences))
+          AND ((EXISTS (SELECT FROM jsonb_array_elements(lines) l
+              WHERE l->>'roleId' = 'northstar.ledger:role.receivable' AND l->>'side' = 'D')
+            AND NOT EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' = 'northstar.ledger:role.payable'))
+          -- BOOKS-MONTH-1: payable against cash alone. A supplier's bill or credit has another line.
+          OR (jsonb_array_length(lines) = 2
+            AND EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' = 'northstar.ledger:role.payable' AND l->>'side' = 'D')
+            AND EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' = 'northstar.ledger:role.cash' AND l->>'side' = 'C')))
+          -- A line that bills what was taken holds the key of its order line (0262): no class of the plan.
+          AND NOT EXISTS (SELECT FROM platform.open_item_supplied_lines o WHERE (o.tenant_id, o.environment_id, o.item_id) =
+            (s.tenant_id, s.environment_id, (provenance->>'recordId')::uuid) AND o.origin_line_id IS NOT NULL AND o.released_at IS NULL)
+        ELSE false END, false) END
+    FROM north_star_internal.ledger_entry_plans s WHERE (s.tenant_id, s.environment_id, s.planned_xact) =
+      (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), pg_current_xact_id())
+      AND s.began_at = transaction_timestamp() $$;

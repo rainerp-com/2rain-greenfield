@@ -9,12 +9,14 @@ import { active, rows, target } from './record-fact.js';
  * posts, sends or gives a right.
  *
  * - `repeatingJournal`: a journal that stands ready again each month.
+ * - `paymentRun`: several supplier bills paid with one yes, beside a payment type.
  */
 
 /** A lower runtime does not know the key and would show none of the pages. */
 export const MONTHLY_BOOKS_OPERATION_READER = 227;
 
-export const MONTHLY_BOOK_PARTS = ['repeatingJournal'] as const;
+export const MONTHLY_BOOK_PARTS = ['repeatingJournal', 'paymentRun'] as const;
+export const LEDGER_CASH_ROLE = 'northstar.ledger:role.cash' as const;
 export type MonthlyBookPart = (typeof MONTHLY_BOOK_PARTS)[number];
 export interface MonthlyBookEntry {
   readonly part: MonthlyBookPart;
@@ -49,6 +51,35 @@ export const hasMonthlyBook = (
     (one) => one.part === part && one.entityId === entityId,
   );
 
+/** The dates of a supplier bill, which the payment run lists it by. */
+export interface PayableBillDates {
+  readonly entityId: string;
+  readonly documentDateFieldId?: string;
+  readonly dueDateFieldId?: string;
+}
+/** What rides the surface manifest: the parts, and what their pages need of the
+ * design that no other projection carries. */
+export const bindMonthlyBooks = (def: unknown) => ({
+  monthlyBooks: monthlyBooksOf(def),
+  ...(monthlyBooksOf(def).some((one) => one.part === 'paymentRun') && {
+    payableBills: rows(def, 'openItems')
+      .filter((item) => item.direction === 'payable' && item.side === 'debit')
+      .map((item): PayableBillDates => ({
+        entityId: String(item.entityId),
+        ...(item.documentDateFieldId !== undefined && {
+          documentDateFieldId: String(item.documentDateFieldId),
+        }),
+        ...(item.dueDateFieldId !== undefined && {
+          dueDateFieldId: String(item.dueDateFieldId),
+        }),
+      })),
+  }),
+});
+export const payableBillsOf = (
+  surfacePayload: unknown,
+): readonly PayableBillDates[] =>
+  rows(surfacePayload, 'payableBills') as unknown as PayableBillDates[];
+
 export interface MonthlyBookHost extends MonthlyBookEntry {
   readonly label: string;
 }
@@ -79,7 +110,71 @@ export function monthlyBookHosts(def: unknown): MonthlyBookHost[] {
         String((posting.header as Row | undefined)?.entity),
       );
   }
+  for (const entityId of paymentRunTypes(def)) add('paymentRun', entityId);
   return hosts;
+}
+
+/** The supplier payments an owner built that a run can fill in whole: money that
+ * leaves a cash account, applied to supplier bills. A type with something else
+ * that must be filled in is not one of them: nobody would fill it. */
+function paymentRunTypes(def: unknown): string[] {
+  const applications = rows(def, 'openItemApplications');
+  const items = rows(def, 'openItems');
+  const link = (relationId: unknown) =>
+    target(
+      rows(def, 'relations').find((r) => r.relationId === relationId)
+        ?.targetEntity,
+    );
+  return items.flatMap((item) => {
+    const entityId = String(item.entityId);
+    const rule = rows(def, 'openItemPostings').find(
+      (r) => r.openItemEntityId === entityId,
+    );
+    const pays = applications.some(
+      (a) =>
+        link(a.sourceRelationId) === entityId &&
+        items.some(
+          (bill) =>
+            bill.entityId === link(a.targetRelationId) &&
+            bill.direction === 'payable' &&
+            bill.side === 'debit',
+        ),
+    );
+    const filled = new Set<unknown>([
+      `${entityId.replace(':entity.', ':field.')}_name`,
+      item.currencyFieldId,
+      item.documentDateFieldId,
+      item.amountFieldId,
+      item.counterpartyRelationId,
+    ]);
+    const own = (key: 'fields' | 'relations', id: string, of: string) =>
+      rows(def, key).filter(
+        (row) => active(row) && target(row[of]) === entityId && row[id],
+      );
+    const asks =
+      own('fields', 'fieldId', 'entity').some(
+        (f) =>
+          f.presence === 'required' &&
+          !filled.has(f.fieldId) &&
+          !String(f.fieldId).includes(':derived_state_field.'),
+      ) ||
+      own('relations', 'relationId', 'sourceEntity').some(
+        (r) => r.required === true && !filled.has(r.relationId),
+      );
+    return item.direction === 'payable' &&
+      item.side === 'credit' &&
+      item.amountFieldId &&
+      item.documentDateFieldId &&
+      (rule?.counterRole as Row | undefined)?.defaultRoleId ===
+        LEDGER_CASH_ROLE &&
+      own('fields', 'fieldId', 'entity').some(
+        (f) => f.fieldId === `${entityId.replace(':entity.', ':field.')}_name`,
+      ) &&
+      pays &&
+      !asks
+      ? [entityId]
+      : [];
+  });
 }
 
 /** What does not hold together, in words, or null. */
@@ -205,3 +300,9 @@ export function repeatMonths(input: {
   }
   return { months, next: null };
 }
+
+// ---- A payment run -----------------------------------------------------------
+
+/** Bills of one press, and payments it makes: more go in the next press. */
+export const MOST_BILLS = 50;
+export const MOST_PAYMENTS = 10;
