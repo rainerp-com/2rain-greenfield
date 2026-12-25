@@ -1,5 +1,48 @@
 Verdict: ACCEPT
-adbd9d84df11dea9479c1c36134466755025724e
+7b740bb30b6145df5522f7d2c3c592b0e9dcb942
+
+# Closing round, at 7b740bb30 (the diff from 721f17ab3)
+By reading only; nothing was run. **No blocking point.** One small fault (C1) and the record (C2) are left.
+
+## 1. The restated body
+`require_record_archivable` in 0294 is the body of 0290, the last one on main e0a729090 (main's 0294, 0295 and 0296 do not touch it), plus one comment and one `OR` line. Compared line by line.
+
+## 2. `time_still_due` against `settleTime` and `billableCents`, by hand
+Same lines (issued, not released), same credits of the button, same revision, half a cent to the even one.
+| Case, 64.00 an hour | Cost now | Stands | Merge |
+|---|---|---|---|
+| 2:00 to 1:30, credit issued | 96.00 | 128 - 32 = 96.00 | goes |
+| the same, credit only drafted, or not made | 96.00 | 128.00 | goes: nothing to bill |
+| 2:00 to 2:30, not billed or only drafted | 160.00 | 128.00 | stops; goes once 32.00 is issued |
+| credit 32.00 issued, then 1:45 | 112.00 | 96.00 | stops for 16.00 |
+| removed | 0.00 | 128.00 | goes |
+| 2:30, first invoice voided | 160.00 | 32.00 | stops for 128.00 |
+| both voided | no line | - | stops by the older rule |
+| 45 s at 64.40 = 80.5 cents | 0.80 | 0.80 | goes; 81.5 cents gives 0.82 in both |
+| 2:01, rounded up to 15 minutes | 2:15 = 144.00 | 128.00 | stops for 16.00 |
+| two rates | each first line apart | | either one stops it |
+| other customer or currency now | not asked | | goes: the button cannot bill it either |
+| ended after the approval | not asked | | goes |
+
+## C1. Not blocking: time that ended before the approval but was corrected after it
+The button also asks when it was corrected (`statedAt` before the approval, docgen-time.ts); the SQL (`late`) asks only when the time ENDED. A job closes on 1 Feb, Closed being its last and approved stage; on 3 Feb 2:00 becomes 2:30. The button refuses 32.00 ("Approve it again"), a last stage has no way back, and the merge stays stopped. The older line does the same for time ADDED after the approval. It is loud and loses nothing, and putting the time back frees the merge, but it is the "for ever" that was to be avoided. Expected: `late` also when the entry's `correct` or `add` was recorded at or after `since`, in both lines. The new test cannot see it: its corrections are stamped on the test clock of 2025, before the approval's real time.
+For the orchestrator: with such a last stage the button can never bill a correction made after closing. It says so, but nobody can approve again. Put it under Limits, or decide.
+
+## 3. The other points
+- Waiting difference: done. `waitsElsewhere` keeps it from being drafted twice, so the duplicate-key error is gone; the press names the old draft and its amount. Test: 45.00 (2:30 - 2:00 at 90.00) stays, then moves once the old line was removed. No control of its own.
+- Added time after a zone change: tested through the page's own submit; nothing is written, and opened again 09:00 is 14:00Z. No control.
+- `staff_part_waits`: 0293's text plus only `correctedTime`; the worker asks the same; a control for each.
+
+## 4. Older tests and controls
+- None weaker. The ten re-pointed in this diff change only the file name, and each text stands once in 0294. The two older tests that were changed only gained cases.
+- C2. The record does not have this round yet: a difference billed by hand is not under Limits, the three new controls and the new numbers are missing, and it does not say whether the 28 older controls and `htb-hours-billed-twice` were run or are left to GitHub by name.
+
+## For the join
+- Main is e0a729090 with 0294 to 0296: this migration takes 0297 or later.
+- `staff_part_waits`: main's 0295 text plus only `|| @.kind == "correctedTime"`. The text on this branch would drop two rows of main (`spreadCosts`, customer links above 24 hours).
+- Re-point to the new file main's three controls of it: `batch-268-price-kind-open-in-sql`, `link-days-closed-in-sql`, `prepaid-open-in-sql`; and this packet's own and re-pointed ones. Count CLASSIFIED again (2015 here).
+- If another row of BATCH-270 restates `require_record_archivable`, `time_apply`, `time_entries_for_record` or `time_my_open_entries`, join the texts.
+- Reader 209: no reader of main uses it. Shared files as listed under round 2.
 
 # Round 2, at "code final, round 2" (adbd9d84d)
 By reading only; nothing was run. The diff from 01a20259f was read. One later commit, 721f17ab3, changes the record only and was not reviewed.
@@ -22,80 +65,12 @@ By reading only; nothing was run. The diff from 01a20259f was read. One later co
 - N2. If the button is moved to another type of invoice while a difference waits on a draft of the old type, `more` does not leave it out, the key is the same, and the press ends in `openItem.supplyDuplicate`. Loud, nothing is billed twice; issue or remove the old draft first. Ordinary hours are skipped with a sentence there; do the same.
 - N3. What was billed by hand after the B3 sentence is not known to the button: the sentence comes back at each press, and if the record gets its first customer back, 32.00 is drafted once more. Name it under Limits.
 
-## For the join
-- BATCH-270, after 269. 269 holds 0294 to 0296, so `0294_clock_fix.sql` takes the next number from 0297. Follow it in this packet's controls, the 28 re-pointed ones, the pins and the schema snapshot.
-- `staff_part_waits`: start from the text in `0295_link_days.sql`, never from 0293, and add this packet's own row. 0294 here does not restate it. The three kinds are closed by name in staff-review-kinds.ts; `correctedTime` can be written only by `declareTimeCorrections`, never by `declareDocumentGeneration`. Keep the TypeScript list and the SQL alike.
-- 269 does not restate `time_apply`, `time_entries_for_record` or `time_my_open_entries` (last 0271 and 0228). If another row of 270 does, join the texts.
-- Reader 209: operation and surface. No use of it was found in packages of 269.
+## Shared files and controls, as of round 2
 - Shared: ci.yml, package.json, run-matrix.sh, CLASSIFIED (2013 here; count again), new-change-kind.mjs anchors, learn-tour, part-pairs, company-rule-pins.
 - GitHub must run all 37 controls and the 28 re-pointed ones: only 9 went through the repository's own runner. Six ran only before round 2; `htb-hours-billed-twice` was not run.
 
 ## Not verified in round 2
 No test, control or compile was run; the results are the record's. ci.yml was not read line by line.
 
-# Round 1, at 01a20259f (kept as it was; settled above)
-CLOCK-FIX-1, first round, at "code final", against main 28e63b0b0. By reading only; nothing was run.
-The right, the migration, the history and the stages hold. Three defects are in the money that follows a correction of INVOICED time.
-
-#### Blocking
-
-#### B1. Voiding the first invoice after a difference was issued loses the hours, silently
-packages/postgres-provider/src/docgen-time.ts, loop over `supplied`: `for (const [entryId] of billedBy(row)) covered.add(entryId);` runs before `if (terms?.corrects !== undefined) continue;`.
-- 2:00 at 64.00: invoice A issued, 128.00. Corrected to 2:30: 32.00 on invoice B, issued. A is then voided, to be made again. Nothing stops that void: only a payment or a credit does.
-- The void releases A's line. B's line stands and names the same entry, so the entry counts as covered, and its own line is skipped without a sentence.
-- The billing button answers "No new time to bill". The customer was billed 32.00 for 160.00 of work; 128.00 is gone and no page says so. `planCorrectedTime` finds no base line either.
-- The same happens when A is voided while B is still a draft and B is issued without pressing the button first: B's Issue does not ask whether the line it corrects still stands.
-- test/postgres/time-billing.test.ts voids A only while the difference is a DRAFT (172.50); that path is right.
-Expected: a difference line whose base line is released must not cover its entries alone. Either the press bills what is owed less such lines (160.00 - 32.00 = 128.00), or voiding A is refused in words until B is voided. Issue of a difference must refuse when its base line is gone.
-Test: issue 128.00, correct to 2:30, issue 32.00, void A, press: 128.00 more is offered (or the void is refused by name). Second: void A with B a draft, issue B: refused. One control for each.
-
-#### B2. The 112.00 of the record is drafted and can never be issued
-packages/postgres-provider/src/corrected-time-plan.ts puts the whole `toBack` on the FIRST invoice's line, also the part billed later on another invoice. The database refuses more than is left of a line (0241, `openItemPost.creditOverLine`: taken + prior > billed).
-- The record's own example: A 128.00, credit 32.00, difference 16.00 on invoice B, entry removed. The button drafts 112.00 against A's line, where 128.00 - 32.00 = 96.00 is left. Issue: "Only CAD 96.00 of an invoice line is left to credit, and this credit takes 112.00 of it."
-- Simpler: 2:00 to 3:00 (128.00 and 64.00 issued), then removed: 192.00 is drafted on a line of 128.00.
-- The advice "Lower the amount" does not help: an edited supplied line is refused at Issue. Pressing again drafts the same 112.00.
-- By hand it does not settle either: 96.00 on A and 16.00 on B. `lineCredits` is asked for base lines only, so the 16.00 on B is not counted, the plan still says 16.00 is due, and drafts it on A, where nothing is left.
-- clock-corrections.test.ts reads the draft line '112.00' and never issues it, so "Then removed: 112.00 back" is not proven, and is not true.
-Expected: share `toBack` over the base line and its difference lines, each up to what is left on it, one draft per invoice (96.00 on A, 16.00 on B), and count hand credits on the difference lines too.
-Test: issue those credits, then the button says there is nothing to credit; and the hand-credited variant.
-
-#### B3. A difference is billed to whoever the record names now, in the currency it has now
-docgen-time.ts, `moreNow`: the cents are worked out at the rate of the ISSUED line, but the draft uses the record's present customer and currency. `SuppliedRow` does not even read the issued line's `counterparty_id` and `currency`, which the database function returns.
-- A job is invoiced to customer X, 128.00. The job then gets customer Y (nothing locks that field after an issue). A correction to 2:30 puts X's 32.00 on Y's next bill, worded "less what was invoiced", though Y was never invoiced for it.
-- With the job's currency changed from CAD to USD, the line reads "at USD 64.00 an hour" and bills USD 32.00 for a CAD rate.
-- The credit direction is right: it takes the customer and currency from the invoice.
-Expected: when customer or currency differ from the issued line's, draft nothing for it and name it ("... was invoiced to another customer; bill the difference by hand").
-Test: change the customer, then the currency, after the issue; no difference line is drafted and the sentence is there.
-
-### Not blocking
-1. FOR THE OWNER. His answer says he may name himself, and the record says so twice ("The owner names themselves by a role that names it", "(or yourself)" under Test it yourself). `staff_membership_authority` (0118, line 70: `IF p=ids[1] THEN RETURN false`; 0192 says it again) lets nobody give a role to themselves, owners included. A sole owner can therefore never correct time; with two owners each must name the other. No test shows it: the helper `named` inserts the rows. Correct the sentences now; allowing self-assignment is a wider access rule, so ask the owner before this part is opened. Do not build it.
-2. Two differences on one line, the older invoice voided: the number in the key is a COUNT of issued ones (docgen-time.ts, `correctedTimeKey`), so 0 and 1 issued, 0 voided, gives 1 again and the press ends in `openItem.supplyDuplicate`. Loud, but 32.00 cannot be billed by the button. The credit side uses highest + 1; do the same.
-3. The correction page fills in and reviews times in the ENTRY's zone; `time_correct` reads them in the zone of the calendar in force NOW. After a company changes its zone (Denver to Chicago), changing only To of 09:00-11:00 to 10:30 stores 08:00-09:30 in Denver. The length and the bill are right; the hours are not those the person confirmed, and the work day can move. Read them in the entry's own calendar version, or refuse.
-4. `time_entries_moved` answers for the whole tenant; the record says "entries of the caller's company". It tells only whether an entry ID is at a revision, so the sentence is what to correct.
-5. A credit given by hand because the note said "Credit it by hand" is never billed again if the time is later put back (128.00, 32.00 by hand, back to 2:00: 0.00 more). It follows the stated rule; name it under Limits.
-6. A correction may end a running clock on a day whose books are closed only through its person's own clock-out; the refusal could say that.
-
-### Claims without a control of their own
-- "Taken away, it stops at the next press": tested (gateway and open page), no control.
-- "Corrected hours wait for a new approval": tested, no control on `statedAt` in docgen-time.ts; without it unapproved hours are billed.
-- An hour that comes twice or does not exist: tested, no control.
-- "A credit whose time changed again cannot be issued": tested; the control `clock-fix-issue-compares-time` runs only the invoice test.
-- B1, B2 and B3 have neither test nor control.
-The other controls I read remove what they name. The re-pointed older ones keep their mutation.
-
-### What I checked and found right
-- The right: `byNameOnly` keeps it out of "all" roles, and 0217 narrows holders at go-live; the owner's seat is left out through `excludedRoleKeys` in gateway and SQL; the compiler refuses a design without either mark, and any other operation under the same permission. Company, record type and block are compared in SQL. The receipt is looked up after the rights, so a retry after revocation is refused. An assistant's channel and any principal that is not a person are refused. Ending one's own clock without the right does not exist.
-- `time_apply` against 0271, `time_entries_for_record` and `time_my_open_entries` against 0228, by diff: no guard is lost. The added lines are the branch to `time_correct`, the stage question, `is_day`, named insert columns and `worker.notLinkedAt`.
-- New functions: search_path set, REVOKE from PUBLIC, only two granted to the runtime, both SECURITY DEFINER on the trusted tenant. Lock order is clock in's (record, epoch, person), then the books, then the entry.
-- History: rows are only added; the 0133 triggers against update and delete stand; reason, person and every version are read under the Time list's own gate.
-- Closed books on the day left and the day reached; overlap with running clocks and across companies; the day apart from jobs.
-- Stages: read under the record's lock, after the receipt; clock out never reaches the question; a stage of the line's record too.
-- Hours, labour cost and totals leave out removed entries (0161/0285 and 0220 already did). A day cannot be billed, costed or totalled. "On no job" is withheld when an entry is hidden or too old.
-- 128.00, 96.00, 32.00 once and 16.00 once are right, with rounding per entry at the billed rate, and a hand credit on the FIRST line counted.
-- Closed in the real sign-in: the three kinds are on the closed list, and the SQL list is empty by default. Reader 209 stops an older runtime. In the Company B pins only targets, schema and words move; prompt and diff do not.
-
-### Join notes
-Migration 0294 is renumbered at the join (0296 reserved): the controls of TIME-CLOCK-1, TIME-NOTES-1, HAPPENED-1, BATCH-263 and this packet name the file. Shared: ci.yml, package.json, run-matrix.sh (suites 356 to 358), CLASSIFIED 2009, part-pairs.json, schema.snapshot.json, company-rule-pins.json.
-
-### Not verified
-Nothing was run: no test, control, compile or digest. Byte equality of the shipped app and the Company B texts is taken from the record and the pins. The record's Controls, Gates and Not verified sections were still empty at this commit. Browser layout, and the speed of the extra entry check at Issue, were not looked at.
+# Round 1, at 01a20259f: REVISE
+Three blocking points (B1 to B3), all settled in round 2. The full text is in the first commit of this branch, 8dedc2160.
