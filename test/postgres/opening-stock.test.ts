@@ -171,26 +171,32 @@ test(
         );
 
         await t.test('two people at one moment, at two places', async () => {
-          const nut = await p.newItem();
           const other = await c.place('BESIDE');
-          const [here, there] = [
-            await opening([{ item: nut, physical: '10', cost: '12.50' }]),
-            await opening([{ item: nut, physical: '4', cost: '12.00' }], other),
-          ];
-          const before = await net();
-          await Promise.all([
-            c.post(here.step, here.answers),
-            c.post(there.step, there.answers),
-          ]);
-          // 125.00 and 48.00 on fourteen.
-          assert.deepEqual(await c.value(nut), ['14', 'CAD 173.00', '0']);
-          await p.agrees('after two at once');
-          // Taking one back leaves the other.
-          await c.post(await c.reversal(here.step.recordId));
-          assert.deepEqual(await c.value(nut), ['4', 'CAD 48.00', '0']);
-          await c.post(await c.reversal(there.step.recordId, other));
-          assert.deepEqual(await net(), before);
-          await p.agrees('after both were taken back');
+          // Who is first is chance, so they press together more than once.
+          for (let round = 1; round <= 4; round += 1) {
+            const nut = await p.newItem();
+            const [here, there] = [
+              await opening([{ item: nut, physical: '10', cost: '12.50' }]),
+              await opening(
+                [{ item: nut, physical: '4', cost: '12.00' }],
+                other,
+              ),
+            ];
+            const before = await net();
+            await Promise.all([
+              c.post(here.step, here.answers),
+              c.post(there.step, there.answers),
+            ]);
+            // 125.00 and 48.00 on fourteen.
+            assert.deepEqual(await c.value(nut), ['14', 'CAD 173.00', '0']);
+            await p.agrees('after two at once');
+            // Taking one back leaves the other.
+            await c.post(await c.reversal(here.step.recordId));
+            assert.deepEqual(await c.value(nut), ['4', 'CAD 48.00', '0']);
+            await c.post(await c.reversal(there.step.recordId, other));
+            assert.deepEqual(await net(), before);
+            await p.agrees('after both were taken back');
+          }
         });
 
         await t.test(

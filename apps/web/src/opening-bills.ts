@@ -344,13 +344,13 @@ export function broughtInPanel(
       bill.currency,
       (sums.get(bill.currency) ?? 0n) + openingCents(bill.amount)!,
     );
-  return `<section class="panel" aria-label="Brought in so far"><h2>Brought in so far</h2><table><thead><tr><th scope="col">${BILLS_WORDS[into.direction].who}</th><th scope="col">Number</th><th scope="col">Date</th><th scope="col">Amount left at the start</th></tr></thead><tbody>${read.bills
+  return `<section class="panel" aria-label="Brought in so far"><h2>Brought in so far</h2><div class="data-table-wrap"><table><thead><tr><th scope="col">${BILLS_WORDS[into.direction].who}</th><th scope="col">Number</th><th scope="col">Date</th><th scope="col">Amount left at the start</th></tr></thead><tbody>${read.bills
     .map((bill) => {
       const href = links.bill(bill.recordId);
       const number = escapeHtml(bill.number);
       return `<tr><td>${escapeHtml(names.get(bill.partyId ?? '') ?? '—')}</td><td>${href ? `<a href="${escapeHtml(href)}">${number}</a>` : number}</td><td>${escapeHtml(bill.date)}</td><td>${escapeHtml(bill.currency)} ${moneyWords(openingCents(bill.amount)!)}</td></tr>`;
     })
-    .join('')}</tbody></table>${[...sums]
+    .join('')}</tbody></table></div>${[...sums]
     .map(
       ([currency, cents]) =>
         `<p><strong>${escapeHtml(currency)} ${moneyWords(cents)}</strong> on ${String(read.bills.filter((b) => b.currency === currency).length)} open bills.</p>`,
@@ -385,13 +385,13 @@ export function renderBillsForm(
     }</p><p><a href="${escapeHtml(links.list)}">Back to the list</a></p></section>${soFar}`;
   const rows = typed?.rows ?? [];
   const count = Math.min(MOST_BILLS, rows.length) + BLANK_ROWS;
-  return `${heading(label)}${problemList(problems)}<form method="post" class="panel" data-opening-bills="read"><input type="hidden" name="${BILLS_STEP}" value="read"><p>Bills that were still open when your books start, on ${read.start}. Enter what is left to pay on each, not its whole amount. Each becomes an ordinary open document: it ages from its own due date, and is paid and credited like any other. It is booked on ${read.day!} against opening balances; no sale, cost or tax is counted again.</p><p role="note">${NO_TAX}</p><label>Currency of these bills ${field('billsCurrency', typed?.currency ?? '', 'Currency of these bills', ' maxlength="3" required')}</label><label>Total in the old system ${field('billsTotal', typed?.total ?? '', 'Total in the old system', ' inputmode="decimal"')}</label><p class="hint">With a total, nothing is entered unless the rows add up to it.</p><table><thead><tr>${[who, 'Number', 'Date', 'Due date', 'Amount left'].map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${Array.from(
+  return `${heading(label)}${problemList(problems)}<form method="post" class="panel" data-opening-bills="read"><input type="hidden" name="${BILLS_STEP}" value="read"><p>Bills that were still open when your books start, on ${read.start}. Enter what is left to pay on each, not its whole amount. Each becomes an ordinary open document: it ages from its own due date, and is paid and credited like any other. It is booked on ${read.day!} against opening balances; no sale, cost or tax is counted again.</p><p role="note">${NO_TAX}</p><div class="form-grid"><label class="field">Currency of these bills ${field('billsCurrency', typed?.currency ?? '', 'Currency of these bills', ' maxlength="3" required')}</label><label class="field">Total in the old system ${field('billsTotal', typed?.total ?? '', 'Total in the old system', ' inputmode="decimal"')}</label></div><p class="hint">With a total, nothing is entered unless the rows add up to it.</p><div class="data-table-wrap"><table><thead><tr>${[who, 'Number', 'Date', 'Due date', 'Amount left'].map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${Array.from(
     { length: count },
     (_, at) =>
       `<tr>${COLUMNS.map((name, column) => `<td>${field(`bill_${String(at)}_${name}`, rows[at]?.[name] ?? '', `${[who, 'Number', 'Date', 'Due date', 'Amount left'][column]!}, row ${String(at + 1)}`, name === 'date' || name === 'due' ? ' placeholder="2026-01-31"' : '')}</td>`).join('')}</tr>`,
   ).join(
     '',
-  )}</tbody></table><label>Or paste rows from a spreadsheet, with these five columns in this order<textarea name="billsPasted" rows="6"></textarea></label><button class="primary-action">Read the bills</button> <a href="${escapeHtml(links.list)}">Back to the list</a></form>${soFar}`;
+  )}</tbody></table></div><label class="field">Or paste rows from a spreadsheet, with these five columns in this order<textarea name="billsPasted" rows="6"></textarea></label><button class="primary-action">Read the bills</button> <a href="${escapeHtml(links.list)}">Back to the list</a></form>${soFar}`;
 }
 
 const hidden = (name: string, value: string) =>
@@ -415,14 +415,14 @@ export function renderBillsReview(
     )
     .join('')}`;
   const sum = `${typed.currency} ${moneyWords(checked.cents)}`;
-  return `${heading(label)}<section class="panel" aria-label="Read before you confirm"><h2>Read before you confirm</h2><table><thead><tr>${[who, 'Number', 'Date', 'Due date', 'Amount left'].map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${typed.rows
+  return `${heading(label)}<section class="panel" aria-label="Read before you confirm"><h2>Read before you confirm</h2><div class="data-table-wrap"><table><thead><tr>${[who, 'Number', 'Date', 'Due date', 'Amount left'].map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${typed.rows
     .map(
       (row, at) =>
         `<tr><td>${escapeHtml(row.who)}</td><td>${escapeHtml(row.number)}</td><td>${escapeHtml(row.date)}</td><td>${escapeHtml(row.due || '—')}</td><td>${moneyWords(openingCents(checked.bills[at]!.amount)!)}</td></tr>`,
     )
     .join(
       '',
-    )}</tbody></table><p><strong>${escapeHtml(sum)}</strong> on ${String(checked.bills.length)} ${checked.bills.length === 1 ? 'bill' : 'bills'}${typed.total ? ', the total of the old system' : ''}.</p><p>${escapeHtml(sum)} ${entry}, against opening balances, on ${read.day!}. Each bill is one entry. No sale, cost or tax is counted.</p><p role="note">${NO_TAX}</p><form method="post" data-opening-bills="enter">${hidden(BILLS_STEP, 'enter')}${hidden(BILLS_KEY, key)}${kept}${grants.map((grant, at) => hidden(`grant_${String(at)}`, grant)).join('')}<button class="primary-action">Confirm: bring in ${String(checked.bills.length)} ${checked.bills.length === 1 ? 'bill' : 'bills'}</button></form><form method="post" data-opening-bills="change">${hidden(BILLS_STEP, 'change')}${kept}<button class="secondary-action">Change</button></form></section>`;
+    )}</tbody></table></div><p><strong>${escapeHtml(sum)}</strong> on ${String(checked.bills.length)} ${checked.bills.length === 1 ? 'bill' : 'bills'}${typed.total ? ', the total of the old system' : ''}.</p><p>${escapeHtml(sum)} ${entry}, against opening balances, on ${read.day!}. Each bill is one entry. No sale, cost or tax is counted.</p><p role="note">${NO_TAX}</p><form method="post" data-opening-bills="enter">${hidden(BILLS_STEP, 'enter')}${hidden(BILLS_KEY, key)}${kept}${grants.map((grant, at) => hidden(`grant_${String(at)}`, grant)).join('')}<button class="primary-action">Confirm: bring in ${String(checked.bills.length)} ${checked.bills.length === 1 ? 'bill' : 'bills'}</button></form><form method="post" data-opening-bills="change">${hidden(BILLS_STEP, 'change')}${kept}<button class="secondary-action">Change</button></form></section>`;
 }
 
 export function renderBillsResult(

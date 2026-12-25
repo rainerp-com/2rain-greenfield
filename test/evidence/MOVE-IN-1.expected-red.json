@@ -15,7 +15,7 @@
         {
           "file": "test/postgres/opening-stock.test.ts",
           "name": "once something moved: no undo and no opening",
-          "expected": "The input did not match the regular expression /Part 1 has moved already/u"
+          "expected": "\"kind\":\"preview\""
         }
       ]
     },

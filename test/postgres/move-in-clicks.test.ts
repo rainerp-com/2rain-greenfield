@@ -63,7 +63,7 @@ test(
         ]);
         assert.match(
           await o.text(),
-          /On 2019-12-31, CAD 1500\.00 is owed by customers in all, and the receivable account holds the same\./u,
+          /On 2019-12-31, CAD 1,500\.00 is owed by customers in all, and the receivable account holds the same\./u,
         );
         if (process.env.MOVE_IN_SHOTS)
           await page.screenshot({
@@ -149,7 +149,10 @@ test(
         await o.visit(`${f.realm.erpOrigin}/?openAccounts=receivable`);
         const owed = await o.text();
         t.diagnostic('who owes us: ' + owed.slice(0, 1200));
-        assert.match(owed, /Customer A 600\.00/u);
+        assert.match(
+          owed,
+          /Customer A (?:0\.00 ){4}600\.00 .*Total CAD .*900\.00/u,
+        );
         mark('paid and credited');
 
         // Something is paid on it: it is not taken back. The other one is.
@@ -191,10 +194,13 @@ test(
         await openCount(o, 'CNT-000003');
         await o.inDialog('Reverse');
         await o.fill('Reason', 'Too late');
+        await o.inDialog('Review Reverse', 'Confirm Reverse');
         assert.match(
-          await o.inDialog('Review Reverse'),
-          /Seal kit moved after this opening stock was brought in/u,
+          await o.inDialog('Confirm Reverse'),
+          /Seal kit moved after this opening stock was brought in, so it cannot be taken back/u,
         );
+        await o.press('Back to order');
+        assert.equal((await stockOf(o, ITEM)).value, 'CAD 260.00');
         mark('undone, entered again, in use');
       },
       { steps: [...MOVE_IN_STEPS, CREDIT] },

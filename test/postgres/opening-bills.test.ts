@@ -125,7 +125,7 @@ test(
             );
             assert.match(
               done.text,
-              /On 2026-01-14, CAD 1500\.00 is owed by customers in all, and the receivable account holds the same/u,
+              /On 2026-01-14, CAD 1,500\.00 is owed by customers in all, and the receivable account holds the same/u,
             );
           });
 

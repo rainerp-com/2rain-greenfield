@@ -300,6 +300,7 @@ const suiteDefinitions = [
       'test/unit/open-item-posting-customize.test.ts',
       'test/unit/openai-model.test.ts',
       'test/unit/opened-stages.test.ts',
+      'test/unit/opening-bills-customize.test.ts',
       'test/unit/pack-postgres-shards.test.ts',
       'test/unit/pairs-fix.test.ts',
       'test/unit/part-for-record.test.ts',

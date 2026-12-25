@@ -382,7 +382,8 @@ DECLARE t uuid:=a.tenant_id; e uuid:=a.environment_id; c uuid:=a.company_id; b p
     IF EXISTS (SELECT FROM (SELECT DISTINCT m.item_id FROM platform.inventory_movement_facts m WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx)) i
         CROSS JOIN LATERAL north_star_internal.stock_cost_pool(c,i.item_id) p WHERE p.units<0 OR p.minor<0 OR (p.units=0 AND p.minor<>0))
       THEN RAISE EXCEPTION 'stockDifference.leftSince'; END IF; END IF;
-  PERFORM north_star_internal.stock_require_append(t,e,c,tx);
+  -- Nothing has left at a cost before an opening, so of two people who press at one moment neither is out of order.
+  IF NOT opening THEN PERFORM north_star_internal.stock_require_append(t,e,c,tx); END IF;
   SELECT sum(k.minor_delta),count(*) FILTER (WHERE k.minor_delta<>0),array_agg(m.movement_id ORDER BY m.source_line_id) INTO total,pairs,ids
     FROM platform.inventory_movement_facts m LEFT JOIN platform.inventory_cost_components k USING (tenant_id,environment_id,company_id,movement_id)
     WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx);
@@ -536,7 +537,6 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     PERFORM north_star_internal.stock_opening_alone(c,tx,undo);
     IF undo OR needed<>'[]' OR NOT shown THEN RAISE EXCEPTION USING ERRCODE='P8304',MESSAGE='stockOpening.previewed',DETAIL='{}'; END IF;
     PERFORM north_star_internal.stock_opening_value(c,tx,coalesce(stated,'{}'));
-    PERFORM north_star_internal.stock_require_append(t,e,c,tx);
     SELECT jsonb_build_object('digest',north_star_internal.stock_difference_digest(c,tx,account.account_id),'lines',coalesce(jsonb_object_agg(m.source_line_id,
         jsonb_build_object('currency',k.currency,'scale',k.minor_scale,'minor',k.minor_delta::text)),'{}')) INTO costs
       FROM platform.inventory_movement_facts m JOIN platform.inventory_cost_components k USING (tenant_id,environment_id,company_id,movement_id)

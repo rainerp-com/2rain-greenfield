@@ -228,6 +228,7 @@ import { recordInquirySection } from './record-inquiries.js';
 import {
   askedBands,
   OPEN_ACCOUNTS_WORDS,
+  groupedAmount,
   openAccountsHref,
   readOpenAccountsAsk,
   type OpenAccountsPageGateway,
@@ -7222,8 +7223,8 @@ async function bringInBills(
       asked?.kind === 'accounts' && asked.ledger?.kind === 'compared'
         ? asked.ledger.rows.map((row) =>
             row.difference !== null && openingZero(row.difference)
-              ? `On ${asked.day}, ${row.currency ?? ''} ${row.listed} is ${owed} in all, and ${account} holds the same.`
-              : `On ${asked.day}, ${row.currency ?? ''} ${row.listed} is ${owed} in all, but ${account} holds ${row.ledger ?? 'nothing it can compare'}. Open “${OPEN_ACCOUNTS_WORDS[into.direction].title}” for that day to see why.`,
+              ? `On ${asked.day}, ${row.currency ?? ''} ${groupedAmount(row.listed)} is ${owed} in all, and ${account} holds the same.`
+              : `On ${asked.day}, ${row.currency ?? ''} ${groupedAmount(row.listed)} is ${owed} in all, but ${account} holds ${row.ledger === null ? 'nothing it can compare' : groupedAmount(row.ledger)}. Open “${OPEN_ACCOUNTS_WORDS[into.direction].title}” for that day to see why.`,
           )
         : now.bills.length
           ? [
