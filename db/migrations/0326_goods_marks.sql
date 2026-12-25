@@ -50,10 +50,11 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
         CROSS JOIN LATERAL (SELECT CASE step WHEN 1 THEN g->>'line' WHEN 2 THEN g->>'record' WHEN 3 THEN g->>'cost' ELSE g->>'location' END AS id) x
         WHERE NOT found ? (g->>'movement') AND named ? x.id AND CASE step WHEN 1 THEN g->>'line_entity'=link->>'entityId'
           WHEN 2 THEN g->>'entity'=link->>'entityId' WHEN 3 THEN g->>'cost_entity'=link->>'entityId' ELSE true END; END LOOP; END LOOP;
-    -- A saved record or a place names it: that it exists for this company is asked, nothing of the person.
-    IF EXISTS (SELECT FROM (SELECT DISTINCT f.value AS id FROM jsonb_each_text(found) f) one WHERE NOT north_star_internal.ledger_mark_known(released,c,
-        jsonb_build_object('dimensionId',kind->>'dimensionId','entityId',kind->>'entityId','recordId',one.id))) THEN
-      RAISE EXCEPTION 'ledger.dimensionUnavailable'; END IF;
+    -- A saved record or a place names it: that it exists for this company is asked, nothing of the person. Once for each
+    -- record: a hundred lines of one shelf are one question.
+    FOR named IN SELECT to_jsonb(f.value) FROM jsonb_each_text(found) f GROUP BY f.value LOOP
+      IF NOT north_star_internal.ledger_mark_known(released,c,jsonb_build_object('dimensionId',kind->>'dimensionId','entityId',kind->>'entityId',
+          'recordId',named#>>'{}')) THEN RAISE EXCEPTION 'ledger.dimensionUnavailable'; END IF; END LOOP;
     SELECT marks||coalesce(jsonb_object_agg(f.key,coalesce(marks->f.key,'[]')||jsonb_build_array(jsonb_build_object(
         'dimensionId',kind->>'dimensionId','entityId',kind->>'entityId','recordId',f.value))),'{}') INTO marks FROM jsonb_each_text(found) f; END LOOP;
   RETURN marks; END $$;
@@ -817,8 +818,10 @@ DECLARE marks jsonb; BEGIN
       (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),released,expected_fence)) THEN RETURN NULL; END IF;
   marks:=north_star_internal.stock_marks_of(released,c,goods);
   IF marks IS NULL THEN RETURN NULL; END IF;
-  RETURN (SELECT coalesce(jsonb_object_agg(g.key,(SELECT jsonb_object_agg(m->>'dimensionId',north_star_internal.stock_mark_name(c,released,m))
-    FROM jsonb_array_elements(g.value) m)),'{}') FROM jsonb_each(marks) g); END $$;
+  RETURN (WITH each AS MATERIALIZED (SELECT DISTINCT m FROM jsonb_each(marks) g CROSS JOIN LATERAL jsonb_array_elements(g.value) m),
+    named AS MATERIALIZED (SELECT m,north_star_internal.stock_mark_name(c,released,m) AS name FROM each)
+    SELECT coalesce(jsonb_object_agg(g.key,(SELECT jsonb_object_agg(n.m->>'dimensionId',n.name) FROM jsonb_array_elements(g.value) o JOIN named n ON n.m=o)),'{}')
+      FROM jsonb_each(marks) g); END $$;
 
 -- 0261 whole, plus the shop, department or place that line was booked for.
 CREATE OR REPLACE FUNCTION north_star_internal.stock_cost_charged_on(c uuid,released uuid,members jsonb) RETURNS jsonb
