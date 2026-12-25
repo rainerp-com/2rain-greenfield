@@ -1,6 +1,7 @@
+// postgres-suite: postgres-554 (estimate 105 s)
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import type { PoolClient } from 'pg';
 import {
   CREDITED,
@@ -86,141 +87,148 @@ const released = async (client: PoolClient) =>
 
 // SHOP-RESULT-1A: a company that names no kind reads and books the bytes it did.
 // Each plan and the writer are asked twice, with today's text and the earlier one.
-for (const papers of ['bill', 'lines'] as const satisfies readonly Papers[])
-  test(
-    `without a kind every plan and entry has the same bytes: ${papers}`,
-    { timeout: 1_200_000 },
-    async (t) => {
-      await withResultMarks(
-        `result-marks-same-${papers}`,
-        papers,
-        async (w) => {
-          const owner = await w.company();
-          const DAY = '2025-01-01';
-          const plan =
-            (operation: string, record: string) => async (client: PoolClient) =>
-              (
-                await client.query<{ plan: unknown }>(
-                  'SELECT platform.open_item_post_preview($1,$2,$3,$4) AS plan',
-                  [
-                    await released(client),
-                    `northstar.app:operation.custom_${operation}_action_issue`,
-                    record,
-                    owner,
-                  ],
-                )
-              ).rows[0]!.plan;
-          if (papers === 'lines') {
-            const sold = await w.document('fee_note', owner, DAY, [
-              { amount: '1000' },
-            ]);
-            await t.test('an invoice', () =>
-              same(w, 'an invoice', plan('fee_note', sold.recordId)),
-            );
-            await sold.issue('1000');
-            const back = await w.document(
-              'credit_note',
-              owner,
-              DAY,
+const eachPaper = async (papers: Papers, t: TestContext) => {
+  await withResultMarks(
+    `result-marks-same-${papers}`,
+    papers,
+    async (w) => {
+      const owner = await w.company();
+      const DAY = '2025-01-01';
+      const plan =
+        (operation: string, record: string) => async (client: PoolClient) =>
+          (
+            await client.query<{ plan: unknown }>(
+              'SELECT platform.open_item_post_preview($1,$2,$3,$4) AS plan',
               [
-                {
-                  amount: '200',
-                  links: { [CREDITED_LINE]: sold.lineIds[0]! },
-                },
+                await released(client),
+                `northstar.app:operation.custom_${operation}_action_issue`,
+                record,
+                owner,
               ],
-              undefined,
-              undefined,
-              { [CREDITED]: sold.recordId },
-            );
-            await t.test('a credit note of its line', () =>
-              same(w, 'a credit note', plan('credit_note', back.recordId)),
-            );
-            return;
-          }
-          const J = await w.job(owner, 'Repair 17');
-          const K = await w.job(owner, 'Repair 18');
-          const bill = await w.document('fee_note', owner, DAY, [
-            { amount: '70', job: J },
-            { amount: '20', job: K },
-            { amount: '30' },
-            { amount: '1200', from: DAY, months: 12, job: K },
-            { amount: '600', from: DAY, months: 12, job: J },
-            { amount: '60', from: DAY, months: 12 },
-          ]);
-          await t.test('a bill with jobs and months', () =>
-            same(w, 'a bill', plan('fee_note', bill.recordId)),
-          );
-          await bill.issue('1980');
-          await t.test('the run of a month', () =>
-            same(
-              w,
-              'a month',
-              async (client) =>
-                (
-                  await client.query(
-                    `SELECT ${inner}ledger_recognition_plan($1,'CAD','2025-01-31') AS plan`,
-                    [owner],
-                  )
-                ).rows,
-            ),
-          );
-          await w.pool.query(
-            "INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label) VALUES ($1,$2,$3,gen_random_uuid(),'1000','northstar.ledger:role.cash',true,'1000')",
-            [...w.scope, owner],
-          );
-          const draft = await w.journal(owner, [
-            [
-              '6000',
-              'debit',
-              '40',
-              { 'northstar.app:relation.custom_journal_unit': J },
-            ],
-            ['6000', 'debit', '10'],
-            ['1000', 'credit', '50'],
-          ]);
-          await t.test('a journal by hand', () =>
-            same(
-              w,
-              'a journal',
-              async (client) =>
-                (
-                  await client.query(
-                    'SELECT platform.ledger_manual_review($1,$2,$3,$4) AS plan',
-                    [
-                      await released(client),
-                      'northstar.app:operation.bookkeeping_draft_post',
-                      owner,
-                      draft.recordId,
-                    ],
-                  )
-                ).rows,
-            ),
-          );
-          await t.test('the writer itself', () =>
-            same(w, 'an entry', async (client) => {
-              const { rows } = await client.query<{ id: string }>(
-                `SELECT ${inner}ledger_write_entry($1,$2,'manual','{"civil":"2025-02-01"}','CAD',(
+            )
+          ).rows[0]!.plan;
+      if (papers === 'lines') {
+        const sold = await w.document('fee_note', owner, DAY, [
+          { amount: '1000' },
+        ]);
+        await t.test('an invoice', () =>
+          same(w, 'an invoice', plan('fee_note', sold.recordId)),
+        );
+        await sold.issue('1000');
+        const back = await w.document(
+          'credit_note',
+          owner,
+          DAY,
+          [
+            {
+              amount: '200',
+              links: { [CREDITED_LINE]: sold.lineIds[0]! },
+            },
+          ],
+          undefined,
+          undefined,
+          { [CREDITED]: sold.recordId },
+        );
+        await t.test('a credit note of its line', () =>
+          same(w, 'a credit note', plan('credit_note', back.recordId)),
+        );
+        return;
+      }
+      const J = await w.job(owner, 'Repair 17');
+      const K = await w.job(owner, 'Repair 18');
+      const bill = await w.document('fee_note', owner, DAY, [
+        { amount: '70', job: J },
+        { amount: '20', job: K },
+        { amount: '30' },
+        { amount: '1200', from: DAY, months: 12, job: K },
+        { amount: '600', from: DAY, months: 12, job: J },
+        { amount: '60', from: DAY, months: 12 },
+      ]);
+      await t.test('a bill with jobs and months', () =>
+        same(w, 'a bill', plan('fee_note', bill.recordId)),
+      );
+      await bill.issue('1980');
+      await t.test('the run of a month', () =>
+        same(
+          w,
+          'a month',
+          async (client) =>
+            (
+              await client.query(
+                `SELECT ${inner}ledger_recognition_plan($1,'CAD','2025-01-31') AS plan`,
+                [owner],
+              )
+            ).rows,
+        ),
+      );
+      await w.pool.query(
+        "INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label) VALUES ($1,$2,$3,gen_random_uuid(),'1000','northstar.ledger:role.cash',true,'1000')",
+        [...w.scope, owner],
+      );
+      const draft = await w.journal(owner, [
+        [
+          '6000',
+          'debit',
+          '40',
+          { 'northstar.app:relation.custom_journal_unit': J },
+        ],
+        ['6000', 'debit', '10'],
+        ['1000', 'credit', '50'],
+      ]);
+      await t.test('a journal by hand', () =>
+        same(
+          w,
+          'a journal',
+          async (client) =>
+            (
+              await client.query(
+                'SELECT platform.ledger_manual_review($1,$2,$3,$4) AS plan',
+                [
+                  await released(client),
+                  'northstar.app:operation.bookkeeping_draft_post',
+                  owner,
+                  draft.recordId,
+                ],
+              )
+            ).rows,
+        ),
+      );
+      await t.test('the writer itself', () =>
+        same(w, 'an entry', async (client) => {
+          const { rows } = await client.query<{ id: string }>(
+            `SELECT ${inner}ledger_write_entry($1,$2,'manual','{"civil":"2025-02-01"}','CAD',(
                    SELECT jsonb_agg(jsonb_build_object('accountId',a.account_id,'side',v.side,'amount',v.amount)
                      || CASE WHEN v.job IS NULL THEN '{}' ELSE jsonb_build_object('costObject',jsonb_build_object(
                        'dimensionId','costObject','entityId','northstar.app:entity.custom_unit','recordId',v.job)) END ORDER BY v.n)
                    FROM (VALUES (1,'6000','D','4000',$3::text),(2,'6000','D','1000',NULL),(3,'1000','C','5000',NULL)) v(n,code,side,amount,job)
                    JOIN platform.ledger_accounts a ON a.company_id=$2 AND a.account_code=v.code),
-                   '{"sourceTypeId":"northstar.app:entity.bookkeeping_draft","ruleId":"test"}',NULL) AS id`,
-                [await released(client), owner, J],
-              );
-              return (
-                await client.query(
-                  `SELECT x.inputs_digest,x.entry_number,l.line_number,l.side,l.amount,l.role_id,s.members
+                   '{"operationReceiptId":"00000000-0000-4000-8000-000000000001","entryOrdinal":1}',NULL) AS id`,
+            [await released(client), owner, J],
+          );
+          return (
+            await client.query(
+              `SELECT x.inputs_digest,x.entry_number,l.line_number,l.side,l.amount,l.role_id,s.members
                      FROM platform.ledger_entries x JOIN platform.ledger_lines l USING (tenant_id,environment_id,entry_id)
                      LEFT JOIN platform.ledger_dimension_sets s ON s.set_id=l.dimension_set_id
                     WHERE x.entry_id=$1 ORDER BY l.line_number`,
-                  [rows[0]!.id],
-                )
-              ).rows;
-            }),
-          );
-        },
-        true,
+              [rows[0]!.id],
+            )
+          ).rows;
+        }),
       );
     },
+    true,
   );
+};
+
+test(
+  'without a kind every plan and entry has the same bytes',
+  { timeout: 1_200_000, concurrency: true },
+  async (t) => {
+    await Promise.all(
+      (['bill', 'lines'] as const).map((papers) =>
+        t.test(papers, (own) => eachPaper(papers, own)),
+      ),
+    );
+  },
+);

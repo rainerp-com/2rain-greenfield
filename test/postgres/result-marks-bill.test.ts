@@ -1,3 +1,4 @@
+// postgres-suite: postgres-554 (estimate 105 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { REVERSE, RUN } from '../helpers/job-months-world.js';
@@ -113,7 +114,11 @@ test(
           { [BILL_SHOP]: North },
         );
         await bill.issue('100');
-        assert.deepEqual(await w.byShop(owner, { North }), { North: 10_000 });
+        assert.deepEqual(
+          await w.byShop(owner, { North }),
+          { North: 10_000 },
+          'the shop lost its cost beside a job',
+        );
         assert.deepEqual(
           await w.books(owner, { J }),
           { '2000 -': -10_000, '6000 -': 3_000, '6000 J': 7_000 },
@@ -159,6 +164,7 @@ test(
           assert.match(
             (await bill.review()).summary,
             /The months of CAD 1200\.00 are booked for North\./u,
+            'the review does not say that the months are booked for North',
           );
           await bill.issue('1200');
           assert.deepEqual(
@@ -174,7 +180,11 @@ test(
             ['6000, for North', '1400'],
             'the month a person confirms does not name its shop',
           );
-          assert.deepEqual(await w.byShop(owner, { North }), { North: 10_000 });
+          assert.deepEqual(
+            await w.byShop(owner, { North }),
+            { North: 10_000 },
+            'the month is not booked on its shop',
+          );
           // The months are copied: neither an archive nor who presses matters.
           await w.setShopArchived(North, true);
           await w.withoutShopRead(() => w.press(RUN, owner));
@@ -209,7 +219,11 @@ test(
           ];
           const shown = async (bill: typeof ann) =>
             (await bill.review()).rows.map((row) => row.at(-1));
-          assert.deepEqual(await shown(ann), ['North', '']);
+          assert.deepEqual(
+            await shown(ann),
+            ['North', ''],
+            'the review does not name the shop',
+          );
           await ann.issue('300');
           assert.deepEqual(await w.byShop(owner, { North }), { North: 30_000 });
           await w.withoutShopRead(async () => {
@@ -228,6 +242,32 @@ test(
         },
       );
 
+      await t.test(
+        'a shop of another company is as unknown to this one as none at all',
+        async () => {
+          const [owner, other] = [await w.company(), await w.company()];
+          const North = await w.shop(owner, 'North');
+          const foreign = await w.shop(other, 'Elsewhere');
+          const known = async (record: string) =>
+            (
+              await w.trusted<{ known: boolean }>([
+                [
+                  `SELECT north_star_internal.ledger_mark_known(p.release_id,$3,jsonb_build_object(
+                     'dimensionId','shop','entityId','northstar.app:entity.custom_shop','recordId',$4::text)) AS known
+                     FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=($1,$2)`,
+                  [...w.scope, owner, record],
+                ],
+              ])
+            )[0]!.known;
+          assert.deepEqual(
+            [await known(North), await known(foreign), await known(owner)],
+            [true, false, false],
+            'a shop of another company can be booked on this one',
+          );
+          await assert.rejects(pay(owner, '10', foreign));
+        },
+      );
+
       await t.test('an archived shop still takes its bill', async () => {
         const owner = await w.company();
         const North = await w.shop(owner, 'North');
@@ -238,7 +278,11 @@ test(
           'admitted',
           'a bill that names an archived shop was refused',
         );
-        assert.deepEqual(await w.byShop(owner, { North }), { North: 4_000 });
+        assert.deepEqual(
+          await w.byShop(owner, { North }),
+          { North: 4_000 },
+          'the cost of an archived shop is not on it',
+        );
         await bill.void();
         assert.deepEqual(await w.byShop(owner, { North }), {});
       });
@@ -271,7 +315,11 @@ test(
             await editor.query('ROLLBACK');
             editor.release();
           }
-          assert.deepEqual(await w.byShop(owner, { North }), { North: 10_000 });
+          assert.deepEqual(
+            await w.byShop(owner, { North }),
+            { North: 10_000 },
+            'two bills are not on their shop',
+          );
         },
       );
 
@@ -291,7 +339,11 @@ test(
             { [CREDIT_SHOP]: North },
           );
           await credit.issue('200');
-          assert.deepEqual(await w.byShop(owner, { North }), { North: 30_000 });
+          assert.deepEqual(
+            await w.byShop(owner, { North }),
+            { North: 30_000 },
+            'the credit was not taken off its shop',
+          );
           await credit.void();
           assert.deepEqual(
             await w.byShop(owner, { North }),

@@ -2026,14 +2026,15 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: id(`entity.${HELD}`),
   },
-  // SHOP-RESULT-1A: scaffolded; a retired record type identifies it.
+  // SHOP-RESULT-1A: the list that holds the shops identifies it.
   declareResultMark: {
     source: repairOrders,
     conflict: retiredRepairOrders,
     change: {
       kind: 'declareResultMark',
       entity: id('entity.custom_repair_order'),
-      label: 'Example',
+      name: 'Shop',
+      sources: [id('entity.bookkeeping_draft')],
     },
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
