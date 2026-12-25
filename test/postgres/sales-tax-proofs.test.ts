@@ -1,4 +1,4 @@
-// postgres-suite: postgres-487 (estimate 300 s)
+// postgres-suite: postgres-488 (estimate 300 s)
 /**
  * SALES-TAX-T5, the money: a customer with a proof for one of two taxes, the
  * day it ends, another company's proof, the review beside what is issued, the

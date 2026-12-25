@@ -1,4 +1,4 @@
-// postgres-suite: postgres-488 (estimate 330 s)
+// postgres-suite: postgres-489 (estimate 330 s)
 /**
  * SALES-TAX-T5 clicked in a real browser: a proof that a customer is not
  * charged a tax, found by the customer's name, looked at and confirmed on the
@@ -132,9 +132,7 @@ test('SALES-TAX-T5 clicks', { timeout: 900_000 }, async (t) => {
           await on
             .locator('select[name=tax]')
             .selectOption({ label: 'Tax B (Place 1)' });
-          await on
-            .getByLabel('Number or paper, printed as the reason')
-            .fill(typed.proof);
+          await on.getByLabel('Number or paper').fill(typed.proof);
           await on.getByLabel('First day it counts').fill(typed.from);
           await on
             .getByLabel('Last day it counts, empty if there is none')
@@ -184,9 +182,7 @@ test('SALES-TAX-T5 clicks', { timeout: 900_000 }, async (t) => {
               /Harbour Works already has the proof “Paper <4471>” for Tax B/u,
             );
             assert.equal(
-              await page
-                .getByLabel('Number or paper, printed as the reason')
-                .inputValue(),
+              await page.getByLabel('Number or paper').inputValue(),
               'Paper 2',
             );
           },
@@ -201,6 +197,12 @@ test('SALES-TAX-T5 clicks', { timeout: 900_000 }, async (t) => {
             url.searchParams.set('surface', `${NS}surface.${INVOICE}_detail`);
             url.searchParams.set('record', invoice);
             await page.goto(url.href);
+            const told = page.locator('[data-draft-proofs]');
+            assert.match(
+              (await told.innerText()).replace(/\s+/gu, ' '),
+              /not charged Tax B: “Paper <4471>” Keep the ordinary tax code/u,
+              'the draft does not say that its customer has a proof',
+            );
             await page
               .getByRole('button', { name: /^Issue\b/u })
               .first()
@@ -208,13 +210,15 @@ test('SALES-TAX-T5 clicks', { timeout: 900_000 }, async (t) => {
             await page.waitForLoadState('load');
             assert.match(
               await said(),
-              /Total CAD 110\.00.*Tax B is not charged: “Paper <4471>”\./u,
+              /Total CAD 110\.00.*Tax B is not charged: “Paper <4471>”\. The lines keep their tax code BOTH: a proof takes its tax away by itself\./u,
             );
             await page
               .getByRole('button', { name: /^(?:Confirm|Issue|Yes)/u })
               .first()
               .click();
             await page.waitForLoadState('load');
+            await page.goto(url.href);
+            assert.equal(await told.count(), 0);
             assert.deepEqual((await tax.figure(INVOICE, invoice)).slice(0, 3), [
               '100.00',
               '10.00',

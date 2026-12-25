@@ -103,6 +103,11 @@ export interface TaxCustomers {
   readonly found: readonly TaxCustomer[];
   readonly more: boolean;
 }
+/** What the page of a draft says of one proof that counts. */
+export interface DraftProof {
+  readonly taxName: string;
+  readonly proof: string;
+}
 /** Proofs with the names of those customers this person may open. */
 export interface ShownProofs extends TaxProofs {
   readonly search: string;
@@ -869,6 +874,10 @@ export const PROOF_WORDS = {
   issued:
     'Bills that are already issued stay as they are. To change one, void it and issue it again.',
   hidden: 'a customer you may not open',
+  printed:
+    'This text is printed on the customer’s own invoice as the reason. Write only what the customer may read.',
+  codes:
+    'Keep the ordinary tax code on every line: a proof takes its tax away by itself when the invoice is issued. A code without tax would take the other taxes away as well.',
 } as const;
 export const customerName = (held: ShownProofs, id: string) =>
   held.names.get(id) ?? PROOF_WORDS.hidden;

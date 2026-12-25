@@ -3,7 +3,14 @@
  * tax, as they bear on one bill (`tax_item_proofs`, 0304). The database reads
  * the customer from the stored bill; this file only asks and says it in words.
  */
-import type { PoolClient } from 'pg';
+import type { Pool, PoolClient } from 'pg';
+
+import {
+  trustedContextForRequestRuntimeView,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
+import { withTrustedRequestRead } from './request-context.js';
+import { taxedByCode } from './document-tax-print.js';
 
 export interface ProofOnBill {
   readonly componentId: string;
@@ -14,6 +21,8 @@ export interface ProofOnBill {
   readonly effectiveTo: string | null;
   /** False: it had ended by the tax date, so the tax is charged. */
   readonly counts: boolean;
+  /** The tax codes on the bill's lines that hold this tax. */
+  readonly codes: readonly string[];
 }
 export interface BillProofs {
   readonly proofs: readonly ProofOnBill[];
@@ -54,12 +63,49 @@ const lastDay = (until: string) => {
   return at.toISOString().slice(0, 10);
 };
 
-/** What a person reads of them before a bill is issued; '' for none. */
-export const proofWords = (proofs: readonly ProofOnBill[]): string =>
-  proofs
-    .map(({ taxName, proof, effectiveTo, counts }) =>
-      counts || effectiveTo === null
-        ? `${taxName} is not charged: “${proof}”.`
-        : `${taxName} is charged: the proof “${proof}” ended on ${lastDay(effectiveTo)}.`,
-    )
-    .join(' ');
+/**
+ * What a person reads of them before a bill is issued; '' for none. Beside a
+ * proof that counts stand the codes of the lines, so that nobody types one
+ * without tax as well.
+ */
+export const proofWords = (proofs: readonly ProofOnBill[]): string => {
+  const said = proofs.map(({ taxName, proof, effectiveTo, counts }) =>
+    counts || effectiveTo === null
+      ? `${taxName} is not charged: “${proof}”.`
+      : `${taxName} is charged: the proof “${proof}” ended on ${lastDay(effectiveTo)}.`,
+  );
+  const codes = [
+    ...new Set(proofs.flatMap((one) => (one.counts ? one.codes : []))),
+  ].sort();
+  if (codes.length)
+    said.push(
+      `The lines keep their tax code ${codes.join(' and ')}: a proof takes its tax away by itself.`,
+    );
+  return said.join(' ');
+};
+
+/**
+ * The proofs that count for the customer of a draft, for its own page. It
+ * rides on the right to read that bill (0304); any other record asks nothing.
+ */
+export function draftProofsRead(pool: Pool) {
+  return async (
+    view: RequestRuntimeView,
+    record: { readonly entityId: string; readonly recordId: string },
+    readId: string,
+  ): Promise<readonly ProofOnBill[]> => {
+    if (!taxedByCode(view, record.entityId)) return [];
+    const proofs = await withTrustedRequestRead(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      async (client) =>
+        (
+          await client.query<{ proofs: readonly ProofOnBill[] | null }>(
+            'SELECT platform.document_tax_proofs($1,$2,$3) AS proofs',
+            [view.release.releaseId, readId, record.recordId],
+          )
+        ).rows[0]?.proofs ?? [],
+    );
+    return proofs.filter((one) => one.counts);
+  };
+}

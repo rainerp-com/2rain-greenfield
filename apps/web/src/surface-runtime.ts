@@ -4,6 +4,7 @@ import {
   taxHref,
   taxSettingsPage,
   type TaxAccountInput,
+  type DraftProof,
   type TaxCustomer,
   type TaxCustomers,
   type TaxSettingsScreens,
@@ -1124,6 +1125,12 @@ export interface SurfaceRuntimeGateways {
   readonly stockTracking?: StockTrackingScreens;
   /** SALES-TAX-T2: the Sales tax page; absent in the real sign-in. */
   readonly taxSettings?: TaxSettingsScreens;
+  /** SALES-TAX-T5: proofs that bear on a draft to a customer; as above. */
+  readonly draftProofs?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    record: { readonly entityId: string; readonly recordId: string },
+    readId: string,
+  ) => Promise<readonly DraftProof[]>;
   /** SUPPLIER-CREDIT-1: "Returned, credit expected" for this record. */
   readonly creditsWaiting?: (
     view: RuntimeViewContract.RequestRuntimeView,
@@ -2939,6 +2946,20 @@ async function renderSurfaceRuntimeWithDataInContext(
             .whoHas(view, compositionScope, { entityId, recordId })
             .catch(() => null);
           if (hasNow) data = { ...data, hasNow };
+        }
+        if (
+          gateways.draftProofs &&
+          selection.selected.surfaceRole === 'record' &&
+          !url.searchParams.has('print')
+        ) {
+          const draftProofs = await gateways
+            .draftProofs(
+              view,
+              data.records[0]!,
+              selection.selected.dataSourceQueryId,
+            )
+            .catch(() => []);
+          if (draftProofs.length) data = { ...data, draftProofs };
         }
         if (
           gateways.orderedFor &&

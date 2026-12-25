@@ -74,6 +74,25 @@ export function printsTax(
   );
 }
 
+/** Whether a bill to a customer of this type is taxed by the codes of its lines. */
+export function taxedByCode(
+  view: Pick<RequestRuntimeView, 'projections'>,
+  entityId: string,
+): boolean {
+  return parsePinnedOperationCatalog(view.projections.operation.payload).some(
+    (operation) => {
+      const openItem = 'openItem' in operation ? operation.openItem : undefined;
+      const issue = openItem && 'issue' in openItem ? openItem.issue : openItem;
+      return (
+        isOpenItemIssue(issue) &&
+        issue.item.entityId === entityId &&
+        issue.tax?.direction === 'output' &&
+        !issue.tax.fromInvoice
+      );
+    },
+  );
+}
+
 export async function readPrintedTax(
   client: PoolClient,
   view: Pick<RequestRuntimeView, 'release'>,

@@ -195,6 +195,7 @@ test('before a bill is issued: what is not charged, and which proof had ended', 
     proof: 'Paper 4471',
     effectiveTo: null,
     counts: true,
+    codes: ['BOTH'],
     ...over,
   });
   assert.equal(proofWords([]), '');
@@ -203,7 +204,7 @@ test('before a bill is issued: what is not charged, and which proof had ended', 
       one({ taxName: 'Tax A', effectiveTo: '2026-03-01', counts: false }),
       one(),
     ]),
-    'Tax A is charged: the proof “Paper 4471” ended on 2026-02-28. Tax B is not charged: “Paper 4471”.',
+    'Tax A is charged: the proof “Paper 4471” ended on 2026-02-28. Tax B is not charged: “Paper 4471”. The lines keep their tax code BOTH: a proof takes its tax away by itself.',
   );
 });
 

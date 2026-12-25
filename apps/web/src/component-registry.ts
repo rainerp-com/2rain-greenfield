@@ -62,6 +62,7 @@ import {
   daysWords,
   placeName,
   proofDays,
+  PROOF_WORDS,
   stillMissing,
   taxHref,
   taxName,
@@ -72,6 +73,7 @@ import {
   versionWords,
   whenWords,
   whoWords,
+  type DraftProof,
   type TaxForm,
   type TaxPage,
   type TaxUse,
@@ -647,6 +649,8 @@ export type SurfaceDataRenderState =
       readonly reversalsWaiting?: ReversalsWaiting;
       /** HAS-NOW-1: who has this record now, and what it still has. */
       readonly hasNow?: HasNowPanel;
+      /** SALES-TAX-T5: taxes the customer of this draft is not charged. */
+      readonly draftProofs?: readonly DraftProof[];
       /** COST-MANY-1: figures of the cost-collecting records linked here. */
       readonly linkedFigures?: LinkedFigures;
       /** SERVICE-DUE-1: what is due on, or about, this record. */
@@ -6339,7 +6343,7 @@ function taxFormBody(page: TaxFormPage): string {
             })),
             values.tax ?? '',
             'Choose a tax',
-          )}</select></label>${input('proof', 'Number or paper, printed as the reason', 200)}${date('from', 'First day it counts')}${date('last', 'Last day it counts, empty if there is none')}`,
+          )}</select></label>${input('proof', 'Number or paper', 200)}<p>${escapeHtml(PROOF_WORDS.printed)}</p>${date('from', 'First day it counts')}${date('last', 'Last day it counts, empty if there is none')}`,
         };
       }
       case 'proofEnd': {
@@ -6540,6 +6544,14 @@ export function renderHasNow(context: SurfaceComponentContext): string {
     ? `<section class="panel" data-still-has><h2>What this record has now</h2>${now.has.map((line) => said(line, hasWords(line))).join('')}</section>`
     : '';
   return who + has;
+}
+
+/** SALES-TAX-T5: said on the draft, before anybody types a code without tax. */
+export function renderDraftProofs(context: SurfaceComponentContext): string {
+  const proofs =
+    context.data?.status === 'READY' ? context.data.draftProofs : undefined;
+  if (!proofs?.length) return '';
+  return `<section class="panel" data-draft-proofs><h2>Tax this customer is not charged</h2><ul>${proofs.map((one) => `<li>${escapeHtml(`${one.taxName}: “${one.proof}”`)}</li>`).join('')}</ul><p>${escapeHtml(PROOF_WORDS.codes)}</p></section>`;
 }
 
 /** PART-FOR-JOB-1: which record each line of this order is bought for. */
@@ -7159,6 +7171,7 @@ function renderSections(context: SurfaceComponentContext): string {
         renderSupply(context) +
         renderHasNow(context) +
         renderPurposes(context) +
+        renderDraftProofs(context) +
         renderSlipPosition(context.data.slipPosition) +
         renderChargeSources(context.data.chargeSources) +
         renderRecordInquirySection(context.data.inquirySection) +
