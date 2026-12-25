@@ -188,7 +188,7 @@
     {
       "name": "finish-undo-out-on-hire",
       "claim": "A finish is not undone while goods of the item are out.",
-      "file": "db/migrations/0288_stock_finish.sql",
+      "file": "db/migrations/0294_stock_differences.sql",
       "original": "THEN RAISE EXCEPTION 'stockFinish.movedSince'; END IF;",
       "replacement": "THEN NULL; END IF;",
       "test": {
@@ -205,7 +205,7 @@
     {
       "name": "finish-undo-stock-left",
       "claim": "A finish is not undone after stock that took a part of its cost left, in its own words; the older guard of an added cost stands behind it.",
-      "file": "db/migrations/0288_stock_finish.sql",
+      "file": "db/migrations/0294_stock_differences.sql",
       "original": "      RAISE EXCEPTION 'stockFinish.stockLeft'; END IF;",
       "replacement": "      NULL; END IF;",
       "test": {
@@ -222,7 +222,7 @@
     {
       "name": "finish-undo-whole",
       "claim": "A finish is taken out whole or not at all.",
-      "file": "db/migrations/0288_stock_finish.sql",
+      "file": "db/migrations/0294_stock_differences.sql",
       "original": "IF quantity IS DISTINCT FROM f.quantity THEN RAISE EXCEPTION 'stockFinish.undoWhole: %',trim_scale(f.quantity); END IF;",
       "replacement": "",
       "test": {
@@ -385,7 +385,7 @@
     {
       "name": "finish-undo-added-cost",
       "claim": "A cost added to finished goods later does not stay behind on other goods when they are taken out.",
-      "file": "db/migrations/0288_stock_finish.sql",
+      "file": "db/migrations/0294_stock_differences.sql",
       "original": "THEN RAISE EXCEPTION 'stockFinish.costAdded'; END IF;",
       "replacement": "THEN NULL; END IF;",
       "test": {

@@ -217,7 +217,11 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
         l.unitId,
       ]),
       // Refused: the review says why, and Post refuses it again.
-      ...(books?.kind === 'refused' && { summary: books.message }),
+      ...(books?.kind === 'refused' && {
+        summary: books.asks
+          ? 'Something on this document was found and has no known cost, and this review has no place to type one. Enter the product on a stock count instead: its Post asks what one costs. Nothing was posted and stock did not change.'
+          : books.message,
+      }),
       ...(figures && {
         summary: figures.summary,
         columns: figures.columns,

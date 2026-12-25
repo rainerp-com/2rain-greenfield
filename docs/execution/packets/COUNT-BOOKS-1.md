@@ -39,6 +39,12 @@ Stated again for one clause, not for `mergeOut`: `stock_cost_undo_plan`, `stock_
 - The help of "Put account" does not list the new kind, and the sentences about merged items still say that the books take no adjustment: both texts are in the built-in release.
 - A sold unit can still be booked and is refused only at hand-over, as before; this packet judges only what was counted out or scrapped.
 
+## Follow-ups (from the reviews; none holds the join)
+- Undoing a finish after a count or stock document moved one of two equal parts from A to B can take the other piece at A; the cents are right. A real transfer refuses this. Repair: `stock_finish_undo_plan` (its "moved since" clause) also sums counts and adjustments at that place.
+- Where only the built-in receipt brings stock in, who reads costs is judged without the costs of an action that an earlier design had: rare, such a person sees the average in the dialog while the value page shows none.
+- Scrap dated before a freight cost takes an average that holds it, or is refused, as a shipment does today.
+- A design that reviews its stock documents has no place to type a found cost; it says to use a stock count.
+
 ## Test it yourself
 0. As the installer: `staff open-kinds --ruling "my yes, today" stockDifferences`.
 1. Company page of a company with stock accounting: Put account, code 5200, kind `stock_differences`.

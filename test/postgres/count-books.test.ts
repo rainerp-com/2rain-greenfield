@@ -332,6 +332,19 @@ test(
             assert.equal(result.outcome, 'succeeded');
             assert.deepEqual(await c.value(item), ['2', 'CAD 5.00', '0']);
             await p.agrees('after a reviewed scrap');
+            // Found without a cost: this review cannot ask, and says what can.
+            const found = await c.adjustment([
+              { item: await p.newItem(), quantity: '1' },
+            ]);
+            const stuck = await w.review(found.recordId, post);
+            assert.match(
+              stuck.review.summary,
+              /has no place to type one\. Enter the product on a stock count instead/u,
+            );
+            await assert.rejects(
+              w.post(stuck, randomUUID(), stuck.grant, post),
+            );
+            await p.agrees('after a find this review cannot value');
           },
         );
 
