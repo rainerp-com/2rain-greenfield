@@ -307,7 +307,7 @@ export const orderedCostsFor = (
 /** What one record is told. `withheld`: something of it may not be read. */
 export type RecordOrdered =
   | { readonly status: 'withheld' }
-  /** More is ordered for it than one page adds up. */
+  /** It, or what is ordered for it, has more lines than one page adds up. */
   | { readonly status: 'tooMany' }
   | {
       readonly status: 'ready';
@@ -318,9 +318,7 @@ export type RecordOrdered =
       }[];
       readonly lines: readonly OrderedCostLine[];
       /** Ordered lines a standing bill has taken the place of. */
-      readonly billed: readonly (OrderedCostLine & {
-        readonly billed: string;
-      })[];
+      readonly billed: readonly BilledLine[];
       /** Left out: goods kept in stock; lines without an amount. */
       readonly stocked: number;
       readonly withoutAmount: number;
@@ -328,6 +326,12 @@ export type RecordOrdered =
        * or for another one. */
       readonly billedElsewhere: number;
     };
+export interface BilledLine extends OrderedCostLine {
+  /** What standing bills in the order's currency come to. */
+  readonly billed: string;
+  /** A standing bill is in another currency; the two are not compared. */
+  readonly otherCurrency?: true;
+}
 export interface OrderedCostLine {
   readonly orderEntityId: string;
   readonly orderId: string;

@@ -24,7 +24,7 @@ type Bound = {
 
 const MAXIMUM_SYNTHESIZED_ROWS = 512;
 /** SMALL-GAPS-271: the rows tried when the first ones prove nothing. */
-const MAXIMUM_WIDER_ROWS = 4096;
+export const MAXIMUM_WIDER_ROWS = 4096;
 const DATE_TIME_WITNESS = '2026-01-01T12:34';
 
 function collectBounds(
@@ -235,6 +235,7 @@ export function synthesizeWiderRows(
   fields: readonly Field[],
   businessDate: string,
   allowedTexts: AllowedTexts = NO_ALLOWED_TEXTS,
+  maximum = MAXIMUM_WIDER_ROWS,
 ): readonly Values[] {
   const { watchedFields, bounds } = watchedBounds(bindings, businessDate);
   // A write never stores a blank text: an empty field is `null`.
@@ -271,7 +272,7 @@ export function synthesizeWiderRows(
     for (const [at, first] of changes.entries())
       for (const second of changes.slice(at + 1)) {
         if (first.fieldId === second.fieldId) continue;
-        if (rows.length >= MAXIMUM_WIDER_ROWS) return rows;
+        if (rows.length >= maximum) return rows;
         rows.push({
           ...base,
           [first.fieldId]: first.value,

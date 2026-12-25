@@ -132,6 +132,28 @@
       ]
     },
     {
+      "name": "small-gaps-271-ordered-part-bill",
+      "claim": "A bill for a part never reads as if nothing more were to come (silent harm: 60.00 still on its way and the page says nothing is).",
+      "file": "apps/web/src/record-ordered.ts",
+      "original": "        : whole\n",
+      "replacement": "        : whole || !ordered.lines.length\n",
+      "test": {
+        "files": ["test/unit/declare-ordered-cost-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-ordered-cost-customize.test.ts",
+          "name": "a bill for a part never reads as if nothing more were to come",
+          "expected": "the page says that nothing is to come while 60.00 may be"
+        },
+        {
+          "file": "test/unit/declare-ordered-cost-customize.test.ts",
+          "name": "what the page cannot count is said, and never that nothing is ordered",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
       "name": "small-gaps-271-view-ignores-except",
       "claim": "A view, its count and its card leave out the rows of a linked record at the named stage.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",

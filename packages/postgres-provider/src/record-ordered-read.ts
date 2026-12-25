@@ -10,6 +10,7 @@
 import { decimalUnits } from '../../canonical-model/src/line-stock.js';
 import {
   type BoundOrderedCost,
+  type BilledLine,
   type OrderedCostLine,
   orderedCostsFor,
   type RecordOrdered,
@@ -180,6 +181,7 @@ export function recordOrderedRead(queries: Queries) {
     let units = 0n;
     let here = false;
     let elsewhere = false;
+    let otherCurrency = false;
     for (const bill of bound.bills) {
       const seen = new Set<string>();
       for (const relationId of bill.orderRelationIds)
@@ -215,13 +217,15 @@ export function recordOrderedRead(queries: Queries) {
           }
           here = true;
           // Another currency takes its place too; it is not compared.
-          if (cell(header, bill.currencyFieldId) === currency)
+          if (cell(header, bill.currencyFieldId) !== currency)
+            otherCurrency = true;
+          else
             units += decimalUnits(
               cell(line, bill.amountFieldId) ?? unavailable(),
             );
         }
     }
-    return { here, elsewhere, units };
+    return { here, elsewhere, otherCurrency, units };
   };
 
   return async (
@@ -238,12 +242,19 @@ export function recordOrderedRead(queries: Queries) {
       if (!(await mayKnow(view, company, bounds))) return unavailable();
       const totals = new Map<string, bigint>();
       const lines: OrderedCostLine[] = [];
-      const billed: (OrderedCostLine & { readonly billed: string })[] = [];
+      const billed: BilledLine[] = [];
       let stocked = 0;
       let withoutAmount = 0;
       let billedElsewhere = 0;
       // One line may name the record by two links: it is ordered once.
       const counted = new Set<string>();
+      // Lines share their order and their item: each is read once.
+      const reads = new Map<string, Promise<SemanticRecordDto>>();
+      const once = (key: RecordKey) => {
+        const known = reads.get(key.recordId) ?? read(view, company, key);
+        reads.set(key.recordId, known);
+        return known;
+      };
       for (const bound of bounds) {
         const named = bound.recordLine
           ? (
@@ -284,7 +295,7 @@ export function recordOrderedRead(queries: Queries) {
               ...(bound.item ? [bound.item.relationId] : []),
             ],
           );
-          const order = await read(view, company, {
+          const order = await once({
             entityId: bound.orderEntityId,
             recordId: target(line, bound.parentRelationId) ?? unavailable(),
           });
@@ -300,10 +311,7 @@ export function recordOrderedRead(queries: Queries) {
             bound.item &&
             itemId &&
             cell(
-              await read(view, company, {
-                entityId: bound.item.entityId,
-                recordId: itemId,
-              }),
+              await once({ entityId: bound.item.entityId, recordId: itemId }),
               bound.item.policyFieldId,
             ) === bound.item.stockedOptionId
           )
@@ -336,7 +344,11 @@ export function recordOrderedRead(queries: Queries) {
           if (fact === 'stocked') stocked += 1;
           else if (fact === 'withoutAmount') withoutAmount += 1;
           else if (fact.here)
-            billed.push({ ...fact.line, billed: money(fact.units, SCALE) });
+            billed.push({
+              ...fact.line,
+              billed: money(fact.units, SCALE),
+              ...(fact.otherCurrency && { otherCurrency: true as const }),
+            });
           else {
             if (fact.elsewhere) billedElsewhere += 1;
             lines.push(fact.line);

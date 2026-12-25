@@ -276,7 +276,7 @@ test(
               ]);
               assert.match(
                 (await page(JOB, job.recordId))!,
-                /1 ordered line of goods kept in stock is not in it: they cost this record when they are taken\./u,
+                /1 ordered line of goods kept in stock is not counted here: they cost this record when they are taken\./u,
               );
               await w.move(ORDER, order.recordId, 'cancel');
               assert.equal(await figures(JOB, job.recordId), null);

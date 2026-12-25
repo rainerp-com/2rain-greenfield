@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import {
   BUSINESS_DATE_FIELD_ID,
   type FormulaValidationFieldType,
@@ -192,7 +194,13 @@ export function oneOfSeveralValidationDraft(
     fieldIds.some((id) => !known.some(({ fieldId }) => fieldId === id))
   )
     throw new Error('Choose at least two fields of this record type.');
-  return validationPatch(target, fieldIds[0]!, 'atleastone', input.message, {
+  // Two rules that begin with the same field are two rules.
+  const these = createHash('sha256')
+    .update([...fieldIds].sort().join('|'))
+    .digest('hex')
+    .slice(0, 12);
+  const suffix = `atleastone_${these}`;
+  return validationPatch(target, fieldIds[0]!, suffix, input.message, {
     schemaVersion,
     kind: 'any',
     terms: fieldIds.map((fieldId) => ({

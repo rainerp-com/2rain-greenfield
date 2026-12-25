@@ -233,7 +233,7 @@ test('posted and ordered are never one figure without a name, and nothing is tol
   assert.deepEqual(billed.rows, [['CAD', '110.00', '0.00', '110.00']]);
   assert.ok(
     billed.notes.includes(
-      'Grinding, Order 1: ordered 120.00, billed 110.00 CAD, 10.00 less. The bill counts, what was ordered no longer does.',
+      'Grinding, Order 1: ordered 120.00, billed 110.00 CAD, 10.00 less. The bill counts, what was ordered no longer does. If the other 10.00 is still to be billed, it is not in this figure.',
     ),
   );
   for (const [answer, cost] of [
@@ -249,6 +249,45 @@ test('posted and ordered are never one figure without a name, and nothing is tol
       'a hidden cost was told by what is ordered',
     );
   }
+});
+
+const NOTHING_LEFT = 'Nothing is ordered for this record that is not billed.';
+const told = (more: Json, cost?: string) =>
+  orderedWords(
+    { ...ready, totals: [], lines: [], ...more } as never,
+    posted(cost),
+  );
+
+test('a bill for a part never reads as if nothing more were to come', () => {
+  const half = told({ billed: [{ ...line, billed: '60.00' }] }, '60.00');
+  assert.deepEqual(half.rows, [['CAD', '60.00', '0.00', '60.00']]);
+  assert.deepEqual(
+    half.notes,
+    [
+      'Grinding, Order 1: ordered 120.00, billed 60.00 CAD, 60.00 less. The bill counts, what was ordered no longer does. If the other 60.00 is still to be billed, it is not in this figure.',
+    ],
+    'the page says that nothing is to come while 60.00 may be',
+  );
+  for (const billed of ['120.00', '135.00'])
+    assert.equal(
+      told({ billed: [{ ...line, billed }] }, billed).notes[0],
+      NOTHING_LEFT,
+    );
+  assert.deepEqual(told({}).notes, [NOTHING_LEFT]);
+  // Billed in dollars of another country: no amount is made up for it.
+  const other = { ...line, billed: '0.00', otherCurrency: true };
+  assert.deepEqual(told({ billed: [other] }).notes, [
+    'Grinding, Order 1: ordered 120.00 CAD, billed in another currency, so the two are not compared. The bill counts, what was ordered no longer does.',
+  ]);
+});
+
+test('what the page cannot count is said, and never that nothing is ordered', () => {
+  assert.deepEqual(told({ withoutAmount: 1 }).notes, [
+    '1 ordered line has no amount and is not counted here.',
+  ]);
+  assert.deepEqual(told({ stocked: 2 }).notes, [
+    '2 ordered lines of goods kept in stock are not counted here: they cost this record when they are taken.',
+  ]);
 });
 
 test('without the right to one list the figure is made of, or with only their own of it, nothing is read and nothing told', async () => {

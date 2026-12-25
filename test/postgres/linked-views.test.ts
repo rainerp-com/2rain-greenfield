@@ -101,8 +101,12 @@ test('lists cut by the record their rows link to', async (t) => {
       const open = await add(JOB, 'Job open');
       await move(JOB, open, 'open');
       const todo = { [PROGRESS]: TODO };
-      await add(TASK, 'Drain', todo, { [TASK_JOB]: open });
       await add(TASK, 'Weld', todo, { [TASK_JOB]: draft });
+      // Empty by its condition alone: that is not "no records yet".
+      const cut = await page(TASK, OPEN_TASKS);
+      assert.match(cut.body, /No records match this view\./u);
+      assert.doesNotMatch(cut.body, /No records yet/u);
+      await add(TASK, 'Drain', todo, { [TASK_JOB]: open });
       await add(TASK, 'Sweep the floor', todo);
       await add(TASK, 'Measure', { [PROGRESS]: DONE }, { [TASK_JOB]: open });
       const all = ['Drain', 'Weld', 'Sweep the floor', 'Measure'];

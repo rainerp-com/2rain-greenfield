@@ -47,7 +47,7 @@ export function orderedWords(
       rows: [],
       open: [],
       notes: [
-        'More is ordered for this record than this page adds up, so no figure of it is shown. The posted cost above is whole.',
+        'This record, or what is ordered for it, has more lines than this page adds up, so no figure of it is shown. The posted cost above is whole.',
       ],
     };
   const amountIn = (
@@ -69,16 +69,36 @@ export function orderedWords(
         : []),
     ]),
   ].sort();
+  /** Every ordered line is counted here and billed in full. */
+  const whole =
+    !ordered.withoutAmount &&
+    !ordered.stocked &&
+    ordered.billed.every(
+      ({ amount, billed, otherCurrency }) =>
+        !otherCurrency && decimalUnits(billed) >= decimalUnits(amount),
+    );
   const notes = [
     ...ordered.billed.map((line) => {
       const more = decimalUnits(line.billed) - decimalUnits(line.amount);
+      if (line.otherCurrency)
+        return `${lineName(line)}: ordered ${line.amount} ${line.currency}, billed ${
+          decimalUnits(line.billed) === 0n
+            ? ''
+            : `${line.billed} ${line.currency} and more `
+        }in another currency, so the two are not compared. The bill counts, what was ordered no longer does.`;
+      const less = more < 0n && combined([line.amount], [line.billed]);
       return `${lineName(line)}: ordered ${line.amount}, billed ${line.billed} ${line.currency}${
         more === 0n
           ? ''
           : more > 0n
             ? `, ${combined([line.billed], [line.amount])} more`
-            : `, ${combined([line.amount], [line.billed])} less`
-      }. The bill counts, what was ordered no longer does.`;
+            : `, ${String(less)} less`
+      }. The bill counts, what was ordered no longer does.${
+        // A cheaper bill or a bill for a part: the amounts do not say which.
+        less
+          ? ` If the other ${less} is still to be billed, it is not in this figure.`
+          : ''
+      }`;
     }),
     ...(ordered.billedElsewhere
       ? [
@@ -87,12 +107,12 @@ export function orderedWords(
       : []),
     ...(ordered.withoutAmount
       ? [
-          `${String(ordered.withoutAmount)} ordered ${ordered.withoutAmount === 1 ? 'line has' : 'lines have'} no amount and ${ordered.withoutAmount === 1 ? 'is' : 'are'} not in it.`,
+          `${String(ordered.withoutAmount)} ordered ${ordered.withoutAmount === 1 ? 'line has' : 'lines have'} no amount and ${ordered.withoutAmount === 1 ? 'is' : 'are'} not counted here.`,
         ]
       : []),
     ...(ordered.stocked
       ? [
-          `${String(ordered.stocked)} ordered ${ordered.stocked === 1 ? 'line' : 'lines'} of goods kept in stock ${ordered.stocked === 1 ? 'is' : 'are'} not in it: they cost this record when they are taken.`,
+          `${String(ordered.stocked)} ordered ${ordered.stocked === 1 ? 'line' : 'lines'} of goods kept in stock ${ordered.stocked === 1 ? 'is' : 'are'} not counted here: they cost this record when they are taken.`,
         ]
       : []),
   ];
@@ -111,7 +131,9 @@ export function orderedWords(
         ? [
             'What is ordered is not posted and is in no margin on this page. An issued bill for an ordered line takes its place.',
           ]
-        : ['Nothing is ordered for this record that is not billed.']),
+        : whole
+          ? ['Nothing is ordered for this record that is not billed.']
+          : []),
       ...notes,
     ],
   };

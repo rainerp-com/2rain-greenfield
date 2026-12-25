@@ -1361,7 +1361,13 @@ function collectionSwitcher(context: SurfaceComponentContext) {
       if (state) {
         const view = list.list?.views.find((v) => v.viewId === state.viewId);
         const compatible =
-          view && !view.before && !view.open && !view.supply && !view.band;
+          view &&
+          !view.before &&
+          !view.open &&
+          !view.supply &&
+          !view.band &&
+          // SMALL-GAPS-271: these pages do not read linked records.
+          (s === list || !view.linked?.length);
         if (compatible) params.set('view', view.viewId);
         if (
           s.board &&
@@ -1526,6 +1532,7 @@ function declaredListBase(context: SurfaceComponentContext): URLSearchParams {
 function viewIsUnfiltered(view: SurfaceList['views'][number]): boolean {
   return (
     view.filters.length === 0 &&
+    !view.linked?.length &&
     !view.open &&
     !view.before &&
     !view.band &&

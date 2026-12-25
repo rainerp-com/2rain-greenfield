@@ -8,6 +8,7 @@ import type { VersionedNormalizedApplicationPackage } from '../../canonical-mode
 import {
   synthesizeLiteralRows,
   synthesizeRelatedRows,
+  MAXIMUM_WIDER_ROWS,
   synthesizeWiderRows,
 } from './formula-validation-examples.js';
 import {
@@ -284,6 +285,11 @@ export function compileLiteralFormulaRules(
           revision.fields,
           VERIFICATION_BUSINESS_DATE,
           allowedTexts,
+          // Each is tried against every linked record: no more than before.
+          Math.max(
+            rows.length,
+            MAXIMUM_WIDER_ROWS / Math.max(1, fixtures.length),
+          ),
         ),
       );
     if (!proved)

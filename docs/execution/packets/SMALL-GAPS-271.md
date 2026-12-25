@@ -17,7 +17,7 @@ Branch `packet/SMALL-GAPS-271` from `origin/packet/BATCH-270` b07ff7aaa. PROOF-2
 | bill of 135.00 drafted | 0.00 | 120.00 | 120.00 |
 | bill issued | 135.00 | 0.00 | 135.00 ("15.00 more") |
 | bill void | 0.00 | 120.00 | 120.00 |
-| bill of 110.00 issued | 110.00 | 0.00 | 110.00 ("10.00 less") |
+| bill of 110.00 issued | 110.00 | 0.00 | 110.00 ("10.00 less", and that the rest may still come) |
 
 Second trade: an assembly with 80.50 and 19.50 ordered straight for it (100.00; the first billed: 80.50, 19.50, 100.00). Nothing is posted or stored; margins on the page stay what is posted.
 
@@ -44,7 +44,10 @@ GATES
 ## Not verified, and limits
 - The full CI. Six architecture tests fail in this sandbox and on the untouched base alike (four need Docker, two a user that is not root).
 - Views go by stage or choice only, two conditions at most; Calendar, Map, Board and the assistant's own list reading do not offer such a view.
-- A bill for a part of an ordered line takes the whole line's place; the page shows the difference in words and drafts no line for it (the 18.00 and 12.00 of S33). Goods kept in stock are left out and counted in a note. The table of linked records shows posted cost only.
+- A bill for a part of an ordered line takes the whole line's place: 60.00 billed of 120.00 reads "60.00 less ... If the other 60.00 is still to be billed, it is not in this figure", never that nothing is ordered; the amounts do not say which case it is. No line is drafted for a difference (the 18.00 and 12.00 of S33). A bill in another currency is said, not compared.
+- A standing bill that posted no cost on the record (issued before its type posted, or brought in as an opening bill) still takes the order's place; a bill type whose lines have no cost link is not looked at. Goods kept in stock are left out and counted in a note. The table of linked records shows posted cost only.
+- Speed is not measured: up to 100 ordered lines are read one by one, each order and item once. A record with more than 100 lines of its own is told it is too many.
+- A view by a stage the linked list does not show yet adds that stage to the linked list's own query; the approver is not told. That Board, Calendar and Map open without such a view's tab has no test of its own. "Own records only" on a linked list or on bills is proved without a database.
 - "At least one" does not take yes/no fields.
 
 ## Test it yourself

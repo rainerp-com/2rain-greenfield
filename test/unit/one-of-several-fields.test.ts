@@ -88,6 +88,12 @@ test('the form and the assistant propose the same rule, and the approver reads i
     );
   assert.throws(() => form([serial!]), /Choose at least two fields/u);
   const patch = form([serial!, plate!]);
+  // Another rule may begin with the same field.
+  const colour = field(`${MACHINE}_colour`);
+  const ids = [patch, form([serial!, colour]), form([plate!, serial!])].map(
+    (made) => (made as { rule: { ruleId: string } }).rule.ruleId,
+  );
+  assert.equal(new Set(ids).size, 3);
   let asked = 0;
   const answers = [
     {
