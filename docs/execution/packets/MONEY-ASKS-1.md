@@ -7,7 +7,7 @@ Branch `packet/MONEY-ASKS-1` from `50bda0f31` (batch 270 before its merge). PROO
 ## Claims
 
 **(a) Deposit** (rule J; ruling in review round 2).
-1. Before the yes the review shows what the record bills and what is held for it with this: "comes to CAD 150.00. With this CAD 300.00 is held for it, CAD 150.00 more than it bills." Nothing is refused, the person decides, and what went above is written down with the hold, also where nobody is asked (a step, a workflow).
+1. Before the yes the review shows what the record bills and what is held for it with this: "comes to CAD 150.00. With this CAD 300.00 is held for it, CAD 150.00 more than it bills." Nothing is refused, the person decides. What went above is written down with the hold, also where nobody is asked (a step, a workflow), and stands on its page.
 2. What a record bills is what its release bills at an agreed amount: the lines a "Bill lines" button bills, whole or in shares, of the record and of live records linked to it. Work let go by a void counts nothing. Money held and used on its bill still counts as held.
 3. A company that wants the limit says so: Customize, "Deposits held: a part of the price, never more than it" (new choice, off until taken, readable by the approver; without it the release keeps its bytes). Then 10,000.01 on 10,000.00 is refused with "at most CAD 10,000.00 can be held for it"; with 1,800.00 held or used, 8,200.01 is refused and 8,200.00 goes through; two people at once never pass it together.
 4. Nothing is compared, and the review says why: no agreed amount; one not filled in; another currency; work billed by time, by what was taken or by a price rule; an invoice type with sales tax.
@@ -26,7 +26,7 @@ Branch `packet/MONEY-ASKS-1` from `50bda0f31` (batch 270 before its merge). PROO
 | 2 h at 91.00, corrected to 1 h / to 3 h | nothing to credit / 91.00 more | 91.00 / 182.00 |
 | 10 at 20.00, 3 back, 5 more | 100.00 | 140.00 (240.00 in all) |
 | 7 days at 30.00, 2 more, then 1 or 5 less | 60.00; then 30.00 or 60.00 too much, never the 210.00 | 210.00 |
-| the same week, 2 days down inside it, week 2 not billed or issued | week 2 stays 210.00; no credit asked | 150.00 |
+| the same week, 2 days down inside it; then 1 in week 2, which is issued | weeks 2, 3, 4: 210.00, 180.00, 210.00; no credit asked | 150.00 |
 | the same week, start 3 days later, week 2 issued | nothing owed, nothing to credit | 120.00 |
 | 1,000.00 and 120.00 ahead, back after 10 days | nothing to credit | 700.00 and 84.00 |
 | 40 % of 1,000.00, deposit 300.00 | 600.00; 120.00 of the deposit is free | 400.00 |
@@ -56,12 +56,12 @@ None for a deposit: the limit works only where a company switches it on. The pag
 - The worth is never guessed from a plain number or a money field: hours or a cost would refuse a rightful deposit.
 - A linked record counts in every stage it has, also "Declined": the limit is then too wide, never too narrow. Archive it to take it out.
 - With sales tax nothing is compared, and the review says so: a deposit with the tax would be refused wrongly. **For the owner:** a company whose invoices add sales tax therefore has no limit on deposits yet. Compare with the amount including tax?
-- A rent line that was let go counts as billed for at most what its own days cost now (the engine's own running total by day). Where another line bills some of the same days and others too, nobody can tell: then no amount is named, and the page says to look by hand.
+- A rent line that was let go counts as billed for at most what its own days cost now (the engine's own running total by day). Another bill is for the days it is PRINTED for, also when it corrects earlier ones. Where the printed days overlap in part nobody can tell: nothing is drafted and the page says why; what the other bills are surely too high is still said and can be credited.
 - Whether held money is a part of the price is never worked out from the design (a Return, a stage): the company says it, on that kind of held money.
 - A change of the lines after a hold is not asked again.
 
 ## Not in it
 The built-in sales invoice's own Void. The reason in the change list of HISTORY-1 (it stands in the change document's metadata and on the page). A line-by-line choice: the brief asks for the whole invoice.
 
-Known limits. Two old refusals of the rent engine after a rule was changed still say "void" for an invoice that is void already. Lists of holds that cross may deadlock; one is rolled back.
+Known limits. A meter reading that was let go counts as it was billed; if that reading is corrected down later, the difference reads as too much (no days to count it by). A record with drafts only and none issued, whose sum is too high, now leaves "nothing" open for a merge where it said "credit" (`charge-so-far.ts`): no invoice stands that could be credited. Two old refusals of the rent engine after a rule was changed still say "void" for an invoice that is void already. Lists of holds that cross may deadlock; one is rolled back.
 

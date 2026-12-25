@@ -248,26 +248,76 @@ test(
         );
         says((await on.prepare()).shown, 'Nothing new to charge.');
 
-        // Week 2 is invoiced already: nothing of it is to credit for week 1. Two
-        // days of week 2 itself still are: 60.00, less the 30.00 of day 15.
-        const both = await waived('Both weeks');
-        await both.on.elapsed(14 * DAY + HOUR);
-        await both.on.generate();
-        const second = (await ready.standing(both.on)).find(
-          (l) => l.line !== both.line.line,
-        )!;
-        assert.equal(second.cents, '21000');
-        await books.issue(second, '2026-05-18', '210');
-        await steps.down(both.on, at(2), at(4));
-        assert.doesNotMatch(
-          words(await both.on.get()),
-          GIVEN_BACK,
-          'waived days are asked back from the invoice that stands',
-        );
-        await steps.down(both.on, at(9), at(11));
+        // Week 2 is invoiced already, and then a day of it was down too. Bill 3
+        // is 18 days, 540.00, less 150.00 and 210.00; bill 4 is a whole week.
+        // The same where no day of week 1 was down: 210.00 is waived.
+        const weekly = async (name: string, down: boolean) => {
+          const { on, line } = await waived(name);
+          /** The bill of that week, made on its last day and issued. */
+          const week = async (of: number, cents: string, why = name) => {
+            await on.elapsed(of * 7 * DAY + HOUR);
+            await on.generate();
+            const made = (await on.lines()).at(-1)!;
+            assert.equal(made.cents, cents, why);
+            const dated = new Date(Date.UTC(2026, 4, 4 + of * 7));
+            await books.issue(
+              made,
+              dated.toISOString().slice(0, 10),
+              String(Number(cents) / 100),
+            );
+            return made;
+          };
+          const second = await week(2, '21000');
+          if (down) await steps.down(on, at(2), at(4));
+          assert.doesNotMatch(
+            words(await on.get()),
+            GIVEN_BACK,
+            'waived days are asked back from the invoice that stands',
+          );
+          await steps.down(on, at(9), at(10));
+          await week(3, '18000');
+          await week(
+            4,
+            '21000',
+            'the waived days came off the bill after next',
+          );
+          assert.doesNotMatch(words(await on.get()), /cannot be worked out/u);
+          return { on, line, second };
+        };
+        await weekly('No day down in week 1', false);
+        const { on: both, second } = await weekly('Both weeks', true);
+
+        // FIXTURE: a bill printed for days of the waived week and of the next.
+        // Nobody can tell what is left, so nothing is drafted, in words.
+        const client = await pool.connect();
+        try {
+          await client.query('SET session_replication_role = replica');
+          await client.query(
+            'UPDATE platform.billing_charge_lines SET period_start=$2, covers=NULL WHERE line_id=$1',
+            [second.line, at(5)],
+          );
+        } finally {
+          await client.query('RESET session_replication_role');
+          client.release();
+        }
+        await both.elapsed(35 * DAY + HOUR);
+        const before = (await cents(both)).length;
         assert.match(
-          words(await both.on.get()),
-          /Billed 30\.00 more than the time costs so far/u,
+          await both.generate(),
+          /What is left to bill cannot be worked out, so nothing is drafted/u,
+        );
+        assert.equal(
+          (await cents(both)).length,
+          before,
+          'something was drafted although nobody can tell what is left',
+        );
+        // What is surely too much is still said: 13 days are 390.00, and the
+        // three bills that stand are 600.00.
+        await steps.down(both, at(14), at(34));
+        assert.match(
+          words(await both.get()),
+          /Billed 210\.00 more than the time costs so far/u,
+          'too much on the bills that stand is hidden',
         );
       },
       { onTestClock: true },

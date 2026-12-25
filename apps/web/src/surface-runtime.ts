@@ -198,6 +198,7 @@ import { hostedCaptureAmount } from '../../../packages/runtime/src/hosted-card.j
 import { hostedBindings, hostedReviewReason } from './hosted-card.js';
 import type { HostedCardGateway } from '../../../packages/runtime/src/hosted-card.js';
 import {
+  isHeldMoney,
   isOpenItemIssue,
   isOpenItemTargetIssue,
   OPEN_ITEM_APPLY_CAPABILITY,
@@ -558,6 +559,7 @@ import {
   type SurfaceRelationPickerOption,
   type SurfaceRelationPickerState,
   formFieldLabels,
+  heldAbovePanel,
   letGoPanel,
   voidDueHtml,
   voidQuestionHtml,
@@ -5605,6 +5607,11 @@ async function itemVoidPanels(
         })
       : '<section class="panel" aria-label="Void"><h2>Void</h2><p>Why this was voided cannot be shown now. Try again.</p></section>';
   }
+  if (own && isHeldMoney(own.item))
+    html += await read
+      .heldAbove(view, company, record)
+      .then(heldAbovePanel)
+      .catch(() => heldAbovePanel(undefined));
   const letGo = await read.letGo(view, company, record).catch(() => undefined);
   return (
     html +

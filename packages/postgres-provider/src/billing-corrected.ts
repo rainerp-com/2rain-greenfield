@@ -15,7 +15,10 @@ import {
   type BillingPlan,
 } from '../../canonical-model/src/billing.js';
 import { BillingReviewRefusal } from '../../canonical-model/src/billing-evidence.js';
-import type { ChargeBalance } from '../../canonical-model/src/charge-balance.js';
+import {
+  owedOf,
+  type ChargeBalance,
+} from '../../canonical-model/src/charge-balance.js';
 import type { LetGoLine } from '../../canonical-model/src/let-go.js';
 import type { SurfaceComposition } from '../../canonical-model/src/schemas.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
@@ -419,12 +422,14 @@ export async function chargeBalance(
     // cost now, and nothing above that is anybody's to give back.
     const free: LetGoLine[] = [];
     let letGo = 0n;
+    let untold = false;
     for (const line of lines) {
       let billed = BigInt(line.cents);
       if (line.letGo) {
         const counts = waived?.get(line.lineId ?? '');
-        if (counts === null) return unknown(WAIVED_UNTOLD_WHY);
-        if (counts !== undefined && counts < billed) billed = counts;
+        // Not told: as nothing, so that only what is surely too much is said.
+        untold ||= counts === null;
+        if (counts !== undefined) billed = counts ?? 0n;
         letGo += billed;
         free.push(line.letGo);
       }
@@ -442,13 +447,16 @@ export async function chargeBalance(
       if (more > 0n) next += more;
       else above -= more;
     }
-    return {
+    const balance = {
       ...known,
       cost: cents,
       next: String(next),
       ...(free.length && { letGo: { cents: String(letGo), lines: free } }),
       ...(givesBack && { drafts: String(above > 0n ? above : 0n) }),
     };
+    return untold && owedOf(balance).owed >= 0n
+      ? unknown(WAIVED_UNTOLD_WHY)
+      : balance;
   } catch (error) {
     return unknown(
       error instanceof BillingReviewRefusal

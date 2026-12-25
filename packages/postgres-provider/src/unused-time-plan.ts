@@ -54,10 +54,7 @@ import {
 } from './billing-generate.js';
 import { billingPlansIn } from './billing-quote.js';
 import { unknownCoveragePlans } from '../../canonical-model/src/billing-charge-set.js';
-import {
-  nothingToCredit,
-  WAIVED_UNTOLD,
-} from '../../canonical-model/src/let-go.js';
+import { nothingToCredit } from '../../canonical-model/src/let-go.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { readsOnHeldConnection } from './request-context.js';
 import {
@@ -366,8 +363,6 @@ export async function planUnusedTime(
   const unused = reviews.flatMap((review) =>
     review.unused ? [{ review, ...review.unused }] : [],
   );
-  if (reviews.some((review) => review.untold))
-    return refusedBecause(WAIVED_UNTOLD);
   // MONEY-ASKS-1: what was too much on invoices that were let go.
   const waived = reviews.flatMap((review) => review.waivedLess);
   const freed: UnusedTimePlan['notes'] = waived.length

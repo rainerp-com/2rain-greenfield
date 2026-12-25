@@ -542,6 +542,7 @@ function waivedNow(
       : () => 0n,
     through,
     begun && (end === null || instant(end) > through),
+    advanceComponentIds(plan),
   );
 }
 /** HIRE-CORRECT-1: the whole service in one quote, by the calculation that

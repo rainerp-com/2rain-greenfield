@@ -50,8 +50,9 @@ export interface WaivedAsk {
  * What each waived line of a price rule counts as billed: at most what its OWN
  * days cost now, less what other live lines bill for those days. Down time, a
  * later start or an earlier end inside a waived time is then nobody's to give
- * back, and the days after it cost what they cost. Null where it cannot be
- * told: no amount may be named then.
+ * back, and the days after it cost what they cost. Null where two bills are
+ * printed for some of the same days and not for others: nobody can tell how
+ * much of the other one is for the waived days.
  */
 export function waivedCounts(
   lines: readonly RentLine[],
@@ -59,26 +60,41 @@ export function waivedCounts(
   /** The time is worked out up to here, and does it go on after that? */
   through: number,
   goesOn: boolean,
+  /** The parts of the rule that are billed before their time runs. */
+  ahead: ReadonlySet<string> = new Set(),
 ): ReadonlyMap<string, bigint | null> {
   const counted = new Map<string, bigint | null>();
-  const spansOf = ({ covers, periodStart, periodEnd }: RentLine): Span[] =>
-    covers?.length
-      ? covers.map(([s, e]) => [Date.parse(s), Date.parse(e)] as const)
-      : [[Date.parse(periodStart), Date.parse(periodEnd)]];
+  // A bill that also corrects earlier ones is stored as covering every day
+  // since the start; the days it bills are those it is printed for.
+  const spansOf = ({ covers, periodStart, periodEnd }: RentLine): Span[] => {
+    const printed: Span = [Date.parse(periodStart), Date.parse(periodEnd)];
+    const own = (covers ?? []).map(([s, e]): Span => [
+      Date.parse(s),
+      Date.parse(e),
+    ]);
+    return own.length && daysWithin(own, [printed]) ? own : [printed];
+  };
   const count = (line: RentLine): bigint | null => {
     const billed = BigInt(line.cents);
-    const spans = spansOf(line);
-    // Billed ahead, and its time still runs: nothing of it is too much yet.
-    if (goesOn && spans.some(([, end]) => end > through)) return billed;
     const { componentId, occurrence } = line;
-    const running = periodKind(occurrence) === 'time';
+    const kind = periodKind(occurrence);
+    // A reading or a fee for no days: no day of it can cost less.
+    if (kind !== 'time' && kind !== 'fee') return billed;
+    const spans = spansOf(line);
+    const running = kind === 'time';
+    // Billed ahead, and its time still runs: nothing of it is too much yet.
+    if (
+      goesOn &&
+      (!running || ahead.has(componentId)) &&
+      spans.some(([, end]) => end > through)
+    )
+      return billed;
     const at = (instant: number) =>
       owed(componentId, occurrence, Math.min(instant, through));
-    let cost = 0n;
-    for (const [start, end] of running
-      ? spans
-      : [[-Infinity, through] as const]) {
-      const [from, to] = [start === -Infinity ? 0n : at(start), at(end)];
+    let cost = running ? 0n : at(through);
+    if (cost === null) return null;
+    for (const [start, end] of running ? spans : []) {
+      const [from, to] = [at(start), at(end)];
       if (from === null || to === null) return null;
       cost += to - from;
     }
@@ -95,7 +111,6 @@ export function waivedCounts(
       const cents = other.waived
         ? counted.get(other.lineId)!
         : BigInt(other.cents);
-      // It bills other days too: nobody can say how much of it is for these.
       if (cents === null || (running && !daysWithin(theirs, spans)))
         return null;
       cost -= cents;
@@ -108,6 +123,6 @@ export function waivedCounts(
     if (line.waived) counted.set(line.lineId, count(line));
   return counted;
 }
-/** Said in place of any amount where the days cannot be priced any more. */
+/** Why nothing is drafted where it cannot be told what is left to bill. */
 export const WAIVED_UNTOLD =
-  'Some of this time was billed on an invoice that was voided and is not to be billed. What those days cost now cannot be worked out, so no amount is named: look at the bills of this record by hand.';
+  'Some of this time was billed on an invoice that was voided and is not to be billed, and another bill is for a part of the same days. What is left to bill cannot be worked out, so nothing is drafted: look at the bills of this record and bill the rest by hand, or press “Bill it again” on the voided invoice.';

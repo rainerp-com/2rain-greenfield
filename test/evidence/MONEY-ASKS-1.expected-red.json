@@ -273,13 +273,21 @@
       "original": "  const left = owed - BigInt(b.letGo?.cents ?? '0');\n",
       "replacement": "  const left = owed;\n",
       "test": {
-        "files": ["test/unit/money-asks.test.ts"]
+        "files": [
+          "test/unit/money-asks.test.ts",
+          "test/postgres/money-asks-let-go-rent.test.ts"
+        ]
       },
       "kills": [
         {
           "file": "test/unit/money-asks.test.ts",
           "name": "two months of 600.00, the first let go: nothing more is owed, and nothing by hand",
           "expected": "even"
+        },
+        {
+          "file": "test/postgres/money-asks-let-go-rent.test.ts",
+          "name": "rent corrected after \"do not bill it again\"",
+          "expected": "waived rent is asked by hand"
         }
       ]
     },
@@ -341,6 +349,48 @@
           "file": "test/postgres/money-asks-hire.test.ts",
           "name": "held money above the price, where the design does not forbid it",
           "expected": "nothing was written down"
+        }
+      ]
+    },
+    {
+      "name": "a-wide-bill-forgets-the-waived-days",
+      "claim": "A bill that also corrects an earlier one is for the days it is printed for, so the waived week still counts for what its days cost when the bill after next is made.",
+      "file": "packages/canonical-model/src/let-go.ts",
+      "original": "    return own.length && daysWithin(own, [printed]) ? own : [printed];\n",
+      "replacement": "    return own.length ? own : [printed];\n",
+      "test": {
+        "files": [
+          "test/unit/money-asks.test.ts",
+          "test/postgres/money-asks-let-go-rent.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/money-asks.test.ts",
+          "name": "a line that was let go counts for what its own days cost now, and never for more",
+          "expected": "a wide bill hides what the waived days cost"
+        },
+        {
+          "file": "test/postgres/money-asks-let-go-rent.test.ts",
+          "name": "down time inside a week that was let go is given back on no bill and no credit",
+          "expected": "the waived days came off the bill after next"
+        }
+      ]
+    },
+    {
+      "name": "nothing-told-and-billed-all-the-same",
+      "claim": "Where nobody can tell what is left to bill beside a waived bill, nothing is drafted.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "    const set = blocked ? ({ status: 'nothingDue' } as const) : asked;\n",
+      "replacement": "    const set = asked;\n",
+      "test": {
+        "files": ["test/postgres/money-asks-let-go-rent.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-let-go-rent.test.ts",
+          "name": "down time inside a week that was let go is given back on no bill and no credit",
+          "expected": "something was drafted although nobody can tell what is left"
         }
       ]
     }

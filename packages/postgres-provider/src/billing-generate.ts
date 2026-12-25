@@ -1150,7 +1150,9 @@ export async function reviewChargeBinding(
   const customerId = first.evidence.customerId;
   /** MONEY-ASKS-1: which issued lines a void left as not to be billed. They
    * count as billed for what their own days cost now, never for more: that is
-   * nobody's to give back, on no bill and on no credit. */
+   * nobody's to give back, on no bill and on no credit. Where that cannot be
+   * told they count nothing: what the other bills are too high is then sure,
+   * and what is left to bill is not, so none of it is drafted (`untold`). */
   const issuedNow = stored.lines.filter((l) => l.issued && !l.released);
   const letGo = issuedNow.length
     ? await o.onClient((client) =>
@@ -1179,9 +1181,7 @@ export async function reviewChargeBinding(
     );
   const countsAs = (line: BillingCoverageLine) => {
     const now = waived?.counted?.get(line.lineId);
-    return now === undefined || now === null || now >= BigInt(line.cents)
-      ? line.cents
-      : String(now);
+    return now === undefined ? line.cents : String(now ?? 0n);
   };
   const coverage: BillingCoverage = waived
     ? {
@@ -1191,7 +1191,9 @@ export async function reviewChargeBinding(
     : pinned;
   const untold = [...(waived?.counted?.values() ?? [])].includes(null);
   const waivedLess = pinned.lines.flatMap((line) =>
-    countsAs(line) === line.cents ? [] : (letGo.get(line.lineId) ?? []),
+    countsAs(line) === line.cents || waived?.counted?.get(line.lineId) === null
+      ? []
+      : (letGo.get(line.lineId) ?? []),
   );
   // Before any "nothing due": BATCH-251L B1.
   if (unaccountedLines(liveCoverage(coverage, current).live, plan).length)
@@ -1393,8 +1395,6 @@ export async function reviewChargeBinding(
           ({ componentId, occurrence }) =>
             componentId === line.componentId && occurrence === line.occurrence,
         ));
-    // MONEY-ASKS-1: its amounts cannot be told, so none is refused or named.
-    if (untold) settled = true;
     // HIRE-CORRECT-1: what a correction made too much is said with its amount
     // (`tooMuch`), and stops nothing that is still to bill.
     if (
@@ -1423,7 +1423,7 @@ export async function reviewChargeBinding(
         (overBilled?.goesOn ? overBilled.ended : overBilled?.cents) ?? '0',
       );
     const paused = !!reviewed.notCharged?.pauses.length;
-    const set = chargeSetOf(
+    const asked = chargeSetOf(
       due?.quote.lines ?? [],
       closed,
       coverage,
@@ -1435,6 +1435,9 @@ export async function reviewChargeBinding(
       },
       settled || waits || overBilled !== undefined,
     );
+    // MONEY-ASKS-1: more is left to bill, or it is the waived days: not told.
+    const blocked = untold && asked.status === 'draft' && !!asked.lines.length;
+    const set = blocked ? ({ status: 'nothingDue' } as const) : asked;
     if (set.status === 'refused') refused('billing.negativeDifference');
     const quantity = reviewed.evidence.bands[0]?.quantity;
     const again = invoicedForOther(plan, coverage, set, quantity);
@@ -1493,7 +1496,7 @@ export async function reviewChargeBinding(
       // After a correction one sum says what is too much, and what is owed; a
       // rule that gives time back says what it gives (CREDIT-AHEAD-1).
       overBilled:
-        (untold ? WAIVED_UNTOLD : correction.tooMuch) ??
+        correction.tooMuch ??
         (tooMuch && !corrected
           ? (paused ? overBilledByPauseWords : overBilledWords)(
               tooMuch,
@@ -1505,12 +1508,12 @@ export async function reviewChargeBinding(
                 ...unused!,
               })
             : undefined),
-      unused: unused && !untold ? { ...unused, ...back! } : undefined,
-      /** MONEY-ASKS-1: lines that were let go whose days cost less now, and
-       * whether what they cost can be told. */
+      unused: unused && { ...unused, ...back! },
+      /** MONEY-ASKS-1: lines that were let go whose days cost less now. */
       waivedLess,
-      untold,
-      byHand: correction.said.join(' ') || undefined,
+      byHand:
+        [...correction.said, ...(blocked ? [WAIVED_UNTOLD] : [])].join(' ') ||
+        undefined,
       creditDrafts: correction.creditDrafts,
       chargedAgain: chargedAgain(set.status === 'draft' ? set.lines : []),
       /** The same of each draft that stands, for the list that shows it. */
@@ -1532,7 +1535,7 @@ export async function reviewChargeBinding(
         }),
       ),
       /** There is something to do that is no charge. */
-      toDo: !!(correction.tooMuch ?? correction.said.length),
+      toDo: blocked || !!(correction.tooMuch ?? correction.said.length),
       /** The issued lines of an earlier booking of this record. */
       earlier: new Set(earlier.map((line) => line.lineId)),
       /** PAUSE-RENT-1: a credit beside down time, which no bill counts; after a

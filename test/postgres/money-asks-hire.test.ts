@@ -8,10 +8,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  EXTRA,
+  HELD,
   HIRE_STEPS,
   JOB,
   withMoneyWorld,
 } from '../helpers/money-asks-world.js';
+import { N } from '../helpers/proof-names.js';
 
 test(
   'held money above the price, where the design does not forbid it',
@@ -55,6 +58,19 @@ test(
           both,
           'nothing was written down',
         );
+        // And its page says so afterwards, with figures only for whoever may
+        // read the prices.
+        const page = () => w.page(HELD, lent.id);
+        assert.match(
+          await page(),
+          /When this was held: What that record bills/u,
+        );
+        assert.match(await page(), both);
+        await w.without(`${N}permission.${EXTRA}_read`, async () => {
+          const told = await page();
+          assert.match(told, /More was held for that record than it billed\./u);
+          assert.doesNotMatch(told, /150\.00/u, 'a hidden price was told');
+        });
 
         // Within the price nothing is said to be too much, and nothing written.
         const job = await w.priced(JOB, 'Gate', [['Gate', '1000.00']]);
@@ -64,6 +80,10 @@ test(
           /comes to CAD 1,000\.00\. With this CAD 400\.00 is held for it\./u,
         );
         assert.equal(await written(some.id), null);
+        assert.doesNotMatch(
+          await w.page(HELD, some.id),
+          /Held above the price/u,
+        );
         const more = await w.hold(await w.receive('700'), job.id, '700');
         assert.match(
           more.summary,

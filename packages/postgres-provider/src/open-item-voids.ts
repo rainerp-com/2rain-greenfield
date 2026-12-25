@@ -23,6 +23,7 @@ import {
   unitsDecimal,
 } from '../../canonical-model/src/line-stock.js';
 import { documentPressFactory } from './document-send.js';
+import { heldAboveWorth } from './held-worth.js';
 import {
   billedTo,
   cell,
@@ -82,6 +83,12 @@ export interface OpenItemVoids {
     company: string,
     recordId: string,
   ) => Promise<VoidDue>;
+  /** What was held above what its record billed, when it was held. */
+  readonly heldAbove: (
+    view: RequestRuntimeView,
+    company: string,
+    hold: { readonly entityId: string; readonly recordId: string },
+  ) => Promise<string | null>;
   /** The voided invoices that hold a record's work as not to be billed; null
    * when there are some that this person may not read. */
   readonly letGo: (
@@ -150,6 +157,8 @@ export function openItemVoids(
   };
   return {
     said,
+    heldAbove: (view, company, hold) =>
+      heldAboveWorth(pool, queries, view, company, hold),
     async due(view, entityId, company, recordId) {
       const type = voidOf(catalogOf(view), entityId);
       // Only a customer's invoice has work that is billed again.

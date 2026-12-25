@@ -51,7 +51,7 @@ import {
   parsePinnedOperationCatalog,
   type SemanticOperationResultEnvelope,
 } from '../../runtime/src/semantic-operation-gateway.js';
-import { heldWorth, heldWorthPlan } from './held-worth.js';
+import { HELD_ABOVE_WORTH, heldWorth, heldWorthPlan } from './held-worth.js';
 import { writeOwnMove } from './record-holds.js';
 import {
   registeredQueryFromPinnedView,
@@ -1735,7 +1735,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       );
     return {
       said: sayFor([answer.said], told)[0]!.text,
-      above: answer.above ? answer.said.text : null,
+      above: answer.above,
     };
   }
 
@@ -3249,7 +3249,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         ...applied.metadata,
         source: end.recordId,
         sourceRevision: String(applied.revision),
-        ...(above && { heldAboveWorth: above }),
+        ...(above && { [HELD_ABOVE_WORTH]: above }),
       },
     };
   }

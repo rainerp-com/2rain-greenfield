@@ -16,6 +16,7 @@ import { balanceWords } from '../../packages/canonical-model/src/charge-balance.
 import {
   nothingToCredit,
   waivedCounts,
+  type RentLine,
 } from '../../packages/canonical-model/src/let-go.js';
 import {
   BillAgainArguments,
@@ -324,7 +325,7 @@ test('a line that was let go counts for what its own days cost now, and never fo
     to: number,
     cents: number,
     waived = false,
-  ) => ({
+  ): RentLine => ({
     lineId,
     componentId: 'time',
     occurrence: '["time","b"]',
@@ -348,7 +349,8 @@ test('a line that was let go counts for what its own days cost now, and never fo
     cost: Parameters<typeof waivedCounts>[1],
     goesOn = false,
     until = through,
-  ) => Object.fromEntries(waivedCounts(lines, cost, until, goesOn));
+    ahead?: ReadonlySet<string>,
+  ) => Object.fromEntries(waivedCounts(lines, cost, until, goesOn, ahead));
   const week1 = line('w', 0, 7, 21_000, true);
   const week2 = line('l', 7, 14, 21_000);
   assert.deepEqual(counts([week1, week2], owed()), { w: 21_000n });
@@ -363,9 +365,29 @@ test('a line that was let go counts for what its own days cost now, and never fo
     counts([line('w', 7, 14, 21_000, true)], owed(), false, ends),
     { w: 0n },
   );
+  const month = line('w', 0, 28, 84_000, true);
   assert.deepEqual(
-    counts([line('w', 0, 28, 84_000, true)], owed(2), true, ends),
+    counts([month], owed(2), true, ends, new Set(['time'])),
     { w: 84_000n },
+    'time that is billed ahead still runs',
+  );
+  // Billed early because its price was reached: what it costs so far, or the
+  // page would say that the next bills are smaller by the difference.
+  assert.deepEqual(counts([month], owed(2), true, ends), { w: 12_000n });
+  // A bill that also corrects earlier ones is stored for every day since the
+  // start, but it is printed for its own week.
+  assert.deepEqual(
+    counts(
+      [week1, { ...line('l', 7, 14, 18_000), covers: [[day(0), day(14)]] }],
+      owed(2, 3),
+    ),
+    { w: 15_000n },
+    'a wide bill hides what the waived days cost',
+  );
+  // A meter reading is for no days: it stays what was billed.
+  assert.deepEqual(
+    counts([{ ...week1, occurrence: '["meter","m",1]' }], () => 0n),
+    { w: 21_000n },
   );
   // Another line for some of the same days takes its part first.
   assert.deepEqual(counts([week1, line('l', 2, 4, 1_000)], owed(2, 3)), {

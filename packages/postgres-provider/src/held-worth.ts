@@ -18,7 +18,7 @@
  * Money that was held for the record and is used on a bill of it since counts
  * as held: it is a part of the price that the customer paid ahead.
  */
-import type { PoolClient } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import {
@@ -32,13 +32,24 @@ import {
 } from '../../canonical-model/src/open-item.js';
 import { isCustomerInvoice } from '../../canonical-model/src/open-item-void.js';
 import { CanonicalIdSchema } from '../../canonical-model/src/schemas.js';
-import type { PressSentence } from '../../runtime/src/press-notes.js';
-import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import {
+  readableRecordTypes,
+  type PressSentence,
+} from '../../runtime/src/press-notes.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
-import { registeredSemanticQueryFromPinnedView } from '../../runtime/src/semantic-query-gateway.js';
+import {
+  registeredSemanticQueryFromPinnedView,
+  type SemanticQueryGateway,
+} from '../../runtime/src/semantic-query-gateway.js';
 import { creditAmountText } from '../../canonical-model/src/credit-limit.js';
 import { billingPlansIn } from './billing-quote.js';
+import { storageOf } from './charge-so-far.js';
 import { letGoLines } from './let-go.js';
+import { withTrustedRequestRead } from './request-context.js';
 import { invoiceTypesOf } from './docgen-open-drafts.js';
 import {
   fulfillmentTable,
@@ -295,8 +306,44 @@ export interface HeldWorthAnswer {
   readonly refused: PressSentence | null;
   /** What the review says when it may. */
   readonly said: PressSentence;
-  /** It goes above the price, which the design does not forbid. */
-  readonly above: boolean;
+  /** The figures, where it goes above the price and the design does not forbid
+   * that: written down with the hold, and told on its page. */
+  readonly above: string | null;
+}
+
+/** Where a hold above the price keeps those figures: in what its issue says of
+ * itself. */
+export const HELD_ABOVE_WORTH = 'heldAboveWorth';
+
+/** What was said when a hold went above what its record billed, for one who
+ * already read the hold; without figures for whoever may not read them all. */
+export async function heldAboveWorth(
+  pool: Pool,
+  queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
+  view: View,
+  company: string,
+  hold: { readonly entityId: string; readonly recordId: string },
+): Promise<string | null> {
+  const { rows } = await withTrustedRequestRead(
+    pool,
+    trustedContextForRequestRuntimeView(view),
+    (client) =>
+      client.query<{ said: string }>(
+        `SELECT i.metadata->$3->>'value' AS said FROM platform.trust_business_change_documents d
+           JOIN platform.trust_action_invocations i USING (tenant_id,environment_id,invocation_id)
+          WHERE d.record_type=$1 AND d.record_id=$2 AND d.invocation_outcome='SUCCEEDED'
+            AND i.metadata ? $3 AND i.metadata#>>'{legalEntityId,value}'=$4 ORDER BY d.revision LIMIT 1`,
+        [hold.entityId, hold.recordId, HELD_ABOVE_WORTH, company],
+      ),
+  );
+  if (!rows[0]) return null;
+  const about =
+    heldWorthPlan(view, await storageOf(pool, view), hold.entityId)?.reads ??
+    [];
+  const told = await readableRecordTypes(view, queries, company, about);
+  return about.length && about.every((one) => told.has(one))
+    ? rows[0].said
+    : 'More was held for that record than it billed. You may not read all of those amounts; ask someone who may.';
 }
 
 /** What the record this draft names bills, beside what is held for it with
@@ -342,7 +389,7 @@ export async function heldWorth(
     return {
       refused: null,
       said: { text: said, plain: said, about: [] },
-      above: false,
+      above: null,
     };
   };
   if (plan.unknown) return notCompared(plan.unknown);
@@ -477,17 +524,19 @@ export async function heldWorth(
     (used
       ? `${held ? ' and' : ', and'} ${money(used)} that was held for it is used on its bills`
       : '');
-  if (now > possible && !plan.partOfPrice)
+  if (now > possible && !plan.partOfPrice) {
+    const above = `${bills}${already}. With this ${money(held + used + now)} is held for it, ${money(now - possible)} more than it bills.`;
     return {
       refused: null,
       said: {
-        text: `${bills}${already}. With this ${money(held + used + now)} is held for it, ${money(now - possible)} more than it bills. If that is not meant, change the amount first.`,
+        text: `${above} If that is not meant, change the amount first.`,
         plain:
           'With this, more is held for that record than it bills. You may not read all of those amounts; ask someone who may.',
         about,
       },
-      above: true,
+      above,
     };
+  }
   if (now > possible)
     return {
       refused: {
@@ -502,7 +551,7 @@ export async function heldWorth(
         about,
       },
       said: { text: '', plain: '', about: [] },
-      above: true,
+      above: null,
     };
   return {
     refused: null,
@@ -516,6 +565,6 @@ export async function heldWorth(
         'This is within what the record it is held for is worth; you may not read all of those amounts.',
       about,
     },
-    above: false,
+    above: null,
   };
 }

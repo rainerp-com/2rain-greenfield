@@ -11330,6 +11330,13 @@ export function voidSaidPanel(input: {
   return `<section class="panel" aria-label="Void" data-void-said="${said.again}"><h2>Void</h2><p>${escapeHtml(voidSaidWords(said))}</p>${undone}${mark}</section>`;
 }
 
+/** On the page of money held above what its record billed; undefined: whether
+ * it was cannot be read now. */
+export const heldAbovePanel = (said: string | null | undefined): string =>
+  said === null
+    ? ''
+    : `<section class="panel" aria-label="Held above the price" data-held-above><h2>Held above the price</h2><p>${escapeHtml(said === undefined ? 'What was said when this was held cannot be shown now. Try again.' : `When this was held: ${said}`)}</p></section>`;
+
 /** On the page of the record whose work it was. */
 export function letGoPanel(
   /** Null: there is some that this person may not read; undefined: not read. */
