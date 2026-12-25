@@ -2,8 +2,9 @@ import { MOVE_APPROVAL_REQUIRED } from '../../../packages/canonical-model/src/mo
 import {
   dayInMonth,
   monthsOn,
-  monthOf,
-  versionFor,
+  spokenVersions,
+  stopOf,
+  undoneMonths,
   type RepeatedJournal,
   type RepeatMonth,
   type RepeatVersion,
@@ -151,10 +152,6 @@ export const lineWords = (journal: RepeatedJournal) =>
       `${line.account} ${line.side === 'D' ? 'debit' : 'credit'} ${moneyText(line.amount.includes('.') ? line.amount.replace(/\.(\d)$/u, '.$10') : `${line.amount}.00`)}`,
   );
 
-/** The version that speaks now, or the first one before it begins. */
-export const speaking = (repeat: RepeatingJournal, today: string) =>
-  versionFor(repeat.versions, monthOf(today)) ?? repeat.versions[0]!;
-
 /** What it is called: its memo, or its accounts. */
 export function repeatName(repeat: RepeatingJournal): string {
   const journal = [...repeat.versions]
@@ -163,11 +160,15 @@ export function repeatName(repeat: RepeatingJournal): string {
   return journal?.memo || (journal ? lineWords(journal).join(', ') : 'Journal');
 }
 
-/** What is set up, one sentence for each version that still says something. */
+/** What is set up, one sentence for each version that still says something, and
+ * only for the months it still speaks for: a later one took the others. */
 export function setUpWords(versions: readonly RepeatVersion[]): string[] {
-  return versions.map((version) => {
-    if (!version.journal || version.until === null)
-      return `Stopped from ${monthWords(version.from)} on.`;
+  return spokenVersions(versions).map((version) => {
+    const through = version.through && monthWords(version.through);
+    if (!version.journal)
+      return through
+        ? `Stopped from ${monthWords(version.from)} to ${through}.`
+        : `Stopped from ${monthWords(version.from)} on.`;
     const day =
       version.day > 28
         ? `the ${String(version.day)}th, or the last day of a shorter month`.replace(
@@ -175,9 +176,81 @@ export function setUpWords(versions: readonly RepeatVersion[]): string[] {
             '31st',
           )
         : `day ${String(version.day)}`;
-    return `${version.version === 1 ? 'From' : 'Changed from'} ${monthWords(version.from)} to ${monthWords(version.until)}, on ${day} of each month: ${movedBy(version.journal)}.`;
+    return `${version.version === 1 ? 'From' : 'Changed from'} ${monthWords(version.from)} to ${through!}, on ${day} of each month: ${movedBy(version.journal)}.`;
   });
 }
+
+/** What a change undoes, a heading and one sentence for each month; empty when
+ * it undoes nothing that was set up. A person says yes to it once more. */
+export function undoneWords(
+  versions: readonly RepeatVersion[],
+  next: RepeatVersion,
+): string[] {
+  const undone = undoneMonths(versions, next);
+  if (!undone.length) return [];
+  const words = (one: (typeof undone)[number]['is'], month: string) =>
+    one
+      ? `${movedBy(one.journal)} on ${dayWords(dayInMonth(month, one.day))}`
+      : 'nothing';
+  const again = undone.find((u) => u.was === null);
+  const stop = again && stopOf(versions, again.month);
+  return [
+    ...(stop
+      ? [
+          `It is stopped from ${monthWords(stop.from)} on. This change starts it again.`,
+        ]
+      : []),
+    ...undone.map(({ month, was, is }) => {
+      const [before, after] = [words(was, month), words(is, month)];
+      return `${monthWords(month)}: ${was ? `${before} as it is set up` : 'stopped as it is set up'}, ${
+        before === after && was && is
+          ? `the same sum with other words or lines (${[is.journal.memo, ...lineWords(is.journal)].filter(Boolean).join(', ')})`
+          : after
+      } with this change.`;
+    }),
+  ];
+}
+
+/** The last month a change form opens with: the last one set up, or the month
+ * before a stop. None when it is stopped from the first month on. */
+export function lastMonthOf(
+  versions: readonly RepeatVersion[],
+  open: string,
+): string {
+  const spoken = spokenVersions(versions);
+  const stop = spoken.find((v) => !v.journal && v.from >= open)?.from;
+  const last = spoken.findLast(
+    (v) => v.journal && (stop === undefined || v.from < stop),
+  )?.through;
+  return last && last >= open ? last.slice(0, 7) : '';
+}
+
+/** The journal repeats already: it was set up from this draft, or made it. One
+ * that has ended is not named. */
+export const repeatsAlready = (
+  all: RepeatingJournals,
+  draftId: string,
+  /** The set-up this very form makes. */
+  own?: string,
+) =>
+  all.repeats.filter(
+    (repeat) =>
+      repeat.repeatId !== own &&
+      (repeat.next !== null || repeat.months.some((m) => m.state === 'due')) &&
+      (repeat.source === draftId ||
+        repeat.months.some((m) => m.draftId === draftId)),
+  );
+
+/** Months that lie before the books start, in one sentence for each journal. */
+export const beforeWords = (all: RepeatingJournals) =>
+  all.repeats.flatMap((repeat) => {
+    const months = repeat.months.filter((m) => m.state === 'before');
+    if (!months.length) return [];
+    const [first, last] = [months[0]!, months.at(-1)!];
+    return [
+      `${repeatName(repeat)}: ${monthWords(first.month)}${months.length > 1 ? ` to ${monthWords(last.month)} (${String(months.length)} months)` : ''}. ${all.booksStart ? `The books start on ${dayWords(all.booksStart)}` : 'The books have not started yet'}, so no journal is made.`,
+    ];
+  });
 
 export const dueMonths = (all: RepeatingJournals) =>
   all.repeats
@@ -280,7 +353,11 @@ export function cannotRepeat(found: JournalToRepeat): string | null {
 }
 
 /** The ledger's refusal of a set-up or of one month, in words. */
-export function repeatRefusal(error: unknown, month?: string): string {
+export function repeatRefusal(
+  error: unknown,
+  month?: string,
+  changing = false,
+): string {
   const said = error instanceof Error ? error.message : '';
   const [, name = '', detail = ''] =
     /\bledger\.([A-Za-z]+)(?:: (.+))?$/u.exec(said) ?? [];
@@ -294,7 +371,7 @@ export function repeatRefusal(error: unknown, month?: string): string {
     case 'repeatNotDue':
       return 'Its day has not come yet.';
     case 'repeatAccount':
-      return `There is no active account ${detail} in this company. Correct the account on the journal first.`;
+      return `There is no active account ${detail} in this company. ${changing ? 'A change keeps the accounts: stop this one, and set up a new one from a journal with the right account.' : 'Correct the account on the journal first.'}`;
     case 'repeatAmount':
       return 'An amount has more decimal places than the currency, or is 0.';
     case 'repeatUnbalanced':
@@ -379,6 +456,16 @@ export function sumWords(
     .join(' and ');
 }
 
+const AFTER_TODAY =
+  'the payment date is after today. Choose today or an earlier day, or pay on that day.';
+/** What is wrong with the day a person typed, or null. */
+export const payDateProblem = (day: string | undefined, today: string) =>
+  !isDay(day)
+    ? 'Give the payment date first.'
+    : day > today
+      ? `Nothing was paid: ${AFTER_TODAY}`
+      : null;
+
 /** Why nothing was paid, for a refusal of one payment of the run. */
 export function runRefusal(error: unknown): string {
   const said = error instanceof Error ? error.message : '';
@@ -390,8 +477,7 @@ export function runRefusal(error: unknown): string {
     return 'the payment date is before the books start.';
   if (/\bledger\.booksNotStarted/u.test(said))
     return 'the books of this company have not started yet.';
-  if (code === '55P03' || code === '40P01' || code === '57014')
-    return 'somebody else is posting at this moment. Try again.';
+  if (/\bopenItemPost\.forwardDate/u.test(said)) return AFTER_TODAY;
   if (code === MOVE_APPROVAL_REQUIRED)
     return 'this payment needs an approval first. Make it on its own form.';
   return (
@@ -403,7 +489,7 @@ export function runRefusal(error: unknown): string {
 // ---- The cash flow statement -------------------------------------------------
 const KINDS: readonly (readonly [string, string])[] = [
   ['customers', 'Customers and sales'],
-  ['suppliers', 'Suppliers'],
+  ['suppliers', 'Suppliers and costs owed'],
   ['costs', 'Costs paid directly'],
   ['tax', 'Sales tax'],
   ['assets', 'Equipment and other fixed assets'],
@@ -480,9 +566,15 @@ export function cashFlowTables(flow: CashFlow): CashFlowTable[] {
     };
   });
 }
-/** Entries nobody could sort, by their number. */
-export const mixedWords = (flow: CashFlow) =>
-  flow.mixed.map(
+/** Entries nobody could sort, by their number, and how many are not listed. */
+export const mixedWords = (flow: CashFlow) => [
+  ...flow.mixed.map(
     (m) =>
       `Journal entry ${m.entry} of ${m.day}: ${m.currency} ${minor(BigInt(m.amount), m.minorUnit)}`,
-  );
+  ),
+  ...(flow.mixedTotal > flow.mixed.length
+    ? [
+        `These are the first ${String(flow.mixed.length)} of ${String(flow.mixedTotal)}: ${String(flow.mixedTotal - flow.mixed.length)} more are counted above and not listed. Choose a shorter period to read them.`,
+      ]
+    : []),
+];

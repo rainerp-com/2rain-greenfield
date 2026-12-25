@@ -127,6 +127,67 @@
       ]
     },
     {
+      "name": "bm1-words-of-undone-months",
+      "claim": "The page says of each version only the months it still speaks for: no stop and no increase that a later change undid.",
+      "file": "apps/web/src/monthly-books.ts",
+      "original": "  return spokenVersions(versions).map((version) => {",
+      "replacement": "  return versions.map((one) => {\n    const version = { ...one, through: one.until };",
+      "test": {
+        "files": ["test/unit/monthly-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/monthly-books.test.ts",
+          "name": "a change and a stop count from their month; a closed month is named",
+          "expected": "the page claims months that a later version took"
+        },
+        {
+          "file": "test/unit/monthly-books.test.ts",
+          "name": "a change of April does not undo a stop of June in silence",
+          "expected": "the page claims months that a later version took"
+        },
+        {
+          "file": "test/unit/monthly-books.test.ts",
+          "name": "a change of April does not lower an increase agreed from September in silence",
+          "expected": "the page claims months that a later version took"
+        }
+      ]
+    },
+    {
+      "name": "bm1-stop-undone-in-silence",
+      "claim": "A change that reaches a later stop or change is not kept before a person read what it undoes and said yes again.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "      if (undone.length)\n",
+      "replacement": "      if (undone.length < 0)\n",
+      "test": {
+        "files": ["test/postgres/repeating-journals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/repeating-journals.test.ts",
+          "name": "a change before a stop says month by month what it undoes, and waits for a second yes",
+          "expected": "a stop was undone without a word"
+        }
+      ]
+    },
+    {
+      "name": "bm1-bill-of-another-company",
+      "claim": "A bill of another company that is sent with a payment run is not known here and is never paid.",
+      "file": "packages/postgres-provider/src/payment-run.ts",
+      "original": "AND x.${storage.company(entity)} = $1::uuid AND",
+      "replacement": "AND $1::uuid IS NOT NULL AND",
+      "test": {
+        "files": ["test/postgres/payment-run.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/payment-run.test.ts",
+          "name": "a bill of another company sent with a run is refused, and stays open",
+          "expected": "a bill of another company was read into a run"
+        }
+      ]
+    },
+    {
       "name": "bm1-review-pays",
       "claim": "Reading the review of a payment run changes nothing: it is the press, undone.",
       "file": "packages/postgres-provider/src/payment-run.ts",
@@ -208,6 +269,11 @@
           "file": "test/postgres/cash-flow.test.ts",
           "name": "opening plus movement is closing, and a transfer is nothing",
           "expected": "the statement is not the one worked out by hand"
+        },
+        {
+          "file": "test/postgres/cash-flow.test.ts",
+          "name": "a voided payment is taken off where it stood",
+          "expected": "."
         }
       ]
     },

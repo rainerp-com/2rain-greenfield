@@ -134,7 +134,7 @@ test(
               rows(flow.html),
               [
                 ['Customers and sales', '300.00', '0.00', '300.00'],
-                ['Suppliers', '0.00', '175.00', '-175.00'],
+                ['Suppliers and costs owed', '0.00', '175.00', '-175.00'],
                 ['Costs paid directly', '0.00', '100.00', '-100.00'],
                 ['Movement', '300.00', '275.00', '25.00'],
                 ['1000 Till', '0.00', '400.00', '400.00'],
@@ -182,7 +182,7 @@ test(
               said.slice(0, 6),
               [
                 ['Customers and sales', '300.00', '0.00', '300.00'],
-                ['Suppliers', '0.00', '175.00', '-175.00'],
+                ['Suppliers and costs owed', '0.00', '175.00', '-175.00'],
                 ['Costs paid directly', '0.00', '108.00', '-108.00'],
                 ['Loans', '0.00', '3.00', '-3.00'],
                 [
@@ -202,6 +202,7 @@ test(
               '934.00',
             ]);
             assert.match(flow.text, /Journal entry 7 of .*: CAD -80\.00/u);
+            assert.doesNotMatch(flow.text, /not listed/u);
           },
         );
 
@@ -210,7 +211,7 @@ test(
           async () => {
             const recordId = await paid('60', inside);
             assert.deepEqual(rows((await page()).html)[1], [
-              'Suppliers',
+              'Suppliers and costs owed',
               '0.00',
               '235.00',
               '-235.00',
@@ -226,7 +227,7 @@ test(
             const flow = await page(inside, entry!.day);
             assert.deepEqual(
               rows(flow.html)[1],
-              ['Suppliers', '0.00', '175.00', '-175.00'],
+              ['Suppliers and costs owed', '0.00', '175.00', '-175.00'],
               'a voided payment still counts as money out',
             );
             assert.match(flow.text, /, the same\./u);
@@ -281,6 +282,17 @@ test(
               '50.00',
             ]);
             assert.doesNotMatch(flow.text, /9,999/u);
+            // Fifty more for several kinds: 51 in all, and one is not listed.
+            for (let n = 0; n < 50; n += 1)
+              await write(inside, [
+                ['6000', 'D', 200],
+                ['2500', 'C', 100],
+                ['1010', 'C', 100],
+              ]);
+            assert.match(
+              (await page()).text,
+              /the first 50 of 51: 1 more are counted above and not listed/u,
+            );
             const theirs = await page(inside, last, other as never);
             assert.match(theirs.text, /9,999\.00/u);
           },

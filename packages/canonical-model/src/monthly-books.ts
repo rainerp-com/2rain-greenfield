@@ -255,39 +255,149 @@ export function versionFor(
   );
 }
 
+/** What one version still says: its months before the first month of any version
+ * written after it. A version that says nothing any more is not in the list. */
+export interface SpokenVersion extends RepeatVersion {
+  /** The last month it speaks for; null for a stop that nothing ends. */
+  readonly through: string | null;
+}
+export function spokenVersions(
+  versions: readonly RepeatVersion[],
+): readonly SpokenVersion[] {
+  return versions
+    .flatMap((one) => {
+      const later = versions
+        .filter(
+          (v) =>
+            v.version > one.version &&
+            // A change that ends before a stop leaves the stop as it is.
+            !(one.until === null && v.until !== null && v.until < one.from),
+        )
+        .map((v) => v.from)
+        .sort()[0];
+      const before = later === undefined ? null : monthsOn(later, -1);
+      const through =
+        before !== null && (one.until === null || before < one.until)
+          ? before
+          : one.until;
+      return through !== null && through < one.from
+        ? []
+        : [{ ...one, through }];
+    })
+    .sort((a, b) => (a.from < b.from ? -1 : 1));
+}
+
+export type SpokenMonth = RepeatVersion & { readonly journal: RepeatedJournal };
+/** What a journal is in one month: its version, day and lines, or nothing. */
+export const spokenIn = (
+  versions: readonly RepeatVersion[],
+  month: string,
+): SpokenMonth | null => {
+  const version = versionFor(versions, month);
+  return version?.journal && version.until !== null && month <= version.until
+    ? { ...version, journal: version.journal }
+    : null;
+};
+
+/** The stop a month lies behind: the latest version that says anything of it. */
+export const stopOf = (versions: readonly RepeatVersion[], month: string) => {
+  const says = versionFor(
+    versions.filter((v) => v.until === null || month <= v.until),
+    month,
+  );
+  return says?.until === null ? says : null;
+};
+
+/** Two journals say the same, whatever order their keys were stored in. */
+const sameJournal = (a: RepeatedJournal, b: RepeatedJournal) => {
+  const text = ({ currency, memo, lines }: RepeatedJournal) =>
+    JSON.stringify([
+      currency,
+      memo,
+      lines.map(({ account, side, amount }) => [account, side, amount]),
+    ]);
+  return text(a) === text(b);
+};
+
+/** One month that a new version takes from what was already set up. */
+export interface UndoneMonth {
+  readonly month: string;
+  /** What stood there; null where it was stopped. */
+  readonly was: SpokenMonth | null;
+  /** What stands there with the new version; null for nothing. */
+  readonly is: SpokenMonth | null;
+}
+/**
+ * The months in which `next` undoes something a person set up: a stop or a
+ * change of a later month, and every month after its last one that had a
+ * journal. The latest version speaks for every month from its first one on, so
+ * without this list a change of April silently undoes a stop of June.
+ */
+export function undoneMonths(
+  versions: readonly RepeatVersion[],
+  next: RepeatVersion,
+): readonly UndoneMonth[] {
+  const said = [next, ...versions];
+  const last = said
+    .map((v) => v.until ?? v.from)
+    .sort()
+    .at(-1)!;
+  const found: UndoneMonth[] = [];
+  for (let month = next.from; month <= last; month = monthsOn(month, 1)) {
+    const holds = versionFor(versions, month);
+    const was = spokenIn(versions, month);
+    const is = spokenIn(said, month);
+    const same =
+      was === null
+        ? is === null
+        : is !== null &&
+          was.day === is.day &&
+          sameJournal(was.journal, is.journal);
+    // A stop counts from its own month on: starting again there undoes it too.
+    const stop = was === null ? stopOf(versions, month) : null;
+    const later = was
+      ? holds!.from > next.from
+      : stop !== null && stop.from >= next.from;
+    if (!same && (later || (was !== null && is === null)))
+      found.push({ month, was, is });
+  }
+  return found;
+}
+
 export interface RepeatMonth {
   readonly month: string;
   readonly day: string;
   readonly version: number;
   readonly journal: RepeatedJournal;
-  readonly state: 'due' | 'closed' | 'made';
+  readonly state: 'due' | 'before' | 'closed' | 'made';
   readonly draftId?: string;
 }
 
-/** Most months one journal is looked at: ten years. */
-export const MOST_REPEAT_MONTHS = 120;
+/** Most months one journal is looked at: a hundred years. One version speaks for
+ * at most ten, and a change can go on from there. */
+export const MOST_REPEAT_MONTHS = 1200;
 
 /**
  * Every month of a repeating journal whose day has come, oldest first, and the
  * next one after them. A month that has its draft is `made` whatever was changed
- * since; one whose day the books are closed on is `closed` and is never made.
+ * since; one whose day the books are closed on is `closed`, and one before the
+ * books start (or while they have not started) is `before`: neither is made.
  */
 export function repeatMonths(input: {
   readonly versions: readonly RepeatVersion[];
   readonly made: Readonly<Record<string, string>>;
   readonly today: string;
   readonly closedThrough: string | null;
+  readonly booksStart: string | null;
 }): { readonly months: readonly RepeatMonth[]; readonly next: string | null } {
   const first = input.versions.map((v) => v.from).sort()[0];
   const months: RepeatMonth[] = [];
   if (first === undefined) return { months, next: null };
   for (let i = 0; i < MOST_REPEAT_MONTHS; i += 1) {
     const month = monthsOn(first, i);
-    const version = versionFor(input.versions, month);
+    const version = spokenIn(input.versions, month);
     const draftId = input.made[month];
-    const speaks =
-      version?.journal && version.until !== null && month <= version.until;
-    if (!speaks) {
+    if (!version) {
       // Nothing after it speaks either: the journal has ended here.
       if (!input.versions.some((v) => v.from > month)) break;
       continue;
@@ -298,13 +408,15 @@ export function repeatMonths(input: {
       month,
       day,
       version: version.version,
-      journal: version.journal!,
+      journal: version.journal,
       state:
         draftId !== undefined
           ? 'made'
-          : input.closedThrough !== null && day <= input.closedThrough
-            ? 'closed'
-            : 'due',
+          : input.booksStart === null || day < input.booksStart
+            ? 'before'
+            : input.closedThrough !== null && day <= input.closedThrough
+              ? 'closed'
+              : 'due',
       ...(draftId !== undefined && { draftId }),
     });
   }

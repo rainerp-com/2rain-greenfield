@@ -38,7 +38,9 @@ import {
   monthOf,
   monthsOn,
   type MonthlyBookPart,
+  spokenIn,
   type RepeatedJournal,
+  type RepeatMonth,
 } from '../../../packages/canonical-model/src/monthly-books.js';
 import {
   BILL,
@@ -47,6 +49,7 @@ import {
   BOOKS_STEP,
   cannotRepeat,
   CASH,
+  beforeWords,
   cashFlowTables,
   closedWords,
   dayOfMonth,
@@ -55,6 +58,7 @@ import {
   firstOpenMonth,
   isDay,
   isMonth,
+  lastMonthOf,
   lineWords,
   madeWords,
   mixedWords,
@@ -63,14 +67,17 @@ import {
   MOST_MONTHS,
   movedBy,
   PAY,
+  payDateProblem,
   REPEAT,
   repeatName,
   repeatRefusal,
+  repeatsAlready,
   runRefusal,
   setUpWords,
   sumWords,
   tickedBills,
   typedRepeat,
+  undoneWords,
   type BooksLink,
   type CashFlowGateway,
   type PaymentRunGateway,
@@ -7653,6 +7660,8 @@ function renderRepeatForm(form: {
   readonly day: string;
   readonly journal: RepeatedJournal;
   readonly button: string;
+  /** It repeats already: a second one needs its own yes. */
+  readonly twice?: boolean;
 }): string {
   const input = (name: string, label: string, value: string, more: string) =>
     `<p><label>${escapeHtml(label)} <input name="${name}" value="${escapeHtml(value)}" ${more}></label></p>`;
@@ -7666,7 +7675,7 @@ function renderRepeatForm(form: {
       (line, at) =>
         `<tr>${readyCell('Account', escapeHtml(line.account))}${readyCell('Side', line.side === 'D' ? 'Debit' : 'Credit')}${readyCell('Amount', `<input name="repeatAmount_${String(at)}" value="${escapeHtml(line.amount)}" inputmode="decimal" autocomplete="off" aria-label="Amount of line ${String(at + 1)}, ${escapeHtml(line.account)}">`)}</tr>`,
     ),
-  )}<p>On its day each month stands ready as a journal. A person makes the draft and posts it. The 31st is the last day of a shorter month. Nothing is posted by itself.</p><p><button type="submit" name="${BOOKS_STEP}" value="${form.step}">${escapeHtml(form.button)}</button></p></form>`;
+  )}<p>On its day each month stands ready as a journal. A person makes the draft and posts it. The 31st is the last day of a shorter month. Nothing is posted by itself.</p>${form.twice ? '<p><label><input type="checkbox" name="repeatTwice" value="yes" required> Yes, set up another one: each month gets a second draft</label></p>' : ''}<p><button type="submit" name="${BOOKS_STEP}" value="${form.step}">${escapeHtml(form.button)}</button></p></form>`;
 }
 
 /**
@@ -7743,6 +7752,7 @@ async function repeatingJournalsPage(
         .filter((m) => m.state === 'closed')
         .map((month) => closedWords(repeat, month, now.closedThrough!)),
     );
+    const early = beforeWords(now);
     const shown = due.slice(0, MOST_MONTHS);
     return shell(
       `${buyingHeading('Journals that repeat')}${buyingNotes(problems, 'Not done')}${
@@ -7764,13 +7774,19 @@ async function repeatingJournalsPage(
                 : '<p>You may read this page but not make a journal draft.</p>'
             }`
           : '<p>No month is due that is not made already.</p>',
-      )}${closed.length ? booksPanel('Closed months', booksList(closed)) : ''}${booksPanel(
+      )}${closed.length ? booksPanel('Closed months', booksList(closed)) : ''}${early.length ? booksPanel('Before the books start', booksList(early)) : ''}${booksPanel(
         'What is set up',
         now.repeats.length
           ? `${now.repeats
               .map((repeat) => {
-                const made = repeat.months.filter((m) => m.state === 'made');
-                return `<section aria-label="${escapeHtml(repeatName(repeat))}"><h3>${escapeHtml(repeatName(repeat))}</h3>${booksList(setUpWords(repeat.versions))}<p>${repeat.next ? `Next on ${escapeHtml(repeat.next)}.` : 'No month comes after these.'}${made.length ? ` Made: ${made.map((m) => draftLink(m.draftId!, monthWords(m.month))).join(', ')}.` : ''}</p>${mayMake ? `<p><a class="secondary-action" href="${escapeHtml(here({ change: repeat.repeatId }))}">Change or stop</a></p>` : ''}</section>`;
+                const [made, removed] = [false, true].map((gone) =>
+                  repeat.months.filter(
+                    (m) =>
+                      m.draftId !== undefined &&
+                      repeat.removed.includes(m.draftId) === gone,
+                  ),
+                ) as [RepeatMonth[], RepeatMonth[]];
+                return `<section aria-label="${escapeHtml(repeatName(repeat))}"><h3>${escapeHtml(repeatName(repeat))}</h3>${booksList(setUpWords(repeat.versions))}<p>${repeat.next ? `Next on ${escapeHtml(repeat.next)}.` : 'No month comes after these.'}${made.length ? ` Made: ${made.map((m) => draftLink(m.draftId!, monthWords(m.month))).join(', ')}.` : ''}${removed.length ? ` Removed: ${removed.map((m) => draftLink(m.draftId!, monthWords(m.month))).join(', ')}. The draft was archived, and the month is not made again.` : ''}</p>${mayMake ? `<p><a class="secondary-action" href="${escapeHtml(here({ change: repeat.repeatId }))}">Change or stop</a></p>` : ''}</section>`;
               })
               .join(
                 '',
@@ -7795,6 +7811,7 @@ async function repeatingJournalsPage(
     const stop = cannotRepeat(found);
     const form = (typed: Submitted, problems: readonly string[]) => {
       const after = monthsOn(monthOf(found.date || all.today), 1).slice(0, 7);
+      const already = repeatsAlready(all, journalId, typed.repeatKey);
       const notes = [
         ...(found.reverses
           ? [
@@ -7803,7 +7820,7 @@ async function repeatingJournalsPage(
           : []),
         ...(found.leftOut.length
           ? [
-              `Not copied, so fill it in on each draft: ${found.leftOut.map((id) => booksFieldName(id)).join(', ')}.`,
+              `Not copied, so fill it in on each draft: ${found.leftOut.map(stepFieldLabels(view)).join(', ')}.`,
             ]
           : []),
       ];
@@ -7811,15 +7828,18 @@ async function repeatingJournalsPage(
         `${buyingHeading('Repeat this journal')}${buyingNotes(problems, 'Not yet')}${
           stop
             ? `<p>${escapeHtml(stop)}</p>`
-            : `${notes.length ? booksList(notes) : ''}${renderRepeatForm({
-                step: 'setUp',
-                hidden: { repeatKey: typed.repeatKey ?? randomUUID() },
-                from: typed.repeatFrom ?? after,
-                until: typed.repeatUntil ?? '',
-                day: typed.repeatDay ?? dayOfMonth(found.date || all.today),
-                journal: retyped(found.journal, typed),
-                button: 'Repeat it each month',
-              })}`
+            : `${already.map((one) => booksPanel('This journal repeats already', `${booksList(setUpWords(one.versions))}<p><a class="secondary-action" href="${escapeHtml(here({ change: one.repeatId }))}">Change or stop</a></p>`)).join('')}${notes.length ? booksList(notes) : ''}${renderRepeatForm(
+                {
+                  step: 'setUp',
+                  twice: already.length > 0,
+                  hidden: { repeatKey: typed.repeatKey ?? randomUUID() },
+                  from: typed.repeatFrom ?? after,
+                  until: typed.repeatUntil ?? '',
+                  day: typed.repeatDay ?? dayOfMonth(found.date || all.today),
+                  journal: retyped(found.journal, typed),
+                  button: 'Repeat it each month',
+                },
+              )}`
         }${back}`,
         problems.length ? 422 : 200,
       );
@@ -7830,6 +7850,13 @@ async function repeatingJournalsPage(
       return operationDiagnostic('OPERATION_INPUT_INVALID', 422);
     const typed = typedRepeat(submission, found.journal);
     if ('problems' in typed) return form(submission, typed.problems);
+    if (
+      repeatsAlready(all, journalId, key).length &&
+      submission.repeatTwice !== 'yes'
+    )
+      return form(submission, [
+        'This journal repeats already. Another one makes a second draft for each month. Say yes to that below, or change the one that stands.',
+      ]);
     try {
       const put = await gateway.put(view, company, {
         repeatId: key,
@@ -7850,7 +7877,10 @@ async function repeatingJournalsPage(
     const latest = repeat?.versions.at(-1);
     const words = repeat?.versions.findLast((v) => v.journal);
     if (!repeat || !latest || !words?.journal || !mayMake) return denied();
-    const open = firstOpenMonth(repeat).slice(0, 7);
+    const first = firstOpenMonth(repeat);
+    const open = first.slice(0, 7);
+    // The accounts are those of every version: a change types only the rest.
+    const opens = spokenIn(repeat.versions, first) ?? words;
     const form = (typed: Submitted, problems: readonly string[]) =>
       shell(
         `${buyingHeading(repeatName(repeat))}${buyingNotes(problems, 'Not yet')}${booksPanel(
@@ -7862,9 +7892,9 @@ async function repeatingJournalsPage(
             step: 'change',
             hidden: { repeatVersion: String(latest.version) },
             from: typed.repeatFrom ?? open,
-            until: typed.repeatUntil ?? words.until!.slice(0, 7),
-            day: typed.repeatDay ?? String(words.day),
-            journal: retyped(words.journal!, typed),
+            until: typed.repeatUntil ?? lastMonthOf(repeat.versions, first),
+            day: typed.repeatDay ?? String(opens.day),
+            journal: retyped(opens.journal!, typed),
             button: 'Change it from then on',
           }),
         )}${booksPanel(
@@ -7886,6 +7916,31 @@ async function repeatingJournalsPage(
       return form(submission, typed.problems);
     if (step === 'stop' && !isMonth(submission.stopFrom))
       return form(submission, ['Choose the month to stop from.']);
+    if (
+      !('problems' in typed) &&
+      step === 'change' &&
+      expected === latest.version &&
+      submission.repeatYes !== 'yes'
+    ) {
+      const undone = undoneWords(repeat.versions, {
+        ...typed,
+        version: expected + 1,
+      });
+      if (undone.length)
+        return shell(
+          `${buyingHeading(repeatName(repeat))}<section class="panel" role="alert" aria-label="This change undoes something"><h2>This change undoes something that is set up</h2>${booksList(undone)}</section><form method="post">${Object.entries(
+            submission,
+          )
+            .filter(
+              ([name]) => name === 'repeatVersion' || REPEAT_FIELD.test(name),
+            )
+            .map(([name, value]) => buyingHidden(name, value))
+            .join(
+              '',
+            )}${buyingHidden('repeatYes', 'yes')}<p>Nothing is changed yet. To keep one of these months as it is, go back, end this change before it, and set the later months up again after it.</p><p><button type="submit" name="${BOOKS_STEP}" value="change">Yes, change these months too</button></p></form><p><a href="${escapeHtml(here({ change: repeat.repeatId }))}">Go back and change nothing</a></p>`,
+          422,
+        );
+    }
     try {
       const put = await gateway.put(view, company, {
         repeatId: repeat.repeatId,
@@ -7903,7 +7958,7 @@ async function repeatingJournalsPage(
       if (put === 'withheld') return denied();
     } catch (error) {
       if (uncertainFailure(error)) throw error;
-      return form(submission, [repeatRefusal(error)]);
+      return form(submission, [repeatRefusal(error, undefined, true)]);
     }
     return { statusCode: 303, html: '', location: here({ done: step! }) };
   }
@@ -7951,6 +8006,8 @@ async function repeatingJournalsPage(
   return page(said, refused, after === 'withheld' ? all : after);
 }
 type Submitted = Readonly<Record<string, string | undefined>>;
+/** What a change form sends on to its second yes. */
+const REPEAT_FIELD = /^repeat(?:From|Until|Day|Memo|Amount_\d{1,2})$/u;
 /** The lines with what was typed over them, for a form that is shown again. */
 const retyped = (journal: RepeatedJournal, typed: Submitted) => ({
   ...journal,
@@ -8084,7 +8141,7 @@ async function paymentRunPage(
                 : '<p>No open bill is due today.</p>',
             )}${later.length ? booksPanel('Due later', `${table(later)}<p>In all: ${sum(later)}.</p>`) : ''}${open.total > open.bills.length ? `<p>Only the ${String(open.bills.length)} due first of ${String(open.total)} open bills are shown.</p>` : ''}${
               mayPay
-                ? `<p><label>Payment date <input type="date" name="payDate" value="${escapeHtml(date)}" required></label></p><p>Tick what to pay. Each bill is paid whole. Next you read one payment for each supplier. Nothing is paid yet.</p><p><button type="submit" name="${BOOKS_STEP}" value="review">Read the payments</button></p></form>`
+                ? `<p><label>Payment date <input type="date" name="payDate" value="${escapeHtml(date)}" max="${escapeHtml(open.today)}" required></label></p><p>Tick what to pay. Each bill is paid whole. All payments of one press leave the same account: tick bills that are paid from another account in the next press. Next you read one payment for each supplier. Nothing is paid yet.</p><p><button type="submit" name="${BOOKS_STEP}" value="review">Read the payments</button></p></form>`
                 : '<p>You may read this page but not make, issue and use a payment.</p>'
             }`
           : booksPanel('Due now', '<p>No supplier bill is open.</p>')
@@ -8119,7 +8176,9 @@ async function paymentRunPage(
   if (!ticked.length) return again(['Tick the bills to pay first.']);
   if (ticked.length > MOST_BILLS)
     return again([`Tick at most ${String(MOST_BILLS)} bills at a time.`]);
-  if (!isDay(payDate)) return again(['Give the payment date first.']);
+  const wrongDay = payDateProblem(payDate, open.today);
+  if (wrongDay !== null || payDate === undefined)
+    return again([wrongDay ?? '']);
 
   /** The rehearsed review of these bills, or why there is none. */
   const review = async (
@@ -8350,15 +8409,6 @@ const booksPage: typeof repeatingJournalsPage = async (...at) => {
       : part === CASH && at[6] === null
         ? cashFlowPage(at[0], at[1], at[2], at[4], at[5])
         : renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
-};
-
-/** What a field that is not copied is called, from its own name. */
-const booksFieldName = (id: string) => {
-  const local = id
-    .slice(id.lastIndexOf('.') + 1)
-    .replace(/^bookkeeping_draft(?:_line)?_/u, '')
-    .replaceAll('_', ' ');
-  return local.charAt(0).toUpperCase() + local.slice(1);
 };
 
 /** The links a List or a record page gets for the parts beside it. */

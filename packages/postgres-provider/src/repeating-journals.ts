@@ -134,6 +134,10 @@ function shapeOf(
 /** One journal that repeats, as the pages show it. */
 export interface RepeatingJournal {
   readonly repeatId: string;
+  /** The journal it was first copied from. */
+  readonly source: string;
+  /** Drafts it made that were archived since. Their months stay made. */
+  readonly removed: readonly string[];
   readonly versions: readonly RepeatVersion[];
   readonly months: readonly RepeatMonth[];
   /** The day of the next month after those, or null when it has ended. */
@@ -142,6 +146,7 @@ export interface RepeatingJournal {
 export interface RepeatingJournals {
   readonly today: string;
   readonly closedThrough: string | null;
+  readonly booksStart: string | null;
   /** All there are; at most 200 are listed, the newest first. */
   readonly total: number;
   readonly repeats: readonly RepeatingJournal[];
@@ -153,7 +158,8 @@ export interface JournalToRepeat {
   readonly journal: RepeatedJournal;
   readonly opening: boolean;
   readonly reverses: boolean;
-  /** Other fields and links that hold something and are not copied. */
+  /** Other fields and links that hold something and are not copied, without
+   * those this person may not see. */
   readonly leftOut: readonly string[];
 }
 
@@ -236,7 +242,8 @@ export function repeatingJournals(
       view: RequestRuntimeView,
       company: string,
     ): Promise<RepeatingJournals | 'withheld'> {
-      if (!(await shaped(view, company))) return 'withheld';
+      const shape = await shaped(view, company);
+      if (!shape) return 'withheld';
       const { found } = (
         await withTrustedRequestRead(
           pool,
@@ -246,9 +253,11 @@ export function repeatingJournals(
               found: {
                 readonly today: string;
                 readonly closedThrough: string | null;
+                readonly booksStart: string | null;
                 readonly total: number;
                 readonly repeats: readonly {
                   readonly repeatId: string;
+                  readonly source: string;
                   readonly versions: readonly RepeatVersion[];
                   readonly made: Readonly<Record<string, string>>;
                 }[];
@@ -261,16 +270,42 @@ export function repeatingJournals(
       ).rows[0]!;
       // A company without books has no journal that repeats.
       if (!found)
-        return { today: '', closedThrough: null, total: 0, repeats: [] };
-      const { today, closedThrough, total } = found;
+        return {
+          today: '',
+          closedThrough: null,
+          booksStart: null,
+          total: 0,
+          repeats: [],
+        };
+      const { today, closedThrough, booksStart, total } = found;
+      const drafts = found.repeats.flatMap((r) => Object.values(r.made));
+      const removed = new Set<string>();
+      if (drafts.length) {
+        const storage = new LineStockStorage(await storageOf(pool, view));
+        const header = storage.entity(shape.entityId);
+        const { rows } = await moduleRead(pool, view, (client) =>
+          client.query<{ id: string }>(
+            `SELECT x.${storage.id(header)}::text AS id FROM ${storage.table(header)} x
+              WHERE x.tenant_id = north_star_internal.trusted_tenant_id()
+                AND x.environment_id = north_star_internal.trusted_environment_id()
+                AND x.${storage.company(header)} = $1::uuid
+                AND x.${storage.id(header)} = ANY ($2::uuid[]) AND x.${storage.archived(header)} IS NOT NULL`,
+            [company, drafts],
+          ),
+        );
+        for (const { id } of rows) removed.add(id);
+      }
       return {
         today,
         closedThrough,
+        booksStart,
         total,
-        repeats: found.repeats.map(({ repeatId, versions, made }) => ({
+        repeats: found.repeats.map(({ repeatId, source, versions, made }) => ({
           repeatId,
+          source,
+          removed: Object.values(made).filter((id) => removed.has(id)),
           versions,
-          ...repeatMonths({ versions, made, today, closedThrough }),
+          ...repeatMonths({ versions, made, today, closedThrough, booksStart }),
         })),
       };
     },
@@ -331,6 +366,21 @@ export function repeatingJournals(
       });
       if (!head) return null;
       const { roles, options } = shape;
+      const held = [
+        ...new Set(
+          [head, ...lines].flatMap((row) =>
+            Object.entries(row).flatMap(([id, value]) =>
+              value === null || value === '' || known.has(id) ? [] : [id],
+            ),
+          ),
+        ),
+      ];
+      // What is kept from this person is not named to them either.
+      const kept = new Set(
+        held.length
+          ? await fieldsHiddenFromRoles(policy, view, held, [company])
+          : [],
+      );
       const trimmed = (amount: string) =>
         amount.includes('.')
           ? amount.replace(/0+$/u, '').replace(/\.$/u, '')
@@ -339,15 +389,7 @@ export function repeatingJournals(
         date: head[roles.date] ?? '',
         opening: head[roles.kind] === options.opening,
         reverses: !!(roles.reverseOn && head[roles.reverseOn]),
-        leftOut: [
-          ...new Set(
-            [head, ...lines].flatMap((row) =>
-              Object.entries(row).flatMap(([id, value]) =>
-                value === null || value === '' || known.has(id) ? [] : [id],
-              ),
-            ),
-          ),
-        ],
+        leftOut: held.filter((id) => !kept.has(id)),
         journal: {
           currency: head[roles.currency] ?? '',
           memo: head[roles.memo] ?? '',

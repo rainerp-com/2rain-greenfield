@@ -9,18 +9,25 @@ import {
   dayInMonth,
   monthsOn,
   repeatMonths,
+  undoneMonths,
   type RepeatVersion,
 } from '../../packages/canonical-model/src/monthly-books.js';
 import {
+  beforeWords,
   cashFlowTables,
   isDay,
+  lastMonthOf,
   mixedWords,
   movedBy,
+  payDateProblem,
   repeatRefusal,
+  repeatsAlready,
+  runRefusal,
   setUpWords,
   sumWords,
   tickedBills,
   typedRepeat,
+  undoneWords,
 } from '../../apps/web/src/monthly-books.js';
 
 const rent = (amount: string) => ({
@@ -43,12 +50,14 @@ const at = (
   today: string,
   made: Record<string, string> = {},
   closedThrough: string | null = null,
+  booksStart: string | null = '2020-01-01',
 ) => {
   const { months, next } = repeatMonths({
     versions,
     made,
     today,
     closedThrough,
+    booksStart,
   });
   return {
     months: months.map((m) => `${m.day} ${m.state} ${movedBy(m.journal)}`),
@@ -114,11 +123,185 @@ test('a change and a stop count from their month; a closed month is named', () =
     at([first, dearer, stopped, again], '2026-12-01').months.at(-1),
     '2026-06-01 due CAD 2,100.00',
   );
-  assert.deepEqual(setUpWords([first, dearer, stopped]), [
-    'From January 2026 to March 2026, on day 1 of each month: CAD 2,000.00.',
-    'Changed from March 2026 to December 2026, on day 1 of each month: CAD 2,100.00.',
-    'Stopped from April 2026 on.',
+  assert.deepEqual(
+    setUpWords([first, dearer, stopped]),
+    [
+      'From January 2026 to February 2026, on day 1 of each month: CAD 2,000.00.',
+      'Changed from March 2026 to March 2026, on day 1 of each month: CAD 2,100.00.',
+      'Stopped from April 2026 on.',
+    ],
+    'the page claims months that a later version took',
+  );
+  assert.deepEqual(setUpWords([first, dearer, stopped, again]).slice(2), [
+    'Stopped from April 2026 to May 2026.',
+    'Changed from June 2026 to June 2026, on day 1 of each month: CAD 2,100.00.',
   ]);
+});
+
+const year: RepeatVersion = {
+  ...first,
+  from: '2027-01-01',
+  until: '2027-12-01',
+};
+const april: RepeatVersion = {
+  ...year,
+  version: 3,
+  from: '2027-04-01',
+  journal: rent('2100'),
+};
+
+test('a change of April does not undo a stop of June in silence', () => {
+  const stop: RepeatVersion = {
+    version: 2,
+    from: '2027-06-01',
+    until: null,
+    day: 1,
+    journal: null,
+  };
+  // The form opens with the month before the stop: nothing is undone then.
+  assert.equal(lastMonthOf([year, stop], '2027-04-01'), '2027-05');
+  assert.equal(lastMonthOf([year, stop], '2027-06-01'), '');
+  const short = { ...april, until: '2027-05-01' };
+  assert.deepEqual(undoneMonths([year, stop], short), []);
+  // The stop still stands after it, and is still asked about.
+  assert.deepEqual(
+    setUpWords([year, stop, short]),
+    [
+      'From January 2027 to March 2027, on day 1 of each month: CAD 2,000.00.',
+      'Changed from April 2027 to May 2027, on day 1 of each month: CAD 2,100.00.',
+      'Stopped from June 2027 on.',
+    ],
+    'the page claims months that a later version took',
+  );
+  assert.equal(
+    undoneMonths([year, stop, short], { ...april, version: 4 }).length,
+    7,
+  );
+  // With December typed, seven months of 2,100.00 come back: 14,700.00.
+  const undone = undoneMonths([year, stop], april);
+  assert.equal(undone.length, 7);
+  const words = undoneWords([year, stop], april);
+  assert.deepEqual(words.slice(0, 2), [
+    'It is stopped from June 2027 on. This change starts it again.',
+    'June 2027: stopped as it is set up, CAD 2,100.00 on 1 June 2027 with this change.',
+  ]);
+  assert.equal(words.length, 8);
+  // After that yes the page says what stands, and no stop that is gone.
+  const versions = [year, stop, april];
+  assert.deepEqual(
+    setUpWords(versions),
+    [
+      'From January 2027 to March 2027, on day 1 of each month: CAD 2,000.00.',
+      'Changed from April 2027 to December 2027, on day 1 of each month: CAD 2,100.00.',
+    ],
+    'the page claims months that a later version took',
+  );
+  assert.equal(at(versions, '2027-12-31').months.length, 12);
+});
+
+test('a change of April does not lower an increase agreed from September in silence', () => {
+  const agreed: RepeatVersion = {
+    ...year,
+    version: 2,
+    from: '2027-09-01',
+    journal: rent('2200'),
+  };
+  assert.equal(lastMonthOf([year, agreed], '2027-04-01'), '2027-12');
+  const words = undoneWords([year, agreed], april);
+  assert.equal(words.length, 4);
+  assert.equal(
+    words[0],
+    'September 2027: CAD 2,200.00 on 1 September 2027 as it is set up, CAD 2,100.00 on 1 September 2027 with this change.',
+  );
+  // Ended in August, the later months would be lost: that is said too.
+  assert.equal(
+    undoneWords([year, agreed], { ...april, until: '2027-08-01' }).at(-1),
+    'December 2027: CAD 2,200.00 on 1 December 2027 as it is set up, nothing with this change.',
+  );
+  assert.deepEqual(
+    setUpWords([year, agreed, april]),
+    [
+      'From January 2027 to March 2027, on day 1 of each month: CAD 2,000.00.',
+      'Changed from April 2027 to December 2027, on day 1 of each month: CAD 2,100.00.',
+    ],
+    'the page claims months that a later version took',
+  );
+  // The same words in another order of their keys change nothing.
+  const { currency, memo, lines } = agreed.journal!;
+  assert.deepEqual(
+    undoneMonths([year, agreed], {
+      ...agreed,
+      version: 3,
+      from: '2027-08-01',
+      journal: {
+        lines: lines.map(({ account, side, amount }) => ({
+          amount,
+          side,
+          account,
+        })),
+        memo,
+        currency,
+      },
+    }),
+    [],
+  );
+});
+
+test('months before the books start are named, and never stand before a later one', () => {
+  const early = { ...year, from: '2025-01-01', until: '2027-12-01' };
+  const read = {
+    versions: [early],
+    made: {},
+    today: '2027-06-15',
+    closedThrough: null,
+    booksStart: '2027-06-01',
+  };
+  const { months, next } = repeatMonths(read);
+  assert.equal(months.filter((m) => m.state === 'before').length, 29);
+  assert.deepEqual(
+    months.filter((m) => m.state === 'due').map((m) => m.month),
+    ['2027-06-01'],
+  );
+  const repeat = {
+    repeatId: 'r',
+    source: 'j',
+    removed: [],
+    versions: [early],
+    months,
+    next,
+  };
+  const all = { ...read, total: 1, repeats: [repeat] };
+  assert.deepEqual(beforeWords(all), [
+    'Rent: January 2025 to May 2027 (29 months). The books start on 1 June 2027, so no journal is made.',
+  ]);
+  // The journal it came from repeats already; the form's own set-up does not count.
+  assert.equal(repeatsAlready(all, 'j').length, 1);
+  assert.equal(repeatsAlready(all, 'j', 'r').length, 0);
+  assert.equal(repeatsAlready(all, 'other').length, 0);
+  // Later than ten years after the first month, a change still counts.
+  const later = {
+    ...early,
+    version: 2,
+    from: '2035-01-01',
+    until: '2036-01-01',
+  };
+  assert.equal(
+    at([{ ...early, until: '2034-12-01' }, later], '2036-02-01').months.at(-1),
+    '2036-01-01 due CAD 2,000.00',
+  );
+});
+
+test('a payment day after today is refused in words', () => {
+  assert.equal(payDateProblem('2027-04-10', '2027-04-10'), null);
+  assert.match(payDateProblem('', '2027-04-10')!, /Give the payment date/u);
+  assert.match(
+    payDateProblem('2027-04-11', '2027-04-10')!,
+    /the payment date is after today/u,
+  );
+  assert.match(
+    runRefusal(new Error('openItemPost.forwardDate')),
+    /the payment date is after today/u,
+  );
 });
 
 test('the day of a month, over a leap year and the end of a year', () => {
@@ -160,6 +343,12 @@ test('what a person types is refused in words before anything is kept', () => {
   assert.match(
     repeatRefusal(new Error('ledger.closedBooks: 2026-02-28'), '2026-02-01'),
     /^February 2026 is closed: the books are closed through 28 February 2026/u,
+  );
+  const account = new Error('ledger.repeatAccount: 6000');
+  assert.match(repeatRefusal(account), /Correct the account on the journal/u);
+  assert.match(
+    repeatRefusal(account, undefined, true),
+    /stop this one, and set up a new one/u,
   );
 });
 
@@ -215,13 +404,14 @@ test('the cash flow statement ties to the accounts, or says that it does not', (
         amount: '-500',
       },
     ],
+    mixedTotal: 1,
   };
   const [table] = cashFlowTables(flow);
   assert.deepEqual(
     table!.kinds.map((k) => k[0]),
     [
       'Customers and sales',
-      'Suppliers',
+      'Suppliers and costs owed',
       'Not sorted: one entry for several kinds',
       'Not sorted: 1300 Deposits paid',
       'Movement',
@@ -237,6 +427,10 @@ test('the cash flow statement ties to the accounts, or says that it does not', (
   assert.deepEqual(mixedWords(flow), [
     'Journal entry 7 of 2026-02-03: CAD -5.00',
   ]);
+  assert.match(
+    mixedWords({ ...flow, mixedTotal: 60 }).at(-1)!,
+    /the first 1 of 60: 59 more are counted above and not listed/u,
+  );
   const [wrong] = cashFlowTables({
     ...flow,
     accounts: [{ ...flow.accounts[0]!, closing: '102499' }],

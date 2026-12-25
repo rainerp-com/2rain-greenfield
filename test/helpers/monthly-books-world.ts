@@ -341,7 +341,12 @@ async function worldOf(
       return recordId;
     },
     /** A document of these types, issued into the books on its own form's way. */
-    async issue(type: string, recordId: string, account?: string) {
+    async issue(
+      type: string,
+      recordId: string,
+      account?: string,
+      company: string = COMPANY,
+    ) {
       const operationId = `${NS}:operation.${type}_action_issue`;
       return app.runtime.entry.run(
         { headers: { cookie: 'northstar-demo-actor=manager' } },
@@ -351,7 +356,7 @@ async function worldOf(
               view,
               operationId,
               recordId,
-              COMPANY,
+              company,
               undefined,
               account,
             );
@@ -371,7 +376,13 @@ async function worldOf(
       );
     },
     /** An issued supplier bill of one line. */
-    async bill(supplier: string, name: string, amount: string, date = today()) {
+    async bill(
+      supplier: string,
+      name: string,
+      amount: string,
+      date = today(),
+      company: string = COMPANY,
+    ) {
       const own = (local: string) => `${NS}:field.custom_office_bill_${local}`;
       const recordId = randomUUID();
       const made = async (local: string, input: Json) => {
@@ -380,7 +391,7 @@ async function worldOf(
       };
       await made('custom_office_bill_create', {
         recordId,
-        legalEntityId: COMPANY,
+        legalEntityId: company,
         values: {
           [own('name')]: name,
           [own('currency')]: 'CAD',
@@ -390,7 +401,7 @@ async function worldOf(
       });
       await made('custom_office_bill_lines_create', {
         recordId: randomUUID(),
-        legalEntityId: COMPANY,
+        legalEntityId: company,
         values: {
           [own('lines_line_number')]: '1',
           [own('lines_item')]: name,
@@ -400,7 +411,7 @@ async function worldOf(
           [`${NS}:relation.custom_office_bill_lines_parent`]: recordId,
         },
       });
-      await this.issue('custom_office_bill', recordId);
+      await this.issue('custom_office_bill', recordId, undefined, company);
       return recordId;
     },
     /** Every document of a type: name, amount, still open, and its state. */

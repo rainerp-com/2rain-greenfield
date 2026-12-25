@@ -150,11 +150,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       'booksStart', to_char(c.books_start, 'YYYY-MM-DD'), 'closedThrough', to_char(c.closed_through, 'YYYY-MM-DD'),
       'total', (SELECT count(DISTINCT r.repeat_id) FROM platform.ledger_journal_repeats r
         WHERE (r.tenant_id, r.environment_id, r.company_id) = (t, e, company)),
-      'repeats', coalesce((SELECT jsonb_agg(jsonb_build_object('repeatId', x.repeat_id, 'versions', x.versions,
+      'repeats', coalesce((SELECT jsonb_agg(jsonb_build_object('repeatId', x.repeat_id, 'source', x.source, 'versions', x.versions,
           'made', coalesce((SELECT jsonb_object_agg(to_char(d.month, 'YYYY-MM-DD'), d.record_id)
             FROM platform.ledger_journal_repeat_drafts d WHERE (d.tenant_id, d.environment_id, d.repeat_id) = (t, e, x.repeat_id)), '{}'))
           ORDER BY x.began DESC, x.repeat_id)
-        FROM (SELECT r.repeat_id, min(r.written_at) AS began, jsonb_agg(jsonb_build_object('version', r.version,
+        FROM (SELECT r.repeat_id, min(r.written_at) AS began, min(r.source_record_id::text) AS source, jsonb_agg(jsonb_build_object('version', r.version,
               'from', to_char(r.from_month, 'YYYY-MM-DD'), 'until', to_char(r.until_month, 'YYYY-MM-DD'),
               'day', r.day_of_month, 'journal', r.journal) ORDER BY r.version) AS versions
             FROM platform.ledger_journal_repeats r WHERE (r.tenant_id, r.environment_id, r.company_id) = (t, e, company)
@@ -316,7 +316,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       'mixed', coalesce((SELECT jsonb_agg(m.words ORDER BY m.n) FROM (SELECT jsonb_build_object('entry', p.entry_number::text,
           'day', to_char(p.day, 'YYYY-MM-DD'), 'currency', p.currency_code, 'minorUnit', u.minor_unit, 'amount', p.amount::text) AS words,
           row_number() OVER (ORDER BY p.entry_number) AS n FROM parts p JOIN platform.ledger_currencies u USING (currency_code)
-          WHERE p.kind = 'mixed' AND p.amount <> 0 ORDER BY p.entry_number LIMIT 50) m), '[]')) END INTO answer;
+          WHERE p.kind = 'mixed' AND p.amount <> 0 ORDER BY p.entry_number LIMIT 50) m), '[]'),
+      'mixedTotal', (SELECT count(*) FROM parts p WHERE p.kind = 'mixed' AND p.amount <> 0)) END INTO answer;
   RETURN answer; END $$;
 REVOKE ALL ON FUNCTION platform.ledger_cash_flow_page(uuid, uuid, bigint, text, date, date) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.ledger_cash_flow_page(uuid, uuid, bigint, text, date, date) TO north_star_runtime;

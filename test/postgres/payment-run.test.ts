@@ -98,6 +98,16 @@ test(
               booksStep: 'review',
             });
             assert.match(none.text, /Tick the bills to pay first/u);
+            const ahead = await w.visit(page, {
+              ...tick(open, a1),
+              payDate: new Date(Date.now() + 2 * 86_400_000)
+                .toISOString()
+                .slice(0, 10),
+              payAccount: bank,
+              booksStep: 'review',
+            });
+            assert.equal(ahead.status, 422);
+            assert.match(ahead.text, /the payment date is after today/u);
           },
         );
 
@@ -292,6 +302,58 @@ test(
               'paid from another account than the one that was read',
             );
             assert.match(swapped.text, /changed since you read it/u);
+            assert.equal((await bills()).F, '5 open');
+          },
+        );
+
+        await t.test(
+          'a bill of another company sent with a run is refused, and stays open',
+          async () => {
+            const other = crypto.randomUUID();
+            const company = await w.world.invoke('legal_entity_create', {
+              recordId: other,
+              relations: {},
+              values: {
+                [`${NS}:field.legal_entity_code`]: 'SECOND',
+                [`${NS}:field.legal_entity_name`]: 'Second company',
+                [`${NS}:field.legal_entity_is_default`]: false,
+                [`${NS}:field.legal_entity_status`]: `${NS}:option.legal_entity_status_active`,
+              },
+            });
+            assert.equal(company.outcome, 'succeeded');
+            await w.openBooks(other);
+            const theirs = await w.bill(b, 'Theirs', '40', today(), other);
+            const own = (await w.documents(BILL_TYPE)).find(
+              (x) => x.name === 'F',
+            )!.id;
+            const before = (await payments()).length;
+            const crossed = await w.visit(page, {
+              [`bill_${theirs}`]: '2',
+              payDate: today(),
+              payAccount: bank,
+              booksStep: 'review',
+            });
+            assert.equal(
+              crossed.status,
+              422,
+              'a bill of another company was read into a run',
+            );
+            assert.match(
+              crossed.text,
+              /A bill you ticked is not open any/u,
+              'a bill of another company was read into a run',
+            );
+            assert.doesNotMatch(crossed.text, /Theirs/u);
+            // Slipped into the yes to a bill of this company.
+            const slipped = await w.visit(page, {
+              ...(await review(own)).fields,
+              [`bill_${theirs}`]: '2',
+              booksStep: 'pay',
+            });
+            assert.equal(slipped.status, 422);
+            assert.match(slipped.text, /Nothing was paid yet/u);
+            assert.equal((await payments()).length, before);
+            assert.equal((await bills()).Theirs, '40 open');
             assert.equal((await bills()).F, '5 open');
           },
         );

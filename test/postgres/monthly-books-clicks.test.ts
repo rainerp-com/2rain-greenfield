@@ -110,7 +110,7 @@ test(
           assert.equal(await o.heading(), 'Cash flow statement');
           assert.match(
             await o.text(),
-            /Suppliers\s+0\.00\s+150\.00\s+-150\.00/u,
+            /Suppliers and costs owed\s+0\.00\s+150\.00\s+-150\.00/u,
           );
           assert.match(await o.text(), /, the same\./u);
           await main.getByLabel('Through').fill(firstOf(-1));

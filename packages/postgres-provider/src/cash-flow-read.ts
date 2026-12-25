@@ -53,6 +53,8 @@ const cashFlowPage = z.object({
       amount: units,
     }),
   ),
+  /** All there are; the first 50 are listed. */
+  mixedTotal: z.int().min(0),
 });
 export type CashFlow = z.infer<typeof cashFlowPage>;
 

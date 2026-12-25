@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { COMPANY } from '../agent/agent-world.js';
+import { monthWords } from '../../apps/web/src/monthly-books.js';
 import {
   DRAFT,
   firstOf,
@@ -264,6 +265,168 @@ test(
         assert.match((await w.visit(page)).text, /No month comes after these/u);
       });
 
+      const lease = await w.journal(firstOf(-1), 'Lease', RENT);
+      const leaseAt = w.listUrl('bookkeeping_draft', {
+        books: 'repeat',
+        journal: lease,
+      });
+      let leaseId = '';
+      await t.test(
+        'a change before a stop says month by month what it undoes, and waits for a second yes',
+        async () => {
+          const form = await w.visit(leaseAt);
+          leaseId = form.fields.repeatKey!;
+          await w.visit(leaseAt, {
+            ...form.fields,
+            repeatFrom: month(1),
+            repeatUntil: month(12),
+            booksStep: 'setUp',
+          });
+          const change = w.listUrl('bookkeeping_draft', {
+            books: 'repeat',
+            change: leaseId,
+          });
+          const stopped = await w.visit(change, {
+            repeatVersion: '1',
+            stopFrom: month(6),
+            booksStep: 'stop',
+          });
+          assert.match(
+            stopped.text,
+            new RegExp(`Stopped from ${monthWords(firstOf(6))} on`, 'u'),
+          );
+          const opened = await w.visit(change);
+          assert.equal(opened.fields.repeatUntil, month(5));
+          const dearer = {
+            ...opened.fields,
+            repeatFrom: month(4),
+            repeatAmount_0: '2100',
+            repeatAmount_1: '2100',
+            booksStep: 'change',
+          };
+          const versions = async () =>
+            Number(
+              (
+                await w.pool.query<{ n: string }>(
+                  'SELECT count(*) AS n FROM platform.ledger_journal_repeats WHERE repeat_id = $1',
+                  [leaseId],
+                )
+              ).rows[0]!.n,
+            );
+          const asked = await w.visit(change, {
+            ...dearer,
+            repeatUntil: month(12),
+          });
+          assert.equal(asked.status, 422, 'a stop was undone without a word');
+          assert.match(asked.text, /This change starts it again/u);
+          assert.equal(
+            [...asked.text.matchAll(/stopped as it is set up, CAD 2,100\.00/gu)]
+              .length,
+            7,
+          );
+          assert.equal(await versions(), 2, 'it was changed before the yes');
+          // The last month the form opened with leaves the stop alone.
+          const kept = await w.visit(change, dearer);
+          assert.equal(kept.status, 200, kept.text.slice(0, 400));
+          assert.match(
+            kept.text,
+            new RegExp(
+              `Changed from ${monthWords(firstOf(4))} to ${monthWords(firstOf(5))}, on day 1 of each month: CAD 2,100\\.00\\. Stopped from ${monthWords(firstOf(6))} on`,
+              'u',
+            ),
+            'the page does not say what stands',
+          );
+          // And the yes, given: it repeats again, and no stop is claimed.
+          const again = await w.visit(change, {
+            ...(await w.visit(change)).fields,
+            repeatFrom: month(6),
+            repeatUntil: month(12),
+            booksStep: 'change',
+          });
+          assert.equal(again.status, 422);
+          const yes = await w.visit(change, {
+            ...again.fields,
+            booksStep: 'change',
+          });
+          assert.equal(yes.status, 200, yes.text.slice(0, 400));
+          const now = /<section aria-label="Lease">[\s\S]*?<\/section>/u.exec(
+            yes.html,
+          )![0];
+          assert.doesNotMatch(now, /Stopped/u);
+          assert.match(
+            now,
+            new RegExp(`Changed from ${monthWords(firstOf(6))}`, 'u'),
+          );
+        },
+      );
+
+      await t.test(
+        'one journal set up twice is named, and asks for its own yes',
+        async () => {
+          const form = await w.visit(leaseAt);
+          assert.match(form.text, /This journal repeats already/u);
+          const second = {
+            ...form.fields,
+            repeatFrom: month(1),
+            repeatUntil: month(2),
+            booksStep: 'setUp',
+          };
+          const asked = await w.visit(leaseAt, second);
+          assert.equal(asked.status, 422, 'one journal repeats twice');
+          assert.match(asked.text, /a second draft for each month/u);
+          const count = async () =>
+            Number(
+              (
+                await w.pool.query<{ n: string }>(
+                  'SELECT count(*) AS n FROM platform.ledger_journal_repeats WHERE source_record_id = $1 AND version = 1',
+                  [lease],
+                )
+              ).rows[0]!.n,
+            );
+          assert.equal(await count(), 1);
+          await w.visit(leaseAt, { ...second, repeatTwice: 'yes' });
+          assert.equal(await count(), 2);
+          // A draft that a repeat made is the same journal.
+          const [made] = (await w.drafts('Rent')).filter(
+            (d) => d.day === firstOf(-2),
+          );
+          const from = await w.visit(
+            w.listUrl('bookkeeping_draft', {
+              books: 'repeat',
+              journal: made!.id,
+            }),
+          );
+          assert.match(from.text, /This journal repeats already/u);
+        },
+      );
+
+      await t.test(
+        'months before the books start are named and do not stand ready',
+        async () => {
+          const old = await w.journal(firstOf(-1), 'Old rent', RENT);
+          const at = w.listUrl('bookkeeping_draft', {
+            books: 'repeat',
+            journal: old,
+          });
+          const form = await w.visit(at);
+          await w.visit(at, {
+            ...form.fields,
+            repeatFrom: month(-40),
+            repeatUntil: month(0),
+            booksStep: 'setUp',
+          });
+          const shown = await w.visit(page);
+          assert.match(
+            shown.text,
+            /Before the books start Old rent: .* \(32 months\)\. The books start on/u,
+          );
+          const ready = Object.keys(shown.fields).filter((name) =>
+            name.startsWith(`month_${form.fields.repeatKey!}`),
+          );
+          assert.equal(ready.length, 9);
+        },
+      );
+
       await t.test(
         'an archived draft is not made again, and the 31st is the last day of a shorter month',
         async () => {
@@ -295,6 +458,15 @@ test(
               `month_${repeatId}_${firstOf(-1)}` in (await w.visit(page)).fields
             ),
             'an archived draft stands ready again',
+          );
+          const said = (await w.visit(page)).text;
+          assert.match(
+            said.slice(said.indexOf(' Rent From')),
+            new RegExp(
+              `Made: ${[-3, -2, 0].map((n) => monthWords(firstOf(n))).join(' , ')} \\. Removed: ${monthWords(firstOf(-1))} \\. The draft was archived`,
+              'u',
+            ),
+            'a month whose draft was archived reads as made',
           );
           const { rows } = await w
             .asOwner<{ day: string }>(
@@ -333,17 +505,22 @@ test(
           );
           const shown = await w.visit(there);
           assert.match(shown.text, /Nothing repeats yet/u);
-          await w.pool.query(
-            'ALTER TABLE platform.ledger_journal_repeat_drafts DISABLE TRIGGER ledger_journal_repeat_drafts_immutable',
-          );
-          await w.pool.query(
-            'DELETE FROM platform.ledger_journal_repeat_drafts',
-          );
-          await w.pool.query(
-            'ALTER TABLE platform.ledger_journal_repeat_drafts ENABLE TRIGGER ledger_journal_repeat_drafts_immutable',
-          );
+          // One that is ready here, and never made: only the company stops it.
+          const water = await w.journal(firstOf(-1), 'Water', RENT);
+          const at = w.listUrl('bookkeeping_draft', {
+            books: 'repeat',
+            journal: water,
+          });
+          const form = await w.visit(at);
+          await w.visit(at, {
+            ...form.fields,
+            repeatUntil: month(3),
+            booksStep: 'setUp',
+          });
+          const ready = `month_${form.fields.repeatKey!}_${firstOf(0)}`;
+          assert.ok(ready in (await w.visit(page)).fields);
           const crossed = await w.visit(there, {
-            [`month_${repeatId}_${firstOf(0)}`]: '1',
+            [ready]: '1',
             booksStep: 'make',
           });
           assert.equal(
@@ -351,7 +528,7 @@ test(
             422,
             'a journal of one company was made in another',
           );
-          assert.equal((await w.drafts('Rent', other)).length, 0);
+          assert.equal((await w.drafts('Water', other)).length, 0);
         },
       );
 
