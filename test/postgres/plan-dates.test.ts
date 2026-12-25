@@ -86,17 +86,11 @@ async function station(w: TimeWorld, name: string) {
 }
 const revision = async (w: TimeWorld, recordId: string) =>
   (await w.world.read('custom_job', recordId)).revision;
-async function press(
-  w: TimeWorld,
-  recordId: string,
-  action: string,
-  /** Said for a record the reader may not read. */
-  known?: number,
-) {
+async function press(w: TimeWorld, recordId: string, action: string) {
   ran(
     await w.world.invoke(`custom_job_action_${action}`, {
       recordId,
-      expectedRevision: known ?? (await revision(w, recordId)),
+      expectedRevision: await revision(w, recordId),
     }),
   );
 }
@@ -334,30 +328,18 @@ test('a quote holds no agreed work, also when quoted work is left out', async ()
   assert.equal(line(await plan(w), left).notPlanned, 'togetherOutside');
 });
 
-test('a partner in another company: nothing of it is told but that it is other work', async () => {
+test('a partner in another company cannot be: the database itself refuses the link', async () => {
   const w = await world();
-  const [bench, booth] = [
-    await station(w, 'Theirs bench'),
-    await station(w, 'Theirs booth'),
-  ];
+  const bench = await station(w, 'Theirs bench');
   const theirs = await job(w, 'SECRET-PARTNER', bench, '8', {
-    notBefore: day(2),
     company: w.companyB,
     quoted: true,
   });
-  await press(w, theirs, 'accept', 1);
-  const mine = await job(w, 'Mine', booth, '8');
-  // A link into another company is refused when it is made; one that stands
-  // in the table all the same leaks nothing.
-  await relink(w, mine, 'starts_with', theirs);
-  const page = await plan(w);
-  assert.equal(line(page, mine).start, day(2));
-  const sent = JSON.stringify(page);
-  assert.ok(!sent.includes('SECRET-PARTNER') && !sent.includes(theirs));
-  assert.match(
-    await words(w, mine),
-    /Is to start together with other work Decided by other work/u,
-  );
+  const mine = await job(w, 'Mine', bench, '8');
+  await assert.rejects(relink(w, mine, 'starts_with', theirs), {
+    code: '23503',
+  });
+  assert.ok(!JSON.stringify(await plan(w)).includes('SECRET-PARTNER'));
 });
 
 test('a circle over both kinds of link is refused, naming the records', async () => {
