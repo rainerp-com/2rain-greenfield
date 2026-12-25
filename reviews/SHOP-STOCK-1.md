@@ -1,0 +1,54 @@
+Verdict: REVISE
+c7be318eeaba23cd6d932920495a279d85d84073
+
+# SHOP-STOCK-1, full review, round 1
+Base 50bda0f31. Read only: no test was run. The record still says "controls and gates running"; this judges the code, not the gates.
+The frame is right: closed by name, append-only tables, the yes asked inside the posting under the item locks. Three things block.
+
+## Blocking
+
+**B1. The lots filled in are given to every line again, so the standard press is refused.**
+`apps/web/src/take-quantities.ts` 231-235 and `startingLots` in `apps/web/src/surface-composition.ts` 8016-8037: each line calls `firstLots` on the whole free quantity of the place. Nothing remembers what the line before was given. (The pick list does, with `lot.left`.)
+- Example, Take: X 5 to 31 January, Y 8 to 31 March. One job, line 1 needs 4 and line 2 needs 3, same item and place. Filled in: line 1 X 4, line 2 X 3. That is 7 of a lot of 5. `takeQuantityProblems` and `line-stock-draft.ts` 688-705 look at each line alone (4 and 3 are both at most 5), so the slip is made and stands Ready. Its confirmation is then refused with INVENTORY_STOCK_NEGATIVE, because the kernel counts each lot. The slip has to be discarded.
+- Example, shipment: the same two rows run one by one. The second is refused after the first steps were done, and "Retry same request" sends the same lots again.
+- Before this lane the boxes were empty, so a person chose. Now the page's own offer fails.
+- Repair: share out one remaining quantity for each item, place and lot over the lines, in both places: X 4; X 1 and Y 2. Test two lines of one item on Take and on a shipment, with a control.
+
+**B2. An expired lot leaves without a yes on a slip prepared earlier.**
+`inventory-posting-service.ts` 2797-2807 asks with `businessPeriod`, the day of `effectiveAt`. For a slip that is the moment it was PREPARED (`line-stock-draft.ts` 720-733 writes `input.now` into `takenAtFieldId`; the page itself calls that column "Prepared"), not the moment the goods are taken.
+- Example: X is good to 31 January. The slip is prepared on 31 January and confirmed on 3 February. The question is asked for 31 January, X is not expired on that day, and 5 of X leave with no yes, no reason and no name. This works up to the late limit of 7 days. Any document whose day is typed earlier has the same way round.
+- The yes itself (`stock_expired_allow`) is judged on today's business day, so the two do not agree.
+- Repair: ask with `recordedPeriod` (today's business day, in the tenant's zone, already worked out above). Goods that really left before the date and are typed in later then need a yes with that reason, which is cheap and kept. If the lane wants to keep the earlier day for a typed shipment, it must still be today for a slip. Correct the design's sentence "on the business day of the taking". Test: prepared before the date is over, confirmed after it, with a control.
+
+**B3. The pick list says "nothing" where it does not know.** `apps/web/src/daily-stock.ts` 505-535 (`said`) and `pick-list-read.ts`. The design says a refused read is never 0.
+- (a) "Nothing is short." is printed as soon as no row has a known shortage. Example: a line of 2 BOX of an item counted in EA, none on hand. The row says "Not known", the head of the printed list says "Nothing is short." The same for a line without a place. Say how many lines are not known, and "Nothing is short" only when every line is known.
+- (b) "Nothing is to be taken." is printed when the lines (`unread: lines`) or the bookings were refused, followed by "Lines could not be read". "2 of them have nothing to take" has the same fault. Do not say either when something was unread.
+- (c) Lots withheld count as not expired. In the loop over `wanted`, `onHand === 'withheld'` leaves `free` as it is. Example: 5 of X, all expired, a job needs 4. A person who may read reservations and balances but not movements reads Here 4, Short 0. A colleague with the right reads Here 0, Short 4. Where the company dates that item, show "Not known".
+- (d) `get(...).catch(() => null)` in `list`: every failure, also a lost connection, drops the record without a word, so Job 2 is missing from the printed list and the head says "1 record". Leave out only what policy refuses (`SemanticQueryPolicyDeniedError`) or what is not found; anything else is an error or a name under "could not be read".
+- (e) "Which first" for a line in another unit counts line units against base units: 2 BOX of 12 reads "2 of X" (it is 24), and takes 2 of X away from the next line. The comment there ("another one is converted by Take") is wrong: Take refuses such a line (`line-stock-draft.ts` 680). Leave the column empty and say why: "Change the line to EA first".
+- Tests for (a) to (c) and (e), with a control for (a) and (c).
+
+## Smaller, please do in the same round
+1. **The late sentence can promise a day that is refused.** `lateStockSentence` knows only the 7 days. Example: today 5 January, books closed through 31 December, typed 27 December: it says "The last day possible today is 29 December", and that day is refused as closed. The day itself is right to the day and in the tenant's zone. Add "if the books are still open for that day", or take the later of the two days.
+2. **The way out does not fit a slip.** A slip prepared ten days ago and confirmed today reads "Date it ... or later", but nobody types that day. For a slip: discard it and take again.
+3. **Rights without a test or a control:** an AI employee cannot give a yes; a yes is over after a day; a yes for the old date does not serve after the date was changed. The SQL is right in all three; the brief asks for a control for each claim about rights.
+4. **The menu leads to a refusal.** `shellDocument` names "Pick list" to everybody once it is open here. Who is not the owner gets a 403 where the company did not add it. Without `company` the first company is taken: in a tenant where A has no list and B has one, a worker of both never reaches B's list from the menu, because `absent` comes before the choice of company. Show the link only where a company of the reader added it (or to the owner), and choose that company. The item page's link "Expiry dates of its lots" likewise.
+5. A booking in state `hold` (not confirmed, may lapse) is listed like a confirmed one. Say "held until ..." or leave it out.
+6. "How many" in the form of the yes has no unit. A yes for 2 (boxes) does not serve 24 (pieces). Name the item's own unit.
+7. `stock_part_person` asks only `is_ai_employee`. Since 0245 the one answer is `north_star_internal.is_not_a_person` (robots and automations too). No door was found; use the one answer.
+8. The 60 records are cut before the reader's rights are asked, so "more than N" can count records the reader may not open.
+
+## Looked at and found right
+- **Doors.** Shipment and every slip (`issue`: page, assistant, API, step of another press, list of steps) pass the one check. Moves, counts, scrap, returns to the supplier and unit transfers are not takings and the record says so. Finished goods and goods bought for a job use up stock through a slip only. Numbered items cannot be merged, so a date is not lost that way.
+- **The yes.** Own person, lot, date, at least the quantity summed over all lines, 24 hours, once (primary key, item locks). A refused posting gives it back. A lot is compared in its canonical form.
+- **Pick list figures** otherwise: a line's hold is always at its own place; steps cannot hold numbered items and a sales hold names its lot, so held, free and expired do not overlap; booked units are taken off once; the limit for each slip is kept; free goods are given out once.
+- **Who sees it.** Fields used by "lines take stock" cannot be hidden from a role, and own-records roles are refused beside stock (READ-SCOPE-1), so reading the lines beside the gateway shows nothing more than the page, given the list rights asked first. Yes and dates are shown only after the right to read movements.
+- **SQL.** 0304 restates no function; everything is new, with grants to the two runtime roles only. Lots without a date keep their order after the dated ones, and nothing is filled in for them. Another company that shares the item reads none of the dates.
+- **Closed.** Real sign-in and demo: nothing until `staff open-kinds`, then nothing until the owner adds it. No pins moved.
+- **Controls.** 16, each original text stands exactly once in its file.
+
+## For the join
+- 0304 is also used by SALES-TAX-T4A, T7A and T8, PAPERS-LINKED-1, MOVE-IN-1, HIRE-FAULTS-2, BOOKS-MONTH-1, MADE-PLAN-1 (and 0305), SECTIONS-ONE-BILL-1, MONEY-ASKS-1 and LOOSE-ENDS-271. Renumbering must also reach the seven controls that name the file.
+- `inventory-posting-service.ts`: MOVE-IN-1 changes the very line of `enforceBackdate` below the new check, and WAITING-STOCK-1 the locks above it. Keep the yes after `enforceTrackedUnits`. Lots brought in by MOVE-IN-1 have no date until somebody types one.
+- `STAFF_PARTS_OPENABLE`: SALES-TAX-T7A, MOVE-IN-1, BUDGET-CHARTS-1, BOOKS-MONTH-1, MADE-PLAN-1. `refusal-sentences.ts`: HIRE-FAULTS-2, MONEY-ASKS-1.
+- WAITING-STOCK-1 holds goods for waiting lines: run `shop-stock-pick` again after the join, for its held and free figures.
