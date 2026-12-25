@@ -140,6 +140,10 @@ test('a technician meets their page on a phone: their jobs, what is late, a new 
 
 test('a right taken away takes its part off the page, not even its name is left', async () => {
   const { o, page } = clicks;
+  await signIn('buyer');
+  await w.holdsOnly(w.ben, { key: TECHNICIAN, may: technicianMay });
+  await o.visit(`${app.baseUrl}/?home=${TECHNICIAN}&company=${COMPANY}`);
+  assert.equal(await part(PART.jobs).count(), 1);
   await w.holdsOnly(w.ben, {
     key: TECHNICIAN,
     may: (id) => technicianMay(id) && !/custom_jobs/u.test(id),
