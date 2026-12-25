@@ -26,10 +26,6 @@ import {
   withOrderingFor,
 } from '../helpers/part-for-record-designs.js';
 import { partForRecordWorld } from '../helpers/part-for-record-world.js';
-import {
-  planStockIdentityLocks,
-  STOCK_IDENTITY_LOCK_NAMESPACE,
-} from '../../packages/postgres-provider/src/stock-serializer.js';
 import { stillToComeWarning } from '../../packages/postgres-provider/src/ordered-for-end.js';
 import {
   deriveLineStockIds,
@@ -411,15 +407,26 @@ test(
           );
 
           await t.test(
-            'two kits with the same items in another order are copied beside each other',
+            'a kit is copied into one job while a line with the same part is added to another',
             async () => {
-              const [one, two] = [await w.item('ONE'), await w.item('TWO')];
-              await shelve('Shelf 1 of 2', one, '40');
-              await shelve('Shelf 2 of 2', two, '40');
-              const jobs = [
-                await kitJob('One, two', [one, two]),
-                await kitJob('Two, one', [two, one]),
-              ];
+              const pin = await w.item('PIN');
+              await shelve('Shelf of pins', pin, '40');
+              const copying = await kitJob('Copies', [pin]);
+              const adding = await w.job('Adds', []);
+              const company = w.storage.entities.find(
+                (e) => e.legalEntityMaster !== undefined,
+              )!;
+              const waiting = async (count: number) => {
+                for (let i = 0; ; i += 1) {
+                  const { rows } = await pool.query(
+                    `SELECT 1 FROM pg_stat_activity
+                      WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+                  );
+                  if (rows.length >= count) return;
+                  assert.ok(i < 400, 'a write does not come to its wait');
+                  await sleep(25);
+                }
+              };
               const deadlocks = async () =>
                 (
                   await pool.query<{ n: string }>(
@@ -427,47 +434,31 @@ test(
                   )
                 ).rows[0]!.n;
               const before = await deadlocks();
-              const [key] = planStockIdentityLocks([
-                {
-                  tenantId: w.scope[0]!,
-                  environmentId: w.scope[1]!,
-                  legalEntityId: w.scope[2]!,
-                  itemId: one,
-                  locationId: w.main,
-                },
-              ]);
-              // Both wait for the first item; were each to lock as its kit is
-              // written, the second would hold the other item meanwhile.
+              // Both come as far as the company's row. A copy that had not
+              // locked its stock by then would have the company next, and wait
+              // for the line, which has the stock and waits for the company.
               const blocker = await pool.connect();
-              const copies: Promise<unknown>[] = [];
+              const writes: Promise<string>[] = [];
               try {
                 await blocker.query('BEGIN');
-                await blocker.query('SELECT pg_advisory_xact_lock($1, $2)', [
-                  STOCK_IDENTITY_LOCK_NAMESPACE,
-                  key!.identityKey,
-                ]);
-                for (const job of jobs) {
-                  copies.push(refusal(copyKit(job)));
-                  for (let i = 0; ; i += 1) {
-                    const { rows } = await pool.query(
-                      `SELECT 1 FROM pg_stat_activity
-                        WHERE datname = current_database() AND wait_event = 'advisory'`,
-                    );
-                    if (rows.length >= copies.length) break;
-                    assert.ok(i < 400, 'a copy does not wait for the stock');
-                    await sleep(25);
-                  }
-                }
+                await blocker.query(
+                  `SELECT 1 FROM ${w.table(company.entityId).name} WHERE record_id = $1 FOR NO KEY UPDATE`,
+                  [w.scope[2]],
+                );
+                writes.push(refusal(copyKit(copying)));
+                await waiting(1);
+                writes.push(refusal(add(adding.recordId, pin, '3')));
+                await waiting(2);
               } finally {
                 await blocker.query('COMMIT');
                 blocker.release();
               }
-              for (const said of await Promise.all(copies))
-                assert.match(String(said), /^saved /u);
+              for (const said of await Promise.all(writes))
+                assert.match(said, /^saved /u);
               assert.equal(
                 await deadlocks(),
                 before,
-                'two copies waited for each other',
+                'a copy and a line waited for each other',
               );
             },
           );

@@ -1949,6 +1949,58 @@ export class PostgresModuleRuntimeInterpreter
     );
   }
 
+  /** Read without locks; what changed since is refused as a stale preview. */
+  async #lockCopiedStock(
+    client: PoolClient,
+    request: LineFillRequest,
+  ): Promise<void> {
+    const { view, binding, context, recordId } = request;
+    const catalog = view.projections.operation.payload;
+    if (!holdsArrivalsFor(catalog, binding.targetLineEntity)) return;
+    const storage = await this.#loadPinnedStorageTarget(client, request);
+    const target = requiredEntity(storage, binding.targetEntity);
+    const lines = requiredEntity(storage, binding.sourceLineEntity);
+    const columnOf = (relationId: string) =>
+      storage.relations.find((r) => r.relationId === relationId)?.relationColumn
+        .physicalName;
+    const links = binding.map.flatMap(({ from, to }) => {
+      const column = columnOf(from);
+      return column === undefined ? [] : [{ to, column }];
+    });
+    await withModuleRuntimeRole(client, async () => {
+      const { rows } = await client.query<QueryResultRow>(
+        `SELECT DISTINCT ${links.map(({ column }, at) => `l.${quoted(column)}::text AS c${String(at)}`).join(', ') || 'NULL AS none'}
+           FROM north_star_module.${quoted(lines.physicalTableName)} l
+           JOIN north_star_module.${quoted(target.physicalTableName)} t
+             ON t.${quoted(columnOf(binding.sourceLink)!)} = l.${quoted(columnOf(binding.sourceLines)!)}
+            AND t.tenant_id = l.tenant_id AND t.environment_id = l.environment_id
+          WHERE t.tenant_id = north_star_internal.trusted_tenant_id()
+            AND t.environment_id = north_star_internal.trusted_environment_id()
+            AND t.${quoted(target.recordIdentity.column)} = $1
+            AND l.${quoted(lines.archive.archivedAtColumn)} IS NULL`,
+        [recordId],
+      );
+      await lineStockHoldIdentities(
+        client,
+        storage,
+        catalog,
+        rows.map((row) => ({
+          operationId: request.create.operationId,
+          effectKind: 'createRecordEffect',
+          entityId: binding.targetLineEntity,
+          recordId,
+          relations: {
+            ...Object.fromEntries(
+              links.map(({ to }, at) => [to, row[`c${String(at)}`] as unknown]),
+            ),
+            [binding.targetLines]: recordId,
+          },
+        })),
+        context,
+      );
+    });
+  }
+
   async #openLineFill(client: PoolClient, request: LineFillRequest) {
     const { view, binding } = request;
     const fenced = await holdBusinessWriteFence(client, {
@@ -2107,21 +2159,6 @@ export class PostgresModuleRuntimeInterpreter
               preview.source,
             );
           const line = requiredEntity(scope.storage, binding.targetLineEntity);
-          // TAKEN-LINE-1: the stock of all copied lines in one order, so two
-          // copies of the same items never wait for each other.
-          await lineStockHoldIdentities(
-            client,
-            scope.storage,
-            view.projections.operation.payload,
-            preview.rows.map((row) => ({
-              operationId: request.create.operationId,
-              effectKind: 'createRecordEffect',
-              entityId: line.entityId,
-              recordId,
-              relations: { ...row.relations, [binding.targetLines]: recordId },
-            })),
-            context,
-          );
           const generated: string[] = [];
           for (const row of preview.rows) {
             const id = randomUUID();
@@ -2287,6 +2324,9 @@ export class PostgresModuleRuntimeInterpreter
             request.readBack.selections,
           ),
         }),
+      // TAKEN-LINE-1: the stock its lines will hold, before the company and
+      // the records, as a line's own save, a receipt and a slip take it.
+      (client) => this.#lockCopiedStock(client, request),
     );
     const receipt = await pendingReceipt.catch((error: unknown) => {
       if (error instanceof BusinessWriteFenceError)

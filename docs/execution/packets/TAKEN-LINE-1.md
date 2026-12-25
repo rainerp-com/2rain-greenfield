@@ -22,7 +22,7 @@ Branch `packet/TAKEN-LINE-1` from `packet/BATCH-270` at `50bda0f31`. PROOF-2: RE
 ## Review round 1 (REVISE at `3b68a810f`): what changed
 - **B1.** After a declined approval a save holds nothing until the approved move holds for every line (`holdsForSavedLines`, asked again under the record's lock).
 - **B2, rule J.** Where lines can be ordered for and the design does not say that the stage holds, a line can be lowered and taken off as before. The refusal is left only where the older code refused too.
-- **Smaller.** Where nothing can be ordered for a line, the record's page says what a line needs, what is held and what is not ("Held for this record", `held-in-part.ts`), whichever door added it. "What came" is now "what is here of it"; an order line with a confirmed receipt is never offered for removal. The sentence above the offer reads "Unless it is taken off the order, it stays there". The stock of copied lines, and of lines a changed record calculates again, is locked in one plan. A save reads its one line, not the whole record. Two controls got whole sentences.
+- **Smaller.** Where nothing can be ordered for a line, the record's page says what a line needs, what is held and what is not ("Held for this record", `held-in-part.ts`), whichever door added it. "What came" is now "what is here of it"; an order line with a confirmed receipt is never offered for removal. The sentence above the offer reads "Unless it is taken off the order, it stays there". The stock of copied lines is locked before the company and the records, as a line, a receipt and a slip lock it (found on the way: a copy had the company first, so sorting alone would not have cured the crosswise wait); lines a changed record calculates again are in that plan too. A save reads its one line, not the whole record. Two controls got whole sentences.
 
 ## Refusals that are new to live work
 | Refusal | Case |
@@ -57,6 +57,5 @@ The review lists what each neighbour needs (last section of `reviews/TAKEN-LINE-
 - A whole job with parts out can still be archived, as before; only its lines are kept.
 - An order line that is billed already: the question at Close does not say so. The order's own rules decide whether it can be changed.
 - Whoever may not read orders, receipts and returns reads at every Close that it is not shown, also where nothing was ordered.
-- Copied lines are locked in one order among each other, but after the job's own row; a copy beside a receipt for the same job can still wait crosswise, and is then tried once more.
 - A header link that changes a line's quantity locks its stock when it writes the line. The import, assistant and workflow never take anything off an order.
 - Free stock that comes for nobody is held for nobody (MAKE 24, REPAIR S32).

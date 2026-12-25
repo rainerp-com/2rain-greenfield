@@ -254,11 +254,11 @@
       ]
     },
     {
-      "name": "copied-lines-lock-crosswise",
+      "name": "copied-lines-lock-late",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "claim": "The stock of copied lines is locked in one order: were each line to lock its own, two copies of the same items would wait for each other until the database ends one.",
-      "original": "            preview.rows.map((row) => ({\n              operationId: request.create.operationId,",
-      "replacement": "            preview.rows.slice(preview.rows.length).map((row) => ({\n              operationId: request.create.operationId,",
+      "claim": "A copy locks the stock of its lines before the company, as a line does: were it to lock it afterwards, a copy and an added line with the same part would wait for each other until the database ends one.",
+      "original": "      (client) => this.#lockCopiedStock(client, request),",
+      "replacement": "      () => Promise.resolve(void this.#lockCopiedStock.name),",
       "test": {
         "files": ["test/postgres/taken-line.test.ts"],
         "namePattern": "^TAKEN-LINE-1: parts that are out, a part added later, two of five on the shelf$"
@@ -266,8 +266,8 @@
       "kills": [
         {
           "file": "test/postgres/taken-line.test.ts",
-          "name": "two kits with the same items in another order are copied beside each other",
-          "expected": "two copies waited for each other"
+          "name": "a kit is copied into one job while a line with the same part is added to another",
+          "expected": "a copy and a line waited for each other"
         }
       ]
     },
