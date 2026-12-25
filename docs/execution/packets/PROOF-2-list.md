@@ -5,10 +5,12 @@ Status: BUILT, round 2 (all 126 scenarios; what was not run is named in its row)
 | Each scenario once | HIRE 44 | MAKE 41 | REPAIR 41 | All 126 |
 |---|---|---|---|---|
 | **Passes whole** | 16: S1 to S4, S8, S9, S12 to S14, S16, S21, S24, S26, S30, S35, S44 | 10: 3 to 9, 18, 26, 36 | 20: S1, S4, S6, S8 to S12, S16, S17, S21 to S25, S28, S29, S31, S39, S40 | 46 |
-| **Passes with a gap** | 20: S5 to S7, S15, S18 to S20, S22, S25, S27, S28, S31 to S34, S37 to S39, S42, S43 | 12: 1, 12 to 16, 19, 20, 25, 29, 35, 40 | 10: S2, S5, S7, S14, S15, S18, S27, S34, S37, S41 | 42 |
-| **Wrong today** | 3: S11, S23, S29 | 16: 2, 11, 21 to 24, 27, 28, 30 to 33, 37 to 39, 41 | 9: S13, S20, S26, S30, S32, S33, S35, S36, S38 | 28 |
+| **Passes with a gap** | 21: S5 to S7, S15, S18 to S20, S22, S23, S25, S27, S28, S31 to S34, S37 to S39, S42, S43 | 12: 1, 12 to 16, 19, 20, 25, 29, 35, 40 | 10: S2, S5, S7, S14, S15, S18, S27, S34, S37, S41 | 43 |
+| **Wrong today** | 2: S11, S29 | 16: 2, 11, 21 to 24, 27, 28, 30 to 33, 37 to 39, 41 | 9: S13, S20, S26, S30, S32, S33, S35, S36, S38 | 27 |
 | **Cannot be set up** | 4: S17, S36, S40, S41 | 3: 10, 17, 34 | 2: S3, S19 | 9 |
 | **Differs by design, the owner has not been asked yet** | 1: S10 | 0 | 0 | 1 |
+
+At the join of batch 271 one row moved up: HIRE S23, by HIRE-FAULTS-2.
 
 At the join of batch 270 eight rows moved up, because its pieces cure them: HIRE S34, MAKE 35, REPAIR S2, S8, S15, S21, S22 and S24. What cures them is a choice in Customize that stays closed in the real sign-in until its own opening.
 
@@ -42,7 +44,7 @@ A row's "passes" means: run on PostgreSQL, set up only by the drafts of Customiz
 | S20 hand-over and return | passes, but for the unsigned contract | 2/1, 3/0, 270.00; twice pressed moves once; typed late. `proof-hire-stock`. That a contract is not signed is said only where the owner adds a signature |
 | S21 delivery job puts it out | passes since DELIVER-UNIT-1 | out since 10:15, 2/1; the office first at 10:00: the driver's press goes through, the job is done, still 10:00, no second pump; Collected brings it back, 270.00. `proof2-hire-stock`. The undo of a delivery: `hire-corrections-delivered`, a test of another packet |
 | S22 hand-over typed wrong | passes; the credit by its difference | 330.00, 270.00, 330.00 again; before Birk was back: refused, he is named. On an issued invoice: "It costs CAD 270.00, and CAD 330.00 stands billed. That is CAD 60.00 too much: give a credit for CAD 60.00"; owed 270.00. `proof2-hire-stock` |
-| S23 it never left | passes; **its undo is wrong today once the agreed hours are over** | 3/0, "It was never handed over, so there is nothing to charge."; handed over again while the hire runs: 2/1. After the agreed end: expected 2/1, got 3/0 and `booking.stockTransferRequired` ("... is stock, and this step would not have moved its stock. ... Use Hand over or Return on the booking.", which is the button that was pressed). After an exchange: refused. A return is taken back first. The refusal when the time is on an issued invoice was not run. `proof2-hire-stock` |
+| S23 it never left | passes, its undo too since HIRE-FAULTS-2 | 3/0, "It was never handed over, so there is nothing to charge."; handed over again while the hire runs: 2/1. After the agreed end: 2/1 too, and back on day 4 it costs 270.00. After an exchange: refused. A return is taken back first. The refusal when the time is on an issued invoice was not run. `proof2-hire-stock` |
 | S24 return typed wrong | passes since HIRE-CORRECT-1 | 330.00, 270.00, 330.00; before the hand-over and after the next hire began: refused, that hire is named. `proof2-hire-stock` |
 | S25 rent stops before it is back | the rent passes since PAUSE-RENT-1; the job by hand | 330.00, without a stop 510.00; collected before the stop 330.00; taken back 510.00; not bookable until it is in. The collection job is made and moved by a person, not by the stop. Moving the stop to another day was not run. `proof2-hire-stock` |
 | S26 out of order | passes since PAUSE-RENT-1 | 330.00, the bill says "3 days not charged: unit down"; undone 600.00; a start to come or before the hand-over: refused. "The customer pays on" is to record no down time. `proof2-hire-stock` |

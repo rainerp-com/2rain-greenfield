@@ -22,7 +22,7 @@ test('hires put right, pumps in stock', { timeout: 1_200_000 }, async (t) => {
     );
     await t.test('S23 it never left', () => stock.neverLeft(s));
     await t.test(
-      'TODAY WRONG S23: once the agreed hours are over, a hand-over that was taken back cannot be recorded again, expected 2/1',
+      'S23 once the agreed hours are over, a hand-over that was taken back is recorded again: 2/1, and 270.00',
       () => stock.neverLeftThenOver(s),
     );
     await t.test('S24 the return was typed wrong', () => stock.returnWrong(s));
