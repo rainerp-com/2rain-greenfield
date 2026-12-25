@@ -1,4 +1,4 @@
-// postgres-suite: postgres-999 (estimate 120 s)
+// postgres-suite: postgres-487 (estimate 120 s)
 /**
  * BUDGET-CHARTS-1, clicked in a real browser: a person pastes a budget, reads
  * it, adds it, and finds Budget and Difference on the income statement, also

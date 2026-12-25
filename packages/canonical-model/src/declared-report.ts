@@ -16,6 +16,7 @@ import type {
 } from './grouped-aggregate.js';
 import { inspectPredicateForExecution } from './predicate-kernel.js';
 import { selectedFieldIds } from './board.js';
+import { chartChoiceProblem } from './report-chart.js';
 import {
   isV1Shape,
   reportBindingProblemV2,
@@ -297,6 +298,9 @@ export function resolveReportChoices(
     if (partition !== undefined && partition !== key) return m.operator.fieldId;
     partition = key;
   }
+  // A count or a sum is always a number.
+  const chartProblem = chartChoiceProblem(choices, () => true);
+  if (chartProblem) return chartProblem;
   return ReportBodyV1Schema.parse({
     ...choices,
     source: offer.source,

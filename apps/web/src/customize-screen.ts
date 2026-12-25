@@ -1,3 +1,4 @@
+import { reportChartOf } from '../../../packages/canonical-model/src/report-chart.js';
 import { creditLimitSubmission } from './credit-limit-form.js';
 import {
   recordFactForms,
@@ -6202,7 +6203,16 @@ function reportEditor(target: ReportTarget, reportId: string | null) {
   );
   const grain =
     target.grain === 'line' ? 'One row per line' : 'One row per record';
-  return `${pageHeading(previous ? 'Edit report' : 'Add report')}${existing && '<nav aria-label="Reports">' + existing + '</nav>'}<form class="panel" method="post">${hidden('action', 'draft')}${hidden('kind', 'addReportRevision')}${hidden('surface', target.source.listSurfaceId)}${hidden('reportId', reportId ?? '')}${hidden('prior', previous?.revision.revisionId ?? '')}<p>${escapeHtml(grain)}</p><label>Report name <input name="label" value="${escapeHtml(previous?.label ?? '')}" required maxlength="240"></label><fieldset class="panel"><legend>Group by</legend>${groups}${pivot}<label>Age band edges in days <input name="ageEdges" value="${escapeHtml(edges)}" maxlength="80"></label></fieldset><fieldset class="panel"><legend>Measures</legend>${measures.map((m, i) => `<label><input type="checkbox" name="measure${i}" value="${escapeHtml(JSON.stringify(m.value))}"${chosen.has(m) ? ' checked' : ''}>${escapeHtml(m.label)}</label>`).join('')}</fieldset><details><summary>Filter parameters</summary>${filters}</details><label><input type="checkbox" name="csv"${!body || body.outputs.some((o) => o.kind === 'csv') ? ' checked' : ''}>Allow audited CSV</label><button class="primary-action" name="status" value="active">Draft report</button>${previous ? '<button class="secondary-action" name="status" value="retired">Draft retirement</button>' : ''}</form>${measureEditor(target)}`;
+  return `${pageHeading(previous ? 'Edit report' : 'Add report')}${existing && '<nav aria-label="Reports">' + existing + '</nav>'}<form class="panel" method="post">${hidden('action', 'draft')}${hidden('kind', 'addReportRevision')}${hidden('surface', target.source.listSurfaceId)}${hidden('reportId', reportId ?? '')}${hidden('prior', previous?.revision.revisionId ?? '')}<p>${escapeHtml(grain)}</p><label>Report name <input name="label" value="${escapeHtml(previous?.label ?? '')}" required maxlength="240"></label><fieldset class="panel"><legend>Group by</legend>${groups}${pivot}<label>Age band edges in days <input name="ageEdges" value="${escapeHtml(edges)}" maxlength="80"></label></fieldset><fieldset class="panel"><legend>Measures</legend>${measures.map((m, i) => `<label><input type="checkbox" name="measure${i}" value="${escapeHtml(JSON.stringify(m.value))}"${chosen.has(m) ? ' checked' : ''}>${escapeHtml(m.label)}</label>`).join('')}</fieldset><details><summary>Filter parameters</summary>${filters}</details><label><input type="checkbox" name="csv"${!body || body.outputs.some((o) => o.kind === 'csv') ? ' checked' : ''}>Allow audited CSV</label>${chartChoice(body, measures)}<button class="primary-action" name="status" value="active">Draft report</button>${previous ? '<button class="secondary-action" name="status" value="retired">Draft retirement</button>' : ''}</form>${measureEditor(target)}`;
+}
+
+/** BUDGET-CHARTS-1: a chart beside the table, of one of its measures. */
+function chartChoice(
+  body: ReportTarget['reports'][number]['revision']['body'] | undefined,
+  measures: ReturnType<typeof measureChoices>,
+) {
+  const chart = body && reportChartOf(body);
+  return `<fieldset class="panel"><legend>Chart</legend><label>Chart beside the table<select name="chart">${option('', 'No chart', !chart)}${option('bars', 'Bars, one for each group', chart?.shape === 'bars')}${option('line', 'Line over time (one group, by day, week or month)', chart?.shape === 'line')}</select></label><label>Of the measure<select name="chartMeasure">${option('', 'The first one chosen above', !chart)}${measures.map((m) => option(String(m.value.measureId), m.label, chart?.measureId === m.value.measureId)).join('')}</select></label></fieldset>`;
 }
 
 /** Trial a named measure on authorized data, then approve exactly that. */

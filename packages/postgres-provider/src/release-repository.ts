@@ -139,6 +139,10 @@ import {
   REPORT_MEASURE_READER,
 } from '../../canonical-model/src/declared-report-v2.js';
 import { REPORT_PIVOT_SURFACE_READER } from '../../canonical-model/src/report-pivot.js';
+import {
+  declaresReportChart,
+  REPORT_CHART_SURFACE_READER,
+} from '../../canonical-model/src/report-chart.js';
 import { PRESENTATION_READER } from '../../canonical-model/src/surface-presentation-schema.js';
 import {
   LINE_LOGICAL_FIELD_READER,
@@ -1034,6 +1038,15 @@ function verifyCompiledRelease(
     throw integrity(
       'REPORT_ANALYSIS_READER_MISMATCH',
       'Pivot reports and the surface reader floor disagree.',
+    );
+  if (
+    declaresReportChart(declaredSurfaces)
+      ? surfaceFloor < REPORT_CHART_SURFACE_READER
+      : surfaceFloor === REPORT_CHART_SURFACE_READER
+  )
+    throw integrity(
+      'REPORT_ANALYSIS_READER_MISMATCH',
+      'Reports with a chart and the surface reader floor disagree.',
     );
   const hasMeasure = declaredSurfaces.some((s) => isRecord(s) && s.measure);
   if (

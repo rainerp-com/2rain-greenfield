@@ -86,6 +86,13 @@ import {
   boundCompanyBudget,
   type BoundCompanyBudget,
 } from '../../../packages/canonical-model/src/company-budget.js';
+import type { ReportChart } from '../../../packages/runtime/src/report-chart.js';
+import {
+  barsAt,
+  LINE_BOX,
+  lineAt,
+  namedPoints,
+} from './report-chart-geometry.js';
 import {
   budgetPasteHref,
   MOST_PASTED_LETTERS,
@@ -1512,6 +1519,15 @@ function renderListTitle(context: SurfaceComponentContext): string {
     )
     .join('');
 
+  // BUDGET-CHARTS-1: only on the list of the type a company calls its budget.
+  const pasteLink =
+    create &&
+    context.legalEntitySelection?.length === 1 &&
+    boundCompanyBudget(context.view.projections.surface.payload)?.entityId ===
+      surfaceSourceEntityId(context.view, context.surface)
+      ? `<a data-budget-paste-link href="${escapeHtml(budgetPasteHref({ company: context.legalEntitySelection[0]! }))}">Paste rows</a>`
+      : '';
+
   return slotPanel(
     context,
     `<header class="surface-heading surface-heading--slot"><div><h1>${escapeHtml(entityLabel(context.surface))}</h1></div><div class="surface-heading__actions">${declaredStatusRoles(context.surface)}${archiveToggle}${importLinks}${pasteLink}${create ? `<a class="primary-action" href="${escapeHtml(create.href)}">New</a>` : ''}</div></header>` +
@@ -1529,15 +1545,6 @@ function declaredListBase(context: SurfaceComponentContext): URLSearchParams {
 }
 
 function viewIsUnfiltered(view: SurfaceList['views'][number]): boolean {
-  // BUDGET-CHARTS-1: only on the list of the type a company calls its budget.
-  const pasteLink =
-    create &&
-    context.legalEntitySelection?.length === 1 &&
-    boundCompanyBudget(context.view.projections.surface.payload)?.entityId ===
-      surfaceSourceEntityId(context.view, context.surface)
-      ? `<a data-budget-paste-link href="${escapeHtml(budgetPasteHref({ company: context.legalEntitySelection[0]! }))}">Paste rows</a>`
-      : '';
-
   return (
     view.filters.length === 0 &&
     !view.open &&
@@ -5841,23 +5848,6 @@ function unnumberedNote(context: SurfaceComponentContext): string {
 }
 
 /** NUMBER-OWN-1: how many and which numbers, the press, and what it did. */
-export function giveNumbersBody(
-  ask: GiveNumbersAsk,
-  offer: NumberingOfferNow | 'notAllowed' | null,
-  /** The part just done, and the sum of all parts of this yes. */
-  after: {
-    readonly done: NumberingDone | 'notAllowed' | 'changed';
-    readonly sum: NumberingSum;
-  } | null,
-  listHref: string | null,
-  requestKey: string,
-  releaseId: string,
-): { readonly title: string; readonly html: string } {
-  const title = 'Give numbers';
-  const back = listHref
-    ? `<p><a href="${escapeHtml(listHref)}">Back to the list</a></p>`
-    : '';
-  const page = (html: string) => ({
 /** BUDGET-CHARTS-1: what stands on "Paste rows", from the text to the yes. */
 export type BudgetPasteState =
   | { readonly kind: 'notAllowed' }
@@ -5961,6 +5951,23 @@ export function budgetPasteBody(
   );
 }
 
+export function giveNumbersBody(
+  ask: GiveNumbersAsk,
+  offer: NumberingOfferNow | 'notAllowed' | null,
+  /** The part just done, and the sum of all parts of this yes. */
+  after: {
+    readonly done: NumberingDone | 'notAllowed' | 'changed';
+    readonly sum: NumberingSum;
+  } | null,
+  listHref: string | null,
+  requestKey: string,
+  releaseId: string,
+): { readonly title: string; readonly html: string } {
+  const title = 'Give numbers';
+  const back = listHref
+    ? `<p><a href="${escapeHtml(listHref)}">Back to the list</a></p>`
+    : '';
+  const page = (html: string) => ({
     title,
     html: `<header><h1>${title}</h1></header>${html}${back}`,
   });
@@ -10580,6 +10587,47 @@ function mergeAlikeHtml(
   ].join('');
 }
 
+/** BUDGET-CHARTS-1: a report's chart, above the table with the same figures.
+ * One ink, and every bar has its name and figure as text. */
+function reportChartHtml(chart: ReportChart, table: string): string {
+  const h = escapeHtml;
+  const parts = chart.parts.map((part) => {
+    const title =
+      chart.measure + (part.partition ? ` · ${part.partition}` : '');
+    const notes = part.notes.map((n) => `<p>${h(n)}</p>`).join('');
+    const figure = (html: string) =>
+      `<figure class="report-chart" data-report-chart="${chart.shape}"><figcaption>${h(title)}</figcaption>${html}${notes}</figure>`;
+    if (chart.shape === 'bars') {
+      const at = barsAt(part.points);
+      return figure(
+        `<ul>${part.points
+          .map((point, i) => {
+            const bar = at[i];
+            return `<li data-chart-bar><span>${h(point.label)}</span><span>${h(point.value ?? 'No value')}</span><svg aria-hidden="true" focusable="false">${bar ? `<rect x="${String(bar.x)}%" y="0" width="${String(bar.width)}%" height="100%" rx="2"/>` : ''}</svg></li>`;
+          })
+          .join('')}</ul>`,
+      );
+    }
+    const { dots, pieces, zero } = lineAt(part.points);
+    const { width, height } = LINE_BOX;
+    const named = namedPoints(part.points);
+    return figure(
+      `<svg viewBox="0 0 ${String(width)} ${String(height)}" role="img" aria-label="${h(`${title}: ${named.map(([name, p]) => `${name} ${p.label} ${p.value!}`).join(', ')}`)}"><line class="report-chart-zero" x1="0" x2="${String(width)}" y1="${String(zero)}" y2="${String(zero)}"/>${pieces.map((p) => `<polyline points="${p}"/>`).join('')}${dots
+        .map((dot, i) =>
+          dot
+            ? `<circle data-chart-point cx="${String(dot.x)}" cy="${String(dot.y)}" r="4"><title>${h(`${part.points[i]!.label}: ${part.points[i]!.value!}`)}</title></circle>`
+            : '',
+        )
+        .join(
+          '',
+        )}</svg><p>The level line is zero.${pieces.length > 1 || dots.some((d) => !d) ? ' Where the line stops, there is nothing for that time.' : ''}</p><dl>${named.map(([name, p]) => `<div><dt>${name}</dt><dd>${h(p.label)}: ${h(p.value!)}</dd></div>`).join('')}</dl>`,
+    );
+  });
+  return parts.length
+    ? `<div class="report-with-chart"><div>${parts.join('')}</div><div>${table}</div></div>`
+    : table;
+}
+
 export function groupedReportHtml(
   report: RegisteredReport,
   url: URL,
@@ -10768,7 +10816,7 @@ export function groupedReportHtml(
     ' · Read at ' +
     escapeHtml(answer.horizon.readInstant) +
     '</p>' +
-    table +
+    (answer.chart ? reportChartHtml(answer.chart, table) : table) +
     (answer.groups.length ? '' : '<p>No matching records</p>') +
     (answer.next
       ? '<a rel="next" href="' + href(next) + '">Next page</a>'

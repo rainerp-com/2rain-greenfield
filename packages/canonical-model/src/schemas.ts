@@ -81,6 +81,7 @@ import { openItemSchemas } from './open-item-schema.js';
 import { documentEmailSchemas } from './document-email-schema.js';
 import { changeHistorySchemas } from './change-history.js';
 import { companyBudgetSchemas } from './company-budget.js';
+import { reportChartSchema } from './report-chart.js';
 import { dueAgainSchemas } from './due-again-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
 import { documentMatchSchemas } from './document-match-schema.js';
@@ -2517,10 +2518,12 @@ const reportOutputs = z
     z.discriminatedUnion('kind', [
       z.strictObject({ kind: z.literal('table') }),
       z.strictObject({ kind: z.literal('csv') }),
+      // BUDGET-CHARTS-1: drawn from the groups the table shows.
+      reportChartSchema(CanonicalIdSchema),
     ]),
   )
   .min(1)
-  .max(2);
+  .max(3);
 // Slice 1 choices. A v1 body keeps exactly this shape and its bytes.
 const ReportChoicesV1Schema = z.strictObject({
   dimensions: z

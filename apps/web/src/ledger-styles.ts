@@ -27,6 +27,11 @@ export const LEDGER_STYLES = `
 .map-pin.group-1,.map-pin.group-3{fill:var(--accent)}.map-route.group-1,.map-route.group-3{stroke:var(--accent)}
 .map-stops{padding:0;list-style:none}.map-stops li{border-bottom:1px solid var(--rule)}
 @media(max-width:800px){.map-title{order:0}.map-views{order:1}.map-list{order:2}.map-canvas{order:3}.map-stops li{padding:.4rem;border:1px solid var(--rule)}}
+.report-with-chart th{overflow-wrap:normal}.report-with-chart{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:1.5rem;align-items:start}.report-chart{margin:0 0 1.5rem}.report-chart figcaption{font-weight:600;margin-bottom:.5rem}
+.report-chart ul{list-style:none;margin:0;padding:0}.report-chart li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.1rem .75rem;padding:.3rem 0;overflow-wrap:anywhere}.report-chart li>span:nth-child(2){text-align:end;font-variant-numeric:tabular-nums}.report-chart li>svg{grid-column:1/-1;width:100%;height:12px;border-block-end:1px solid var(--rule)}
+.report-chart rect,.report-chart circle{fill:var(--accent)}.report-chart>svg{display:block;width:100%;max-width:40rem;height:auto}.report-chart polyline{fill:none;stroke:var(--accent);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.report-chart circle{stroke:var(--sheet);stroke-width:2}.report-chart-zero{stroke:var(--field-border);stroke-width:1}
+.report-chart dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(8rem,1fr));gap:.5rem;margin:0}.report-chart dt{color:var(--muted)}.report-chart dd{margin:0}
+@media(max-width:800px){.report-with-chart{grid-template-columns:minmax(0,1fr)}}@media(forced-colors:active){.report-chart rect,.report-chart circle{fill:CanvasText}.report-chart polyline{stroke:CanvasText}}
 .grouped-report-table{width:100%;text-align:start;background:var(--sheet)}
 .grouped-report-table td,.grouped-report-table th{padding:.6rem;border-bottom:1px solid var(--rule);text-align:start;overflow-wrap:anywhere}
 .grouped-report-table small{display:block}.grouped-report-table tfoot{font-weight:600}

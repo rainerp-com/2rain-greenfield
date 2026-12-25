@@ -5,6 +5,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import type { BoundCompanyBudget } from '../../packages/canonical-model/src/company-budget.js';
+import { readsWholeBudget } from '../../packages/runtime/src/company-budget-rows.js';
 import {
   budgetOfPeriod,
   compareBudget,
@@ -292,4 +294,47 @@ test('without a budget the statement has the columns it had', () => {
     'Change',
   ]);
   assert.ok(!JSON.stringify(t).includes('udget'));
+});
+
+test('the budget is for who may read every row and all three fields', async () => {
+  const bound = {
+    listQueryId: 'list',
+    accountFieldId: 'account',
+    monthFieldId: 'month',
+    amountFieldId: 'amount',
+  } as BoundCompanyBudget;
+  const whole = (
+    may: { eligible?: boolean; own?: boolean; withheld?: string[] } = {},
+  ) =>
+    readsWholeBudget(
+      {
+        view: {} as never,
+        gateway: {
+          previewEligibility: () =>
+            Promise.resolve(may.eligible === false ? 'ineligible' : 'eligible'),
+          previewOwnRecordsOnly: () => Promise.resolve(may.own === true),
+          previewWithheldFields: () =>
+            Promise.resolve(new Set(may.withheld ?? ['note'])),
+        } as never,
+      },
+      bound,
+      'company',
+    );
+  assert.equal(await whole(), true);
+  assert.equal(
+    await whole({ eligible: false }),
+    false,
+    'the budget is shown without the right to read it',
+  );
+  assert.equal(
+    await whole({ own: true }),
+    false,
+    'a part of the budget is shown as all of it',
+  );
+  for (const field of ['account', 'month', 'amount'])
+    assert.equal(
+      await whole({ withheld: [field] }),
+      false,
+      'a budget is shown whose field is hidden',
+    );
 });

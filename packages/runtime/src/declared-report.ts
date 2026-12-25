@@ -19,6 +19,7 @@ import {
   type RegisteredReport,
 } from '../../canonical-model/src/declared-report.js';
 import type { RequestRuntimeView } from './request-runtime-view.js';
+import { reportChart, type ReportChart } from './report-chart.js';
 import type { ReportPivot } from '../../canonical-model/src/report-pivot.js';
 import {
   pivotLayout,
@@ -114,6 +115,8 @@ export interface ReportPage {
   measureLabels: string[];
   /** RB-1: a v4 body's grid; `groups` are then its grid rows. */
   pivot?: ReportPivotPage;
+  /** BUDGET-CHARTS-1: drawn from the same groups and totals. */
+  chart?: ReportChart;
 }
 export type ReportResult =
   | ReportPage
@@ -346,7 +349,7 @@ export function reportPage(
     pivotLayout(snapshot, snapshot.pivot, reportColumnLabel(report), (k) =>
       displayColumnKey(report, k),
     );
-  return groupedReportPage(
+  const page = groupedReportPage(
     view,
     req,
     layout ? { ...snapshot, groups: [...layout.grid] } : snapshot,
@@ -360,6 +363,16 @@ export function reportPage(
       optionLabels: report.columns.map((c) => c.options ?? null),
     },
   );
+  // After the page's own checks: a report that may not be shown has no chart.
+  const chart =
+    page.kind === 'page'
+      ? reportChart(report, snapshot, {
+          group: (row, i) =>
+            displayGroupKey(report, i, row.keys[i] ?? null, row.keyLabels?.[i]),
+          partition: partitionLabel,
+        })
+      : null;
+  return chart && page.kind === 'page' ? { ...page, chart } : page;
 }
 
 /** Registered read models and generated collections bind the same page contract. */

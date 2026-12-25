@@ -37,7 +37,7 @@ export interface BudgetRead {
  * income statement. Somebody who sees only their own records would be shown a
  * part of the budget as if it were all of it, so they see none.
  */
-async function readsWhole(
+export async function readsWholeBudget(
   { gateway, view }: BudgetRead,
   budget: BoundCompanyBudget,
   company: string,
@@ -72,7 +72,10 @@ export async function readBudgetRows(
   pause: () => void = () => undefined,
 ): Promise<CompanyBudgetRow[] | null | 'many'> {
   const query = registeredQueryFromPinnedView(read.view, budget.listQueryId);
-  if (!query?.legalEntityScope || !(await readsWhole(read, budget, company)))
+  if (
+    !query?.legalEntityScope ||
+    !(await readsWholeBudget(read, budget, company))
+  )
     return null;
   const found: CompanyBudgetRow[] = [];
   let cursor: string | null = null;

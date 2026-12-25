@@ -203,6 +203,10 @@ import {
 } from '../../canonical-model/src/declared-report-v2.js';
 import { REPORT_PIVOT_SURFACE_READER } from '../../canonical-model/src/report-pivot.js';
 import {
+  declaresReportChart,
+  REPORT_CHART_SURFACE_READER,
+} from '../../canonical-model/src/report-chart.js';
+import {
   billingReleaseTerms,
   RUNNING_CHARGE_SURFACE_READER,
 } from '../../canonical-model/src/billing.js';
@@ -834,6 +838,7 @@ export function lowerBaseProjectionPayloads(
       surfaces.some((s) => s.report?.body.version === 'grouped-report/v4')
         ? REPORT_PIVOT_SURFACE_READER
         : 0,
+      declaresReportChart(surfaces) ? REPORT_CHART_SURFACE_READER : 0,
       surfaces.some((s) => 'measure' in s && s.measure)
         ? REPORT_MEASURE_READER
         : 0,

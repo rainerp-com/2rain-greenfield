@@ -1,5 +1,396 @@
 {
   "version": 1,
   "packet": "BUDGET-CHARTS-1",
-  "entries": []
+  "entries": [
+    {
+      "name": "budget-cost-above-reads-over",
+      "claim": "A cost above its budget reads over, one below it reads under.",
+      "file": "packages/postgres-provider/src/ledger-budget.ts",
+      "original": "n > 0n ? ' over budget' : ' under budget'",
+      "replacement": "n < 0n ? ' over budget' : ' under budget'",
+      "test": {
+        "files": ["test/unit/company-budget.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-budget.test.ts",
+          "name": "income below its budget reads minus, a cost above its budget reads over",
+          "expected": "under budget"
+        }
+      ]
+    },
+    {
+      "name": "budget-two-rows-give-no-figure",
+      "claim": "Two rows for one account and month are never added up.",
+      "file": "packages/postgres-provider/src/ledger-budget.ts",
+      "original": "if (seen.has(at)) twice.add(at);",
+      "replacement": "if (seen.has(at) && !at) twice.add(at);",
+      "test": {
+        "files": [
+          "test/postgres/company-budget.test.ts",
+          "test/unit/company-budget.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-budget.test.ts",
+          "name": "two rows for one account and month give no figure, but the reason",
+          "expected": "falsy|notShown"
+        },
+        {
+          "file": "test/postgres/company-budget.test.ts",
+          "name": "two rows for one month: no figure, and the reason",
+          "expected": "a budget counted twice was shown"
+        }
+      ]
+    },
+    {
+      "name": "budget-other-months-left-out",
+      "claim": "Only the months of the period count.",
+      "file": "packages/postgres-provider/src/ledger-budget.ts",
+      "original": "if (!months.includes(month)) continue;",
+      "replacement": "if (!months.length) continue;",
+      "test": {
+        "files": ["test/unit/company-budget.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-budget.test.ts",
+          "name": "months of the period only, each once, exact to the cent",
+          "expected": "1030"
+        }
+      ]
+    },
+    {
+      "name": "budget-another-currency-not-compared",
+      "claim": "A figure in another currency is never compared.",
+      "file": "packages/postgres-provider/src/ledger-statement-read.ts",
+      "original": "currency !== budget.currency || planned === undefined",
+      "replacement": "planned === undefined",
+      "test": {
+        "files": ["test/unit/company-budget.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-budget.test.ts",
+          "name": "another currency is never compared with the budget",
+          "expected": "No budget"
+        }
+      ]
+    },
+    {
+      "name": "budget-half-a-month-not-compared",
+      "claim": "A budget by month is compared with whole months only.",
+      "file": "packages/postgres-provider/src/ledger-budget.ts",
+      "original": "if (!from.endsWith('-01') || next.getUTCDate() !== 1) return null;",
+      "replacement": "if (!from.endsWith('-01') && next.getUTCDate() !== 1) return null;",
+      "test": {
+        "files": [
+          "test/postgres/company-budget.test.ts",
+          "test/unit/company-budget.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-budget.test.ts",
+          "name": "a period is whole months or it is not",
+          "expected": "null"
+        },
+        {
+          "file": "test/postgres/company-budget.test.ts",
+          "name": "half a month, one record and the balance sheet compare nothing",
+          "expected": "9 !== 7"
+        }
+      ]
+    },
+    {
+      "name": "budget-unknown-code-not-counted",
+      "claim": "A code that is no income or cost account is named and not counted.",
+      "file": "packages/postgres-provider/src/ledger-budget.ts",
+      "original": "outside.push(`${code} (${formatMinor(amount, exponent)})`);\n      continue;",
+      "replacement": "totals.income = plus(totals.income, amount);\n      continue;",
+      "test": {
+        "files": ["test/unit/company-budget.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-budget.test.ts",
+          "name": "what has no budget and what names no account is said, and never added",
+          "expected": "90\\.00"
+        }
+      ]
+    },
+    {
+      "name": "budget-needs-the-right",
+      "claim": "Without the right to read the budget nobody sees it, nor that there is one.",
+      "file": "packages/runtime/src/company-budget-rows.ts",
+      "original": "'eligible' ||\n    (await",
+      "replacement": "'eligible' && !gateway ||\n    (await",
+      "test": {
+        "files": ["test/unit/company-budget.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-budget.test.ts",
+          "name": "the budget is for who may read every row and all three fields",
+          "expected": "without the right to read it"
+        }
+      ]
+    },
+    {
+      "name": "budget-own-rows-are-not-all",
+      "claim": "Who sees only their own rows is not shown them as the whole budget.",
+      "file": "packages/runtime/src/company-budget-rows.ts",
+      "original": "(await gateway.previewOwnRecordsOnly(view, budget.listQueryId, [company]))",
+      "replacement": "((await gateway.previewOwnRecordsOnly(view, budget.listQueryId, [company])) && !gateway)",
+      "test": {
+        "files": ["test/unit/company-budget.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-budget.test.ts",
+          "name": "the budget is for who may read every row and all three fields",
+          "expected": "shown as all of it"
+        }
+      ]
+    },
+    {
+      "name": "budget-hidden-field-hides-it",
+      "claim": "A field hidden from a role hides the whole budget from it.",
+      "file": "packages/runtime/src/company-budget-rows.ts",
+      "original": "].some((fieldId) => withheld.has(fieldId));",
+      "replacement": "].every((fieldId) => withheld.has(fieldId));",
+      "test": {
+        "files": ["test/unit/company-budget.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-budget.test.ts",
+          "name": "the budget is for who may read every row and all three fields",
+          "expected": "whose field is hidden"
+        }
+      ]
+    },
+    {
+      "name": "budget-one-only",
+      "claim": "There is one budget; a second one is refused.",
+      "file": "packages/customization/src/apply/declare-budget.ts",
+      "original": "  if (now)\n    return refuse(",
+      "replacement": "  if (now && now.entityId === patch.entity)\n    return refuse(",
+      "test": {
+        "files": ["test/unit/declare-budget-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-budget-customize.test.ts",
+          "name": "declareBudget refuses what would leave a figure open",
+          "expected": "applied|refused"
+        }
+      ]
+    },
+    {
+      "name": "budget-only-on-an-own-type",
+      "claim": "declareBudget never writes onto a record type the owner did not build.",
+      "file": "packages/customization/src/apply/declare-budget.ts",
+      "original": "    !isTenantId(String(entity.entityId))\n  )",
+      "replacement": "    (!isTenantId(String(entity.entityId)) && !entity)\n  )",
+      "test": {
+        "files": ["test/unit/declare-budget-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-budget-customize.test.ts",
+          "name": "declareBudget refuses a record type the owner did not build",
+          "expected": "you built"
+        }
+      ]
+    },
+    {
+      "name": "budget-needs-its-reader",
+      "claim": "A runtime that would leave the budget out cannot serve the release.",
+      "file": "packages/canonical-model/src/document-posting-engines.ts",
+      "original": "if (companyBudgetOf(revision)) declared",
+      "replacement": "if (!revision) declared",
+      "test": {
+        "files": ["test/unit/declare-budget-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-budget-customize.test.ts",
+          "name": "the release carries the budget only where it is named, under its own reader",
+          "expected": "227"
+        }
+      ]
+    },
+    {
+      "name": "paste-two-readings-asked",
+      "claim": "A number that can be read two ways is asked about.",
+      "file": "apps/web/src/budget-paste.ts",
+      "original": "return dot?.plain !== comma?.plain;",
+      "replacement": "return dot === comma;",
+      "test": {
+        "files": ["test/unit/budget-paste.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/budget-paste.test.ts",
+          "name": "a number that can be read two ways is asked about, never guessed",
+          "expected": "true"
+        }
+      ]
+    },
+    {
+      "name": "paste-month-two-readings-refused",
+      "claim": "“Jan-27” is refused, never taken for a month.",
+      "file": "apps/web/src/budget-paste.ts",
+      "original": "if (word[2]!.length === 2)",
+      "replacement": "if (word[2]!.length === 3)",
+      "test": {
+        "files": ["test/unit/budget-paste.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/budget-paste.test.ts",
+          "name": "a month that can be read two ways is refused with its way out",
+          "expected": "27-01|match"
+        }
+      ]
+    },
+    {
+      "name": "paste-never-rounds",
+      "claim": "An amount with more decimals than the currency is refused.",
+      "file": "apps/web/src/budget-paste.ts",
+      "original": "?.length ?? 0) > budget.scale)",
+      "replacement": "?.length ?? 0) > budget.scale + 9)",
+      "test": {
+        "files": ["test/unit/budget-paste.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/budget-paste.test.ts",
+          "name": "nothing is rounded, converted or added twice",
+          "expected": "10\\.005"
+        }
+      ]
+    },
+    {
+      "name": "paste-never-converts",
+      "claim": "An amount that names another currency is refused.",
+      "file": "apps/web/src/budget-paste.ts",
+      "original": "if (parsed.currency && parsed.currency !== budget.currencyCode)",
+      "replacement": "if (parsed.currency && !budget.currencyCode)",
+      "test": {
+        "files": ["test/unit/budget-paste.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/budget-paste.test.ts",
+          "name": "nothing is rounded, converted or added twice",
+          "expected": "4100"
+        }
+      ]
+    },
+    {
+      "name": "paste-stored-already-named",
+      "claim": "A month that has a budget gets no second one.",
+      "file": "apps/web/src/budget-paste.ts",
+      "original": "    if (stored.some(({ recordId }) => recordId === id)) done.add(id);\n    else",
+      "replacement": "    if (stored.length) done.add(id);\n    else",
+      "test": {
+        "files": ["test/unit/budget-paste.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/budget-paste.test.ts",
+          "name": "a budget that is stored already is named; the same press is not",
+          "expected": "already"
+        }
+      ]
+    },
+    {
+      "name": "chart-rest-to-the-cent",
+      "claim": "Other is the report’s total less what is drawn, exactly.",
+      "file": "packages/runtime/src/report-chart.ts",
+      "original": "left = add(left, { units: -value.units, scale: value.scale });",
+      "replacement": "left = add(left, { units: -value.units, scale: 0 });",
+      "test": {
+        "files": ["test/unit/report-chart.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/report-chart.test.ts",
+          "name": "many groups: eleven by name and the rest as Other, to the cent of the total",
+          "expected": "437\\.90"
+        }
+      ]
+    },
+    {
+      "name": "chart-rest-of-an-average-not-drawn",
+      "claim": "An average of several groups is never made up.",
+      "file": "packages/runtime/src/report-chart.ts",
+      "original": "['count', 'sum'].includes(measure.operator.kind)",
+      "replacement": "['count', 'sum', 'average'].includes(measure.operator.kind)",
+      "test": {
+        "files": ["test/unit/report-chart.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/report-chart.test.ts",
+          "name": "the rest of an average is no average: it is said, not drawn",
+          "expected": "12|11"
+        }
+      ]
+    },
+    {
+      "name": "chart-currencies-apart",
+      "claim": "Two currencies are never in one chart.",
+      "file": "packages/runtime/src/report-chart.ts",
+      "original": "const key = canonicalize(row.partition);",
+      "replacement": "const key = canonicalize(row.partition).slice(0, 1);",
+      "test": {
+        "files": ["test/unit/report-chart.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/report-chart.test.ts",
+          "name": "two currencies are two charts, each with its own total",
+          "expected": "USD"
+        }
+      ]
+    },
+    {
+      "name": "chart-gap-breaks-the-line",
+      "claim": "No line is drawn over a month without records.",
+      "file": "apps/web/src/report-chart-geometry.ts",
+      "original": "points[i]!.at === points[i - 1]!.at! + 1",
+      "replacement": "points[i]!.at! > points[i - 1]!.at!",
+      "test": {
+        "files": ["test/unit/report-chart.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/report-chart.test.ts",
+          "name": "a line keeps the calendar: a month without records breaks it",
+          "expected": "over the missing month"
+        }
+      ]
+    },
+    {
+      "name": "chart-needs-its-reader",
+      "claim": "A release with a chart is refused under an older reader.",
+      "file": "packages/postgres-provider/src/release-repository.ts",
+      "original": "      ? surfaceFloor < REPORT_CHART_SURFACE_READER",
+      "replacement": "      ? surfaceFloor < REPORT_CHART_SURFACE_READER - 1",
+      "test": {
+        "files": ["test/postgres/report-admission.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/report-admission.test.ts",
+          "name": "release admission refuses an analysed report or a named measure whose release understates its reader floor",
+          "expected": "staging transaction|REPORT_ANALYSIS"
+        }
+      ]
+    }
+  ]
 }

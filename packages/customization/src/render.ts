@@ -168,6 +168,7 @@ import { stockCostChangeSentences } from './stock-cost-words.js';
 import { lineFillSentences } from './line-fill.js';
 import { documentEmailChangeSentences } from './document-email-offers.js';
 import { changeHistorySentences } from './change-kinds/declare-change-history.js';
+import { reportChartOf } from '../../canonical-model/src/report-chart.js';
 import { budgetSentences } from './change-kinds/declare-budget.js';
 import { dueAgainChangeSentences } from './due-again-offers.js';
 import { numberingChangeSentences } from './own-numbering.js';
@@ -1562,7 +1563,7 @@ export function renderReleaseDiff(input: {
         continue;
       }
       lines.push(
-        `${s.lifecycle === 'retired' ? 'Retires' : 'Publishes'} report “${String(s.label)}”. One row per ${entityLabel(to, body.source.entityId)}. Groups: ${body.dimensions.map((d) => d.fieldId).join(', ')}. Measures: ${body.measures.map((m) => m.label + ' (' + m.operator.kind + ')').join(', ')}. Filters: ${body.filters.map((f) => f.fieldId).join(', ') || 'none'}. Outputs: ${body.outputs.map((o) => o.kind).join(', ')}. Requires the source read and read access to each selected operand. CSV requires export authority. Access path: tenant, environment, ${body.source.scope === 'company' ? 'company, ' : ''}${body.filters
+        `${s.lifecycle === 'retired' ? 'Retires' : 'Publishes'} report “${String(s.label)}”. One row per ${entityLabel(to, body.source.entityId)}. Groups: ${body.dimensions.map((d) => d.fieldId).join(', ')}. Measures: ${body.measures.map((m) => m.label + ' (' + m.operator.kind + ')').join(', ')}. Filters: ${body.filters.map((f) => f.fieldId).join(', ') || 'none'}. Outputs: ${outputWords(body)}. Requires the source read and read access to each selected operand. CSV requires export authority. Access path: tenant, environment, ${body.source.scope === 'company' ? 'company, ' : ''}${body.filters
           .filter((f) => f.kind === 'dateRange')
           .map((f) => f.fieldId + ', ')
           .join('')}record ID.`,
@@ -3222,10 +3223,23 @@ function describeV2(
       ? `approved measure ${m.measureId} at contract ${m.contractDigest.slice(0, 12)}`
       : `${m.label} (${m.operator.kind}${'fieldId' in m.operator ? ' of ' + at(m.operator) : 'via' in m.operator ? ' of ' + m.operator.via.join(' › ') : ''})`,
   );
-  return `One row per ${body.source.grain === 'line' ? 'line of ' : ''}${label(body.source.entityId)}. Groups: ${dims.join(', ') || 'none'}.${pivotSentence(body, at)} Measures: ${measures.join(', ')}. Joins: ${body.links.map((l) => `${l.via.join(' › ')} to ${label(l.entityId)}${l.required ? ' (required parent)' : ''}`).join(', ') || 'none'}. Filters: ${body.filters.map(at).join(', ') || 'none'}. Outputs: ${body.outputs.map((o) => o.kind).join(', ')}. Requires the source read, each joined record type's read and read access to each selected operand; a hidden linked record is grouped as Restricted. Ages and periods use the company business date captured once per run. CSV requires export authority. Access path: tenant, environment, ${body.source.scope === 'company' ? 'company, ' : ''}${body.filters
+  return `One row per ${body.source.grain === 'line' ? 'line of ' : ''}${label(body.source.entityId)}. Groups: ${dims.join(', ') || 'none'}.${pivotSentence(body, at)} Measures: ${measures.join(', ')}. Joins: ${body.links.map((l) => `${l.via.join(' › ')} to ${label(l.entityId)}${l.required ? ' (required parent)' : ''}`).join(', ') || 'none'}. Filters: ${body.filters.map(at).join(', ') || 'none'}. Outputs: ${outputWords(body)}. Requires the source read, each joined record type's read and read access to each selected operand; a hidden linked record is grouped as Restricted. Ages and periods use the company business date captured once per run. CSV requires export authority. Access path: tenant, environment, ${body.source.scope === 'company' ? 'company, ' : ''}${body.filters
     .filter((f) => f.kind === 'dateRange')
     .map((f) => f.fieldId + ', ')
     .join('')}record ID.`;
+}
+
+/** What a report comes as. A chart says what it draws and that it adds no
+ * right: it is made of the rows the same person reads in the table. */
+function outputWords(body: ReportRevision['body']): string {
+  const chart = reportChartOf(body);
+  const measure = body.measures.find((m) => m.measureId === chart?.measureId);
+  return (
+    body.outputs.map((o) => o.kind).join(', ') +
+    (chart
+      ? ` (${chart.shape === 'line' ? 'a line over time' : 'bars, the largest by name and the others as one'} of ${measure?.kind === 'inline' ? measure.label : 'the approved measure'}, drawn from the rows this person reads in the table)`
+      : '')
+  );
 }
 
 /** RB-1: a v4 body's column axis and subtotals, in words; empty before v4. */
