@@ -33,6 +33,7 @@ import {
   LINE_TIME_TOTAL_NOTE,
   WORK_PLAN_READER,
   LINE_TIME_TOTAL_QUERY_READER,
+  MADE_TOTAL_QUERY_READER,
   normalizeApplicationPackage,
   timeClockEngineFacts,
   TIME_TOTAL_OPEN_NOTE,
@@ -212,7 +213,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
   // one number for the page and the operation it presses, CREDIT-LIMIT-2,
   // READ-SCOPE-1, MADE-PLAN-1) stands above it, and no two of a
   // family share one.
-  assert.equal(QUERY_READER_MAXIMUM, ROLE_READS_QUERY_READER);
+  assert.equal(QUERY_READER_MAXIMUM, MADE_TOTAL_QUERY_READER);
   const joined = [
     191,
     LINE_TIME_TOTAL_QUERY_READER,
@@ -257,6 +258,7 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     226,
     // MADE-PLAN-1.
     227,
+    MADE_TOTAL_QUERY_READER,
     229,
   ];
   const highest = [

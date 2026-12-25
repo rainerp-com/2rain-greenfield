@@ -164,6 +164,7 @@ import {
 import { stockActionStopSentences } from './stock-action-meaning.js';
 import { preparedBillsSentences } from './apply/declare-prepared-bills.js';
 import { buyingOrdersSentences } from './apply/declare-buying-orders.js';
+import { madeTotalOffers, madeTotalWords } from './made-totals-draft.js';
 import { costPlanSentences } from './apply/declare-cost-plan.js';
 import { madePlanSentences } from './apply/declare-made-plan.js';
 import { stockCostChangeSentences } from './stock-cost-words.js';
@@ -1966,6 +1967,13 @@ export function renderReleaseDiff(input: {
         (total.source as Json | undefined)?.kind === 'timeEntries',
     );
   const aggregateLine = (entry: Json): string => {
+    const made = entry.source as Json | undefined;
+    if (made?.kind === 'made') {
+      const type = madeTotalOffers(to)
+        .find((offer) => offer.entityId === entry.entityId)
+        ?.makes.find((m) => m.entityId === made.entityId);
+      return `the ${entry.operator === 'count' ? 'number' : 'sum'} of ${entry.aggregandFieldId === undefined ? '' : `“${valueLabel(String(entry.aggregandFieldId))}” of `}${type ? madeTotalWords(type) : 'what its own buttons made'}; a person who may not read them is told so instead of a figure`;
+    }
     if ((entry.source as Json | undefined)?.kind === 'timeEntries')
       return entry.operator === 'count'
         ? 'the count of the time entries clocked on it that have ended (open clocks are not counted); “Hidden” to anyone who cannot see its time'

@@ -201,6 +201,37 @@ export function addDerivedValue(
           'CUSTOMIZE_DUPLICATE_LABEL',
           'A field of this record already uses that name.',
         );
+      // MADE-PLAN-1: what the record's own button made. The compiler refuses a
+      // type that has no such button, by name.
+      if (value.kind === 'total' && value.source?.kind === 'made') {
+        const operator = value.operator ?? 'sum';
+        if (
+          value.relationId !== undefined ||
+          value.where ||
+          value.stages ||
+          value.window ||
+          value.scale !== undefined ||
+          (operator !== 'sum' && operator !== 'count')
+        )
+          return refusal(
+            'CUSTOMIZE_TARGET_NOT_FOUND',
+            'A total of what a button made adds up or counts the records it made: it names no relation, condition, stage or window.',
+          );
+        append('rollups', {
+          schemaVersion: 'v6',
+          fieldId,
+          entityId: patch.entity,
+          label: value.label,
+          source: { kind: 'made', entityId: value.source.entityId },
+          operator,
+          ...(value.aggregandFieldId !== undefined
+            ? { aggregandFieldId: value.aggregandFieldId }
+            : {}),
+          maximumLines: value.maximumLines ?? DEFAULT_MAXIMUM_LINES,
+          materialize: 'onRead',
+        });
+        return place(fieldId, value.label);
+      }
       if (value.kind === 'total' && value.source) {
         // TIME-TOTALS-1: the time clocked on this record. The compiler
         // refuses a type with no clock-in, by name.

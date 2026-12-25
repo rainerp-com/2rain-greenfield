@@ -27,6 +27,7 @@ import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.j
 import type { BookingSetTarget } from './booking-set.js';
 import type { ChangeHistoryOffer } from './change-kinds/declare-change-history.js';
 import type { BuyingOrdersOffer } from './change-kinds/declare-buying-orders.js';
+import { madeTotalOffers, type MadeTotalOffer } from './made-totals-draft.js';
 import type { CostPlanOffer } from './change-kinds/declare-cost-plan.js';
 import type { MadePlanOffer } from './change-kinds/declare-made-plan.js';
 import type { NumberingOffer } from './change-kinds/declare-numbering.js';
@@ -416,6 +417,8 @@ export interface CustomizationTargets {
   readonly buyingOrdersOffers?: readonly BuyingOrdersOffer[];
   readonly madePlanOffers?: readonly MadePlanOffer[];
   readonly costPlanOffers?: readonly CostPlanOffer[];
+  /** MADE-PLAN-1: what a record's buttons make, to total on the record. */
+  readonly madeTotals?: readonly MadeTotalOffer[];
   readonly numberingOffers?: readonly NumberingOffer[];
   readonly startingValueOffers?: readonly StartingValueOffer[];
   readonly clockStagesOffers?: readonly ClockStagesOffer[];
@@ -2154,6 +2157,7 @@ function formOffers(definition: unknown): {
   timeBilling?: readonly TimeBillingTarget[];
   collect?: readonly CollectTarget[];
   salesTax?: readonly SalesTaxTarget[];
+  madeTotals?: readonly MadeTotalOffer[];
   documentGenerations?: readonly DocumentGenerationTarget[];
   bookingSlotTasks?: readonly BookingSlotTasksTarget[];
   bookingSlotStock?: readonly SlotStockTarget[];
@@ -2237,6 +2241,11 @@ function formOffers(definition: unknown): {
     () => wordedButtons(definition),
     [],
   );
+  const madeTotals = safe(
+    'totals of what a button made',
+    () => madeTotalOffers(definition),
+    [],
+  );
   const timeBilling = safe(
     'clocked time billing',
     () => timeBillingTargets(definition),
@@ -2294,6 +2303,7 @@ function formOffers(definition: unknown): {
     ...(shareBilling.length ? { shareBilling } : {}),
     ...(worded.length ? { wordedButtons: worded } : {}),
     ...(timeBilling.length ? { timeBilling } : {}),
+    ...(madeTotals.length ? { madeTotals } : {}),
     ...(collect.length ? { collect } : {}),
     ...(salesTax.length ? { salesTax } : {}),
     ...(documentGenerations.length ? { documentGenerations } : {}),

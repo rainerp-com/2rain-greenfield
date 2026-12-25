@@ -90,6 +90,25 @@ export const listOf = (entityId: string) =>
 export const keyPrefix = (...parts: readonly string[]) =>
   `${JSON.stringify(parts).slice(0, -1)},`;
 
+/** Live invoice lines drafted from a record or from its lines (see below). */
+export const storedInvoiceLinesSql = (company: string, record: RecordKey) => ({
+  text: `SELECT s.line_id::text AS "lineId", s.item_id::text AS "itemId"
+                 FROM platform.open_item_supplied_by_source($3, $4) s
+               UNION
+               SELECT s.line_id::text, s.item_id::text
+                 FROM unnest($5::text[]) k(prefix)
+                CROSS JOIN LATERAL platform.open_item_supplied_by_key_prefix($1, $2, k.prefix) s
+                WHERE NOT s.released AND s.supply_key::jsonb->>3 = $4::uuid::text
+                ORDER BY 2, 1`,
+  values: [
+    DOCGEN_CAPABILITY,
+    company,
+    record.entityId,
+    record.recordId,
+    [keyPrefix(record.entityId), keyPrefix('$taken', record.entityId)],
+  ],
+});
+
 export function storedInvoiceLinks(pool: Pool): InvoiceLinks {
   const reading = <T>(
     view: RequestRuntimeView,
@@ -112,24 +131,7 @@ export function storedInvoiceLinks(pool: Pool): InvoiceLinks {
         async (client) =>
           (
             await client.query<SuppliedLine>(
-              `SELECT s.line_id::text AS "lineId", s.item_id::text AS "itemId"
-                 FROM platform.open_item_supplied_by_source($3, $4) s
-               UNION
-               SELECT s.line_id::text, s.item_id::text
-                 FROM unnest($5::text[]) k(prefix)
-                CROSS JOIN LATERAL platform.open_item_supplied_by_key_prefix($1, $2, k.prefix) s
-                WHERE NOT s.released AND s.supply_key::jsonb->>3 = $4::uuid::text
-                ORDER BY 2, 1`,
-              [
-                DOCGEN_CAPABILITY,
-                company,
-                record.entityId,
-                record.recordId,
-                [
-                  keyPrefix(record.entityId),
-                  keyPrefix('$taken', record.entityId),
-                ],
-              ],
+              storedInvoiceLinesSql(company, record),
             )
           ).rows,
       ),

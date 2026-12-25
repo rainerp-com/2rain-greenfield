@@ -1,3 +1,4 @@
+import { draftMadeTotal } from '../../../packages/customization/src/made-totals-draft.js';
 import { creditLimitSubmission } from './credit-limit-form.js';
 import {
   recordFactForms,
@@ -376,6 +377,7 @@ interface CustomizationTargets {
   readonly workLogs?: ServiceTargets['workLogs'];
   readonly structures?: ServiceTargets['structures'];
   readonly childLifecycles?: ServiceTargets['childLifecycles'];
+  readonly madeTotals?: ServiceTargets['madeTotals'];
   readonly timeEntries?: ServiceTargets['timeEntries'];
   readonly clockedLines?: ServiceTargets['clockedLines'];
   readonly timeClockRules?: ServiceTargets['timeClockRules'];
@@ -2300,6 +2302,33 @@ export async function renderCustomizeScreen(
             )}</p></section>`,
           );
         }
+        // MADE-PLAN-1: what the record's own buttons made, on the record.
+        if (submission.kind === 'addMadeTotal') {
+          const [entityId = '', madeEntityId = '', measure = ''] = String(
+            submission.of ?? '',
+          ).split('|');
+          const change = draftMadeTotal(
+            (await loadTargets()).madeTotals ?? [],
+            {
+              entityId,
+              madeEntityId,
+              measure,
+              label: String(submission.label ?? ''),
+              ...(submission.leftOf && {
+                leftOf: String(submission.leftOf).split('|').at(-1)!,
+                leftLabel: String(submission.leftLabel ?? ''),
+              }),
+              ...shownOn(submission),
+            },
+          );
+          if (!change)
+            return failure(
+              'Name the total, and choose what it is left of from the same record type. Open Customize again if a button changed.',
+            );
+          return drafted(
+            await service.draft(change, 'visualBuilder', undefined, actor),
+          );
+        }
         // LINE-HOST-1: the hours of a record's clocked lines, on the record.
         if (submission.kind === 'addLineHours') {
           const lines = (await loadTargets()).clockedLines?.find(
@@ -2861,6 +2890,7 @@ function overviewGroups(
         stageTotalPicker(targets) +
         lineHoursForm(targets) +
         timeTotalForm(targets) +
+        madeTotalForm(targets) +
         workLogForm(targets) +
         guardMoveForms(targets) +
         listedChangeKindForms(targets) +
@@ -6577,6 +6607,46 @@ function timeTotalForm(targets: CustomizationTargets): string {
   );
   if (!offers.length) return '';
   return `<form method="post" data-customize-form="addTimeTotal"><fieldset class="panel"><legend>Add a total</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addTimeTotal"><label>Of what <select name="entityId">${offers.map((t) => `<option value="${escapeHtml(t.entityId)}">Time clocked on this ${escapeHtml(hostName(t))}</option>`).join('')}</select></label><label>Name <input name="label" maxlength="80" required value="Actual hours"></label><label>Show <select name="measure"><option value="hours" selected>Hours</option><option value="entries">Number of entries</option></select></label><label>Decimal places (hours) <input name="scale" type="number" min="0" max="4" value="${String(DEFAULT_TIME_TOTAL_SCALE)}"></label><p class="hint">${escapeHtml(TIME_TOTAL_OPEN_NOTE)} People who cannot see a record's time see Hidden.</p>${SHOW_TOTAL_BOXES}<button class="primary-action">Draft this total</button></fieldset></form>`;
+}
+
+/**
+ * MADE-PLAN-1: "Total of what its button made": billed so far, and what is left
+ * of an amount of the record, in one change.
+ */
+function madeTotalForm(targets: CustomizationTargets): string {
+  const offers = targets.madeTotals ?? [];
+  if (!offers.length) return '';
+  const option = (value: string, label: string) =>
+    `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`;
+  const all = offers.flatMap((offer) =>
+    offer.makes.map((made) => ({ offer, made })),
+  );
+  const left = all.flatMap(({ offer, made }) =>
+    made.leftOf.map((l) =>
+      option(`${offer.entityId}|${l.label}`, `${offer.label}: ${l.label}`),
+    ),
+  );
+  return `<form method="post" data-customize-form="addMadeTotal"><fieldset class="panel"><legend>Total of what its button made</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addMadeTotal"><label>Of what <select name="of">${all
+    .flatMap(({ offer, made }) => {
+      const at = `${offer.entityId}|${made.entityId}|`;
+      const named = `${offer.label}: ${made.label}`;
+      return [
+        ...(made.billed
+          ? [option(`${at}amount`, `${named}, amount billed`)]
+          : []),
+        ...made.fields.map((f) =>
+          option(`${at}${f.id}`, `${named}, ${f.label}`),
+        ),
+        option(`${at}count`, `${named}, how many`),
+      ];
+    })
+    .join(
+      '',
+    )}</select></label><label>Name <input name="label" maxlength="80" required value="Billed so far"></label>${
+    left.length
+      ? `<label>Also show what is left of <select name="leftOf"><option value="">Nothing</option>${[...new Set(left)].join('')}</select></label><label>Name of what is left <input name="leftLabel" maxlength="80" value="Left to bill"></label>`
+      : ''
+  }<p class="hint">Invoices count once they are issued and no longer when they are voided; a draft counts nothing, and an issued credit note takes its part off. Other records count until they are archived or cancelled.</p>${SHOW_TOTAL_BOXES}<button class="primary-action">Draft this total</button></fieldset></form>`;
 }
 
 /**

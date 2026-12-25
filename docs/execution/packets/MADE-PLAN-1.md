@@ -21,7 +21,7 @@ Branch `packet/MADE-PLAN-1` from `packet/BATCH-270` 50bda0f31. Critical by conte
 - Two levels: 4 frames, 1 on hand: make 3; 2 sub-frames each, 1 on hand: make 5; 3 tubes each: needed 15, not 24.
 - Days: frame needed on the 30th, lead time 5: start by the 25th; tube with lead time 10: order by the 15th.
 - Plan at opening 12 P at 2.00 = 24.00 and 4 Q at 5.00 = 20.00: **44.00**. Taken 13 P (26.00) and 4 Q (22.00), outside bill 10.00: actual **58.00**, 14.00 over. The standard cost changes to 3.00 afterwards: the plan still reads 44.00.
-- Order 1,000.00; billed 600.00 and issued: billed so far 600.00, left 400.00. A second bill 150.00: 750.00 and 250.00; voided: 600.00 and 400.00 again. A draft counts nothing.
+- Order 1,000.00; billed 600.00 and issued: billed so far 600.00, left 400.00. A second bill 150.00: 750.00 and 250.00; voided: 600.00 and 400.00 again. A draft counts nothing. A credit note of 100.00 on the first: 500.00 and 500.00; voided: 600.00 and 400.00.
 
 ## Who, undo, words
 - Plan: whoever may read the worklist, the orders, the parts lists and the work orders; one of them missing: no plan, said. Drafts: the right to create each type. Cost: only who may see what items cost (`stock_cost_right`); others read "not shown to you". A made total: who may read the counted records and their lines; else withheld, never smaller.

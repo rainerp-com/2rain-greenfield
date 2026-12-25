@@ -77,6 +77,7 @@ import { CHANGE_HISTORY_OPERATION_READER } from './change-history.js';
 import { DUE_AGAIN_OPERATION_READER } from './due-again.js';
 import { BUYING_ORDER_SURFACE_READER } from './buying-orders.js';
 import { MADE_PLAN_SURFACE_READER } from './made-plan.js';
+import { MADE_TOTAL_QUERY_READER } from './made-totals.js';
 import { OWN_NUMBERING_OPERATION_READER } from './field-numbering.js';
 import { STRUCTURE_OPERATION_READER } from './structure.js';
 import {
@@ -640,6 +641,7 @@ export const QUERY_READER_RUNGS = rungTable({
   PROGRESS_QUERY_READER,
   ROLLUP_QUERY_READER,
   LINE_TIME_TOTAL_QUERY_READER,
+  MADE_TOTAL_QUERY_READER,
   TIME_TOTAL_QUERY_READER,
   ROLE_READS_QUERY_READER,
 });

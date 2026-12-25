@@ -936,6 +936,24 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
             .map((offer) => `- ${offer.entityId} — ${offer.label}`),
         ]
       : []),
+    ...(targets.madeTotals?.length
+      ? [
+          'What a button makes (addDerivedValue total source { kind: "made", entityId }): record, then each type its button makes; "billed" takes no aggregandFieldId, otherwise one of "fields":',
+          ...targets.madeTotals.map(({ entityId, label, makes }) =>
+            JSON.stringify({
+              record: entityId,
+              label,
+              makes: makes.map((m) => ({
+                entityId: m.entityId,
+                label: m.label,
+                billed: m.billed,
+                fields: m.fields,
+                leftOf: m.leftOf,
+              })),
+            }),
+          ),
+        ]
+      : []),
     // LINE-HOST-1: the hours people clock on the lines of a record.
     ...(targets.clockedLines?.length
       ? [

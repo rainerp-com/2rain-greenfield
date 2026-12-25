@@ -31,6 +31,7 @@ import type { CostPlanStanding } from '../../canonical-model/src/cost-plan.js';
 import type { CalendarCoverage } from './calendar-window.js';
 import {
   derivedOperandIds,
+  isMadeRollup,
   isTimeEntryRollup,
   parseCompiledDerivedTotals,
   parseCompiledRollups,
@@ -2992,7 +2993,8 @@ async function authorizeRollups(
       {
         // G13: the aggregand, filter and window fields of the children.
         fieldIds: rollupChildFieldIds(rollup),
-        relationIds: new Set([rollup.relationId]),
+        // MADE-PLAN-1: found by the button's own stored link, not a relation.
+        relationIds: new Set(isMadeRollup(rollup) ? [] : [rollup.relationId]),
         label: false,
       },
       scope,
@@ -3006,6 +3008,26 @@ async function authorizeRollups(
         rollup.lineQueryId,
       );
     let allowed = read.decision === 'ALLOW' && read.predicateAccepted;
+    // MADE-PLAN-1: an invoice's stage and currency are its own, so who may
+    // not list the invoices is told nothing of their lines either.
+    if (isMadeRollup(rollup) && rollup.made.kind === 'billed')
+      for (const queryId of [
+        rollup.made.documentQueryId,
+        // A count of invoices is not lowered by a credit.
+        ...(rollup.operator === 'count' ? [] : rollup.made.creditQueryIds),
+      ]) {
+        if (!allowed) break;
+        const read = await authorizeDependentRead(
+          currentPolicy,
+          view,
+          queryId,
+          { fieldIds: new Set(), relationIds: new Set(), label: false },
+          scope,
+          'registeredSemanticDependentReadPolicyInput',
+          observePredicateReceipt,
+        );
+        allowed = read.decision === 'ALLOW' && read.predicateAccepted;
+      }
     // ROLLUPS-S1: a total of totals also reads the inner total's own
     // children; withheld unless that list is readable too, never partial.
     const inner = rollup.aggregandTotal;

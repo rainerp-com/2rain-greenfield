@@ -38,6 +38,8 @@ export async function withManyMakersClicks(
       id: string,
       action: string,
     ) => Promise<{ readonly review: string; readonly result: string }>;
+    /** A record's own page, as a person reads it. */
+    readonly read: (local: string, id: string) => Promise<string>;
     readonly rollback: () => Promise<{ readonly status: string }>;
   }) => Promise<void>,
 ): Promise<void> {
@@ -94,7 +96,9 @@ export async function withManyMakersClicks(
               if (at instanceof HTMLDetailsElement) at.open = true;
           });
           await fill(form);
-          await form.getByRole('button', { name: button }).click();
+          await form
+            .getByRole('button', { name: button })
+            .click({ timeout: 120_000 });
           await page.waitForLoadState('load');
           const review = await said();
           for (const step of ['Approve', 'Activate now'] as const) {
@@ -110,10 +114,12 @@ export async function withManyMakersClicks(
           return review;
         };
         /** Presses a button on a record's own page; what its review said. */
-        const press = async (local: string, id: string, action: string) => {
-          await page.goto(
+        const open = (local: string, id: string) =>
+          page.goto(
             `${app.baseUrl}/?surface=${encodeURIComponent(`${NS}surface.custom_${local}_detail`)}&record=${id}&${encodeURIComponent(`${NS}parameter.custom_${local}_get_legal_entity_scope`)}=${COMPANY}`,
           );
+        const press = async (local: string, id: string, action: string) => {
+          await open(local, id);
           const start = page
             .locator(`button[data-action-id$="action.${action}"]`)
             .first();
@@ -138,6 +144,10 @@ export async function withManyMakersClicks(
           w,
           change,
           press,
+          read: async (local, id) => {
+            await open(local, id);
+            return said();
+          },
           rollback: () => opened.service.rollback(),
         });
       } finally {

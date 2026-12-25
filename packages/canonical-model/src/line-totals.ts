@@ -97,6 +97,16 @@ import {
 import type { FormulaValidationFieldType } from './formula-validation-bindings.js';
 import type { ValidationPredicate } from './formula-validation.js';
 import { byNameOnlyPermissions, selectionHolds } from './permission-by-name.js';
+import {
+  creditTypes,
+  invoiceType,
+  MADE_TOTAL_RECORDS,
+  MADE_TOTAL_SENTENCES,
+  MADE_TOTAL_SOURCE,
+  madeBy,
+  stagesOfType,
+  type CompiledMadeSource,
+} from './made-totals.js';
 
 /**
  * ADR-0094: three optional v6 declarations, each the general form of a block.
@@ -154,6 +164,7 @@ export {
   LINE_TIME_TOTAL_QUERY_READER,
   TIME_TOTAL_QUERY_READER,
 } from './time-totals.js';
+export { MADE_TOTAL_QUERY_READER } from './made-totals.js';
 export { validatesAggregates } from './formula-validation-bindings.js';
 /** The maximum a drafter offers when the author names none (owner Q3). */
 export const DEFAULT_MAXIMUM_LINES = 1_000;
@@ -296,7 +307,9 @@ export interface CompiledRollup {
    * `relationId` is then its time block, `lineEntityId` the record type,
    * `lineQueryId` its Time list read, and a count counts entries.
    */
-  readonly source?: 'link' | 'timeEntries';
+  readonly source?: 'link' | 'timeEntries' | 'made';
+  /** MADE-PLAN-1: what this record's own button made, and how it counts. */
+  readonly made?: CompiledMadeSource;
   /**
    * TIME-TOTALS-1: the Time list's read permission, checked in SQL in each
    * record's own company; from the release, never from a request.
@@ -697,6 +710,245 @@ export function parseCreateOnlyFieldIds(
   return Object.freeze([...(value as string[])]);
 }
 
+/** MADE-PLAN-1: the pinned `made` of a total, read exactly. */
+function parseMadeSource(value: unknown): CompiledMadeSource | null {
+  if (!isRecord(value)) return null;
+  const ids = (list: unknown): list is string[] =>
+    Array.isArray(list) && list.length > 0 && list.every(isId);
+  if (value.kind === 'raised') {
+    const staged = Object.hasOwn(value, 'stateFieldId');
+    return exactKeys(
+      value,
+      staged ? ['kind', 'stateFieldId', 'leftOut'] : ['kind'],
+    ) &&
+      (!staged || (isId(value.stateFieldId) && ids(value.leftOut)))
+      ? Object.freeze({
+          kind: 'raised',
+          ...(staged && {
+            stateFieldId: value.stateFieldId as string,
+            leftOut: Object.freeze([...(value.leftOut as string[])]),
+          }),
+        })
+      : null;
+  }
+  const { currency } = value;
+  return value.kind === 'billed' &&
+    exactKeys(value, [
+      'kind',
+      'documentEntityId',
+      'documentQueryId',
+      'documentCurrencyFieldId',
+      'creditQueryIds',
+      'stateFieldId',
+      'states',
+      'currency',
+    ]) &&
+    isId(value.documentEntityId) &&
+    isId(value.documentQueryId) &&
+    isId(value.documentCurrencyFieldId) &&
+    isId(value.stateFieldId) &&
+    ids(value.states) &&
+    Array.isArray(value.creditQueryIds) &&
+    value.creditQueryIds.every(isId) &&
+    isRecord(currency) &&
+    ((exactKeys(currency, ['code']) &&
+      typeof currency.code === 'string' &&
+      /^[A-Z]{3}$/u.test(currency.code)) ||
+      (exactKeys(currency, ['fieldId']) && isId(currency.fieldId)))
+    ? Object.freeze({
+        kind: 'billed',
+        documentEntityId: value.documentEntityId,
+        documentQueryId: value.documentQueryId,
+        documentCurrencyFieldId: value.documentCurrencyFieldId,
+        stateFieldId: value.stateFieldId,
+        states: Object.freeze([...value.states]),
+        creditQueryIds: Object.freeze([...value.creditQueryIds]),
+        currency: Object.freeze({ ...currency }) as
+          { readonly code: string } | { readonly fieldId: string },
+      })
+    : null;
+}
+
+/** MADE-PLAN-1: one total over what the record's own button made. */
+function bindMadeTotal(
+  v6: PackageV6,
+  declaration: RollupDeclaration,
+  derived: ReadonlySet<string>,
+): string | { readonly type: Typed; readonly total: CompiledRollup } {
+  const { source, operator } = declaration;
+  if (
+    source?.kind !== MADE_TOTAL_SOURCE ||
+    declaration.relationId !== undefined ||
+    declaration.scale !== undefined ||
+    declaration.filter !== undefined ||
+    declaration.window !== undefined
+  )
+    return MADE_TOTAL_SENTENCES.shape;
+  if (operator !== 'sum' && operator !== 'count')
+    return MADE_TOTAL_SENTENCES.operator;
+  const label = (id: string) =>
+    String(v6.entities.find((e) => e.entityId === id)?.label ?? id);
+  const buttons = madeBy(v6, declaration.entityId, source.entityId);
+  if (!buttons.length)
+    return MADE_TOTAL_SENTENCES.none(label(declaration.entityId));
+  if (
+    !v6.queries.some(
+      (query) =>
+        query.sourceEntity.targetId === declaration.entityId &&
+        readsRollups(query),
+    )
+  )
+    return 'A total is read by an active direct get of its record type.';
+  const count = operator === 'count';
+  const counted: Typed = {
+    precision: String(MADE_TOTAL_RECORDS).length,
+    scale: 0,
+    currency: null,
+    unit: null,
+    binding: null,
+  };
+  const digits = String(MADE_TOTAL_RECORDS).length;
+  const invoice = invoiceType(v6, source.entityId);
+  if (invoice) {
+    if (declaration.aggregandFieldId !== undefined)
+      return MADE_TOTAL_SENTENCES.billedField;
+    const bindings = new Set(
+      buttons.flatMap(({ target }) =>
+        target.kind === 'bill'
+          ? [
+              'code' in target.currency
+                ? `fixed:${target.currency.code}`
+                : `stored:${target.currency.fieldId}`,
+            ]
+          : [],
+      ),
+    );
+    if (bindings.size !== 1) return MADE_TOTAL_SENTENCES.currency;
+    const [binding] = bindings as unknown as [string];
+    const lines = aggregateReadQuery(v6, invoice.lines.entityId, [
+      invoice.lines.amountFieldId,
+    ]);
+    const document = aggregateReadQuery(v6, invoice.entityId, []);
+    if ('status' in lines) return lines.message;
+    if ('status' in document) return document.message;
+    const credits: string[] = [];
+    for (const type of creditTypes(v6, invoice.entityId)) {
+      const read = aggregateReadQuery(v6, type, []);
+      if ('status' in read) return read.message;
+      credits.push(read.queryId);
+    }
+    const amount = v6.fields.find(
+      (f) => f.fieldId === invoice.lines.amountFieldId,
+    );
+    const type = amount && decimalTypeOf(v6, amount);
+    if (!type) return MADE_TOTAL_SENTENCES.billedField;
+    const typed: Typed = count
+      ? counted
+      : {
+          precision: Math.min(
+            type.precision + digits,
+            MAXIMUM_ROLLUP_PRECISION,
+          ),
+          scale: type.scale,
+          currency: binding,
+          unit: null,
+          binding,
+        };
+    return {
+      type: typed,
+      total: Object.freeze({
+        fieldId: declaration.fieldId,
+        lineEntityId: invoice.lines.entityId,
+        relationId: invoice.lines.relationId,
+        ...(count
+          ? { operator: 'count' as const }
+          : { aggregandFieldId: invoice.lines.amountFieldId }),
+        precision: typed.precision,
+        scale: typed.scale,
+        lineQueryId: lines.queryId,
+        source: MADE_TOTAL_SOURCE,
+        made: Object.freeze({
+          kind: 'billed',
+          documentEntityId: invoice.entityId,
+          documentQueryId: document.queryId,
+          documentCurrencyFieldId: invoice.currencyFieldId,
+          creditQueryIds: Object.freeze(credits),
+          stateFieldId: invoice.stateFieldId,
+          states: Object.freeze(
+            [
+              invoice.states.open,
+              invoice.states.partiallySettled,
+              invoice.states.settled,
+            ].sort(),
+          ),
+          currency: binding.startsWith('fixed:')
+            ? { code: binding.slice(6) }
+            : { fieldId: binding.slice(7) },
+        }),
+      }),
+    };
+  }
+  const field =
+    declaration.aggregandFieldId === undefined
+      ? undefined
+      : v6.fields.find(
+          (f) =>
+            f.fieldId === declaration.aggregandFieldId &&
+            f.lifecycle === 'active' &&
+            f.entity.targetId === source.entityId,
+        );
+  const type = field && decimalTypeOf(v6, field);
+  if (
+    count
+      ? declaration.aggregandFieldId !== undefined
+      : !field ||
+        !type ||
+        (field.presence !== 'required' && !derived.has(field.fieldId)) ||
+        storedBindingField(type.binding) !== null
+  )
+    return MADE_TOTAL_SENTENCES.raisedField;
+  const read = aggregateReadQuery(
+    v6,
+    source.entityId,
+    field ? [field.fieldId] : [],
+  );
+  if ('status' in read) return read.message;
+  const stages = stagesOfType(v6, source.entityId);
+  const typed: Typed =
+    count || !type
+      ? counted
+      : {
+          ...type,
+          precision: Math.min(
+            type.precision + digits,
+            MAXIMUM_ROLLUP_PRECISION,
+          ),
+        };
+  return {
+    type: typed,
+    total: Object.freeze({
+      fieldId: declaration.fieldId,
+      lineEntityId: source.entityId,
+      // The button, for a record it raised need not link back.
+      relationId: buttons[0]!.operationId,
+      ...(count
+        ? { operator: 'count' as const }
+        : { aggregandFieldId: declaration.aggregandFieldId! }),
+      precision: typed.precision,
+      scale: typed.scale,
+      lineQueryId: read.queryId,
+      source: MADE_TOTAL_SOURCE,
+      made: Object.freeze({
+        kind: 'raised',
+        ...(stages?.cancelled.length && {
+          stateFieldId: stages.fieldId,
+          leftOut: Object.freeze([...stages.cancelled]),
+        }),
+      }),
+    }),
+  };
+}
+
 /** A get's pinned `rollups` key, read exactly; `null` when malformed. */
 export function parseCompiledRollups(
   value: unknown,
@@ -716,6 +968,7 @@ export function parseCompiledRollups(
     'aggregandFieldId',
     'aggregandTotal',
     'filter',
+    'made',
     'maximumLines',
     'operator',
     'source',
@@ -783,6 +1036,40 @@ export function parseCompiledRollups(
           ...(operator === 'count' ? { operator: 'count' as const } : {}),
           source: TIME_TOTAL_SOURCE,
           timePermissionId: entry.timePermissionId,
+        }),
+      );
+      continue;
+    }
+    // MADE-PLAN-1: what a button of the record made; read by the stored link.
+    if (entry.source === MADE_TOTAL_SOURCE || entry.made !== undefined) {
+      const made = parseMadeSource(entry.made);
+      if (
+        entry.source !== MADE_TOTAL_SOURCE ||
+        !made ||
+        (operator !== undefined && operator !== 'count') ||
+        (operator === 'count') !== (entry.aggregandFieldId === undefined) ||
+        (entry.aggregandFieldId !== undefined &&
+          !isId(entry.aggregandFieldId)) ||
+        ['aggregandTotal', 'filter', 'maximumLines', 'window'].some((key) =>
+          Object.hasOwn(entry, key),
+        )
+      )
+        return null;
+      seen.add(entry.fieldId);
+      out.push(
+        Object.freeze({
+          fieldId: entry.fieldId,
+          lineEntityId: entry.lineEntityId,
+          relationId: entry.relationId,
+          ...(entry.aggregandFieldId !== undefined && {
+            aggregandFieldId: entry.aggregandFieldId as string,
+          }),
+          precision: Number(entry.precision),
+          scale: Number(entry.scale),
+          lineQueryId: entry.lineQueryId,
+          ...(operator === 'count' ? { operator: 'count' as const } : {}),
+          source: MADE_TOTAL_SOURCE,
+          made,
         }),
       );
       continue;
@@ -866,6 +1153,12 @@ export function parseCompiledRollups(
     );
   }
   return Object.freeze(out);
+}
+
+export function isMadeRollup(
+  total: CompiledRollup,
+): total is CompiledRollup & { readonly made: CompiledMadeSource } {
+  return total.source === MADE_TOTAL_SOURCE && total.made !== undefined;
 }
 
 export function isTimeEntryRollup(total: CompiledRollup): boolean {
@@ -1599,6 +1892,8 @@ export interface BoundLineTotals {
   readonly nestedAggregates?: boolean;
   /** TIME-TOTALS-1: some total reads clocked time (reader rung). */
   readonly timeAggregates?: boolean;
+  /** MADE-PLAN-1: some total reads what a button made (reader rung). */
+  readonly madeAggregates?: boolean;
   /** LINE-HOST-1: some total adds the clocked time of a record's lines. */
   readonly lineTimeAggregates?: boolean;
   readonly declared: boolean;
@@ -3937,6 +4232,7 @@ export function bindLineTotals(
   let filteredAggregates = false;
   let nestedAggregates = false;
   let timeAggregates = false;
+  let madeAggregates = false;
   let lineTimeAggregates = false;
   const declaredIds = new Set<string>([
     ...v6.fields.map((field) => field.fieldId),
@@ -3990,6 +4286,21 @@ export function bindLineTotals(
       );
     if (!activeEntity(declaration.entityId))
       return refuse(path, id, 'A total belongs to an active record type.');
+    // MADE-PLAN-1: what this record's own button made, in place of a relation.
+    if (declaration.source?.kind === MADE_TOTAL_SOURCE) {
+      const bound = bindMadeTotal(v6, declaration, derivedTargets);
+      if (typeof bound === 'string') return refuse(path, id, bound);
+      const frozen = requireFrozenCurrency(path, id, bound.type.binding, false);
+      if (frozen) return frozen;
+      madeAggregates = true;
+      rollupTypes.set(id, { entityId: declaration.entityId, ...bound.type });
+      totalTypes.set(id, bound.type);
+      rollups.set(declaration.entityId, [
+        ...(rollups.get(declaration.entityId) ?? []),
+        bound.total,
+      ]);
+      continue;
+    }
     // TIME-TOTALS-1: the time clocked on the record itself, in place of a
     // relation. Hours (sum) or entries (count), read in SQL under the Time
     // list's permission; it reads no field, so it takes no filter or window.
@@ -4173,6 +4484,8 @@ export function bindLineTotals(
           id,
           'A total of totals reads an inner total without a date window.',
         );
+      if (inner.source === MADE_TOTAL_SOURCE)
+        return refuse(path, id, MADE_TOTAL_SENTENCES.nested);
       if (inner.aggregandTotal)
         return refuse(
           path,
@@ -4874,6 +5187,7 @@ export function bindLineTotals(
       filteredAggregates,
       ...(nestedAggregates ? { nestedAggregates } : {}),
       ...(timeAggregates ? { timeAggregates } : {}),
+      ...(madeAggregates ? { madeAggregates } : {}),
       ...(lineTimeAggregates ? { lineTimeAggregates } : {}),
       declared: true,
       totalTypes,
@@ -4901,6 +5215,7 @@ export function lineTotalsReaderFloors(
   readonly filteredAggregates: boolean;
   readonly nestedAggregates: boolean;
   readonly timeAggregates: boolean;
+  readonly madeAggregates: boolean;
   readonly lineTimeAggregates: boolean;
   readonly aggregateGates: boolean;
 } | null {
@@ -4922,6 +5237,7 @@ export function lineTotalsReaderFloors(
     filteredAggregates: binding.filteredAggregates,
     nestedAggregates: binding.nestedAggregates === true,
     timeAggregates: binding.timeAggregates === true,
+    madeAggregates: binding.madeAggregates === true,
     lineTimeAggregates: binding.lineTimeAggregates === true,
     aggregateGates,
     operation:
