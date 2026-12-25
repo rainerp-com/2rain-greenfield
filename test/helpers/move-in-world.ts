@@ -7,32 +7,20 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
-import { DISTRIBUTION_STARTER } from '../../packages/domain/src/starters/index.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
-import {
-  composeSteps,
-  entity,
-  initialOf,
-  STEPS,
-} from './three-in-one-setup.js';
+import { moveInDesign } from './move-in-design.js';
+import { initialOf } from './three-in-one-setup.js';
+
+export {
+  BILL,
+  INVOICE,
+  MOVE_IN_STEPS,
+  moveInDesign,
+} from './move-in-design.js';
 
 export const NS = 'northstar.app:';
-export const INVOICE = 'custom_customer_invoices';
-export const BILL = 'custom_supplier_bills';
 export const START = '2026-01-15';
 export const DAY_BEFORE = '2026-01-14';
-
-const openBills = (local: string) => ({
-  name: `Open bills on ${local}`,
-  draft: () => ({ kind: 'declareOpenItemCarryIn', entity: entity(local) }),
-});
-export const MOVE_IN_STEPS = [
-  ...STEPS.slice(0, DISTRIBUTION_STARTER.steps.length),
-  openBills(INVOICE),
-  openBills(BILL),
-];
-let made: ReturnType<typeof composeSteps> | undefined;
-export const moveInDesign = () => (made ??= composeSteps(MOVE_IN_STEPS));
 
 const plain = (html: string) =>
   html
