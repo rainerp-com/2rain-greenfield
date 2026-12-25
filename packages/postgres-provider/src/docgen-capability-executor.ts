@@ -417,9 +417,9 @@ function docgenExecutor(
       // MANY-MAKERS-1: or one record per record that names the source.
       const linked = linkedMaking(storage, r.view, generation, unbound);
       // SECTIONS-ONE-BILL-1: made as the linked record's own button makes it.
-      const own = linked && ownButton(generations, linked, target);
+      const own = linked && ownButton(r.view, generations, linked, target);
       const mapped = [...target.header, ...(own?.header ?? [])];
-      const lineInto = target.lines ?? target.ownLine ?? own?.lines[0];
+      const lineInto = target.lines ?? target.ownLine ?? own?.buttons[0]?.lines;
       const lineTarget =
         lineInto &&
         storage.relations.find((x) => x.relationId === lineInto.toRelationId);
@@ -652,7 +652,8 @@ function docgenExecutor(
               values: (string | null)[];
               own?: boolean;
               copies?: Copies['copies'];
-              empty?: boolean;
+              state?: string | null;
+              leftOut?: string | undefined;
               problem?: string | undefined;
             }[] = [];
             if (linked)
@@ -753,8 +754,13 @@ function docgenExecutor(
           if (linked)
             return {
               ...plan,
-              each: await withModuleRuntimeRole(client, () =>
-                withCopies(client, storage, own, scope, company, open),
+              each: await withCopies(
+                client,
+                storage,
+                own,
+                scope,
+                company,
+                open,
               ),
               zone,
               replay,
@@ -1165,6 +1171,7 @@ async function previewLinked(
   const payload = request.view.projections.operation.payload;
   const making = linkedMaking(storage, request.view, generation, unbound)!;
   const own = ownButton(
+    request.view,
     generationsIn(request.view.projections.surface.payload),
     making,
     generation.target as Extract<typeof generation.target, { kind: 'create' }>,
@@ -1229,15 +1236,13 @@ async function previewLinked(
       return {
         head: found.head,
         unread: readTooMany(generation.label, found.rows),
-        rows: await withModuleRuntimeRole(client, () =>
-          withCopies(
-            client,
-            storage,
-            own,
-            scope,
-            company,
-            found.rows.filter((_, k) => !taken.has(k)),
-          ),
+        rows: await withCopies(
+          client,
+          storage,
+          own,
+          scope,
+          company,
+          found.rows.filter((_, k) => !taken.has(k)),
         ),
       };
     },

@@ -119,6 +119,7 @@ function openNotes(orders: readonly OrderedForLine[]): string[] {
         (sums.get(open.currency) ?? 0n) + decimalUnits(open.amount),
       );
   const said = [...sums]
+    .sort(([a], [b]) => String(a).localeCompare(String(b)))
     .filter(([, units]) => units > 0n)
     .map(([currency, units]) => {
       const [whole, cents = ''] = unitsDecimal(units).split('.');

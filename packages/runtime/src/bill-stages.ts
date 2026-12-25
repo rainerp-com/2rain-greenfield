@@ -94,21 +94,6 @@ export function cancelledStagesOf(
   );
 }
 
-/** SECTIONS-ONE-BILL-1: this move takes a record up again that was cancelled,
- * in a design where the stage it leaves was an end before. */
-export function leavesCancelled(
-  view: View,
-  entityId: string,
-  { fromStateId }: { readonly fromStateId: string },
-): boolean {
-  const surfaces = (view.projections.surface.payload as Json | null)?.surfaces;
-  return isCancelledEnd(
-    fromStateId,
-    movesOf(view, entityId).filter(({ from }) => from !== fromStateId),
-    hasStageMeaning(surfaces, fromStateId, 'blocked'),
-  );
-}
-
 /**
  * BILL-LINES-STAGE-1: whether this button bills a record that is in this
  * stage, and the words when it does not; `null` when it does. The page, its

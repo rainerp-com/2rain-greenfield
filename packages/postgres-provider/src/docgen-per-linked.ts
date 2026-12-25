@@ -195,6 +195,8 @@ export interface LinkedRow {
   readonly revision: string;
   /** Of the pressed record's company. */
   readonly own: boolean;
+  /** The stage it is in. */
+  readonly state?: string | null;
   readonly values: (string | null)[];
 }
 
@@ -217,6 +219,7 @@ export async function linkedRows(
     await client.query<LinkedRow>(
       `SELECT l.record_id::text AS id, l.revision::text AS revision,
               l.${identifier(entity.legalEntity!.column)} = $4::uuid AS own,
+              l.${state}::text AS state,
               ARRAY[${cells.map((c) => `${c}::text`).join(',') || 'NULL'}]::text[] AS values
          FROM ${fulfillmentTable(entity)} l
         WHERE l.tenant_id=$1 AND l.environment_id=$2
@@ -262,17 +265,21 @@ export async function holdLinkedRows(
   });
 }
 
+export interface LeftOut {
+  readonly label: string;
+  readonly why: string;
+}
 export interface LinkedPlan<Row> {
   readonly planned: readonly (Row & { readonly label: string })[];
   /** How many more this person may not see; nothing is made for them. */
   readonly unseen: number;
-  /** By name: their own button would copy nothing (SECTIONS-ONE-BILL-1). */
-  readonly leftOut: readonly string[];
+  /** By name, with the reason (SECTIONS-ONE-BILL-1, `withCopies`). */
+  readonly leftOut: readonly LeftOut[];
 }
 
 /** What the person may see of them, by name; or why nothing is made. */
 export async function planLinked<
-  Row extends LinkedRow & { readonly empty?: boolean | undefined },
+  Row extends LinkedRow & { readonly leftOut?: string | undefined },
 >(
   queries: SemanticQueryGateway,
   view: RequestRuntimeView,
@@ -298,12 +305,14 @@ export async function planLinked<
     .map((row) => ({ ...row, label: labels.get(row.id) ?? UNOPENABLE_RECORD }))
     .filter(({ label }) => label !== UNOPENABLE_RECORD)
     .sort((a, b) => a.label.localeCompare(b.label) || (a.id < b.id ? -1 : 1));
-  const planned = seen.filter(({ empty }) => !empty);
-  const leftOut = seen.filter(({ empty }) => empty).map(({ label }) => label);
+  const planned = seen.filter((row) => row.leftOut === undefined);
+  const leftOut = seen.flatMap(({ label, leftOut: why }) =>
+    why === undefined ? [] : [{ label, why }],
+  );
   // Nothing would be made for an empty one, so nobody else sees more of it.
   const ids = new Set(seen.map(({ id }) => id));
   const unseen = rows.filter(
-    (row) => !ids.has(row.id) && !(row.own && row.empty),
+    (row) => !ids.has(row.id) && !(row.own && row.leftOut !== undefined),
   ).length;
   if (!planned.length && !unseen)
     return {
@@ -340,13 +349,12 @@ export const unseenWords = (unseen: number): readonly string[] =>
     : [];
 
 const NAMED = 10;
-/** SECTIONS-ONE-BILL-1: beside the review and the result. */
-export const leftOutWords = (names: readonly string[]): readonly string[] =>
-  names.length
-    ? [
-        `Nothing is made for ${names.slice(0, NAMED).join(', ')}${names.length > NAMED ? ` and ${String(names.length - NAMED)} more` : ''}: there are no lines to copy.`,
-      ]
-    : [];
+/** SECTIONS-ONE-BILL-1: beside the review and the result, by reason. */
+export const leftOutWords = (all: readonly LeftOut[]): readonly string[] =>
+  [...new Set(all.map(({ why }) => why))].map((why) => {
+    const names = all.filter((one) => one.why === why).map((x) => x.label);
+    return `Nothing is made for ${names.slice(0, NAMED).join(', ')}${names.length > NAMED ? ` and ${String(names.length - NAMED)} more` : ''}: ${why}.`;
+  });
 /** Own buttons whose lines go into another table than the first one's. */
 export const notCopiedWords = (
   buttons: readonly string[],

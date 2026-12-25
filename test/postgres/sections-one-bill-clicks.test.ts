@@ -119,10 +119,10 @@ test('sections of a job, clicked', { timeout: 900_000 }, (t) =>
           );
           bills.push(result);
         }
-        assert.doesNotMatch(bills[0]!, /belongs together/u);
+        assert.doesNotMatch(bills[0]!, /belong together/u);
         assert.match(
           bills[1]!,
-          /Added to the draft bill .*of CAD 3900\.00.*, which bills other work that belongs together with this\./u,
+          /It stands on the draft bill .*of CAD 3900\.00.*\. CAD 2400\.00 of that bills other records that belong together with Hall South/u,
         );
         const all = await o.all(BILL);
         assert.equal(all.length, 1, 'more than one draft was made');

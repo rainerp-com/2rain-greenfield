@@ -249,7 +249,7 @@ export function draftNameField(
 /** What a new draft is called, for the owner who builds the button. */
 export function draftNameSentence(name: DraftName, document: string): string {
   if ('fieldId' in name)
-    return `A new draft is named in “${name.label}” by its customer, its amount and the day; a person may type another name.`;
+    return `A new draft is named in “${name.label}” by its customer, its amount and the day (without the amount when shares of other records can be added to it); a person may type another name.`;
   if (name.why === 'unique')
     return `A new draft gets no name, because no two “${document}” may have the same “${name.label}”.`;
   return name.why === 'filled'

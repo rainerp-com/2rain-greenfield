@@ -10,14 +10,19 @@ import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
+import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import type { LinkedMaking } from './docgen-per-linked.js';
+import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 
 /**
  * The lines a Raise button copies, read for one source record or for many.
  *
  * SECTIONS-ONE-BILL-1: one press that makes a record for every linked record
  * copies what the linked record's own button copies, by this same reading, and
- * leaves out one whose own button would copy nothing.
+ * never goes further than that button: a linked record is left out, and named
+ * with the reason, when its own button would copy nothing, would refuse the
+ * stage it is in, or is not this person's to press.
  */
 type Entity = StorageTargetPayloadV1['entities'][number];
 type CreateTarget = Extract<
@@ -203,7 +208,14 @@ export interface OwnButton {
   /** Header values the press does not map itself. */
   readonly header: CreateTarget['header'];
   /** One for each own button that copies into the same line table. */
-  readonly lines: readonly Lines[];
+  readonly buttons: readonly {
+    readonly label: string;
+    readonly permissionId: string;
+    readonly targetEntityId: string;
+    /** The stages it works in; undefined for every stage. */
+    readonly stateIds?: readonly string[] | undefined;
+    readonly lines: Lines;
+  }[];
   /** Own buttons that copy into another line table: said, never dropped. */
   readonly notCopied: readonly string[];
 }
@@ -213,10 +225,14 @@ export interface OwnButton {
  * copy lines into it. None: a press makes the bare record, as before.
  */
 export function ownButton(
+  view: Pick<RequestRuntimeView, 'projections'>,
   generations: readonly DocumentGenerationDeclaration[],
   { entity }: Pick<LinkedMaking, 'entity'>,
   target: CreateTarget,
 ): OwnButton | undefined {
+  const operations = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
   const own = generations.flatMap((one) =>
     one.sourceEntityId === entity.entityId &&
     one.target.kind === 'create' &&
@@ -224,7 +240,7 @@ export function ownButton(
     !one.target.perLine &&
     !one.target.perLinked &&
     one.target.lines
-      ? [{ label: one.label, made: one.target, lines: one.target.lines }]
+      ? [{ ...one, made: one.target, lines: one.target.lines }]
       : [],
   );
   const [first] = own;
@@ -237,7 +253,17 @@ export function ownButton(
     header: same
       .flatMap(({ made }) => made.header)
       .filter(({ to }) => !mapped.has(to) && mapped.add(to)),
-    lines: same.map(({ lines }) => lines),
+    buttons: same.map(({ label, operationId, gateStateIds, lines }) => {
+      const operation = operations.find((o) => o.operationId === operationId);
+      if (!operation) throw unbound();
+      return {
+        label,
+        permissionId: operation.permissionId,
+        targetEntityId: target.entityId,
+        ...(gateStateIds?.length && { stateIds: gateStateIds }),
+        lines,
+      };
+    }),
     notCopied: own.filter((one) => !same.includes(one)).map((x) => x.label),
   };
 }
@@ -248,13 +274,17 @@ export interface Copies {
     to: string,
     value: string | null,
   ])[])[];
-  /** Its own button would copy nothing: nothing is made for it. */
-  readonly empty: boolean;
+  /** Why nothing is made for it, as words behind its name; undefined when its
+   * own button would make it for this person now. */
+  readonly leftOut?: string | undefined;
   readonly problem?: string | undefined;
 }
 
+export const NO_LINES = 'there are no lines to copy';
 /** The linked records with what their own button would copy of each. */
-export async function withCopies<Row extends { readonly id: string }>(
+export async function withCopies<
+  Row extends { readonly id: string; readonly state?: string | null },
+>(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   own: OwnButton | undefined,
@@ -263,19 +293,30 @@ export async function withCopies<Row extends { readonly id: string }>(
   rows: readonly Row[],
 ): Promise<(Row & Copies)[]> {
   const read: (readonly [Lines, ReadonlyMap<string, CopiedLines>])[] = [];
-  for (const lines of own?.lines ?? [])
+  const refused = new Set<string>();
+  for (const { label, permissionId, targetEntityId, lines } of own?.buttons ??
+    []) {
+    // Read from the policy as it is now, as the button itself is asked.
+    const { rows: allowed } = await client.query<{ allowed: boolean }>(
+      'SELECT platform.docgen_target_permitted($1,$2,$3) AS allowed',
+      [company, permissionId, targetEntityId],
+    );
+    if (allowed[0]?.allowed !== true) refused.add(label);
     read.push([
       lines,
-      await copiedLines(
-        client,
-        storage,
-        lines,
-        scope,
-        company,
-        rows.map(({ id }) => id),
-        true,
+      await withModuleRuntimeRole(client, () =>
+        copiedLines(
+          client,
+          storage,
+          lines,
+          scope,
+          company,
+          rows.map(({ id }) => id),
+          true,
+        ),
       ),
     ]);
+  }
   return rows.map((row) => {
     const mine = read.map(([lines, by]) => [lines, by.get(row.id)] as const);
     const copies = mine.flatMap(([lines, found]) =>
@@ -283,10 +324,19 @@ export async function withCopies<Row extends { readonly id: string }>(
         copiedInto(lines).map((to, k) => [to, cells[k] ?? null] as const),
       ),
     );
+    const stopped = own?.buttons.find(
+      ({ stateIds }) => stateIds && !stateIds.includes(row.state ?? ''),
+    );
     return {
       ...row,
       copies,
-      empty: own !== undefined && copies.length === 0,
+      leftOut: refused.size
+        ? `you may not press ${[...refused].map((one) => `“${one}”`).join(' and ')}, which makes it with its lines`
+        : stopped
+          ? `“${stopped.label}” is not available in the stage it is in`
+          : own && !copies.length
+            ? NO_LINES
+            : undefined,
       problem: mine.find(([, found]) => found?.problem)?.[1]?.problem,
     };
   });

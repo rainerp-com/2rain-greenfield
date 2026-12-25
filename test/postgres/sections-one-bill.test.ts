@@ -84,7 +84,7 @@ test(
           assert.equal(await a.drafted(first.documentId), '3900.00');
           assert.match(
             String(second.notes),
-            /Added to the draft bill .*of CAD 3900\.00.*, which bills other work that belongs together with this\./u,
+            /It stands on the draft bill .*of CAD 3900\.00.*\. CAD 2400\.00 of that bills other records that belong together with One B: whoever issues it issues that too\./u,
           );
           // A second job of the same customer has a draft of its own, and so has
           // another customer's.
@@ -108,6 +108,11 @@ test(
           const theirs = await b.billUpTo(other.sections[0]!, '100');
           assert.notEqual(theirs.documentId, first.documentId);
           assert.equal(await b.drafted(theirs.documentId), '50.00');
+          assert.doesNotMatch(
+            String(await a.shown(BILL, first.documentId, 'name')),
+            /2,?400|3,?900/u,
+            'the name of the draft keeps the amount of the first section',
+          );
           const third = await a.billUpTo(three!, '100');
           assert.equal(third.documentId, first.documentId);
           for (const section of deal.sections)

@@ -198,10 +198,10 @@ test(
                 transitions: [
                   { label: 'Take up again', from: 'Cancelled', to: 'New' },
                   {
-                    label: 'Cancel again',
+                    // No mark any more: today's design does not call it cancelled.
+                    label: 'Set aside',
                     from: 'Done',
                     to: 'Cancelled',
-                    cancels: true,
                   },
                 ],
               });

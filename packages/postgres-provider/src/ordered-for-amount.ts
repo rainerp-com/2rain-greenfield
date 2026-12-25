@@ -105,19 +105,26 @@ export async function stillToPayOf(
         const [amount = null, price = null] = [amountField, priceField].map(
           (id) => (priced.includes(id) ? cell(line, id) : null),
         );
+        const currency = currencies.get(one.orderId) ?? null;
+        const bills = billed.get(one.orderLineId) ?? [];
+        // An amount in another currency is not taken off, nor converted.
+        if (
+          bills.some(
+            (bill) => bill.quantity === null && bill.currency !== currency,
+          )
+        )
+          return [one.orderLineId, null];
         const open = stillToPay({
           status: one.status,
           ordered: one.ordered,
           received: one.received,
           amount,
           price,
-          billed: billed.get(one.orderLineId) ?? [],
+          billed: bills,
         });
         return [
           one.orderLineId,
-          open === null
-            ? null
-            : { currency: currencies.get(one.orderId) ?? null, amount: open },
+          open === null ? null : { currency, amount: open },
         ];
       }),
     );
@@ -194,7 +201,11 @@ async function billedOf(
   if (bills.length > MAXIMUM_DOCUMENTS) return 'withheld' as const;
   const charged = new Map<
     string,
-    { quantity: string | null; amount: string | null }[]
+    {
+      quantity: string | null;
+      amount: string | null;
+      currency: string | null;
+    }[]
   >();
   for (const { entityId, billId } of bills) {
     const item = types.find((one) => one.entityId === entityId)!;
@@ -235,6 +246,7 @@ async function billedOf(
       mine.push({
         quantity: counted ? cell(row, quantity) : null,
         amount: cell(row, item.lines!.amountFieldId),
+        currency: cell(head, item.currencyFieldId),
       });
     }
   }

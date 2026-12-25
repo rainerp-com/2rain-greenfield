@@ -74,6 +74,7 @@ import {
   invoiceTypesOf,
   openDraftsOf,
   openShareDraft,
+  sharesOnDrafts,
   openCredits,
   type ClaimCredit,
 } from './docgen-open-drafts.js';
@@ -119,6 +120,7 @@ import {
 } from './docgen-taken.js';
 import { handTypedBills } from './docgen-hand-typed.js';
 import {
+  centsText,
   changedLineSentence,
   comparedAmounts,
   type BillCredit,
@@ -2125,16 +2127,27 @@ export async function executeBill(
               currency: currency!,
               cents: lines.reduce((sum, l) => sum + BigInt(l.cents), 0n),
               taxed: issue.tax !== undefined,
+              grows: above !== undefined,
               instant: ctx.currentInstant(),
             }),
           }),
       });
       notes.push(...droppedWordsNotes(written.wordsDropped, invoiceLine));
-      if (joined !== undefined)
+      // What else stands on the draft is issued with it, also by a list.
+      const beside = share
+        ? (
+            await sharesOnDrafts(
+              client,
+              { storage, issue, ...tenantScope, company, view: r.view },
+              written.documentId ? [written.documentId] : [],
+            )
+          ).filter((row) => row.record_id !== sourceId)
+        : [];
+      if (beside.length)
         notes.push({
-          text: `Added to ${await draftWords(client, storage, issue, tenantScope, joined)}, which bills other work that belongs together with this. Issue it when everything that belongs on it is there.`,
+          text: `It stands on ${await draftWords(client, storage, issue, tenantScope, written.documentId!)}. ${currency!} ${centsText(beside.reduce((sum, row) => sum + BigInt(row.minor), 0n))} of that bills other records that belong together with ${recordName}: whoever issues it issues that too.`,
           plain:
-            'Added to a draft that bills other work which belongs together with this.',
+            'It stands on a draft that also bills other records which belong together with this one: whoever issues it issues that too.',
           about: toldBillLines,
         });
       notes.push(

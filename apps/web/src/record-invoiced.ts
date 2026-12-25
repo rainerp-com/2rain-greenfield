@@ -113,6 +113,13 @@ export function invoicedWords(
     rows,
     notes: [
       'Before tax, with any recorded time that was invoiced. Voided invoices are left out; credits given later are not taken off.',
+      ...invoiced.totals.flatMap(({ currency, credited }) =>
+        credited !== null && decimalUnits(credited) !== 0n
+          ? [
+              `Credit notes took back ${currency} ${credited} of it; the margin counts that.`,
+            ]
+          : [],
+      ),
     ],
   };
 }
@@ -134,13 +141,10 @@ export const hasOneMargin = ({
 }: Pick<MarginParts, 'labour' | 'invoiced'>): boolean =>
   labour !== undefined || invoiced !== undefined;
 
-const above = (one: string, two: string) =>
-  decimalUnits(one) > decimalUnits(two) ? one : two;
-
 /**
- * What was billed: the invoices of the record, and what the books hold on it
- * beside them. An invoice line that is posted to the record is in both, and is
- * counted once.
+ * What was billed: the invoices of the record less what credit notes took back
+ * of their lines, and what the books hold on the record beside them. What the
+ * books hold of those very lines (`booked`) is in both, and is counted once.
  */
 function billedIn(
   currency: string,
@@ -150,30 +154,14 @@ function billedIn(
   const revenue =
     posted.totals?.find((one) => one.currency === currency)?.revenue ?? '0';
   if (!invoiced) return revenue;
-  const sent =
-    invoiced.totals.find((one) => one.currency === currency)?.invoiced ?? '0';
-  const income = new Set(
-    (posted.accounts ?? [])
-      .filter((one) => one.class === 'income' && one.currency === currency)
-      .map((one) => one.accountCode),
-  );
-  const of = (side: 'debit' | 'credit') =>
-    (posted.postings ?? [])
-      .filter(
-        (one) =>
-          one.source === 'document' &&
-          one.currency === currency &&
-          one.side === side &&
-          income.has(one.accountCode),
-      )
-      .map((one) => one.amount);
-  const byInvoice =
-    posted.postingsTruncated || !posted.postings
-      ? posted.sources?.includes('document')
-        ? revenue
-        : '0'
-      : combined(of('credit'), of('debit'));
-  return combined([above(sent, byInvoice), revenue], [byInvoice]);
+  const one = invoiced.totals.find((total) => total.currency === currency);
+  if (!one) return revenue;
+  const other = combined([revenue], [one.booked]);
+  // Lines that name the record but are not in its books (issued before they
+  // were kept, or not income yet) take nothing off the rest.
+  const beside =
+    decimalUnits(one.booked) > 0n && decimalUnits(other) < 0n ? '0' : other;
+  return combined([one.invoiced, beside], [one.credited ?? '0']);
 }
 
 /**
@@ -195,6 +183,12 @@ export function marginWords({ posted, labour, invoiced }: MarginParts): {
     return none('the cost of the recorded time is not shown to you');
   if (invoiced?.status === 'withheld')
     return none('what was invoiced is not shown to you');
+  if (invoiced?.totals.some(({ credited }) => credited === null))
+    return none('what was credited is not shown to you');
+  if (posted.partsNotIncluded)
+    return none(
+      `${posted.partsNotIncluded === 1 ? '1 part line' : `${String(posted.partsNotIncluded)} part lines`} taken from stock for this record ${posted.partsNotIncluded === 1 ? 'has' : 'have'} no cost here`,
+    );
   if (labour?.missing)
     return none(
       `${labour.missing === 1 ? '1 time entry has' : `${String(labour.missing)} time entries have`} no pay rate on ${labour.missing === 1 ? 'its' : 'their'} work day`,
@@ -227,7 +221,12 @@ export function marginWords({ posted, labour, invoiced }: MarginParts): {
     rows,
     notes: rows.length
       ? [
-          'The margin is what was billed less all cost. Billed: what was invoiced from this record, and other revenue posted to it, before tax; drafts are not in it.',
+          'The margin is what was billed less all cost. Billed: what was invoiced from this record less what credit notes took back of its lines, and other revenue posted to it, before tax. Drafts are not in it, and neither is a credit that names no line of an invoice.',
+          ...(posted.putBacksWaiting
+            ? [
+                'Parts that were put back wait to be posted: their cost is still in it.',
+              ]
+            : []),
           ...(rows.length > 1
             ? [
                 'Each currency stands on its own: currencies are not added together or converted.',

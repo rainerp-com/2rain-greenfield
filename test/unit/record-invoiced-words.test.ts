@@ -15,7 +15,15 @@ import {
 
 const ready = {
   status: 'ready' as const,
-  totals: [{ currency: 'CAD', invoiced: '165.00', draft: '12.50' }],
+  totals: [
+    {
+      currency: 'CAD',
+      invoiced: '165.00',
+      draft: '12.50',
+      credited: '0.00',
+      booked: '0.00',
+    },
+  ],
   invoices: [],
 };
 const posted = {
@@ -93,9 +101,13 @@ const cost = (spent: string, revenue = '0.00', more: object = {}) =>
     totals: [{ currency: 'CAD', revenue, cost: spent, margin: `-${spent}` }],
     ...more,
   }) as Parts['posted'];
-const sent = (invoiced: string): Parts['invoiced'] => ({
+const sent = (
+  invoiced: string,
+  credited: string | null = '0.00',
+  booked = '0.00',
+): Parts['invoiced'] => ({
   ...ready,
-  totals: [{ currency: 'CAD', invoiced, draft: '0.00' }],
+  totals: [{ currency: 'CAD', invoiced, draft: '0.00', credited, booked }],
 });
 
 test('SECTIONS-ONE-BILL-1: 600.00 less 127.00 and 85.50 of labour is one margin of 387.50', () => {
@@ -128,34 +140,109 @@ test('SECTIONS-ONE-BILL-1: 600.00 less 127.00 and 85.50 of labour is one margin 
 });
 
 test('SECTIONS-ONE-BILL-1: an invoice that is posted to the record counts once, other revenue beside it', () => {
-  const postings = (invoice: string, journal: string) => ({
-    sources: ['journal', 'document'],
-    accounts: [{ currency: 'CAD', class: 'income', accountCode: '4000' }],
-    postings: [
-      ['document', 'credit', invoice],
-      ['journal', 'credit', journal],
-    ].map(([source, side, amount]) => ({
-      source,
-      side,
-      amount,
-      currency: 'CAD',
-      accountCode: '4000',
-    })),
-  });
-  const billed = (posted: Parts['posted']) =>
-    marginWords({ posted, labour: undefined, invoiced: sent('600.00') })
+  const billed = (revenue: string, invoiced: Parts['invoiced']) =>
+    marginWords({ posted: cost('0.00', revenue), labour: undefined, invoiced })
       .rows[0]![1];
-  assert.equal(
-    billed(cost('0.00', '600.00', postings('600.00', '0.00'))),
-    '600.00',
+  assert.equal(billed('600.00', sent('600.00', '0.00', '600.00')), '600.00');
+  // 50.00 by a posting rule or a journal beside it.
+  assert.equal(billed('650.00', sent('600.00', '0.00', '600.00')), '650.00');
+  // The invoice is not in the record's books; one typed by hand for it is.
+  assert.equal(billed('100.00', sent('600.00')), '700.00');
+  // Its line names the record, but was issued before the books were kept.
+  assert.equal(billed('0.00', sent('600.00', '0.00', '600.00')), '600.00');
+});
+
+test('SECTIONS-ONE-BILL-1: a credit is taken off once, posted to the record or not', () => {
+  const margin = (revenue: string, invoiced: Parts['invoiced']) => {
+    const [row] = marginWords({
+      posted: cost('127.00', revenue),
+      labour: hours('85.50'),
+      invoiced,
+    }).rows;
+    return [row![1], row!.at(-1)];
+  };
+  for (const [what, revenue, credit, expected] of [
+    [
+      'part, posted',
+      '500.00',
+      sent('600.00', '100.00', '500.00'),
+      ['500.00', '287.50'],
+    ],
+    [
+      'part, not posted',
+      '0.00',
+      sent('600.00', '100.00'),
+      ['500.00', '287.50'],
+    ],
+    [
+      'only the invoice posted',
+      '600.00',
+      sent('600.00', '100.00', '600.00'),
+      ['500.00', '287.50'],
+    ],
+    [
+      'only the credit posted',
+      '-100.00',
+      sent('600.00', '100.00', '-100.00'),
+      ['500.00', '287.50'],
+    ],
+    [
+      'in full, posted',
+      '0.00',
+      sent('600.00', '600.00', '0.00'),
+      ['0.00', '-212.50'],
+    ],
+    [
+      'in full, not posted',
+      '0.00',
+      sent('600.00', '600.00'),
+      ['0.00', '-212.50'],
+    ],
+    [
+      'voided credit',
+      '600.00',
+      sent('600.00', '0.00', '600.00'),
+      ['600.00', '387.50'],
+    ],
+  ] as const)
+    assert.deepEqual(
+      margin(revenue, credit),
+      expected,
+      `a credit is not taken off once: ${what}`,
+    );
+  assert.match(
+    invoicedWords(sent('600.00', '100.00') as never, cost('0.00')).notes.join(
+      ' ',
+    ),
+    /Credit notes took back CAD 100\.00 of it; the margin counts that\./u,
   );
-  assert.equal(
-    billed(cost('0.00', '650.00', postings('600.00', '50.00'))),
-    '650.00',
+});
+
+test('SECTIONS-ONE-BILL-1: a part without a cost in the books leaves no margin; a put back that waits is said', () => {
+  const parts = {
+    posted: cost('98.00', '0.00', { partsNotIncluded: 1 }),
+    labour: hours('85.50'),
+    invoiced: sent('600.00'),
+  };
+  const words = marginWords(parts);
+  assert.deepEqual(
+    words.rows,
+    [],
+    'a margin stands beside a cost known to be missing',
   );
-  assert.equal(
-    billed(cost('0.00', '50.00', postings('0.00', '50.00'))),
-    '650.00',
+  assert.match(
+    words.notes[0]!,
+    /1 part line taken from stock for this record has no cost here/u,
+  );
+  assert.match(
+    marginWords({
+      ...parts,
+      posted: cost('98.00', '0.00', {
+        partsNotIncluded: 0,
+        putBacksWaiting: 1,
+      }),
+    }).notes.join(' '),
+    /Parts that were put back wait to be posted: their cost is still in it\./u,
   );
 });
 
@@ -169,6 +256,7 @@ test('SECTIONS-ONE-BILL-1: a part nobody may see, or an hour without a rate, lea
     [{ posted: { status: 'withheld' } }, /the cost is not shown to you/u],
     [{ labour: { status: 'withheld' } }, /recorded time is not shown to you/u],
     [{ invoiced: { status: 'withheld' } }, /invoiced is not shown to you/u],
+    [{ invoiced: sent('600.00', null) }, /credited is not shown to you/u],
   ] as const) {
     const words = marginWords({ ...whole, ...hidden });
     assert.deepEqual(words.rows, [], 'a hidden part still gives a margin');

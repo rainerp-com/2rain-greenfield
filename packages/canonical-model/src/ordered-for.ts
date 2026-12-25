@@ -171,6 +171,8 @@ export function stillToPay(line: {
     readonly amount: string | null;
   }[];
 }): string | null {
+  // Nobody has ordered it yet.
+  if (line.status === 'draft' || line.status === 'waiting') return null;
   const [ordered, received] = [line.ordered, line.received].map(
     decimalUnits,
   ) as [bigint, bigint];
