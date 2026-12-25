@@ -1,5 +1,55 @@
-Verdict: REVISE
-d79e609f8d4b52e76025b3acfb9a2c5706c79b41
+Verdict: ACCEPT
+4b9bcf4d1d230f11e6adb4361d792248f4e81742
+
+# PAPERS-LINKED-1, Round 3
+Reread: only the difference d79e609f8..4b9bcf4d1. Read only: no test was run by me, and the record still holds @@CONTROLS@@ and @@GATES@@, so "green" is not claimed here. B5 is repaired. Nothing blocks the code. One crossing with batch 271 must be repaired in the join (crossing 1).
+
+## B5, the printed stage on a customer link: done
+My case: 2,400.00 "Planned" and 900.00 "Held, does not pay", no stage left out, customer link "Show every delivery".
+- **A link that does not name the stage is refused:** yes, in words, when the design is compiled (`packages/compiler/src/documents.ts` 138): the paper "prints the stage beside each record of a linked table", and the link "does not say so". A drafted link names it by itself (`targets.ts` with `paperFieldIds`).
+- **Its approver reads it:** yes, "Stage of Delivery" (`render.ts`, `stageLabel`).
+- **The database asks too:** the stage now stands in the paper's `fields` (`document-linked-sources.ts` 561, 613, 660). So `contact_version_allowed` compares it with the link and asks the right to show it, and the check that a field is open to staff reads it.
+- **The right can be taken away:** yes. Without it the customer reads nothing at all, not the paper without the stage; given back, the paper opens again. Tested both ways.
+- **Links approved before:** a paper without a linked table names the same fields as before, so its link compiles as before; nothing live becomes stricter. If a company later gives stages to a record type that such a paper prints, that change is refused until the link is taken off and added again or the paper says which stages are left out. The sentence says so.
+
+## The right with a name of its own (90fc2aa00): no wider right
+- Before, the right to show a stage had the ID of the stage itself, which is also the right to report on it: who may report could have shown it to customers. Now they are two rights. That is narrower.
+- Only the owner's seat gets it, and only when a live link that the owner approved names that stage (`staff_owner_document_grants`: the text of 0233, one line changed). No role gets it by itself.
+- Closed in the real sign-in as before: `linkedTable` and `worked` stand in the closed list of 0304 and in the worker.
+- One effect to know: a link that already prints the record's OWN stage as an ordinary field asks for the new name after the migration. It shows the customer nothing until the owner next makes a design live, which gives the right. It fails closed; the shipped application has no such link.
+
+## The small points of round 2
+1. A record the total does not count: **done** when the total's rule reads only the stage. A new 300.00 in a stage never counted stops nothing; one that leaves that stage is seen. Where the rule reads more, any new record still stops the signature, and the record says so. Not said: under a total of totals, a new uncounted record WITH lines of its own also still stops it. Safe side, words only.
+2. Tall headings: **done** (`document-pdf-worker.ts` 194 and 208): headings, record and first line stay together; tested at eight page positions.
+3. More than 50 stored values: **done**, refused in words at the draft, and the database text no longer has that limit.
+4. Signature bundle: **done**, a case and a control.
+
+## Restated functions, tests, controls
+- New here: `staff_owner_document_grants`, from 0233, its last text; one line differs. `contact_version_allowed` differs only in how the right is named. No guard is lost.
+- Nothing was made weaker. Nineteen controls; each `original` stands exactly once and each named test exists. Two older manifests (`DOC-GRANTS-1`, `X14-CUSTOMER-LINKS-S1`) follow the text to 0304. No control anywhere still points at a text that 0304 replaced.
+- `papers-linked-cancelled-printed` is now stopped by the database (404 instead of 201) before the page is read. The reason is right, the wording is general.
+- RULE J: kept. The refusals rest on what the design says: which stages are named, which fields are printed.
+
+## Only words left, may ride the joined batch
+Status line (still "round 2"), @@CONTROLS@@, @@GATES@@; claim 9 says "No new right": say that a printed stage has a right of its own; the half sentence under point 1; the note on links that print the record's own stage.
+
+## For BATCH-273, on top of 271 (081c3616a) and 272
+1. **MADE-PLAN-1, to repair in the join.** Batch 271 has a new kind of total: what a record's own button made or billed (`source: 'made'`, `line-totals.ts` 869 and 940). It has no link to the record, and for what was raised its `relationId` is even the button. `paperPathsOf` takes it for a linked list. The owner could then choose "Billed so far: 2,400.00" for a paper and approve it, and every press would end in "unavailable". No wrong figure is printed. Refuse it in words at the draft, as clocked time is (`linked-paper.ts` 122 and 380), also inside a worked-out total. One unit test.
+2. **SECTIONS-ONE-BILL-1, joined test on a signed job** (2,400.00, 1,500.00, 700.00, agreed 4,570.00):
+   a. Billing half of the first section after the signature changes no printed value: the next move that waits for the signature still goes through.
+   b. When the press or a step moves the section to another stage: with stages named to leave out it still goes through; with every stage printed the paper differs, the move is refused and the Signatures section says so. That is what the approver read; the owner should see it once in the test.
+   c. A section moved to another job, archived or cancelled after the signature: the move is refused.
+   d. Two at one moment: the customer signs while the office bills a section. The answer locks the lines, then the sections, then the job; the press takes its keys, then its own rows. Expected: one waits, neither ends in a deadlock.
+3. **BILLED-STANDS-1:** a cancelled section with its record raised again: the paper prints it once, with its stage, or leaves it out.
+4. **`staff_member_closed_part`:** start from 271's last text (0316) and add the two rows (`linkedTable`, `worked`); keep `STAFF_PARTS_CLOSED` the same. The try branch used 0302 and the code of an earlier round: do not take it.
+5. **Migration:** after 271 (to 0316) and 272's six, 0304 moves behind them. Seven manifests name `0304_papers_linked.sql`: PAPERS-LINKED-1, DOC-GRANTS-1, X14-CUSTOMER-LINKS-S1, SIGNED-MOVE-1, DOCS-1, BATCH-266 and BATCH-268. Move them all.
+6. **Reader:** 271 is at surface reader 234. 223 is lower than that; take a new number above.
+7. `serving-gateways.ts` in 271 and 272 still builds the old name of the right (1642 and 1563): keep `customerDisclosePermission`, or the page and the database ask for two different rights.
+8. Any new door in 271 or 272 that hands out a kept file asks `mayOpen` first. I found none in their differences.
+9. Regenerate, do not merge by hand: schema snapshot, page golden, `staff-kind-fields.json`, shards.
+
+---
+
 
 # PAPERS-LINKED-1, Round 2
 Reread: only the difference 93d9f9294..d79e609f8. Read only: no test was run by me. The record still holds @@CONTROLS@@ and @@GATES@@, so "green" is not claimed here. B1 to B4 are repaired. One new fault blocks (B5), made by the repair of B4; it is small.
