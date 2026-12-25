@@ -7,7 +7,7 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import { TaxCatalogRefusal } from '../../packages/postgres-provider/src/tax-catalog.js';
@@ -96,6 +96,7 @@ test(
           const hold = async (
             permissions: readonly string[],
             companyId: string | null,
+            during: TestContext,
           ) => {
             const role = randomUUID();
             const membership = randomUUID();
@@ -113,11 +114,13 @@ test(
               'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,$3,$4,$5,$6)',
               [tenant, environment, membership, buyer, role, companyId],
             );
-            return () =>
-              pool.query(
+            // Also when the case fails, so that the next one starts without it.
+            during.after(async () => {
+              await pool.query(
                 'UPDATE platform.current_policy_memberships SET revoked_at=now() WHERE membership_id=$1',
                 [membership],
               );
+            });
           };
           await pool.query(
             "INSERT INTO platform.tax_places(tenant_id,environment_id,jurisdiction_id,label) VALUES ($1,$2,'p1','Place 1')",
@@ -163,11 +166,12 @@ test(
 
           await t.test(
             'a person who may put accounts in one company enters and reads the rules of that one only',
-            async () => {
+            async (during) => {
               await enter('manager', two, { kind: 'Secret', code: 'X2' });
-              const end = await hold(
+              await hold(
                 [`${NS}permission.bookkeeping_account_put`],
                 one,
+                during,
               );
               await enter('buyer', one);
               assert.deepEqual(
@@ -192,27 +196,26 @@ test(
                 /Secret/u,
                 'the history tells a rule of another company',
               );
-              await end();
             },
           );
           await t.test(
             'a review for the own company never confirms a rule of another',
-            async () => {
-              const end = await hold(
+            async (during) => {
+              await hold(
                 [`${NS}permission.bookkeeping_account_put`],
                 one,
+                during,
               );
               const theirs = await look('manager', two);
               assert.match(
                 await said(yes('buyer', theirs, one)),
                 /already confirmed, or it is not yours/u,
               );
-              await end();
             },
           );
           await t.test(
             'a person without that right enters and reads none',
-            async () => {
+            async (during) => {
               const all = (
                 await pool.query<{ id: string }>(
                   `SELECT p->>'permissionId' AS id FROM jsonb_array_elements(platform.document_app($1,$2,$3)->'permissions') p
@@ -225,7 +228,7 @@ test(
                   ],
                 )
               ).rows.map(({ id }) => id);
-              const end = await hold(all, null);
+              await hold(all, null, during);
               assert.match(
                 await said(look('buyer', one)),
                 /You may not change this tax setting/u,
@@ -235,7 +238,6 @@ test(
                 await said(rules(one, 'buyer')),
                 /You may not see the tax settings/u,
               );
-              await end();
             },
           );
           await t.test(
@@ -250,11 +252,15 @@ test(
                 'a rule replaced one that nobody had seen',
               );
               await yes('manager', beside, one);
-              assert.deepEqual(await rules(one), [
-                ['Goods', 'X1', true],
-                ['work', null, true],
-                ['Work', 'X1', false],
-              ]);
+              assert.deepEqual(
+                await rules(one),
+                [
+                  ['Goods', 'X1', true],
+                  ['work', null, true],
+                  ['Work', 'X1', false],
+                ],
+                'the rules of this company are not listed as they were entered',
+              );
             },
           );
           await t.test(

@@ -12,6 +12,7 @@ import test from 'node:test';
 
 import { chromium, type Page } from '@playwright/test';
 
+import { COMPANY } from '../agent/agent-world.js';
 import { hireInvoices, publishedEarlier } from '../helpers/hire-invoices.js';
 import { controls, DAY, withHires } from '../helpers/rate-hires.js';
 import { INVOICE, salesTax, TAX_ON } from '../helpers/sales-tax-world.js';
@@ -219,6 +220,10 @@ test('SALES-TAX-T4A clicks', { timeout: 900_000 }, async (t) => {
               `northstar.app:surface.${INVOICE}_detail`,
             );
             url.searchParams.set('record', invoice);
+            url.searchParams.set(
+              `northstar.app:parameter.${INVOICE}_get_legal_entity_scope`,
+              COMPANY,
+            );
             await page.goto(url.href);
             const why = page.locator('[data-tax-reasons]');
             assert.equal(await why.getAttribute('data-tax-reasons'), 'draft');

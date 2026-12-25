@@ -1,0 +1,262 @@
+{
+  "version": 1,
+  "packet": "SALES-TAX-T4A",
+  "entries": [
+    {
+      "name": "t4a-kind-ignored",
+      "claim": "A line has the tax code of the rule for its own kind, never that of another kind.",
+      "file": "db/migrations/0304_tax_rules.sql",
+      "original": "company, asked_place, lower(btrim(asked_kind)))",
+      "replacement": "company, asked_place, x.kind_key)",
+      "test": {
+        "files": ["test/postgres/tax-rule-answers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-rule-answers.test.ts",
+          "name": "each kind and each place has its own rule",
+          "expected": "a line has the code of another kind"
+        },
+        {
+          "file": "test/postgres/tax-rule-answers.test.ts",
+          "name": "the rule entered last counts from its day; \"no answer\" stops the line again",
+          "expected": "a rule counts on a day before it starts"
+        },
+        {
+          "file": "test/postgres/tax-rule-answers.test.ts",
+          "name": "a rule of another company never answers",
+          "expected": "the rule of another company answered"
+        },
+        {
+          "file": "test/postgres/tax-rule-answers.test.ts",
+          "name": "another code needs a reason",
+          "expected": "another code passed without a reason"
+        }
+      ]
+    },
+    {
+      "name": "t4a-place-ignored",
+      "claim": "A line has the tax code of the rule for its own place, never that of another place.",
+      "file": "db/migrations/0304_tax_rules.sql",
+      "original": "company, asked_place, lower(btrim(asked_kind)))",
+      "replacement": "company, x.jurisdiction_id, lower(btrim(asked_kind)))",
+      "test": {
+        "files": ["test/postgres/tax-rule-answers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-rule-answers.test.ts",
+          "name": "each kind and each place has its own rule",
+          "expected": "a line has the code of another kind"
+        },
+        {
+          "file": "test/postgres/tax-rule-answers.test.ts",
+          "name": "the place of a line is that of its source, then of the record it is a line of, then of the bill",
+          "expected": "the place of the bill came before that of the source"
+        }
+      ]
+    },
+    {
+      "name": "t4a-other-company",
+      "claim": "A rule of one company never names a tax code on the bill of another.",
+      "file": "db/migrations/0304_tax_rules.sql",
+      "original": "company, asked_place, lower(btrim(asked_kind)))",
+      "replacement": "x.company_id, asked_place, lower(btrim(asked_kind)))",
+      "test": {
+        "files": ["test/postgres/tax-rule-answers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-rule-answers.test.ts",
+          "name": "a rule of another company never answers",
+          "expected": "the rule of another company answered"
+        }
+      ]
+    },
+    {
+      "name": "t4a-rule-before-its-day",
+      "claim": "A rule counts from its first day, never before it.",
+      "file": "db/migrations/0304_tax_rules.sql",
+      "original": "        AND x.effective_from <= point AND",
+      "replacement": "        AND",
+      "test": {
+        "files": ["test/postgres/tax-rule-answers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-rule-answers.test.ts",
+          "name": "the rule entered last counts from its day; \"no answer\" stops the line again",
+          "expected": "a rule counts on a day before it starts"
+        }
+      ]
+    },
+    {
+      "name": "t4a-oldest-rule",
+      "claim": "Among the rules that have started, the one entered last counts.",
+      "file": "db/migrations/0304_tax_rules.sql",
+      "original": "      ORDER BY x.version DESC LIMIT 1) r",
+      "replacement": "      ORDER BY x.version LIMIT 1) r",
+      "test": {
+        "files": ["test/postgres/tax-rule-answers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-rule-answers.test.ts",
+          "name": "the rule entered last counts from its day; \"no answer\" stops the line again",
+          "expected": "a rule counts on a day before it starts"
+        },
+        {
+          "file": "test/postgres/tax-rule-answers.test.ts",
+          "name": "a rule changed since the line was drafted stops it, with both codes; a first rule does not",
+          "expected": "a rule changed after drafting was taken without a word"
+        }
+      ]
+    },
+    {
+      "name": "t4a-bill-place-first",
+      "claim": "The place of a line is that of the record it came from; the place of the bill is asked only where that has none.",
+      "file": "db/migrations/0304_tax_rules.sql",
+      "original": "coalesce(north_star_internal.tax_source_places(storage, rules->'sources', one.sources), CASE",
+      "replacement": "coalesce(CASE WHEN bill_place IS NULL THEN NULL ELSE ARRAY[bill_place] END, north_star_internal.tax_source_places(storage, rules->'sources', one.sources), CASE",
+      "test": {
+        "files": ["test/postgres/tax-rule-answers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-rule-answers.test.ts",
+          "name": "the place of a line is that of its source, then of the record it is a line of, then of the bill",
+          "expected": "the place of the bill came before that of the source"
+        }
+      ]
+    },
+    {
+      "name": "t4a-one-of-two-places",
+      "claim": "A line whose sources name two places stops; neither is chosen.",
+      "file": "db/migrations/0304_tax_rules.sql",
+      "original": "(SELECT count(DISTINCT lower(p)) FROM unnest(said) p) > 1",
+      "replacement": "(SELECT count(DISTINCT lower(p)) FROM unnest(said) p) > 99",
+      "test": {
+        "files": ["test/postgres/tax-rule-answers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-rule-answers.test.ts",
+          "name": "two sources in two places stop the line",
+          "expected": "one of two places was chosen"
+        }
+      ]
+    },
+    {
+      "name": "t4a-change-unsaid",
+      "claim": "A rule changed between the draft and Issue is refused with both codes, never taken in silence.",
+      "file": "db/migrations/0304_tax_rules.sql",
+      "original": "IF before.code <> rule.code THEN problem",
+      "replacement": "IF false THEN problem",
+      "test": {
+        "files": ["test/postgres/tax-rule-answers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-rule-answers.test.ts",
+          "name": "a rule changed since the line was drafted stops it, with both codes; a first rule does not",
+          "expected": "a rule changed after drafting was taken without a word"
+        }
+      ]
+    },
+    {
+      "name": "t4a-code-without-reason",
+      "claim": "A code other than the rule's passes only with a reason.",
+      "file": "db/migrations/0304_tax_rules.sql",
+      "original": "one.code IS NOT NULL AND one.reason IS NOT NULL AND one.code IS DISTINCT",
+      "replacement": "one.code IS NOT NULL AND one.code IS DISTINCT",
+      "test": {
+        "files": ["test/postgres/tax-rule-answers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-rule-answers.test.ts",
+          "name": "another code needs a reason",
+          "expected": "another code passed without a reason"
+        }
+      ]
+    },
+    {
+      "name": "t4a-rule-changed-in-place",
+      "claim": "A rule is never changed or erased; only a newer one is added.",
+      "file": "db/migrations/0304_tax_rules.sql",
+      "original": "CREATE TRIGGER tax_rules_append_only BEFORE UPDATE OR DELETE OR TRUNCATE",
+      "replacement": "CREATE TRIGGER tax_rules_append_only BEFORE TRUNCATE",
+      "test": {
+        "files": ["test/postgres/tax-rule-answers.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-rule-answers.test.ts",
+          "name": "a rule is only ever added to",
+          "expected": "a rule was changed in place"
+        }
+      ]
+    },
+    {
+      "name": "t4a-rules-of-all-companies",
+      "claim": "The page shows the rules of one company only.",
+      "file": "db/migrations/0304_tax_rules.sql",
+      "original": "WHERE (r.tenant_id, r.environment_id, r.company_id) = (t, e, company)); END $$;",
+      "replacement": "WHERE (r.tenant_id, r.environment_id) = (t, e)); END $$;",
+      "test": {
+        "files": ["test/postgres/tax-rules-entry.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-rules-entry.test.ts",
+          "name": "a person who may put accounts in one company enters and reads the rules of that one only",
+          "expected": "the rules of another company are shown"
+        },
+        {
+          "file": "test/postgres/tax-rules-entry.test.ts",
+          "name": "a person without that right enters and reads none",
+          "expected": "a rule was entered without the right to put accounts"
+        },
+        {
+          "file": "test/postgres/tax-rules-entry.test.ts",
+          "name": "somebody else changed the same rule in between: the second yes is told; another kind is not in the way",
+          "expected": "Expected values to be strictly deep-equal:"
+        }
+      ]
+    },
+    {
+      "name": "t4a-default-answers",
+      "claim": "A default never says the kind, the reason or the place for a person.",
+      "file": "packages/canonical-model/src/document-tax.ts",
+      "original": "if ('defaultValue' in field && field.defaultValue !== undefined)",
+      "replacement": "if (false)",
+      "test": {
+        "files": ["test/unit/tax-rules-form.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/tax-rules-form.test.ts",
+          "name": "the design is refused where a default would answer for a person",
+          "expected": "a default gives the reason for a person"
+        }
+      ]
+    },
+    {
+      "name": "t4a-planned-rule-unseen",
+      "claim": "A planned rule that goes out of use is shown before the yes.",
+      "file": "apps/web/src/tax-settings.ts",
+      "original": ".filter((one) => one.counts && one.effectiveFrom >= from)\n      .map(",
+      "replacement": ".filter(() => false)\n      .map(",
+      "test": {
+        "files": ["test/unit/tax-rules-form.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/tax-rules-form.test.ts",
+          "name": "a rule typed on the Sales tax page, and what is shown before the yes",
+          "expected": "a planned rule goes out of use unseen"
+        }
+      ]
+    }
+  ]
+}
