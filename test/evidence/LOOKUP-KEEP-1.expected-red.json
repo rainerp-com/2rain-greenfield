@@ -143,13 +143,13 @@
       "original": "    ...(started.length ? totalsOnRead(view) : []),\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/starting-values-rights.test.ts"]
+        "files": ["test/unit/starting-values.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/starting-values-rights.test.ts",
-          "name": "a price made of a cost, or of an agreed price, is shown to nobody who may not see those",
-          "expected": "the price tells what the item costs"
+          "file": "test/unit/starting-values.test.ts",
+          "name": "a sum of the amounts, and a count of the lines above one, are guarded as the amount is",
+          "expected": "sum"
         }
       ]
     },
@@ -469,7 +469,7 @@
       "kills": [
         {
           "file": "test/unit/starting-values.test.ts",
-          "name": "a count of the lines above an amount is guarded as the amount is",
+          "name": "a sum of the amounts, and a count of the lines above one, are guarded as the amount is",
           "expected": "dear"
         }
       ]
