@@ -65,11 +65,7 @@ import {
   withIssuedStart,
   withWayToEdit,
 } from '../../canonical-model/src/billing-refusals.js';
-import type { ServiceUseInput } from '../../domain/src/billing/service-use.js';
-import {
-  quoteBillingService,
-  statesMinimum,
-} from '../../domain/src/billing/quote.js';
+import { quoteBillingService } from '../../domain/src/billing/quote.js';
 import {
   canonicalize,
   canonicalizeAndHash,
@@ -1181,43 +1177,7 @@ async function readArrearsCycle(
       },
     };
   }
-  if (droppedMinimum(plan, evidence, undefined)) side.minimumDropped = true;
   return reviewArrearsCharges(plan, evidence, undefined, side);
-}
-
-/**
- * LOST-UNIT-1B: whether a minimum of the rule would have charged more than the
- * time until the loss costs. Both amounts are worked out by the calculation
- * that bills; a rule without a minimum is not asked.
- */
-function droppedMinimum(
-  plan: BillingPlan,
-  evidence: BillingQuoteEvidence,
-  use: ServiceUseInput | undefined,
-): boolean {
-  if (
-    !evidence.noMinimum ||
-    !(statesMinimum(plan) || use?.earlyReturn?.minimumTerm)
-  )
-    return false;
-  // Its use is over, so what is recorded of it holds for all time to come, also
-  // until a minimum term ends.
-  const over = use && {
-    ...use,
-    snapshot: { ...use.snapshot, asOf: '9999-01-01T00:00:00.000Z' },
-  };
-  const price = (of: BillingQuoteEvidence) => {
-    const whole: { until: string; cents?: string } = { until: evidence.asOf };
-    reviewArrearsCharges(plan, of, structuredClone(over), { whole });
-    return BigInt(whole.cents ?? '0');
-  };
-  const lost = structuredClone(evidence);
-  const charged = price(lost);
-  const bound = structuredClone(evidence);
-  delete bound.noMinimum;
-  // Only the minimums differ: both end the agreed time with the loss.
-  if (lost.agreedEnd !== undefined) bound.agreedEnd = lost.agreedEnd;
-  return price(bound) > charged;
 }
 
 /** What is billed for a record under one plan, and at which prices. */
@@ -1592,7 +1552,6 @@ async function readServiceUseArrearsCycle(
       companyId: evidence.companyId,
     },
   };
-  if (droppedMinimum(plan, evidence, use)) side.minimumDropped = true;
   const review = reviewArrearsCharges(plan, evidence, use, side);
   // Read after the review accepted the use, so it holds one engagement.
   const engaged = snapshot.engagements.filter(

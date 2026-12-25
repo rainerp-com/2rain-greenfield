@@ -250,7 +250,7 @@
         {
           "file": "test/postgres/lost-unit-bare.test.ts",
           "name": "a unit that is not in stock takes none out; one that is leaves from where it is kept, without an entry",
-          "expected": "Expected values to be strictly equal"
+          "expected": "The input did not match"
         }
       ]
     },

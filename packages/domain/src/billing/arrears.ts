@@ -29,6 +29,7 @@ import {
   isAdvanceTime,
   PriceNotReached,
   quoteBillingCycle,
+  statesMinimum,
 } from './quote.js';
 import { owedThrough } from './running-total.js';
 import { digest } from './terms.js';
@@ -382,8 +383,12 @@ export function reviewArrearsCharges(
     /** PAUSE-RENT-1: the same with its pauses counted as use, only when it has
      * any: whether taking them off changes the price is asked, never guessed. */
     owedUnpaused?: OwedThrough | undefined;
+    /** LOST-UNIT-1B: it was lost before a minimum of the rule was reached. */
+    minimumDropped?: true | undefined;
   },
 ) {
+  if (options && !options.whole && droppedMinimum(plan, evidence, input))
+    options.minimumDropped = true;
   // The protocol shape is enforced where it is consumed, so any provider's
   // decoder is held to it (northstar.service-use/v1).
   const use = input && {
@@ -461,6 +466,41 @@ export function reviewArrearsCharges(
   return paused && review.status === 'due'
     ? { ...review, waits: true as const }
     : review;
+}
+
+/**
+ * LOST-UNIT-1B: whether a minimum of the rule would have charged more than the
+ * time until the loss costs. Both amounts are worked out by the calculation
+ * that bills; a rule without a minimum is not asked.
+ */
+function droppedMinimum(
+  plan: BillingPlan,
+  evidence: BillingQuoteEvidence,
+  use: ServiceUseInput | undefined,
+): boolean {
+  if (
+    !evidence.noMinimum ||
+    !(statesMinimum(plan) || use?.earlyReturn?.minimumTerm)
+  )
+    return false;
+  // Its use is over, so what is recorded of it holds for all time to come, also
+  // until a minimum term ends.
+  const over = use && {
+    ...use,
+    snapshot: { ...use.snapshot, asOf: '9999-01-01T00:00:00.000Z' },
+  };
+  const price = (of: BillingQuoteEvidence) => {
+    const whole: { until: string; cents?: string } = { until: evidence.asOf };
+    reviewArrearsCharges(plan, of, structuredClone(over), { whole });
+    return BigInt(whole.cents ?? '0');
+  };
+  const lost = structuredClone(evidence);
+  const charged = price(lost);
+  const bound = structuredClone(evidence);
+  delete bound.noMinimum;
+  // Only the minimums differ: both end the agreed time with the loss.
+  if (lost.agreedEnd !== undefined) bound.agreedEnd = lost.agreedEnd;
+  return price(bound) > charged;
 }
 
 /** Null when it cannot be told: a figure is then left out, never guessed. */
