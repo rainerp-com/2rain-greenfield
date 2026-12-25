@@ -449,7 +449,7 @@ test('time clocked on a cancelled record is not billed', async () => {
   assert.equal((await x.press(JOB, other, TIME(JOB))).drafted, 1);
 });
 
-test('a draft made before the cancellation stays, Issue names the record, and what was issued stays billed', async () => {
+test('a draft made before the cancellation is not issued, Issue names the record, its button takes the lines off, and what was issued stays billed', async () => {
   const x = await shop();
   const { s } = x;
   const job = await s.job('Job D1');
@@ -459,11 +459,6 @@ test('a draft made before the cancellation stays, Issue names the record, and wh
   const issuing = async () => x.confirming(BILL, documentId!, 'issue');
   assert.doesNotMatch(await issuing(), /made before that/u);
   await s.move(JOB, job, 'cancel');
-  assert.match(
-    await x.pressed(JOB, job, LINES),
-    /Job D1 is Cancelled: nothing more is billed\./u,
-  );
-  assert.equal(await suppliedLive(x, job), 1, 'the press took a draft line');
   const { rows } = await s.w.admin.query<{ day: string }>(
     'SELECT (current_timestamp AT TIME ZONE $1)::date::text AS day',
     [COMPOSED_APPLICATION_INVENTORY_SCOPE.timeZone],
@@ -475,15 +470,28 @@ test('a draft made before the cancellation stays, Issue names the record, and wh
   });
   assert.match(
     await issuing(),
-    /Job D1 is Cancelled\. This draft was made before that\. Issue it only if the customer still owes it\./u,
+    /Job D1 is Cancelled\. This draft can no longer be issued\./u,
     'Issue does not name the cancelled record',
   );
-  assert.equal((await s.issue(documentId!, '45')).outcome, 'succeeded');
+  // BILLED-STANDS-1: its button names no stages, and it is refused all the same.
+  assert.notEqual(
+    await outcome(s.issue(documentId!, '45')),
+    'succeeded',
+    'a cancelled job owes 45.00',
+  );
+  const off = await x.press(JOB, job, LINES);
+  assert.deepEqual([off.drafted, off.withdrawn], [0, 1]);
   assert.match(
-    await x.pressed(JOB, job, LINES),
+    off.notes.join(' '),
     /Job D1 is Cancelled: nothing more is billed\./u,
   );
-  assert.equal(await suppliedLive(x, job), 1, 'what was issued is not billed');
+  // One that was issued before stays billed, and holds the job.
+  const billed = await s.job('Job D2');
+  const issued = await x.press(JOB, billed, LINES);
+  await x.dated(issued.documentId!);
+  assert.equal((await s.issue(issued.documentId!, '45')).outcome, 'succeeded');
+  assert.notEqual(await outcome(s.move(JOB, billed, 'cancel')), 'succeeded');
+  assert.equal(await suppliedLive(x, billed), 1, 'what was issued is billed');
 });
 
 test('the stages the owner chose decide, and the way back is named', async () => {
@@ -600,12 +608,20 @@ const changeLines = (
     [s.w.tenant, job],
   );
 
-test('a cancelled record: a line changed after it was drafted goes from the draft, a true one stays', async () => {
+test('a cancelled record: its lines go from the draft at the next press, changed or not', async () => {
   const x = await shop();
   const { s } = x;
   const job = await s.job('Job E1');
   const { documentId } = await x.press(JOB, job, LINES);
   assert.ok(documentId);
+  const same = await s.job('Job E2');
+  await x.press(JOB, same, LINES);
+  await s.move(JOB, same, 'cancel');
+  assert.equal(
+    (await x.press(JOB, same, LINES).catch(() => ({ withdrawn: 0 }))).withdrawn,
+    1,
+    'a line of a cancelled record stays on a draft that Issue refuses',
+  );
   await s.move(JOB, job, 'cancel');
   await changeLines(x, job);
   const pressed: Pressed = await x
@@ -622,7 +638,7 @@ test('a cancelled record: a line changed after it was drafted goes from the draf
   );
   assert.match(
     pressed.notes.join(' '),
-    /Removed Seal on Job E1 from its open invoice: it changed after it was drafted\. Job E1 is Cancelled: nothing more is billed\./u,
+    /Removed Seal on Job E1 from its open invoice\. Job E1 is Cancelled: nothing more is billed\./u,
   );
 });
 
@@ -815,17 +831,23 @@ test('a draft is called dead only where no press frees it: both parts lost, and 
       `Task Q is Cancelled. This draft can no longer be issued. ${BY_HAND}`,
     ),
   );
-  // The design that names no stage for its lines: they can still be issued.
+  // BILLED-STANDS-1: the same where the design names no stage for its lines.
   const some = await linesAndTime(x, CHECK, 'Check Q', '2025-03-06');
   await s.move(CHECK, some.record, 'withdraw_approval');
   await s.move(CHECK, some.record, 'cancel');
   const ended = await x.confirming(BILL, some.documentId, 'issue');
-  assert.match(
-    ended,
-    /Press “Bill time” on Check Q to take it off this draft\. .*The rest can then be issued\. Check Q is Cancelled\. This draft was made before that\. Issue the rest only if the customer still owes it\./u,
+  assert.ok(
+    ended.includes(
+      `Check Q is Cancelled. This draft can no longer be issued. ${BY_HAND}`,
+    ),
+    ended.slice(0, 600),
   );
   assert.equal((await x.press(CHECK, some.record, TIME(CHECK))).withdrawn, 1);
-  assert.equal((await s.issue(some.documentId, '45')).outcome, 'succeeded');
+  assert.notEqual(
+    await outcome(s.issue(some.documentId, '45')),
+    'succeeded',
+    'lines of a cancelled record were issued',
+  );
   // A person typed a line of 25.00 beside lines that are lost.
   const typed = await x.task('Task Y', ['45']);
   const { documentId } = await x.press(TASK, typed, TASK_LINES);
@@ -861,19 +883,18 @@ test('Issue refused for a line taken off by hand says that and the press that he
       refused.includes(`not done ${reason}`),
       `the refusal does not say what stopped it: ${refused.slice(0, 900)}`,
     );
-    const ended = `${reason} ${name} is Cancelled. This draft was made before that.`;
-    assert.equal(refused.includes(ended), cancelled);
+    if (cancelled)
+      assert.match(refused, new RegExp(`${name} is Cancelled`, 'u'));
+    else assert.doesNotMatch(refused, /is Cancelled/u);
     // Followed to its end.
     const again = await x.press(JOB, job, LINES);
     assert.deepEqual(
       [again.drafted, again.withdrawn],
-      cancelled ? [0, 1] : [1, 1],
+      cancelled ? [0, 2] : [1, 1],
     );
-    assert.equal(
-      (await s.issue(documentId!, cancelled ? '45' : '55')).outcome,
-      'succeeded',
-    );
-    assert.equal(await suppliedLive(x, job), cancelled ? 1 : 2);
+    if (!cancelled)
+      assert.equal((await s.issue(documentId!, '55')).outcome, 'succeeded');
+    assert.equal(await suppliedLive(x, job), cancelled ? 0 : 2);
   }
 });
 

@@ -1,3 +1,7 @@
+import {
+  BILLED_STANDS,
+  type RestAsked,
+} from '../../../packages/canonical-model/src/billed-moves.js';
 import type { LineShares } from '../../../packages/postgres-provider/src/billed-shares-read.js';
 import {
   BY_HAND,
@@ -33,6 +37,23 @@ export interface UnbilledLinesGateway {
     button: DocumentGenerationDeclaration,
     recordId: string,
   ): Promise<readonly LineShares[] | null>;
+  /** BILLED-STANDS-1: what is not billed when this move closes a record. */
+  rest?(
+    view: RequestRuntimeView,
+    company: string,
+    record: { readonly entityId: string; readonly recordId: string },
+    move: {
+      readonly from: string;
+      readonly to: string;
+      readonly cancels: boolean;
+    },
+  ): Promise<RestAsked>;
+  /** BILLED-STANDS-1: its buttons with lines on a draft that is still there. */
+  drafted?(
+    view: RequestRuntimeView,
+    company: string,
+    record: { readonly entityId: string; readonly recordId: string },
+  ): Promise<readonly string[]>;
   drafts(
     view: RequestRuntimeView,
     company: string,
@@ -121,7 +142,7 @@ export async function moveBillStopWarning(
     };
     const time = target.lines?.kind === 'time';
     const open: UnbilledLines =
-      !time && unbilled && recordId && company
+      unbilled && recordId && company
         ? await unbilled.lines(view, company, button, recordId)
         : { status: 'withheld' };
     if (open.status === 'none') continue;
@@ -410,6 +431,64 @@ export function stoppedSources(
         : []),
     ].join(' ') || undefined
   );
+}
+
+/**
+ * BILLED-STANDS-1: the bill buttons an agreed price of this record leaves
+ * nothing to do but to take back what they drafted before, of those this person is offered, and why. Null where there is
+ * no such price or it may not be told: the press then says it.
+ */
+export async function agreedPriceStop(
+  view: RequestRuntimeView,
+  gateway: UnbilledLinesGateway | undefined,
+  record: Pick<SemanticRecordDto, 'entityId' | 'recordId'>,
+  company: string | null,
+  label: string,
+  offered: (operationId: string) => boolean,
+): Promise<{
+  readonly operationIds: ReadonlySet<string>;
+  readonly sentence: string;
+} | null> {
+  const buttons = billButtonsOf(view, record.entityId);
+  const others = buttons.filter(
+    ({ target, operationId }) =>
+      target.kind === 'bill' &&
+      !(target.lines.kind === 'relation' && target.lines.share) &&
+      offered(operationId),
+  );
+  const button = buttons.find(
+    ({ target }) =>
+      target.kind === 'bill' &&
+      target.lines.kind === 'relation' &&
+      target.lines.share !== undefined,
+  );
+  if (!others.length || !button || !company) return null;
+  const agreed = (
+    await billedSharesTold(view, gateway, record, company)
+  ).flatMap((lines) => (lines ?? []).filter((one) => one.agreedMinor > 0n))[0];
+  if (!agreed) return null;
+  // What was drafted before the price was agreed goes off by its own button.
+  const drafted =
+    (await gateway?.drafted?.(view, company, record).catch(() => [])) ?? [];
+  const kept = others.filter(({ operationId }) =>
+    drafted.includes(operationId),
+  );
+  return {
+    operationIds: new Set(
+      others.flatMap((one) => (kept.includes(one) ? [] : [one.operationId])),
+    ),
+    sentence: [
+      BILLED_STANDS.agreed(
+        `This ${label}`,
+        agreed.name,
+        button.label,
+        agreed.bills.some(({ number }) => number !== null),
+      ),
+      ...(kept.length
+        ? [BILLED_STANDS.onDraft(kept.map((one) => one.label))]
+        : []),
+    ].join(' '),
+  };
 }
 
 /**

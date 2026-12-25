@@ -3,7 +3,8 @@
  * bills its lines or its clocked time. The owner chooses them (the button's
  * `gateStateIds`). A design that says nothing bills in every stage but a
  * cancelled one: a stage no action leaves, which the owner marked as one that
- * ends the work without finishing it. Read from marks only, never from a name:
+ * ends the work without finishing it, or one that only cancelling actions lead
+ * to (`isCalledOff`). Read from marks only, never from a name:
  * the stage has the meaning Blocked, or every action into it is marked as
  * cancelling the record. An end with neither mark cannot be told from a
  * finished one and is billed as before.
@@ -90,12 +91,12 @@ export function billStagesOf(
   return rows(machine?.states).map((state) => {
     const id = String(state.stateId);
     const blocked = hasStageMeaning(surfaces, id, 'blocked');
-    const cancelled = isCancelledEnd(id, moves, blocked);
+    const cancelled = isCalledOff(id, moves, blocked);
     return {
       id,
       label: String(state.label ?? id),
       cancelled,
-      blockedEnd: cancelled && blocked,
+      blockedEnd: blocked && isCancelledEnd(id, moves, blocked),
       unmarkedEnd:
         !cancelled &&
         !moves.some((move) => move.from === id && move.to !== id) &&

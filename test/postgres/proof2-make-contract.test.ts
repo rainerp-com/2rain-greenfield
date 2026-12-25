@@ -47,15 +47,17 @@ test('work agreed in sections', { timeout: 1_200_000 }, (t) =>
     await t.test('30 billing by percent loses no cent', async () => {
       await days.percentCents(o);
     });
-    await t.test(
-      'TODAY WRONG 30: the first charge is taken back before the last, expected refused; the money still comes to 100.01',
-      () => days.firstBeforeLast(o),
+    await t.test('30 the first charge is not taken back before the last', () =>
+      days.firstBeforeLast(o),
     );
     await t.test('31 when a section can be billed', () => days.whenBilled(o));
     await t.test(
-      'TODAY WRONG 31: a section whose only work order is cancelled is billed again, 3,200.00, expected refused',
+      '31 a section whose only work order is cancelled is not billed again',
       async () => {
-        assert.equal(await days.billedWithoutWork(o), '3200.00');
+        assert.match(
+          await days.billedWithoutWork(o),
+          /Without North is not billed: every work orders record it was started for is cancelled/u,
+        );
       },
     );
     await t.test(
@@ -80,22 +82,30 @@ test('work agreed in sections', { timeout: 1_200_000 }, (t) =>
       days.closedWhenBilled(o),
     );
     await t.test(
-      'TODAY WRONG 37: a section billed to 40 % is called billed by hand and the job closes, expected refused',
+      '37 a section billed to 40 % is not called billed, nor the job closed, without a yes',
       async () => {
-        assert.deepEqual(await days.closedTooEarly(o), ['done', 'done']);
+        const [billed, closed] = await days.closedTooEarly(o);
+        assert.match(
+          billed!,
+          /Not billed yet: CAD 1,200\.00 of Close South \(40 % is billed\)/u,
+        );
+        assert.match(closed!, /Close South is Done/u);
       },
     );
     await t.test('38 and 39 a work order cancelled, a job a quote again', () =>
       days.goingBack(o),
     );
     await t.test(
-      'TODAY WRONG 38, 39: with 3,200.00 billed the work order is cancelled and the job is a quote again, expected refused',
+      '38 and 39 with 3,200.00 billed its work order is not cancelled and the job is no quote again',
       async () => {
-        assert.deepEqual(await days.goneBackBilled(o), [
-          'done',
-          'done',
-          'done',
-        ]);
+        // The second work order is that of the section nobody billed.
+        const [first, second, quote] = await days.goneBackBilled(o);
+        assert.match(
+          first!,
+          /the sections it was made for is billed, on issued bill B-/u,
+        );
+        assert.equal(second, 'done');
+        assert.match(quote!, /Work orders By hand is New/u);
       },
     );
     await t.test(

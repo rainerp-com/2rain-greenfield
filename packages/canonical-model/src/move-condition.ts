@@ -695,6 +695,9 @@ export const MOVE_CONDITION_SENTENCES = Object.freeze({
           ]
         : []),
     ].join(' '),
+  /** BILLED-STANDS-1: an agreed price covers the parts once it is billed. */
+  agreedUnbilled: (subject: string, button: string) =>
+    `${subject} has an agreed price that is on no issued invoice, and parts from stock that it covers. Press “${button}” and issue the invoice first.`,
   /** The same, to a person who may not read the lines, slips or invoices. */
   partsOutHidden: (subject: string, billing: boolean) =>
     billing

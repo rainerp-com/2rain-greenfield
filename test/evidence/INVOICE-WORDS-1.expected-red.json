@@ -603,8 +603,8 @@
       "name": "invoice-words-stage-before-change",
       "claim": "A draft held by the stage of its record is refused for that stage, never as a change that the button puts right.",
       "file": "packages/postgres-provider/src/supplied-line-words.ts",
-      "original": "header: 0, stage: 1, twice: 2, source: 3 };",
-      "replacement": "header: 0, stage: 4, twice: 2, source: 3 };",
+      "original": "  stage: 1,\n",
+      "replacement": "  stage: 4,\n",
       "test": {
         "files": ["test/postgres/bill-stages.test.ts"],
         "namePattern": "of several reasons"

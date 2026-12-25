@@ -34,6 +34,7 @@ import {
 } from '../../runtime/src/press-notes.js';
 import { supplyRefusalSentence } from '../../runtime/src/refusal-sentences.js';
 import { billStop } from '../../runtime/src/bill-stages.js';
+import { pressStop, pressStopReads } from './billed-stands.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
@@ -664,7 +665,11 @@ export async function executeBill(
     r.view,
     ctx.queryGateway,
     company,
-    [...toldBillLines, ...[...otherTypes, ...creditTypes].flatMap(draftReads)],
+    [
+      ...toldBillLines,
+      ...[...otherTypes, ...creditTypes].flatMap(draftReads),
+      ...pressStopReads(r.view, storage, source.entityId),
+    ],
   );
   const partyTypeOf = storage.entities.find(
     (e) =>
@@ -1082,7 +1087,6 @@ export async function executeBill(
       )
         throw unbound();
       const state = blank(head.cells.state);
-      const held = !holdStates?.length || holdStates.includes(state ?? '');
       // BILL-LINES-STAGE-1: not billed in this stage, and why.
       const stop = billStop(r.view, generation, state);
       const stopped = (): PressSentence =>
@@ -1090,6 +1094,23 @@ export async function executeBill(
           stop!.sentence(recordName),
           'This record is not in a state in which it is billed.',
         );
+      // BILLED-STANDS-1: nor without the work it was started for, or beside
+      // an agreed price. What it put on a draft before goes off it.
+      const shut = stop
+        ? null
+        : await withModuleRuntimeRole(client, () =>
+            pressStop(
+              { client, storage, view: r.view, company },
+              { entityId: source.entityId, recordId: sourceId },
+              { state, name: recordName },
+              share ? 'agreed' : bill.lines.relationId,
+            ),
+          );
+      // A button that names no stages bills nothing on a cancelled record, and
+      // Issue refuses what it drafted before: it goes, so it holds no other.
+      const held =
+        !shut &&
+        (holdStates?.length ? holdStates.includes(state ?? '') : !stop);
       const fenceNow: SuppliedHeaderCell[] = fenceKeys.map((key) => ({
         entityId: source.entityId,
         recordId: sourceId,
@@ -1567,7 +1588,8 @@ export async function executeBill(
             refusals.push(reason);
         }
       }
-      if (stop && (pending.length || stop.ended)) refusals.push(stopped());
+      if (shut) refusals.push(shut);
+      else if (stop && (pending.length || stop.ended)) refusals.push(stopped());
       else if (pending.length && (party === null || currency === null))
         refusals.push(
           ofRecord(

@@ -206,17 +206,22 @@ export async function percentCents(o: Office) {
   );
   return { all, bills };
 }
+const voidSaid = async (o: Office, bill: string) =>
+  o
+    .press(`${BILL}_action_void`, await o.onRecord(BILL, bill, {}))
+    .catch((error: Error & { sentence?: string }) => {
+      throw new Error(error.sentence ?? error.message);
+    });
 /** 30: the first charge taken back before the last one. */
 export async function firstBeforeLast(o: Office) {
   const { all, bills } = await percentCents(o);
+  const said = await refused(voidSaid(o, bills[0]!));
+  assert.match(said, /Parts are taken back last first/u);
+  assert.equal(await o.voided(BILL, bills[1]!), 'succeeded');
   assert.equal(await o.voided(BILL, bills[0]!), 'succeeded');
-  assert.match(
-    await o.page(SECTION, all.id),
-    /Billed so far 33 %, CAD 33\.01 of CAD 100\.01/u,
-  );
-  // No money is wrong: what is left is billed once, and it comes to 100.01.
+  // Undone in turn: all of it is billed once.
   const rest = await issued(o, all, '100');
-  assert.equal(await o.total(rest), '67.00');
+  assert.equal(await o.total(rest), '100.01');
 }
 
 const TASKS = {
@@ -490,7 +495,7 @@ export async function billedWithoutWork(o: Office) {
   assert.equal(await o.voided(BILL, bill), 'succeeded');
   await o.edit(WORK, work, { reason: 'Drawing withdrawn' });
   await o.move(WORK, work, 'cancel');
-  return o.total(await issued(o, north, '40'));
+  return refused(o.billUpTo(north, '40'));
 }
 
 /** 33: sections billed one after the other: how many drafts they stand on. */

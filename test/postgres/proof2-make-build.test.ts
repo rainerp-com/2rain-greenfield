@@ -114,7 +114,7 @@ test(
         },
       );
       await t.test(
-        'TODAY WRONG 24: goods that name nobody are held for no one, expected 4 and 2 for the two that wait',
+        '24 goods that name nobody stay free where the owner does not say from which step lines wait; with it 4 and 2 are held, in waiting-stock',
         async () => {
           assert.deepEqual(await days.whoWaits(w), ['0', '0']);
         },

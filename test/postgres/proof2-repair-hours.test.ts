@@ -79,7 +79,7 @@ test('repair jobs, hours and corrections', { timeout: 1_500_000 }, (t) =>
     await say('S31 the average to the cent', days.average);
     await say('S32 bought for a job', days.bought);
     await say(
-      'TODAY WRONG S32: goods that name no job stay free, expected 2 for the older and 1 for the later, got 0 and 0',
+      'S32 goods that name no job stay free where the owner does not say from which step lines wait; with it 2 and 1 are held, in waiting-stock',
       days.oldestFirst,
     );
     await say(

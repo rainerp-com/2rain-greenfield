@@ -298,7 +298,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // BUY-FROM-LIST-1: + Read the orders, on "Order from this list".
     // BOOKS-MONTH-1: + Show, for another period of the cash flow.
     // MADE-PLAN-1: + Read the drafts, on "Plan for made parts".
-    '<button type="submit">': 9,
+    // BILLED-STANDS-1: + Go on, with the reason why the rest is never billed.
+    '<button type="submit">': 10,
     // BOOKS-MONTH-1: a journal set up to repeat, its drafts, its change and its
     // end; several bills picked, read and paid. No step of a declared Task.
     '<button class="primary-action" type="submit" name="${BOOKS_STEP}" value=': 1,

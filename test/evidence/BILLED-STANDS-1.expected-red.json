@@ -1,0 +1,481 @@
+{
+  "version": 1,
+  "packet": "BILLED-STANDS-1",
+  "entries": [
+    {
+      "name": "bst-billed-work-goes",
+      "claim": "Money: work with something issued and not credited on it, its lines or what belongs to it is not cancelled or turned back. Without it 50.00 and 3,200.00 stay owed for work that was called off.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "        if (stands.length) return await say('stands', stands);\n",
+      "replacement": "        if (stands.length < 0) return await say('stands', stands);\n",
+      "test": {
+        "files": ["test/postgres/billed-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "a job with 50.00 issued is not cancelled",
+          "expected": "a job with an issued bill was cancelled"
+        },
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "a credit in full lets it go, a credit in part does not",
+          "expected": "30.00 of the bill still stands"
+        },
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "and not even when no rule of the owner stops it",
+          "expected": "a project with 3,200.00 billed is a quote"
+        },
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "who may not open bills is told neither number nor amount",
+          "expected": "a job with a hidden bill was cancelled"
+        }
+      ]
+    },
+    {
+      "name": "bst-credit-in-part-lets-go",
+      "claim": "Money: a line stands while anything of it is not credited: 20.00 back of 50.00 does not let the job go.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "      if (left.has(id)) left.set(id, left.get(id)! - decimalUnits(amount));\n",
+      "replacement": "      if (left.has(id) && amount) left.set(id, 0n);\n",
+      "test": {
+        "files": ["test/postgres/billed-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "a credit in full lets it go, a credit in part does not",
+          "expected": "30.00 of the bill still stands"
+        }
+      ]
+    },
+    {
+      "name": "bst-closed-unasked",
+      "claim": "Money: work billed in part is closed only by a person who read what is not billed. Without it 4,800.00 of 8,000.00 is forgotten without a word.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "        if (rest.length) {\n",
+      "replacement": "        if (rest.length < 0) {\n",
+      "test": {
+        "files": ["test/postgres/billed-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "a section at 40 % is closed only with a yes that names the rest",
+          "expected": "a section at 40 % was closed unasked"
+        },
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "who may not open bills is told neither number nor amount",
+          "expected": "a job billed in part was closed unasked"
+        }
+      ]
+    },
+    {
+      "name": "bst-yes-to-other-figures",
+      "claim": "Money: a yes to closing holds for the lines and amounts the page showed, and for no others.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "          if (write.rest.seen !== seenOf(rest))\n",
+      "replacement": "          if (write.rest.seen === '')\n",
+      "test": {
+        "files": ["test/postgres/billed-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "a section at 40 % is closed only with a yes that names the rest",
+          "expected": "closed without a yes to these figures"
+        }
+      ]
+    },
+    {
+      "name": "bst-yes-without-a-page",
+      "claim": "Nothing is let go without a person: only a page shows what is not billed, so the assistant, a step and an automation can not say yes to it.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "            request.channel === 'UI' && isRecord(request.input)\n",
+      "replacement": "            isRecord(request.input)\n",
+      "test": {
+        "files": ["test/postgres/billed-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "a section at 40 % is closed only with a yes that names the rest",
+          "expected": "closed by a channel that shows no figures"
+        }
+      ]
+    },
+    {
+      "name": "bst-billed-without-its-work",
+      "claim": "Money: a section whose only work order was cancelled is not billed again, 3,200.00.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "  const gone = await workGone(scope, record, state);\n",
+      "replacement": "  const gone = null as Awaited<ReturnType<typeof workGone>>;\n",
+      "test": {
+        "files": ["test/postgres/billed-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "without its work order a section is not billed again",
+          "expected": "a section without live work was billed"
+        }
+      ]
+    },
+    {
+      "name": "bst-shares-in-any-order",
+      "claim": "Money: 33.00 is not taken back while 33.01 and 34.00 of the same price are billed after it.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "  if (!stand.length) return null;\n",
+      "replacement": "  if (stand.length >= 0) return null;\n",
+      "test": {
+        "files": ["test/postgres/billed-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "shares are taken back last first",
+          "expected": "33.00 was taken back before 34.00"
+        }
+      ]
+    },
+    {
+      "name": "bst-billed-beside-agreed",
+      "claim": "Money: beside an agreed price of 150.00 the buttons for the real work bill nothing. Without it 214.00 more is owed.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "    bills === 'agreed' ? null : await agreedPriceOf(scope, record, bills);\n",
+      "replacement": "    bills !== null || !record ? null : await agreedPriceOf(scope, record, '');\n",
+      "test": {
+        "files": ["test/postgres/billed-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "beside an agreed price of 150.00 nothing else is billed",
+          "expected": "work was billed beside its agreed price"
+        }
+      ]
+    },
+    {
+      "name": "bst-section-billed-meanwhile",
+      "claim": "Two people at once: a project is not turned back while a bill of its section is being issued.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "${hold ? ' FOR NO KEY UPDATE NOWAIT' : ''}",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/billed-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "while a section is being billed its project is not turned back",
+          "expected": "a project was turned back while its section was being billed"
+        }
+      ]
+    },
+    {
+      "name": "bst-void-bill-holds",
+      "claim": "Work that may go on: a line of a void bill that is never to be billed again keeps its claim, and holds no cancel, no close and no earlier share.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "        left.set(id, isVoid ? 0n : decimalUnits(amount ?? '0'));\n",
+      "replacement": "        left.set(id, isVoid && !item ? 0n : decimalUnits(amount ?? '0'));\n",
+      "test": {
+        "files": ["test/postgres/billed-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "a void bill whose lines are never billed again holds nothing",
+          "expected": "a void bill holds a job back"
+        }
+      ]
+    },
+    {
+      "name": "bst-work-behind-a-bill",
+      "claim": "Money: the last work order behind a billed section is not cancelled or put away.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "        if (lines.length)\n          return await say(",
+      "replacement": "        if (lines.length < 0)\n          return await say(",
+      "test": {
+        "files": ["test/postgres/billed-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "a project is no quote again while its section is billed",
+          "expected": "the work behind a bill was cancelled"
+        }
+      ]
+    },
+    {
+      "name": "bst-work-moved-away",
+      "claim": "Money: nor is it moved to another record.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "        if (!move && !archives && !relinked) continue;\n",
+      "replacement": "        if (!move && !archives) continue;\n",
+      "test": {
+        "files": ["test/postgres/billed-stands-free.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands-free.test.ts",
+          "name": "the last work behind a bill is not moved to another record",
+          "expected": "the work behind a bill was moved away"
+        }
+      ]
+    },
+    {
+      "name": "bst-draft-issued-without-its-work",
+      "claim": "Money: a draft made while the work was there is not issued once that work was cancelled.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "            : gone && {\n",
+      "replacement": "            : gone && !state && {\n",
+      "test": {
+        "files": ["test/postgres/billed-stands-free.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands-free.test.ts",
+          "name": "a draft of cancelled work is not issued, also where the button names no stages",
+          "expected": "a bill of work without its permit"
+        }
+      ]
+    },
+    {
+      "name": "bst-draft-of-cancelled-issued",
+      "claim": "Money: a draft of a job is not issued once the job was cancelled, also where its button names no stages: 8,000.00 owed for work that was called off.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "          states && !states.includes(state!)\n",
+      "replacement": "          states && !state\n",
+      "test": {
+        "files": ["test/postgres/billed-stands-free.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands-free.test.ts",
+          "name": "a draft of cancelled work is not issued, also where the button names no stages",
+          "expected": "8,000.00 is owed for cancelled work"
+        }
+      ]
+    },
+    {
+      "name": "bst-hidden-amount-told",
+      "claim": "Rights: who may not open the bills of an agreed price is told no amount of it, on the page nor in the refusal.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "    if (!opens) return false;\n",
+      "replacement": "    if (!opens && !lists) return false;\n",
+      "test": {
+        "files": ["test/postgres/billed-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "who may not open bills is told neither number nor amount",
+          "expected": "an amount of a hidden bill is told"
+        }
+      ]
+    },
+    {
+      "name": "bst-machine-held-by-old-bills",
+      "claim": "Work that is live today goes on: a rule that is content with no record says when a machine may go, not that its old jobs belong to it. Without it a paid repair has to be voided before the machine is retired.",
+      "file": "packages/postgres-provider/src/record-above.ts",
+      "original": "        one.otherwise === 'refuse' &&\n        one.whenNone !== 'allow'\n",
+      "replacement": "        one.otherwise === 'refuse'\n",
+      "test": {
+        "files": ["test/postgres/billed-stands-free.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands-free.test.ts",
+          "name": "a loaner is lent again and retired whatever its old repairs billed",
+          "expected": "an old bill keeps a machine from retire"
+        }
+      ]
+    },
+    {
+      "name": "bst-order-guessed",
+      "claim": "Work that is live today goes on: a stage some way goes round is not earlier, and finished work is opened again.",
+      "file": "packages/canonical-model/src/billed-moves.ts",
+      "original": "  return !isFinished(book, from) &&\n",
+      "replacement": "  return Boolean(from) &&\n",
+      "test": {
+        "files": ["test/unit/billed-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billed-moves.test.ts",
+          "name": "finished work is reopened, also where nobody marked the stage",
+          "expected": "opening finished work again is called turning back"
+        },
+        {
+          "file": "test/unit/billed-moves.test.ts",
+          "name": "ordinary designs move as freely as before, with and without marks",
+          "expected": "reopened, billed once done"
+        },
+        {
+          "file": "test/unit/billed-moves.test.ts",
+          "name": "a move let go without a mark is told of, with a mark it is asked or refused",
+          "expected": "refused without the mark that says so"
+        }
+      ]
+    },
+    {
+      "name": "bst-end-is-earlier",
+      "claim": "Money: a move into an end asks for the rest, also where a shortcut leads there. Without it 1,200.00 of 2,000.00 is forgotten.",
+      "file": "packages/canonical-model/src/billed-moves.ts",
+      "original": "  if (isEnd(book, to)) return bills(to, book.agreed) ? null : 'closes';\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/billed-moves.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/billed-moves.test.ts",
+          "name": "a job billed while open or done",
+          "expected": "'closes'"
+        },
+        {
+          "file": "test/unit/billed-moves.test.ts",
+          "name": "closing asks only of the button that bills the agreed price",
+          "expected": "'closes'"
+        },
+        {
+          "file": "test/unit/billed-moves.test.ts",
+          "name": "a contract without a bill button of its own",
+          "expected": "'closes'"
+        },
+        {
+          "file": "test/unit/billed-moves.test.ts",
+          "name": "ordinary designs move as freely as before, with and without marks",
+          "expected": "a shortcut to the end is no way back"
+        },
+        {
+          "file": "test/unit/billed-moves.test.ts",
+          "name": "a move let go without a mark is told of, with a mark it is asked or refused",
+          "expected": "a marked end is not asked about"
+        }
+      ]
+    },
+    {
+      "name": "bst-done-work-not-live",
+      "claim": "Money: work that is done stands behind a bill like work in progress; 8,000.00 of finished work can be billed.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "        !(book && isCancelled(book, state)) &&\n",
+      "replacement": "        !(book && (isCancelled(book, state) || isFinished(book, state))) &&\n",
+      "test": {
+        "files": ["test/postgres/billed-stands-free.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands-free.test.ts",
+          "name": "work that is done stands behind a bill, whatever stage the rule named",
+          "expected": "a permit is held although a finished one stands"
+        }
+      ]
+    },
+    {
+      "name": "bst-agreed-job-never-closes",
+      "claim": "Work that is live today goes on: parts of a job at an agreed price are covered by it, so the job closes.",
+      "file": "packages/postgres-provider/src/parts-out.ts",
+      "original": "  if (covered) byLine.clear();\n",
+      "replacement": "  if (covered && !agreed) byLine.clear();\n",
+      "test": {
+        "files": ["test/postgres/parts-settled.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-settled.test.ts",
+          "name": "BILLED-STANDS-1: an agreed price covers the parts; an hourly order beside it still waits for them",
+          "expected": "a job at an agreed price waits for parts that no button bills"
+        }
+      ]
+    },
+    {
+      "name": "bst-agreed-price-only-typed",
+      "claim": "Money: a price that was only typed covers nothing. Without it a job closes with 150.00 agreed and nothing billed, against the rule of its owner.",
+      "file": "packages/postgres-provider/src/parts-out.ts",
+      "original": "    ).some((line) => line.share);\n",
+      "replacement": "    ).every((line) => line.lineId);\n",
+      "test": {
+        "files": ["test/postgres/parts-settled.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/parts-settled.test.ts",
+          "name": "BILLED-STANDS-1: an agreed price covers the parts; an hourly order beside it still waits for them",
+          "expected": "closed with 150.00 agreed and nothing billed"
+        }
+      ]
+    },
+    {
+      "name": "bst-let-go-in-silence",
+      "claim": "Money: what an unmarked design lets go is said before the yes: 1,200.00 of 2,000.00 not billed, or the bill that stays.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "            if (said) warnings.push(said);\n",
+      "replacement": "            if (said && !told) warnings.push(said);\n",
+      "test": {
+        "files": ["test/postgres/billed-stands-free.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands-free.test.ts",
+          "name": "what an unmarked design lets go is said with the amount or the bill",
+          "expected": "closed at 800.00 of 2,000.00 without a word"
+        }
+      ]
+    },
+    {
+      "name": "bst-nothing-billed-not-named",
+      "claim": "Money: an agreed line of which nothing is billed is named too: 6,800.00 is open, not 4,800.00.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "        if (settled.has(id)) continue;\n",
+      "replacement": "        if (id) continue;\n",
+      "test": {
+        "files": ["test/postgres/billed-stands-free.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands-free.test.ts",
+          "name": "an agreed line of which nothing is billed is not billed yet either",
+          "expected": "4,800.00 is named where 6,800.00 is open"
+        }
+      ]
+    },
+    {
+      "name": "bst-declined-asked-for",
+      "claim": "Work that is live today goes on: an extra that waits or was declined is owed by nobody, so a project billed in full, 10,000.00, closes without a question about 700.00.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "              !book.means(state, 'blocked') &&\n              (book.agreed.some((at) => at?.includes(state)) ||\n                book.means(state, 'success')))),\n",
+      "replacement": "              book.stateFieldId !== '')),\n",
+      "test": {
+        "files": ["test/postgres/billed-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "an extra the customer declined is not asked for at the end",
+          "expected": "a waiting offer is asked for"
+        }
+      ]
+    },
+    {
+      "name": "bst-other-bills-asked-for",
+      "claim": "Rights: closing at 40 % asks only for the bills that hold these shares, not for those of suppliers.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "rest.flatMap((one) => [one.entityId, ...one.typeIds])",
+      "replacement": "invoiceTypesOf(view.projections.operation.payload, '').map(({ item }) => item.entityId)",
+      "test": {
+        "files": ["test/postgres/billed-stands-free.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands-free.test.ts",
+          "name": "who opens these bills, but not those of suppliers, closes at 40 %",
+          "expected": "a right to other bills is asked for"
+        }
+      ]
+    }
+  ]
+}
