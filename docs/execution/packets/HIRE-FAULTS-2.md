@@ -1,28 +1,45 @@
 # HIRE-FAULTS-2 — a hand-over taken back goes out again after the agreed end; how a month is counted
 
-Status: BUILDING (design)
+Status: BUILDING (code final; gates running)
 CI tier: pending full
 
 ## Question to the owner: what is one month, for a price per month for the time used?
-Today it runs from the day the time begins to the same date of the next month, and a part of it costs its share. That is written in ADR-0083 ("How a line earns its amount", 2) and it is what the program does. PROOF-2's S11 expects calendar months. Nothing is built; the preview now says how a month is counted. 930.00 a month:
+Today it runs from the day the time begins to the same date of the next month, and a part of it costs its share. That is written in ADR-0083 ("How a line earns its amount", 2) and the program does exactly that; no rule is broken. But nobody asked you, and PROOF-2's S11 expects calendar months. Nothing is built; the preview now says how a month is counted. At 930.00 a month:
 
 | Used | A: from its own day (today) | B: by the calendar |
 |---|---|---|
-| 11 June to 1 August | 930.00 + 21/31 = **1,560.00** (June 620.00, July 940.00) | 20/30 + 930.00 = **1,550.00** (620.00, 930.00) |
-| 15 January to 15 February | one month = **930.00** | 17/31 + 14/28 = 510.00 + 465.00 = **975.00** |
-| 15 February to 15 March | one month = **930.00** | 14/28 + 14/31 = 465.00 + 420.00 = **885.00** |
+| 11 June to 1 August | one month + 21/31 = **1,560.00** (June 620.00, July 940.00) | 20/30 + one month = **1,550.00** (620.00, 930.00) |
+| 15 January to 15 February | one month = **930.00** (510.00, 420.00) | 17/31 + 14/28 = **975.00** (510.00, 465.00) |
+| 15 February to 15 March | one month = **930.00** (465.00, 465.00) | 14/28 + 14/31 = **885.00** (465.00, 420.00) |
 
-B can be had today as a monthly amount that is charged for the part used (S11 passes that way: 620.00, 930.00).
+With A, a month of use is always 930.00, whatever day it starts. With B, a whole calendar month is always 930.00. B exists already as a monthly amount charged for the part used (S11 passes that way). Which of the two should a price per month for the time used be, or should each rule choose?
 
-## Design
-**(a) What exists.** `correctActuals` with `takeBack` voids the use and confirms the booking again (0293). A second hand-over of a unit that is stock is a way out of its own, numbered by the booking's revision after it (`booking_stock_matches`, 0293; `#stockOf` in `booking-capability-executor.ts`, `revision + 1`).
-**What is wrong.** Once the agreed hours are over, the engine first marks the booking "no show" (`booking_expire`), one revision on, and then hands over. The number the program gave is one too low, so the check at commit finds no transfer for the event and refuses with `booking.stockTransferRequired`. A page read before the clock marked it and pressed afterwards ends the same way.
-**The cure, no migration.** The hand-over is numbered from the revision the clock's own step leaves: the live booking plus one when its hours are over, or the marked booking as it stands. A press that names the revision just before that step is taken as the same press, as the engine does since HIRE-RIGHT-1. `withLapsedBooking` already says this for a job's step; the button asks the same function.
-**Doors.** The button on the record, its page before and after the sweep, the API and assistant (one executor), a job's "delivered" (right today; tested).
-**After an exchange.** "It never happened" is refused once the unit came by an exchange, so there is nothing to record again. An exchange made after the take-back, before the unit leaves, then a late hand-over: the other unit goes out.
-**Refusals that stay.** A time outside the agreed hours; later than the role's days; another customer had the unit since; not confirmed any more.
+Why July is 940.00: 11 June to 11 July is one month (30 days, 930.00); June took 20 of those 30 days, 620.00. 11 July to 1 August is 21 days of a month of 31, 630.00. All of it is 1,560.00, less 620.00 billed. No hours and no 28 days are in it.
 
-**Worked amounts (90.00 a day, 3 units).** Agreed day 1 to 4, taken back 3/0, handed over on day 6 with "day 1": 2/1; back day 4: 3/0 and 3 x 90 = 270.00. With "day 2": 2 x 90 = 180.00.
+## What was wrong with the hand-over
+"It never happened" confirms the booking again. The next hand-over of a unit that is stock is a way out of its own, numbered by the booking's revision (0293). Once the agreed hours are over, the clock first marks the booking, one revision on, and then it is handed over. Four faults, each red first:
+1. The number was one too low, so the database found no stock for the event: `booking.stockTransferRequired`, the refusal of S23.
+2. A page read before the clock marked it, pressed afterwards: refused.
+3. Once the clock had marked it, `booking_owner_stock` left the booking out: refused as "handed over before" on a fresh page too.
+4. Exchanged after the take-back: the other unit was refused as "handed over before".
 
-**(b)** The preview and the approver's text say, for each rule with a price per month, that a month runs from its own day and not by the calendar, with the example above where a part is charged by its share.
-**Stays:** every amount, every migration, every right, the first hand-over after the end (HIRE-RIGHT-1).
+## The cure
+- `booking-capability-executor.ts`: `#bookedUnit` asks `withLapsedBooking`, as a job's step does, so the number is the one after the clock's step; a page one step behind is the same press. A unit that has moved nothing on this booking goes out on a number of its own (4).
+- Migration 0304 (provisional) restates `booking_owner_stock` from its last text, 0293, with the marked booking. Read only, no new right, only where a role's release lets hand-overs be put right. It could not be avoided: without what stock already says, a real time before the one taken back would have the unit out twice.
+- Doors: the button and its page before, during and after the clock's step; the API and the assistant use the same executor (not run by themselves); a job's Delivered.
+- **One new refusal**, in place of a bare database error at the yes: a job's Delivered with a time before the one taken back is refused before the yes and points to Hand over on the record itself, which takes that time. After an exchange the first unit's time is asked too, so it can refuse more than it must; the button works.
+- The words of `booking.stockTransferRequired` and `booking.handedOverBefore` now say what is possible.
+
+## Stays as it is
+"It never happened" on a unit that came by an exchange is refused, by name. So are a time outside the agreed hours, one later than the role's days, and one while another booking had the unit or kept it. No amount, right or role changes.
+
+## Amounts tested (90.00 a day, 3 units; agreed day 1 to 4, written down on day 6)
+| Really out | Stock | Rent, back on day 4 |
+|---|---|---|
+| day 1 | 3/0, 2/1, 3/0 | 270.00 |
+| day 2 | 2/1 | 180.00 |
+| day 3: taken back twice; or another unit after an exchange | 2/1 | 90.00 |
+| day 1, after day 2 was taken back | 2/1, 3/0 | 270.00 |
+
+## How a month is counted, in the preview
+`MONTH_COUNT_WORDS` in `pricing-window-words.ts`, read by the form's preview and by the approver: a month runs from its own day, not by the calendar. Where a price per month alone is charged by its share and billed by calendar month, the 620.00 and 940.00 above are the example; a test bills them with the engine.
