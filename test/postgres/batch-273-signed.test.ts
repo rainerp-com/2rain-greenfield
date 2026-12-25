@@ -23,6 +23,7 @@ import { documentPdfText } from '../helpers/document-pdf-text.js';
 import { stageField } from '../helpers/linked-paper-design.js';
 import { BILL, DEAL, PRICE, SECTION } from '../helpers/proof2-make-contract.js';
 import { N, field } from '../helpers/proof-names.js';
+import { recordTables } from '../helpers/sections-tables.js';
 import { signerOf } from '../helpers/signed-record.js';
 
 const WAITS = /waits for the customer's signature on this version/u;
@@ -227,16 +228,17 @@ test(
             { name: 'Another job', currency: 'CAD' },
             { customer: f.morgan },
           );
+          const tables = (await recordTables(pool))(SECTION);
           const changes: Readonly<
             Record<string, (id: string) => Promise<unknown>>
           > = {
-            moved: async (id) =>
-              press(`${SECTION}_update`, {
-                recordId: id,
-                expectedRevision: await revision(SECTION, id),
-                patch: {},
-                relations: { [`${N}relation.${SECTION}_project`]: other },
-              }),
+            // Customize makes no action that sets this link later; a
+            // hand-written design may have one.
+            moved: (id) =>
+              pool.query(
+                `UPDATE ${tables.name} SET ${tables.link('project')}=$1 WHERE record_id=$2`,
+                [other, id],
+              ),
             archived: async (id) =>
               press(`${SECTION}_archive`, {
                 recordId: id,
