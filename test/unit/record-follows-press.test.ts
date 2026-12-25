@@ -15,6 +15,7 @@ import {
 } from '../../packages/runtime/src/record-follows.js';
 import {
   pressWithFollowers,
+  tellAfterPosting,
   type FollowDoors,
   type FollowResult,
 } from '../../packages/runtime/src/record-follows-press.js';
@@ -33,11 +34,25 @@ const entry = {
 } as unknown as BoundFollower;
 
 /** `count` lines get a day with one press; `done`: it was pressed before. */
-function world(count: number, options: { done?: true; inside?: true } = {}) {
+function world(
+  count: number,
+  options: {
+    done?: true;
+    inside?: true;
+    /** Each line has a job already, which this person may not see. */
+    hidden?: 'goOn' | 'stop';
+    /** So many tries that another person's lock ends. */
+    lost?: number;
+  } = {},
+) {
+  const rule = options.hidden
+    ? ({ ...entry, withoutRight: options.hidden } as BoundFollower)
+    : entry;
+  let lost = options.lost ?? 0;
   let given = false;
   const kept: string[] = [];
   const doors: FollowDoors<string, FollowResult> = {
-    entries: [entry],
+    entries: [rule],
     host: {
       verifying: () => false,
       inside: () => options.inside === true,
@@ -63,7 +78,7 @@ function world(count: number, options: { done?: true; inside?: true } = {}) {
           records[0]?.entityId !== entry.sourceEntityId
             ? []
             : Array.from({ length: count }, (_, at) => ({
-                entry,
+                entry: rule,
                 source: {
                   recordId: String(at),
                   revision: 1,
@@ -74,7 +89,24 @@ function world(count: number, options: { done?: true; inside?: true } = {}) {
                 } satisfies FollowSource,
               })),
         ),
-      followers: () => Promise.resolve([]),
+      followers: (_view, _entry, { recordId }) =>
+        Promise.resolve(
+          options.hidden
+            ? [
+                {
+                  recordId: `job-${recordId}`,
+                  revision: 1,
+                  day: '2031-06-01',
+                  title: 'Secret',
+                  calledOff: false,
+                  // Every other one is started already.
+                  started: Number(recordId) % 2 === 1,
+                  callOff: null,
+                  billed: false,
+                },
+              ]
+            : [],
+        ),
       made: () => Promise.resolve([]),
     },
     reach: (_view, { operationId }) => ({
@@ -87,6 +119,12 @@ function world(count: number, options: { done?: true; inside?: true } = {}) {
       steps: [],
     }),
     press: () => {
+      if (lost > 0) {
+        lost -= 1;
+        return Promise.reject(
+          Object.assign(new Error('deadlock detected'), { code: '40P01' }),
+        );
+      }
       given = true;
       kept.push('saved');
       return Promise.resolve({ outcome: 'succeeded' });
@@ -96,7 +134,10 @@ function world(count: number, options: { done?: true; inside?: true } = {}) {
       return Promise.resolve({ outcome: 'succeeded' });
     },
     may: () => Promise.resolve(true),
-    mayRead: () => Promise.resolve(true),
+    mayRead: (_view, operationId) =>
+      Promise.resolve(
+        !options.hidden || operationId !== entry.updateOperationId,
+      ),
     key: (press, part) => `${press}:${part}`,
   };
   const press = (yes: { ask?: true; read?: string; channel?: string } = {}) =>
@@ -105,11 +146,17 @@ function world(count: number, options: { done?: true; inside?: true } = {}) {
       'view',
       { operationId: 'save', idempotencyKey: 'k', input: null },
       'c',
-      [entry],
+      [rule],
       'attempt',
       { channel: 'UI', ...yes },
     );
-  return { press, kept };
+  const post = () =>
+    tellAfterPosting(doors, 'view', {
+      operationId: 'save',
+      idempotencyKey: 'k',
+      input: null,
+    });
+  return { press, post, kept, doors };
 }
 const asked = async (run: Promise<unknown>) => {
   try {
@@ -165,4 +212,55 @@ test('one press has a limit, and says it', async () => {
   assert.ok(said instanceof RecordFollowsRefusal);
   assert.match(said.sentence, /^One press changes at most 60 records/u);
   assert.deepEqual(over.kept, []);
+});
+
+test('of those the person may not see: one sentence for a press, however many, whatever stands', async () => {
+  const text =
+    'Something that belongs to this record may have to change with it, and you may not see it. Ask somebody who may.';
+  for (const count of [1, 2, 10]) {
+    const { press, kept } = world(count, { hidden: 'goOn' });
+    const { lines } = await press();
+    assert.deepEqual(
+      lines.map((one) => [one.text, one.sourceId, one.followerId, one.day]),
+      [[text, null, null, null]],
+    );
+    assert.deepEqual(kept, ['saved'], 'nothing is done to them');
+    const stopped = world(count, { hidden: 'stop' });
+    const said = await asked(stopped.press());
+    assert.ok(said instanceof RecordFollowsRefusal);
+    assert.equal(said.sentence, text.replace('Ask', 'Nothing was saved. Ask'));
+    assert.deepEqual(stopped.kept, []);
+  }
+});
+
+test('a save that loses to another person’s lock is tried once more, and then says so', async () => {
+  const once = world(1, { lost: 1 });
+  const question = await asked(once.press());
+  assert.ok(question instanceof RecordFollowsReview, String(question));
+  await once.press({ read: question.digest });
+  assert.deepEqual(once.kept, ['saved', 'make']);
+  const twice = world(1, { lost: 2 });
+  const said = await asked(twice.press());
+  assert.ok(said instanceof RecordFollowsRefusal, String(said));
+  assert.match(said.sentence, /Nothing was saved\. Try again\.$/u);
+  assert.deepEqual(twice.kept, []);
+});
+
+test('a posting is never stopped, does nothing to what follows, and says what is left to do', async () => {
+  const { post, kept } = world(1);
+  const told = await post();
+  assert.deepEqual(
+    told.lines.map(({ text }) => text),
+    [
+      'A Job for 12 June 2031 is needed now (Line “L0”), and is not made by this. Press “Make” on the page of the Line.',
+    ],
+  );
+  assert.deepEqual(kept, ['saved']);
+  const unread = world(1);
+  Object.assign(unread.doors.host, {
+    sources: () => Promise.reject(new RecordFollowsRefusal('too many')),
+  });
+  const done = await unread.post();
+  assert.equal(done.result.outcome, 'succeeded');
+  assert.match(done.lines[0]!.text, /^This is done\. What follows/u);
 });

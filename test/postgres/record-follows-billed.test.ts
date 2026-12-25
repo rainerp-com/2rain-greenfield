@@ -11,8 +11,10 @@ import test from 'node:test';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { REPAIR, STANDS_STEPS } from '../helpers/billed-stands-fixture.js';
+import { REMINDERS } from '../helpers/record-follows-invoice.js';
 import { standsWorld } from '../helpers/billed-stands-world.js';
 import { entity, field, N, relation } from '../helpers/proof-names.js';
+import { day } from '../helpers/proof2-make-deal.js';
 import { BILL } from '../helpers/proof2-make-contract.js';
 import { withMakeWorld } from '../helpers/proof2-make-open.js';
 import {
@@ -79,12 +81,41 @@ const STEPS: readonly Step[] = [
     follows: ['draft', 'open'].map((one) => `${N}state.${REPAIR}_${one}`),
     callOff: [`${N}operation.${REPAIR}_action_cancel`],
   }),
+  ...REMINDERS,
 ];
 
 test('a billed record no longer follows, until its bill is void', () =>
   withMakeWorld('record-follows-billed', STEPS, async (w) => {
     const o = await standsWorld(w);
     const customer = await w.party('Customer F');
+    /** Reviewed and confirmed as the page does; what it then says. */
+    const notesOf = (operation: string, record: string) =>
+      w.app.runtime.entry.run(
+        { headers: { cookie: 'northstar-demo-actor=manager' } },
+        async (view) => {
+          const { operationGateway, operationMediation } = w.app.runtime;
+          const operationId = `${N}operation.${operation}`;
+          const { review, grant } =
+            await operationGateway.prepareIssueConfirmation(
+              view,
+              operationId,
+              record,
+              COMPANY,
+            );
+          const done = await operationGateway.invoke(
+            view,
+            {
+              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+              operationId,
+              input: review.input,
+              confirmationGrant: grant,
+              idempotencyKey: randomUUID(),
+            },
+            operationMediation.issueInvocation(view, 'UI'),
+          );
+          return (done.capabilityResult as { notes?: string[] }).notes ?? [];
+        },
+      );
     /** Read what follows, then say yes to it. */
     const save = async (visit: string, day: string | null) =>
       w.app.runtime.entry.run(
@@ -143,7 +174,18 @@ test('a billed record no longer follows, until its bill is void', () =>
     assert.deepEqual(await save(visit, '2031-06-13'), [
       'Repairs “V1” moves from 12 June 2031 to 13 June 2031 (Visits “V1”).',
     ]);
-    const bill = await o.issue((await o.billCosts(repair)).documentId);
+    const bill = (await o.billCosts(repair)).documentId;
+    await w.edit(BILL, bill, { document_date: day() });
+    // Issuing posts: what follows the invoice is told, not done with it.
+    assert.match(
+      (await notesOf(`${BILL}_action_issue`, bill)).join(' '),
+      /^A Reminder is needed now \(.+\), and is not made by this\. Press “Plan reminder” on the page of the .+\.$/u,
+    );
+    const { capabilityResult } = await w.press(
+      `${BILL}_reminder_generate`,
+      await w.onRecord(BILL, bill),
+    );
+    assert.ok(capabilityResult);
     assert.deepEqual(await save(visit, '2031-06-15'), [
       'Repairs “V1” is billed already, so it stays as it is, on 13 June 2031 (Visits “V1”).',
     ]);
@@ -154,7 +196,14 @@ test('a billed record no longer follows, until its bill is void', () =>
     );
     await save(visit, null);
     assert.equal(await o.state(REPAIR, repair), 'open', 'it was not cancelled');
-    assert.equal(await o.voidSaid(bill), 'done');
+    const voided = await w.press(
+      `${BILL}_action_void`,
+      await w.onRecord(BILL, bill, {}),
+    );
+    assert.match(
+      ((voided.capabilityResult as { notes?: string[] }).notes ?? []).join(' '),
+      /^Reminder “.+” has no action that calls it off, so it stays as it is \(.+\)\.$/u,
+    );
     assert.equal(await o.state(BILL, bill), 'void');
     assert.deepEqual(await save(visit, '2031-06-20'), [
       'Repairs “V1” moves from 13 June 2031 to 20 June 2031 (Visits “V1”).',

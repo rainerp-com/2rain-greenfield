@@ -8,7 +8,10 @@ import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import { dueAgainOf } from '../../canonical-model/src/due-again.js';
-import type { BoundFollower } from '../../canonical-model/src/record-follower.js';
+import {
+  withArticle,
+  type BoundFollower,
+} from '../../canonical-model/src/record-follower.js';
 import {
   FOLLOW_SOURCES_CAP,
   RecordFollowsRefusal,
@@ -77,16 +80,49 @@ const cell = (
   return `${alias}.${identifier(name)}::text`;
 };
 
+/** The column of a type's stage. A type that only engines move (an invoice) has
+ * no action of its own to read it from; its state field is stored all the same. */
+const stageColumn = (scope: FollowScope, entity: Entity) => {
+  const { column } = overStates(scope.view, entity);
+  const [only, ...others] = entity.columns.filter(({ canonicalFieldId }) =>
+    canonicalFieldId.includes(':derived_state_field.'),
+  );
+  return (
+    column ??
+    (only && !others.length ? identifier(only.physicalName) : undefined)
+  );
+};
+
+/** Whether what is done to a record can change the answer of the first records
+ * that belong to it by this link. */
+function reachesBelow(
+  entry: BoundFollower,
+  relationId: string,
+  { change }: FollowRecord,
+): boolean {
+  if (!change || change.kind === 'lines') return true;
+  if (entry.dateFromAbove) return true;
+  if (change.kind === 'values' || entry.above?.relationId !== relationId)
+    return false;
+  const { stateIds } = entry.above;
+  return stateIds.includes(change.from) !== stateIds.includes(change.to);
+}
+
 /** The first records under some records: themselves, their lines, and those
- * that link to them as the record above. Under the module role. */
+ * that link to them as the record above. Of those below, only the ones that
+ * need a follower as far as they themselves go: in a stage of the rule and with
+ * a date. Under the module role. `plan`: for the locks, which refuse nothing. */
 async function sourceIds(
   scope: FollowScope,
   entry: BoundFollower,
   records: readonly FollowRecord[],
+  plan = false,
 ): Promise<readonly string[]> {
-  const idsOf = (entityId: string | undefined) =>
-    records.flatMap((one) => (one.entityId === entityId ? [one.recordId] : []));
-  const found = new Set(idsOf(entry.sourceEntityId));
+  const found = new Set(
+    records.flatMap(({ entityId, recordId }) =>
+      entityId === entry.sourceEntityId ? [recordId] : [],
+    ),
+  );
   const source = entityOf(scope, entry.sourceEntityId);
   const uppers = [
     ...(entry.lineOf ? [entry.lineOf] : []),
@@ -95,18 +131,31 @@ async function sourceIds(
       : []),
   ];
   for (const { relationId, entityId } of uppers) {
-    const ids = idsOf(entityId);
+    const ids = records.flatMap((one) =>
+      one.entityId === entityId && reachesBelow(entry, relationId, one)
+        ? [one.recordId]
+        : [],
+    );
     if (!ids.length) continue;
+    const column = stageColumn(scope, source);
+    const matters = [
+      ...(entry.date
+        ? [`${cell(source, 's', entry.date.from)} IS NOT NULL`]
+        : []),
+      ...(entry.stateIds
+        ? [column ? `s.${column}::text = ANY($2::text[])` : 'false']
+        : []),
+    ].map((one) => ` AND ${one}`);
     const { rows } = await scope.client.query<{ id: string }>(
       `SELECT s.record_id::text AS id FROM ${fulfillmentTable(source)} s
         WHERE ${HERE('s')} AND s.${linkOf(scope, relationId)} = ANY($1::uuid[])
-          AND s.archived_at IS NULL
+          AND s.archived_at IS NULL${matters.join('')}
         ORDER BY s.record_id LIMIT ${String(FOLLOW_SOURCES_CAP + 1)}`,
-      [ids],
+      [ids, ...(entry.stateIds && column ? [entry.stateIds] : [])],
     );
-    if (rows.length > FOLLOW_SOURCES_CAP)
+    if (rows.length > FOLLOW_SOURCES_CAP && !plan)
       throw new RecordFollowsRefusal(
-        `More than ${String(FOLLOW_SOURCES_CAP)} records of the type ${entry.sourceLabel} belong to this record, and each may have a ${entry.label} that follows it. One press looks at ${String(FOLLOW_SOURCES_CAP)} at most, so nothing was saved.`,
+        `This changes what more than ${String(FOLLOW_SOURCES_CAP)} records of the type ${entry.sourceLabel} need, and each may have ${withArticle(entry.label)} that follows it. One press looks at ${String(FOLLOW_SOURCES_CAP)} at most, so nothing was saved.`,
       );
     for (const { id } of rows) found.add(id);
   }
@@ -128,7 +177,7 @@ export async function followSources(
         ? entityOf(scope, entry.aboveEntityId)
         : undefined;
       const stage = (entity: Entity, alias: string) => {
-        const { column } = overStates(scope.view, entity);
+        const column = stageColumn(scope, entity);
         return column ? `${alias}.${column}::text` : 'NULL::text';
       };
       const { rows } = await scope.client.query<{
@@ -196,7 +245,10 @@ export async function followersOf(
 ): Promise<readonly Follower[]> {
   const { client, storage, view } = scope;
   const entity = entityOf(scope, entry.entityId);
-  const over = overStates(view, entity);
+  const over = {
+    ...overStates(view, entity),
+    column: stageColumn(scope, entity),
+  };
   const raised = await client.query<{ entity: string; record: string }>(
     `SELECT target_entity_id AS entity, target_record_id::text AS record
        FROM platform.docgen_raised_for($1, $2)`,
@@ -354,7 +406,7 @@ async function lockedRecords(
   while (next.length) {
     const found: FollowRecord[] = [];
     for (const entry of entries) {
-      const ids = await sourceIds(scope, entry, next);
+      const ids = await sourceIds(scope, entry, next, true);
       if (!ids.length) continue;
       const source = entityOf(scope, entry.sourceEntityId);
       const uppers = [

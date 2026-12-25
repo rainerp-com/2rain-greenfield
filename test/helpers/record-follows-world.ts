@@ -274,6 +274,9 @@ async function worldOf(
       WHERE p.tenant_id = $1 AND projection.projection_family_id = 'northstar.compiler:projection-family.storage-target'`,
     [app.runtime.identity.tenantId],
   );
+  const tableOf = (type: string) =>
+    plans[0]!.plan.entities.find((e) => e.entityId === id('entity', type))!
+      .physicalTableName;
   /** Every record of a type that links to this one, as stored: its stage and
    * its day. Each follower type of the fixture has one link and one date. */
   const following = async (type: string, recordId: string) => {
@@ -331,6 +334,7 @@ async function worldOf(
     stored,
     following,
     plan,
+    tableOf,
     take,
   };
 }

@@ -197,12 +197,37 @@ test('a record that follows: people, doors and what comes later', async (t) => {
         assert.deepEqual(await w.plan('test', repair.recordId), [
           `planned ${J15}`,
         ]);
-        // What the person may not see is not told: no name, day or stage.
+        // What the person may not see is not told: no name, day, stage or
+        // number, and not whether anything is to do with it.
+        const planned = await confirmed(w, 'P3', J12);
         await w.move('collection', job!.recordId, 'leave');
         await w.take('collection_read');
-        const unseen = await w.edit(LINE, moved.line, { stops_on: J20 }, buyer);
-        assert.deepEqual(unseen.read, [
-          'Something that belongs to this Line stays as it is; you may not see it. Ask somebody who may.',
+        for (const line of [planned.line, moved.line])
+          await assert.rejects(
+            w.edit(LINE, line, { stops_on: J20 }, buyer),
+            refused(
+              'Something that belongs to this record may have to change with it, and you may not see it. Nothing was saved. Ask somebody who may.',
+            ),
+          );
+        // Where the company chose to go on, both go on with one sentence.
+        const [first, second] = [
+          await w.add('repair', { name: 'P4', promised: J12 }),
+          await w.add('repair', { name: 'P5', promised: J12 }),
+        ];
+        for (const { recordId } of [first, second])
+          await w.move('repair', recordId, 'agree');
+        const [test4] = await w.following('test', first.recordId);
+        await w.move('test', test4!.recordId, 'start');
+        await w.take('test_read');
+        for (const { recordId } of [first, second])
+          assert.deepEqual(
+            (await w.edit('repair', recordId, { promised: J20 }, buyer)).notes,
+            [
+              'Something that belongs to this record may have to change with it, and you may not see it. Ask somebody who may.',
+            ],
+          );
+        assert.deepEqual(await w.plan('test', second.recordId), [
+          `planned ${J12}`,
         ]);
       },
     );

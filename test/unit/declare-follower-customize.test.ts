@@ -9,6 +9,7 @@ import test from 'node:test';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import {
   bindRecordFollowers,
+  recordFollowerProblem,
   RECORD_FOLLOWER_OPERATION_READER,
 } from '../../packages/canonical-model/src/record-follower.js';
 import * as customization from '../../packages/customization/src/index.js';
@@ -34,6 +35,10 @@ import {
   testFollower,
   type Json,
 } from '../helpers/record-follows-fixture.js';
+import { N } from '../helpers/proof-names.js';
+import { BILL } from '../helpers/proof2-make-contract.js';
+import { REMINDER_STEPS } from '../helpers/record-follows-invoice.js';
+import { composeSteps } from '../helpers/three-in-one-setup.js';
 
 const before = [...followTypes(), ...followButtons()];
 const refusal = (...members: Json[]): string => {
@@ -192,6 +197,120 @@ test('where changes wait for an approval nothing can follow, in either order', (
   };
   assert.equal(later.status, 'refused');
   assert.match(later.message!, /^Changes of “Repair” wait for an approval/u);
+});
+
+test('a customer’s answer by a link changes no stage that a rule names, in either order', () => {
+  const answers = (local: string): Json => ({
+    kind: 'declareCustomerLink',
+    schemaVersion: 'northstar.customer-link/v1',
+    definitionId: `northstar.app:customer_link.custom_${local}`,
+    label: 'Your answer',
+    entityId: id('entity', local),
+    contactRelationId: id('relation', `${local}_client`),
+    maximumLifetimeHours: 24,
+    purpose: {
+      kind: 'decide',
+      revisionId: 'northstar.app:document_template_revision.custom_x',
+      templateId: 'northstar.app:document_template.custom_x',
+      disclosedFieldIds: [id('field', `${local}_name`)],
+      includeCompanyName: true,
+      approveOperationId: act(local, local === 'order' ? 'confirm' : 'agree'),
+      declineOperationId: act(local, 'drop'),
+    },
+  });
+  const drops = (local: string, from: string): Json => ({
+    kind: 'extendLifecycle',
+    entity: id('entity', local),
+    states: [{ label: 'Dropped' }],
+    transitions: [{ label: 'Drop', from, to: 'Dropped' }],
+  });
+  const words =
+    /^By “Your answer” the customer moves (an Order|a Repair) from “(Quote|Estimate)” to “(Confirmed|Agreed)”, and nobody of the company then reads that a (Collection|Test) follows\./u;
+  for (const [local, from, follower] of [
+    ['repair', 'Estimate', testFollower()],
+    ['order', 'Quote', lineFollower()],
+  ] as const) {
+    assert.match(refusal(drops(local, from), answers(local), follower), words);
+    assert.match(refusal(drops(local, from), follower, answers(local)), words);
+  }
+  // A rule that names no stage is not touched by it.
+  const dated = applyFollows([
+    ...before,
+    drops('repair', 'Estimate'),
+    answers('repair'),
+    testFollower({ stages: undefined }),
+  ]) as { status: string };
+  assert.equal(dated.status, 'applied', JSON.stringify(dated).slice(0, 400));
+});
+
+test('a record that all companies share says nothing of one company’s record', () => {
+  const shared: Json[] = [
+    {
+      kind: 'addRecordType',
+      label: 'Client',
+      companyOwnership: 'tenantShared',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    },
+    {
+      kind: 'declareLifecycle',
+      entity: id('entity', 'client'),
+      initial: 'Active',
+      states: [{ label: 'Active' }, { label: 'On hold' }],
+      transitions: [{ label: 'Hold', from: 'Active', to: 'On hold' }],
+    },
+    {
+      kind: 'addLink',
+      entity: id('entity', 'repair'),
+      label: 'Client',
+      target: id('entity', 'client'),
+      required: false,
+    },
+  ];
+  assert.match(
+    refusal(
+      ...shared,
+      testFollower({
+        above: id('relation', 'repair_client'),
+        aboveStages: [id('state', 'client_active')],
+      }),
+    ),
+    /^All companies share Client, so its stage cannot say whether a Repair of one company needs a Test\./u,
+  );
+  const targets = customization.customizationTargets(
+    normalizeApplicationPackage(
+      followsAuthored([...before, ...shared]),
+    ) as never,
+  );
+  const offer = customization
+    .changeKindOffers(followerKind, targets)
+    .find((one) => (one as { button: string }).button.includes('repair_test'));
+  assert.deepEqual((offer as { aboves: unknown }).aboves, []);
+});
+
+test('an invoice: no stage that money recorded elsewhere changes, and not the draft a button makes', () => {
+  const invoices = composeSteps(REMINDER_STEPS).authored as unknown as Json;
+  const rule = (...stages: string[]) => ({
+    ...invoices,
+    recordFollowers: [
+      {
+        ...(invoices.recordFollowers as Json[]).find((one) =>
+          String(one.operationId).includes('reminder'),
+        ),
+        stateIds: stages.map((one) => `${N}state.${BILL}_${one}`),
+      },
+    ],
+  });
+  const problem = (...stages: string[]) =>
+    recordFollowerProblem(rule(...stages));
+  assert.equal(problem('open', 'partially_settled', 'settled'), null);
+  assert.match(
+    problem('open')!,
+    /when money is recorded on another page, .* Choose all three of them, or none\.$/u,
+  );
+  assert.match(
+    problem('draft', 'open', 'partially_settled', 'settled')!,
+    /drafts .* on the page of another record, .* without its first one/u,
+  );
 });
 
 test('a line makes one record, once, and nothing else', () => {

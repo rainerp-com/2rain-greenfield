@@ -51,6 +51,19 @@ export type FollowAct =
 const touched = ({ started, billed }: Follower) =>
   started ? 'started' : billed ? 'billed' : null;
 
+/** Whether the press changed what a first record needs, or for which day. */
+export const followChanged = (
+  entry: Pick<BoundFollower, 'date'>,
+  before: Pick<FollowSource, 'needed' | 'day'> | undefined,
+  after: Pick<FollowSource, 'needed' | 'day'>,
+): boolean => {
+  const was = before?.needed ?? false;
+  return (
+    was !== after.needed ||
+    (was && entry.date !== undefined && before?.day !== after.day)
+  );
+};
+
 /** What happens to the follower of one first record; null for nothing. */
 export function followAct(
   entry: Pick<BoundFollower, 'date' | 'takeUpOperationId'>,
@@ -60,8 +73,7 @@ export function followAct(
 ): FollowAct | null {
   const was = before?.needed ?? false;
   const dated = entry.date !== undefined;
-  if (was === after.needed && !(was && dated && before?.day !== after.day))
-    return null;
+  if (!followChanged(entry, before, after)) return null;
   const standing = followers.filter(({ calledOff }) => !calledOff);
   if (standing.length > 1) return { act: 'several', count: standing.length };
   const [one] = standing;
@@ -156,9 +168,38 @@ const DOES = {
   callOff: 'call off',
 } as const;
 export type FollowDeed = keyof typeof DOES;
-/** The person may not see it: no name, day, stage or number of it. */
-export const unseenFollower = ({ sourceLabel }: Words): string =>
-  `Something that belongs to this ${sourceLabel} stays as it is; you may not see it. Ask somebody who may.`;
+/** The person may not see it. One sentence for a press, the same whatever
+ * stands: no type, name, day, stage or number of it. */
+export const unseenFollower = (goesOn: boolean): string =>
+  `Something that belongs to this record may have to change with it, and you may not see it. ${goesOn ? '' : 'Nothing was saved. '}Ask somebody who may.`;
+/**
+ * After a press that posts: its yes is given to the figures it posts, so what
+ * follows is not done with it. The person reads what is left for them to do.
+ */
+export function followTodo(
+  entry: Pick<BoundFollower, 'label' | 'sourceLabel' | 'buttonLabel'>,
+  act: FollowAct,
+  day: string | null,
+  names: FollowNames,
+): string | null {
+  const { label, sourceLabel, buttonLabel } = entry;
+  const of = names.source ? ` (${sourceLabel} “${names.source}”)` : '';
+  switch (act.act) {
+    case 'make':
+      return `${withArticle(label, true)}${on(day)} is needed now${of}, and is not made by this. Press “${buttonLabel}” on the page of the ${sourceLabel}.`;
+    case 'takeUp':
+      return `${known(label, names.follower)} is needed again${on(day)}${of}, and is not changed by this. Take it up on its own page.`;
+    case 'move':
+      return `${known(label, names.follower)} is needed${on(day)}${of}, and is not changed by this. Change its day on its own page.`;
+    case 'callOff':
+      return `${known(label, names.follower)}${on(act.follower.day)} is no longer needed${of}, and is not changed by this. Call it off on its own page.`;
+    default:
+      return null;
+  }
+}
+/** What follows could not be read after a press that stands. */
+export const FOLLOWS_UNREAD =
+  'This is done. What follows this record could not be looked at: open the records that belong to it, and check whether one has to be made, moved or called off.';
 /** The person may not do it: the press stops, or goes on and says so. */
 export const withoutRightWords = (
   { label, sourceLabel }: Words,
@@ -176,15 +217,24 @@ export interface FollowLine {
   /** None for a first record this very press makes: it has no ID yet when the
    * person reads it, and another one at the yes. */
   readonly sourceId: string | null;
-  readonly act: FollowAct['act'] | 'noRight';
+  readonly act: FollowAct['act'] | 'noRight' | 'unseen' | 'todo';
   /** The follower as it stood; none for one that is made. */
   readonly followerId: string | null;
   readonly day: string | null;
   readonly text: string;
 }
+/** Whatever their order: lines that the press itself makes have other IDs each
+ * time it is tried, and are read in the order of those. */
 export const followDigest = (lines: readonly FollowLine[]): string =>
   createHash('sha256')
-    .update(canonicalize(lines as unknown as ImmutableJsonValue as never))
+    .update(
+      lines
+        .map((one) =>
+          canonicalize(one as unknown as ImmutableJsonValue as never),
+        )
+        .sort()
+        .join('\n'),
+    )
     .digest('hex');
 
 /** The press does more than was read: nothing is done until it is. */
@@ -237,10 +287,13 @@ export const followsRefusalSentence = (error: unknown): string | null =>
     : error instanceof RecordFollowsReview
       ? readItWords(error.lines)
       : null;
+export const FOLLOWS_BUSY =
+  'Somebody else is changing one of these records at this moment. Nothing was saved. Try again.';
 export const FOLLOWS_AGAIN =
   'Something changed since you read this. Read it again.';
 /** One press does at most so much to them, read once and done once in the
  * time a review and a confirmation have. */
 export const FOLLOW_DEEDS_CAP = 60;
-/** One press reads at most so many first records below one header. */
+/** One press reads at most so many first records below one header, of those
+ * that may need a follower. */
 export const FOLLOW_SOURCES_CAP = 100;

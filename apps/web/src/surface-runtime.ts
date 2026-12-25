@@ -11019,10 +11019,29 @@ async function submitSurfaceRuntimeIntentInContext(
               arguments: { previewDigest: submission.previewDigest },
             },
           },
-          gateways.operationMediation.issueInvocation(view, 'UI'),
+          gateways.operationMediation.issueInvocation(
+            view,
+            'UI',
+            undefined,
+            undefined,
+            followsReadOf(submission),
+          ),
         );
         if (result.outcome !== 'succeeded')
           return operationDiagnostic('OPERATION_UNSUPPORTED', 422);
+        // RECORD-FOLLOWS-1: what was left alone is said once, on this page.
+        const said = pressNotes(result.capabilityResult);
+        if (said.notes.length)
+          return {
+            statusCode: 200,
+            html: shellDocument(
+              view,
+              selection.surfaces,
+              selection.navigation,
+              selection.selected,
+              `<section class="panel" role="status"><h1>Lines added</h1>${pressNotesHtml(said)}<a class="primary-action" href="${escapeHtml(url.pathname + url.search)}">Open the record</a></section>`,
+            ),
+          };
         return {
           statusCode: 303,
           location: url.pathname + url.search,
@@ -11034,13 +11053,32 @@ async function submitSurfaceRuntimeIntentInContext(
         fill.id,
         recordId,
       );
+      const ordinary = gateways.operationMediation.issueConfirmationGrant(
+        view,
+        fill.id,
+        preview.input,
+      );
+      // RECORD-FOLLOWS-1: the lines may need records that follow them. A
+      // refusal of theirs is said below; any other is the confirmation's own.
+      const follows = await gateways.operationGateway
+        .previewFollows(
+          view,
+          {
+            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+            operationId: fill.id,
+            idempotencyKey: randomUUID(),
+            confirmationGrant: ordinary,
+            input: preview.input,
+          },
+          gateways.operationMediation.issueInvocation(view, 'UI'),
+        )
+        .catch((error: unknown) => {
+          if (error instanceof RecordFollowsRefusal) throw error;
+          return null;
+        });
       const grant = await gateways.operationMediation.renderConfirmationGrant(
         view,
-        gateways.operationMediation.issueConfirmationGrant(
-          view,
-          fill.id,
-          preview.input,
-        ),
+        ordinary,
       );
       const editor = selection.surfaces.find(
         (s) => s.documentEditor?.parentRelationId === fill.targetLines,
@@ -11087,10 +11125,18 @@ async function submitSurfaceRuntimeIntentInContext(
             table +
             '<form method="post">' +
             hidden +
+            (follows ? followsFields(follows.sentences, follows.digest) : '') +
             '<button>Confirm fill</button></form></section>',
         ),
       };
     } catch (error) {
+      if (error instanceof RecordFollowsReview)
+        return renderFollowsQuestion(
+          'the lines to add',
+          submission,
+          requestUrl,
+          error,
+        );
       const messages: Record<string, string> = {
         'lineFill.stalePreview': 'The records changed. Review the lines again.',
         'lineFill.targetNotEmpty':
@@ -11107,7 +11153,11 @@ async function submitSurfaceRuntimeIntentInContext(
           'A quantity needed for this fill is missing.',
       };
       const message =
-        error instanceof LineFillRefusal ? messages[error.code] : undefined;
+        error instanceof LineFillRefusal
+          ? messages[error.code]
+          : error instanceof RecordFollowsRefusal
+            ? plainRefusalSentence(error)
+            : undefined;
       return {
         statusCode: 422,
         html: shellDocument(

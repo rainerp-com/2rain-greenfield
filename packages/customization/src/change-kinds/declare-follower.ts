@@ -5,6 +5,7 @@ import {
   followerActions,
   followerButton,
   followerDates,
+  ownedByCompany,
 } from '../../../canonical-model/src/record-follower.js';
 import { applyFollower } from '../apply/declare-follower.js';
 import { relationLabels } from '../relation-labels.js';
@@ -101,6 +102,7 @@ export function followerOffers(
           r.lifecycle !== 'retired' &&
           r.cardinality === 'manyToOne' &&
           ref(r.sourceEntity) === from &&
+          ownedByCompany(definition, ref(r.targetEntity)) &&
           followerActions(definition, ref(r.targetEntity)).stages.length > 0,
       );
       return {
@@ -184,7 +186,7 @@ export const followerKind = defineChangeKind({
     code: 'CUSTOMIZE_FOLLOWER_INVALID',
     repairable: false,
     rules: [
-      'A record that follows is made by a button you have: one that makes one record of a type you built from a record of another, once, with a link back. Say when it is needed: a date the button copies, stages of the first record, or both. Stages of a record the first one links to may be needed as well. The owner ticks the stages in which the follower still follows; the first one is always among them. An action that calls it off starts in one of those and leads to a stage marked as called off; the action that takes it up again leads back. Neither may ask for a value, wait for an approval or do other steps. Where changes of either type wait for an approval, nothing can follow. Records may not follow each other in a circle, and at most three follow one another.',
+      'A record that follows is made by a button you have: one that makes one record of a type you built from a record of another, once, with a link back. Say when it is needed: a date the button copies, stages of the first record, or both. Stages of a record the first one links to may be needed as well. The owner ticks the stages in which the follower still follows; the first one is always among them. An action that calls it off starts in one of those and leads to a stage marked as called off; the action that takes it up again leads back. Neither may ask for a value, wait for an approval or do other steps. Where changes of either type wait for an approval, nothing can follow. The record above belongs to one company. No named stage is one that a customer’s answer by a link, money recorded on another record or a button of another record enters or leaves; a document that a button drafts is followed from a later stage on. Records may not follow each other in a circle, and at most three follow one another.',
     ],
   },
   replayEntity: (patch) => patch.entity,

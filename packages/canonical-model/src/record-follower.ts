@@ -3,12 +3,13 @@
  * resolved form the runtime reads. Customize and the compiler call the same
  * check; what a stage means comes from `billStagesOf`, never from its name.
  */
-import { billStagesOf } from './bill-stages.js';
+import { billStagesOf, listOr } from './bill-stages.js';
 import type {
   DocumentGenerationCreateTarget,
   DocumentGenerationDeclaration,
 } from './document-generation-schema.js';
 import { sourceTitleFieldId } from './due-again-title.js';
+import { LINE_STOCK_DRAFT_CAPABILITY } from './line-stock.js';
 import type { RecordFollower } from './record-follower-schema.js';
 
 export * from './record-follower-schema.js';
@@ -55,6 +56,9 @@ export interface BoundFollower extends RecordFollower {
   /** The record the first one is a line of: its Save may change the line. */
   readonly lineOf?: { readonly relationId: string; readonly entityId: string };
   readonly aboveEntityId?: string;
+  /** The date it follows is worked out from something else than its own
+   * fields, so an Edit of a record above may change it. */
+  readonly dateFromAbove?: true;
   /** The text the first record and the follower are known by. */
   readonly sourceTitleFieldId?: string;
   readonly titleFieldId?: string;
@@ -133,6 +137,11 @@ export const followerButton = (
   generation.target.backLinkRelationId !== undefined &&
   /:entity\.custom_/u.test(generation.target.entityId);
 
+/** Whether each company has records of this type of its own. */
+export const ownedByCompany = (def: unknown, entityId: string): boolean =>
+  rows(def, 'entities').find((one) => one.entityId === entityId)
+    ?.companyOwnership === 'entityOwned';
+
 /** Whether an edit of this type is a request that somebody else approves. */
 const waitsForYes = (def: unknown, entityId: string): boolean =>
   rows(def, 'operations').some(
@@ -167,6 +176,127 @@ function fromMoments(def: unknown): ReadonlySet<string> {
     }
   }
   return found;
+}
+
+/** Whether a worked-out day reads fields of another type: the record above. */
+function readsAbove(def: unknown, entityId: string, fieldId: string): boolean {
+  const derived = ['derivedDecimals', 'derivedTotals', 'rollups'].flatMap(
+    (key) => rows(def, key),
+  );
+  const theirs = rows(def, 'fields')
+    .filter((field) => ref(field.entity) !== entityId)
+    .map((field) => String(field.fieldId));
+  const seen = new Set([fieldId]);
+  for (const id of seen)
+    for (const one of derived) {
+      if (String(one.fieldId) !== id) continue;
+      const text = JSON.stringify(one);
+      if (theirs.some((other) => text.includes(`"${other}"`))) return true;
+      for (const { fieldId: next } of derived)
+        if (text.includes(`"${String(next)}"`)) seen.add(String(next));
+    }
+  return false;
+}
+
+interface SilentMove {
+  readonly from: string;
+  readonly to: string;
+}
+/** Whether a rule that names these stages answers otherwise after a move. */
+const crosses = (stages: readonly string[], { from, to }: SilentMove) =>
+  stages.includes(from) !== stages.includes(to);
+
+/**
+ * Why the stages a rule names cannot be watched: something moves a record of
+ * this type through them while nobody presses that record and reads what
+ * follows. A customer's own answer by a link; money recorded on another
+ * record; a button of another record that makes or takes back a slip.
+ */
+function unreadMove(
+  def: unknown,
+  entityId: string,
+  stages: readonly string[],
+  told: { readonly label: string; readonly made: string },
+): string | null {
+  const machine = rows(def, 'stateMachines').find(
+    (one) => active(one) && ref(one.entity) === entityId,
+  );
+  if (!machine) return null;
+  const { label, made } = told;
+  const stageName = (id: string) =>
+    `“${String(rows(machine, 'states').find((s) => s.stateId === id)?.label ?? id)}”`;
+  const moveOf = (transitionId: string): SilentMove | null => {
+    const move = rows(machine, 'transitions').find(
+      (one) => one.transitionId === transitionId,
+    );
+    return move ? { from: ref(move.fromState), to: ref(move.toState) } : null;
+  };
+  const operations = rows(def, 'operations').filter(active);
+  for (const link of rows(def, 'customerLinks').filter(active)) {
+    const purpose = link.purpose as Row | undefined;
+    if (link.entityId !== entityId || purpose?.kind !== 'decide') continue;
+    for (const id of [purpose.approveOperationId, purpose.declineOperationId]) {
+      const effect = operations.find((op) => op.operationId === id)?.effect;
+      const move = moveOf(ref((effect as Row | undefined)?.transition));
+      if (move && crosses(stages, move))
+        return `By “${String(link.label)}” the customer moves ${withArticle(label)} from ${stageName(move.from)} to ${stageName(move.to)}, and nobody of the company then reads that ${withArticle(made)} follows. Choose stages that this answer does not change, or do without one of the two.`;
+    }
+  }
+  const settles = rows(def, 'openItems').find(
+    (one) => one.entityId === entityId,
+  )?.states as Row | undefined;
+  const ends = rows(def, 'openItemApplications').flatMap((one) => [
+    one.sourceRelationId,
+    one.targetRelationId,
+  ]);
+  if (
+    settles &&
+    rows(def, 'relations').some(
+      (r) => ends.includes(r.relationId) && ref(r.targetEntity) === entityId,
+    )
+  ) {
+    const owed = [settles.open, settles.partiallySettled, settles.settled].map(
+      String,
+    );
+    if (new Set(owed.map((id) => stages.includes(id))).size > 1)
+      return `${withArticle(label, true)} goes between ${listOr(owed.map(stageName))} when money is recorded on another page, which does not say that ${withArticle(made)} follows. Choose all three of them, or none.`;
+  }
+  for (const op of operations) {
+    const posting = op.documentPosting as Row | undefined;
+    // Pressed on the record itself: its page says what has to be done.
+    if ((posting?.header as Row | undefined)?.entity === entityId) continue;
+    for (const transition of rows(op.effect, 'transitions')) {
+      const move = moveOf(ref(transition));
+      if (move && crosses(stages, move))
+        return `“${String(op.label ?? 'A button')}” of another record moves ${withArticle(label)} from ${stageName(move.from)} to ${stageName(move.to)}, and does not say that ${withArticle(made)} follows. Choose stages that it does not change.`;
+    }
+  }
+  return null;
+}
+
+/** The buttons and price plans that draft a document of this type, or its
+ * lines, on the page of another record, which says nothing of what follows. */
+function draftedBy(def: unknown, entityId: string): string | null {
+  for (const one of rows(def, 'documentGenerations'))
+    if ((one.target as Row | undefined)?.documentEntityId === entityId)
+      return `“${String(one.label)}”`;
+  for (const plan of rows(def, 'billingPlans')) {
+    const drafts = (plan.bindings as Row | undefined)?.drafts;
+    if ((drafts as Row | undefined)?.documentEntityId === entityId)
+      return 'A price plan';
+  }
+  for (const op of rows(def, 'operations').filter(active)) {
+    const capability = ref((op.effect as Row | undefined)?.capability);
+    const read = rows(def, 'queries').find(
+      (query) => query.queryId === ref(op.readBack),
+    );
+    if (
+      capability === LINE_STOCK_DRAFT_CAPABILITY &&
+      ref(read?.sourceEntity) === entityId
+    )
+      return `“${String(op.label ?? 'A button')}”`;
+  }
+  return null;
 }
 
 /** Fields the application works out: nobody, and no follower, writes them. */
@@ -268,7 +398,25 @@ function bindOne(def: unknown, follower: RecordFollower): BoundFollower {
       followerActions(def, aboveId).stages,
       typeLabel(aboveId),
     );
+    if (!ownedByCompany(def, aboveId))
+      return unfit(
+        `All companies share ${typeLabel(aboveId)}, so its stage cannot say whether ${withArticle(sourceLabel)} of one company needs ${withArticle(label)}. Choose a record of the company itself, or stages of ${sourceLabel}.`,
+      );
   }
+  const made = label;
+  const silent =
+    (stateIds &&
+      unreadMove(def, sourceEntityId, stateIds, {
+        label: sourceLabel,
+        made,
+      })) ??
+    (link && above
+      ? unreadMove(def, ref(link.targetEntity), above.stateIds, {
+          label: typeLabel(ref(link.targetEntity)),
+          made,
+        })
+      : null);
+  if (silent) return unfit(silent);
   const theirs = followerActions(def, entityId);
   const over = calledOffStages(def, entityId);
   const follows = follower.followStateIds;
@@ -350,6 +498,23 @@ function bindOne(def: unknown, follower: RecordFollower): BoundFollower {
       r.ownership === 'parentScopedChild' &&
       ref(r.sourceEntity) === sourceEntityId,
   );
+  // A new draft is needed at once only where its first stage counts.
+  const drafts = (type: string, counts: readonly string[] | undefined) => {
+    const by = draftedBy(def, type);
+    const { first, stages } = followerActions(def, type);
+    if (by && (!first || !counts || counts.includes(first)))
+      unfit(
+        `${by} drafts ${withArticle(typeLabel(type))} on the page of another record, which does not say that ${withArticle(label)} follows. Choose stages of ${typeLabel(type)} without its first one${first ? `, “${stages.find(({ id }) => id === first)?.label ?? ''}”` : ''}.`,
+      );
+  };
+  drafts(sourceEntityId, stateIds);
+  if (parent)
+    drafts(
+      ref(parent.targetEntity),
+      above && above.relationId === parent.relationId
+        ? above.stateIds
+        : undefined,
+    );
   const fields = rows(def, 'fields');
   const sourceTitle = sourceTitleFieldId(fields, sourceEntityId);
   const title = sourceTitleFieldId(fields, entityId);
@@ -371,6 +536,9 @@ function bindOne(def: unknown, follower: RecordFollower): BoundFollower {
         }
       : {}),
     ...(link ? { aboveEntityId: ref(link.targetEntity) } : {}),
+    ...(date && readsAbove(def, sourceEntityId, date.from)
+      ? { dateFromAbove: true as const }
+      : {}),
     ...(sourceTitle ? { sourceTitleFieldId: sourceTitle } : {}),
     ...(title ? { titleFieldId: title } : {}),
   };

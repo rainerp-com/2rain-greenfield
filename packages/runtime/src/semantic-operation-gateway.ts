@@ -231,6 +231,9 @@ import {
 import {
   entriesReached,
   pressWithFollowers,
+  tellAfterPosting,
+  type FollowChange,
+  type FollowDoors,
   type FollowHost,
   type FollowReach,
   type FollowRecord,
@@ -3819,6 +3822,20 @@ export class SemanticOperationGateway {
     const definition = this.#pressed(view, requestInput);
     // RECORD-FOLLOWS-1: what follows the record this changes is done with it.
     const entries = definition ? this.#followedBy(view, definition) : [];
+    const posted =
+      definition && !entries.length
+        ? this.#followedPosting(view, definition)
+        : [];
+    if (definition && posted.length) {
+      const told = await tellAfterPosting(
+        this.#followDoors(view, requestInput, invocation, definition, posted),
+        view,
+        parseSemanticOperationRequest(requestInput),
+      );
+      return told.lines.length
+        ? withFollowNotes(told.result, told.lines)
+        : told.result;
+    }
     if (!definition || !entries.length)
       return this.#invokeAlone(view, requestInput, invocation, definition);
     try {
@@ -3906,7 +3923,9 @@ export class SemanticOperationGateway {
     return entriesReached(entries, [
       ...('entity' in definition.effect
         ? [definition.effect.entity.targetId]
-        : made(definition.operationId)),
+        : 'lineFill' in definition && definition.lineFill
+          ? [definition.lineFill.targetEntity]
+          : made(definition.operationId)),
       ...(definition.opens ? [definition.opens.entityId] : []),
       ...this.#linkedOpenings(view, definition).map(
         ({ opens }) => opens.entityId,
@@ -3920,6 +3939,24 @@ export class SemanticOperationGateway {
     ]);
   }
 
+  /** The entries whose answer a posting of this very record may change: it is
+   * received, finished, issued or void by an engine's own commit. */
+  #followedPosting(
+    view: IssuedRequestRuntimeView,
+    definition: RegisteredOperationDefinition,
+  ): readonly BoundFollower[] {
+    const type = postedType(definition);
+    return type &&
+      definition.lifecycle === 'active' &&
+      this.executor?.follows &&
+      !this.executor.follows.verifying()
+      ? boundFollowersOf(view.projections.surface.payload).filter(
+          (entry) =>
+            entry.sourceEntityId === type || entry.aboveEntityId === type,
+        )
+      : [];
+  }
+
   /** Which records this request changes, and under which keys it makes any. */
   #followReach(
     view: IssuedRequestRuntimeView,
@@ -3931,9 +3968,18 @@ export class SemanticOperationGateway {
     const input = isRecord(request.input) ? request.input : {};
     if (!definition) return { records: [], named: [], makes: [], steps: [] };
     const records: FollowRecord[] = [];
-    if ('entity' in definition.effect && typeof input.recordId === 'string') {
-      const entityId = definition.effect.entity.targetId;
-      records.push({ entityId, recordId: input.recordId });
+    if (typeof input.recordId === 'string') {
+      const { recordId } = input;
+      const fills = 'lineFill' in definition ? definition.lineFill : undefined;
+      const entityId =
+        'entity' in definition.effect
+          ? definition.effect.entity.targetId
+          : (fills?.targetEntity ?? postedType(definition));
+      const change: FollowChange | undefined = fills
+        ? { kind: 'lines' }
+        : followChange(definition);
+      if (entityId)
+        records.push({ entityId, recordId, ...(change ? { change } : {}) });
     }
     const steps = declaresLinkedStep(definition)
       ? definition.effect.linkedSteps
@@ -3943,11 +3989,18 @@ export class SemanticOperationGateway {
       const compiled = steps.find(({ stepId }) => stepId === told.stepId);
       return compiled && runsStep(told) ? [{ compiled, reviewed: told }] : [];
     });
-    for (const { compiled, reviewed: told } of does)
+    const catalog = readPinnedOperationCatalog(view);
+    for (const { compiled, reviewed: told } of does) {
+      const step = catalog.find(
+        (op) => op.operationId === compiled.operationId,
+      );
+      const change = step && followChange(step);
       records.push({
         entityId: compiled.targetEntityId,
         recordId: told.targetRecordId,
+        ...(change ? { change } : {}),
       });
+    }
     // The company's own record is no link of the design.
     const above = new Map(
       boundFollowersOf(view.projections.surface.payload).flatMap((entry) => [
@@ -4002,42 +4055,7 @@ export class SemanticOperationGateway {
     const input = isRecord(request.input) ? request.input : {};
     const { channel, recordCompanyId } = invocation;
     return pressWithFollowers(
-      {
-        host,
-        entries,
-        reach: (own, asked) => this.#followReach(own, asked),
-        press: (own) =>
-          this.#invokeAlone(own, requestInput, invocation, definition),
-        deed: (own, deed, company) => {
-          const operation = readPinnedOperationCatalog(own).find(
-            (op) => op.operationId === deed.operationId,
-          );
-          return this.#invokeOne(
-            own,
-            Object.freeze({
-              ...deed,
-              confirmationGrant:
-                operation?.confirmation === 'humanRequired'
-                  ? this.mediation.issueOrdinaryGrant(
-                      own,
-                      deed.operationId,
-                      deed.input,
-                    )
-                  : null,
-              schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-            }),
-            this.mediation.issueInvocation(own, channel, company),
-            true,
-          );
-        },
-        may: async (own, operationId, company) =>
-          (await this.previewTaskEligibility(own, [operationId], company)) ===
-          'eligible',
-        mayRead: async (own, operationId, record, company) =>
-          (await this.#mayReadLinkedMoveTarget(own, operationId, company)) &&
-          (await this.#mayTouch(own, [record])),
-        key: stepRequestKey,
-      },
+      this.#followDoors(view, requestInput, invocation, definition, entries),
       view,
       request,
       recordCompanyId ??
@@ -4050,6 +4068,55 @@ export class SemanticOperationGateway {
         channel,
       },
     );
+  }
+
+  #followDoors(
+    view: IssuedRequestRuntimeView,
+    requestInput: unknown,
+    invocation: TrustedSemanticOperationInvocation,
+    definition: RegisteredOperationDefinition,
+    entries: readonly BoundFollower[],
+  ): FollowDoors<IssuedRequestRuntimeView, SemanticOperationResultEnvelope> {
+    const host = this.executor?.follows;
+    if (!host)
+      throw new NoSuchRegisteredOperationError(definition.operationId, view);
+    return {
+      host,
+      entries,
+      reach: (own, asked) => this.#followReach(own, asked),
+      opened: (result) => OPENED.get(result) ?? [],
+      press: (own) =>
+        this.#invokeAlone(own, requestInput, invocation, definition),
+      deed: (own, deed, company) => {
+        const operation = readPinnedOperationCatalog(own).find(
+          (op) => op.operationId === deed.operationId,
+        );
+        return this.#invokeOne(
+          own,
+          Object.freeze({
+            ...deed,
+            confirmationGrant:
+              operation?.confirmation === 'humanRequired'
+                ? this.mediation.issueOrdinaryGrant(
+                    own,
+                    deed.operationId,
+                    deed.input,
+                  )
+                : null,
+            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          }),
+          this.mediation.issueInvocation(own, invocation.channel, company),
+          true,
+        );
+      },
+      may: async (own, operationId, company) =>
+        (await this.previewTaskEligibility(own, [operationId], company)) ===
+        'eligible',
+      mayRead: async (own, operationId, record, company) =>
+        (await this.#mayReadLinkedMoveTarget(own, operationId, company)) &&
+        (await this.#mayTouch(own, [record])),
+      key: stepRequestKey,
+    };
   }
 
   /** One press as it is without followers. */
@@ -4204,8 +4271,12 @@ export class SemanticOperationGateway {
               step,
             }),
           );
-        const first = opened.find((one) => one !== null);
-        return first ? withOpened(result, first) : result;
+        const [first, ...others] = opened.filter((one) => one !== null);
+        if (!first) return result;
+        const answer = withOpened(result, first);
+        // The page names the first; what follows is asked of each.
+        if (others.length) OPENED.set(answer, others);
+        return answer;
       });
     } catch (error) {
       if (this.executor)
@@ -8425,6 +8496,39 @@ export function stableFailureCode(error: unknown): string {
   }
   return 'SEMANTIC_OPERATION_EXECUTION_FAILED';
 }
+
+/** RECORD-FOLLOWS-1: the other records one press opened, beside `opened`. */
+const OPENED = new WeakMap<object, readonly FollowRecord[]>();
+
+/** RECORD-FOLLOWS-1: the type whose record a posting is pressed on and moves,
+ * from its own binding: a stock or ledger document, or an open item. */
+const postedType = (
+  definition: RegisteredOperationDefinition,
+): string | undefined => {
+  if (!isRegisteredCapabilityOperation(definition)) return undefined;
+  const { documentPosting, openItem } = definition;
+  if (documentPosting)
+    return 'state' in documentPosting
+      ? documentPosting.header.entity
+      : undefined;
+  if (!openItem) return undefined;
+  if ('item' in openItem) return openItem.item.entityId;
+  return 'issue' in openItem ? openItem.issue.item.entityId : undefined;
+};
+
+/** What an operation does to its record for those below it (`FollowChange`);
+ * undefined where that may be anything: made, archived, restored. */
+const followChange = (
+  definition: RegisteredOperationDefinition,
+): FollowChange | undefined => {
+  const { effect } = definition;
+  if (effect.kind === 'transitionStateEffect')
+    return { kind: 'stage', from: effect.fromStateId, to: effect.toStateId };
+  return effect.kind === 'updateRecordEffect' ||
+    effect.kind === 'setRelationEffect'
+    ? { kind: 'values' }
+    : undefined;
+};
 
 /** RECORD-FOLLOWS-1: the type a button makes, when it makes one of a type. */
 const generationTarget = (

@@ -16,6 +16,7 @@ import {
 } from './component-registry.js';
 import {
   FOLLOWS_AGAIN,
+  followsRefusalSentence,
   RecordFollowsRefusal,
   RecordFollowsReview,
 } from '../../../packages/runtime/src/record-follows.js';
@@ -3568,7 +3569,10 @@ async function editorResponse(
                       return committed();
                     }
                     buffer.header.record = result.readBack;
-                  } catch {
+                  } catch (error) {
+                    // RECORD-FOLLOWS-1: this press has no place for that yes;
+                    // the record's own page has one.
+                    const follows = followsRefusalSentence(error);
                     // The draft already committed. Read its current state before
                     // naming the outcome, and retain the saved document for recovery.
                     const latest = await requiredRead(buffer, () =>
@@ -3589,7 +3593,7 @@ async function editorResponse(
                       record: latest.value,
                       slots: {
                         titleStatus: '<h1>Document saved</h1>',
-                        keyFacts: `<section class="panel" role="status" data-save-then-recovery><p>${draft ? 'Draft saved. Placement could not be completed. Open the saved draft to try again.' : 'Your document was saved. Open it to check its current status.'}</p><a class="button" href="${h(location)}">${draft ? 'Open saved draft' : 'Open document'}</a></section>`,
+                        keyFacts: `<section class="panel" role="status" data-save-then-recovery>${follows ? `<p data-follows-refused>${h(follows)}</p>` : ''}<p>${draft ? 'Draft saved. Placement could not be completed. Open the saved draft to try again.' : 'Your document was saved. Open it to check its current status.'}</p><a class="button" href="${h(location)}">${draft ? 'Open saved draft' : 'Open document'}</a></section>`,
                         sections: '',
                         commandBar: '',
                       },
