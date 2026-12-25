@@ -39,6 +39,7 @@ import {
   TABLE,
   travel,
 } from '../helpers/mark-up-fixture.js';
+import { hide, technicianRole } from '../helpers/role-reads-fixture.js';
 import {
   changeSet,
   hourlyRule,
@@ -248,6 +249,16 @@ test('hiding the cost hides the price and the note; a mark-up may be shown over 
   const shown = hiddenWith(design, [cost], [plus25.fieldId]);
   assert.ok(!shown.has(plus25.fieldId));
   assert.ok(shown.has(`${plus25.fieldId}_comes_from`));
+  // The tick is drafted for a percentage as for a table.
+  const role = parse(technicianRole(base));
+  const ticked = applied(applied(applied(base, plus25), role), {
+    ...hide(COSTS, cost),
+    shownPrices: [plus25.fieldId],
+  });
+  assert.match(
+    JSON.stringify(ticked.roleReads),
+    /"shownFieldIds":\["[^"]*_price"\]/u,
+  );
   // A percentage is a mark-up: the price is never the cost as it is.
   assert.deepEqual(startingValueCopies(rule('25')), []);
 });

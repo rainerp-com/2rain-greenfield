@@ -408,7 +408,9 @@ export function markedUpPrices(
   entityId: string,
 ): readonly StartingValueDeclaration[] {
   return startsOf(definition).filter(
-    (rule) => rule.entityId === entityId && rule.bands !== undefined,
+    (rule) =>
+      rule.entityId === entityId &&
+      (rule.bands !== undefined || rule.percent !== undefined),
   );
 }
 
