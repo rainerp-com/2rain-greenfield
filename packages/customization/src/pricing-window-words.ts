@@ -70,6 +70,9 @@ interface TimeTerms {
   readonly partial?: Readonly<Record<string, string | undefined>> | undefined;
   readonly partialTime?: string | undefined;
   readonly cap?: unknown;
+  readonly minimumMoney?: unknown;
+  readonly minimumDuration?: unknown;
+  readonly discount?: unknown;
   readonly timing?: { readonly when: string } | undefined;
 }
 const LONGEST_FIRST = ['month', 'fourWeek', 'week', 'day', 'hour'];
@@ -117,6 +120,34 @@ export function calendarMonthWords(plan: TimePlan, time: TimeTerms): string[] {
   ];
 }
 
+/** How this plan counts a month; nothing where no month of a price is whole. */
+export function monthCountWords(plan: TimePlan, time: TimeTerms): string[] {
+  const { schedule, pricingWindow: window = 'month' } = plan;
+  if (
+    !('month' in (time.rates ?? {})) ||
+    (window !== 'month' && window !== 'serviceTerm')
+  )
+    return [];
+  // `whole` says it already.
+  if (calendarMonthWords(plan, time).includes(CALENDAR_MONTH_WORDS.whole))
+    return [];
+  return [
+    MONTH_COUNT_WORDS.own,
+    ...(schedule.kind === 'calendarMonth' &&
+    schedule.boundaryMinutes === 0 &&
+    !schedule.orWhen &&
+    Object.keys(time.rates!).length === 1 &&
+    chargesShare(time, 'month') &&
+    !time.cap &&
+    !time.minimumMoney &&
+    !time.minimumDuration &&
+    !time.discount &&
+    time.timing?.when !== 'advance'
+      ? [MONTH_COUNT_WORDS.example]
+      : []),
+  ];
+}
+
 /** How the prices of a time charge add up and what a part of a period costs,
  * for the approver. */
 export function combinationWords(time: TimeTerms): {
@@ -150,6 +181,15 @@ export function combinationWords(time: TimeTerms): {
         : `${kept}Tail policy ${time.partialTime ?? 'wholeStarted'}.`,
   };
 }
+/** HIRE-FAULTS-2: how a month of a price per month is counted (ADR-0083, "How
+ * a line earns its amount", 2), for the preview and the approver. */
+export const MONTH_COUNT_WORDS = {
+  own: 'A month of the price per month runs from the day it begins to the same date of the next month, not from the first to the last day of a calendar month.',
+  /** Only where a month partly used is charged for its share, nothing else is
+   * charged for the time, and it is billed by calendar month. */
+  example:
+    'So a bill for one whole calendar month can differ from the price of a month: at 930.00 a month, 11 June to 1 August is one month (930.00) and 21 of 31 days (630.00), together 1,560.00, billed as 620.00 for June and 940.00 for July.',
+} as const;
 export const PRICE_LENGTH_WORDS =
   'A day is the time to the same clock time on the next day; a month runs from the day it begins to the same date of the next month.';
 /** When a new price reaches time that is already charged, per rule: on the

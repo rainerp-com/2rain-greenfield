@@ -60,6 +60,7 @@ import {
 } from './stocked-booking-draft.js';
 import {
   calendarMonthWords,
+  monthCountWords,
   EACH_PERIOD_WORDS,
   PRICE_LENGTH_WORDS,
   PERCENTAGES_REMADE_WORDS,
@@ -1526,7 +1527,10 @@ export function priceRuleSentences(
     ...pricePlan(choice).components.flatMap((component) =>
       // Only the time has rates, whatever percentages stand beside it.
       'rates' in component
-        ? calendarMonthWords(pricePlan(choice), component)
+        ? [
+            ...calendarMonthWords(pricePlan(choice), component),
+            ...monthCountWords(pricePlan(choice), component),
+          ]
         : [],
     ),
     'newLabel' in choice.invoice

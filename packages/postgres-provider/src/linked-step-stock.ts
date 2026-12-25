@@ -140,6 +140,11 @@ export async function readStepStock(
   const again = phase === 'out' && last?.back === true;
   if (again && !booked.corrects)
     throw new CustodyBookingRefused('booking.handedOverBefore');
+  // HIRE-FAULTS-2: a step moves the unit once. Before the time that was taken
+  // back it would be out twice at once in stock: the button on the record tells
+  // stock each stretch of it, a step cannot.
+  if (again && at !== null && Date.parse(at) < Date.parse(last.at))
+    throw new CustodyBookingRefused('booking.outBeforeTakenBack');
   const subject = unitStockSubject(binding, transaction, {
     company,
     unitId,

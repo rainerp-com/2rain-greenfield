@@ -101,6 +101,7 @@ import {
   readMoveTarget,
   uuidV5,
   type LinkedStepState,
+  withLapsedBooking,
 } from './linked-step-runner.js';
 import {
   withIdempotentRecordWrite as withIdempotentTransaction,
@@ -1019,7 +1020,12 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     );
     if (!booked) return null;
     const { unitId, inUse } = booked;
-    const revision = Number(press.revision ?? booked.revision);
+    // HIRE-FAULTS-2: a page read before the clock marked its booking presses
+    // the same hand-over; the engine takes it so too (0292).
+    const revision =
+      booked.marked && press.revision === booked.revision - 1
+        ? booked.revision
+        : Number(press.revision ?? booked.revision);
     // The way out that stands: at the hand-over (no leg), at an exchange, or
     // since a return was taken back; up to the revision named.
     const lastOut = () =>
@@ -1070,10 +1076,12 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     };
     // HIRE-CORRECT-1: a correction, and a hand-over or return after one, tell
     // stock whatever it does not say yet of the unit's use.
+    let mayGoAgain = false;
     if (correction || !exchange) {
       const told = await this.#unitTold(request, recordId, company, bookingId);
       // It left before its role moved stock: there is none to correct.
       if (correction && !told?.stock) return { binding, inUse, moves: [] };
+      mayGoAgain = told !== undefined;
       if (told?.stock && (correction || told.stock.corrected)) {
         // The booking went on since: the engine alone answers, with its stored
         // result for a press again, or a refusal.
@@ -1147,13 +1155,17 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     if (booking!.operation === 'start') {
       // It went out and came back on this booking, so that hand-over was taken
       // back; nothing tells this one from it where the choice is gone, or this
-      // person may not read the bookings.
-      if (revision === booked.revision && (await lastOut())?.back)
-        return refused('booking.handedOverBefore');
+      // person may not read the bookings. HIRE-FAULTS-2: another unit than the
+      // one that was taken back has moved nothing here yet: a way out of its own.
+      const again =
+        revision === booked.revision && (await lastOut())?.back === true;
+      if (again && !mayGoAgain) return refused('booking.handedOverBefore');
       return {
         binding,
         inUse,
-        moves: [await move('out', unitId, null, stockArgs)],
+        moves: [
+          await move('out', unitId, again ? revision + 1 : null, stockArgs),
+        ],
       };
     }
     // UNIT-EXCHANGE-1: a press names the revision it saw. When the booking has
@@ -1948,6 +1960,9 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
    * The unit this record's booking holds, from the booking engine's own state
    * read (0132). Null when that booking is neither live nor the one last
    * returned: the engine then refuses it, or answers a retry, on its own.
+   * HIRE-FAULTS-2: for a Hand over once the hours are over, the revision is
+   * the one after the clock's own step (`marked`), whether it was taken yet or
+   * is taken by this press: the way out of the unit is numbered from there.
    */
   async #bookedUnit(
     request: Pick<Execution, 'context' | 'view'>,
@@ -1958,9 +1973,10 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     readonly unitId: string;
     readonly inUse: boolean;
     readonly revision: number;
+    readonly marked: boolean;
   } | null> {
     try {
-      const { live, latest, lapsed } = await withTrustedRequestRead(
+      const state = await withTrustedRequestRead(
         this.service.pool,
         request.context,
         async (client) =>
@@ -1971,14 +1987,14 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
             )
           ).rows[0]!.state,
       );
-      const booked = [live, latest, lapsed].find(
-        (b) => b?.bookingId === bookingId,
-      );
+      const { live, latest } = withLapsedBooking(state);
+      const booked = [live, latest].find((b) => b?.bookingId === bookingId);
       return booked?.resourceId
         ? {
             unitId: booked.resourceId,
             inUse: booked === live && live.state === 'inUse',
             revision: booked.revision,
+            marked: booked === live && live.revision !== state.live?.revision,
           }
         : null;
     } catch (error) {

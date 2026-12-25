@@ -241,7 +241,7 @@ async function storedTransfer(
 
 /**
  * UNIT-EXCHANGE-1: the last of these legs that took a unit out of stock, from
- * the movements themselves, and whether it came back; undefined when none did. The caller lists the legs
+ * the movements themselves, whether it came back, and when the last of all of them moved; undefined when none did. The caller lists the legs
  * up to the revision a request names, so a retry finds the same one.
  */
 export async function lastStockedLeg(
@@ -255,14 +255,20 @@ export async function lastStockedLeg(
     readonly back: string;
   }[],
 ): Promise<
-  { readonly leg: number | null; readonly back: boolean } | undefined
+  | {
+      readonly leg: number | null;
+      readonly back: boolean;
+      readonly at: string;
+    }
+  | undefined
 > {
-  const c = b.movement.factStorage!.fieldColumns;
+  const { businessPeriod, fieldColumns: c } = b.movement.factStorage!;
   const col = (name: string | undefined) => q(name ?? unavailable());
-  const { rows } = await client.query<{ out: string }>(
-    `SELECT DISTINCT m.${col(c.sourceId)}::text AS out FROM ${table(b.movement)} m
+  const { rows } = await client.query<{ out: string; at: Date }>(
+    `SELECT m.${col(c.sourceId)}::text AS out, max(m.${col(businessPeriod.effectiveAtColumn)}) AS at FROM ${table(b.movement)} m
       WHERE (m.tenant_id,m.environment_id,m.legal_entity_id)=($1,$2,$3) AND m.archived_at IS NULL
-        AND m.${col(c.sourceType)}='documentStock' AND m.${col(c.sourceId)}::text=ANY($4::text[])`,
+        AND m.${col(c.sourceType)}='documentStock' AND m.${col(c.sourceId)}::text=ANY($4::text[])
+      GROUP BY 1 ORDER BY 2`,
     [
       ctx.tenantId,
       ctx.environmentId,
@@ -272,7 +278,13 @@ export async function lastStockedLeg(
   );
   const stocked = new Set(rows.map((r) => r.out));
   const last = legs.findLast((l) => stocked.has(l.out));
-  return last && { leg: last.leg, back: stocked.has(last.back) };
+  return (
+    last && {
+      leg: last.leg,
+      back: stocked.has(last.back),
+      at: rows.at(-1)!.at.toISOString(),
+    }
+  );
 }
 
 /** The unit's own current declaration (its row is not locked here). */

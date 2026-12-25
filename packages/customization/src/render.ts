@@ -209,6 +209,7 @@ import { EARLY_START_EFFECTS } from './early-start-words.js';
 import {
   calendarMonthWords,
   combinationWords,
+  monthCountWords,
   PERCENTAGES_REMADE_WORDS,
   PRICE_REACHED_WORDS,
   PRICING_WINDOW_WORDS,
@@ -719,7 +720,7 @@ export function renderReleaseDiff(input: {
           (hasBillingPriceReached(plan)
             ? `${PRICE_REACHED_WORDS} ${PERCENTAGES_REMADE_WORDS} `
             : '') +
-          calendarMonthWords(plan, c)
+          [...calendarMonthWords(plan, c), ...monthCountWords(plan, c)]
             .map((sentence) => `${sentence} `)
             .join('') +
           `${added.lead} across ${offers} in ${plan.pricingWindow === 'serviceTerm' ? 'one continuous' : `each ${plan.pricingWindow === 'fourWeek' ? '4-week' : plan.pricingWindow}`} window. ${added.tail}` +

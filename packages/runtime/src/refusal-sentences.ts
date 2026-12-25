@@ -345,7 +345,7 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
     },
     'booking.stockTransferRequired': {
       sentence: (w) =>
-        `${w.unit} is stock, and this step would not have moved its stock. Nothing was changed. Use Hand over or Return on the booking.`,
+        `${w.unit} is stock, and this step would not have moved its stock. Nothing was changed. Open the booking again, then use Hand over or Return there.`,
       returnsToEntry: false,
     },
     'booking.stockLinkRemoved': {
@@ -382,8 +382,15 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
     },
     'booking.handedOverBefore': {
       sentence: (w) =>
-        `${w.unit} was handed over on this booking before, and that was taken back. It cannot be handed over on this booking a second time here. Nothing was changed. Cancel this booking and book it again.`,
+        `${w.unit} was handed over on this booking before, and that was taken back. It cannot be handed over on this booking a second time here. Nothing was changed. Somebody who may see the bookings of this ${w.owner} can hand it over again, as long as this app lets hand-overs be put right. Otherwise: Cancel this booking and book it again.`,
       returnsToEntry: false,
+    },
+    // HIRE-FAULTS-2: another record's move hands it over again, earlier.
+    'booking.outBeforeTakenBack': {
+      sentence: (w) =>
+        `${w.unit} was handed over on this booking before, and that was taken back. From here it cannot be handed over at an earlier time than that one. Nothing was changed. Use Hand over on the record that booked it: that takes the earlier time.`,
+      returnsToEntry: false,
+      ofStatedTime: true,
     },
     'booking.correctionNotLast': {
       sentence: (w) =>

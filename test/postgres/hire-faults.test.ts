@@ -1,0 +1,184 @@
+/**
+ * HIRE-FAULTS-2 (PROOF-2, HIRE S23): a hand-over that was taken back is
+ * recorded again after the agreed hours are over. The clock marks such a
+ * booking one step before the hand-over, whichever of the two comes first.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { FAULT_STEPS, lateHires } from '../helpers/hire-faults-world.js';
+import { HIRE, refusal } from '../helpers/proof-hire-stock.js';
+import { withProofWorld } from '../helpers/proof-world.js';
+
+test(
+  'taken back, and out again after the agreed end',
+  { timeout: 900_000 },
+  async (t) => {
+    await withProofWorld('hire-faults', FAULT_STEPS, async (w) => {
+      await w.books();
+      const alder = await w.party('Alder');
+      const birk = await w.party('Birk');
+      const s = await lateHires(w);
+      const { d } = s;
+      const holder = await (
+        await s.pumps()
+      ).booked(birk, (await s.pumps()).p1, d(1), d(2));
+      await w.publish(HIRE, holder.id, 'Hire rate', {
+        day: '90',
+        week: '330',
+        fourWeek: '840',
+      });
+
+      await t.test(
+        'S23 the clock marks it in the same press: 2/1, then 3/0 and 270.00',
+        async () => {
+          const y = await s.pumps();
+          const one = await y.booked(alder, y.p1);
+          const page = await s.takenBack(one);
+          assert.equal(await y.pieces(), '3/0');
+          assert.equal((await s.bookingOf(one.id)).state, 'confirmed');
+          await s.press(one, d(1), page);
+          assert.equal(await y.pieces(), '2/1');
+          assert.equal((await s.bookingOf(one.id)).state, 'inUse');
+          await s.back(one, d(4));
+          assert.equal(await y.pieces(), '3/0');
+          await s.billed(one, ['270.00']);
+        },
+      );
+
+      await t.test(
+        'the clock marked it before the page was read: rent from the time typed, 180.00',
+        async () => {
+          const y = await s.pumps();
+          const one = await y.booked(alder, y.p1);
+          await s.takenBack(one);
+          await s.sweep();
+          assert.equal((await s.bookingOf(one.id)).state, 'noShow');
+          await s.press(one, d(2), await s.read(one.id));
+          assert.equal(await y.pieces(), '2/1');
+          await s.back(one, d(4));
+          await s.billed(one, ['180.00']);
+        },
+      );
+
+      await t.test(
+        'the clock marked it between the page and the press: 2/1',
+        async () => {
+          const y = await s.pumps();
+          const one = await y.booked(alder, y.p1);
+          const page = await s.takenBack(one);
+          await s.sweep();
+          await s.press(one, d(1), page);
+          assert.equal(await y.pieces(), '2/1');
+        },
+      );
+
+      await t.test('taken back twice, out a third time: 2/1', async () => {
+        const y = await s.pumps();
+        const one = await y.booked(alder, y.p1);
+        await s.press(one, d(1), await s.takenBack(one));
+        await s.neverHappened(one.id);
+        assert.equal(await y.pieces(), '3/0');
+        await s.press(one, d(3), await s.read(one.id));
+        assert.equal(await y.pieces(), '2/1');
+        await s.back(one, d(4));
+        await s.billed(one, ['90.00']);
+      });
+
+      await t.test(
+        'exchanged after it was taken back: the other pump goes out',
+        async () => {
+          const y = await s.pumps();
+          const one = await y.booked(alder, y.p1, d(1), d(8));
+          await s.takenBack(one);
+          await one.step(
+            'exchange',
+            {
+              ...(await s.read(one.id)),
+              replacementResourceId: y.p2,
+              reason: 'It broke',
+            },
+            y.p2,
+          );
+          const page = await s.read(one.id);
+          await w.clock(d(9));
+          await s.press(one, d(3), page);
+          assert.equal(await y.pieces(), '2/1');
+          await s.back(one, d(4));
+          assert.equal(await y.pieces(), '3/0');
+          await s.billed(one, ['90.00']);
+          await w.clock(Date.now());
+        },
+      );
+
+      await t.test(
+        'really out before the time that was taken back: 270.00',
+        async () => {
+          for (const settled of [false, true]) {
+            const y = await s.pumps();
+            const one = await y.booked(alder, y.p1);
+            await s.takenBack(one, d(2));
+            if (settled) await s.sweep();
+            await s.press(one, d(1), await s.read(one.id));
+            assert.equal(await y.pieces(), '2/1');
+            await s.back(one, d(4));
+            assert.equal(await y.pieces(), '3/0');
+            await s.billed(one, ['270.00']);
+          }
+        },
+      );
+
+      await t.test('a job’s Delivered does the same: 2/1', async () => {
+        const y = await s.pumps();
+        const one = await y.booked(alder, y.p1);
+        await s.takenBack(one);
+        await s.delivered(one.id, d(1));
+        assert.equal(await y.pieces(), '2/1');
+      });
+
+      await t.test(
+        'a job’s Delivered before the time that was taken back',
+        async () => {
+          const y = await s.pumps();
+          const one = await y.booked(alder, y.p1);
+          await s.takenBack(one, d(2));
+          const review = await s.delivery(one.id, d(1));
+          assert.equal(review.grant, undefined, 'it asks for a yes');
+          assert.match(
+            JSON.stringify(review.review),
+            /booking\.outBeforeTakenBack/u,
+          );
+          assert.equal(await y.pieces(), '3/0');
+          await s.press(one, d(1), await s.read(one.id));
+          assert.equal(await y.pieces(), '2/1');
+        },
+      );
+
+      await t.test(
+        'refused, and nothing moves: outside the agreed hours, and while another hire had it',
+        async () => {
+          const y = await s.pumps();
+          const one = await y.booked(alder, y.p1);
+          const page = await s.takenBack(one);
+          assert.match(
+            await refusal(s.press(one, d(5), page)),
+            /booking\.invalidStart/u,
+          );
+          assert.equal(await y.pieces(), '3/0');
+          // Booked and out since, by the next customer.
+          await w.clock(d(9));
+          const other = await y.bookedNow(birk, y.p1, d(10), d(12));
+          await w.clock(d(10));
+          await other.out();
+          assert.match(
+            await refusal(s.press(one, d(1), page)),
+            /booking\.capacityTaken/u,
+          );
+          assert.equal(await y.pieces(), '2/1');
+          assert.notEqual((await s.bookingOf(one.id)).state, 'inUse');
+          await w.clock(Date.now());
+        },
+      );
+    });
+  },
+);
