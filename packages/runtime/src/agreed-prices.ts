@@ -365,6 +365,7 @@ async function mayReadSources(
   policy: CurrentPolicyGateway,
   view: RequestRuntimeView,
   { sources }: FormerStart,
+  companies: readonly string[],
 ): Promise<boolean> {
   const queries = rowsAt(view.projections.query.payload, 'queries');
   const reads = new Map<string, string>();
@@ -383,7 +384,7 @@ async function mayReadSources(
       return false;
     reads.set(read.permissionId, read.queryId);
   }
-  return holdsReads(policy, view, reads);
+  return holdsReads(policy, view, reads, companies);
 }
 
 /**
@@ -416,7 +417,7 @@ export async function fieldsWithheldFrom(
     const evidence = evidenceOf(rule).filter((id) => !hidden.has(id));
     if (
       namesField(named, new Set(evidence)) &&
-      !(await mayReadSources(policy, view, rule))
+      !(await mayReadSources(policy, view, rule, companies))
     )
       evidence.forEach((id) => hidden.add(id));
   }

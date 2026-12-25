@@ -217,6 +217,268 @@
           "expected": "Delta"
         }
       ]
+    },
+    {
+      "name": "read-scope-the-records-own-right",
+      "claim": "Which roles read a type is asked by the right to read its records, never by another read of it: a planner who sees only the calendar lifts nothing.",
+      "file": "packages/runtime/src/role-reads.ts",
+      "original": "  const read = pinnedRecordReadQuery(view, entityId);",
+      "replacement": "  const read = (view.projections.query.payload as unknown as { queries: { queryId: string; queryType: string; sourceEntityId: string; permissionId: string }[] }).queries.find((one) => one.queryType === 'get' && one.sourceEntityId === entityId);",
+      "test": {
+        "files": ["test/postgres/role-reads-approvals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-reads-approvals.test.ts",
+          "name": "who reads a type with a calendar is asked by the right to read its records",
+          "expected": "a planner lifts nothing"
+        }
+      ]
+    },
+    {
+      "name": "read-scope-request-asks-whose",
+      "claim": "Nobody asks for a move or a change of somebody else’s record: it answers as one that does not exist.",
+      "file": "packages/postgres-provider/src/move-approval-service.ts",
+      "original": "    if (this.mayTouch && !(await this.mayTouch(view, entityId, input.recordId)))",
+      "replacement": "    if (this.mayTouch && !input.recordId)",
+      "test": {
+        "files": ["test/postgres/role-reads-approvals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-reads-approvals.test.ts",
+          "name": "another person’s job and one that does not exist answer the same on every door",
+          "expected": "a move"
+        }
+      ]
+    },
+    {
+      "name": "read-scope-requests-of-others-unseen",
+      "claim": "A request on somebody else’s record is in no list and no history of this person, and they cannot decide it.",
+      "file": "packages/postgres-provider/src/move-approval-service.ts",
+      "original": "    const rows = found.filter(({ recordId }) => mine.get(recordId) !== false);",
+      "replacement": "    const rows = found.filter(({ recordId }) => mine.get(recordId) !== null);",
+      "test": {
+        "files": ["test/postgres/role-reads-approvals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-reads-approvals.test.ts",
+          "name": "another person’s job and one that does not exist answer the same on every door",
+          "expected": "the history"
+        }
+      ]
+    },
+    {
+      "name": "read-scope-proposal-of-a-hidden-field",
+      "claim": "A proposal that names a hidden field is refused with the words of a save, right or wrong.",
+      "file": "packages/postgres-provider/src/move-approval-service.ts",
+      "original": "      namesField(named, roleHiddenFieldIds(view)) &&",
+      "replacement": "      namesField(named, new Set<string>()) &&",
+      "test": {
+        "files": ["test/postgres/role-reads-approvals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-reads-approvals.test.ts",
+          "name": "a request tells no hidden value, and who does not see it cannot say yes",
+          "expected": "denied"
+        }
+      ]
+    },
+    {
+      "name": "read-scope-no-yes-to-the-unseen",
+      "claim": "Who does not see a value of a request cannot approve it.",
+      "file": "packages/postgres-provider/src/serving-gateways.ts",
+      "original": "        (await asRead(view, [item]))[0]?.withheldFieldIds",
+      "replacement": "        (await asRead(view, []))[0]?.withheldFieldIds",
+      "test": {
+        "files": ["test/postgres/role-reads-approvals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-reads-approvals.test.ts",
+          "name": "a request tells no hidden value, and who does not see it cannot say yes",
+          "expected": "valueHidden"
+        }
+      ]
+    },
+    {
+      "name": "read-scope-card-without-the-value",
+      "claim": "A hidden value is not in what the list and the history of requests return.",
+      "file": "packages/postgres-provider/src/serving-gateways.ts",
+      "original": "          ...withoutWithheldValues(request, withheld),",
+      "replacement": "          ...withoutWithheldValues(request, new Set(withheld.size ? [] : [''])),",
+      "test": {
+        "files": ["test/postgres/role-reads-approvals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-reads-approvals.test.ts",
+          "name": "a request tells no hidden value, and who does not see it cannot say yes",
+          "expected": "120"
+        }
+      ]
+    },
+    {
+      "name": "read-scope-own-by-the-index",
+      "claim": "The condition of own records is carried by the index of the link: the list of one person does not read the table of the company.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  if (!plan.parent) return `${at(plan.personColumn)} = ${person}`;",
+      "replacement": "  if (!plan.parent) return `(${at(plan.personColumn)} = ${person}) IS TRUE`;",
+      "test": {
+        "files": ["test/postgres/role-reads-approvals.test.ts"],
+        "namePattern": "100,000"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-reads-approvals.test.ts",
+          "name": "with 100,000 jobs of the company, his list and its count read his own alone",
+          "expected": "rows were read"
+        }
+      ]
+    },
+    {
+      "name": "read-scope-new-key-refused",
+      "claim": "A key of an action or a stage change that nobody has ruled on is refused beside both choices.",
+      "file": "packages/canonical-model/src/role-reads.ts",
+      "original": "(keys[one]?.[rule] ?? 'refused') === 'refused'",
+      "replacement": "(keys[one]?.[rule] ?? 'named') === 'refused'",
+      "test": {
+        "files": ["test/unit/role-reads.test.ts"],
+        "namePattern": "every key of an action"
+      },
+      "kills": [
+        {
+          "file": "test/unit/role-reads.test.ts",
+          "name": "every key of an action and of a stage change is ruled on, and a new one is refused",
+          "expected": "null"
+        }
+      ]
+    },
+    {
+      "name": "read-scope-step-reads-a-total",
+      "claim": "An automatic step that reads a total worked out from a hidden field, on another type, is refused.",
+      "file": "packages/canonical-model/src/role-reads.ts",
+      "original": "told.has(target(query.sourceEntity))",
+      "replacement": "target(query.sourceEntity) === entityId",
+      "test": {
+        "files": ["test/unit/role-reads.test.ts"],
+        "namePattern": "an automatic step that reads a total"
+      },
+      "kills": [
+        {
+          "file": "test/unit/role-reads.test.ts",
+          "name": "an automatic step that reads a total worked out from a hidden field is refused too",
+          "expected": "null"
+        }
+      ]
+    },
+    {
+      "name": "read-scope-tick-not-the-evidence",
+      "claim": "The tick shows the price and never the note of where it came from, which holds the cost and the mark-up.",
+      "file": "packages/canonical-model/src/role-reads.ts",
+      "original": "      from: [...from, value],",
+      "replacement": "      from: shown.has(value) ? [] : [...from, value],",
+      "test": {
+        "files": ["test/unit/role-reads.test.ts"],
+        "namePattern": "a price made of a cost"
+      },
+      "kills": [
+        {
+          "file": "test/unit/role-reads.test.ts",
+          "name": "a price made of a cost is shown by a tick, and the mark-up is hidden with the same change",
+          "expected": "comes_from"
+        }
+      ]
+    },
+    {
+      "name": "read-scope-tick-not-the-cost",
+      "claim": "A price that may be the cost itself, with no mark-up between, cannot be shown.",
+      "file": "packages/canonical-model/src/starting-value-schema.ts",
+      "original": "    ...(rule.bands ? [] : [rule.sourceFieldId]),",
+      "replacement": "    ...(rule.bands ? [] : []),",
+      "test": {
+        "files": ["test/unit/role-reads.test.ts"],
+        "namePattern": "only a price with a mark-up"
+      },
+      "kills": [
+        {
+          "file": "test/unit/role-reads.test.ts",
+          "name": "only a price with a mark-up between can be shown, and only while the mark-up is hidden",
+          "expected": "null"
+        }
+      ]
+    },
+    {
+      "name": "read-scope-tick-hides-the-mark-up",
+      "claim": "While a role is shown the price, it does not see the mark-up: with both it could work the cost out.",
+      "file": "packages/canonical-model/src/role-reads.ts",
+      "original": "  return markUp === undefined\n    ? null",
+      "replacement": "  return markUp !== null\n    ? null",
+      "test": {
+        "files": ["test/unit/role-reads.test.ts"],
+        "namePattern": "only a price with a mark-up"
+      },
+      "kills": [
+        {
+          "file": "test/unit/role-reads.test.ts",
+          "name": "only a price with a mark-up between can be shown, and only while the mark-up is hidden",
+          "expected": "null"
+        }
+      ]
+    },
+    {
+      "name": "read-scope-tick-of-its-role",
+      "claim": "A price is shown only through a role the company ticked it for.",
+      "file": "packages/runtime/src/role-reads.ts",
+      "original": "      if (!somewhere((roles) => !rolesShowPrice(ofType, fieldId, roles)))",
+      "replacement": "      if (!somewhere((roles) => !rolesShowPrice(ofType, fieldId, roles) && !roles.length))",
+      "test": {
+        "files": ["test/postgres/role-shown-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-shown-prices.test.ts",
+          "name": "another role is not shown it by this tick",
+          "expected": "32"
+        }
+      ]
+    },
+    {
+      "name": "read-scope-tick-on-own-records",
+      "claim": "A price shown on a role’s own records is not shown on everybody’s through another role.",
+      "file": "packages/runtime/src/role-reads.ts",
+      "original": "      (!own(role) || roles.every(own)),",
+      "replacement": "      (!own(role) || roles.some(own)),",
+      "test": {
+        "files": ["test/unit/role-reads.test.ts"],
+        "namePattern": "a price shown on the own records"
+      },
+      "kills": [
+        {
+          "file": "test/unit/role-reads.test.ts",
+          "name": "a price shown on the own records of one role is not shown on everybody’s through another",
+          "expected": "a clerk reads them all"
+        }
+      ]
+    },
+    {
+      "name": "read-scope-former-rule",
+      "claim": "A value that started from a hidden field stays hidden after the rule is taken off.",
+      "file": "packages/runtime/src/role-reads.ts",
+      "original": "  return entries.length && view.formerStarts\n",
+      "replacement": "  return entries.length && view.formerStarts?.length === 0\n",
+      "test": {
+        "files": ["test/postgres/role-hidden-starts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/role-hidden-starts.test.ts",
+          "name": "and stays so when the rule is taken off",
+          "expected": "custom_jobs_lines_selling_price"
+        }
+      ]
     }
   ]
 }

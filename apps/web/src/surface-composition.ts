@@ -298,7 +298,7 @@ import {
   approvalDeciderSentence,
   approvalFormOffered,
   APPROVAL_READ_CHANGE_SENTENCE,
-  APPROVAL_FIELD_HIDDEN_SENTENCE,
+  APPROVAL_VALUE_HIDDEN_SENTENCE,
   approvalReadSentence,
   type RecordApprovalGateway,
   type RecordApprovalRequest,
@@ -9033,8 +9033,8 @@ export function recordApprovalForm(
       ? request.readRefused === 'policy'
       : request.linkedSteps?.some(({ access }) => access === 'policy'));
   const buttons = `${
-    !request.valuesHidden && request.hiddenFromRole
-      ? `<p data-approval-field-hidden>${h(APPROVAL_FIELD_HIDDEN_SENTENCE)}</p>`
+    !request.valuesHidden && request.withheldFieldIds
+      ? `<p data-approval-value-hidden>${h(APPROVAL_VALUE_HIDDEN_SENTENCE)}</p>`
       : request.valuesHidden || stepRefusal
         ? `<p data-approval-read-required>${h(stepRefusal ?? approvalReadSentence(request, requesterMayDecide))}</p>${readChange ? `<p data-approval-read-change>${h(APPROVAL_READ_CHANGE_SENTENCE)}</p>` : ''}`
         : `<button name="decision" value="APPROVED">${replacement ? 'Replace approval' : 'Approve'}</button>`

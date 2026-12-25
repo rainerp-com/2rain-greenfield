@@ -26,6 +26,7 @@ import {
   ownJobs,
   permission,
   releaseWithGiving,
+  TASK,
   TECHNICIAN,
   VISIT,
   visitCalendar,
@@ -233,13 +234,13 @@ test('a request tells no hidden value, and who does not see it cannot say yes', 
     const form = recordApprovalForm([], card);
     assert.doesNotMatch(form, /value="APPROVED"/u);
     assert.match(form, /value="DECLINED"/u);
-    assert.match(form, /Somebody who may decide it and sees that field can/u);
+    assert.match(form, /Somebody who may decide it and sees that value can/u);
   }
   const decide = (decision: 'APPROVED' | 'DECLINED') =>
     w.approvals(w.ben, (gateway, view) =>
       gateway.decide(view, change, decision, 'Seen'),
     );
-  assert.equal(await decide('APPROVED'), 'fieldHidden');
+  assert.equal(await decide('APPROVED'), 'valueHidden');
   assert.equal(await decide('DECLINED'), 'decided');
   assert.equal(
     Number((await w.get(w.ana, JOB, w.mine))!.values[ESTIMATE]),
@@ -301,4 +302,69 @@ test('a saved job given to somebody else is gone from the sight of who gave it',
   assert.deepEqual(done.readBack?.values ?? {}, {});
   assert.equal(await w.get(w.ben, JOB, w.given), null);
   assert.ok(await w.get(w.ana, JOB, w.given));
+});
+
+test('with 100,000 jobs of the company, his list and its count read his own alone', async (t) => {
+  const w = await world();
+  const { rows } = await w.admin.query<{ table: string; columns: string }>(
+    `SELECT c.table_name AS table,
+            string_agg(quote_ident(c.column_name), ', ') FILTER (WHERE c.is_generated = 'NEVER') AS columns
+       FROM information_schema.columns c
+      WHERE c.table_schema = 'north_star_module' GROUP BY 1`,
+  );
+  // The table of the jobs is the one that holds this job under its own name.
+  let jobs = '';
+  let columns = '';
+  let id = '';
+  for (const { table, columns: all } of rows) {
+    const { rows: found } = await w.admin.query<{
+      row: Record<string, unknown>;
+    }>(
+      `SELECT to_jsonb(r) AS row FROM north_star_module."${table}" r
+        WHERE to_jsonb(r)::text LIKE '%' || $1 || '%' LIMIT 1`,
+      [w.hers],
+    );
+    const row = found[0]?.row ?? {};
+    const at = Object.entries(row).find(([, value]) => value === w.hers);
+    if (at && Object.values(row).includes('Bravo'))
+      [jobs, columns, id] = [table, all, at[0]];
+  }
+  assert.ok(jobs, 'the table of the jobs');
+  const client = await w.admin.connect();
+  try {
+    await client.query("SET session_replication_role = 'replica'");
+    await client.query(
+      `INSERT INTO north_star_module."${jobs}" (${columns})
+       SELECT ${columns.replace(id, 'gen_random_uuid()')}
+         FROM north_star_module."${jobs}", generate_series(1, 100000)
+        WHERE "${id}" = $1::uuid`,
+      [w.hers],
+    );
+    await client.query(`ANALYZE north_star_module."${jobs}"`);
+  } finally {
+    await client.query("SET session_replication_role = 'origin'");
+    client.release();
+  }
+  const read = async () => {
+    // A session that waits tells what it read after ten seconds.
+    await new Promise((done) => setTimeout(done, 12_000));
+    const { rows: seen } = await w.admin.query<{ read: string }>(
+      `SELECT seq_tup_read + idx_tup_fetch AS read FROM pg_stat_all_tables
+        WHERE schemaname = 'north_star_module' AND relname = $1`,
+      [jobs],
+    );
+    return Number(seen[0]!.read);
+  };
+  const before = await read();
+  const started = performance.now();
+  const all = await w.list(w.ben, JOB);
+  const took = performance.now() - started;
+  t.diagnostic(`his list: ${took.toFixed(0)} ms`);
+  const names = all.records.map((one) => one.values[field(`${JOB}_name`)]);
+  assert.ok(names.includes('Alpha') && !names.includes('Bravo'));
+  // Their lines ask whose the job is, in the same statement.
+  assert.equal((await w.list(w.ben, TASK)).records.length, 0);
+  const rowsRead = (await read()) - before;
+  t.diagnostic(`rows read of the table: ${String(rowsRead)}`);
+  assert.ok(rowsRead < 1_000, `${String(rowsRead)} rows were read`);
 });

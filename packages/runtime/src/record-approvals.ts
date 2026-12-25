@@ -74,7 +74,7 @@ export interface RecordApprovalRequest {
   readonly withheldFieldIds?: readonly string[];
   /**
    * READ-SCOPE-1: those of them that the company hides from a role of this
-   * reader. They cannot give the yes: applying it would write such a field.
+   * reader, so that the page can say so.
    */
   readonly hiddenFromRole?: readonly string[];
   /**
@@ -307,14 +307,16 @@ export interface RecordApprovalGateway {
     | 'linkedReadRequired'
     /** LOOKUP-KEEP-1: the change empties a value this person may not see. */
     | 'valueHidden'
-    /** READ-SCOPE-1: a field of the change is hidden from this person's role. */
-    | 'fieldHidden'
   >;
 }
 
-/** READ-SCOPE-1: said where Approve would stand, and when it is sent anyway. */
-export const APPROVAL_FIELD_HIDDEN_SENTENCE =
-  'A field that is not shown for your role is part of this request, so you cannot approve it. Somebody who may decide it and sees that field can.';
+/**
+ * Approving what you may not read defeats the approval (BATCH-250A), so whoever
+ * does not see one of the values cannot give the yes. Said where Approve would
+ * stand, and when it is sent anyway.
+ */
+export const APPROVAL_VALUE_HIDDEN_SENTENCE =
+  'This request changes a value that is not shown to you, so you cannot approve it. Somebody who may decide it and sees that value can.';
 
 /**
  * BATCH-250A (LABOUR-COST-1 review M2, ruling): whoever may not read a record

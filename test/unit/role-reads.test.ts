@@ -23,7 +23,10 @@ import {
   roleReadsOffers,
 } from '../../packages/customization/src/change-kinds/declare-role-reads.js';
 import { startsIn } from '../../packages/postgres-provider/src/former-starting-values.js';
-import { everyHeldRoleKept } from '../../packages/runtime/src/role-reads.js';
+import {
+  everyHeldRoleKept,
+  rolesShowPrice,
+} from '../../packages/runtime/src/role-reads.js';
 import { roleReadLines } from '../../packages/customization/src/role-read-words.js';
 import {
   bookMachines,
@@ -569,4 +572,32 @@ test('a role that something is kept from is taken off only after that is given b
     roleReadsProblem({ ...authored, staffRoles: all })!.rule,
     /Something of Machines is kept from the role “Technician”, or shown to it alone\. Give that back first/u,
   );
+});
+
+test('a price shown on the own records of one role is not shown on everybody’s through another', () => {
+  const own = {
+    kind: 'ownRecordsPlan',
+    entityId: entity(PARTS),
+    relationId: relation(`${JOBS}_technician`),
+  } as const;
+  const entry = (roleKey: string, more: object) => ({
+    roleKey,
+    entityId: entity(PARTS),
+    hiddenFieldIds: [],
+    own: null,
+    ...more,
+  });
+  const ofType = [
+    entry('technician', { own, shownFieldIds: [ITEM_PRICE] }),
+    entry('helper', { own }),
+    entry('foreman', { shownFieldIds: [ITEM_PRICE] }),
+  ];
+  const shows = (...roles: string[]) =>
+    rolesShowPrice(ofType, ITEM_PRICE, roles);
+  assert.equal(shows('technician'), true);
+  assert.equal(shows('technician', 'helper'), true);
+  assert.equal(shows('technician', 'clerk'), false, 'a clerk reads them all');
+  assert.equal(shows('clerk'), false);
+  assert.equal(shows('clerk', 'foreman'), true);
+  assert.equal(shows(), false);
 });

@@ -497,9 +497,7 @@ export function composeServingGateways(
       requests.map(withoutHiddenValues).map(async (request) => {
         const named = Object.keys(proposedValues(request));
         if (!named.length) return request;
-        // READ-SCOPE-1: judged in the company of the record; and a yes to a
-        // field the company hides from this person is refused as their own
-        // save of it would be, so none is offered.
+        // READ-SCOPE-1: judged in the company of the record.
         const companies = request.companyId ? [request.companyId] : [];
         const [withheld, hidden] = await Promise.all([
           fieldsWithheldFrom(policy, view, named, undefined, companies),
@@ -599,9 +597,9 @@ export function composeServingGateways(
             : 'readUnavailable';
       if (
         decision === 'APPROVED' &&
-        (await asRead(view, [item]))[0]?.hiddenFromRole
+        (await asRead(view, [item]))[0]?.withheldFieldIds
       )
-        return 'fieldHidden';
+        return 'valueHidden';
       if (item.kind === 'change' && decision === 'APPROVED') {
         const confirmed =
           parsePinnedOperationCatalog(view.projections.operation.payload).find(

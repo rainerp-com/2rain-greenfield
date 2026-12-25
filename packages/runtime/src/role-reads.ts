@@ -241,10 +241,28 @@ export async function fieldsHiddenFromRoles(
 }
 
 /**
- * The prices made of a cost that this person sees through a role the company
- * shows them to, wherever the read is about. A role that is shown them on its
- * own records only counts when the person reads no other records.
+ * Whether somebody with these roles, all of which read the type, is shown a
+ * price without its cost. A role that is shown it on its own records only
+ * counts when none of the others reads more than its own.
  */
+export function rolesShowPrice(
+  ofType: readonly CompiledRoleRead[],
+  fieldId: string,
+  roles: readonly string[],
+): boolean {
+  const own = (roleKey: string) =>
+    ofType.some((one) => one.roleKey === roleKey && one.own !== null);
+  return roles.some(
+    (role) =>
+      ofType.some(
+        (one) => one.roleKey === role && one.shownFieldIds?.includes(fieldId),
+      ) &&
+      (!own(role) || roles.every(own)),
+  );
+}
+
+/** The prices made of a cost that this person sees through a role the company
+ * shows them to, in every company the read is about. */
 export async function pricesShownToRoles(
   policy: CurrentPolicyGateway,
   view: RequestRuntimeView,
@@ -256,25 +274,12 @@ export async function pricesShownToRoles(
     entries.filter((one) => one.shownFieldIds).map((one) => one.entityId),
   )) {
     const ofType = entries.filter((one) => one.entityId === entityId);
-    const own = (roleKey: string) =>
-      ofType.some((one) => one.roleKey === roleKey && one.own !== null);
     const somewhere = await placesWhereRead(policy, view, entityId, companies);
     for (const fieldId of new Set(
       ofType.flatMap(({ shownFieldIds = [] }) => shownFieldIds),
-    )) {
-      const shows = (roleKey: string) =>
-        ofType.some(
-          (one) =>
-            one.roleKey === roleKey && one.shownFieldIds?.includes(fieldId),
-        );
-      const without = somewhere(
-        (roles) =>
-          !roles.some(
-            (role) => shows(role) && (!own(role) || roles.every(own)),
-          ),
-      );
-      if (!without) shown.add(fieldId);
-    }
+    ))
+      if (!somewhere((roles) => !rolesShowPrice(ofType, fieldId, roles)))
+        shown.add(fieldId);
   }
   return shown;
 }

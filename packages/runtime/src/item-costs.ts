@@ -119,6 +119,8 @@ export async function holdsReads(
   policy: CurrentPolicyGateway,
   view: RequestRuntimeView,
   reads: ReadonlyMap<string, string>,
+  /** READ-SCOPE-1: and in each of these, where any are named. */
+  within: readonly string[] = [],
 ): Promise<boolean> {
   let companies: readonly string[] | undefined;
   for (const [permissionId, queryId] of reads) {
@@ -139,7 +141,7 @@ export async function holdsReads(
     companies = companies?.filter((id) => here.includes(id)) ?? here;
     if (companies.length === 0) return false;
   }
-  return true;
+  return within.every((id) => companies?.includes(id) ?? true);
 }
 
 /**
