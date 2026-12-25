@@ -183,6 +183,7 @@ import { changeHistorySentences } from './change-kinds/declare-change-history.js
 import { reportChartOf } from '../../canonical-model/src/report-chart.js';
 import { budgetSentences } from './change-kinds/declare-budget.js';
 import { monthlyBooksSentences } from './change-kinds/declare-monthly-books.js';
+import { heldMoneySentences } from './change-kinds/declare-held-money.js';
 import { dueAgainChangeSentences } from './due-again-offers.js';
 import { firstPageSentences } from './first-page-words.js';
 import { numberingChangeSentences } from './own-numbering.js';
@@ -920,6 +921,12 @@ export function renderReleaseDiff(input: {
     lines.push(sentence);
   // BOOKS-MONTH-1: a part of the monthly books that comes or goes.
   for (const sentence of monthlyBooksSentences(
+    from as unknown as Json,
+    to as unknown as Json,
+  ))
+    lines.push(sentence);
+  // MONEY-ASKS-1: which held money is a part of the price.
+  for (const sentence of heldMoneySentences(
     from as unknown as Json,
     to as unknown as Json,
   ))

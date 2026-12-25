@@ -14,6 +14,7 @@ import { budgetKind } from './declare-budget.js';
 import { orderedCostKind } from './declare-ordered-cost.js';
 import { firstPageKind } from './declare-first-page.js';
 import { stepDeadlineKind } from './declare-step-deadline.js';
+import { heldMoneyKind } from './declare-held-money.js';
 import { changeHistoryKind } from './declare-change-history.js';
 import { buyingOrdersKind } from './declare-buying-orders.js';
 import { costPlanKind } from './declare-cost-plan.js';
@@ -44,6 +45,7 @@ export { budgetKind } from './declare-budget.js';
 export { orderedCostKind } from './declare-ordered-cost.js';
 export { firstPageKind } from './declare-first-page.js';
 export { stepDeadlineKind } from './declare-step-deadline.js';
+export { heldMoneyKind, heldMoneySentences } from './declare-held-money.js';
 export { changeHistoryKind } from './declare-change-history.js';
 export { buyingOrdersKind } from './declare-buying-orders.js';
 export { costPlanKind } from './declare-cost-plan.js';
@@ -104,6 +106,7 @@ export const CHANGE_KINDS = Object.freeze([
   orderedCostKind,
   firstPageKind,
   stepDeadlineKind,
+  heldMoneyKind,
 ] as const);
 
 export type DescribedChangeKind = (typeof CHANGE_KINDS)[number]['kind'];

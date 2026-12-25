@@ -91,6 +91,8 @@ import {
   withTrustedRequestRead,
 } from './request-context.js';
 import { pageBatchedRead, readingPage, rowRead } from './charge-page.js';
+import type { WaivedAsk } from '../../canonical-model/src/let-go.js';
+import { letGoLines, type LetGoLines } from './let-go.js';
 
 /** B7: the agreed band's commercial quantity is the record's own quantity
  * field (seats, desks, units) when the plan binds one, else 1. A missing or
@@ -358,6 +360,9 @@ export async function billingPlannedPrice(
   readonly parts: Readonly<Record<string, string>>;
   /** Its lines that stand on issued invoices. */
   readonly issued: readonly PlannedLine[];
+  /** MONEY-ASKS-1: what each line that was let go counts as billed; null
+   * where what its days cost now cannot be told. */
+  readonly waived: ReadonlyMap<string, bigint | null>;
 }> {
   const answer: PlannedAnswer = { issued: [] };
   await reviewService(pool, request, undefined, undefined, {
@@ -371,6 +376,7 @@ export async function billingPlannedPrice(
     currency: answer.currency,
     parts: answer.parts ?? {},
     issued: answer.issued,
+    waived: answer.waived ?? new Map(),
   };
 }
 type PlannedLine = BillingCoverage['lines'][number] & {
@@ -381,6 +387,7 @@ interface PlannedAnswer {
   parts?: Readonly<Record<string, string>>;
   currency?: string;
   issued: readonly PlannedLine[];
+  waived?: ReadonlyMap<string, bigint | null> | undefined;
 }
 
 async function reviewService(
@@ -393,6 +400,8 @@ async function reviewService(
   planned?: PlannedDates & {
     readonly answer: PlannedAnswer;
   },
+  /** MONEY-ASKS-1: only what the lines that were let go count as billed. */
+  waived?: WaivedAsk,
 ): Promise<BillingServiceReview> {
   {
     if (result.outcome !== 'exact' || !result.records.length)
@@ -699,6 +708,28 @@ async function reviewService(
         ...stored,
         lines: stored.lines.filter((l) => !ofEarlierBooking(l, planned.since)),
       };
+      const issued = billed.lines.filter(
+        (line) => line.issued && !line.released,
+      );
+      const letGo: LetGoLines = issued.length
+        ? await withTrustedRequestRead(
+            pool,
+            trustedContextForRequestRuntimeView(view),
+            (client) =>
+              letGoLines(
+                client,
+                issued.map((line) => line.lineId),
+              ),
+          )
+        : new Map();
+      const ask: WaivedAsk | undefined = letGo.size
+        ? {
+            lines: issued.map((line) => ({
+              ...line,
+              waived: letGo.has(line.lineId),
+            })),
+          }
+        : undefined;
       const { cents, parts } = await plannedPrice(
         { view, gateway },
         plan,
@@ -735,10 +766,10 @@ async function reviewService(
           : planned,
         pricesOfBilled(billed, customerId),
         startOfIssued(billed.lines),
+        ask,
       );
-      planned.answer.issued = billed.lines.filter(
-        (line) => line.issued && !line.released,
-      );
+      planned.answer.issued = issued;
+      planned.answer.waived = ask?.counted;
       planned.answer.currency = p.currency;
       planned.answer.cents = cents;
       planned.answer.parts = parts;
@@ -771,6 +802,7 @@ async function reviewService(
         ...(billedFrom && { billedFrom }),
         ...(issuedFrom !== undefined && { issuedFrom }),
         ...(comesTo.getStore() && { soFar: 'asked' as const }),
+        ...(waived && { waived }),
       });
       let side = sideOf(prior?.billedFrom);
       const reviewed = () =>
@@ -1022,6 +1054,8 @@ export interface ReviewSide {
   soFar?: 'asked' | TimeSoFar | null | undefined;
   /** PAUSE-RENT-1: the same with its pauses counted as use. */
   owedUnpaused?: OwedThrough | undefined;
+  /** MONEY-ASKS-1: asked for instead of a review, then the answer. */
+  waived?: WaivedAsk | undefined;
 }
 
 /** BILLING-G8: the billed record's cumulative readings. A pair with either
@@ -1297,6 +1331,7 @@ async function plannedPrice(
   { booked, use: planned }: Pick<PlannedDates, 'booked' | 'use'>,
   billed: ReturnType<typeof pricesOfBilled>,
   issuedFrom: string | undefined,
+  waived: WaivedAsk | undefined,
 ): Promise<{
   readonly cents: string;
   readonly parts: Readonly<Record<string, string>>;
@@ -1421,6 +1456,7 @@ async function plannedPrice(
   } = { until };
   reviewArrearsCharges(plan, evidence, use, {
     whole,
+    ...(waived && { waived }),
     ...(billed?.billedFrom && { billedFrom: billed.billedFrom }),
   });
   if (whole.cents === undefined) throw new Error('Unbound billing quote');

@@ -141,6 +141,11 @@ export const CAPABILITY_INSERTS: Readonly<Record<string, CapabilityInsertRow>> =
       'writes who sent an issued document to a platform table; the document itself is only locked and read',
       'none',
     ),
+    'northstar.openitem:capability.open_item_bill_again': one(
+      'none',
+      'writes to platform tables that the lines of a voided document are billed again; the document itself is only locked and read',
+      'none',
+    ),
     'northstar.openitem:capability.open_item_email': one(
       'none',
       'writes the approved email of a document to a platform table; the document itself is only locked and read',

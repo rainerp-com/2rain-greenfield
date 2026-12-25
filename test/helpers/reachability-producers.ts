@@ -430,6 +430,7 @@ export const reachabilityProducers = [
     'test/unit/taken-titles.test.ts',
     'test/unit/waiting-stock.test.ts',
     'test/unit/made-totals.test.ts',
+    'test/unit/declare-held-money-customize.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-6.test.ts',
@@ -526,6 +527,7 @@ export const reachabilityProducers = [
     'test/unit/direct-delivery.test.ts',
     'test/unit/cost-plan.test.ts',
     'test/unit/billed-moves.test.ts',
+    'test/unit/money-asks.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

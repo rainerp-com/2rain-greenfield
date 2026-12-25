@@ -29,6 +29,7 @@ import type { BudgetOffer } from './change-kinds/declare-budget.js';
 import type { OrderedCostOffer } from './change-kinds/declare-ordered-cost.js';
 import type { FirstPageOffer } from './change-kinds/declare-first-page.js';
 import type { StepDeadlineOffer } from './change-kinds/declare-step-deadline.js';
+import type { HeldMoneyOffer } from './change-kinds/declare-held-money.js';
 import type { ChangeHistoryOffer } from './change-kinds/declare-change-history.js';
 import type { BuyingOrdersOffer } from './change-kinds/declare-buying-orders.js';
 import type { OpeningBillsOffer } from './apply/opening-bills.js';
@@ -427,6 +428,7 @@ export interface CustomizationTargets {
   readonly orderedCostOffers?: readonly OrderedCostOffer[];
   readonly firstPageOffers?: readonly FirstPageOffer[];
   readonly stepDeadlineOffers?: readonly StepDeadlineOffer[];
+  readonly heldMoneyOffers?: readonly HeldMoneyOffer[];
   readonly changeHistoryOffers?: readonly ChangeHistoryOffer[];
   readonly buyingOrdersOffers?: readonly BuyingOrdersOffer[];
   readonly openingBillsOffers?: readonly OpeningBillsOffer[];

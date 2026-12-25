@@ -1,0 +1,392 @@
+{
+  "version": 1,
+  "packet": "MONEY-ASKS-1",
+  "entries": [
+    {
+      "name": "deposit-above-the-worth",
+      "claim": "A deposit of 10,000.01 for a job of 10,000.00 is not held.",
+      "file": "packages/postgres-provider/src/held-worth.ts",
+      "original": "  if (now > possible)\n",
+      "replacement": "  if (now > possible && !now)\n",
+      "test": {
+        "files": ["test/postgres/money-asks-deposit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "a deposit above what the job is worth is refused, with what is still possible",
+          "expected": "a deposit above the worth was held"
+        },
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "a deposit that was used on a bill of the job still counts",
+          "expected": "money used on a bill was forgotten"
+        },
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "work that a void left as not to be billed is worth nothing for a deposit",
+          "expected": "waived work was worth a deposit"
+        },
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "an extra linked to the job adds to what it is worth; one put away does not",
+          "expected": "comes to CAD 1,200"
+        },
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "two people hold for one job at once, for two customers: together never above it",
+          "expected": "both holds went through"
+        },
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "whoever may not read the prices is refused without a figure",
+          "expected": "You may not read all of those amounts"
+        },
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "the page of a hold says the same words, and the draft stays a draft",
+          "expected": "a hold above the worth was offered"
+        }
+      ]
+    },
+    {
+      "name": "second-deposit-over-the-sum",
+      "claim": "What is held already counts: 1,800.00 held leaves 8,200.00.",
+      "file": "packages/postgres-provider/src/held-worth.ts",
+      "original": "    for (const { total } of rows) held += units(total ?? '0');\n",
+      "replacement": "    for (const { total } of rows) void total;\n",
+      "test": {
+        "files": ["test/postgres/money-asks-deposit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "a deposit above what the job is worth is refused, with what is still possible",
+          "expected": "the first deposit was forgotten"
+        },
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "a deposit that was used on a bill of the job still counts",
+          "expected": "So nothing more"
+        },
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "two people hold for one job at once, for two customers: together never above it",
+          "expected": "both holds went through"
+        }
+      ]
+    },
+    {
+      "name": "used-deposit-forgotten",
+      "claim": "A deposit that is used on a bill of the job still counts: 1,800.00 used leaves 8,200.00.",
+      "file": "packages/postgres-provider/src/held-worth.ts",
+      "original": "  const used = await usedOnBills();\n",
+      "replacement": "  void usedOnBills;\n  const used = 0n;\n",
+      "test": {
+        "files": ["test/postgres/money-asks-deposit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "a deposit that was used on a bill of the job still counts",
+          "expected": "money used on a bill was forgotten"
+        }
+      ]
+    },
+    {
+      "name": "two-deposits-at-once",
+      "claim": "Two people who hold for one job at the same moment never pass its worth together: the second waits and counts the first.",
+      "file": "packages/postgres-provider/src/held-worth.ts",
+      "original": "  if (ask.lock)\n",
+      "replacement": "  if (ask.lock && !plan)\n",
+      "test": {
+        "files": ["test/postgres/money-asks-deposit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "two people hold for one job at once, for two customers: together never above it",
+          "expected": "a hold did not wait for the other"
+        }
+      ]
+    },
+    {
+      "name": "worth-told-without-the-right",
+      "claim": "Whoever may not read the prices of a job is not told them by a refused deposit.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "        sayFor([answer.refused], told)[0]!.text,\n",
+      "replacement": "        answer.refused.text,\n",
+      "test": {
+        "files": ["test/postgres/money-asks-deposit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "whoever may not read the prices is refused without a figure",
+          "expected": "You may not read all of those amounts"
+        }
+      ]
+    },
+    {
+      "name": "security-taken-for-a-payment",
+      "claim": "Where the company does not say that held money is a part of the price, 300.00 held for a repair of 150.00 is never refused.",
+      "file": "packages/postgres-provider/src/held-worth.ts",
+      "original": "  if (now > possible && !plan.partOfPrice) {\n",
+      "replacement": "  if (now > possible && !plan) {\n",
+      "test": {
+        "files": ["test/postgres/money-asks-hire.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-hire.test.ts",
+          "name": "held money above the price, where the design does not forbid it",
+          "expected": "openItem.holdAboveWorth"
+        }
+      ]
+    },
+    {
+      "name": "not-billed-again-billed",
+      "claim": "Work that a void left as not to be billed is billed by no button until it is taken back.",
+      "file": "db/migrations/0317_void_asks.sql",
+      "original": "    IF g.input#>>'{arguments,again}' = 'notBilled' THEN\n",
+      "replacement": "    IF false THEN\n",
+      "test": {
+        "files": ["test/postgres/money-asks-void.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-void.test.ts",
+          "name": "“Do not bill it again” holds at every button until it is taken back",
+          "expected": "work marked as not to be billed was billed"
+        },
+        {
+          "file": "test/postgres/money-asks-void.test.ts",
+          "name": "two people take it back at once: one does",
+          "expected": "billAgainNone"
+        },
+        {
+          "file": "test/postgres/money-asks-void.test.ts",
+          "name": "an invoice typed by hand has nothing to leave out",
+          "expected": "voidNothingDue"
+        },
+        {
+          "file": "test/postgres/money-asks-void.test.ts",
+          "name": "“Bill it again” is asked under the right to void, and refused without it",
+          "expected": "work marked as not to be billed was billed"
+        },
+        {
+          "file": "test/postgres/money-asks-void.test.ts",
+          "name": "clicked in a browser: void, not billed again, and taken back",
+          "expected": "Not to be billed"
+        }
+      ]
+    },
+    {
+      "name": "void-asks-no-choice",
+      "claim": "A void that makes work due again is not confirmed before a person says whether it is billed again.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "    if (!answer || (due.status !== 'none' && !answer.again))\n",
+      "replacement": "    if (!answer)\n",
+      "test": {
+        "files": ["test/postgres/money-asks-void.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-void.test.ts",
+          "name": "Void asks why, shows what becomes due line by line, and bills again",
+          "expected": "a void was offered without the answer"
+        }
+      ]
+    },
+    {
+      "name": "bill-again-by-another-right",
+      "claim": "“Bill it again” is asked under the right to void, no other.",
+      "file": "packages/runtime/src/bill-again-operations.ts",
+      "original": "        permissionId: voiding.permissionId,\n",
+      "replacement": "        permissionId: 'northstar.app:permission.party_read',\n",
+      "test": {
+        "files": ["test/unit/money-asks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/money-asks.test.ts",
+          "name": "“Bill it again” is derived for a customer invoice alone, under the right of its Void",
+          "expected": "another right may take a void back"
+        }
+      ]
+    },
+    {
+      "name": "void-words-to-another-company",
+      "claim": "Why a document was voided is not told to a reader of another company.",
+      "file": "db/migrations/0317_void_asks.sql",
+      "original": "      AND x.company_id = ANY(companies) AND x.record_id = ANY(records) $$;",
+      "replacement": "      AND x.record_id = ANY(records) $$;",
+      "test": {
+        "files": ["test/postgres/money-asks-void.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-void.test.ts",
+          "name": "“Bill it again” is asked under the right to void, and refused without it",
+          "expected": "another company read why it was voided"
+        }
+      ]
+    },
+    {
+      "name": "waived-time-given-back",
+      "claim": "Clocked time whose invoice was let go is nobody's to credit when it is corrected to less.",
+      "file": "packages/postgres-provider/src/docgen-time.ts",
+      "original": "        const free = settled.takes.filter(({ lineId }) => letGo.has(lineId));\n",
+      "replacement": "        const free = settled.takes.filter(() => false);\n",
+      "test": {
+        "files": ["test/postgres/money-asks-let-go-time.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-let-go-time.test.ts",
+          "name": "clocked time after \"do not bill it again\"",
+          "expected": "waived money is asked back"
+        }
+      ]
+    },
+    {
+      "name": "waived-goods-block-the-rest",
+      "claim": "Goods that came back of a bill that was let go do not hold back what was taken since: the database too.",
+      "file": "db/migrations/0317_void_asks.sql",
+      "original": "        AND NOT EXISTS (SELECT FROM north_star_internal.open_item_lines_let_go(ARRAY[c.line_id]))\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/money-asks-let-go-parts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-let-go-parts.test.ts",
+          "name": "goods that came back after \"do not bill it again\"",
+          "expected": "came back, and their bill still charges for them"
+        }
+      ]
+    },
+    {
+      "name": "waived-rent-by-hand",
+      "claim": "Rent that was let go is never asked for by hand after a correction.",
+      "file": "packages/canonical-model/src/charge-balance.ts",
+      "original": "  const left = owed - BigInt(b.letGo?.cents ?? '0');\n",
+      "replacement": "  const left = owed;\n",
+      "test": {
+        "files": [
+          "test/unit/money-asks.test.ts",
+          "test/postgres/money-asks-let-go-rent.test.ts"
+        ],
+        "namePattern": "^(?:rent corrected after \"do not bill it again\"|two months of 600\\.00, the first let go: nothing more is owed, and nothing by hand)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/money-asks.test.ts",
+          "name": "two months of 600.00, the first let go: nothing more is owed, and nothing by hand",
+          "expected": "even"
+        },
+        {
+          "file": "test/postgres/money-asks-let-go-rent.test.ts",
+          "name": "rent corrected after \"do not bill it again\"",
+          "expected": "waived rent is asked by hand"
+        }
+      ]
+    },
+    {
+      "name": "waived-days-cost-what-they-cost-now",
+      "claim": "Rent that was let go counts as billed for at most what its own days cost now, so down time in it is given back on no bill.",
+      "file": "packages/canonical-model/src/let-go.ts",
+      "original": "    return cost < 0n ? 0n : cost < billed ? cost : billed;\n",
+      "replacement": "    return billed;\n",
+      "test": {
+        "files": ["test/postgres/money-asks-let-go-rent.test.ts"],
+        "namePattern": "^down time inside a week that was let go is given back on no bill and no credit$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-let-go-rent.test.ts",
+          "name": "down time inside a week that was let go is given back on no bill and no credit",
+          "expected": "smaller by it"
+        }
+      ]
+    },
+    {
+      "name": "waived-work-worth-a-deposit",
+      "claim": "Work that a void left as not to be billed is worth nothing for a deposit.",
+      "file": "packages/postgres-provider/src/held-worth.ts",
+      "original": "  worth -= letGo;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/money-asks-deposit.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "work that a void left as not to be billed is worth nothing for a deposit",
+          "expected": "waived work was worth a deposit"
+        }
+      ]
+    },
+    {
+      "name": "above-the-price-unsaid",
+      "claim": "A hold above what its record bills is written down with both figures.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "        ...(above && { [HELD_ABOVE_WORTH]: above }),\n",
+      "replacement": "        ...(above && {}),\n",
+      "test": {
+        "files": ["test/postgres/money-asks-hire.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-hire.test.ts",
+          "name": "held money above the price, where the design does not forbid it",
+          "expected": "nothing was written down"
+        }
+      ]
+    },
+    {
+      "name": "a-wide-bill-forgets-the-waived-days",
+      "claim": "A bill that also corrects an earlier one is for the days it is printed for, so the waived week still counts for what its days cost when the bill after next is made.",
+      "file": "packages/canonical-model/src/let-go.ts",
+      "original": "    return own.length && daysWithin(own, [printed]) ? own : [printed];\n",
+      "replacement": "    return own.length ? own : [printed];\n",
+      "test": {
+        "files": [
+          "test/unit/money-asks.test.ts",
+          "test/postgres/money-asks-let-go-rent.test.ts"
+        ],
+        "namePattern": "^(?:down time inside a week that was let go is given back on no bill and no credit|a line that was let go counts for what its own days cost now, and never for more)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/money-asks.test.ts",
+          "name": "a line that was let go counts for what its own days cost now, and never for more",
+          "expected": "a wide bill hides what the waived days cost"
+        },
+        {
+          "file": "test/postgres/money-asks-let-go-rent.test.ts",
+          "name": "down time inside a week that was let go is given back on no bill and no credit",
+          "expected": "the waived days came off the bill after next"
+        }
+      ]
+    },
+    {
+      "name": "nothing-told-and-billed-all-the-same",
+      "claim": "Where nobody can tell what is left to bill beside a waived bill, nothing is drafted.",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "    const set = blocked ? ({ status: 'nothingDue' } as const) : asked;\n",
+      "replacement": "    const set = asked;\n",
+      "test": {
+        "files": ["test/postgres/money-asks-let-go-rent.test.ts"],
+        "namePattern": "^down time inside a week that was let go is given back on no bill and no credit$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/money-asks-let-go-rent.test.ts",
+          "name": "down time inside a week that was let go is given back on no bill and no credit",
+          "expected": "something was drafted although nobody can tell what is left"
+        }
+      ]
+    }
+  ]
+}

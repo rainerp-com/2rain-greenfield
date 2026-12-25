@@ -11,6 +11,7 @@ import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import { CanonicalIdSchema } from '../../canonical-model/src/schemas.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import { invoiceTypesOf } from './docgen-open-drafts.js';
+import { letGoLines } from './let-go.js';
 import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
@@ -158,6 +159,18 @@ const invoicedLines = async (
     )
   ).rows;
 
+/** MONEY-ASKS-1: every one of these lines stands on a voided invoice that left
+ * it as not to be billed. The record keeps them as billed, or it would be
+ * billed again by the way round; the way out is another one. */
+const allLetGo = async (
+  client: PoolClient,
+  lineIds: readonly string[],
+): Promise<boolean> =>
+  lineIds.length > 0 &&
+  (await letGoLines(client, lineIds)).size === new Set(lineIds).size;
+const LET_GO_WAY_OUT =
+  'Open that invoice and choose “Bill it again” first, or leave this as it is.';
+
 /** LOOKUP-KEEP-1: whether a live invoice line, drafted or issued, was made
  * from this record or line. */
 export const standsOnInvoice = async (
@@ -195,11 +208,19 @@ export async function requireNotInvoiced(
       locked.documents,
       rows.map((row) => row.line_id),
     ));
-  const refusal = issued
-    ? 'This line is on an issued invoice; void that invoice before changing it.'
-    : drafted
-      ? 'This line is on an open invoice; remove it from that invoice before changing it.'
-      : null;
+  const letGo =
+    issued &&
+    (await allLetGo(
+      client,
+      rows.flatMap((row) => (row.issued ? [row.line_id] : [])),
+    ));
+  const refusal = letGo
+    ? `This line is marked as not to be billed again, by the void of its invoice. ${LET_GO_WAY_OUT}`
+    : issued
+      ? 'This line is on an issued invoice; void that invoice before changing it.'
+      : drafted
+        ? 'This line is on an open invoice; remove it from that invoice before changing it.'
+        : null;
   if (refusal) throw refuse('DOCGEN_LINE_INVOICED', refusal);
 }
 
@@ -430,10 +451,18 @@ export async function invoiceNamed(
 const INVOICED = 'DOCGEN_LINE_INVOICED';
 const LEAVES = 'This record cannot leave the stage it was billed in';
 /** `named` is null for a person who may not open such invoices. */
-const invoicedWords = (what: string, named: readonly string[] | null) =>
-  named
-    ? `${what}: it is on ${named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named.at(-1)!}` : named[0]!}. Void ${named.length > 1 ? 'all of them' : 'that invoice'} first, or leave the record as it is and credit the invoice.`
-    : `${what}: it is on an issued invoice. Ask someone who may open invoices to void it first, or to credit it and leave the record as it is.`;
+const invoicedWords = (
+  what: string,
+  named: readonly string[] | null,
+  letGo: boolean,
+) =>
+  letGo
+    ? named
+      ? `${what}: ${named.map((one) => one.replace(/^issued /u, 'voided ')).join(' and ')} left it marked as not to be billed again. ${LET_GO_WAY_OUT}`
+      : `${what}: a voided invoice left it marked as not to be billed again. Ask someone who may void invoices to choose “Bill it again” there first, or leave this as it is.`
+    : named
+      ? `${what}: it is on ${named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named.at(-1)!}` : named[0]!}. Void ${named.length > 1 ? 'all of them' : 'that invoice'} first, or leave the record as it is and credit the invoice.`
+      : `${what}: it is on an issued invoice. Ask someone who may open invoices to void it first, or to credit it and leave the record as it is.`;
 
 export async function requireCollectedUnchanged(
   client: PoolClient,
@@ -467,14 +496,18 @@ export async function requireCollectedUnchanged(
     else if (write.stage && leavesBilled(collected, write.stage)) what = LEAVES;
     else return;
   }
+  const ids = issued.map((row) => row.line_id);
+  const letGo = await letGoLines(client, ids);
+  // One that is void already is not among those to void first.
+  const standing = ids.filter((id) => !letGo.has(id));
   const named = await invoiceNamed(
     client,
     storage,
     payloads,
-    issued.map((row) => row.line_id),
+    standing.length ? standing : ids,
     write,
   );
-  throw refuse(INVOICED, invoicedWords(what, named));
+  throw refuse(INVOICED, invoicedWords(what, named, !standing.length));
 }
 
 /**
@@ -490,7 +523,11 @@ export async function billedStageRefusal(
   const collected = collectedFrom(surfacePayload, null, move.entityId);
   if (!collected || !leavesBilled(collected, move)) return null;
   const lines = await invoicedLines(client, move.entityId, move.recordId);
-  return lines.some((row) => row.issued)
-    ? { code: INVOICED, message: invoicedWords(LEAVES, null) }
+  const issued = lines.flatMap((row) => (row.issued ? [row.line_id] : []));
+  return issued.length
+    ? {
+        code: INVOICED,
+        message: invoicedWords(LEAVES, null, await allLetGo(client, issued)),
+      }
     : null;
 }

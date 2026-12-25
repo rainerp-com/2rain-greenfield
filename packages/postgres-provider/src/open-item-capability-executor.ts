@@ -25,6 +25,10 @@ import {
   type OpenItemTypeBinding,
   type TARGET_ISSUE_BINDING_VERSION,
 } from '../../canonical-model/src/open-item.js';
+import {
+  isCustomerInvoice,
+  VoidArguments,
+} from '../../canonical-model/src/open-item-void.js';
 import { docgenLineNumberFieldId } from '../../canonical-model/src/document-generation.js';
 import {
   lineExemptions,
@@ -49,6 +53,7 @@ import {
   parsePinnedOperationCatalog,
   type SemanticOperationResultEnvelope,
 } from '../../runtime/src/semantic-operation-gateway.js';
+import { HELD_ABOVE_WORTH, heldWorth, heldWorthPlan } from './held-worth.js';
 import { writeOwnMove } from './record-holds.js';
 import { openingBillSentence } from './opening-bill-words.js';
 import {
@@ -710,7 +715,16 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       source = binding.item;
       readBackEntityId = binding.item.entityId;
     } else if (binding.bindingVersion === 'openItem.void/v1') {
-      if (Object.keys(args).length !== 0) return refused();
+      // MONEY-ASKS-1: why, and whether its lines are billed again. Nothing at
+      // all is a step of another press, which bills again as ever.
+      const said = VoidArguments.safeParse(args);
+      if (!said.success) return refused('openItem.voidInput');
+      if (
+        'again' in said.data &&
+        said.data.again === 'notBilled' &&
+        !isCustomerInvoice(binding.item)
+      )
+        return refused('openItem.voidNothingDue');
       source = binding.item;
       readBackEntityId = binding.item.entityId;
     } else if (binding.bindingVersion === 'openItem.unapply/v1') {
@@ -1202,13 +1216,20 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 binding.issue.item,
                 prepared.company,
               )
-            : !isOpenItemTargetIssue(binding) && isOpenItemIssue(binding)
-              ? await this.#unusedTold(
+            : isOpenItemTargetIssue(binding)
+              ? await readableRecordTypes(
                   request.view,
-                  binding.item,
+                  this.context.queryGateway,
                   prepared.company,
+                  this.#heldWorthPlan(request.view, binding)?.reads ?? [],
                 )
-              : new Set<string>();
+              : isOpenItemIssue(binding)
+                ? await this.#unusedTold(
+                    request.view,
+                    binding.item,
+                    prepared.company,
+                  )
+                : new Set<string>();
     const mutation = new PostgresTrustService(
       this.context.pool,
     ).executeIdempotentAcceptedMutation<{
@@ -1295,6 +1316,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 binding,
                 grant,
                 moves,
+                told,
               )
             : isOpenItemIssue(binding)
               ? await this.#issue(
@@ -1705,6 +1727,63 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       );
       if (found.rows.length) return refused(HOLD_NOT_VOIDED);
     }
+  }
+
+  /** MONEY-ASKS-1: what the records a hold is for are worth, by the release;
+   * undefined for a target issue that holds no money. */
+  #heldWorthPlan(
+    view: Execution['view'],
+    binding: Bound<typeof TARGET_ISSUE_BINDING_VERSION>,
+  ) {
+    return holdsMoney(binding)
+      ? (heldWorthPlan(
+          view,
+          this.context.projection(PROJECTION_FAMILY_IDS.storageTarget)
+            .payload as StorageTargetPayloadV1,
+          binding.issue.item.entityId,
+        ) ?? undefined)
+      : undefined;
+  }
+
+  /** What a review says of a hold beside what its record bills, in this
+   * person's words; refused above it where the design says that the money is a
+   * part of the price. `above`: every figure, to be written down with a hold
+   * that goes above it. Asked as the module's role. */
+  async #withinWorth(
+    client: PoolClient,
+    scope: { readonly tenantId: string; readonly environmentId: string },
+    plan: ReturnType<typeof heldWorthPlan> | undefined,
+    told: ReadonlySet<string>,
+    hold: {
+      readonly holdId: string;
+      readonly currency: string;
+      readonly amount: string;
+    },
+    lock: boolean,
+  ): Promise<{ readonly said: string; readonly above: string | null } | null> {
+    if (!plan) return null;
+    const answer = await heldWorth(
+      client,
+      this.context.projection(PROJECTION_FAMILY_IDS.storageTarget)
+        .payload as StorageTargetPayloadV1,
+      plan,
+      {
+        ...hold,
+        tenantId: scope.tenantId,
+        environmentId: scope.environmentId,
+        lock,
+      },
+    );
+    if (!answer) return null;
+    if (answer.refused)
+      return refusedInWords(
+        'openItem.holdAboveWorth',
+        sayFor([answer.refused], told)[0]!.text,
+      );
+    return {
+      said: sayFor([answer.said], told)[0]!.text,
+      above: answer.above,
+    };
   }
 
   /** Refused unless the item's stored applied equals its ledger's live sum. */
@@ -2287,6 +2366,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       | undefined;
     let goods: readonly PressSentence[] = [];
     const told = await this.#unusedTold(view, binding.item, company);
+    // MONEY-ASKS-1: a hold is compared with what its record is worth.
+    const worth = target && this.#heldWorthPlan(view, target);
+    const toldWorth = await readableRecordTypes(
+      view,
+      this.context.queryGateway,
+      company,
+      worth?.reads ?? [],
+    );
     // SUPPLIER-CREDIT-1: said after the review's own transaction, as the reader.
     let creditedGoods:
       { goods: CreditedGoods; currency: string; minorUnit: number } | undefined;
@@ -2588,6 +2675,17 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           if (available < amount) return refused('openItem.exceedsBalance');
           const number = visibleValues[fields.numberFieldId];
           detail += ` Apply ${currency} ${total} from ${String(number || credit.source)}. Available ${currency} ${decimal(available, scale)}. Remaining ${currency} ${decimal(available - amount, scale)}.`;
+          const said = await withModuleRuntimeRole(client, () =>
+            this.#withinWorth(
+              client,
+              context,
+              worth,
+              toldWorth,
+              { holdId: recordId, currency, amount: total },
+              false,
+            ),
+          );
+          if (said) detail += ` ${said.said}`;
         }
         return {
           input: {
@@ -3031,6 +3129,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     binding: Bound<typeof TARGET_ISSUE_BINDING_VERSION>,
     grant: string,
     moves: ItemMove[],
+    /** What this person may read of the amounts a hold is compared with. */
+    told: ReadonlySet<string>,
   ): Promise<Applied> {
     const end = prepared.source ?? refused();
     const { scale, states } = binding.issue.item;
@@ -3039,6 +3139,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const target = this.#storage.item(binding.issue.item);
     const source = this.#storage.item(binding.apply.source);
     const sourceStates = binding.apply.source.states;
+    /** MONEY-ASKS-1: the figures of a hold above what its record bills. */
+    let above: string | null | undefined;
     await withModuleRuntimeRole(client, async () => {
       const counterparty = await this.#counterparty(
         client,
@@ -3095,6 +3197,22 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       );
       if (available === null) return refused('openItem.figureMissing');
       if (available < total) return refused('openItem.exceedsBalance');
+      // MONEY-ASKS-1: the last lock before the books: of two holds for one
+      // record, the second counts the first.
+      above = (
+        await this.#withinWorth(
+          client,
+          request.context,
+          this.#heldWorthPlan(request.view, binding),
+          told,
+          {
+            holdId: prepared.recordId,
+            currency,
+            amount: decimal(total, scale),
+          },
+          true,
+        )
+      )?.above;
     });
     // The target always posts: a plan that would write no entry (books not
     // started, or a zero total) refuses, and the plan must be the one the
@@ -3178,6 +3296,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         ...applied.metadata,
         source: end.recordId,
         sourceRevision: String(applied.revision),
+        ...(above && { [HELD_ABOVE_WORTH]: above }),
       },
     };
   }
@@ -4144,8 +4263,23 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     // A voided item's supplied lines are released (their supplier bills that
     // coverage again on current evidence, BILLING-1 s3b), as the serving
     // role: a refusal below rolls this back with the void.
-    const release = () =>
-      client
+    const release = async () => {
+      // MONEY-ASKS-1: its stage is the reason, before what stands on it.
+      if (prepared.arguments.again === 'notBilled') {
+        const { rows } = await withModuleRuntimeRole(client, () =>
+          client.query<{ state: string }>(
+            `SELECT ${item.column(binding.item.stateFieldId)}::text AS state FROM ${item.table}
+              WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+            [
+              request.context.tenantId,
+              request.context.environmentId,
+              prepared.recordId,
+            ],
+          ),
+        );
+        if (rows[0]?.state === states.void) return refused('openItem.notOpen');
+      }
+      return client
         .query('SELECT platform.open_item_mark_supplied($1,$2,NULL)', [
           grant,
           prepared.recordId,
@@ -4154,8 +4288,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           // BILL-TAKEN-1: something was billed in place of what it credited.
           const sentence = supplyRefusalSentence(error);
           if (sentence) return refused(sentence);
+          if (
+            error instanceof Error &&
+            error.message === 'openItem.voidNothingDue'
+          )
+            return refused(error.message);
           throw error;
         });
+    };
     // A credit note takes the order lines' locks after its customer's, as its
     // issue does; any other void releases first, as before.
     const credits = binding.item.credits !== undefined;
@@ -4283,7 +4423,22 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       binding.item.entityId,
       prepared.recordId,
     ]);
-    return applied;
+    // MONEY-ASKS-1: the words the person confirmed, kept beside the document.
+    await client.query('SELECT platform.open_item_note_void($1,$2)', [
+      grant,
+      prepared.recordId,
+    ]);
+    const { reason, again } = prepared.arguments;
+    return typeof reason === 'string'
+      ? {
+          ...applied,
+          metadata: {
+            ...applied.metadata,
+            reason,
+            again: again === 'notBilled' ? 'notBilled' : 'bill',
+          },
+        }
+      : applied;
   }
 
   /**

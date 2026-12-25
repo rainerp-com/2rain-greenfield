@@ -96,6 +96,12 @@ export interface OpenItemDeclaration {
    * for a record, is not.
    */
   readonly sending?: 'marked' | 'notMarked' | undefined;
+  /**
+   * MONEY-ASKS-1 (opt-in): the company says that this held money is a part of
+   * the price of the record it is held for, so more than the price is refused.
+   * Absent, both figures are shown and nothing is refused.
+   */
+  readonly heldAs?: 'partOfPrice' | undefined;
 }
 
 export interface OpenItemApplicationDeclaration {
@@ -249,6 +255,7 @@ export function openItemSchemas(canonicalId: z.ZodType<string>) {
       })
       .optional(),
     sending: z.enum(['marked', 'notMarked']).optional(),
+    heldAs: z.literal('partOfPrice').optional(),
   });
   const application: z.ZodType<OpenItemApplicationDeclaration> = z.strictObject(
     {

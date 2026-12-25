@@ -856,7 +856,8 @@ export async function task(
 
 /** One move of the record on screen, reviewed and confirmed. */
 export async function move(o: OwnerClicks, label: string) {
-  await o.press(label);
+  if (label === 'Void') await o.pressVoid('Entered by mistake');
+  else await o.press(label);
   await o.press('Confirm ' + label);
   assert.match(await o.text(), new RegExp(label + ' complete\\.', 'u'));
 }

@@ -1,5 +1,6 @@
 import { DOCUMENT_EMAIL_REFUSALS } from '../../canonical-model/src/document-email.js';
 import { DOCUMENT_SEND_REFUSALS } from '../../canonical-model/src/document-send.js';
+import { VOID_REFUSALS } from '../../canonical-model/src/open-item-void.js';
 import {
   BOOKING_OWNER_CANCELLED,
   CANCEL_EFFECT_SENTENCES,
@@ -240,7 +241,7 @@ export const BOOKING_REFUSALS: Readonly<Record<string, RefusalRow>> =
     },
     'booking.stopInvoiced': {
       sentence: () =>
-        'An issued invoice has settled time after that already, so the charge cannot start again from then. Choose the moment that invoice was issued, or the day it ends if that was earlier, and bill the time before by hand. Nothing was changed.',
+        'An issued invoice has settled time after that already, so the charge cannot start again from then. Choose the moment that invoice was issued, or the day it ends if that was earlier, and bill the time before by hand. If that invoice was voided and its lines left as not to be billed, press “Bill it again” on it first. Nothing was changed.',
       returnsToEntry: false,
       ofStatedTime: true,
     },
@@ -637,7 +638,10 @@ export function personFacingRefusal(
     );
     return found ? { code, sentence: found.sentence, details } : null;
   }
-  const send = DOCUMENT_SEND_REFUSALS[code] ?? DOCUMENT_EMAIL_REFUSALS[code];
+  const send =
+    DOCUMENT_SEND_REFUSALS[code] ??
+    DOCUMENT_EMAIL_REFUSALS[code] ??
+    VOID_REFUSALS[code];
   return send ? { code, sentence: send, details } : null;
 }
 

@@ -100,6 +100,12 @@ import {
   draftsAll,
 } from '../../canonical-model/src/charge-balance.js';
 import {
+  WAIVED_UNTOLD,
+  type LetGoLine,
+  type WaivedAsk,
+} from '../../canonical-model/src/let-go.js';
+import { letGoLines } from './let-go.js';
+import {
   chargeBalance,
   correctedUse,
   datesCorrected,
@@ -1137,14 +1143,61 @@ export async function reviewChargeBinding(
       };
     }),
   };
-  const coverage: BillingCoverage = {
+  const pinned: BillingCoverage = {
     ...kept,
     termPins: usablePins(kept, current, first.evidence.tables),
   };
+  const customerId = first.evidence.customerId;
+  /** MONEY-ASKS-1: which issued lines a void left as not to be billed. They
+   * count as billed for what their own days cost now, never for more: that is
+   * nobody's to give back, on no bill and on no credit. Where that cannot be
+   * told they count nothing: what the other bills are too high is then sure,
+   * and what is left to bill is not, so none of it is drafted (`untold`). */
+  const issuedNow = stored.lines.filter((l) => l.issued && !l.released);
+  const letGo = issuedNow.length
+    ? await o.onClient((client) =>
+        letGoLines(
+          client,
+          issuedNow.map((l) => l.lineId),
+        ),
+      )
+    : new Map<string, LetGoLine>();
+  const waived: WaivedAsk | undefined = letGo.size
+    ? {
+        lines: liveCoverage(pinned, current).live.map((line) => ({
+          ...line,
+          waived: letGo.has(line.lineId),
+        })),
+      }
+    : undefined;
+  if (waived)
+    await billingServiceReview(
+      o.pool,
+      reviewRequest,
+      coverageEvidence(pinned, current, first.evidence.anchor, customerId),
+      issuedFrom,
+      undefined,
+      waived,
+    );
+  const countsAs = (line: BillingCoverageLine) => {
+    const now = waived?.counted?.get(line.lineId);
+    return now === undefined ? line.cents : String(now ?? 0n);
+  };
+  const coverage: BillingCoverage = waived
+    ? {
+        ...pinned,
+        lines: pinned.lines.map((line) => ({ ...line, cents: countsAs(line) })),
+      }
+    : pinned;
+  const untold = [...(waived?.counted?.values() ?? [])].includes(null);
+  const waivedLess = pinned.lines.flatMap((line) =>
+    countsAs(line) === line.cents || waived?.counted?.get(line.lineId) === null
+      ? []
+      : (letGo.get(line.lineId) ?? []),
+  );
   // Before any "nothing due": BATCH-251L B1.
   if (unaccountedLines(liveCoverage(coverage, current).live, plan).length)
     throw versionUnknown(plan.id);
-  const customerId = first.evidence.customerId;
   const storedIds = new Set(stored.lines.map((line) => line.lineId));
   const digest = billingPlanDigest(plan);
   const presses: ReadonlySet<string> = new Set(
@@ -1241,6 +1294,7 @@ export async function reviewChargeBinding(
       notBilledAgain(
         stored.lines.filter((l) => l.issued && !l.released),
         credits,
+        letGo,
       ),
       () =>
         billingPlannedPrice(o.pool, reviewRequest, {
@@ -1323,7 +1377,13 @@ export async function reviewChargeBinding(
       unused &&
       unusedTimeCredits(
         unused.over,
-        aheadLines(liveCoverage(coverage, current).live, stored.lines, ahead!),
+        aheadLines(
+          liveCoverage(coverage, current).live.filter(
+            (line) => !letGo.has(line.lineId),
+          ),
+          stored.lines,
+          ahead!,
+        ),
       );
     const over =
       overBilled || unused ? [] : tooHighAtTheEnd(reviewed.evidence, due);
@@ -1363,7 +1423,7 @@ export async function reviewChargeBinding(
         (overBilled?.goesOn ? overBilled.ended : overBilled?.cents) ?? '0',
       );
     const paused = !!reviewed.notCharged?.pauses.length;
-    const set = chargeSetOf(
+    const asked = chargeSetOf(
       due?.quote.lines ?? [],
       closed,
       coverage,
@@ -1375,6 +1435,9 @@ export async function reviewChargeBinding(
       },
       settled || waits || overBilled !== undefined,
     );
+    // MONEY-ASKS-1: more is left to bill, or it is the waived days: not told.
+    const blocked = untold && asked.status === 'draft' && !!asked.lines.length;
+    const set = blocked ? ({ status: 'nothingDue' } as const) : asked;
     if (set.status === 'refused') refused('billing.negativeDifference');
     const quantity = reviewed.evidence.bands[0]?.quantity;
     const again = invoicedForOther(plan, coverage, set, quantity);
@@ -1446,7 +1509,11 @@ export async function reviewChargeBinding(
               })
             : undefined),
       unused: unused && { ...unused, ...back! },
-      byHand: correction.said.join(' ') || undefined,
+      /** MONEY-ASKS-1: lines that were let go whose days cost less now. */
+      waivedLess,
+      byHand:
+        [...correction.said, ...(blocked ? [WAIVED_UNTOLD] : [])].join(' ') ||
+        undefined,
       creditDrafts: correction.creditDrafts,
       chargedAgain: chargedAgain(set.status === 'draft' ? set.lines : []),
       /** The same of each draft that stands, for the list that shows it. */
@@ -1468,7 +1535,7 @@ export async function reviewChargeBinding(
         }),
       ),
       /** There is something to do that is no charge. */
-      toDo: !!(correction.tooMuch ?? correction.said.length),
+      toDo: blocked || !!(correction.tooMuch ?? correction.said.length),
       /** The issued lines of an earlier booking of this record. */
       earlier: new Set(earlier.map((line) => line.lineId)),
       /** PAUSE-RENT-1: a credit beside down time, which no bill counts; after a
