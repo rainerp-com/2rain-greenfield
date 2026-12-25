@@ -901,7 +901,7 @@ async function run(
   );
 
   await t.test(
-    'SALES-TAX-T5: a proof of the customer on a type without posting, beside a line exemption, and on a typed credit',
+    'SALES-TAX-T5: a proof of the customer on a type without posting, beside a line exemption, and not on a typed credit',
     async () => {
       const proof = randomUUID();
       await pool.query(
@@ -928,14 +928,14 @@ async function run(
             [entityId, recordId],
           )
         ).rows.map((row) => row.shown);
-      const reviewed = (id: string) =>
+      const reviewed = (id: string, kind = 'fee_note') =>
         runtime.entry.run(
           { headers: { cookie: 'northstar-demo-actor=manager' } },
           async (view) =>
             (
               await runtime.operationGateway.prepareIssueConfirmation(
                 view,
-                `${NS}operation.custom_fee_note_action_issue`,
+                `${NS}operation.custom_${kind}_action_issue`,
                 id,
                 COMPANY,
               )
@@ -969,7 +969,8 @@ async function run(
         'line: Kept whole ca-bc.pst',
         'party: Paper 31 ca-bc.pst',
       ]);
-      // A credit without an invoice: the proof of the tax date typed on it.
+      // A credit without an invoice keeps the tax of its codes; the person is
+      // told of the proof and decides.
       const made = await world.invoke('custom_credit_note_create', {
         recordId: randomUUID(),
         legalEntityId: COMPANY,
@@ -995,7 +996,20 @@ async function run(
         relations: { [CREDIT_LINES_PARENT]: creditId },
       });
       assert.equal(added.outcome, 'succeeded', JSON.stringify(added));
-      assert.equal(await issue('credit_note', creditId, '10.61'), 'succeeded');
+      assert.match(
+        await reviewed(creditId, 'credit_note'),
+        /^Total CAD 11\.32\. .*This customer has a proof for ca-bc\.pst from 2026-03-01: “Paper 31”\..*type a code without it\./u,
+        'the review of a typed credit does not say that there is a proof',
+      );
+      assert.equal(
+        await issue('credit_note', creditId, '11.32'),
+        'succeeded',
+        'a typed credit followed the proof of today',
+      );
+      assert.deepEqual(await why(CREDIT, creditId), [
+        'charged ca-bc.pst',
+        'charged ca.gst',
+      ]);
     },
   );
 

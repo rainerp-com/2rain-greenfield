@@ -346,7 +346,7 @@
       "kills": [
         {
           "file": "test/postgres/document-tax-issue.test.ts",
-          "name": "SALES-TAX-T5: a proof of the customer on a type without posting, beside a line exemption, and on a typed credit",
+          "name": "SALES-TAX-T5: a proof of the customer on a type without posting, beside a line exemption, and not on a typed credit",
           "expected": "the review of a type without posting leaves out the proof"
         }
       ]
@@ -506,6 +506,116 @@
           "file": "test/unit/tax-proofs.test.ts",
           "name": "two proofs for one tax never share a day; the next one starts the day after",
           "expected": "it was taken"
+        }
+      ]
+    },
+    {
+      "name": "t5-the-post-asks",
+      "claim": "The post itself asks for the proofs behind the stored evidence.",
+      "file": "db/migrations/0304_tax_customer_proofs.sql",
+      "original": "    IF NOT tax ? 'fromInvoice' THEN PERFORM north_star_internal.tax_require_proofs(assessment,item,storage,facts->'lines'); END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/sales-tax-proofs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "evidence that changes between the assessment and the books is refused",
+          "expected": "the books took a reason that no proof gives"
+        }
+      ]
+    },
+    {
+      "name": "t5-credit-keeps-its-codes",
+      "claim": "A credit that names no invoice follows no proof.",
+      "file": "db/migrations/0304_tax_customer_proofs.sql",
+      "original": "WHERE item->>'side' = 'debit' AND (p->>'counts')::boolean",
+      "replacement": "WHERE (p->>'counts')::boolean",
+      "test": {
+        "files": ["test/postgres/document-tax-issue.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-tax-issue.test.ts",
+          "name": "SALES-TAX-T5: a proof of the customer on a type without posting, beside a line exemption, and not on a typed credit",
+          "expected": "does not say that there is a proof|followed the proof of today"
+        }
+      ]
+    },
+    {
+      "name": "t5-credit-is-told",
+      "claim": "The review of a credit that names no invoice says that there is a proof.",
+      "file": "packages/postgres-provider/src/tax-proofs.ts",
+      "original": "  if (credit) return creditWords(proofs.filter((one) => one.counts));",
+      "replacement": "  if (credit) return '';",
+      "test": {
+        "files": [
+          "test/postgres/document-tax-issue.test.ts",
+          "test/unit/tax-proofs.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-tax-issue.test.ts",
+          "name": "SALES-TAX-T5: a proof of the customer on a type without posting, beside a line exemption, and not on a typed credit",
+          "expected": "the review of a typed credit does not say that there is a proof"
+        },
+        {
+          "file": "test/unit/tax-proofs.test.ts",
+          "name": "a credit that names no invoice: the person is told of the proof and decides",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "t5-sign-the-paper-lacks",
+      "claim": "A sign that the paper cannot print is refused when the proof is entered.",
+      "file": "apps/web/src/tax-settings.ts",
+      "original": "  const sign = unprintableInPdf(proof);",
+      "replacement": "  const sign = null as string | null;",
+      "test": {
+        "files": ["test/unit/tax-proofs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/tax-proofs.test.ts",
+          "name": "a sign the paper cannot print is refused when the proof is entered",
+          "expected": "it was taken"
+        }
+      ]
+    },
+    {
+      "name": "t5-other-reason-asked-again",
+      "claim": "The yes covers the reason, not only the total.",
+      "file": "db/migrations/0304_tax_customer_proofs.sql",
+      "original": "  IF followed = '[]' THEN RETURN plan; END IF;",
+      "replacement": "  IF true THEN RETURN plan; END IF;",
+      "test": {
+        "files": ["test/postgres/sales-tax-proofs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "another reason at the same total between the review and the yes is asked again",
+          "expected": "a bill was issued with a reason nobody looked at"
+        }
+      ]
+    },
+    {
+      "name": "t5-draft-only-for-its-readers",
+      "claim": "The proof on a draft is told only to who may read that draft.",
+      "file": "db/migrations/0304_tax_customer_proofs.sql",
+      "original": "     OR NOT north_star_internal.ledger_may(company, reading->>'permissionId', reading->>'sourceEntityId') THEN RETURN NULL; END IF;\n  RETURN north_star_internal.tax_item_proofs(",
+      "replacement": "     THEN RETURN NULL; END IF;\n  RETURN north_star_internal.tax_item_proofs(",
+      "test": {
+        "files": ["test/postgres/sales-tax-proofs-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-proofs-clicks.test.ts",
+          "name": "whoever may keep one company’s tax numbers enters and reads its proofs, and no other company’s",
+          "expected": "the proof of a customer was told on a bill this person may not read"
         }
       ]
     }

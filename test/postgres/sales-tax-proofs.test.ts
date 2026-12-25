@@ -306,6 +306,58 @@ test('SALES-TAX-T5 proofs', { timeout: 900_000 }, async (t) => {
           ]);
         },
       );
+      await t.test(
+        'another reason at the same total between the review and the yes is asked again',
+        async () => {
+          const { party, proof } = await proven('Swapped Works');
+          const { invoice } = await tax.byHand(party, DAY, one());
+          const { confirm, said } = await tax.press(INVOICE, invoice);
+          assert.match(said, /“Paper 4471”/u);
+          await proofs.end(proof, '2020-01-01');
+          await proofs.enter(party, { proof: 'Paper 5' });
+          const { html } = await confirm();
+          assert.deepEqual(
+            await tax.entries(invoice),
+            [],
+            'a bill was issued with a reason nobody looked at',
+          );
+          assert.match(words(html), /Tax B is not charged: “Paper 5”\./u);
+          assert.equal((await issue(INVOICE, invoice)).total, '110.00');
+        },
+      );
+      await t.test(
+        'evidence that changes between the assessment and the books is refused',
+        async () => {
+          const { party } = await proven('Altered Works');
+          const { invoice, lines } = await tax.byHand(party, DAY, one());
+          await pool.query(
+            `CREATE FUNCTION public.t5_other_reason() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+               NEW.exemption_reason := 'Other'; RETURN NEW; END $$`,
+          );
+          await pool.query(
+            `CREATE TRIGGER t5_other_reason BEFORE INSERT ON platform.document_tax_line_components
+               FOR EACH ROW WHEN (NEW.exemption_scope = 'party') EXECUTE FUNCTION public.t5_other_reason()`,
+          );
+          try {
+            const ended = await tax.issue(INVOICE, invoice, lines).then(
+              () => 'issued',
+              () => 'refused',
+            );
+            assert.equal(
+              ended,
+              'refused',
+              'the books took a reason that no proof gives',
+            );
+            assert.deepEqual(await tax.entries(invoice), []);
+          } finally {
+            await pool.query(
+              'DROP TRIGGER t5_other_reason ON platform.document_tax_line_components',
+            );
+            await pool.query('DROP FUNCTION public.t5_other_reason()');
+          }
+          assert.equal((await issue(INVOICE, invoice)).total, '110.00');
+        },
+      );
       await t.test('the books ask the stored evidence again', async () => {
         const { party, proof } = await proven('Asked Works');
         const on = await bill(party);
