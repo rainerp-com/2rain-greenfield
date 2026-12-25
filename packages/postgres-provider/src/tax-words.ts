@@ -55,6 +55,10 @@ const WORDS: Readonly<Record<string, (detail: string) => string>> =
       'Check the tax code: a short code in capital letters and digits, a name, and a start day.',
     'tax.invalidComponent': () =>
       'Check the taxes: each needs a name, a place, a rate and the share claimed back, both from 0 to 100.',
+    'tax.invalidRule': () =>
+      'Check the rule: the kind of line, a place, a first day, and a tax code or “no answer”.',
+    'tax.ruleCodeUnknown': () =>
+      'This tax code is not in the list, or it is no longer used. Choose another one.',
     'tax.invalidPlace': () => 'Enter a name for the place.',
     'tax.invalidRegistration': () =>
       'Check the tax number: a number, a place and a first day, and a last day after it if there is one.',

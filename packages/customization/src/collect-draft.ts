@@ -1,3 +1,4 @@
+import { taxLineFieldIds } from '../../canonical-model/src/document-tax.js';
 import {
   bindOpenItems,
   CanonicalIdSchema,
@@ -249,7 +250,7 @@ export function collectTargets(source: unknown): CollectTarget[] {
           taken: [
             item.lines!.amountFieldId,
             item.posting?.counterRole.lineRoleFieldId,
-            operation.tax?.lineTaxCodeFieldId,
+            ...taxLineFieldIds(operation.tax),
           ],
         },
       );

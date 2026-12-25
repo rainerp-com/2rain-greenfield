@@ -90,27 +90,45 @@ export function lineWordFields(
 function lineTaxCodeFields(
   view: Pick<RequestRuntimeView, 'projections'>,
   line: Entity,
-): readonly string[] {
-  return [
-    ...new Set(
-      parsePinnedOperationCatalog(view.projections.operation.payload).flatMap(
-        (operation) => {
-          const openItem =
-            'openItem' in operation ? operation.openItem : undefined;
-          const issue =
-            openItem?.bindingVersion === 'openItem.issueApply/v1' ||
-            openItem?.bindingVersion === 'openItem.issueApply/v2'
-              ? openItem.issue
-              : openItem;
-          return isOpenItemIssue(issue) &&
-            issue.item.lines?.entityId === line.entityId &&
-            issue.tax?.lineTaxCodeFieldId
-            ? [issue.tax.lineTaxCodeFieldId]
-            : [];
-        },
-      ),
-    ),
-  ];
+): {
+  readonly blankFirst: readonly string[];
+  readonly always: readonly string[];
+} {
+  const found = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).flatMap((operation) => {
+    const openItem = 'openItem' in operation ? operation.openItem : undefined;
+    const issue =
+      openItem?.bindingVersion === 'openItem.issueApply/v1' ||
+      openItem?.bindingVersion === 'openItem.issueApply/v2'
+        ? openItem.issue
+        : openItem;
+    return isOpenItemIssue(issue) &&
+      issue.item.lines?.entityId === line.entityId &&
+      issue.tax?.lineTaxCodeFieldId
+      ? [
+          {
+            blankFirst: [
+              ...(issue.tax.rules
+                ? [issue.tax.rules.lineKindFieldId]
+                : [issue.tax.lineTaxCodeFieldId]),
+            ],
+            // SALES-TAX-T4A: Issue asks the rules about both, whoever
+            // wrote them, and stops at another code without a reason.
+            always: issue.tax.rules
+              ? [
+                  issue.tax.lineTaxCodeFieldId,
+                  issue.tax.rules.lineReasonFieldId,
+                ]
+              : [],
+          },
+        ]
+      : [];
+  });
+  return {
+    blankFirst: found.flatMap((one) => one.blankFirst).map(auditFieldId),
+    always: found.flatMap((one) => one.always).map(auditFieldId),
+  };
 }
 
 /** A text is compared as it is written: "1.0" is another code than "1". */
@@ -140,7 +158,7 @@ export async function editsSinceClaim(
   const moved = lines.filter((line) => line.current !== line.claimed);
   if (!moved.length) return new Map();
   const words = lineWordFields(asked.view, asked.line);
-  const codes = lineTaxCodeFields(asked.view, asked.line).map(auditFieldId);
+  const codes = lineTaxCodeFields(asked.view, asked.line);
   const byAudit = new Map(
     asked.line.columns.map((c) => [
       auditFieldId(c.canonicalFieldId),
@@ -190,7 +208,7 @@ export async function editsSinceClaim(
       const told = new Set(since.map((row) => Number(row.revision)));
       // SALES-TAX-T3A: a tax code the button left blank is a person's to type,
       // and typing it changes nothing the button claimed. One it wrote is not.
-      const answered = codes.filter((code) => {
+      const answered = codes.blankFirst.filter((code) => {
         const first = since
           .filter((row) => row.fields.includes(code))
           .sort((a, b) => Number(a.revision) - Number(b.revision))[0];
@@ -203,7 +221,8 @@ export async function editsSinceClaim(
         const fieldId = byAudit.get(name);
         if (fieldId === undefined) unnamed = true;
         else if (words.has(fieldId)) typed.add(fieldId);
-        else if (answered.includes(name)) continue;
+        else if (answered.includes(name) || codes.always.includes(name))
+          continue;
         else claimed.add(fieldId);
       }
       return [

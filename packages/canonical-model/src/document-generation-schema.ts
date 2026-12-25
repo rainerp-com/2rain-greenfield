@@ -236,7 +236,10 @@ export interface DocumentGenerationRelationLines {
       }
     | undefined;
   readonly taxCode?:
-    { readonly code: string } | { readonly fieldId: string } | undefined;
+    | { readonly code: string }
+    | { readonly fieldId: string }
+    | { readonly kind: string }
+    | undefined;
   /** Plain line cells copied onto the invoice line (A11). */
   readonly copy?: readonly DocumentGenerationMapping[] | undefined;
   readonly words?: DocumentGenerationLineWords | undefined;
@@ -497,6 +500,8 @@ export function documentGenerationSchemas(canonicalId: z.ZodType<string>) {
     .union([
       z.strictObject({ code: z.string().min(1).max(64) }),
       z.strictObject({ fieldId: canonicalId }),
+      // SALES-TAX-T4A: the tax rules answer for this kind of line.
+      z.strictObject({ kind: z.string().min(1).max(120) }),
     ])
     .optional();
   const declaration: z.ZodType<DocumentGenerationDeclaration> = z.strictObject({

@@ -60,13 +60,24 @@ export function declareDocumentTax(
       (declared) => declared.entityId === entityId,
     )
   ) {
-    // Tax is on: only the codes of what drafts its lines can still be named.
+    // Tax is on: only the codes of what drafts its lines can still be named,
+    // and tax rules be turned on (SALES-TAX-T4A).
     if (
-      patch.lineCodes?.length &&
+      (patch.lineCodes?.length || patch.rules) &&
       patch.taxPoint === undefined &&
       patch.lineExemptions === undefined
-    )
-      return nameLineCodes(authored, label, entityId, patch.lineCodes);
+    ) {
+      if (patch.rules) {
+        const refused = declareTaxRules(
+          authored,
+          patch.rules,
+          { entityId, label, item },
+          previous,
+        );
+        if (refused) return refused;
+      }
+      return nameLineCodes(authored, label, entityId, patch.lineCodes ?? []);
+    }
     return refusal(
       'CUSTOMIZE_DUPLICATE_LABEL',
       `${label} already declares tax.`,
@@ -202,7 +213,115 @@ export function declareDocumentTax(
       taxTotalFieldId,
     },
   ];
+  if (patch.rules) {
+    const refused = declareTaxRules(
+      authored,
+      patch.rules,
+      { entityId, label, item },
+      previous,
+    );
+    if (refused) return refused;
+  }
   return nameLineCodes(authored, label, entityId, patch.lineCodes ?? []);
+}
+
+/**
+ * SALES-TAX-T4A: from now on the company's rules name the code of each line.
+ * Adds the three fields they are asked with and names, for each record type
+ * the owner chose, the text field that says its place.
+ */
+function declareTaxRules(
+  authored: Json,
+  rules: NonNullable<
+    Extract<SingleCustomizationPatch, { kind: 'declareDocumentTax' }>['rules']
+  >,
+  {
+    entityId,
+    label,
+    item,
+  }: {
+    readonly entityId: string;
+    readonly label: string;
+    readonly item: Json;
+  },
+  previous: readonly SingleCustomizationPatch[],
+): Outcome | null {
+  const declared = ((authored.documentTaxes ?? []) as Json[]).find(
+    (tax) => tax.entityId === entityId,
+  )!;
+  if (declared.rules !== undefined)
+    return refusal(
+      'CUSTOMIZE_DUPLICATE_LABEL',
+      `${label} already works with tax rules.`,
+    );
+  if (item.direction !== 'receivable' || item.side !== 'debit')
+    return unsupported(
+      'tax rules on a document that is not an invoice to a customer',
+      `${label} is not an invoice to a customer. Tax rules name the code of what you bill.`,
+    );
+  const typeOf = (id: string) =>
+    list(authored, 'entities').find((one) => one.entityId === id);
+  const seen = new Set<string>();
+  for (const { entity, field } of rules.places) {
+    const type = typeOf(entity);
+    const found = list(authored, 'fields').find((f) => f.fieldId === field);
+    if (
+      !type ||
+      seen.has(entity) ||
+      !found ||
+      found.lifecycle !== 'active' ||
+      (found.entity as Json).targetId !== entity ||
+      (found.fieldType as Json).kind !== 'textFieldType'
+    )
+      return refusal(
+        'CUSTOMIZE_TARGET_NOT_FOUND',
+        type
+          ? `Choose one text field of ${String(type.label)} that says its place.`
+          : 'Choose a record type that is billed for its place.',
+      );
+    seen.add(entity);
+  }
+  const lineEntityId = String(
+    (
+      list(authored, 'relations').find(
+        (one) => one.relationId === (item.lines as Json).relationId,
+      )!.sourceEntity as Json
+    ).targetId,
+  );
+  const added: string[] = [];
+  for (const [entity, fieldLabel] of [
+    [lineEntityId, 'Kind of line'],
+    [lineEntityId, 'Reason for another tax code'],
+    [entityId, 'Place'],
+  ] as const) {
+    const outcome = addField(
+      authored,
+      { kind: 'addField', entity, field: { label: fieldLabel, type: 'text' } },
+      previous,
+    );
+    if (outcome) return outcome;
+    added.push(
+      String(
+        list(authored, 'fields').find(
+          (one) =>
+            (one.entity as Json).targetId === entity &&
+            one.label === fieldLabel,
+        )!.fieldId,
+      ),
+    );
+  }
+  declared.rules = {
+    lineKindFieldId: added[0]!,
+    lineReasonFieldId: added[1]!,
+    placeFieldId: added[2]!,
+    ...(rules.places.length && {
+      sources: rules.places.map(({ entity, field }) => ({
+        entityId: entity,
+        fieldId: field,
+      })),
+    }),
+  };
+  return null;
 }
 
 /**
@@ -217,8 +336,12 @@ function nameLineCodes(
   codes: readonly DocumentTaxLineCode[],
 ): Outcome | null {
   const makers = documentTaxLineMakers(authored, entityId);
+  const ruled =
+    ((authored.documentTaxes ?? []) as Json[]).find(
+      (tax) => tax.entityId === entityId,
+    )?.rules !== undefined;
   const seen = new Set<string>();
-  for (const { maker, code } of codes) {
+  for (const { maker, code, kind } of codes) {
     const found = makers.find((one) => one.maker === maker);
     if (!found || seen.has(maker))
       return refusal(
@@ -227,13 +350,31 @@ function nameLineCodes(
           ? `${found.label} is named twice; name its tax code once.`
           : `${label} has no such charge or button to give a tax code.`,
       );
+    if ((code === undefined) === (kind === undefined))
+      return refusal(
+        'CUSTOMIZE_TARGET_NOT_FOUND',
+        `Give ${found.label} either a tax code or a kind of line.`,
+      );
+    if (kind !== undefined) {
+      if (!ruled || !found.kinds)
+        return refusal(
+          'CUSTOMIZE_TARGET_NOT_FOUND',
+          ruled
+            ? `${found.label} cannot name a kind of line yet; a person types it on the draft.`
+            : `${label} does not work with tax rules; name a tax code for ${found.label}.`,
+        );
+      // The rules take the place of a fixed code: the owner says so here.
+      seen.add(maker);
+      found.name({ kind });
+      continue;
+    }
     if (found.code !== undefined)
       return refusal(
         'CUSTOMIZE_DUPLICATE_LABEL',
         `${found.label} already names a tax code.`,
       );
     seen.add(maker);
-    found.name({ code });
+    found.name({ code: code! });
   }
   return null;
 }
@@ -244,16 +385,39 @@ export interface DocumentTaxLineMaker {
   readonly label: string;
   /** The tax code its lines take, or the field it is read from; none yet. */
   readonly code: string | undefined;
-  readonly name: (taxCode: { readonly code: string }) => void;
+  /** SALES-TAX-T4A: the kind of line its lines name, when they do. */
+  readonly kind?: string;
+  /** The record type its lines are drafted from. */
+  readonly billed: string | undefined;
+  /** Its lines can name a kind that the tax rules answer. */
+  readonly kinds: boolean;
+  readonly name: (
+    taxCode: { readonly code: string } | { readonly kind: string },
+  ) => void;
 }
 
 const said = (taxCode: unknown): string | undefined => {
-  const { code, fieldId } = (taxCode ?? {}) as Json;
-  return code !== undefined
-    ? String(code)
+  const { code, fieldId, kind } = (taxCode ?? {}) as Json;
+  return code !== undefined || kind !== undefined
+    ? String(code ?? `the rules for ${String(kind)}`)
     : fieldId !== undefined
       ? `in ${String(fieldId)}`
       : undefined;
+};
+
+const kindOf = (taxCode: unknown): { readonly kind?: string } => {
+  const { kind } = (taxCode ?? {}) as Json;
+  return kind === undefined ? {} : { kind: String(kind) };
+};
+/** The record type a price rule bills: what its evidence is read from. */
+const billedBy = (authored: Json, plan: Json): string | undefined => {
+  const bindings = plan.bindings as Json;
+  const query = list(authored, 'queries').find(
+    (one) =>
+      one.queryId === (bindings.evidenceQueryId ?? bindings.quoteQueryId),
+  );
+  const source = query?.sourceEntity as Json | undefined;
+  return source && String(source.targetId);
 };
 
 /** Every charge of a price rule and every button that drafts lines of a type. */
@@ -274,6 +438,9 @@ export function documentTaxLineMakers(
         maker: JSON.stringify([plan.id, plan.version, component.id]),
         label: `The charge “${String(component.id)}” of ${String(plan.id)}`,
         code: said(entry?.taxCode),
+        ...kindOf(entry?.taxCode),
+        billed: billedBy(authored, plan),
+        kinds: true,
         name: (taxCode) => {
           if (entry) entry.taxCode = taxCode;
           else
@@ -302,6 +469,10 @@ export function documentTaxLineMakers(
         maker: JSON.stringify([generation.operationId, ...(of ? [of] : [])]),
         label: `The button “${String(generation.label)}”${type ? ` for ${String(type.label)}` : ''}`,
         code: said(holder.taxCode),
+        ...kindOf(holder.taxCode),
+        billed: of || String(generation.sourceEntityId),
+        // Clocked time and collected bills follow in T4b.
+        kinds: target.kind === 'bill' && holder.kind !== 'time',
         name: (taxCode) => {
           holder.taxCode = taxCode;
         },

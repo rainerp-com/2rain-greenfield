@@ -1,3 +1,4 @@
+import { taxLineFieldIds } from '../../canonical-model/src/document-tax.js';
 import {
   billStagesOf,
   type BillStage,
@@ -1133,7 +1134,7 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
       .filter(
         (f) =>
           targetOf(f.entity) === invoice.lines!.entityId &&
-          f.fieldId !== operation.tax?.lineTaxCodeFieldId &&
+          !taxLineFieldIds(operation.tax).includes(String(f.fieldId)) &&
           (f.fieldType as Row | undefined)?.kind === 'textFieldType',
       )
       .sort((a, b) => Number(a.orderKey) - Number(b.orderKey))[0]?.fieldId;
@@ -1142,7 +1143,7 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
       .filter(
         (f) =>
           targetOf(f.entity) === invoice.lines!.entityId &&
-          f.fieldId !== operation.tax?.lineTaxCodeFieldId &&
+          !taxLineFieldIds(operation.tax).includes(String(f.fieldId)) &&
           (f.fieldType as Row | undefined)?.kind === 'textFieldType' &&
           Number((f.fieldType as Row).maximumLength) >= SHARE_TEXT_LENGTH,
       )
@@ -1254,9 +1255,7 @@ function billingTargets(source: unknown, taken: boolean): LineBillingTarget[] {
                 lineEntityId: invoice.lines.entityId,
                 taken: [
                   invoice.lines.amountFieldId,
-                  ...(operation.tax?.lineTaxCodeFieldId
-                    ? [operation.tax.lineTaxCodeFieldId]
-                    : []),
+                  ...taxLineFieldIds(operation.tax),
                   ...copy.map((m) => m.to),
                   ...discounts.map((d) => d.into),
                 ],

@@ -752,6 +752,11 @@ function fieldsWithMeaning(revision: unknown): ReadonlySet<string> {
     add(tax.lineTaxCodeFieldId);
     add(tax.lineExemptionReasonFieldId);
     add(tax.lineExemptComponentsFieldId);
+    if (record(tax.rules)) {
+      add(tax.rules.lineKindFieldId);
+      add(tax.rules.lineReasonFieldId);
+      add(tax.rules.placeFieldId);
+    }
   }
   for (const { counterRole } of source?.openItemPostings ?? [])
     if (record(counterRole)) add(counterRole.lineRoleFieldId);

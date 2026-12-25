@@ -3,6 +3,8 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import type { PoolClient } from 'pg';
 
+import { taxAnswerRefusal } from '../../canonical-model/src/tax-answer-words.js';
+import { taxAnswers } from './tax-answers.js';
 import {
   type CARRY_IN_BINDING_VERSION,
   countsAsCredit,
@@ -1689,6 +1691,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     { context, view }: Pick<IssueReviewRequest, 'context' | 'view'>,
     binding: OpenItemIssueBinding,
     item: ItemStorage,
+    company: string,
     recordId: string,
     row: Row,
     expectedLineSetDigest?: unknown,
@@ -1759,12 +1762,37 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       // TAX-2: every line names its code from its STORED field; a blank
       // code refuses by name and is never taxed as nothing. SALES-TAX-T3A: a
       // credit of invoice lines names none, the database reads the invoice's.
-      const blank = tax?.fromInvoice
-        ? []
-        : lines.rows
-            .filter((line) => tax && !line.tax_code?.trim())
-            // As a person counts them; the rows come in the order of their IDs.
-            .sort(byLineNumber);
+      // SALES-TAX-T4A: on a type with tax rules one database check answers for
+      // every line, however it arrived, and says why where it cannot.
+      const answered = tax?.rules
+        ? await taxAnswers(
+            client,
+            view,
+            binding.item.entityId,
+            recordId,
+            company,
+          )
+        : undefined;
+      if (answered) {
+        const words = taxAnswerRefusal(
+          [...lines.rows]
+            .sort(byLineNumber)
+            .flatMap(({ record_id, name, number }) => {
+              const answer = answered.get(record_id);
+              return answer ? [{ name, number, answer }] : [];
+            }),
+        );
+        if (answered.size !== lines.rows.length)
+          return refused('openItem.linesChanged');
+        if (words) return refusedInWords('openItem.lineTaxAnswer', words);
+      }
+      const blank =
+        tax?.fromInvoice || answered
+          ? []
+          : lines.rows
+              .filter((line) => tax && !line.tax_code?.trim())
+              // As a person counts them; the rows come in the order of their IDs.
+              .sort(byLineNumber);
       if (blank.length)
         return refusedInWords(
           'openItem.lineTaxCodeMissing',
@@ -1772,7 +1800,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         );
       if (tax && !tax.fromInvoice)
         taxLines = lines.rows.map((line) => {
-          const code = (line.tax_code ?? '').trim();
+          const code =
+            answered?.get(line.record_id)?.code ?? (line.tax_code ?? '').trim();
           const exemption = lineExemptions(
             line.record_id,
             line.exemption_reason,
@@ -2269,6 +2298,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             request,
             binding,
             item,
+            company,
             recordId,
             row,
           );
@@ -3186,6 +3216,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         request,
         binding,
         item,
+        prepared.company,
         prepared.recordId,
         row,
         prepared.arguments.lineSetDigest,
@@ -3239,6 +3270,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           JSON.stringify(header.taxLines.flatMap((line) => line.exemptions)),
         ],
       );
+      // Why each line has its code, kept with the bill (SALES-TAX-T4A).
+      if (tax.rules)
+        await client.query(
+          'SELECT platform.open_item_keep_tax_rules($1,$2,$3)',
+          [grant, prepared.company, prepared.recordId],
+        );
       const assessment = assessed.rows[0]?.assessment;
       const subtotal = units(assessment?.subtotal ?? null, scale);
       const taxed = units(assessment?.taxTotal ?? null, scale);
@@ -4281,6 +4318,8 @@ export interface SuppliedLine {
   readonly roleId?: string | undefined;
   /** The tax code, on a taxed type: written exactly as given. */
   readonly taxCode?: string | undefined;
+  /** SALES-TAX-T4A: the kind of line the company's tax rules answer for. */
+  readonly taxKind?: string | undefined;
   /**
    * X5-DOCGEN slice 2 (A11): plain line cells copied from the supplier's
    * source, the same field IDs on every line of one supply (null is blank).
@@ -4387,7 +4426,7 @@ export interface SuppliedDraft {
  */
 export function suppliedLineCells(
   issue: OpenItemIssueBinding,
-  line: Pick<SuppliedLine, 'roleId' | 'taxCode'>,
+  line: Pick<SuppliedLine, 'roleId' | 'taxCode' | 'taxKind'>,
 ): readonly { readonly fieldId: string; readonly value: string | null }[] {
   const cells: { fieldId: string; value: string | null }[] = [];
   const role = issue.item.posting?.counterRole;
@@ -4406,7 +4445,16 @@ export function suppliedLineCells(
       fieldId: issue.tax.lineTaxCodeFieldId!,
       value: line.taxCode ?? null,
     });
-  } else if (line.taxCode !== undefined)
+    // SALES-TAX-T4A: only a button that names a kind writes the cell; one that
+    // copies it from its record does so with its other cells.
+    if (line.taxKind !== undefined) {
+      if (!issue.tax.rules) return refused('openItem.supplyTaxCodeUnbound');
+      cells.push({
+        fieldId: issue.tax.rules.lineKindFieldId,
+        value: line.taxKind,
+      });
+    }
+  } else if (line.taxCode !== undefined || line.taxKind !== undefined)
     return refused('openItem.supplyTaxCodeUnbound');
   return cells;
 }
@@ -5001,6 +5049,7 @@ export async function suppliedLineStates(
        * a supplier compares them with what it would supply now. */
       readonly roleId: string | null;
       readonly taxCode: string | null;
+      readonly taxKind: string | null;
       readonly archived: boolean;
       readonly documentArchived: boolean;
       readonly documentDraft: boolean;
@@ -5026,6 +5075,7 @@ export async function suppliedLineStates(
       revision: string;
       role: string | null;
       tax_code: string | null;
+      tax_kind: string | null;
       archived: boolean;
       document_archived: boolean;
       state: string | null;
@@ -5036,6 +5086,7 @@ export async function suppliedLineStates(
       `SELECT l.record_id::text, l.revision::text, l.archived_at IS NOT NULL AS archived,
               ${lineText(item.posting?.counterRole.lineRoleFieldId)} AS role,
               ${lineText(issue.tax?.lineTaxCodeFieldId)} AS tax_code,
+              ${lineText(issue.tax?.rules?.lineKindFieldId)} AS tax_kind,
               h.archived_at IS NOT NULL AS document_archived,
               h.${target.column(item.stateFieldId)}::text AS state,
               h.${target.counterparty}::text AS party,
@@ -5072,6 +5123,7 @@ export async function suppliedLineStates(
           : Number(row.revision),
         roleId: row.role === '' ? null : row.role,
         taxCode: row.tax_code === '' ? null : row.tax_code,
+        taxKind: row.tax_kind === '' ? null : row.tax_kind,
         archived: row.archived,
         documentArchived: row.document_archived,
         documentDraft: row.state === item.states.draft,

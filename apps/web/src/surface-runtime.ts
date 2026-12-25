@@ -1,3 +1,4 @@
+import type { TaxReasons } from '../../../packages/canonical-model/src/tax-answer-words.js';
 import {
   OLD_TAX_CODES,
   TAX_TITLE,
@@ -1122,6 +1123,12 @@ export interface SurfaceRuntimeGateways {
   readonly stockTracking?: StockTrackingScreens;
   /** SALES-TAX-T2: the Sales tax page; absent in the real sign-in. */
   readonly taxSettings?: TaxSettingsScreens;
+  /** SALES-TAX-T4A: why each line of a bill has its tax code; as above. */
+  readonly taxReasons?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    record: { readonly entityId: string; readonly recordId: string },
+    readId: string,
+  ) => Promise<TaxReasons | null>;
   /** SUPPLIER-CREDIT-1: "Returned, credit expected" for this record. */
   readonly creditsWaiting?: (
     view: RuntimeViewContract.RequestRuntimeView,
@@ -2937,6 +2944,20 @@ async function renderSurfaceRuntimeWithDataInContext(
             .whoHas(view, compositionScope, { entityId, recordId })
             .catch(() => null);
           if (hasNow) data = { ...data, hasNow };
+        }
+        if (
+          gateways.taxReasons &&
+          selection.selected.surfaceRole === 'record' &&
+          !url.searchParams.has('print')
+        ) {
+          const taxReasons = await gateways
+            .taxReasons(
+              view,
+              data.records[0]!,
+              selection.selected.dataSourceQueryId,
+            )
+            .catch(() => null);
+          if (taxReasons) data = { ...data, taxReasons };
         }
         if (
           gateways.orderedFor &&

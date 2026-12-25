@@ -13,6 +13,7 @@ const SENTENCES: Readonly<Record<string, string>> = Object.freeze({
   'tax.companyNotRegistered': `This company has no tax number for a tax on this document on that day, so it cannot charge it. ${SETUP} to enter the tax number. ${NOTHING}`,
   'tax.registrationChanged': `A tax number of this company was changed at this moment. Issue it again. ${NOTHING}`,
   'tax.taxPointMissing': `The document has no date for its tax. Fill in the date, then issue again. ${NOTHING}`,
+  'tax.ruleChanged': `A tax rule or the place of a line was changed at this moment. Look at the invoice again, then issue it. ${NOTHING}`,
   'tax.exemptionInvalid': `A line says it is not taxed but not why, or for which tax. Fill in both, or neither. ${NOTHING}`,
   'tax.exemptionUnmatched': `A line is marked as not taxed for a tax its code does not have. Correct the line. ${NOTHING}`,
   'tax.creditedDocumentUnavailable': `This credit names a line of another invoice, or one in another currency. Choose lines of the invoice it is for. ${NOTHING}`,

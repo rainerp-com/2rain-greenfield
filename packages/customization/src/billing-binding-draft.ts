@@ -6,7 +6,10 @@ import type { z } from 'zod';
 
 import { BILLING_LINE_WORDS_LIMIT } from '../../canonical-model/src/billing.js';
 import { canonicalZone } from '../../canonical-model/src/date-time-field.js';
-import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
+import {
+  TAX_CODE_PATTERN,
+  taxLineFieldIds,
+} from '../../canonical-model/src/document-tax.js';
 import { linkTarget } from './apply/editor.js';
 import { pricedByKey, type PricedByChoice } from './priced-by-words.js';
 import { isTenantId, localOf } from './apply/shared.js';
@@ -427,9 +430,7 @@ export function ratePlanBindingTargets(
           const counterRole = item.posting?.counterRole;
           const classifying = [
             counterRole?.lineRoleFieldId,
-            binding.tax?.lineTaxCodeFieldId,
-            binding.tax?.lineExemptionReasonFieldId,
-            binding.tax?.lineExemptComponentsFieldId,
+            ...taxLineFieldIds(binding.tax),
           ];
           const lineTexts = fields
             .filter(

@@ -48,6 +48,12 @@ export function salesTaxTargets(
   const rows = (key: string) => (def[key] ?? []) as Json[];
   const items = rows('openItems');
   const taxed = new Set(rows('documentTaxes').map((tax) => tax.entityId));
+  // SALES-TAX-T4A: a type with tax rules has its own form, for kinds of line.
+  const ruled = new Set(
+    rows('documentTaxes')
+      .filter((tax) => tax.rules)
+      .map((tax) => tax.entityId),
+  );
   const live = new Map(
     rows('entities')
       .filter((e) => e.lifecycle !== 'retired')
@@ -68,7 +74,10 @@ export function salesTaxTargets(
     label: live.get(String(item.entityId))!,
   });
   return items
-    .filter((item) => item.side === 'debit' && takes(item))
+    .filter(
+      (item) =>
+        item.side === 'debit' && takes(item) && !ruled.has(item.entityId),
+    )
     .map((item) => {
       const on = taxed.has(item.entityId);
       const credits = items.filter(

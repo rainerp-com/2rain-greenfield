@@ -23,7 +23,11 @@ import type {
   DocumentGenerationTimeLines,
 } from './document-generation-schema.js';
 import { canonicalize } from './canonicalize.js';
-import { TAX_CODE_PATTERN } from './document-tax.js';
+import {
+  isTaxKind,
+  TAX_CODE_PATTERN,
+  taxLineFieldIds,
+} from './document-tax.js';
 import { lineStockBindings } from './line-stock.js';
 import { CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS } from './layout.js';
 import {
@@ -1508,6 +1512,11 @@ function billProblem(
       if (!field || field.fieldType.kind !== 'textFieldType')
         return `Choose a text field of ${source.label} or its lines for the tax code.`;
     }
+    // SALES-TAX-T4A: the company's rules answer for a kind of line.
+    if (code && 'kind' in code && (!issue.tax.rules || !isTaxKind(code.kind)))
+      return issue.tax.rules
+        ? 'Name the kind of line in a few words.'
+        : `${document.label} does not work with tax rules; name a tax code instead of a kind of line.`;
   } else if (code)
     return `${document.label} is not taxed; leave the tax code out.`;
   // A1: the earned day.
@@ -1539,6 +1548,16 @@ function billProblem(
     docLines.amountFieldId,
     ...(roleFieldId ? [roleFieldId] : []),
     ...(issue.tax?.lineTaxCodeFieldId ? [issue.tax.lineTaxCodeFieldId] : []),
+    // SALES-TAX-T4A: a kind may be copied from the billed line, unless the
+    // button names one itself; a reason is a person's own, never a copy.
+    ...(issue.tax?.rules
+      ? [
+          issue.tax.rules.lineReasonFieldId,
+          ...(billed.taxCode && 'kind' in billed.taxCode
+            ? [issue.tax.rules.lineKindFieldId]
+            : []),
+        ]
+      : []),
     docgenLineNumberFieldId(docLineEntity),
   ]);
   const calculated = serverWritten(def);
@@ -2214,7 +2233,7 @@ function timeProblem(
   if (
     describe?.fieldType.kind !== 'textFieldType' ||
     describe.fieldId === roleFieldId ||
-    describe.fieldId === issue.tax?.lineTaxCodeFieldId ||
+    taxLineFieldIds(issue.tax).includes(describe.fieldId) ||
     serverWritten(def).has(describe.fieldId)
   )
     return `Choose a text field of the ${document.label} lines that says the time billed.`;
@@ -2254,7 +2273,7 @@ function timeProblem(
     describe.fieldId,
     docgenLineNumberFieldId(docLines.entityId),
     ...(roleFieldId ? [roleFieldId] : []),
-    ...(issue.tax?.lineTaxCodeFieldId ? [issue.tax.lineTaxCodeFieldId] : []),
+    ...taxLineFieldIds(issue.tax),
     ...serverWritten(def),
   ]);
   const required = def.fields.find(
@@ -2419,6 +2438,8 @@ function collectProblem(
     docLines.amountFieldId,
     ...(roleFieldId ? [roleFieldId] : []),
     ...(issue.tax?.lineTaxCodeFieldId ? [issue.tax.lineTaxCodeFieldId] : []),
+    // SALES-TAX-T4A: a reason is a person's own, never a copy.
+    ...(issue.tax?.rules ? [issue.tax.rules.lineReasonFieldId] : []),
     docgenLineNumberFieldId(docLineEntity),
   ]);
   const calculated = serverWritten(def);

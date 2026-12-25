@@ -564,6 +564,7 @@ async function draftLineClassifications(
   (componentId: string) => {
     readonly roleId?: string | undefined;
     readonly taxCode?: string | null | undefined;
+    readonly taxKind?: string | undefined;
   }
 > {
   const fields = [
@@ -603,11 +604,12 @@ async function draftLineClassifications(
     return {
       roleId: entry?.roleId,
       taxCode:
-        code === undefined
+        code === undefined || 'kind' in code
           ? undefined
           : 'code' in code
             ? code.code
             : (stored.get(code.fieldId) ?? null),
+      ...(code && 'kind' in code && { taxKind: code.kind }),
     };
   };
 }
@@ -1132,7 +1134,9 @@ export async function reviewChargeBinding(
             // SALES-TAX-T3A: a charge that names no code leaves it to a person.
             (issued.tax !== undefined &&
               classify(line.componentId).taxCode !== undefined &&
-              now.taxCode !== classify(line.componentId).taxCode)),
+              now.taxCode !== classify(line.componentId).taxCode) ||
+            (classify(line.componentId).taxKind !== undefined &&
+              now.taxKind !== classify(line.componentId).taxKind)),
         fence: line.fence,
       };
     }),
@@ -2711,7 +2715,9 @@ function generateExecutor(
                   quantity,
                 }) =>
                   lines.map((line) => {
-                    const { roleId, taxCode } = classify(line.componentId);
+                    const { roleId, taxCode, taxKind } = classify(
+                      line.componentId,
+                    );
                     // A blank stored code is refused by name, nothing drafted.
                     if (taxCode === null)
                       throw named(
@@ -2735,6 +2741,7 @@ function generateExecutor(
                       ),
                       ...(roleId !== undefined && { roleId }),
                       ...(taxCode !== undefined && { taxCode }),
+                      ...(taxKind !== undefined && { taxKind }),
                       ...(wordsFields.length && {
                         cells: wordsFields.map((fieldId) => ({
                           fieldId,
