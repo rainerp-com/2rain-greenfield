@@ -33,7 +33,7 @@ Answers 20 to 22 reached this lane as commits on its own branch.
 - Registers that name every table, reader, door and button got a row. `company-rule-pins.json` was pinned again: the words changed by the new kind alone.
 
 ## Not verified, and gaps
-- Hosted CI, a live AI model run, phone width, load. `check:schema` was not run clean here: this machine sorts one overloaded function name differently, so the snapshot keeps the committed order.
+- Hosted CI, a live AI model run, phone width, load. `check:schema` is red here for the sort order named under Gates.
 - **Merge gap:** a lost unit merged into another record leaves its report on the record that is gone, and the other can be booked.
 - A unit whose cost is unknown in a company that keeps stock in its books: such stock cannot come into being there today, so the refusal is read in code, not tested.
 - A rule that gives unused paid time back (`prorateAndRefund`) together with a loss; a due date typed on a draft that the press takes over; a later booking hidden from the person (told by dates only).
@@ -45,10 +45,12 @@ Answers 20 to 22 reached this lane as commits on its own branch.
 - A draft that already carries the rent is taken over; other drafts stay and are counted on the page.
 
 ## Gates
-On `0dc1aa1b2`, Node 22.22.2, PostgreSQL 16 in the sandbox:
-- Typecheck, production build, eslint and prettier on every touched file, `regen-shared --check`, control validation, `check-records.sh`: clean.
-- The nine `loss-report*` files: 52 passed, 0 failed (main 11, money 10, billed 5, clicks in a real browser 1, dates 3, people 12, plain 4, ahead 3, unbooked 3). `standing-authority`: 15.
-- Controls and neighbouring files: still running.
+Sandbox, Node 22.22.2, PostgreSQL 16 through a stand-in for Docker, vendored zone data.
+- **This packet's database tests**, on real installs: 9 files, 52 of 52, one of them a browser journey (hand over, report, open the invoice, undo). A second session of this lane ran the same files on `0dc1aa1b2` with the same result, and `standing-authority` 15 of 15.
+- **Neighbour database suites** (43 files: unit stock, exchange, hire corrections, bookings, billing, credit ahead, pauses, early out, merges, mirror undo, grants): 406 green, 3 skipped by their own rule, 3 red, all in `migrations`: this machine sorts the two `attest_booking_approval` functions the other way round. The base `28e63b0b0` fails the same 3 here, and all entries of the snapshot are equal to a fresh install.
+- **Unit, architecture, compiler**: 6,304 green, 1 skipped, 8 red in 4 files that need Docker, a login that is not root, or an idle processor: `dependency-boundaries` 3, `repository-hygiene` 1, `test-lock-observability` 2, `performance-budget` 2. **Integration**: 478 green, 2 skipped.
+- **Controls**: 21, each red for its own reason and green again, through `check-expected-red.sh --run`; so are the four older ones pointed again. All 6,831 entries still name live text.
+- Typecheck, eslint and prettier on every touched file, `regen-shared --check`, production build: clean; `check-records.sh` names nothing of this packet.
 
 ## Test it yourself
 1. In Customize, on a type with a booked unit and a price rule: "Report lost". Choose the unit, the customer, the replacement price and who may press.
