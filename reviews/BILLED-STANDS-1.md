@@ -1,7 +1,39 @@
 Verdict: REVISE
-4b298142803baf6d1de36e003f20ac168022fdf8
+27aa6384477aaf2b8a52197c3d44a34ca882bd9c
+
+# Round 3
+The difference 4b2981428..27aa63847, by reading; no suite was run. 27aa63847 is 0b0429140 plus the record. The points of round 2 are done. One thing is blocking. It is not new in this round: I missed it in rounds 1 and 2.
+
+## The open points of round 2
+1. "Parts are billed" beside an agreed price: DONE (parts-out.ts, line 150 on). 150.00 agreed, 54.00 of parts: nothing issued, refused; 60.00 on a draft, refused; 60.00 issued, the parts are covered and Close asks for 90.00; that bill void, refused again; 150.00 issued, closes. The review page says the same words before the press. Test and control.
+2. What is let go is said: DONE (`toldMove`, `toldBefore`, asked in `previewMoveWarnings`). 800.00 of 2,000.00: "Not billed yet: CAD 1,200.00 of South (40 % is billed)". Back to a quote: "Issued bill B-... stands on this record ... and stays owed". The page, the board, the assistant and an approver read it, a linked step's record too; nothing is refused. Without the right to bills there is neither number nor amount. The approver of the design reads which mark decides.
+3. `billStagesOf` means the same as the button: DONE; the approver, the forms and the customer merge follow it.
+4. A draft from before the agreed price: DONE. Its button stays until its lines are off, and bills nothing new; clicked.
+5. 50,000 claims: DONE, 110 to 143 ms against 127 to 193 ms with few.
+
+## Blocking
+**1. An agreed price of which NOTHING is billed is not in "Not billed yet", neither asked nor told.** billed-stands.ts, `restOf` (line 449), starts from the shares that were issued. An agreed line without one does not exist for it. So the question names too little, and the amount kept in the history is too low.
+- Repair of the lane's own fixture: agreed 150.00, billed in full; an extra of 32.00 added as "a line of its own beside that price", which is the way the refusal itself advises. Nobody presses the button for it. Close: `restOf` is empty, nothing is asked. Closed has "Open again", so the ordinary warning (`moveBillStopWarning` speaks only at a dead end) is silent too. 32.00 is lost without a word.
+- One job with North 8,000.00 at 40 % and South 2,000.00 at nothing: the page says "Not billed yet: CAD 4,800.00 of North". 6,800.00 is not billed. The person says yes to the wrong figure, and it is kept.
+- PROOF-2's section: Done, "All billed", nothing issued at all of 2,000.00. It becomes Billed in silence, because "Bill again" leads back. At 40 % the same press asks.
+- With the repair of point 1 above: the first line of 150.00 issued covers the parts, and a second agreed line of 2,000.00 is not named at Close.
+- Repair: give `restOf` also the live agreed lines above zero of the same records (`agreedLines`) that have no issued share, as "0 % is billed". Where something of the record or of what belongs to it is billed, they are part of the same question and of `seen`. Where nothing at all is billed, only tell it (as in `toldBefore`), so that no automation or board that closes unbilled work today is refused. A line at 0.00 is not named. Tests: 150.00 and 32.00; 8,000.00 and 2,000.00 says 6,800.00 in two lines; a section with nothing billed is told of and goes. One control.
+
+## Smaller points
+1. parts-out.ts, line 162, `line.share && line.stands`: a bill of 150.00 that is credited in full as goodwill, or void with "not billed again" (MONEY-ASKS-1), does not stand. Close is refused with "Press “Bill agreed price” and issue the invoice first", but a credit gives no share back (EVERY-LINKED-1, claim 9) and a kept claim neither, so that button bills nothing. Round 2 asked for "issued and stands"; that was too strict. An issued share that keeps its claim is enough: `line.share` alone. After an ordinary void the claim is released, and the test for a void bill stays as it is. Do it together with the blocking point; add the credited case.
+2. customization/bill-stage-words.ts, line 169, tells the approver "A draft made before stays". It stays, but it can no longer be issued. Say so.
+3. A project whose rule is content without a section is cancelled while a section has 3,200.00 issued: rightly not refused, but nothing is said. Name it in the record, or say it on the page.
+4. The record: automations and steps nobody watches read none of these sentences.
+
+## New faults looked for and not found
+No second bill and no issued paper changed; undo by void, credit and reopening as before; the locks of the writes are untouched and the new reads hold nothing; one company only; no wider right; no new refusal by a guess.
+
+## Tests and controls
+No test was made weaker. 23 own controls; all 390 controls on the files touched in this round match their text exactly once. `bst-machine-held-by-old-bills` was re-pointed to "retire", the only one of the three actions that turns red without the filter now. New: `bst-agreed-price-only-typed`, `bst-let-go-in-silence`.
 
 # Round 2
+Round 2 was read at 4b298142803baf6d1de36e003f20ac168022fdf8 (REVISE).
+
 The difference f134ce203..4b2981428, by reading; no suite was run. `billedMove` was called again in a scratch copy (called). The six blocking points of round 1 are repaired where they were found, and no new refusal is wrong. Two things are left: one of the repairs lets unbilled work go against the owner's own rule, and what the packet now lets through passes in silence. Both repairs are small.
 
 ## The six points
