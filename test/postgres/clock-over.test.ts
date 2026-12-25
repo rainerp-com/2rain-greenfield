@@ -71,10 +71,13 @@ function release() {
       kind: 'declareLifecycle',
       entity: `${NS}:entity.${CALL}`,
       initial: 'New',
-      states: [{ label: 'New' }, { label: 'Planned' }],
+      // Dropped has no mark: only its action says that the call is off.
+      states: [{ label: 'New' }, { label: 'Planned' }, { label: 'Dropped' }],
       transitions: [
         { label: 'Plan', from: 'New', to: 'Planned' },
         { label: 'Call off', from: 'Planned', to: 'New', cancels: true },
+        { label: 'Drop', from: 'Planned', to: 'Dropped', cancels: true },
+        { label: 'Take up again', from: 'Dropped', to: 'Planned' },
       ],
     }),
   ];
@@ -216,6 +219,19 @@ test('a last stage without the mark of finished work takes time, and so does the
   assert.equal((await w.clockIn(w.ana, CALL, call)).state, 'open');
   await at(5);
   await w.settle();
+});
+
+test('the database knows the first stage: a cancelled one without a mark, that leads on, is refused', async () => {
+  const { w } = await world();
+  const call = await w.record(CALL, 'O-DROPPED');
+  await press(w, CALL, call, 'plan');
+  await press(w, CALL, call, 'drop');
+  assert.equal(
+    await outcome(w.clockIn(w.ana, CALL, call)),
+    OVER,
+    'a clock started on a cancelled call',
+  );
+  assert.equal(await entriesOn(w, call), 0);
 });
 
 test('a clock that runs is stopped on a closed record, and the first press keeps its answer', async () => {

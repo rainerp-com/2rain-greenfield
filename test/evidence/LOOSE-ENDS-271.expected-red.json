@@ -190,6 +190,23 @@
           "expected": "over is guessed from the shape of the design"
         }
       ]
+    },
+    {
+      "name": "le271-first-stage-not-told",
+      "claim": "The database is told the stage a record starts in, so a cancelled stage without a mark that leads on refuses a clock.",
+      "file": "packages/postgres-provider/src/time-clock.ts",
+      "original": "          firstStage(entities.find(({ entityId: id }) => id === type)),\n",
+      "replacement": "          undefined,\n",
+      "test": {
+        "files": ["test/postgres/clock-over.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/clock-over.test.ts",
+          "name": "the database knows the first stage: a cancelled one without a mark, that leads on, is refused",
+          "expected": "a clock started on a cancelled call"
+        }
+      ]
     }
   ]
 }
