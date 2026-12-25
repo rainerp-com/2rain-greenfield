@@ -59,3 +59,6 @@ A hold above the agreed lines of its record. Way out: put the missing line on th
 
 ## Not in it
 The built-in sales invoice's own Void. The reason in the change list of HISTORY-1 (it stands in the change document's metadata and on the page). A line-by-line choice: the brief asks for the whole invoice.
+
+Known limits. A hire that is still out, corrected so that its let-go month costs less: the next month's bill is lower by it, as the rent engine always nets (dates with an issued bill are locked against pauses; only a correction of use reaches it). Two old refusals of the rent engine after a rule was changed still say "void" for an invoice that is void already. Lists of holds that cross may deadlock; one is rolled back.
+

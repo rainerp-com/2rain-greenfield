@@ -200,6 +200,7 @@ test('a deposit and what the work is worth', { timeout: 900_000 }, (t) =>
         // Somebody else is in the middle of holding for this very job.
         const first = await w.pool.connect();
         const answers: string[] = [];
+        let both: Promise<number>[] = [];
         try {
           await first.query('BEGIN');
           await first.query(
@@ -208,7 +209,7 @@ test('a deposit and what the work is worth', { timeout: 900_000 }, (t) =>
                FROM platform.active_release_pointers p`,
             [job.id],
           );
-          const both = ready.map((one) =>
+          both = ready.map((one) =>
             said(w.confirm(op, one)).then((answer) => answers.push(answer)),
           );
           const waiting = async () =>
@@ -222,9 +223,9 @@ test('a deposit and what the work is worth', { timeout: 900_000 }, (t) =>
             await new Promise((done) => setTimeout(done, 50));
           }
           assert.deepEqual(answers, [], 'a hold did not wait for the other');
+        } finally {
           await first.query('COMMIT');
           await Promise.all(both);
-        } finally {
           first.release();
         }
         assert.equal(

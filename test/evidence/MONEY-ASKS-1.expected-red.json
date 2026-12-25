@@ -24,6 +24,11 @@
         },
         {
           "file": "test/postgres/money-asks-deposit.test.ts",
+          "name": "work that a void left as not to be billed is worth nothing for a deposit",
+          "expected": "waived work was worth a deposit"
+        },
+        {
+          "file": "test/postgres/money-asks-deposit.test.ts",
           "name": "an extra linked to the job adds to what it is worth; one put away does not",
           "expected": "comes to CAD 1,200"
         },
