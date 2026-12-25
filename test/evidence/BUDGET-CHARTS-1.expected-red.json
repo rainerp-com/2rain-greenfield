@@ -51,6 +51,11 @@
           "file": "test/postgres/company-budget.test.ts",
           "name": "two rows for one month: no figure, and the reason",
           "expected": "a budget counted twice was shown"
+        },
+        {
+          "file": "test/postgres/company-budget.test.ts",
+          "name": "the last row archived: as before the budget",
+          "expected": "No budget"
         }
       ]
     },

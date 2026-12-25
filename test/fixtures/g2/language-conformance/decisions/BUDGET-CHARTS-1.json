@@ -1,7 +1,11 @@
 {
   "packet": "BUDGET-CHARTS-1",
   "rationale": {
-    "unobserved": "BUDGET-CHARTS-1 adds companyBudget, the owner-built record type a company calls its budget. No first-party package declares it, so the coverage packages do not observe it. companyBudgetProblem is its one check, called by Customize apply and the compiler; test/unit/declare-budget-customize.test.ts observes the block present, absent and refused, and test/postgres/company-budget.test.ts what it shows on PostgreSQL."
+    "unobserved": "BUDGET-CHARTS-1 adds companyBudget, the owner-built record type a company calls its budget. No first-party package declares it, so the coverage packages do not observe it. companyBudgetProblem is its one check, called by Customize apply and the compiler; test/unit/declare-budget-customize.test.ts observes the block present, absent and refused, and test/postgres/company-budget.test.ts what it shows on PostgreSQL. It also adds the chart output of a report and of a named measure's body, which shares the outputs' schema. No first-party report exists; test/unit/report-chart.test.ts observes both shapes and every refusal, and test/postgres/report-chart-clicks.test.ts a published one."
   },
-  "obligationKinds": ["authoredLanguage:$.companyBudget.$presence"]
+  "obligationKinds": [
+    "authoredLanguage:$.companyBudget.$presence",
+    "authoredLanguage:$.surfaces[].measure.body.outputs[].shape",
+    "authoredLanguage:$.surfaces[].report.body.outputs[].shape"
+  ]
 }

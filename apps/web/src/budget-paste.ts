@@ -6,7 +6,7 @@
  * line, and a person reads every row before anything is stored.
  */
 import { createHash } from 'node:crypto';
-import { numberStyle } from '../../../packages/runtime/src/file-words.mjs';
+import { numberStyle } from '@north-star/runtime/file-words';
 import {
   normalize,
   parseAmount,

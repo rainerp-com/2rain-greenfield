@@ -61,14 +61,6 @@ export const companyBudgetOf = (def: unknown): CompanyBudget | null =>
 
 const kindOf = (field: Record<string, unknown>) =>
   (field.fieldType as { readonly kind?: unknown } | undefined)?.kind;
-/** A list that leaves no row out: no filter, or the plain "true" that a
- * normalized package writes for it. */
-const keepsAll = (filter: unknown) =>
-  filter === undefined ||
-  filter === null ||
-  ((filter as { readonly kind?: unknown }).kind === 'booleanPredicate' &&
-    (filter as { readonly value?: unknown }).value === true);
-
 /**
  * The parts of a type that can be a budget, or the reason why not. A row is
  * an account, a month and an amount and nothing else that must be filled in,
@@ -170,7 +162,8 @@ const calls = (def: unknown, budget: CompanyBudget) => {
       q.queryType === 'list' &&
       q.tier === 'q0' &&
       !q.readModel &&
-      keepsAll(q.filter) &&
+      // The type's own list of every row, not a narrower one beside it.
+      q.queryId === budget.entityId.replace(':entity.', ':query.') + '_list' &&
       target(q.sourceEntity) === budget.entityId &&
       (q.legalEntityScope as { readonly cardinality?: string } | undefined)
         ?.cardinality === 'exactlyOne',
