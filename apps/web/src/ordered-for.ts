@@ -115,7 +115,9 @@ const openCell = (open: OrderedForLine['open']) =>
     ? '—'
     : open === 'withheld'
       ? 'Not shown to you'
-      : money(open);
+      : open === 'otherCurrency'
+        ? 'Billed in another currency'
+        : money(open);
 const money = (one: {
   readonly currency: string | null;
   readonly amount: string;
@@ -133,7 +135,7 @@ function openNotes(orders: readonly OrderedForLine[]): string[] {
   if (!sent.length || sent.some(({ open }) => open === 'withheld')) return [];
   const sums = new Map<string | null, bigint>();
   for (const { open } of sent)
-    if (open && open !== 'withheld')
+    if (open && open !== 'withheld' && open !== 'otherCurrency')
       sums.set(
         open.currency,
         (sums.get(open.currency) ?? 0n) + decimalUnits(open.amount),
@@ -145,11 +147,26 @@ function openNotes(orders: readonly OrderedForLine[]): string[] {
       const [whole, cents = ''] = unitsDecimal(units).split('.');
       return money({ currency, amount: `${whole!}.${cents.padEnd(2, '0')}` });
     });
-  return said.length
+  const unknown = [
+    ...new Set(
+      sent.flatMap(({ order, open }) =>
+        open === 'otherCurrency' ? [order] : [],
+      ),
+    ),
+  ];
+  const leftOut = unknown.length
     ? [
-        `Suppliers still have to deliver or bill ${said.join(' and ')} for this record, before tax. An order that is not sent yet is not in it, and neither is a bill that names no line of the order.`,
+        `${unknown.join(' and ')} ${unknown.length === 1 ? 'is' : 'are'} left out of that: a bill of it is in another currency and names no quantity, so what is still to come is not known.`,
       ]
     : [];
+  return [
+    ...(said.length
+      ? [
+          `Suppliers still have to deliver or bill ${said.join(' and ')} for this record, before tax. An order that is not sent yet is not in it, and neither is a bill that names no line of the order.`,
+        ]
+      : []),
+    ...leftOut,
+  ];
 }
 
 /** A quantity with its line's unit. */

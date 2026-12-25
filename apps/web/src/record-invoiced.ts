@@ -157,10 +157,30 @@ function billedIn(
   const one = invoiced.totals.find((total) => total.currency === currency);
   if (!one) return revenue;
   const other = combined([revenue], [one.booked]);
-  // Lines that name the record but are not in its books (issued before they
-  // were kept, or not income yet) take nothing off the rest.
+  // Lines that name the record but are not income in its books (issued before
+  // they were kept, or not earned yet) take nothing off the rest. Where they
+  // are, less than nothing beside them is real: a journal took it away.
+  const income = new Set(
+    (posted.accounts ?? []).flatMap((account) =>
+      account.class === 'income' && account.currency === currency
+        ? [account.accountCode]
+        : [],
+    ),
+  );
+  const inBooks =
+    posted.postings?.some(
+      (line) =>
+        line.source === 'document' &&
+        line.side === 'credit' &&
+        line.currency === currency &&
+        income.has(line.accountCode),
+    ) === true ||
+    (posted.postingsTruncated === true &&
+      posted.sources?.includes('document') === true);
   const beside =
-    decimalUnits(one.booked) > 0n && decimalUnits(other) < 0n ? '0' : other;
+    decimalUnits(one.booked) > 0n && !inBooks && decimalUnits(other) < 0n
+      ? '0'
+      : other;
   return combined([one.invoiced, beside], [one.credited ?? '0']);
 }
 

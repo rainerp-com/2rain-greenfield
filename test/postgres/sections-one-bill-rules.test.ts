@@ -198,8 +198,6 @@ test('what one press and one draft never do', { timeout: 1_200_000 }, (t) =>
           await working(o, 'Job A', [
             { name: '1', agreed: '10' },
             { name: '2', agreed: '20' },
-            { name: '3', agreed: '40' },
-            { name: '4', agreed: '80' },
           ]),
           await working(o, 'Job B', [{ name: '1', agreed: '5' }]),
         ];
@@ -213,25 +211,45 @@ test('what one press and one draft never do', { timeout: 1_200_000 }, (t) =>
         );
         const own = (await o.billUpTo(b.sections[0]!, '100')).documentId;
         assert.notEqual(own, shared, 'two jobs stand on one draft');
+        assert.deepEqual(
+          [await o.drafted(shared), await o.drafted(own)],
+          ['30.00', '5.00'],
+        );
+        // A draft of one job only, and sections of that very job in another
+        // currency and of another customer.
+        const c = await working(o, 'Job C', [
+          { name: '1', agreed: '10' },
+          { name: '2', agreed: '40' },
+          { name: '3', agreed: '80' },
+          { name: '4', agreed: '2' },
+        ]);
+        const first = (await o.billUpTo(c.sections[0]!, '100')).documentId;
         await w.pool.query(
           `UPDATE ${sections.name} SET ${sections.field('currency')}='USD' WHERE record_id=$1`,
-          [a.sections[2]!.id],
+          [c.sections[1]!.id],
         );
-        const dollars = (await o.billUpTo(a.sections[2]!, '100')).documentId;
-        assert.notEqual(dollars, shared, 'two currencies stand on one draft');
         await w.pool.query(
           `UPDATE ${sections.name} SET ${sections.link('customer')}=$1 WHERE record_id=$2`,
-          [await w.party('Customer N'), a.sections[3]!.id],
+          [await w.party('Customer N'), c.sections[2]!.id],
         );
-        const theirs = (await o.billUpTo(a.sections[3]!, '100')).documentId;
-        assert.notEqual(theirs, shared, 'two customers stand on one draft');
+        const dollars = (await o.billUpTo(c.sections[1]!, '100')).documentId;
+        const theirs = (await o.billUpTo(c.sections[2]!, '100')).documentId;
+        assert.equal(
+          new Set([first, dollars, theirs]).size,
+          3,
+          'two currencies or two customers stand on one draft',
+        );
+        assert.equal(
+          (await o.billUpTo(c.sections[3]!, '100')).documentId,
+          first,
+        );
         assert.deepEqual(
           [
-            await o.drafted(shared),
-            await o.drafted(own),
+            await o.drafted(first),
             await o.drafted(dollars),
+            await o.drafted(theirs),
           ],
-          ['30.00', '5.00', '40.00'],
+          ['12.00', '40.00', '80.00'],
         );
       },
     );

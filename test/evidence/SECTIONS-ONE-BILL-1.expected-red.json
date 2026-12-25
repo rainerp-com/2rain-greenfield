@@ -58,6 +58,11 @@
       "kills": [
         {
           "file": "test/postgres/sections-one-bill.test.ts",
+          "name": "2,400.00 and 1,500.00 make one draft of 3,900.00, 700.00 more makes 4,600.00, and pressed again nothing",
+          "expected": "two jobs of one customer stand on one draft"
+        },
+        {
+          "file": "test/postgres/sections-one-bill.test.ts",
           "name": "a draft that a person typed is not joined; a share taken off it leaves the others",
           "expected": "a typed draft was joined"
         }
@@ -111,6 +116,11 @@
           "file": "test/postgres/sections-one-bill.test.ts",
           "name": "one press makes two work orders with 2 and 1 tasks, says which section gets none, and names them before the yes",
           "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/sections-one-bill.test.ts",
+          "name": "only one of two is cancelled: that one is made again, by either button, and a finished one still counts",
+          "expected": "Half South has no lines to answer"
         }
       ]
     },
@@ -144,7 +154,7 @@
         {
           "file": "test/postgres/sections-cancelled-again.test.ts",
           "name": "cancelled: another one, once; done or only shut: none",
-          "expected": "docgen.releaseRefused"
+          "expected": "a work order that was not cancelled made room for another"
         }
       ]
     },

@@ -148,6 +148,27 @@ test('SECTIONS-ONE-BILL-1: an invoice that is posted to the record counts once, 
   assert.equal(billed('650.00', sent('600.00', '0.00', '600.00')), '650.00');
   // The invoice is not in the record's books; one typed by hand for it is.
   assert.equal(billed('100.00', sent('600.00')), '700.00');
+  // Posted, and a journal took 50.00 of it away again: that is real.
+  assert.equal(
+    marginWords({
+      posted: cost('0.00', '550.00', {
+        accounts: [{ currency: 'CAD', class: 'income', accountCode: '4000' }],
+        postings: [
+          {
+            source: 'document',
+            side: 'credit',
+            amount: '600.00',
+            currency: 'CAD',
+            accountCode: '4000',
+          },
+        ],
+      }),
+      labour: undefined,
+      invoiced: sent('600.00', '0.00', '600.00'),
+    }).rows[0]![1],
+    '550.00',
+    'revenue that was taken away still counts',
+  );
   // Its line names the record, but was issued before the books were kept.
   assert.equal(billed('0.00', sent('600.00', '0.00', '600.00')), '600.00');
 });

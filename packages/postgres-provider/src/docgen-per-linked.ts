@@ -320,7 +320,7 @@ export async function planLinked<
     };
   if (!planned.length)
     return {
-      refusal: `${button}: nothing was made. ${unseen === 1 ? 'There is 1 linked record' : `There are ${String(unseen)} linked records`} without one that you may not see. Ask somebody who may.`,
+      refusal: `${button}: nothing was made. ${unseen === 1 ? 'There is 1 linked record' : `There are ${String(unseen)} linked records`} without one that you may not see. Ask somebody who may.${leftOut.length ? ` ${leftOutWords(leftOut).join(' ')}` : ''}`,
     };
   return planned.length > DOCGEN_PER_LINKED_CAP
     ? tooMany(button, String(planned.length))

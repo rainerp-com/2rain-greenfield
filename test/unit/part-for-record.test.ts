@@ -1028,6 +1028,16 @@ test('SECTIONS-ONE-BILL-1: each currency has its own sum, and a hidden amount le
     two.notes[0]!,
     /still have to deliver or bill CAD 1,201\.00 and USD 30\.00 for this record/u,
   );
+  const other = words([
+    order({ currency: 'CAD', amount: '7.00' }),
+    { ...order('otherCurrency'), order: 'PO-9' },
+  ]);
+  assert.equal(other.rows[1]!.cells.at(-1), 'Billed in another currency');
+  assert.match(
+    other.notes.join(' '),
+    /deliver or bill CAD 7\.00 for this record.*PO-9 is left out of that: a bill of it is in another currency/u,
+    'the sum does not say which order is left out',
+  );
   assert.doesNotMatch(
     words([
       order({ currency: 'CAD', amount: '7.00' }),
