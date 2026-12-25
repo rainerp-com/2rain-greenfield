@@ -1,5 +1,65 @@
 Verdict: REVISE
-8ed13c8850d861903dfa3838bc3ac8807523c35c
+ccbf54d4276cf55a8f7e110c8d95b1d1587da6d9
+
+# Round 2
+
+SALES-TAX-T8, only what changed since `8ed13c885`. Reading only: no test, control or page was run. All four blocking points of round 1 are repaired. One new sentence blocks, because it tells the reader what to report. It is one sentence on page, print and file; the joining lane can change it, and no third full read is needed. `M` is `db/migrations/0304_tax_report.sql`, `W` is `apps/web/src/tax-report.ts`, `C` is `apps/web/src/component-registry.ts`.
+
+## Blocking
+
+**R2-1. A new sentence gives a filing instruction** (W:76, shown by C:10393 and in the file).
+About bills older than the books it says: "Report their tax from the bills themselves, or ask whoever keeps the books to bring it over with an opening entry." Whether that tax must still be reported belongs to the accountant.
+- Example: a bill of 15 January bears 14.00. The company filed January from its old program, and its books start on 1 February with an opening entry that already holds the 14.00. Who follows the first half reports 14.00 twice. Who follows the second half brings it over twice: 28.00 on the tax accounts.
+- Repair: "Ask your accountant whether their tax was already reported and whether the opening entry already holds it." Keep the first two sentences. No test pins the text today; let the unit test of the accountant's sentences hold it.
+
+## The points of round 1
+
+| Point | Now | Where, and my calculation |
+|---|---|---|
+| B1 rights | done | M:52: engine right AND the permission of the release's own journal inquiry, both in this company; asked by the page, the last check and the menu; no such read, refused. Close the books, intercompany post and designate alone: NULL, `unavailable`, no menu entry. Three controls |
+| B2 sales without a tax answer | done | M:136. 500.00 + 99.99 = 599.99, of it 500.00 apart; credit of 100.00: 499.99 and 400.00; void of a 70.00 bill in a later month: -70.00 there. `sales` and `bare` are exact opposites, so no bill is counted twice. A receipt books cash against the customer and is not a sale; deferred income counts once, at issue; sales documents can only take income accounts, so no part of a bill is lost |
+| B3 file | done | sales rows, names, left-over accounts, counting rules are in the file. Two sentences are not, see 3 below |
+| B4 words | done | "Tax on sales", "Tax on purchases, to claim back", "not claimed"; four questions for the accountant on page, print and file. Nothing picks a rate or a treatment, except R2-1 |
+| 1 "untaxed" quadratic | done | one grouped sum; every figure timed at 5,000 bills |
+| 2 measured without documents | done | copies with document, stored tax, entry and disposition |
+| 3 limit, opening period | done | current month; the longest period is named; see 2 below |
+| 4 bills before the books | done, wrong word | named once, no alarm; the sentence is R2-1 |
+| 5 hand entries | done | said under the table |
+| 6 when made | done | page, print, file |
+| 7 tax day | done | in the record |
+| 8 tests | done | 50.00 with half claimed: 5.00 gives 2.50 and 2.50. 100.00 at 0 %, 40.00 exempt from A, 10.00: A 110.00 with, 40.00 without, 1.00. Credit after the account changed: 2100 10.00 - 3.33 = 6.67, 2110 4.00 + 2.00 - 1.33 = 4.67, 2120 5.00; credit voided: 10.00, 6.00, 5.00 |
+| 9 record | done | gates and controls filled in; the untrue sentence is withdrawn |
+| 10 500 names | done | one snapshot; the record says 2.2 s |
+
+The books, by my own reading: 10.00 / 5.00 / 5.00 and 4.00 / 0.00 / 4.00 with 2.00 not claimed for 113.99 and 57.00; by hand 2.00 gives 12.00 and ties; two taxes on one account 14.00; two currencies apart; a void stands on its own day and the old month stays. Nothing in this round changed the refusal of a closed day, which is the ledger's.
+
+## Smaller points
+
+1. **A test was made weaker** (`test/postgres/tax-report-rights.test.ts:141`). Round 1 asked that the right in one company does not open another (`the right in one company opened the report of another`). The new case says "and no other" in its name and never asks it. The code is right by reading. Repair: in that case, before the next one, `assert.equal(await kind(first), 'unavailable')`; at that moment the person holds the report permission in the first company and the engine right only in the other, so it bites.
+2. **"The longest period that works" can be too short** (M:260-266). It counts every issue and void, receipts and supplier bills too, which the real limit does not. One tax, 100 invoices and 100 receipts a day: 10,000 tax lines are reached on day 100, but the page names day 50. No figure is wrong. Repair: say "A period that works ends on ...", or count as the limit does.
+3. The file does not hold "Do not use these figures before this is cleared up. Ask whoever keeps the books." nor "Nothing here is counted above.", while the record says "every figure, name and sentence". The unit test lists both as exceptions (`tax-report-page.test.ts:298`) and passes a piece when its words stand anywhere in the file (:311). The first sentence belongs in the file.
+4. "This is the current month." (C:10555) shows whenever "From" is empty. "From" empty and "Through" 2026-02-20, read in April: it shows February and calls it the current month. Say "This is the month of the last day."
+
+## Controls, tests, record
+
+- 28 controls in the file, the same 28 names in the record. Each `original` stands exactly once in its file at this commit; every named case exists.
+- Nothing else was dropped: the 3,000 planted bills became 5,000 and 20,000 copies, the rights cases moved to a file of their own. The case of a bill older than the books changed its claim on purpose (point 4 of round 1).
+- Case counts of the record agree with the files (14, 7, 3, 3, 6; unit 11). Not verified by the lane: reachability, language coverage, browser specs, full suites. I ran nothing, so the times and "red and restored" are the lane's word.
+
+## For the joining lane of batch 272
+
+- **Before the join closes:** R2-1, then smaller points 1 to 4. `packet/BATCH-272-try2` still holds the sentence.
+- **T7A:** needed, and already on try2: "Tax to claim back, entered by hand" beside the difference. By reading it is right: a payment is not in it, a reversal takes it back. It adds a fifth question for the accountant. Keep it whenever 0304 of T8 is taken again. The report cannot see a credit booked on the wrong account; T7A must refuse that.
+- **T4A:** no crossing in figures. Code "no tax" counts as a sale without tax, with an answer.
+- **T5:** a proof puts the base under "Sales without this tax"; the tax is 0.00 and ties. Base commits differ (T5 and JOB-MARK-1 `b07ff7aaa`, the others `50bda0f31`).
+- **JOB-MARK-1:** no shared function. Monthly shares are `recognition` entries and never sales here; a bill with a job books the same sums. Only shared lists meet.
+- **Numbers:** all five use 0304; try2 has 0304 to 0308. BATCH-271 has 0304 to 0310, so the batch that lands second starts at 0311. T8's controls name the migration by file; so does the comment in the gateway, and the "(0304)" that try2 wrote into 0306.
+- **By hand:** `composition-root.ts` (`taxReport` last in the demo's block, its control rests on that), the menu part of `composed-application-runtime.ts`, `component-registry.ts`, `surface-runtime.ts`, `package.json`, `ci.yml` shards, `repository-hygiene.test.ts`, `reachability-producers.ts`. Count again on the joined tree: `CLASSIFIED` and the submit buttons of `learn-tour.test.ts` (T8 adds one). Make `db/schema.snapshot.json` again.
+- Run on the joined tree: the five `tax-report*` files, `batch-272-joined`, `batch-272-rules-proofs`, and T8's 28 controls.
+
+---
+
+# Round 1 (at `8ed13c8850d861903dfa3838bc3ac8807523c35c`, verdict REVISE)
 
 SALES-TAX-T8, full review against base 50bda0f31. Reading only: no test, control or page was run. The core is right: the amounts come from the ledger, each bill is compared with its own entry and account, nothing is netted, and a fault is named above the figures, on paper and in the file. Four things block. All are small repairs. `M` is `db/migrations/0304_tax_report.sql`, `G` is `packages/postgres-provider/src/tax-report.ts`, `W` is `apps/web/src/tax-report.ts`, `C` is `apps/web/src/component-registry.ts`.
 
