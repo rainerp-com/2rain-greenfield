@@ -1,0 +1,165 @@
+{
+  "version": 1,
+  "packet": "SHOP-RESULT-1B",
+  "entries": [
+    {
+      "name": "result-unmarked-stays",
+      "claim": "An amount without a mark stands under “Not marked” and in the whole. Left out, the shops look right and the company has earned another sum.",
+      "file": "db/migrations/0326_result_report.sql",
+      "original": "          WHERE CASE WHEN l.account_id IN (SELECT a.account_id FROM accounts a) THEN true ELSE false END) x",
+      "replacement": "          WHERE l.dimension_set_id IS NOT NULL AND CASE WHEN l.account_id IN (SELECT a.account_id FROM accounts a) THEN true ELSE false END) x",
+      "test": {
+        "files": ["test/postgres/result-report.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/result-report.test.ts",
+          "name": "before anything is marked the whole stands under not marked, and says so",
+          "expected": "the whole is not the income statement with nothing marked"
+        },
+        {
+          "file": "test/postgres/result-report.test.ts",
+          "name": "1,000.00 North, 600.00 South, 50.00 not marked, 1,650.00 in all; goods and the bank are named as not divided",
+          "expected": "an invoice is in the wrong column"
+        },
+        {
+          "file": "test/postgres/result-report.test.ts",
+          "name": "a click opens the entries of that column only",
+          "expected": "not every amount opens"
+        },
+        {
+          "file": "test/postgres/result-report.test.ts",
+          "name": "one shop a person may not see has its amount and never its name",
+          "expected": "the whole is not the income statement with one shop hidden"
+        },
+        {
+          "file": "test/postgres/result-report.test.ts",
+          "name": "another company, its shops and its amounts are never in it",
+          "expected": "the whole is not the income statement beside another company"
+        },
+        {
+          "file": "test/postgres/result-report.test.ts",
+          "name": "invoices, credits, journals, fees and every undo, mixed: the whole is the statement after each",
+          "expected": "the whole is not the income statement after step"
+        }
+      ]
+    },
+    {
+      "name": "result-of-this-company",
+      "claim": "The report counts the entries of its own company only, also where two companies have an account with the same ID.",
+      "file": "db/migrations/0326_result_report.sql",
+      "original": "      WHERE (y.tenant_id,y.environment_id,y.company_id)=(t,e,company) AND y.accounting_date BETWEEN since_day AND through_day",
+      "replacement": "      WHERE (y.tenant_id,y.environment_id)=(t,e) AND y.accounting_date BETWEEN since_day AND through_day",
+      "test": {
+        "files": ["test/postgres/result-report.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/result-report.test.ts",
+          "name": "another company, its shops and its amounts are never in it",
+          "expected": "the whole is not the income statement beside another company"
+        }
+      ]
+    },
+    {
+      "name": "result-list-right",
+      "claim": "The database gives no amount by shop to who may not read the list of shops.",
+      "file": "db/migrations/0326_result_report.sql",
+      "original": "SELECT coalesce((SELECT CASE WHEN north_star_internal.ledger_may(company,",
+      "replacement": "SELECT coalesce((SELECT CASE WHEN true OR north_star_internal.ledger_may(company,",
+      "test": {
+        "files": ["test/postgres/result-report.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/result-report.test.ts",
+          "name": "who may not read the list gets the statement as it is, and a sentence",
+          "expected": "the database tells the records of a list this person may not read"
+        }
+      ]
+    },
+    {
+      "name": "result-books-right",
+      "claim": "The database gives the report only to who may read the books of the company.",
+      "file": "db/migrations/0326_result_report.sql",
+      "original": "  books date; closed date; cal record; kind jsonb; answer jsonb; BEGIN\n  IF platform.ledger_report_access(company,released,pinned_fence,epoch) IS NOT TRUE THEN RETURN NULL; END IF;",
+      "replacement": "  books date; closed date; cal record; kind jsonb; answer jsonb; BEGIN\n",
+      "test": {
+        "files": ["test/postgres/result-report.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/result-report.test.ts",
+          "name": "who may not read the books reads no column of them",
+          "expected": "the database tells the books to who may not read them"
+        }
+      ]
+    },
+    {
+      "name": "result-entries-of-their-column",
+      "claim": "An amount opens the entries of its own column and no other.",
+      "file": "db/migrations/0326_result_report.sql",
+      "original": "          ELSE l.dimension_set_id IN (SELECT s.set_id FROM sets s WHERE s.record=ANY(including) OR s.record<>ALL(excluding)) END",
+      "replacement": "          ELSE true END",
+      "test": {
+        "files": ["test/postgres/result-report.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/result-report.test.ts",
+          "name": "a click opens the entries of that column only",
+          "expected": "the entries behind North are not its amount"
+        },
+        {
+          "file": "test/postgres/result-report.test.ts",
+          "name": "one shop a person may not see has its amount and never its name",
+          "expected": "the entries behind North are not its amount"
+        },
+        {
+          "file": "test/postgres/result-report.test.ts",
+          "name": "a closed shop keeps its column; of fourteen the eleven largest stand alone",
+          "expected": "the entries behind Shop 14 are not its amount"
+        },
+        {
+          "file": "test/postgres/result-report.test.ts",
+          "name": "invoices, credits, journals, fees and every undo, mixed: the whole is the statement after each",
+          "expected": "the entries behind North are not its amount"
+        }
+      ]
+    },
+    {
+      "name": "result-own-records-only",
+      "claim": "Who sees only their own records of the list gets no columns: the others would be told, or a part shown as the whole.",
+      "file": "packages/postgres-provider/src/record-labels.ts",
+      "original": "    !(await gateway.previewOwnRecordsOnly(view, read.queryId, [company]))",
+      "replacement": "    (await gateway.previewOwnRecordsOnly(view, read.queryId, [company])) !==\n      undefined",
+      "test": {
+        "files": ["test/unit/ledger-result-read.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ledger-result-read.test.ts",
+          "name": "the whole list is read only by who may read every record of it",
+          "expected": "who sees only their own"
+        }
+      ]
+    },
+    {
+      "name": "result-adds-up-or-not-shown",
+      "claim": "A row whose columns are not its whole is never shown.",
+      "file": "packages/postgres-provider/src/ledger-result-read.ts",
+      "original": "        row.amounts.reduce((a, b) => a + b, 0n) !== BigInt(row.whole),",
+      "replacement": "        false,",
+      "test": {
+        "files": ["test/unit/ledger-result-read.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/ledger-result-read.test.ts",
+          "name": "a row that is not the sum of its columns is not shown",
+          "expected": "a cent is missing"
+        }
+      ]
+    }
+  ]
+}

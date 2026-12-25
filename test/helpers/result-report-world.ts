@@ -137,13 +137,41 @@ export async function reportOf(w: MarksWorld) {
       }
     return opened;
   };
-  const accountOf = async (owner: string, code: string, kind: string) => {
+  const accountOf = async (
+    owner: string,
+    code: string,
+    kind: string,
+    /** The same ID as in another company: then only the company tells them apart. */
+    id: string = randomUUID(),
+  ) => {
     const { rows } = await w.pool.query<{ id: string }>(
       `INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label)
-         VALUES ($1,$2,$3,gen_random_uuid(),$4,$5,true,$6) RETURNING account_id AS id`,
-      [tenant, environment, owner, code, `northstar.ledger:role.${kind}`, kind],
+         VALUES ($1,$2,$3,$7,$4,$5,true,$6) RETURNING account_id AS id`,
+      [
+        tenant,
+        environment,
+        owner,
+        code,
+        `northstar.ledger:role.${kind}`,
+        kind,
+        id,
+      ],
     );
     return rows[0]!.id;
+  };
+  /** The database's own answer to this person, before any page looks at it. */
+  const direct = async (owner: string) => {
+    const [answer] = await w.trusted<{ page: { kind: string } | null }>([
+      ["SELECT set_config('north_star.principal_id',$1,true)", [w.principal]],
+      [
+        `SELECT platform.ledger_result_page($3,p.release_id,p.fence,'northstar.current-policy/'||coalesce(
+             (SELECT policy_version::text FROM platform.current_policy_epochs e WHERE (e.tenant_id,e.environment_id)=($1,$2)),'0'),
+             'shop','2025-12-31','2025-01-01',NULL) AS page
+           FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=($1,$2)`,
+        [tenant, environment, owner],
+      ],
+    ]);
+    return answer!.page?.kind ?? null;
   };
   let revision = 0;
   /**
@@ -213,5 +241,5 @@ export async function reportOf(w: MarksWorld) {
       ],
     ]);
   };
-  return { report, byShop, agrees, opens, accountOf, book };
+  return { report, byShop, agrees, opens, accountOf, book, direct };
 }

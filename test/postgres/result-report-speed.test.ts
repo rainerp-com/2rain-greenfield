@@ -106,12 +106,17 @@ test(
             };
             const whole = await timed(() => r.report(owner, TWO_YEARS));
             const divided = await timed(() => r.byShop(owner, TWO_YEARS));
+            // Marks from before the period are looked for in the whole history.
+            const late = await timed(() =>
+              r.byShop(owner, { ...TWO_YEARS, from: '2025-12-01' }),
+            );
             const { parameters } = found.tables[0]!.rows[0]!.drills![0]!;
             const opened = await timed(() => r.report(owner, parameters));
             tt.diagnostic(
-              `income statement ${String(whole)} ms, by shop ${String(divided)} ms, the entries of one column ${String(opened)} ms`,
+              `income statement ${String(whole)} ms, by shop ${String(divided)} ms, its last month ${String(late)} ms, the entries of one column ${String(opened)} ms`,
             );
             assert.ok(divided < 1_000, `by shop took ${String(divided)} ms`);
+            assert.ok(late < 1_000, `the last month took ${String(late)} ms`);
             assert.ok(opened < 1_000, `the entries took ${String(opened)} ms`);
           });
       },

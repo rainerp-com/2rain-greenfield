@@ -34,7 +34,7 @@ export const resultPage = z.object({
     readInstant: z.string(),
   }),
   /** The largest first. */
-  marks: z.array(z.uuid()).max(60),
+  marks: z.array(z.uuid()).max(30),
   /** How many more there are, summed as `rest`. */
   rest: z.int().nonnegative(),
   rows: z

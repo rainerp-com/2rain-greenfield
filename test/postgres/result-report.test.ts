@@ -1,4 +1,4 @@
-// postgres-suite: postgres-554 (estimate 110 s)
+// postgres-suite: postgres-534 (estimate 110 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -98,12 +98,16 @@ test(
             'Not marked',
             'Whole company',
           ]);
-          assert.deepEqual(line('4000'), {
-            North: '1000.00',
-            South: '600.00',
-            'Not marked': '50.00',
-            'Whole company': '1650.00',
-          });
+          assert.deepEqual(
+            line('4000'),
+            {
+              North: '1000.00',
+              South: '600.00',
+              'Not marked': '50.00',
+              'Whole company': '1650.00',
+            },
+            'an invoice is in the wrong column',
+          );
           assert.deepEqual(line('6000'), {
             North: '200.00',
             South: '100.00',
@@ -141,7 +145,11 @@ test(
         'a click opens the entries of that column only',
         async () => {
           const { found, table } = await r.byShop(main.owner);
-          assert.equal(await r.opens(main.owner, found), 7);
+          assert.equal(
+            await r.opens(main.owner, found),
+            7,
+            'not every amount opens',
+          );
           const sales = table.rows.find(({ cells }) => cells[2] === '4000')!;
           const at = (column: number) =>
             sales.drills!.find((d) => d.column === column)!;
@@ -190,6 +198,11 @@ test(
               ),
             );
             assert.doesNotMatch(JSON.stringify(got), /North|South/u);
+            assert.equal(
+              await r.direct(main.owner),
+              'listHidden',
+              'the database tells the records of a list this person may not read',
+            );
             assert.equal(
               await r.report(main.owner, {
                 ...PERIOD,
@@ -241,13 +254,16 @@ test(
       await t.test(
         'another company, its shops and its amounts are never in it',
         async () => {
-          const other = await company();
+          const other = { owner: await w.company() };
+          await r.accountOf(other.owner, '1000', 'cash');
+          await r.accountOf(other.owner, '6000', 'expense', main.id['6000']);
           const East = await w.shop(other.owner, 'East');
           await invoice(other.owner, '777', East);
+          await rent(other.owner, '333', East);
           await r.agrees(main.owner, 'beside another company');
           const { found, names } = await r.byShop(main.owner);
           assert.deepEqual(names.slice(0, 2), ['North', 'South']);
-          assert.doesNotMatch(JSON.stringify(found), /East|777/u);
+          assert.doesNotMatch(JSON.stringify(found), /East|777|333/u);
           const theirs = (await r.byShop(other.owner)).table.rows[0]!;
           const { parameters } = theirs.drills![0]!;
           assert.equal(
@@ -276,12 +292,17 @@ test(
               await r.report(main.owner, { ...PERIOD, by: 'shop' }),
               null,
             );
+            assert.equal(
+              await r.direct(main.owner),
+              null,
+              'the database tells the books to who may not read them',
+            );
           } finally {
             await w.pool.query(
               "UPDATE platform.current_policy_permission_grants SET revoked_at=NULL WHERE permission_id='northstar.ledger:permission.journal_read'",
             );
           }
-          assert.ok(await r.report(main.owner, { ...PERIOD, by: 'shop' }));
+          assert.equal(await r.direct(main.owner), 'result');
         },
       );
 
