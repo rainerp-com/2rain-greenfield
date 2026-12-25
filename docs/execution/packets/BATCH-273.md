@@ -40,7 +40,10 @@ After the review: a direct delivery whose bill is void and "not to be billed aga
 | `money-asks-let-go-parts` (changed) | its last case expected that the 40 % is freed under a standing 60 %; by the ruling it is refused, and freed after the later bill is void |
 
 ## Found on the way
-- `PROOF-2` still asserted six of today's wrong answers that these pieces put right (MAKE 23 and 32, REPAIR S26, S30, S35, S38). Its tests and its list follow.
+- `PROOF-2` still asserted eight answers that these pieces and 271 put right (MAKE 23, 24 and 32, REPAIR S3, S26, S30, S35, S38). Its tests and its list follow.
+- Unit parts imported a helper of MONEY-ASKS-1 that can start a database; the lock test of the architecture suite would have been red in full CI. The design stands apart now (`money-asks-design.ts`).
+- The guard of change documents (`g16-linked-reads-s2`) did not know `held-worth.ts`: it takes the sentence of the action that issued a hold, no value of the document, and figures only for who may read them all. Named, with exactly that asserted.
+- Pins of customer B: since the kind "held money" stands before "step deadline", three digests moved; compared text by text, only the order differs. `line-host` lists readers 234 and 235.
 - `waiting-stock-booked` was red on batch 271 at `081c3616a`; 271 repaired it in the same way meanwhile.
 - `linked-paper-signed` was red in its own words: whoever may not read a printed list is refused by the database already ("unavailable"), before the paper is asked. The case has both now: the list withheld, and one figure withheld ("shows something you may not see").
 - `new-change-kind` looks for the kind that comes last; the unit test X9 counts the reads of an executor, four since batch 271.
@@ -48,6 +51,15 @@ After the review: a direct delivery whose bill is void and "not to be billed aga
 
 ## Shards, pictures, lists
 553 shards in three jobs of 185, 184 and 184 after one packing at the end. Schema picture made with `--locale=C.utf8`: it holds the two pieces' objects more and lost nothing; the overload of `attest_booking_approval` with `released uuid` stands first. The page golden changed by the script lines of PAPERS-LINKED-1 only. Customer B: her release and the approver's text did not move; the offers, the assistant's words and its schemas did, by the new choice and the two blocks.
+
+## Controls, all for GitHub
+Only `validate` ran here: 7,727 entries in 614 lists name live text. Not one was run red on the joined tree.
+- **New, `BATCH-273`:** `b273-held-while-declined`, `b273-freed-before-its-own-line`, `b273-bill-again-before-later-share`.
+- **Of the pieces, never run on the joined tree:** MONEY-ASKS-1 all 18; TAKEN-LINE-1 all 16; PAPERS-LINKED-1 all 19 (its lane ran them red on `4b9bcf4d1`).
+- **Repaired for restated text:** CUSTOM-RESERVATION-SOURCE-1 `hold-relief-applied`, `hold-put-back-held-again`; TAKEN-LINE-1 `added-part-not-held`; APPROVAL-COMPOSES-1 `approval-composes-decline-releases`, `approval-composes-approved-holds-again`; BUILDER-VOID-FORM-1 `builder-void-form-input`.
+- **Re-pointed to 0323:** BILL-TAKEN-1 (5: `taken-not-more-than-out`, `taken-returned-then-shipped-again`, `taken-billed-other-way`, `taken-credit-void-after-billing`, `taken-credits-voided-in-turn`), EVERY-LINKED-1 (5: `el-one-share-by-two-buttons`, `el-whole-beside-share`, `el-above-the-caps`, `el-two-currencies`, `el-two-customers`), MANY-MAKERS-1 `mm-line-on-two-types`. **To 0324:** MADE-PLAN-1 `mt-open-in-database`, BUDGET-CHARTS-1 `chart-closed-in-the-database`, BATCH-271 `b271-waiting-lines-open-for-staff`, BATCH-266 `batch-266-shares-closed-for-staff`, BATCH-268 `batch-268-prepared-closed-for-staff` and `batch-268-corrections-closed-for-staff`, DOCS-1 (3 `generated-pdf-*`: company-brand-source-revocation, child-set-completeness, retained-field-classification), SIGNED-MOVE-1 (5 `signed-move-*`: void-counts, any-revision, any-lines, any-company, any-slot), DOC-GRANTS-1 (2 `owner-documents-*`: listed-fields-only, links-only-when-declared), X14-CUSTOMER-LINKS-S1 `x14-field-disclosure`.
+
+@@GATES@@
 
 ## Limits, filed by the review
 - Goods that arrived while a decline waited lie free. When it ends by Cancel, a line that waits elsewhere gets them only at the next arrival; before the approved move, another job's saved line can take of them.
