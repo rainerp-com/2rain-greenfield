@@ -151,6 +151,8 @@ test(
       await t.test(
         'two people bill two sections at the same moment: one draft',
         async () => {
+          const customer = await w.party('Customer P');
+          const a = office(w, customer);
           const deal = await working(a, 'Race', [
             { name: 'A', agreed: '100' },
             { name: 'B', agreed: '20' },
@@ -215,6 +217,8 @@ test(
       await t.test(
         'a draft that a person typed is not joined; a share taken off it leaves the others',
         async () => {
+          const customer = await w.party('Customer T');
+          const a = office(w, customer);
           const typed = await w.create(
             BILL,
             { name: 'By hand', currency: 'CAD' },

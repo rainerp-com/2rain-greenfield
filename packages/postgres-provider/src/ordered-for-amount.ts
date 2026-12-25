@@ -113,7 +113,7 @@ export async function stillToPayOf(
             (bill) => bill.quantity === null && bill.currency !== currency,
           )
         )
-          return [one.orderLineId, null];
+          return [one.orderLineId, 'otherCurrency'];
         const open = stillToPay({
           status: one.status,
           ordered: one.ordered,

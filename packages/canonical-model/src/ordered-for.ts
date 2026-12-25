@@ -24,8 +24,11 @@ export interface OrderedForLine {
    * bill; absent where the orders keep no price. */
   readonly open?: OrderedAmount;
 }
-/** Null: no price is on the line. A currency is null where the order has none. */
+/** Null: no price is on the line, or nobody has ordered it yet. A currency is
+ * null where the order has none. `otherCurrency`: a bill without a quantity
+ * charges it in another currency, so what is left is not known. */
 export type OrderedAmount =
+  | 'otherCurrency'
   | { readonly currency: string | null; readonly amount: string }
   | 'withheld'
   | null;
