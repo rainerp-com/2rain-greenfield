@@ -28,11 +28,13 @@ import {
   shows,
 } from '../helpers/change-history-fixture.js';
 import { PEOPLE, withHistoryWorld } from '../helpers/change-history-world.js';
-import { ITEM } from '../helpers/item-cost-people.js';
+import { costField, ITEM } from '../helpers/item-cost-people.js';
 
 const { buyer: ANNA, manager: BEN } = PEOPLE;
 const QUOTE = `${NS}:entity.custom_quote`;
 const LINE_COUNT = 300;
+const OTHER_CHANGES = 30_000;
+const INDEX = /trust_business_change_documents_record_revision_idx/u;
 const databaseUrlOf = (at: {
   readonly user?: string | undefined;
   readonly host?: string | undefined;
@@ -54,6 +56,11 @@ test('changes told later, of many lines, and across companies', async (t) => {
         { label: 'Price', type: 'decimal', scale: 2 },
       ],
     },
+    {
+      kind: 'addField',
+      entity: ITEM_TYPE,
+      field: { label: 'Selling price', type: 'decimal', scale: 2 },
+    },
     shows(ORDER),
     shows(QUOTE),
     shows(ITEM_TYPE),
@@ -61,6 +68,75 @@ test('changes told later, of many lines, and across companies', async (t) => {
   await withHistoryWorld(async (w) => {
     const { f } = w;
     const { pool } = f;
+    /** A record as it stands: its last change says its revision. */
+    const now = async (recordId: string) => ({
+      recordId,
+      revision: Number(
+        (
+          await pool.query<{ revision: string }>(
+            `SELECT max(revision)::text AS revision FROM platform.trust_business_change_documents WHERE record_id=$1`,
+            [recordId],
+          )
+        ).rows[0]!.revision,
+      ),
+    });
+    const customize = async <T>(
+      run: (
+        service: Awaited<ReturnType<typeof openCustomizeService>>['service'],
+      ) => Promise<T>,
+    ) => {
+      const { service, close } = await openCustomizeService({
+        databaseUrl: databaseUrlOf(pool.options),
+        tenantSlug: 'order-entry',
+        compiledApplication: release as never,
+      });
+      try {
+        return await run(service);
+      } finally {
+        await close();
+      }
+    };
+    const tableOf = async (entity: string) =>
+      `north_star_module."${
+        (
+          await pool.query<{ table: string }>(
+            `SELECT e->>'physicalTableName' AS table
+               FROM platform.release_artifact_blobs blob,
+                    jsonb_array_elements(CASE WHEN blob.artifact_kind='projectionChunk' AND convert_from(blob.canonical_bytes,'UTF8') LIKE '%"storageTargetPayload"%'
+                      THEN convert_from(blob.canonical_bytes,'UTF8')::jsonb->'entities' ELSE '[]'::jsonb END) e
+              WHERE e->>'entityId'=$1`,
+            [entity],
+          )
+        ).rows[0]!.table
+      }"`;
+    /** The owner's rule: `field` is 1.6 times `cost`. */
+    const workOut = (entity: string, field: string, cost: string) =>
+      customize(async (service) => {
+        const drafted = await service.draft(
+          {
+            kind: 'addDerivedValue',
+            schemaVersion: 'v6',
+            entity,
+            value: {
+              kind: 'derived',
+              fieldId: field,
+              expression: {
+                kind: 'arithmetic',
+                operator: 'multiply',
+                left: { kind: 'field', fieldId: cost },
+                right: { kind: 'decimalLiteral', value: '1.6' },
+              },
+            },
+          },
+          'visualBuilder',
+        );
+        assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
+        await service.approve(drafted.patchId);
+        assert.equal(
+          (await service.activate(drafted.patchId)).status,
+          'activated',
+        );
+      });
 
     await t.test(
       'a drawing revision from "1.10" to "1.1" is a change; a price of 85.00 kept as 85 is none',
@@ -108,6 +184,17 @@ test('changes told later, of many lines, and across companies', async (t) => {
           [ANNA, 'Cost', '1', '2'],
           [ANNA, 'Created', '', ''],
         ]);
+        // The number is the database's own: no writer can give one.
+        await assert.rejects(
+          pool.query(
+            `INSERT INTO platform.trust_business_change_documents
+             SELECT (jsonb_populate_record(d, '{"change_document_id":"${randomUUID()}"}')).*
+               FROM platform.trust_business_change_documents d WHERE d.record_id=$1 LIMIT 1`,
+            [quote.recordId],
+          ),
+          { code: '428C9' },
+          'a writer gave a change a place of its own',
+        );
       },
     );
 
@@ -232,18 +319,6 @@ test('changes told later, of many lines, and across companies', async (t) => {
         await pool.query(
           'ANALYZE platform.trust_business_change_documents, platform.trust_action_invocations',
         );
-        const { rows: plan } = await pool.query<{ 'QUERY PLAN': string }>(
-          `EXPLAIN ${CHANGES_OF_RECORDS}`,
-          [
-            [ORDER, ...lines.map(() => LINES)],
-            [order.recordId, ...lines.map(({ recordId }) => recordId)],
-            f.app.runtime.identity.tenantId,
-            f.app.runtime.identity.environmentId,
-            26,
-            [ORDER, ...lines.map(() => LINES)],
-          ],
-        );
-        step.diagnostic(plan.map((row) => row['QUERY PLAN']).join('\n'));
         const one = await pool.query<{ 'QUERY PLAN': string }>(
           `EXPLAIN ${CHANGES_OF_RECORDS}`,
           [
@@ -255,10 +330,48 @@ test('changes told later, of many lines, and across companies', async (t) => {
             [ORDER],
           ],
         );
-        assert.match(
-          JSON.stringify(one.rows),
-          /trust_business_change_documents_record_revision_idx/u,
-        );
+        assert.match(JSON.stringify(one.rows), INDEX);
+
+        // The order and its 300 lines, among as many changes of other records
+        // as a used company has: written, planned, timed and taken back.
+        const busy = await pool.connect();
+        try {
+          await busy.query('BEGIN');
+          await busy.query('SET LOCAL session_replication_role = replica');
+          await busy.query(
+            `INSERT INTO platform.trust_business_change_documents OVERRIDING USER VALUE
+             SELECT (jsonb_populate_record(d, jsonb_build_object(
+                 'change_document_id',gen_random_uuid(),'invocation_id',gen_random_uuid(),
+                 'domain_event_id',gen_random_uuid(),'outbox_id',gen_random_uuid(),
+                 'record_id',gen_random_uuid()))).*
+               FROM platform.trust_business_change_documents d, generate_series(1,$2)
+              WHERE d.change_document_id=(SELECT change_document_id FROM platform.trust_business_change_documents
+                                           WHERE record_type=$1 LIMIT 1)`,
+            [LINES, OTHER_CHANGES],
+          );
+          await busy.query('ANALYZE platform.trust_business_change_documents');
+          const { rows: plan } = await busy.query<{ 'QUERY PLAN': string }>(
+            `EXPLAIN ANALYZE ${CHANGES_OF_RECORDS}`,
+            [
+              [ORDER, ...lines.map(() => LINES)],
+              [order.recordId, ...lines.map(({ recordId }) => recordId)],
+              f.app.runtime.identity.tenantId,
+              f.app.runtime.identity.environmentId,
+              26,
+              [ORDER, ...lines.map(() => LINES)],
+            ],
+          );
+          const many = plan.map((row) => row['QUERY PLAN']).join('\n');
+          step.diagnostic(many);
+          assert.match(many, INDEX);
+          assert.doesNotMatch(
+            many,
+            /Seq Scan on trust_business_change_documents/u,
+          );
+        } finally {
+          await busy.query('ROLLBACK');
+          busy.release();
+        }
       },
     );
 
@@ -332,57 +445,13 @@ test('changes told later, of many lines, and across companies', async (t) => {
           cost: '50',
           price: '85',
         });
-        /** A record as it stands: its last change says its revision. */
-        const now = async (recordId: string) => ({
-          recordId,
-          revision: Number(
-            (
-              await pool.query<{ revision: string }>(
-                `SELECT max(revision)::text AS revision FROM platform.trust_business_change_documents WHERE record_id=$1`,
-                [recordId],
-              )
-            ).rows[0]!.revision,
-          ),
-        });
         await w.edit('custom_quote', quote, { price: '90' }, 'buyer');
         // The owner may change the rule of a type only while no record of it
         // is in use, so these are put away first.
         for (const recordId of [quote.recordId, ...live.map((one) => one.id)])
           await w.archive('custom_quote', await now(recordId), 'manager');
-        const { service, close } = await openCustomizeService({
-          databaseUrl: databaseUrlOf(pool.options),
-          tenantSlug: 'order-entry',
-          compiledApplication: release as never,
-        });
-        try {
-          const field = (name: string) => `${NS}:field.custom_quote_${name}`;
-          const drafted = await service.draft(
-            {
-              kind: 'addDerivedValue',
-              schemaVersion: 'v6',
-              entity: QUOTE,
-              value: {
-                kind: 'derived',
-                fieldId: field('price'),
-                expression: {
-                  kind: 'arithmetic',
-                  operator: 'multiply',
-                  left: { kind: 'field', fieldId: field('cost') },
-                  right: { kind: 'decimalLiteral', value: '1.6' },
-                },
-              },
-            },
-            'visualBuilder',
-          );
-          assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
-          await service.approve(drafted.patchId);
-          assert.equal(
-            (await service.activate(drafted.patchId)).status,
-            'activated',
-          );
-        } finally {
-          await close();
-        }
+        const field = (name: string) => `${NS}:field.custom_quote_${name}`;
+        await workOut(QUOTE, field('price'), field('cost'));
         const typed = [
           [BEN, 'Archived', '', ''],
           [ANNA, 'Price', '85', '90'],
@@ -409,6 +478,71 @@ test('changes told later, of many lines, and across companies', async (t) => {
         assert.deepEqual(after.notes, [
           'Values worked out from others changed with them and are not listed.',
         ]);
+      },
+    );
+
+    await t.test(
+      'a price that was worked out from a cost: once the rule is off, no old figure and nobody who typed it',
+      async () => {
+        const SELLING = `${NS}:field.custom_item_selling_price`;
+        const item = randomUUID();
+        await f.create(
+          'item',
+          { sku: 'HIST-1', name: 'Shackle', base_unit: 'EA' },
+          {},
+          false,
+          item,
+        );
+        /** The rule comes and goes only while no item is in use. FIXTURE: the
+         * demo's items are, so all of them are set aside meanwhile. */
+        const whileNoneIsUsed = async (change: () => Promise<unknown>) => {
+          const table = await tableOf(ITEM_TYPE);
+          const { rows } = await pool.query<{ record_id: string }>(
+            `UPDATE ${table} SET archived_at=now() WHERE archived_at IS NULL RETURNING record_id`,
+          );
+          await change();
+          await pool.query(
+            `UPDATE ${table} SET archived_at=NULL WHERE record_id=ANY($1::uuid[])`,
+            [rows.map((row) => row.record_id)],
+          );
+        };
+        await whileNoneIsUsed(() => workOut(ITEM_TYPE, SELLING, costField));
+        for (const cost of ['40', '45'])
+          await w.edit(
+            'item',
+            await now(item),
+            { standard_cost_cad: cost },
+            'manager',
+          );
+        const { rows: stored } = await pool.query<{ changes: string }>(
+          `SELECT changes::text FROM platform.trust_business_change_documents WHERE record_id=$1`,
+          [item],
+        );
+        const documents = JSON.stringify(stored);
+        for (const figure of ['64', '72'])
+          assert.match(documents, new RegExp(`\\D${figure}\\D`, 'u'));
+        await whileNoneIsUsed(() =>
+          customize(async (service) =>
+            assert.equal((await service.rollback()).status, 'rolledBack'),
+          ),
+        );
+
+        const give = await w.rolesFor('buyer');
+        await give({ company: null, without: ['vendor_bill_read'] });
+        const { found, cells, notes } = await w.rows(ITEM_TYPE, item, 'buyer');
+        assert.doesNotMatch(
+          JSON.stringify(found),
+          /(?<![\d-])(?:64|72)(?:\.0+)?(?![\d-])/u,
+        );
+        assert.ok(!cells.some(([, what]) => what === 'Selling price'));
+        assert.ok(
+          notes.includes(
+            'Values worked out from others changed with them and are not listed.',
+          ),
+          JSON.stringify(notes),
+        );
+        assert.ok(notes.some((note) => /left out/u.test(note)));
+        await give({ company: null });
       },
     );
   }, release);

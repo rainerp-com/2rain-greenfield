@@ -910,7 +910,7 @@ test('the change document repeats the run’s attribution and names no other', (
     const written = (row: Record<string, unknown>) =>
       outcomeOf(
         w.admin.query(
-          `INSERT INTO platform.trust_business_change_documents
+          `INSERT INTO platform.trust_business_change_documents OVERRIDING USER VALUE
            SELECT (jsonb_populate_record(NULL::platform.trust_business_change_documents, $1::jsonb)).*`,
           [
             JSON.stringify({

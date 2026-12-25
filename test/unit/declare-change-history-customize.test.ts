@@ -97,6 +97,10 @@ test('the approver reads what will be shown and to whom', () => {
   assert.match(sentence!, /Whoever may open the record sees the list/u);
   assert.match(sentence!, /names of the people/u);
   assert.match(sentence!, /also changes made before today/u);
+  assert.match(
+    sentence!,
+    /also a field that was taken off the page but may still be read/u,
+  );
   assert.match(changeHistorySentences(to, from)[0]!, /no longer lists/u);
   assert.deepEqual(changeHistorySentences(to, to), []);
 });

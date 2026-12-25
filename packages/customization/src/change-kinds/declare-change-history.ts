@@ -53,7 +53,7 @@ export function changeHistorySentences(
       .filter((id) => !before.includes(id))
       .map(
         (id) =>
-          `The page of “${label(to, id)}” lists its changes: who changed what, when, from which value to which, on the record and its lines, also changes made before today. Whoever may open the record sees the list, with the names of the people; somebody the reader shares no company with is not named, only the company they work for. A field a person may not read is left out, and the page says so. It only shows; nothing can be changed there.`,
+          `The page of “${label(to, id)}” lists its changes: who changed what, when, from which value to which, on the record and its lines, also changes made before today. Whoever may open the record sees the list, with the names of the people; somebody the reader shares no company with is not named, only the company they work for. A field a person may not read is left out, and the page says so; every other field is listed, also a field that was taken off the page but may still be read. It only shows; nothing can be changed there.`,
       ),
     ...before
       .filter((id) => !after.includes(id))

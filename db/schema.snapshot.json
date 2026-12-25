@@ -50702,7 +50702,7 @@
       "data_type": "bigint",
       "is_nullable": false,
       "column_default": null,
-      "identity_kind": "d",
+      "identity_kind": "a",
       "generated_kind": "",
       "storage_kind": "p",
       "compression": "",

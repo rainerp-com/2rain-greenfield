@@ -277,7 +277,7 @@ export async function sharesWorld(
         await writing.query('BEGIN');
         await writing.query('SET LOCAL session_replication_role = replica');
         const written = await writing.query(
-          `INSERT INTO platform.trust_business_change_documents
+          `INSERT INTO platform.trust_business_change_documents OVERRIDING USER VALUE
            SELECT (jsonb_populate_record(d, jsonb_build_object(
                'change_document_id', gen_random_uuid(), 'invocation_id', gen_random_uuid(),
                'domain_event_id', gen_random_uuid(), 'outbox_id', gen_random_uuid(), 'revision', d.revision + 1,
