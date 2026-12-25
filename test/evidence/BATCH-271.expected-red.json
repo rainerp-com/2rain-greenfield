@@ -80,7 +80,7 @@
       "claim": "One rule for cancelled: a stage only cancelling actions lead to, also where a record may be brought back, for the button and for the total.",
       "file": "packages/runtime/src/bill-stages.ts",
       "original": "    isCalledOff(\n      state,\n      moves,\n      hasStageMeaning(surfaces, state, 'blocked'),\n      first,\n    ),\n  );\n",
-      "replacement": "    isCancelledEnd(state, moves, hasStageMeaning(surfaces, state, 'blocked')),\n  );\n",
+      "replacement": "    !moves.some(({ from }) => from === state) &&\n    isCalledOff(\n      state,\n      moves,\n      hasStageMeaning(surfaces, state, 'blocked'),\n      first,\n    ),\n  );\n",
       "test": {
         "files": ["test/postgres/batch-271-cancelled.test.ts"]
       },
