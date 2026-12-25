@@ -160,7 +160,7 @@
         {
           "file": "test/postgres/lost-unit.test.ts",
           "name": "every figure before the yes, one invoice, cost out, a later booking named, and all of it back",
-          "expected": "agreed"
+          "expected": "- 'inUse'"
         }
       ]
     },
