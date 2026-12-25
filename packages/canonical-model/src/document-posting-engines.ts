@@ -30,7 +30,9 @@ import {
 } from './record-follower.js';
 import {
   OWN_NUMBERING_OPERATION_READER,
+  declaresMoveNumbering,
   declaresOwnNumbering,
+  MOVE_NUMBERING_OPERATION_READER,
 } from './field-numbering.js';
 import { declaresChargeStages } from './charge-stages.js';
 import {
@@ -416,11 +418,11 @@ export function postingOperationReaderFloors(
     declared.push(RECORD_FACT_OPERATION_READER);
   // EVERY-LINKED-1: a lower runtime would let an open one onto a finished one.
   if (declaresStays(revision)) declared.push(STAYS_FINISHED_OPERATION_READER);
-  // FORM-GAPS-1: a lower runtime would let the action go without its text.
-  if (declaresGivenText(revision)) declared.push(GIVEN_TEXT_OPERATION_READER);
   // SMALL-GAPS-275: a lower runtime would agree a record whose links differ.
   if (declaresLinkedRecordFacts(revision))
     declared.push(LINKED_RECORD_OPERATION_READER);
+  // FORM-GAPS-1: a lower runtime would let the action go without its text.
+  if (declaresGivenText(revision)) declared.push(GIVEN_TEXT_OPERATION_READER);
   // LOOKUP-KEEP-1: a lower runtime would leave the field empty, or take the
   // evidence from the caller.
   if (declaresStartingValues(revision))
@@ -625,6 +627,9 @@ export function postingOperationReaderFloors(
   if (declaresMonthlyBooks(revision))
     declared.push(MONTHLY_BOOKS_OPERATION_READER);
   // NUMBER-OWN-1: a runtime below this rung would count all companies as one.
+  // SMALL-GAPS-275: a lower runtime would give the number at the create.
+  if (declaresMoveNumbering(revision))
+    declared.push(MOVE_NUMBERING_OPERATION_READER);
   if (declaresOwnNumbering(revision))
     declared.push(OWN_NUMBERING_OPERATION_READER);
   // SEND-MAIL-1: a runtime below this rung does not know the catalog key.

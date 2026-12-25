@@ -1,3 +1,5 @@
+import { numberingMoves } from '../../../canonical-model/src/field-numbering.js';
+import { guardableMachineIds } from '../../../compiler/src/workflows.js';
 import { NUMBER_NAME_KEY } from '../../../canonical-model/src/called-by-number.js';
 import type { ChangeKindApplyContext } from '../change-kinds/descriptor.js';
 import type { SingleCustomizationPatch } from '../patch.js';
@@ -47,8 +49,19 @@ export function applyNumbering(
     list(authored, 'fields').filter(
       (f) => f.lifecycle !== 'retired' && targetOf(f.entity) === patch.entity,
     );
-  const numbered = mine().find((f) => ownNumbering(f));
+  // SMALL-GAPS-275: one number at the first save, and one that actions give.
+  const onMoves = patch.onMoves?.length ? [...new Set(patch.onMoves)] : null;
+  const owns = mine().filter((f) => ownNumbering(f));
+  const numbered = patch.remove
+    ? patch.numberField
+      ? owns.find((f) => f.fieldId === patch.numberField)
+      : owns[0]
+    : owns.find((f) => Boolean(ownNumbering(f)!.onMoves) === Boolean(onMoves));
   if (patch.remove) {
+    if (owns.length > 1 && !patch.numberField)
+      return refuse(
+        `${type} has two numbers: ${owns.map((f) => `“${String(f.label)}”`).join(' and ')}. Choose which one stops.`,
+      );
     if (!numbered) return refuse(`${type} is not numbered by itself.`);
     delete numbered.numbering;
     showOnForms(authored, patch.entity, numbered);
@@ -64,6 +77,32 @@ export function applyNumbering(
   if (patch.numberField !== undefined && patch.label !== undefined)
     return refuse(
       'Choose a field the number stands in or name a new one, not both.',
+    );
+  if (onMoves) {
+    const able = numberingMoves(
+      authored,
+      patch.entity,
+      guardableMachineIds(authored as never),
+    );
+    if (onMoves.some((id) => !able.some((one) => one.transitionId === id)))
+      return refuse(
+        `Choose an action of ${type} that only a person makes. What the system does itself, or a customer’s answer on a link, would give no number.`,
+      );
+    if (patch.earlier === 'inOrder')
+      return refuse(
+        `A number that an action gives is given only by that action. ${type} records from before stay without one until it is made.`,
+      );
+    if (patch.name)
+      return refuse(
+        `${type} records have no such number until the action is made, so they cannot be called by it.`,
+      );
+  }
+  const alike = owns.find(
+    (f) => f !== numbered && ownNumbering(f)!.prefix === patch.prefix,
+  );
+  if (alike)
+    return refuse(
+      `“${String(alike.label)}” of ${type} starts with ${patch.prefix} already. Give this number other letters, so that the two are told apart.`,
     );
   let field: Json;
   if (numbered) {
@@ -85,6 +124,14 @@ export function applyNumbering(
         `Choose one of the listed text fields of ${type}, or name a new field.`,
       );
     const writer = writerOf(authored, String(found.fieldId));
+    if (onMoves && found.businessKey && found.businessKey !== 'none')
+      return refuse(
+        `“${String(found.label)}” must be different on every ${type} record already, so an action cannot give it. Name a new field instead.`,
+      );
+    if (onMoves && found.presence === 'required')
+      return refuse(
+        `“${String(found.label)}” must be filled in on every ${type} record, so it cannot wait for an action. Name a new field instead.`,
+      );
     if (writer)
       return refuse(
         `“${writer}” fills “${String(found.label)}” or asks for it, so the number cannot stand there. Choose another field, name a new one, or change “${writer}” first.`,
@@ -104,10 +151,13 @@ export function applyNumbering(
         field: {
           label,
           type: 'text',
-          unique:
-            entity.companyOwnership === 'entityOwned'
-              ? 'company'
-              : 'everywhere',
+          // An action's number is kept apart by its series' lock alone.
+          ...(!onMoves && {
+            unique:
+              entity.companyOwnership === 'entityOwned'
+                ? 'company'
+                : 'everywhere',
+          }),
         },
       },
       previous,
@@ -131,6 +181,7 @@ export function applyNumbering(
       entity.companyOwnership === 'entityOwned' && !everywhere
         ? 'legalEntity'
         : 'tenant',
+    ...(onMoves && { onMoves }),
     ...(patch.earlier === 'inOrder' && { earlier: 'inOrder' as const }),
     ...(patch.notCounted !== undefined && { notCounted: patch.notCounted }),
   } as const;

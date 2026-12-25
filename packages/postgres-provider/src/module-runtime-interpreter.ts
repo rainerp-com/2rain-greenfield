@@ -5229,6 +5229,16 @@ export class PostgresModuleRuntimeInterpreter
       storage,
       request.definition.effect.entity.targetId,
     );
+    // SMALL-GAPS-275: B's own number, as when B's action is pressed by hand.
+    parsed = await withModuleRuntimeRole(client, () =>
+      assignDocumentNumbers(
+        client,
+        entity,
+        request.definition,
+        parsed,
+        this.#documentNumbers,
+      ),
+    );
     // POSTING-RULES-3 (review M-2): the compile refuses a linked step that
     // would skip a posting rule; this is its run-time backstop, so a caller
     // added tomorrow cannot move a ruled record past the kernel unseen.
@@ -12489,16 +12499,6 @@ async function executeMutationOnClient(
           ),
           { entityId: entity.entityId, recordId: input.recordId },
         );
-  const keepPartsOut = await partsOutKept(
-    client,
-    storage,
-    entity,
-    request,
-    input,
-  );
-  switch (definition.effect.kind) {
-    case 'createRecordEffect':
-      await insertRecord(
   // SMALL-GAPS-275: two links that differ already do not lock the record.
   const differing =
     definition.effect.kind === 'createRecordEffect'
@@ -12511,6 +12511,16 @@ async function executeMutationOnClient(
           ),
           { entityId: entity.entityId, recordId: input.recordId },
         );
+  const keepPartsOut = await partsOutKept(
+    client,
+    storage,
+    entity,
+    request,
+    input,
+  );
+  switch (definition.effect.kind) {
+    case 'createRecordEffect':
+      await insertRecord(
         client,
         storage,
         entity,
@@ -12665,6 +12675,7 @@ async function executeMutationOnClient(
       input.recordId,
       definition.operationId,
       outside,
+      differing,
     );
   await settleHeldLine(client, storage, entity, request, input);
   const mixed = await directOrderMixed(client, storage, delivering);
@@ -12675,7 +12686,6 @@ async function executeMutationOnClient(
       client,
       storage,
       ordering!,
-      differing,
       orderedFor,
       request.context,
     ))
@@ -12754,11 +12764,22 @@ async function assignDocumentNumbers(
 ): Promise<MutationInput> {
   if (definition.effect.kind === 'updateRecordEffect')
     return numberEarlierRecord(client, entity, definition, input);
+  // SMALL-GAPS-275: a move gives the numbers that name it, each time it is made.
+  const moves = definition.effect.kind === 'transitionStateEffect';
   const assigned =
     moves || definition.effect.kind === 'createRecordEffect'
       ? (definition.inputContract?.assignedFields ?? [])
       : [];
   if (assigned.length === 0) return input;
+  const company = moves
+    ? entity.legalEntity
+      ? await readRecordCompany(client, entity, input.recordId, {
+          pinnedCompany: input.editCompany,
+          // The series before the row, as every list of steps takes them.
+          unlocked: true,
+        })
+      : null
+    : input.systemInput?.value;
   const patch: Record<string, ImmutableJsonValue> = { ...input.patch };
   for (const field of assigned) {
     if (Object.hasOwn(patch, field.fieldId))
@@ -12796,7 +12817,7 @@ async function assignDocumentNumbers(
       entity,
       column,
       field,
-      numberedCompany(entity, field, input.systemInput?.value),
+      numberedCompany(entity, field, company),
     );
   }
   return Object.freeze({ ...input, patch: Object.freeze(patch) });
@@ -13388,6 +13409,7 @@ async function requireStays(
   recordId: string,
   operationId?: string,
   before?: Awaited<ReturnType<typeof outsideBefore>>,
+  differing?: Awaited<ReturnType<typeof linksDiffering>>,
 ): Promise<void> {
   const operations = parsePinnedOperationCatalog(catalog);
   const names = recordNames(client, storage, new Map(), new Set());
@@ -13420,7 +13442,6 @@ async function requireExistingParentGuards(
   parentGuards: readonly SemanticOperationParentGuard[],
   editCompany?: string,
 ): Promise<void> {
-  differing?: Awaited<ReturnType<typeof linksDiffering>>,
   const relations = storage.relations.filter(
     (relation) =>
       relation.sourceEntityId === entity.entityId &&

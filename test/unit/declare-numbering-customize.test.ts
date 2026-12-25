@@ -519,7 +519,8 @@ test('declareNumbering: the builder form and the AI drafter propose the same mem
       remove: '',
     },
   );
-  assert.deepEqual(input, member);
+  // SMALL-GAPS-275: no action ticked, so its first save gives the number.
+  assert.deepEqual(input, { ...member, onMoves: [] });
   const [built] = customization.changeKindMembers(
     numberingKind,
     input,

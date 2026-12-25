@@ -7713,7 +7713,7 @@ export function assertPinnedOperationDefinition(
     }
   }
   if (hasInputContract) {
-    assertOperationInputContract(value.inputContract);
+    assertOperationInputContract(value.inputContract, value.effect.kind);
     if (value.effect.kind === 'transitionStateEffect') {
       const approval = value.effect.approval;
       const ids = (
@@ -7755,7 +7755,7 @@ export function assertPinnedOperationDefinition(
       throw invalid(
         'Only a released scalar Create may declare provisional import results',
       );
-    assertOperationInputContract(input);
+    assertOperationInputContract(input, effectKind);
     if (
       JSON.stringify(value.importProvisional) !==
       JSON.stringify(scalarCreateProvisional(input.assignedFields))
@@ -7967,6 +7967,7 @@ function parseRelationInputEntries(
 
 function assertOperationInputContract(
   value: unknown,
+  effectKind: unknown,
 ): asserts value is RegisteredOperationInputContract {
   const invalid = (message: string): MalformedPinnedOperationCatalogError =>
     new MalformedPinnedOperationCatalogError(message);
@@ -8025,8 +8026,14 @@ function assertOperationInputContract(
         (Object.hasOwn(entry, 'scope') &&
           entry.scope !== 'tenant' &&
           entry.scope !== 'legalEntity') ||
-        // Without a system input the runtime would not know the company.
-        (entry.scope === 'legalEntity' && !hasSystemInput) ||
+        // Without a system input the runtime would not know the company; a move
+        // reads the one of its record (SMALL-GAPS-275).
+        (entry.scope === 'legalEntity' &&
+          !hasSystemInput &&
+          effectKind !== 'transitionStateEffect') ||
+        (effectKind === 'transitionStateEffect' &&
+          (!Object.hasOwn(entry, 'scope') ||
+            Object.hasOwn(entry, 'earlier'))) ||
         (Object.hasOwn(entry, 'earlier') &&
           (entry.earlier !== 'inOrder' || !Object.hasOwn(entry, 'scope'))) ||
         typeof entry.fieldId !== 'string' ||

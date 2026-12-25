@@ -1,4 +1,6 @@
 import { calledByNumber } from '../../canonical-model/src/called-by-number.js';
+import { numberingMoves } from '../../canonical-model/src/field-numbering.js';
+import { guardableMachineIds } from '../../compiler/src/workflows.js';
 import { LINE_STOCK_DRAFT_CAPABILITY } from './line-stock.js';
 
 /**
@@ -29,13 +31,20 @@ export function withNotCounted<P extends { readonly kind: string }>(
   const { notCounted, ...member } = change as unknown as {
     readonly entity: string;
     readonly remove?: string;
+    readonly onMoves?: readonly string[];
     readonly notCounted?: number;
   };
-  const count = member.remove ? undefined : counts.get(member.entity);
+  const count = member.remove
+    ? undefined
+    : counts.get(countKey(member.entity, member.onMoves));
   return count === notCounted
     ? change
     : ({ ...member, ...(count && { notCounted: count }) } as unknown as P);
 }
+/** A record type can start two numbers in one change: one at its first save and
+ * one at an action. */
+export const countKey = (entityId: string, onMoves?: readonly string[]) =>
+  onMoves?.length ? `${entityId} moves` : entityId;
 export interface NumberingChoice {
   readonly value: string;
   readonly label: string;
@@ -46,6 +55,8 @@ export interface NumberingOffer {
   readonly label: string;
   /** Text fields the number can stand in: typed until now. */
   readonly fields: readonly NumberingChoice[];
+  /** SMALL-GAPS-275: its actions that can give a number. */
+  readonly moves?: readonly NumberingChoice[];
   /** How it is numbered now, for example "Job number: J-0101 on". */
   readonly now?: string;
 }
@@ -57,6 +68,8 @@ export interface OwnNumbering {
   readonly start: number;
   readonly scope: 'tenant' | 'legalEntity';
   readonly earlier?: 'inOrder';
+  /** SMALL-GAPS-275: the actions that give it; absent, the first save. */
+  readonly onMoves?: readonly string[];
   /** Values in another form when the change was drafted. */
   readonly notCounted?: number;
 }
@@ -191,23 +204,47 @@ export function writerOf(def: Row, fieldId: string): string | null {
   return null;
 }
 
+/** “Agree” or “Agree over the limit”. */
+const givenBy = (def: Row, moves: readonly string[]) =>
+  rows(def, 'stateMachines')
+    .flatMap((machine) => rows(machine, 'transitions'))
+    .filter((move) => moves.includes(String(move.transitionId)))
+    .map((move) => `“${String(move.label)}”`)
+    .join(' or ');
+
 export function numberingOffers(def: Readonly<Row>): NumberingOffer[] {
   return rows(def, 'entities')
     .filter((e) => numberingProblem(def, String(e.entityId)) === null)
     .map((e) => {
       const entityId = String(e.entityId);
-      const numbered = rows(def, 'fields').find(
+      const numbered = rows(def, 'fields').filter(
         (f) => active(f) && ref(f.entity) === entityId && ownNumbering(f),
       );
+      const moves = numberingMoves(
+        def,
+        entityId,
+        guardableMachineIds(def as never),
+      ).map((one) => ({ value: one.transitionId, label: one.label }));
+      // One number at the first save, and one that actions give.
+      const both =
+        moves.length > 0 &&
+        numbered.length === 1 &&
+        !ownNumbering(numbered[0]!)!.onMoves;
       return {
         entityId,
         label: String(e.label),
         fields: [
-          ...(numbered ? [numbered] : []),
-          ...(numbered ? [] : numberingFields(def, entityId)),
+          ...numbered,
+          ...(numbered.length && !both ? [] : numberingFields(def, entityId)),
         ].map((f) => ({ value: String(f.fieldId), label: String(f.label) })),
-        ...(numbered && {
-          now: `${String(numbered.label)}, from ${firstNumber(ownNumbering(numbered)!)}`,
+        ...(moves.length && { moves }),
+        ...(numbered.length && {
+          now: numbered
+            .map((field) => {
+              const now = ownNumbering(field)!;
+              return `${String(field.label)}, from ${firstNumber(now)}${now.onMoves ? `, given by ${givenBy(def, now.onMoves)}` : ''}`;
+            })
+            .join('; '),
         }),
       };
     })
@@ -297,11 +334,17 @@ export function numberingChangeSentences(from: Row, to: Row): string[] {
     if (!now || sameNumbering(was, now)) continue;
     if (fresh.has(id))
       out.push(
-        `${type} is numbered by itself in “${label}”: the next record gets ${firstNumber(now)}, then ${firstNumber(now, 1)}. A record gets its number once, when it is first saved. Nobody can type or change it, not by hand, by a file or by the assistant, and no two records get the same one. ${
-          now.scope === 'legalEntity'
-            ? `Each company has its own numbers from ${firstNumber(now)}, so two companies may have the same one.`
-            : 'All companies share one series.'
-        } Should somebody type a higher ${now.prefix}- number before this goes live, the numbers go on after it.`,
+        now.onMoves
+          ? `${givenBy(to, now.onMoves)} on ${type} gives the record a number in “${label}”: the next one is ${firstNumber(now)}, then ${firstNumber(now, 1)}. Any other action leaves the number as it is, also one that takes the record back or that leads to the same stage. When ${givenBy(to, now.onMoves)} is made again on the same record, it gets the next number; the one before stays in its history and is not given again. Nobody can type or change it, not by hand, by a file or by the assistant. ${
+              now.scope === 'legalEntity'
+                ? `Each company has its own numbers from ${firstNumber(now)}, so two companies may have the same one.`
+                : 'All companies share one series.'
+            } Should somebody type a higher ${now.prefix}- number before this goes live, the numbers go on after it. Records that made the action before this goes live get none for it.`
+          : `${type} is numbered by itself in “${label}”: the next record gets ${firstNumber(now)}, then ${firstNumber(now, 1)}. A record gets its number once, when it is first saved. Nobody can type or change it, not by hand, by a file or by the assistant, and no two records get the same one. ${
+              now.scope === 'legalEntity'
+                ? `Each company has its own numbers from ${firstNumber(now)}, so two companies may have the same one.`
+                : 'All companies share one series.'
+            } Should somebody type a higher ${now.prefix}- number before this goes live, the numbers go on after it.`,
       );
     if (was && !fresh.has(id) && was.minimumDigits !== now.minimumDigits)
       out.push(
@@ -312,11 +355,16 @@ export function numberingChangeSentences(from: Row, to: Row): string[] {
         `${now.notCounted === 1 ? '1 record has' : `${String(now.notCounted)} records have`} something else in “${label}” than ${now.prefix}-, then digits (for example ${now.prefix}${firstNumber(now).split('-')[1]!} or ${now.prefix} ${firstNumber(now).split('-')[1]!}). ${now.notCounted === 1 ? 'It stays as it is and does' : 'They stay as they are and do'} not count: the first number does not follow ${now.notCounted === 1 ? 'it' : 'them'}.`,
       );
     if (!existed.has(entityId)) continue;
+    // The same letters and first number, given by other actions.
+    if (was && !fresh.has(id) && String(was.onMoves) !== String(now.onMoves))
+      out.push(
+        `The number in “${label}” of ${type} is now given ${now.onMoves ? `by ${givenBy(to, now.onMoves)} only, each time it is made` : 'once, when the record is first saved'}. Every number already given stays.`,
+      );
     if (old && fresh.has(id) && !was)
       out.push(
         `A number typed in “${label}” until now stays as it is, also when two records have the same one.`,
       );
-    if (was && was.earlier === now.earlier) continue;
+    if (now.onMoves || (was && was.earlier === now.earlier)) continue;
     out.push(
       now.earlier
         ? `${type} records that are there already and have no number keep none until somebody who may edit them presses “Give numbers” on their list${now.scope === 'tenant' && !companyOwned(to, entityId) ? '' : ', for one company at a time'}. It shows how many they are and which numbers they get, then gives them, the oldest record first. They go on after the highest number there is then, so an older record can get a higher number than a newer one. Archived records get none.`
