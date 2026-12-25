@@ -15,7 +15,7 @@ import {
   heldMoneyKind,
   heldMoneySentences,
 } from '../../packages/customization/src/change-kinds/index.js';
-import { BILL, HELD, MONEY_STEPS } from '../helpers/money-asks-world.js';
+import { BILL, HELD, MONEY_STEPS } from '../helpers/money-asks-design.js';
 import { entity } from '../helpers/proof-names.js';
 import { composeSteps } from '../helpers/three-in-one-setup.js';
 

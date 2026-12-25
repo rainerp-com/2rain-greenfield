@@ -345,23 +345,20 @@ export async function whoWaits(w: Workshop) {
     await w.job('L', [[seal, '4']], {}, {}, false),
   ];
   await (await w.buy([[seal, '6', '1']])).receive();
-  const held = [];
-  for (const { id } of [k, l])
-    held.push(
-      /(\d+) EA here and held for this record/u.exec(
-        await w.page(JOB, id),
-      )?.[1] ?? '0',
-    );
-  // Whoever presses Open first gets them, here the younger one.
+  const here = async (id: string) =>
+    /(\d+) EA here and held for this record/u.exec(
+      await w.page(JOB, id),
+    )?.[1] ?? '0';
+  const held = [await here(k.id), await here(l.id)];
+  // Whoever presses Open first gets them, here the younger one; the other
+  // opens too and holds the 2 that are left.
   await w.move(JOB, l.id, 'open');
-  assert.match(
-    await refused(w.move(JOB, k.id, 'open')),
-    /Only 2 of SEAL\S* is free at this location; line 1 needs 4/u,
-  );
-  // Undo: the held ones let go are free again.
+  await w.move(JOB, k.id, 'open');
+  assert.deepEqual([await here(l.id), await here(k.id)], ['4', '2']);
+  // Undo: what the cancelled one lets go serves the one that still waits.
   await w.edit(JOB, l.id, { reason: 'Later' });
   await w.move(JOB, l.id, 'cancel');
-  await w.move(JOB, k.id, 'open');
+  assert.deepEqual([await here(l.id), await here(k.id)], ['0', '4']);
   return held;
 }
 /** 25: parts and materials, each needed once; and what is not stock. */

@@ -41,7 +41,7 @@ import {
   MONEY_STEPS,
   PRICE_STEPS,
   PAYMENT,
-} from '../helpers/money-asks-world.js';
+} from '../helpers/money-asks-design.js';
 import { entity, field, relation, type Json } from '../helpers/proof-names.js';
 import { composeSteps, initialOf } from '../helpers/three-in-one-setup.js';
 import { visibleText } from '../helpers/visible-text.js';
