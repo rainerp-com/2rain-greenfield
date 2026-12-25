@@ -13,7 +13,7 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 | WAITING-STOCK-1 | 271 | in review, second round |
 | LOOSE-ENDS-271 | 271 | ACCEPTED at 2f7b333ac (code); one PostgreSQL case, controls and record follow: join the code now, take the newest commit by Claude again when its record says BUILT |
 | MADE-PLAN-1 | 271 | in review, second round |
-| PAPERS-LINKED-1 | 271 | in review, second round |
+| PAPERS-LINKED-1 | 271 | in review, third round (one small repair: the printed stage); keep it on the -try branch |
 | TAKEN-LINE-1 | 271 | in review, second round (two small repairs in line-stock-hold.ts); keep it on the -try branch |
 | MOVE-IN-1 | 271 | ACCEPTED at e1a0fe7d3: join the code now (its database picture lacks platform.opening_bills_taken_back; yours is made at the end anyway); take the newest commit by Claude again when its record says BUILT |
 | SMALL-GAPS-271 | 271 | in review, second round (two small repairs); try its conflicts on the -try branch now |
@@ -56,3 +56,4 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 - JOB-MARK-1: platform.open_item_post (its) and north_star_internal.open_item_post (the tax lanes') are two functions, keep both; joined test with T7A: printed tax on a bill with a line over months and a line at once, both for one job.
 - Batch 272, one more protection (owner 2026-12-23: money parts one by one, each after its own review; found by the review of JOB-MARK-1): declareOpenItemPosting is never opened alone, but a member of a ready-form set by its KIND, and only spreadCosts is asked there. Income over months (`recognizeOverTime`) must wait the same way: one more row in staff_part_waits, from its LAST text, beside spreadCosts, the same in the TypeScript list and its walk-every-field test; a test that a set with recognizeOverTime is refused in the real sign-in and works in the builder's trial; one control. If a ready form for staff writes it today, say so and stop that point.
 - DROP-SHIP-1: ledger_entry_planned has a NEWER text in 0310_monthly_books.sql (payment to a supplier): start from that and add only DROP-SHIP-1's arms, its controls point at the new file; joined test: pay a supplier in a payment run after a direct delivery. pick-list-read.ts:548 passes `direct: l.direct`. Joined test also for two direct deliveries side by side: 12.00 and 24.00 freight, one unit of the second brought back: shelf 342.00, jobs 80.00 and 92.00.
+- PAPERS-LINKED-1: its seven restated functions only from their LAST text; any new door that hands out a kept file asks mayOpen first; regenerate (never hand-merge) the schema picture, the section-blocks golden and staff-kind-fields.json.
