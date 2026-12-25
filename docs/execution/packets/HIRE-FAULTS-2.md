@@ -1,6 +1,6 @@
 # HIRE-FAULTS-2 — a hand-over taken back goes out again after the agreed end; how a month is counted
 
-Status: BUILDING (code final; gates running)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 
 ## Question to the owner: what is one month, for a price per month for the time used?
@@ -48,10 +48,14 @@ Why July is 940.00: 11 June to 11 July is one month (30 days, 930.00); June took
 1 the step asks only the unit that leaves; 2 and 3 the month's words; 4 "Otherwise book it again; if its hours are not over, cancel this booking first"; 5 this record; 6 tests: the same press twice, also for the exchanged unit (one transfer), and a hire that was down before the take-back (270.00).
 
 ## Controls (`test/evidence/HIRE-FAULTS-2.expected-red.json`), 7
-@@CONTROLS@@
+`hf2-numbered-after-the-clock`, `hf2-page-before-the-clock`, `hf2-marked-stock-said`, `hf2-other-unit-way-out` (red with the stock kernel's own conflict, as the review expected), `hf2-step-earlier-refused`, `hf2-not-without-the-choice`, `hf2-month-said`. Each run red and restored in the sandbox by the runner. The older controls on the changed files still name their text once.
 
 ## Gates (sandbox PostgreSQL 16, Node 22.22.2)
-@@GATES@@
+- PostgreSQL, final code: `hire-faults` 13/0. Before the last three-line change to how `movedAfter` releases its savepoint: `hire-corrections` 7/0, `-edges` 7/0, `-linked` 1/0, `-delivered` 1/0, `-rollback` 1/0, `hire-right` 8/0, `hire-right-delivery` 4/0, `hire-dates` 6/0, `unit-exchange` 20/0, `delivered-unit` 24/0, `unit-stock-custody` 17/0, `proof-hire-plans` 10/0.
+- Clicked in Chromium: `owner-clicks-hire-late` 1/0 (the owner alone, handed over, taken back, hours over, recorded with its time, returned), `owner-clicks-calendar-month` 1/0.
+- Unit: 87 files that read the changed words, 1177/0 before the review; 45 files after it, 643/1. The one, `steps-that-stay` (`MODULE_STARTING_VALUE_REFUSED`), fails the same way on the untouched base. Architecture: 390/6; the six want a real Docker or its lock and fail the same way on the base.
+- Typecheck, eslint, prettier and `regen-shared --check`: green. Two new PostgreSQL files, shards 487 and 488 (provisional).
+- Not run: full CI, the other `hire-corrections-*`, `pause-rent*` and `owner-clicks-*` files; the assistant and the API by themselves; the hours ending in the moment between the program's read and the write (by reading: refused whole, the next press works).
 
 ## For the join
 - Migration 0304 is a number other lanes took too; the control `hf2-marked-stock-said` names the file. No other lane restates `booking_owner_stock`, says the review.
