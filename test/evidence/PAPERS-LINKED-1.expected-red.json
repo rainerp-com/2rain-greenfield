@@ -1,0 +1,144 @@
+{
+  "version": 1,
+  "packet": "PAPERS-LINKED-1",
+  "entries": [
+    {
+      "name": "papers-linked-left-out-unasked",
+      "claim": "A paper that leaves out what its maker may not see is made only after the person was told what is missing and pressed again for exactly that.",
+      "file": "packages/postgres-provider/src/document-attachments.ts",
+      "original": "if (!preview && leftOutDigest !== null && agreedWithout !== leftOutDigest)",
+      "replacement": "if (!preview && leftOutDigest === '' && agreedWithout !== leftOutDigest)",
+      "test": { "files": ["test/postgres/linked-paper.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/linked-paper.test.ts",
+          "name": "what the maker may not see is named, asked about and never printed as 0",
+          "expected": "201"
+        }
+      ]
+    },
+    {
+      "name": "papers-linked-currencies-added",
+      "claim": "Amounts in more than one currency are never added up on a paper.",
+      "file": "packages/postgres-provider/src/document-linked-sources.ts",
+      "original": "new Set(rows.map((row) => row.values[currencyField])).size > 1",
+      "replacement": "new Set(rows.map((row) => row.values[currencyField])).size > 99",
+      "test": { "files": ["test/postgres/linked-paper.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/linked-paper.test.ts",
+          "name": "amounts in two currencies are never added up",
+          "expected": "two currencies in one sum"
+        }
+      ]
+    },
+    {
+      "name": "papers-linked-figure-without-sources",
+      "claim": "A printed figure keeps the records it was added up from, so a person who may not read those records cannot open the paper.",
+      "file": "packages/postgres-provider/src/document-template-sources.ts",
+      "original": "  await linked.recordsBehindFigures();\n",
+      "replacement": "  used[0] = { ...used[0]!, worked: template.layout.flatMap((one) => (one.kind === 'worked' ? [one.fieldId] : [])) };\n",
+      "test": { "files": ["test/postgres/linked-paper.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/linked-paper.test.ts",
+          "name": "what the maker may not see is named, asked about and never printed as 0",
+          "expected": "a figure of unseen records"
+        }
+      ]
+    },
+    {
+      "name": "papers-linked-old-paper-closed",
+      "claim": "A linked record changed or archived later does not close a paper already made.",
+      "file": "db/migrations/0304_papers_linked.sql",
+      "original": "RETURN NOT verify_revision OR (platform.document_path_records(",
+      "replacement": "RETURN (platform.document_path_records(",
+      "test": { "files": ["test/postgres/linked-paper.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/linked-paper.test.ts",
+          "name": "a section changed, taken off or added later leaves the made paper as it was",
+          "expected": "404"
+        },
+        {
+          "file": "test/postgres/linked-paper.test.ts",
+          "name": "what the maker may not see is named, asked about and never printed as 0",
+          "expected": "404"
+        }
+      ]
+    },
+    {
+      "name": "papers-linked-stale-signed",
+      "claim": "A customer signs or approves only a paper whose linked records and lines are still as printed.",
+      "file": "db/migrations/0304_papers_linked.sql",
+      "original": "RETURN NOT verify_revision OR (platform.document_path_records(",
+      "replacement": "RETURN true OR (platform.document_path_records(",
+      "test": { "files": ["test/postgres/linked-paper-signed.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/linked-paper-signed.test.ts",
+          "name": "the total has its own permission, then the customer reads and signs it",
+          "expected": "the section says the record changed"
+        },
+        {
+          "file": "test/postgres/linked-paper-signed.test.ts",
+          "name": "a section changed or added before the signature refuses it",
+          "expected": "price"
+        },
+        {
+          "file": "test/postgres/linked-paper-signed.test.ts",
+          "name": "the estimate link answers the same paper",
+          "expected": "a yes to a total that is no longer so"
+        }
+      ]
+    },
+    {
+      "name": "papers-linked-move-on-old-paper",
+      "claim": "A move that waits for the signature does not go through once a linked record differs from the signed paper.",
+      "file": "db/migrations/0304_papers_linked.sql",
+      "original": "= platform.document_source_rows(q)) IS DISTINCT FROM true THEN RETURN false; END IF;",
+      "replacement": "= platform.document_source_rows(q)) IS NULL THEN RETURN false; END IF;",
+      "test": { "files": ["test/postgres/linked-paper-signed.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/linked-paper-signed.test.ts",
+          "name": "the total has its own permission, then the customer reads and signs it",
+          "expected": "moved on a paper that no longer tells the job"
+        }
+      ]
+    },
+    {
+      "name": "papers-linked-figure-undisclosed",
+      "claim": "A worked-out figure reaches a customer only when its own disclosure is permitted, as a printed field does.",
+      "file": "db/migrations/0304_papers_linked.sql",
+      "original": "        OR NOT platform.document_granted(g.company_id::text,replace(figure,':field.',':permission.customer_disclose_'),figure)))",
+      "replacement": "        OR figure IS NULL))",
+      "test": { "files": ["test/postgres/linked-paper-signed.test.ts"] },
+      "kills": [
+        {
+          "file": "test/postgres/linked-paper-signed.test.ts",
+          "name": "the total has its own permission, then the customer reads and signs it",
+          "expected": "a figure nobody may disclose reaches the customer"
+        }
+      ]
+    },
+    {
+      "name": "papers-linked-closed-for-staff",
+      "claim": "A signed-in owner cannot open papers of linked records before their own review.",
+      "file": "db/migrations/0304_papers_linked.sql",
+      "original": "      ('addDocumentTemplateRevision','$.**.kind ? (@ == \"linkedTable\")'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"],
+        "namePattern": "^the worker and SQL close the same parts, at any depth and for every one of them$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "the worker and SQL close the same parts, at any depth and for every one of them",
+          "expected": "addDocumentTemplateRevision"
+        }
+      ]
+    }
+  ]
+}

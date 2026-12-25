@@ -1,4 +1,4 @@
-// postgres-suite: postgres-371 (estimate 180 s)
+// postgres-suite: postgres-452 (estimate 180 s)
 /**
  * PAPERS-LINKED-1 on PostgreSQL: a paper prints the records that link to its
  * record, what stands under each, their sum and the total the page works out,
@@ -30,7 +30,33 @@ const parsed = (patch: unknown): CustomizationPatch => {
 };
 const TYPES = parsed({
   kind: 'changeSet',
-  patches: [...JOB.type, ...HIRE.type],
+  patches: [
+    ...JOB.type,
+    ...HIRE.type,
+    // What was bought for the job, each in the currency it was paid in.
+    {
+      kind: 'addRecordType',
+      label: 'Purchase',
+      companyOwnership: 'entityOwned',
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        { label: 'Currency', type: 'currency', required: true },
+        {
+          label: 'Cost',
+          type: 'money',
+          currency: { kind: 'stored', fieldLabel: 'Currency' },
+          required: true,
+        },
+      ],
+    },
+    {
+      kind: 'addLink',
+      entity: 'northstar.app:entity.custom_purchase',
+      target: JOB.entity,
+      label: 'Job',
+      required: false,
+    },
+  ],
 });
 const applied = applyCustomizationPatches(
   JSON.parse(readFileSync('apps/web/release/app.authored.json', 'utf8')),
@@ -43,6 +69,29 @@ const papers = {
   job: JOB.paper(applied.authored),
   hire: HIRE.paper(applied.authored),
 };
+const bought = 'northstar.app:field.custom_purchase_';
+/** Only a figure of the linked records, none of their rows. */
+const figureOnly = JOB.paper(applied.authored, {
+  label: 'Total sheet',
+  documentKind: 'quote',
+  identityField: JOB.field('name'),
+  fields: [JOB.field('name')],
+  under: [JOB.agreed],
+  format: { currency: 'CAD' },
+});
+const costs = JOB.paper(applied.authored, {
+  label: 'Cost sheet',
+  documentKind: 'workOrder',
+  identityField: JOB.field('name'),
+  fields: [JOB.field('name')],
+  linked: {
+    relation: 'northstar.app:relation.custom_purchase_job',
+    label: 'Bought',
+    columns: [`${bought}name`, `${bought}cost`],
+    sum: `${bought}cost`,
+  },
+  format: { currency: 'CAD' },
+});
 /** The same job without the new choice: only its own fields. */
 const plain = JOB.paper(applied.authored, {
   label: 'Plain sheet',
@@ -66,6 +115,8 @@ test(
           parsed(papers.job),
           parsed(papers.hire),
           parsed(plain),
+          parsed(figureOnly),
+          parsed(costs),
         ]),
         databaseUrl: `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`,
         port: 0,
@@ -291,8 +342,54 @@ test(
         );
 
         await t.test(
+          'amounts in two currencies are never added up',
+          async () => {
+            const buy = (name: string, currency: string, cost: string) =>
+              world.create(
+                'custom_purchase',
+                { name, currency, cost },
+                { job: job.record },
+              );
+            await buy('Steel', 'CAD', '100.1');
+            await buy('Paint', 'CAD', '20.05');
+            const text = documentPdfText(
+              await (
+                await made(job.type, job.record, costs.templateId)
+              ).bytes(),
+            );
+            inOrder(text, [
+              'Paint',
+              '20.05',
+              'Steel',
+              '100.10',
+              'Total',
+              '120.15',
+            ]);
+            await buy('Motor', 'USD', '5');
+            const refused = await make(job.type, job.record, costs.templateId, {
+              mode: 'generate',
+              retryKey: randomUUID(),
+            });
+            assert.equal(refused.status, 422, 'two currencies in one sum');
+            assert.match(
+              ((await refused.json()) as { message: string }).message,
+              /“Bought” are in more than one currency/u,
+            );
+          },
+        );
+
+        await t.test(
           'what the maker may not see is named, asked about and never printed as 0',
           async () => {
+            const sheet = await made(
+              job.type,
+              job.record,
+              figureOnly.templateId,
+            );
+            assert.match(
+              documentPdfText(await sheet.bytes()),
+              /Agreed total: 2,370\.00/u,
+            );
             const permission = `northstar.app:permission.${job.part}_read`;
             const taken = await pool.query(
               'UPDATE platform.current_policy_permission_grants SET revoked_at=clock_timestamp() WHERE permission_id=$1 AND revoked_at IS NULL',
@@ -360,6 +457,18 @@ test(
                 !text.replace('-30.00', '').includes(word),
                 `${word} in\n${text}`,
               );
+            // A figure alone was added up from sections too.
+            const figure = await make(
+              job.type,
+              job.record,
+              figureOnly.templateId,
+              {
+                mode: 'download',
+                version: sheet.versionId,
+                link: sheet.linkId,
+              },
+            );
+            assert.equal(figure.status, 404, 'a figure of unseen records');
             // The earlier paper was made from sections: it is closed as well.
             const closed = await make(
               job.type,

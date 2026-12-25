@@ -322,3 +322,47 @@ LANGUAGE sql SET search_path=pg_catalog,pg_temp AS $$
       WHERE NOT ((link #> '{purpose,disclosedFieldIds}') ? figure)
         OR NOT platform.document_granted(g.company_id::text,replace(figure,':field.',':permission.customer_disclose_'),figure)))
 $$;
+
+-- 0302's list of what stays closed in the real sign-in, with the two blocks
+-- (STAFF_PARTS_CLOSED holds the same). CREATE OR REPLACE keeps the grants.
+CREATE OR REPLACE FUNCTION north_star_internal.staff_member_closed_part(member jsonb) RETURNS boolean
+LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT EXISTS (SELECT FROM (VALUES
+      ('addDocumentTemplateRevision','$.**.retireCustomerLinks'),
+      ('retireDocumentTemplate','$.**.retireCustomerLinks'),
+      ('addDocumentField','$.**.type ? (@ == "signature")'),
+      ('guardMove','$.**.kind ? (@ == "signed")'),
+      ('addUploadCategory','$.**.visibility ? (@ == "customer")'),
+      ('addLink','$.**.recipientScope'),
+      ('addPopupActionRevision','$.**.kind ? (@ == "workflowStart")'),
+      ('declareDocumentGeneration','$.**.taxCode'),
+      ('declareDocumentGeneration','$.**.perLinked'),
+      ('declareDocumentGeneration','$.**.share'),
+      ('declareDocumentGeneration','$.**.kind ? (@ == "unusedTime")'),
+      ('bindRatePlan','$.**.taxCode'),
+      ('addRatePlanVersion','$.**.taxCode'),
+      ('requireApproval','$.**.argumentFields'),
+      ('requireApproval','$.**.changes'),
+      ('requireApproval','$.**.whileIn'),
+      -- Q3, until its own review.
+      ('addRecordType','$.**.pricedLines'),
+      ('declareLifecycle','$.**.receiveStock'),
+      ('declareLifecycle','$.**.sendStockBack'),
+      ('declareLifecycle','$.**.progress'),
+      ('extendLifecycle','$.**.stock'),
+      ('extendLifecycle','$.**.cancels'),
+      ('addLinkedStep','$.**.madeBy'),
+      ('declareLineStock','$.**.beforeApproval'),
+      ('declarePreparedBills','$.**.prepare'),
+      ('addRatePlanVersion','$.**.prepared'),
+      ('addRatePlanVersion','$.**.pricedBy'),
+      ('addRatePlanVersion','$.**.gaps'),
+      ('bindRatePlan','$.**.pricedBy'),
+      ('bindRatePlan','$.**.gaps'),
+      ('guardMove','$.**.kind ? (@ == "creditLimit")'),
+      ('addDocumentTemplateRevision','$.**.kind ? (@ == "linkedTable")'),
+      ('addDocumentTemplateRevision','$.**.kind ? (@ == "worked")'),
+      ('addBookingSlotTasks','$.**.corrections'),
+      ('addBookingSlotTasks','$.**.dates')
+    ) closed(kind,part) WHERE closed.kind=member->>'kind' AND jsonb_path_exists(member,closed.part::jsonpath))
+$$;

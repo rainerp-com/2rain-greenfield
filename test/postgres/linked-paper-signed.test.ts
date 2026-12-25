@@ -1,4 +1,4 @@
-// postgres-suite: postgres-372 (estimate 300 s)
+// postgres-suite: postgres-456 (estimate 300 s)
 /**
  * PAPERS-LINKED-1: the customer's links use the same paper. The customer reads
  * the linked sections, their lines and the worked-out total, signs, and the
@@ -247,7 +247,11 @@ test(
           // was, and the move says that the paper no longer tells the job.
           await update(job.part, job.parts[2]!, { price: '900' });
           assert.ok((await stored(version)).equals(bytes));
-          assert.match(await agree(job.local, job.record), WAITS);
+          assert.match(
+            await agree(job.local, job.record),
+            WAITS,
+            'moved on a paper that no longer tells the job',
+          );
           assert.equal((await f.read(invite.handle)).rows.length, 1);
 
           const signatures = await f.app.runtime.entry.run({}, (view) =>
@@ -262,7 +266,11 @@ test(
             ),
           );
           assert.equal(signatures.lines[0]!.status, 'complete');
-          assert.equal(signatures.lines[0]!.changedSince, true);
+          assert.equal(
+            signatures.lines[0]!.changedSince,
+            true,
+            'the section says the record changed',
+          );
           const again = await arrange(JOB);
           const next = await request(
             signLink.definitionId,

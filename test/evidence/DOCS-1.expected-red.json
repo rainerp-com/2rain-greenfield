@@ -77,7 +77,7 @@
     {
       "name": "generated-pdf-company-brand-source-revocation",
       "claim": "Company-brand source revocation withholds the previously issued PDF.",
-      "file": "db/migrations/0060_generated_document_sources.sql",
+      "file": "db/migrations/0304_papers_linked.sql",
       "original": "    AND platform.document_source_allowed(app, issued_app, storage, brand, 'shared',\n      'northstar.app:entity.legal_entity', scope::uuid, verify_revision)",
       "replacement": "",
       "test": {
@@ -254,7 +254,7 @@
     {
       "name": "generated-pdf-child-set-completeness",
       "claim": "Publication verifies the live child set even when the render captured no rows.",
-      "file": "db/migrations/0060_generated_document_sources.sql",
+      "file": "db/migrations/0304_papers_linked.sql",
       "original": "  IF verify_revision AND relation IS NOT NULL THEN",
       "replacement": "  IF false THEN",
       "test": {
@@ -272,7 +272,7 @@
     {
       "name": "generated-pdf-retained-field-classification",
       "claim": "A selected same-record confidential field is denied by SQL.",
-      "file": "db/migrations/0060_generated_document_sources.sql",
+      "file": "db/migrations/0304_papers_linked.sql",
       "original": "        AND f->>'classification' IN ('public','internal')\n",
       "replacement": "",
       "test": {

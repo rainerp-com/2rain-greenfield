@@ -191,6 +191,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
    * shares, a credit for time billed ahead (BATCH-266), invoices prepared by
    * themselves (BATCH-268). */
   untilOwnReview: {
+    // PAPERS-LINKED-1: linked records and worked-out figures on a paper.
+    addDocumentTemplateRevision: ['kind=linkedTable', 'kind=worked'],
     addRecordType: ['pricedLines'],
     declareLifecycle: ['receiveStock', 'sendStockBack', 'progress'],
     extendLifecycle: ['stock', 'cancels'],

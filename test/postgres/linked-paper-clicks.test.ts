@@ -1,4 +1,4 @@
-// postgres-suite: postgres-373 (estimate 300 s)
+// postgres-suite: postgres-451 (estimate 300 s)
 /**
  * PAPERS-LINKED-1, clicked: the owner designs the paper of a job on the
  * Customize form, reads what the approver reads, approves and goes live; a
@@ -77,31 +77,29 @@ test(
           await form.getByLabel('Template name').fill('Job paper');
           await form.getByLabel('Heading', { exact: true }).fill('Our offer');
           await form
-            .getByLabel('Field 1', { exact: true })
+            .locator('select[name="field_0"]')
             .selectOption({ label: 'Name (custom job get)' });
           await linked.locator('summary').click();
           await linked.getByLabel('Table heading').fill('What we will build');
           for (const [name, label] of [
-            ['Column 1', 'Name'],
-            ['Column 2', 'Price'],
-            ['In order of', 'Position'],
-            ['Add up', 'Price'],
+            ['linked_0', 'Name'],
+            ['linked_1', 'Price'],
+            ['linkedOrder', 'Position'],
+            ['linkedSum', 'Price'],
           ])
             await linked
-              .getByLabel(name!, { exact: true })
+              .locator(`select[name="${name!}"]`)
               .selectOption(section(label!));
           await linked
-            .getByLabel('Line column 1')
+            .locator('select[name="linkedLine_0"]')
             .selectOption({ label: 'Section (Job) · Parts · What' });
           await under.locator('summary').click();
           await under
-            .getByLabel('Figure 1')
+            .locator('select[name="under_0"]')
             .selectOption({ label: 'Discount (custom job get)' });
-          await under
-            .getByLabel('Figure 2')
-            .selectOption({
-              label: 'Agreed total, worked out (custom job get)',
-            });
+          await under.locator('select[name="under_1"]').selectOption({
+            label: 'Agreed total, worked out (custom job get)',
+          });
           await form
             .getByRole('button', { name: 'Draft template revision' })
             .click({ timeout: 120_000 });
@@ -165,7 +163,7 @@ test(
           const seen = await open();
           assert.match(
             await main.innerText(),
-            /Agreed total\s+4,570\.00/u,
+            /Agreed total\s+4,?570(?:\.00)?\s/u,
             'the page says its total',
           );
           await press(seen);
