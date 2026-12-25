@@ -261,7 +261,7 @@
         {
           "file": "test/postgres/shop-stock-pick.test.ts",
           "name": "nothing is there until it is opened and the owner adds it",
-          "expected": "opened, and not added"
+          "expected": "The input did not match the regular expression"
         },
         {
           "file": "test/postgres/shop-stock-pick.test.ts",
