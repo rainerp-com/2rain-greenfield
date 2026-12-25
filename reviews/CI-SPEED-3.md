@@ -1,3 +1,50 @@
+Verdict: ACCEPT
+afdb2706318050cb3ce0b74ded56f0a0d6734e8a
+
+# Round 2 (25 December 2026): only the difference since 2e240ddf7
+
+The code is right. Three files changed (109 lines added, none removed): the reuse script, its test file and its controls. `ci.yml`, the gate, the selection and the roll-up check are as in round 1. The record is not updated yet; that must happen before landing, and needs no new code review.
+
+## Round 1 points
+
+- **B1, the tree now under test: done, correctly.** `pr-records-reuse.mjs:275-281`. Before reusing, the script compares the source's expected tree with `HEAD` through `recordsOnly`. That expected tree is already proven equal to the tree the source run tested (`:241`). My round 1 case (main moved the record to `test/fixtures/A.txt`) now refuses; the ordinary case still reuses.
+- **1, submodules: done.** `--ignore-submodules=none` at `:64`, so it covers each commit, the whole range and the new tree comparison.
+- **2, red queue runs are listed by GitHub: not done.** Record line 50 still calls it unproven. PR 352 proves it.
+- **3, after a red or cancelled queue run there is no reuse on that base: not done** (record only).
+- **4, web surface contracts are also skipped: not done.** The owner's list in the record still leaves them out.
+- **5, off switch, and 7, time limit on API calls: not done.** Both optional and safe as they are.
+- **6, source not tied to the pull request number:** no change needed.
+
+## Before landing: the record
+
+- Claims 2 and 3 (lines 22 and 23) must name the two new checks.
+- Line 37 says 30 controls; there are 32. Line 44 says 16 tests; there are 18. The gates must be run again and their new counts written down.
+- The `record-claim` still names head `8534e245c`, which is older than this code.
+- Line 50, the queue sentence and the web contracts, as above.
+
+## Tried to break it
+
+I ran the real script in a scratch repository with invented GitHub answers. Only the ordinary case reused. Refused:
+- files: one outside the packets folder, record plus code, deleted record, renamed record, symlink, executable, submodule pointer hidden by `.gitmodules`;
+- base: main moved since the source run, record moved on main;
+- source: run of another branch, fork, cancelled, second attempt, partly skipped (also what a reused run looks like), a job missing, a `pull_request` run used as source;
+- a merge queue event. The workflow step does not start there either, and the gate refuses a quick tier in the queue, so the queue still runs everything.
+
+A forged run address in a record has no effect on this decision: the script never reads record text. It finds the source through GitHub's own run list and checks it itself.
+
+## Tests and controls
+
+- No existing test or control was changed or removed. Two tests and two controls were added.
+- All 32 controls match exactly once, and every test they name exists once.
+- I applied the two new controls to copies: each turned the refusal into a reuse, so each proves its own check.
+
+## Not checked
+
+No suite was run, by instruction, and the branch has no pull request or CI run yet. The step inside GitHub with its own token is first seen at its first real use. The advice on the lander script in round 1 below still holds: `green-then-land.sh` and `watch-pr-end.sh` must change before that first use.
+
+---
+Round 1, of 2e240ddf7, kept below.
+
 Verdict: REVISE
 2e240ddf7942099212d47eee61a9d12daaac6f0b
 
