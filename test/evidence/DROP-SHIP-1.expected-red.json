@@ -181,6 +181,42 @@
           "expected": "bill for these goods is issued"
         }
       ]
+    },
+    {
+      "name": "direct-database-cost",
+      "file": "packages/postgres-provider/src/document-stock-cost.ts",
+      "claim": "The database itself refuses delivered goods at any other cost than they came at, also when the server worked it out wrong.",
+      "original": "    if (came !== undefined) {",
+      "replacement": "    if (came !== undefined && !came) {",
+      "test": {
+        "files": ["test/postgres/direct-delivery-money.test.ts"],
+        "namePattern": "^DROP-SHIP-1: cost and delivery are one act, at the cost it came at$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/direct-delivery-money.test.ts",
+          "name": "DROP-SHIP-1: cost and delivery are one act, at the cost it came at",
+          "expected": "leave at exactly what they came at"
+        }
+      ]
+    },
+    {
+      "name": "direct-undo-under-an-invoice",
+      "file": "db/migrations/0304_direct_delivery.sql",
+      "claim": "A delivery that the customer was billed for is not taken back in one step: the invoice would stand for goods the customer does not have.",
+      "original": "    THEN RETURN 'customer'; END IF;",
+      "replacement": "    THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/direct-delivery-money.test.ts"],
+        "namePattern": "^DROP-SHIP-1: cost and delivery are one act, at the cost it came at$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/direct-delivery-money.test.ts",
+          "name": "DROP-SHIP-1: cost and delivery are one act, at the cost it came at",
+          "expected": "An issued invoice bills these goods to the customer of Job 1"
+        }
+      ]
     }
   ]
 }
