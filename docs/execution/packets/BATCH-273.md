@@ -34,3 +34,11 @@ Branch `packet/BATCH-273` from `packet/BATCH-271` `081c3616a`; since 25 December
 | `batch-273-signed` | half a section billed: open; a stage: open or refused as the paper prints it; moved, archived, cancelled: refused; made again: printed once; signing while billing: no deadlock |
 | `batch-273-taxed` | tax taken back once, charged once when billed again; a deposit beside tax is not compared; income over months ends with a void that says why |
 | `money-asks-let-go-parts` (changed) | its last case expected that the 40 % is freed under a standing 60 %; by the ruling it is refused, and freed after the later bill is void |
+
+## Found on the way
+- `PROOF-2` still asserted six of today's wrong answers that these pieces put right (MAKE 23 and 32, REPAIR S26, S30, S35, S38). Its tests and its list follow.
+- `waiting-stock-booked` was red on batch 271 at `081c3616a`; 271 repaired it in the same way meanwhile.
+- Two stock controls named text that settles several lines now, two older hold controls named a call with one operand more: repaired, all four for GitHub.
+
+## Shards, pictures, lists
+553 shards in three jobs of 185, 184 and 184 after one packing at the end. Schema picture made with `--locale=C.utf8`: it holds the two pieces' objects more and lost nothing; the overload of `attest_booking_approval` with `released uuid` stands first. The page golden changed by the script lines of PAPERS-LINKED-1 only. Customer B: her release and the approver's text did not move; the offers, the assistant's words and its schemas did, by the new choice and the two blocks.
