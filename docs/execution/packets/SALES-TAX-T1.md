@@ -1,7 +1,7 @@
 # SALES-TAX-T1 — the tax catalog made fit for a page, and its rights
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51684533364
 Branch `packet/SALES-TAX-T1` from `main` `28e63b0b0`. Critical: money and permissions; one full review is owed. Only piece T1: no page, no invoice, nothing in the real sign-in. Every rate, name and number in the tests is invented (tax A 10 %, tax B 4 %).
 
 ## Question for the owner (nothing waits for it)

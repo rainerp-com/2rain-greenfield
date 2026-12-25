@@ -1,7 +1,7 @@
 # SMALL-FIXES-269 — five small faults: a picker, a price control, two stale controls, midnight, a refused archive
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51684533364
 Branch `packet/SMALL-FIXES-269` from `origin/main` 28e63b0b0. No migration, permission, role, ledger account or dependency. No tax or currency rule.
 
 ## What changed

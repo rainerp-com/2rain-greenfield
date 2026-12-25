@@ -1,7 +1,7 @@
 # PREPAID-SPREAD-1 — A cost paid for several months waits in an asset account and is booked month by month
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51684533364
 Branch `packet/PREPAID-SPREAD-1` from `origin/main` 28e63b0b0. Critical: money, one migration. Used by at least two trades: insurance of rented machines, yearly licences of a workshop. No trade word is in the code.
 
 ## Equal months

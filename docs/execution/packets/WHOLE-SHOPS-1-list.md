@@ -1,7 +1,7 @@
 # WHOLE-SHOPS-1: two whole businesses, step by step
 
 Status: BUILT (amounts written first; then both journeys passed, `whole-shop-rental` and `whole-shop-appliance`)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51684533364
 
 The owner is alone, signed in on the real sign-in, and sets everything up on Customize from a blank company. "Clicks" = works by clicking. "By hand" = works, but the person has to type or remember what the system should do. "Missing" = no way; the words the person reads are quoted.
 

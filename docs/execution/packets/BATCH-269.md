@@ -1,7 +1,7 @@
 # BATCH-269 — costs over months, links open for days, two whole businesses, sales tax settings, small fixes
 
 Status: BUILT (joined; join review ACCEPT at ba06c2b80 and, with T1, at 170bca64a; the full run was still going when this was written)
-CI tier: pending full
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51684533364
 Branch `packet/BATCH-269` from `origin/main` `b2e761bc9`; its last commits stand on `packet/BATCH-269-final`, as the notes ask, so that no push stops the full run of `66f1afd12`. Between `66f1afd12` and the end only documents differ, and LINK-DAYS-1 72295d82d (one evidence and one test file). Integrator lane: no new feature. Critical by content: money that is booked, tax rights, access from outside, three migrations.
 
 ## Merges, each its own commit
