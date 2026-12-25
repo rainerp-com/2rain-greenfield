@@ -5,6 +5,7 @@ import type { PoolClient } from 'pg';
 
 import { taxAnswerRefusal } from '../../canonical-model/src/tax-answer-words.js';
 import { taxAnswers } from './tax-answers.js';
+import { billProofs, proofWords } from './tax-proofs.js';
 import {
   type CARRY_IN_BINDING_VERSION,
   countsAsCredit,
@@ -2373,6 +2374,21 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         let columns: string[] = [];
         let rows: string[][] = [];
         let postingDigest: string | undefined;
+        // SALES-TAX-T5: a credit of invoice lines follows its invoice instead.
+        const held =
+          binding.tax?.direction === 'output' && !binding.tax.fromInvoice
+            ? await billProofs(client, {
+                releaseId: view.release.releaseId,
+                operationId: definition.operationId,
+                recordId,
+                company: owner,
+                day:
+                  draft.stored?.tax_point ??
+                  draft.stored?.document_date ??
+                  null,
+                codes: draft.taxLines.map(({ code }) => code),
+              })
+            : undefined;
         if (binding.bindingVersion === 'openItem.issue/v2') {
           const { plan } = (
             await client.query<{
@@ -2543,9 +2559,10 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                     base,
                   })),
                 ),
-                JSON.stringify(
-                  draft.taxLines.flatMap((line) => line.exemptions),
-                ),
+                JSON.stringify([
+                  ...draft.taxLines.flatMap((line) => line.exemptions),
+                  ...(held?.exemptions ?? []),
+                ]),
               ],
             )
           ).rows[0]!;
@@ -2562,6 +2579,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             decimal(units(c.recoverable, scale)!, scale),
           ]);
         }
+        if (held?.proofs.length)
+          detail = `${detail} ${proofWords(held.proofs)}`.trim();
         if (target && credit && reviewedSource) {
           const source = this.#storage.item(target.apply.source);
           const fields = target.apply.source;

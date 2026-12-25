@@ -222,7 +222,7 @@
     {
       "name": "t4a-rule-over-an-unseen-one",
       "claim": "A yes to a rule is refused when somebody else entered one for the same kind and place in between.",
-      "file": "db/migrations/0305_tax_rules.sql",
+      "file": "db/migrations/0307_tax_customer_proofs.sql",
       "original": "jsonb_build_object('newest', max(r.version))",
       "replacement": "jsonb_build_object('newest', 0 * max(r.version))",
       "test": {

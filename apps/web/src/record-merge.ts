@@ -214,6 +214,8 @@ export const RECORD_MERGE_GUARDS: Readonly<Record<string, string>> = {
     'A connected system keeps this record up to date. Disconnect it there first.',
   agreedPrices:
     'It has prices agreed for it, and agreed prices cannot move to another record.',
+  taxProof:
+    'Your company holds a proof that this customer is not charged a tax, and a proof cannot move to another record. End it on the page Sales tax, and enter it for the one that stays.',
   fixedAsset:
     'It is a fixed asset that is still in the books, and its cost cannot move to another record. Dispose of it there first.',
   held: 'Another record has it now, or it has another record itself, as a job has the unit it took. Finish or cancel the record that has the other one first.',

@@ -43,6 +43,8 @@ const ASKED: Answers = {
     time_entry_heads`),
   'an asset still in the books: `require_record_archivable`': words(`
     fixed_assets`),
+  'a proof that a customer is not charged a tax: `tax_proof_stands`': words(`
+    tax_customer_proofs`),
   'what an issued invoice line took up: `open_item_line_invoiced`, `require_record_archivable`':
     words(`
     open_item_supplied_lines`),

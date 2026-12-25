@@ -901,6 +901,105 @@ async function run(
   );
 
   await t.test(
+    'SALES-TAX-T5: a proof of the customer on a type without posting, beside a line exemption, and on a typed credit',
+    async () => {
+      const proof = randomUUID();
+      await pool.query(
+        `INSERT INTO platform.tax_customer_proofs(tenant_id,environment_id,proof_id,company_id,customer_entity_id,
+           customer_id,component_id,proof,effective_from,effective_to,receipt_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,'Paper 31','2026-03-01','2026-04-01',$8)`,
+        [
+          tenant,
+          environment,
+          proof,
+          COMPANY,
+          `${NS}entity.custom_account`,
+          account,
+          PST,
+          await receipt('putProof'),
+        ],
+      );
+      const why = async (entityId: string, recordId: string) =>
+        (
+          await pool.query<{ shown: string }>(
+            `SELECT DISTINCT coalesce(p.exemption_scope || ': ' || p.exemption_reason, 'charged') || ' ' || p.component_id AS shown
+               FROM platform.document_tax_assessments a JOIN platform.document_tax_line_components p USING (tenant_id,environment_id,assessment_id)
+              WHERE (a.document_entity_id,a.record_id)=($1,$2) ORDER BY 1`,
+            [entityId, recordId],
+          )
+        ).rows.map((row) => row.shown);
+      const reviewed = (id: string) =>
+        runtime.entry.run(
+          { headers: { cookie: 'northstar-demo-actor=manager' } },
+          async (view) =>
+            (
+              await runtime.operationGateway.prepareIssueConfirmation(
+                view,
+                `${NS}operation.custom_fee_note_action_issue`,
+                id,
+                COMPANY,
+              )
+            ).review.summary,
+        );
+      // 20.20 and GST 1.01; without the proof 1.41 of PST more.
+      const plain = await draftNote(twoLines());
+      assert.match(
+        await reviewed(plain),
+        /^Total CAD 21\.21\. .*ca-bc\.pst is not charged: “Paper 31”\./u,
+        'the review of a type without posting leaves out the proof',
+      );
+      assert.match(
+        await issue('fee_note', plain, '22.62'),
+        /totalChanged/u,
+        'a bill was issued with a tax the customer is not charged',
+      );
+      assert.equal(await issue('fee_note', plain, '21.21'), 'succeeded');
+      assert.deepEqual(await why(NOTE, plain), [
+        'charged ca.gst',
+        'party: Paper 31 ca-bc.pst',
+      ]);
+      // The reason typed on a line is kept for that line.
+      const both = await draftNote([
+        { ...twoLines()[0]!, reason: 'Kept whole', exempt: PST },
+        twoLines()[1]!,
+      ]);
+      assert.equal(await issue('fee_note', both, '21.21'), 'succeeded');
+      assert.deepEqual(await why(NOTE, both), [
+        'charged ca.gst',
+        'line: Kept whole ca-bc.pst',
+        'party: Paper 31 ca-bc.pst',
+      ]);
+      // A credit without an invoice: the proof of the tax date typed on it.
+      const made = await world.invoke('custom_credit_note_create', {
+        recordId: randomUUID(),
+        legalEntityId: COMPANY,
+        values: {
+          [credit('name')]: 'Returned service',
+          [credit('currency')]: 'CAD',
+          [credit('document_date')]: '2026-07-05',
+          [credit('tax_point')]: '2026-03-15',
+        },
+        relations: { [CREDIT_ACCOUNT]: account },
+      });
+      assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+      const creditId = made.readBack!.recordId;
+      const added = await world.invoke('custom_credit_note_lines_create', {
+        recordId: randomUUID(),
+        legalEntityId: COMPANY,
+        values: {
+          [creditLine('line_number')]: String(++lineNumber),
+          [creditLine('item')]: 'Returned',
+          [creditLine('amount')]: '10.1',
+          [creditLine('tax_code')]: 'TEST-GST-PST',
+        },
+        relations: { [CREDIT_LINES_PARENT]: creditId },
+      });
+      assert.equal(added.outcome, 'succeeded', JSON.stringify(added));
+      assert.equal(await issue('credit_note', creditId, '10.61'), 'succeeded');
+    },
+  );
+
+  await t.test(
     'a void marks the assessment withdrawn; an untaxed company refuses output tax',
     async () => {
       const invoice = await draftNote(twoLines('TEST-GST'));

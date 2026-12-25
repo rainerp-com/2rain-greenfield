@@ -404,6 +404,7 @@ export async function startComposedApplication(
           taxSettings: runtime.taxSettings,
           taxReasons: runtime.taxReasons,
           taxReport: runtime.taxReport,
+          draftProofs: runtime.draftProofs,
         }),
         stockNumbers: runtime.stockNumbers,
         creditsWaiting: runtime.creditsWaiting,
