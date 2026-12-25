@@ -18,6 +18,7 @@ import {
 } from '../helpers/billed-stands-fixture.js';
 import { standsWorld } from '../helpers/billed-stands-world.js';
 import { BILL } from '../helpers/proof2-make-contract.js';
+import { refused } from '../helpers/proof2-make-deal.js';
 import { withMakeWorld } from '../helpers/proof2-make-open.js';
 
 test('billed work, on its page', { timeout: 900_000 }, (t) =>
@@ -66,6 +67,29 @@ test('billed work, on its page', { timeout: 900_000 }, (t) =>
       const bill = await o.issue((await o.billAgreed(one, '40')).documentId);
       const number = await o.number(bill);
 
+      // Here, and not beside the other rules, because which of the two is first
+      // is chance: a control must go red each time for the same tests.
+      await t.test(
+        'Issue and Cancel at one moment: exactly one goes through',
+        async () => {
+          for (const later of [0, 30, 60, 120, 240, 480]) {
+            const { id } = await o.repair(`Race ${String(later)}`, ['50']);
+            await o.move(REPAIR, id, 'open');
+            const draft = (await o.billCosts(id)).documentId;
+            const both = await Promise.all([
+              refused(o.issue(draft)),
+              new Promise((go) => setTimeout(go, later)).then(() =>
+                o.go(id, 'cancel'),
+              ),
+            ]);
+            assert.equal(
+              both.filter((said) => said === 'done').length,
+              1,
+              `${String(later)} ms: ${both.join(' | ')}`,
+            );
+          }
+        },
+      );
       await t.test('Cancel is refused and names the bill', async () => {
         await visit(REPAIR, one.id);
         await press('Cancel');

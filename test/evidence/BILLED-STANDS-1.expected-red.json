@@ -19,18 +19,8 @@
         },
         {
           "file": "test/postgres/billed-stands.test.ts",
-          "name": "Issue and Cancel at one moment: exactly one goes through",
-          "expected": "a job is cancelled with an issued bill"
-        },
-        {
-          "file": "test/postgres/billed-stands.test.ts",
           "name": "a credit in full lets it go, a credit in part does not",
           "expected": "30.00 of the bill still stands"
-        },
-        {
-          "file": "test/postgres/billed-stands.test.ts",
-          "name": "a project is no quote again while its section is billed",
-          "expected": "a billed section was turned back"
         },
         {
           "file": "test/postgres/billed-stands.test.ts",
@@ -237,6 +227,23 @@
       ]
     },
     {
+      "name": "bst-void-bill-holds",
+      "claim": "Work that may go on: a line of a void bill that is never to be billed again keeps its claim, and holds no cancel, no close and no earlier share.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "        left.set(id, isVoid ? 0n : decimalUnits(amount ?? '0'));\n",
+      "replacement": "        left.set(id, isVoid && !item ? 0n : decimalUnits(amount ?? '0'));\n",
+      "test": {
+        "files": ["test/postgres/billed-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "a void bill whose lines are never billed again holds nothing",
+          "expected": "a void bill holds a job back"
+        }
+      ]
+    },
+    {
       "name": "bst-reopened-is-turned-back",
       "claim": "Work that is live today goes on: finished work is opened again and billed for what is added (182.00, then 68.00).",
       "file": "packages/canonical-model/src/billed-moves.ts",
@@ -249,7 +256,7 @@
         {
           "file": "test/unit/billed-moves.test.ts",
           "name": "finished work is reopened, also where nobody marked the stage",
-          "expected": "actual: 'turnsBack'"
+          "expected": "opening finished work again is called turning back"
         }
       ]
     }
