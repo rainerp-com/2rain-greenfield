@@ -1,6 +1,6 @@
 # DROP-SHIP-1 — The supplier delivers straight to the customer: cost and delivery in one confirmed act
 
-Status: IN PROGRESS (code final; gates running)
+Status: IN PROGRESS (code final, round 2; gates running)
 CI tier: pending full
 Branch `packet/DROP-SHIP-1` from `packet/BATCH-270` b07ff7aaa. Critical: stock, cost, books. Migration 0304 and reader 227, both provisional. No new role, permission, ledger role, account or tax rule.
 
@@ -24,6 +24,13 @@ Worked example, run on PostgreSQL, with 5 of the same item on the shelf at 50.00
 | the customer brings 1 of 2 back | 6 | 330.00 | 410.00 | 160.00 |
 The database's own comparison of goods, costs and books finds no difference at the end.
 
+**A cost added later** goes with the goods it was paid for. 5 on the shelf at 50.00, 1 delivered at 80.00 (the order said 75.00, the bill 80.00): 12.00 of freight for the delivery leaves the shelf at 250.00 and the record costs 92.00; taken back, 80.00 again. 12.00 for the shelf goods makes the shelf 262.00 and the record stays at 80.00; it can still be undone after the next delivery. 2 delivered, 1 brought back, then 24.00: shelf 342.00, record 92.00. What comes back after the freight comes at 80.00; the freight stays spent, as for any goods (FREIGHT-COST-1).
+
+## Review round 1 (REVISE), answered
+- **B1, money:** `stock_cost_trace` and `stock_left_with` restated in 0304 from their last texts (0261, 0299), with the amounts above and three controls.
+- **B2, RULE J:** the order's page says "over" of such a line only where the receipt refuses it, a cancelled or archived record; tested on a closed and a cancelled one.
+- **Smaller:** who may not take is told no figure; the same press twice at one moment gets the first one's answer; two people add to one order (the order's row is locked before the line, ADR-0094 point 9); put-back and send-back of an undo never share an instant; `direct` is a required field of a line's position, which found one caller without it (`line-account-read.ts`).
+
 ## Claims, each with a test
 1. Every figure above; the same press twice does it once; reading the review does nothing (`direct-delivery-money`).
 2. The delivered goods leave at the arrival's cents, not at the average; the database compares them again and refuses any other cost (0304, `stock_ship_relief`).
@@ -45,9 +52,12 @@ The database's own comparison of goods, costs and books finds no difference at t
 - For a part of a delivery: put it back on the slip first, then it goes back from the shelf.
 - Whether a sale counts on the record's own page is the invoice's existing choice; the invoice this form drafts has none, so the profit of 80.00 stands in the books.
 - The older "closed" word for an order in PART-FOR-JOB-1 (`endedStatesOf`) and where goods are held on arrival (`lineStockArrivals`) still read "no move leads on". Not changed here: other lanes' ground.
-- For the join: 0304 restates `ledger_entry_planned` (0273) and `staff_part_waits` (0303), and renames 0299's `stock_ship_relief` to `stock_ship_relief_average`. Take the then-last texts and add only this packet's arms.
+- For the join, SQL: 0304 restates `ledger_entry_planned` (0273), `staff_part_waits` (0303), `stock_cost_trace` (0261) and `stock_left_with` (0299), and renames 0299's `stock_ship_relief` to `stock_ship_relief_average`. Take the then-last texts and add only this packet's arms.
+- For the join, WAITING-STOCK-1: leave goods for such a line, and the put-back of an undo, out of what an arrival frees for a waiting line, or every delivery is refused while somebody waits. Every new caller of `lineStockPosition` (TAKEN-LINE-1, SHOP-STOCK-1, MADE-PLAN-1) must pass `direct`. Reader 227 is also taken by MADE-PLAN-1.
+- An owner who lets Take work only at named stages gets that same answer for a delivery at another stage; the order's page does not say so beforehand.
 
-GATES_PLACEHOLDER
+## Gates
+Running; filled in with real counts.
 
 ## Test it yourself
 1. In Customize, on your order type that orders what its lines are short of: tick delivery by the supplier and name the address field. Publish.
