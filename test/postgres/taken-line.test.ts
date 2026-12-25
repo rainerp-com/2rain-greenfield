@@ -1,0 +1,265 @@
+// postgres-suite: postgres-288 (estimate 200 s)
+/**
+ * TAKEN-LINE-1 (PROOF-2: REPAIR S26, S30, MAKE 23) on PostgreSQL. A line whose
+ * parts are out keeps asking for them; a part added to an open job is held as
+ * the opening held the others; two on the shelf of five are held and an
+ * arrival holds the rest. Every figure was worked out by hand:
+ * held = min(needed - taken - held before, free).
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
+import {
+  changed,
+  entity,
+  field,
+  JOB,
+  withOrderingFor,
+} from '../helpers/part-for-record-designs.js';
+import { partForRecordWorld } from '../helpers/part-for-record-world.js';
+import { deriveLineStockIds } from '../../packages/customization/src/index.js';
+
+const LINES = `${JOB}_lines`;
+const STOCK = deriveLineStockIds(entity(LINES));
+
+const refusal = async (work: Promise<unknown>) => {
+  try {
+    return `saved ${JSON.stringify(await work)}`;
+  } catch (error) {
+    return `${String((error as { code?: string }).code)}: ${(error as Error).message}`;
+  }
+};
+
+test(
+  'TAKEN-LINE-1: parts that are out, a part added later, two of five on the shelf',
+  { timeout: 900_000 },
+  async (t) => {
+    // Jobs whose opening holds their parts, and which stay editable while open.
+    const authored = changed(withOrderingFor(true), {
+      kind: 'extendLifecycle',
+      entity: entity(JOB),
+      states: [],
+      transitions: [],
+      editableIn: ['Open'],
+    });
+    await withEphemeralPostgres(
+      'taken-line',
+      async ({ connection, pool }) => {
+        const w = await partForRecordWorld(
+          authored,
+          'taken-line',
+          connection,
+          pool,
+        );
+        /** Goods nobody is named for, on the shelf. */
+        const shelve = async (name: string, item: string, quantity: string) => {
+          const o = await w.order(name, [{ item, quantity }]);
+          await w.receive(
+            await w.arrival(name, o.recordId, [
+              { item, quantity, origin: o.lines[0]!, cost: '2' },
+            ]),
+          );
+        };
+        const revision = async (type: string, id: string) =>
+          (await w.world.read(type, id)).revision;
+        const save = async (id: string, values: Record<string, unknown>) =>
+          w.world.invoke(`${LINES}_update`, {
+            recordId: id,
+            expectedRevision: await revision(LINES, id),
+            patch: Object.fromEntries(
+              Object.entries(values).map(([k, v]) => [
+                field(`${LINES}_${k}`),
+                v,
+              ]),
+            ) as never,
+          });
+        const remove = async (id: string) =>
+          w.world.invoke(`${LINES}_archive`, {
+            recordId: id,
+            expectedRevision: await revision(LINES, id),
+          });
+        const add = async (job: string, item: string, needed: string) =>
+          (
+            await w.world.create(
+              LINES,
+              { line_number: '9', description: 'Added', needed },
+              { parent: job, product: item },
+            )
+          ).recordId;
+        const needed = async (id: string) =>
+          (await w.world.read(LINES, id)).values[field(`${LINES}_needed`)];
+        /** Some of a slip put back on the shelf. */
+        const putBack = async (slip: string, quantity?: string) => {
+          const [line] = await w.linesOf(`${LINES}_stock_slip`, slip);
+          const made = w.succeeded(
+            await w.press(STOCK.putBackOperationId, {
+              recordId: slip,
+              ...(quantity && {
+                quantities: [{ lineId: line!, quantity }],
+              }),
+            }),
+          );
+          await w.posted(STOCK.returnOperationId, made.recordId);
+        };
+        try {
+          await t.test(
+            'S30: a line with 5 out is not lowered below 5 and not removed',
+            async () => {
+              const hose = await w.item('HOSE');
+              await shelve('Shelf 1', hose, '10');
+              const j = await w.job('S30', [[hose, '5']]);
+              const line = j.lines[0]!;
+              const slip = await w.takeSlip(j.recordId);
+              await w.confirmTake(slip);
+              const said = (cannot: string) =>
+                new RegExp(
+                  `^LINE_STOCK_PARTS_OUT: Line 1 · HOSE: 5 EA taken from stock and not put back, so this line cannot ${cannot}\\. First press “.+” on the slip S30/1\\. Nothing was changed on this line\\.$`,
+                  'u',
+                );
+              assert.match(
+                await refusal(save(line, { needed: '1' })),
+                said('be lowered to 1'),
+                'a line was lowered below what is out',
+              );
+              assert.match(
+                await refusal(remove(line)),
+                said('be removed'),
+                'a line with parts out was removed',
+              );
+              assert.equal(Number(await needed(line)), 5);
+              // Words and a higher number are no lowering.
+              w.succeeded(await save(line, { description: 'Long hose' }));
+              w.succeeded(await save(line, { needed: '6' }));
+              // 4 of the 5 are back: 1 is out, so 1 is allowed and 0 is not.
+              await putBack(slip, '4');
+              assert.match(
+                await refusal(save(line, { needed: '0.5' })),
+                /: 1 EA taken from stock and not put back, so this line cannot be lowered to 0\.5\./u,
+              );
+            },
+          );
+
+          await t.test(
+            'a line that was below already stays editable, and is not lowered further',
+            async () => {
+              const nut = await w.item('NUT');
+              await shelve('Shelf 2', nut, '8');
+              const j = await w.job('Old', [[nut, '5']]);
+              await w.confirmTake(await w.takeSlip(j.recordId));
+              // From before this rule: the line asks for less than is out.
+              const lines = w.table(entity(LINES));
+              await pool.query(
+                `UPDATE ${lines.name} SET ${lines.column(field(`${LINES}_needed`))} = 3 WHERE record_id = $1`,
+                [j.lines[0]],
+              );
+              w.succeeded(await save(j.lines[0]!, { description: 'Steel' }));
+              w.succeeded(await save(j.lines[0]!, { needed: '4' }));
+              assert.match(
+                await refusal(save(j.lines[0]!, { needed: '3' })),
+                /5 EA taken from stock/u,
+              );
+            },
+          );
+
+          await t.test(
+            'S26: a part added to an open job is held at once, and follows its line',
+            async () => {
+              const filter = await w.item('FILTER');
+              const bolt = await w.item('BOLT');
+              await shelve('Shelf 3', filter, '20');
+              await shelve('Shelf 4', bolt, '4');
+              // Nothing was held yet: an open job without a line.
+              const empty = await w.job('S26', []);
+              const line = await add(empty.recordId, filter, '2');
+              assert.equal(
+                await w.heldFor(line),
+                2,
+                'a part added to an open job is not held',
+              );
+              // Beside a part the opening held; that one keeps today's rule.
+              const j = await w.job('S26 b', [[bolt, '3']]);
+              assert.equal(await w.heldFor(j.lines[0]!), 3);
+              const added = await add(j.recordId, filter, '5');
+              assert.deepEqual(
+                [await w.heldFor(j.lines[0]!), await w.heldFor(added)],
+                [3, 5],
+              );
+              assert.match(
+                await refusal(save(j.lines[0]!, { needed: '1' })),
+                /Release the hold before changing the lines/u,
+              );
+              w.succeeded(await save(added, { needed: '4' }));
+              assert.equal(await w.heldFor(added), 4);
+              w.succeeded(await save(added, { needed: '19' }));
+              assert.equal(
+                await w.heldFor(added),
+                18,
+                'more is held than is free',
+              );
+              w.succeeded(await remove(line));
+              assert.equal(await w.heldFor(line), 0);
+              w.succeeded(await remove(added));
+              assert.equal(await w.heldFor(added), 0);
+              // A draft holds nothing.
+              const draft = await w.job('S26 c', [[filter, '2']], true);
+              assert.equal(await w.heldFor(draft.lines[0]!), 0);
+              // Closed, all of it is free again.
+              await add(j.recordId, filter, '6');
+              await w.move(JOB, j.recordId, 'close');
+              assert.deepEqual(
+                (await w.holds()).filter((h) => h.record === j.recordId),
+                [],
+              );
+            },
+          );
+
+          await t.test(
+            'MAKE 23: 2 on the shelf and 5 needed: 2 are held, the 3 that come are held, another job gets none',
+            async () => {
+              const valve = await w.item('VALVE');
+              await shelve('Shelf 5', valve, '2');
+              const j = await w.job('Valves', [[valve, '5']]);
+              const line = j.lines[0]!;
+              assert.equal(await w.heldFor(line), 2, 'the 2 here are not held');
+              const later = await w.job('Later', [[valve, '1']]);
+              assert.equal(
+                await w.heldFor(later.lines[0]!),
+                0,
+                'one part is held for two jobs',
+              );
+              const o = await w.order('For Valves', [
+                { item: valve, quantity: '3', for: line },
+              ]);
+              await w.receive(
+                await w.arrival('Truck V', o.recordId, [
+                  {
+                    item: valve,
+                    quantity: '3',
+                    origin: o.lines[0]!,
+                    cost: '2',
+                  },
+                ]),
+              );
+              assert.deepEqual(
+                [await w.heldFor(line), await w.heldFor(later.lines[0]!)],
+                [5, 0],
+              );
+              const slip = await w.takeSlip(j.recordId);
+              await w.confirmTake(slip);
+              assert.equal(await w.heldFor(line), 0);
+              await putBack(slip);
+              assert.equal(await w.heldFor(line), 5);
+            },
+          );
+        } finally {
+          await w.runtime.close();
+        }
+      },
+      LINEAGE_INSTALL_VOLUME,
+    );
+  },
+);

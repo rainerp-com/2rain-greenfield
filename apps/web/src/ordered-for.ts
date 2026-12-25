@@ -15,6 +15,7 @@ import {
   decimalUnits,
   unitsDecimal,
 } from '../../../packages/canonical-model/src/line-stock.js';
+import type { OrderedAtEnd } from '../../../packages/canonical-model/src/ordered-for.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 
 /**
@@ -44,6 +45,13 @@ export interface OrderedForGateway {
     orderEntityId: string,
     record: RecordKey,
   ) => Promise<OrderOffer | null>;
+  /** TAKEN-LINE-1: what is still to come for a record this move ends. */
+  readonly endsWith: (
+    view: RequestRuntimeView,
+    company: string,
+    operationId: string,
+    recordId: string,
+  ) => Promise<OrderedAtEnd | null>;
   /** What a form will order beyond what is still to order. */
   readonly beyond: (
     view: RequestRuntimeView,

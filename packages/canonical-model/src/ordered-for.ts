@@ -349,3 +349,53 @@ export function orderedByForm(
     steps: walk(new Map(before)),
   };
 }
+
+/** TAKEN-LINE-1 (d): what is still to come on one order for a line of a record
+ * that is about to end. */
+export interface StillToCome {
+  readonly lineNumber: number;
+  readonly item: string | null;
+  readonly unit: string | null;
+  readonly order: string;
+  readonly coming: string;
+}
+
+/** The same with the order line behind it. */
+export interface ComingFact extends StillToCome {
+  readonly orderId: string;
+  readonly orderLineId: string;
+  readonly ordered: string;
+  readonly received: string;
+}
+
+/** TAKEN-LINE-1 (d): the order lines behind what is still to come. */
+export interface OrderedAtEnd {
+  readonly lineEntityId: string;
+  /** The order line's quantity field. */
+  readonly quantity: string;
+  /** Some money of the order line is typed, so a lower quantity leaves it. */
+  readonly typedMoney: boolean;
+  readonly lines: readonly (ComingFact & {
+    readonly orderLineNumber: number;
+    readonly revision: number;
+    /** The order's stage lets none of its lines be changed; the actions that
+     * take it to one that does. Null when they can be changed as it stands. */
+    readonly closedTo: {
+      readonly state: string;
+      readonly actions: readonly string[];
+    } | null;
+  })[];
+}
+
+/** Before the yes to a move that ends the record's need, on every door. */
+export const stillToComeSentence = (lines: readonly StillToCome[]): string =>
+  `Still on order for this record: ${lines
+    .map(
+      (line) =>
+        `line ${String(line.lineNumber)}${line.item ? ` · ${line.item}` : ''}, ${line.coming}${line.unit ? ` ${line.unit}` : ''} on ${line.order}`,
+    )
+    .join(
+      '; ',
+    )}. It stays on the order, and what arrives after this is not kept for this record.`;
+export const STILL_TO_COME_HIDDEN =
+  'Whether something is still on order for this record is not shown to you. What is stays on its order.';

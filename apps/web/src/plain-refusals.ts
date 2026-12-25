@@ -180,6 +180,13 @@ export function plainRefusalSentence(error: unknown): string | null {
     code === 'DOCGEN_LINE_INVOICED'
   )
     return message;
+  // TAKEN-LINE-1: a line whose parts are out. It names the line the person is
+  // changing, its item, how many are out, and the record's own slip.
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    code === 'LINE_STOCK_PARTS_OUT'
+  )
+    return message;
   // PART-FOR-JOB-1: asked once, in one fixed sentence that tells no figure.
   if (
     error.name === 'ModuleRuntimeInterpreterError' &&

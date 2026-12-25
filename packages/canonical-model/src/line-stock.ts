@@ -377,6 +377,16 @@ export function lineStockArrivals(
 }
 
 /**
+ * TAKEN-LINE-1 (d): the record types whose need for what is still on order
+ * this move ends: from then on what arrives is held for them no more.
+ */
+export function endsOrderedFor(catalog: unknown, operationId: string): boolean {
+  return lineStockBindings(catalog).some(({ binding }) =>
+    binding.host.orderedOn?.releaseMoves.includes(operationId),
+  );
+}
+
+/**
  * PART-FOR-JOB-1: of the moves that ended the record before a change, those
  * that no longer do: a way back does not make them stop letting go. The hold
  * is made again only by a later arrival or a move that holds. Sorted; only

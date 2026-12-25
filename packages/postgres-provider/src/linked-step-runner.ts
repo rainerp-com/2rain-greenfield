@@ -736,6 +736,7 @@ export function refusalForMoveCode(
     case 'LINE_STOCK_SLIP_WAITING':
     case 'LINE_STOCK_HOLD_REFUSED':
     case 'LINE_STOCK_DRAFT_REFUSED':
+    case 'LINE_STOCK_PARTS_OUT': // TAKEN-LINE-1: parts are out for B's line; says how many.
     case 'INVENTORY_STOCK_BOOKED': // BOOKED-STOCK-1: stock its move would hold is a booked unit's.
     case 'MODULE_MOVE_BOOKINGS_OPEN': // CANCEL-EFFECTS-1: an open booking blocks B's move; says why.
     case 'MODULE_RECORD_KEPT': // JOB-RIGHT-1: B stays as it was agreed; says so.

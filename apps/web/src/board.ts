@@ -439,6 +439,8 @@ export async function boardTask(
   form: SurfaceRuntimeSubmission,
   /** What a person reads above Confirm when the card still holds money. */
   heldWarning: (operationId: string) => Promise<string | undefined>,
+  /** TAKEN-LINE-1: what is asked beside Confirm, sent along with it. */
+  asked: (operationId: string) => Promise<string>,
 ): Promise<BoardTaskResult> {
   const { body } = c.board;
   const stages = c.stages;
@@ -555,6 +557,7 @@ export async function boardTask(
         formStart('confirm', key, seal(frame, [...intent, opId])) +
         hidden('operationId', opId) +
         (grant ? hidden('confirmationGrant', grant) : '') +
+        (await asked(operation.operationId)) +
         `<button>Confirm ${h(c.moveLabel(move))}</button></form>`,
     );
   }

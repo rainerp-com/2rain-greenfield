@@ -71,6 +71,7 @@ import {
   LINE_STOCK_PUT_BACK_KEYS,
   LINE_STOCK_QUANTITIES,
   LineStockBinding,
+  endsOrderedFor,
 } from '../../canonical-model/src/line-stock.js';
 import {
   postsStockDifference,
@@ -2490,7 +2491,13 @@ export class SemanticOperationGateway {
             ({ stepId }) => !without.includes(stepId),
           )
         : listed;
-    const ends = !!definition && letsGoOfOthers(catalog, definition);
+    const ends =
+      !!definition &&
+      (letsGoOfOthers(catalog, definition) ||
+        // TAKEN-LINE-1: what is still on order for it is said before the yes.
+        [definition.operationId, ...movedBesides(definition)].some((id) =>
+          endsOrderedFor(view.projections.operation.payload, id),
+        ));
     if (
       definition?.lifecycle !== 'active' ||
       (definition.effect.kind !== 'transitionStateEffect' && !ends) ||
@@ -6008,6 +6015,12 @@ const parentGuardsByCatalog = new WeakMap<
   readonly RegisteredOperationDefinition[],
   readonly SemanticOperationParentGuard[]
 >();
+
+/** The moves a press makes on records it links to. */
+const movedBesides = ({ effect }: RegisteredOperationDefinition) =>
+  effect.kind === 'transitionStateEffect'
+    ? (effect.linkedSteps ?? []).map(({ operationId }) => operationId)
+    : [];
 
 /** BOOKING-EDGES-1: a cancelling move or an archive of a record whose linked
  * steps may have taken another one: whatever it has, it lets go. */

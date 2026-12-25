@@ -567,6 +567,34 @@ test(
                 ),
                 /LINE_STOCK_SLIP_WAITING: Parts slip .+ is waiting\. Take or discard it before changing the lines\./u,
               );
+              // TAKEN-LINE-1: the 1 part is taken. Neither the line's own move
+              // nor a number of the order it is calculated from lowers it.
+              const slip = (await w.slips(waiting.recordId)).at(-1)!;
+              w.succeeded(await w.post(await w.review(slip.id)));
+              const out =
+                /LINE_STOCK_PARTS_OUT: Line 1 · .+: 1 .*taken from stock and not put back, so this line cannot be lowered to 0\./u;
+              assert.match(
+                await rejected(
+                  w.world.invoke('custom_repair_order_lines_action_drop', {
+                    recordId: waiting.lineId,
+                    expectedRevision: waitingLine.revision,
+                    arguments: { [PER_UNIT]: '0' },
+                  }),
+                ),
+                out,
+                'a line move lowered a line whose part is out',
+              );
+              assert.match(
+                await rejected(
+                  w.world.invoke('custom_repair_order_update', {
+                    recordId: waiting.recordId,
+                    expectedRevision: (await read(waiting.recordId)).revision,
+                    patch: { [UNITS]: '0' },
+                  }),
+                ),
+                out,
+                'an order number lowered a line whose part is out',
+              );
             },
           );
 
