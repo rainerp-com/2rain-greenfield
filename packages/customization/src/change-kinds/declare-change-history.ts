@@ -81,7 +81,7 @@ export const changeHistoryKind = defineChangeKind({
   drafter: {
     input: ChangeHistoryPatch,
     guidance:
-      'Use declareChangeHistory when people must see on a record who changed what, when, and from which value to which ("who changed this price", "history of this order"). The page of the record type then lists the changes of the record and its lines, newest first, also those made before. A person sees only fields they may read. show false takes the list off. Publishing adds no permissions, stores nothing and changes no record.',
+      'Use declareChangeHistory when people must see on a record who changed what, when, and from which value to which. Examples: "who changed this price", "history of this order". The page of the record type then lists the changes of the record and its lines, newest first, also those made before. A person sees only fields they may read. show false takes the list off. Publishing adds no permissions, stores nothing and changes no record.',
     examples: [
       {
         kind: 'declareChangeHistory',

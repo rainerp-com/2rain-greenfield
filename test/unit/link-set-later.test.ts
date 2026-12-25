@@ -208,6 +208,9 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     'apps/api/src/measure-page.ts',
     'apps/web/src/board.ts',
     'apps/web/src/document-editor.ts',
+    // TAKEN-LINE-1: after the yes that named each line, the order line's own
+    // Update or Remove by the same person, under their own rights.
+    'apps/web/src/still-to-come.ts',
     'apps/web/src/surface-composition.ts',
     'apps/web/src/surface-runtime.ts',
     'packages/operations-agent/src/session.ts',

@@ -70,7 +70,7 @@ export const heldMoneyKind = defineChangeKind({
   drafter: {
     input: HeldMoneyPatch,
     guidance:
-      'Use declareHeldMoney when a deposit or another kind of held money must never be more than the price of the record it is held for ("refuse a deposit above the order total"). Choose the listed kind of held money. partOfPrice true refuses more than the record bills, together with what is held already; false only shows both figures before a person says yes, which is how it is without this. Leave it alone for a security that comes back, such as a damage deposit. Publishing adds no permissions and changes no record.',
+      'Refuse a deposit, or other held money, above the price of its record. Use declareHeldMoney when an owner asks for that ("refuse a deposit above the order total"). Choose the listed kind of held money. partOfPrice true refuses more than the record bills, together with what is held already; false only shows both figures before a person says yes, which is how it is without this. Leave it alone for a security that comes back, such as a damage deposit. Publishing adds no permissions and changes no record.',
     examples: [
       {
         kind: 'declareHeldMoney',

@@ -48,6 +48,7 @@ After the review: a direct delivery whose bill is void and "not to be billed aga
 - The guard of change documents (`g16-linked-reads-s2`) did not know `held-worth.ts`: it takes the sentence of the action that issued a hold, no value of the document, and figures only for who may read them all. Named, with exactly that asserted.
 - Pins of customer B: since the kind "held money" stands before "step deadline", three digests moved; compared text by text, only the order differs. `line-host` lists readers 234 and 235.
 - "Held money is a part of the price" was not in the list of parts tried in pairs. It is now (`owed.heldPrice`): 267 orders with every other part, none refused, no order changes the result.
+- With that kind the assistant's short list went over its 16,384 bytes. Four sentences are shorter, the limit stays. `still-to-come.ts` stands in the list of doors that may confirm (`link-set-later`): only the order line's own change, after the yes that named it, under the person's own rights.
 - `waiting-stock-booked` was red on batch 271 at `081c3616a`; 271 repaired it in the same way meanwhile.
 - `linked-paper-signed` was red in its own words: whoever may not read a printed list is refused by the database already ("unavailable"), before the paper is asked. The case has both now: the list withheld, and one figure withheld ("shows something you may not see").
 - `new-change-kind` looks for the kind that comes last; the unit test X9 counts the reads of an executor, four since batch 271.
