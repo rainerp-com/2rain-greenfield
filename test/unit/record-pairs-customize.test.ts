@@ -82,7 +82,7 @@ test('the second button names what each of the two writes; the first keeps its n
   }).text;
   assert.match(
     said,
-    /“Plan delivery”: Each one it makes gets “Out” in “Direction”\. Records it made before keep what they have\./u,
+    /“Plan delivery”: Each one it makes gets “Out” in “Direction”\. Records it made before keep what they have\. Where a record follows by this button, only what the button made follows from now on, not one typed by hand\./u,
   );
 });
 

@@ -1455,7 +1455,7 @@ export function renderReleaseDiff(input: {
       const now = buttonMarkWords(to, generation);
       if (now && now !== buttonMarkWords(from, before))
         lines.push(
-          `“${generation.label}”: ${now} Records it made before keep what they have.`,
+          `“${generation.label}”: ${now} Records it made before keep what they have. Where a record follows by this button, only what the button made follows from now on, not one typed by hand.`,
         );
       continue;
     }
