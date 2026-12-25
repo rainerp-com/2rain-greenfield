@@ -37,6 +37,7 @@ Readers: 227 (budget, operation), 228 (chart, surface).
 
 7. **DROP-SHIP-1 with BOOKS-MONTH-1, silent if only one is kept:** both restate `ledger_entry_planned` from 0273. The later file needs BOOKS-MONTH-1's rule for a payment to a supplier inside DROP-SHIP-1's `ELSE CASE`; the five `LEDGER-ENTRIES-1` controls that both re-point follow it, and one of them needs BOOKS-MONTH-1's longer original.
 8. **DROP-SHIP-1 with WAITING-STOCK-1:** `line-stock-hold.ts` `recordStandsAt`, one asks `recordStateField`, the other `stateFieldOf` and takes a function for the stages. With MADE-PLAN-1: `line-stock.ts`, two rungs. With SHOP-STOCK-1: `line-stock-draft.ts` (one lot over all lines beside the sentence "delivered by the supplier") and the list of parts. It was tried at `dda31655a` and not kept.
+9. **FIRST-PAGE-1** (tried at `511ec19eb`, not kept): twenty files, all lists where both sides stand; both its readers get new numbers. Look at one thing at the join: a report with a chart (BUDGET-CHARTS-1) as a part of a first page.
 
 ## General rule: does a compile check become stricter for something that could be live?
 - HIRE-FAULTS-2, SHOP-STOCK-1, SECTIONS-ONE-BILL-1: no compile check changes.
