@@ -12,9 +12,14 @@ import {
   type RepeatVersion,
 } from '../../packages/canonical-model/src/monthly-books.js';
 import {
+  cashFlowTables,
+  isDay,
+  mixedWords,
   movedBy,
   repeatRefusal,
   setUpWords,
+  sumWords,
+  tickedBills,
   typedRepeat,
 } from '../../apps/web/src/monthly-books.js';
 
@@ -156,4 +161,109 @@ test('what a person types is refused in words before anything is kept', () => {
     repeatRefusal(new Error('ledger.closedBooks: 2026-02-28'), '2026-02-01'),
     /^February 2026 is closed: the books are closed through 28 February 2026/u,
   );
+});
+
+test('the cash flow statement ties to the accounts, or says that it does not', () => {
+  const flow = {
+    kind: 'cashFlow' as const,
+    from: '2026-02-01',
+    through: '2026-02-28',
+    booksStart: '2026-01-01',
+    closedThrough: null,
+    accounts: [
+      {
+        currency: 'CAD',
+        minorUnit: 2,
+        code: '1010',
+        label: 'Bank',
+        opening: '100000',
+        debits: '30000',
+        credits: '27500',
+        closing: '102500',
+      },
+    ],
+    kinds: [
+      { currency: 'CAD', minorUnit: 2, kind: 'mixed', came: '0', went: '500' },
+      {
+        currency: 'CAD',
+        minorUnit: 2,
+        kind: 'account 1300 Deposits paid',
+        came: '0',
+        went: '2000',
+      },
+      {
+        currency: 'CAD',
+        minorUnit: 2,
+        kind: 'suppliers',
+        came: '0',
+        went: '25000',
+      },
+      {
+        currency: 'CAD',
+        minorUnit: 2,
+        kind: 'customers',
+        came: '30000',
+        went: '0',
+      },
+    ],
+    mixed: [
+      {
+        entry: '7',
+        day: '2026-02-03',
+        currency: 'CAD',
+        minorUnit: 2,
+        amount: '-500',
+      },
+    ],
+  };
+  const [table] = cashFlowTables(flow);
+  assert.deepEqual(
+    table!.kinds.map((k) => k[0]),
+    [
+      'Customers and sales',
+      'Suppliers',
+      'Not sorted: one entry for several kinds',
+      'Not sorted: 1300 Deposits paid',
+      'Movement',
+    ],
+  );
+  assert.deepEqual(table!.kinds.at(-1), [
+    'Movement',
+    '300.00',
+    '275.00',
+    '25.00',
+  ]);
+  assert.equal(table!.balanced, true);
+  assert.deepEqual(mixedWords(flow), [
+    'Journal entry 7 of 2026-02-03: CAD -5.00',
+  ]);
+  const [wrong] = cashFlowTables({
+    ...flow,
+    accounts: [{ ...flow.accounts[0]!, closing: '102499' }],
+  });
+  assert.equal(wrong!.balanced, false);
+  assert.match(wrong!.check, /do not agree/u);
+});
+
+test('what a run pays is added up for each currency, and a form names whole bills', () => {
+  assert.equal(
+    sumWords([
+      { currency: 'CAD', amount: '100.10' },
+      { currency: 'USD', amount: '5' },
+      { currency: 'CAD', amount: '0.2' },
+    ]),
+    'CAD 100.30 and USD 5.00',
+  );
+  const id = '71000000-0000-4000-8000-000000000001';
+  assert.deepEqual(
+    tickedBills({
+      [`bill_${id}`]: '2',
+      [`bill_${id}x`]: '2',
+      bill_other: '1',
+      [`bill_${id.replace('1', '2')}`]: '0',
+    }),
+    [{ billId: id, revision: 2 }],
+  );
+  assert.equal(isDay('2026-02-29'), false);
+  assert.equal(isDay('2028-02-29'), true);
 });

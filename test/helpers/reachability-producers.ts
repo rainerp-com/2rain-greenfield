@@ -318,6 +318,7 @@ export const reachabilityProducers = [
     'test/unit/sales-tax-form.test.ts',
     'test/unit/stock-difference.test.ts',
     'test/unit/role-reads.test.ts',
+    'test/unit/declare-monthly-books-customize.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-4.test.ts',
@@ -409,6 +410,7 @@ export const reachabilityProducers = [
     'test/unit/declare-change-history-customize.test.ts',
     'test/unit/declare-numbering-customize.test.ts',
     'test/unit/starting-values.test.ts',
+    'test/unit/monthly-books.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-6.test.ts',

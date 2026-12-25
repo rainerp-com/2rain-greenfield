@@ -2331,6 +2331,12 @@ part(
   'declareChangeHistory',
   { kind: 'declareChangeHistory', entity: entity(ORDER), show: true },
 );
+part('view.books', 'A journal can repeat each month', 'declareMonthlyBooks', {
+  kind: 'declareMonthlyBooks',
+  part: 'repeatingJournal',
+  entity: `${NS}:entity.bookkeeping_draft`,
+  show: true,
+});
 part('view.arrange', 'The order list is arranged', 'arrangeLayout', {
   kind: 'arrangeLayout',
   surface: listOf(ORDER),

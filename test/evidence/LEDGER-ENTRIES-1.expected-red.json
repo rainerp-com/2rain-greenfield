@@ -117,9 +117,9 @@
     {
       "name": "planned-credit-side",
       "claim": "A credit note and a receipt carry the reason of Issue and lock more rows than the plan names: only the debit of the receivable is an invoice.",
-      "file": "db/migrations/0273_ledger_mirror_plans.sql",
-      "original": "AND l->>'side' = 'D')",
-      "replacement": "AND l->>'side' IN ('D','C'))",
+      "file": "db/migrations/0304_monthly_books.sql",
+      "original": "= 'northstar.ledger:role.receivable' AND l->>'side' = 'D')",
+      "replacement": "= 'northstar.ledger:role.receivable' AND l->>'side' IN ('D','C'))",
       "test": {
         "files": ["test/postgres/ledger-entry-plans.test.ts"]
       },
@@ -134,7 +134,7 @@
     {
       "name": "planned-supplier-bill",
       "claim": "A supplier’s bill locks clearing rows the plan does not name.",
-      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "file": "db/migrations/0304_monthly_books.sql",
       "original": "NOT EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' = 'northstar.ledger:role.payable')",
       "replacement": "NOT EXISTS (SELECT FROM jsonb_array_elements(lines) l WHERE l->>'roleId' = 'northstar.ledger:role.nobody')",
       "test": {
@@ -151,7 +151,7 @@
     {
       "name": "planned-series",
       "claim": "The series of the invoice’s own number is one the plan locked.",
-      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "file": "db/migrations/0304_monthly_books.sql",
       "original": " AND n.sequence_id = ANY (s.sequences))",
       "replacement": ")",
       "test": {
@@ -168,7 +168,7 @@
     {
       "name": "planned-origin-key",
       "claim": "An invoice that bills what was taken holds the key of its order line, which no plan has.",
-      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "file": "db/migrations/0304_monthly_books.sql",
       "original": "AND o.origin_line_id IS NOT NULL AND o.released_at IS NULL)",
       "replacement": "AND o.origin_line_id IS NULL AND o.released_at IS NULL)",
       "test": {
@@ -303,7 +303,7 @@
     {
       "name": "planned-slip-item",
       "claim": "A slip is in the plan only when each item it took is.",
-      "file": "db/migrations/0273_ledger_mirror_plans.sql",
+      "file": "db/migrations/0304_monthly_books.sql",
       "original": "(m.effect <> 'issue' OR m.item_id <> ALL (s.items))",
       "replacement": "(m.effect <> 'issue')",
       "test": {

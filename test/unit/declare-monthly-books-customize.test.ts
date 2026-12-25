@@ -3,6 +3,7 @@
  * the approver see it; a company that did not ask for it keeps every byte.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { postingOperationReaderFloors } from '../../packages/canonical-model/src/document-posting-engines.js';
@@ -17,12 +18,17 @@ import {
   monthlyBooksSentences,
   type MonthlyBooksOffer,
 } from '../../packages/customization/src/change-kinds/declare-monthly-books.js';
+import { STAFF_KINDS_AFTER_OWN_REVIEW } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import {
   baseAuthored,
   booksAuthored,
   booksChain,
   DRAFT,
+  PAYMENT_TYPE,
+  paysBills,
   repeats,
+  showsCashFlow,
+  supplierTypes,
   type Json,
 } from '../helpers/monthly-books-world.js';
 
@@ -83,6 +89,52 @@ test('the approver reads what comes, that nothing posts by itself, and what stay
   assert.deepEqual(monthlyBooksSentences(to, to), []);
 });
 
+test('a payment run stands only beside a payment type it can fill in whole', () => {
+  const parts = (authored: Json) =>
+    customization
+      .changeKindOffers(
+        monthlyBooksKind,
+        customization.customizationTargets(normal(authored)),
+      )
+      .map((o) => {
+        const { part, entityId } = o as MonthlyBooksOffer;
+        return `${part} ${entityId}`;
+      })
+      .sort();
+  const always = [
+    'cashFlow northstar.app:entity.legal_entity',
+    `repeatingJournal ${DRAFT}`,
+  ];
+  assert.deepEqual(parts(baseAuthored()), always);
+  assert.deepEqual(parts(booksAuthored([supplierTypes()])), [
+    always[0],
+    `paymentRun ${PAYMENT_TYPE}`,
+    always[1],
+  ]);
+  const asks = {
+    kind: 'addField',
+    entity: PAYMENT_TYPE,
+    field: { label: 'Reason', type: 'text', required: true },
+  };
+  assert.deepEqual(parts(booksAuthored([supplierTypes(), asks])), always);
+  const on = booksAuthored([supplierTypes(), paysBills(), showsCashFlow()]);
+  const words = monthlyBooksSentences(booksAuthored([supplierTypes()]), on);
+  assert.equal(words.length, 2);
+  assert.match(words.join(' '), /all of them, or none/u);
+  assert.match(words.join(' '), /No bank file is made and nothing is sent/u);
+  assert.match(words.join(' '), /A move between own accounts counts nowhere/u);
+});
+
+test('it is closed where people sign in, by its kind and by its pages', () => {
+  assert.ok(
+    STAFF_KINDS_AFTER_OWN_REVIEW.includes('declareMonthlyBooks'),
+    'the kind is open in the real sign-in',
+  );
+  const pilot = readFileSync('apps/api/src/pilot-composition-root.ts', 'utf8');
+  for (const page of ['repeatingJournals', 'paymentRun', 'cashFlow'])
+    assert.ok(!pilot.includes(page), `${page} is composed for the sign-in`);
+});
+
 test('the form and the assistant propose the same change', async () => {
   const targets = customization.customizationTargets(normal(baseAuthored()));
   const offers = customization.changeKindOffers(
@@ -96,9 +148,13 @@ test('the form and the assistant propose the same change', async () => {
   const shown = customization.changeKindOffers(
     monthlyBooksKind,
     customization.customizationTargets(normal(booksAuthored([repeats()]))),
-  );
+  ) as readonly MonthlyBooksOffer[];
   assert.deepEqual(
-    customization.changeKindFormInput(monthlyBooksKind, shown[0], {}),
+    customization.changeKindFormInput(
+      monthlyBooksKind,
+      shown.find((o) => o.part === 'repeatingJournal'),
+      {},
+    ),
     repeats(false),
   );
   const [built] = customization.changeKindMembers(

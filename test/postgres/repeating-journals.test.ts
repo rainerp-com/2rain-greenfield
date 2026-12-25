@@ -1,4 +1,4 @@
-// postgres-suite: postgres-483 (estimate 90 s)
+// postgres-suite: postgres-451 (estimate 90 s)
 /**
  * BOOKS-MONTH-1, part 1 on PostgreSQL: rent of 2,000.00 on the first of each
  * month. A draft for each month whose day has come, once; a change and a stop
@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { COMPANY } from '../agent/agent-world.js';
 import {
   DRAFT,
   firstOf,
@@ -115,6 +116,7 @@ test(
           assert.equal(
             [...said.matchAll(/this month was made before\./gu)].length,
             3,
+            'the second person was not told of the first one’s drafts',
           );
           assert.deepEqual(await days(), [
             typedRent,
@@ -131,7 +133,13 @@ test(
               [`month_${repeatId}_${firstOf(n)}`]: '1',
               booksStep: 'make',
             });
-            assert.equal(refused.status, 422);
+            assert.equal(
+              refused.status,
+              422,
+              n < 0
+                ? 'a closed month was made'
+                : 'a month still to come was made',
+            );
             assert.match(refused.text, why);
           }
           assert.equal(
@@ -211,7 +219,7 @@ test(
           ...dearer,
           repeatFrom: month(-3),
         });
-        assert.equal(late.status, 422);
+        assert.equal(late.status, 422, 'a month that is made was changed');
         assert.match(late.text, /is made already, and what was made stays/u);
         const changed = await w.visit(change, {
           ...dearer,
@@ -227,7 +235,11 @@ test(
           [`month_${id}_${firstOf(-1)}`]: '1',
           booksStep: 'make',
         });
-        assert.match(stale.text, /Somebody changed it since you looked/u);
+        assert.match(
+          stale.text,
+          /Somebody changed it since you looked/u,
+          'a press made a month with figures nobody read',
+        );
         const stop = await w.visit(change, {
           repeatVersion: '2',
           stopFrom: month(0),
@@ -326,7 +338,11 @@ test(
             [`month_${repeatId}_${firstOf(0)}`]: '1',
             booksStep: 'make',
           });
-          assert.equal(crossed.status, 422);
+          assert.equal(
+            crossed.status,
+            422,
+            'a journal of one company was made in another',
+          );
           assert.equal((await w.drafts('Rent', other)).length, 0);
         },
       );
@@ -340,6 +356,31 @@ test(
         await w.pool.query(
           'UPDATE platform.current_policy_epochs SET policy_version = policy_version + 1 WHERE tenant_id = $1',
           [w.tenantId],
+        );
+        // The database asks too, whatever a page let through.
+        await assert.rejects(
+          w.app.runtime.entry.run(
+            { headers: { cookie: 'northstar-demo-actor=manager' } },
+            (view) =>
+              w.app.runtime.repeatingJournals.put(view, COMPANY, {
+                repeatId: randomUUID(),
+                expected: 0,
+                source: rent,
+                from: firstOf(1),
+                until: firstOf(2),
+                day: 1,
+                journal: {
+                  currency: 'CAD',
+                  memo: 'Rent',
+                  lines: [
+                    { account: '6000', side: 'D', amount: '1' },
+                    { account: '1010', side: 'C', amount: '1' },
+                  ],
+                },
+              }),
+          ),
+          /ledger\.unavailable/u,
+          'a journal was set to repeat without the right to make one',
         );
         const shown = await w.visit(page);
         assert.equal(shown.status, 200, shown.text.slice(0, 300));

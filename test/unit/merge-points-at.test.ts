@@ -84,7 +84,8 @@ const HISTORY: Answers = {
     booking_class_membership_changes booking_history booking_use_revisions
     connection_attempts connection_item_actions connection_items
     connection_reconciliations contact_access_events contact_decisions
-    credit_limit_starts line_fill_claims linked_step_runs record_creation_occurrences
+    credit_limit_starts ledger_journal_repeat_drafts ledger_journal_repeats
+    line_fill_claims linked_step_runs record_creation_occurrences
     record_import_jobs staff_authentication_audit task_journal_dismissals
     task_journals trust_action_invocations work_log_entries
     work_log_records`),
@@ -353,6 +354,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'calculatedDisplayFields',
       'canonicalizationProfileVersion',
       'capabilityRequirements',
+      'changeHistories',
       'createOnlyFields',
       'dateTimeFields',
       'derivedDecimals',
@@ -366,6 +368,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'logicBlocks',
       'logicalFields',
       'modules',
+      'monthlyBooks',
       'normalizationProfileVersion',
       'operationRoleNarrowings',
       'package',

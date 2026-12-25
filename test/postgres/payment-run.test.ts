@@ -116,7 +116,7 @@ test(
               /Supplier B OB-\d+, B one: CAD 25\.00 CAD 25\.00/u,
             );
             assert.match(read.text, /No bank file is made/u);
-            assert.deepEqual(await payments(), []);
+            assert.deepEqual(await payments(), [], 'reading the review paid');
             assert.deepEqual(await bills(), owed);
             assert.equal(await w.entries(), 3);
           },
@@ -170,6 +170,7 @@ test(
             assert.match(
               again.text,
               /Nothing was paid yet A bill you ticked is not open any more/u,
+              'a bill paid meanwhile was not named',
             );
             assert.match(again.text, /2 payments, CAD 125\.00/u);
             assert.deepEqual(await payments(), [['50', '0', 'settled']]);
@@ -285,9 +286,85 @@ test(
               payAccount: w.accounts.get(`${COMPANY} 1000`)!,
               booksStep: 'pay',
             });
-            assert.equal(swapped.status, 422);
+            assert.equal(
+              swapped.status,
+              422,
+              'paid from another account than the one that was read',
+            );
             assert.match(swapped.text, /changed since you read it/u);
             assert.equal((await bills()).F, '5 open');
+          },
+        );
+
+        await t.test(
+          'a plan takes a supplier payment and nothing that looks like one',
+          async () => {
+            const [paid] = await w.documents(PAYMENT_TYPE);
+            const line = (role: string, side: 'D' | 'C') => ({
+              roleId: `northstar.ledger:role.${role}`,
+              side,
+            });
+            const planned = async (lines: unknown[], series = true) => {
+              const client = await w.pool.connect();
+              try {
+                await client.query('BEGIN');
+                await client.query(
+                  "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+                  [w.tenantId, w.environmentId],
+                );
+                await client.query(
+                  `INSERT INTO north_star_internal.ledger_entry_plans (tenant_id, environment_id, company_id, items, sequences)
+                   SELECT $1, $2, $3, '{}', array_agg(DISTINCT CASE WHEN $5 THEN n.sequence_id ELSE 'another' END)
+                     FROM platform.open_item_issued_numbers n WHERE n.record_id = $4`,
+                  [w.tenantId, w.environmentId, COMPANY, paid!.id, series],
+                );
+                const { rows } = await client.query<{ yes: boolean }>(
+                  `SELECT north_star_internal.ledger_entry_planned($1,'posting',$2::jsonb,$3::jsonb,NULL) AS yes`,
+                  [
+                    COMPANY,
+                    JSON.stringify(lines),
+                    JSON.stringify({
+                      reasonCode: 'openItem.issue',
+                      recordId: paid!.id,
+                    }),
+                  ],
+                );
+                return rows[0]!.yes;
+              } finally {
+                await client.query('ROLLBACK');
+                client.release();
+              }
+            };
+            const payment = [line('payable', 'D'), line('cash', 'C')];
+            assert.equal(await planned(payment), true);
+            for (const [name, lines, series] of [
+              ['another number series', payment, false],
+              [
+                'a supplier credit',
+                [line('payable', 'D'), line('expense', 'C')],
+                true,
+              ],
+              [
+                'a supplier bill',
+                [line('expense', 'D'), line('payable', 'C')],
+                true,
+              ],
+              [
+                'money back from a supplier',
+                [line('cash', 'D'), line('payable', 'C')],
+                true,
+              ],
+              [
+                'a third line',
+                [...payment, line('inventory_asset', 'D')],
+                true,
+              ],
+            ] as const)
+              assert.equal(
+                await planned([...lines], series),
+                false,
+                `the plan took ${name}`,
+              );
           },
         );
 

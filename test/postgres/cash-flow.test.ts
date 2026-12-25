@@ -1,4 +1,4 @@
-// postgres-suite: postgres-485 (estimate 80 s)
+// postgres-suite: postgres-451 (estimate 80 s)
 /**
  * BOOKS-MONTH-1, part 3 on PostgreSQL: 1,000.00 at the start; customers 300.00
  * in, suppliers 175.00 out, rent 100.00 out, and 400.00 from one own account to
@@ -130,16 +130,20 @@ test(
           async () => {
             const flow = await page();
             assert.equal(flow.status, 200, flow.text.slice(0, 500));
-            assert.deepEqual(rows(flow.html), [
-              ['Customers and sales', '300.00', '0.00', '300.00'],
-              ['Suppliers', '0.00', '175.00', '-175.00'],
-              ['Costs paid directly', '0.00', '100.00', '-100.00'],
-              ['Movement', '300.00', '275.00', '25.00'],
-              ['1000 Till', '0.00', '400.00', '400.00'],
-              ['1010 Bank', '1,000.00', '-375.00', '625.00'],
-              ['1050 Undeposited funds', '0.00', '0.00', '0.00'],
-              ['Together', '1,000.00', '25.00', '1,025.00'],
-            ]);
+            assert.deepEqual(
+              rows(flow.html),
+              [
+                ['Customers and sales', '300.00', '0.00', '300.00'],
+                ['Suppliers', '0.00', '175.00', '-175.00'],
+                ['Costs paid directly', '0.00', '100.00', '-100.00'],
+                ['Movement', '300.00', '275.00', '25.00'],
+                ['1000 Till', '0.00', '400.00', '400.00'],
+                ['1010 Bank', '1,000.00', '-375.00', '625.00'],
+                ['1050 Undeposited funds', '0.00', '0.00', '0.00'],
+                ['Together', '1,000.00', '25.00', '1,025.00'],
+              ],
+              'the statement is not the one worked out by hand',
+            );
             assert.match(
               flow.text,
               /1,000\.00 at the start, plus 25\.00 of movement, is 1,025\.00\. The accounts hold 1,025\.00, the same\./u,
@@ -174,19 +178,23 @@ test(
             ]);
             const flow = await page();
             const said = rows(flow.html);
-            assert.deepEqual(said.slice(0, 6), [
-              ['Customers and sales', '300.00', '0.00', '300.00'],
-              ['Suppliers', '0.00', '175.00', '-175.00'],
-              ['Costs paid directly', '0.00', '108.00', '-108.00'],
-              ['Loans', '0.00', '3.00', '-3.00'],
+            assert.deepEqual(
+              said.slice(0, 6),
               [
-                'Not sorted: one entry for several kinds',
-                '0.00',
-                '80.00',
-                '-80.00',
+                ['Customers and sales', '300.00', '0.00', '300.00'],
+                ['Suppliers', '0.00', '175.00', '-175.00'],
+                ['Costs paid directly', '0.00', '108.00', '-108.00'],
+                ['Loans', '0.00', '3.00', '-3.00'],
+                [
+                  'Not sorted: one entry for several kinds',
+                  '0.00',
+                  '80.00',
+                  '-80.00',
+                ],
+                ['Movement', '300.00', '366.00', '-66.00'],
               ],
-              ['Movement', '300.00', '366.00', '-66.00'],
-            ]);
+              'an entry for several kinds was sorted',
+            );
             assert.deepEqual(said.at(-1), [
               'Together',
               '1,000.00',
@@ -216,12 +224,11 @@ test(
               'SELECT accounting_date::text AS day FROM platform.ledger_entries ORDER BY entry_number DESC LIMIT 1',
             );
             const flow = await page(inside, entry!.day);
-            assert.deepEqual(rows(flow.html)[1], [
-              'Suppliers',
-              '0.00',
-              '175.00',
-              '-175.00',
-            ]);
+            assert.deepEqual(
+              rows(flow.html)[1],
+              ['Suppliers', '0.00', '175.00', '-175.00'],
+              'a voided payment still counts as money out',
+            );
             assert.match(flow.text, /, the same\./u);
             assert.equal(
               (await w.documents(PAYMENT_TYPE)).filter(
@@ -291,7 +298,11 @@ test(
             [w.tenantId],
           );
           const none = await page();
-          assert.doesNotMatch(none.text, /300\.00|Movement/u);
+          assert.doesNotMatch(
+            none.text,
+            /300\.00|Movement/u,
+            'the books were read without the right to',
+          );
           assert.match(none.text, /you may not read them/u);
         });
       },

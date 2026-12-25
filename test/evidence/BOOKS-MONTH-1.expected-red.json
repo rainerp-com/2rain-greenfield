@@ -1,0 +1,295 @@
+{
+  "version": 1,
+  "packet": "BOOKS-MONTH-1",
+  "entries": [
+    {
+      "name": "bm1-month-made-before",
+      "claim": "A month that has its draft is answered with that draft. Without it the second of two people is told of a fault, not of the draft that stands.",
+      "file": "db/migrations/0304_monthly_books.sql",
+      "original": "  IF FOUND THEN RETURN jsonb_build_object('made', earlier); END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/repeating-journals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/repeating-journals.test.ts",
+          "name": "a closed month is named and not made; the others are, once, by two people at one moment",
+          "expected": "the second person was not told of the first one’s drafts"
+        }
+      ]
+    },
+    {
+      "name": "bm1-closed-month-made",
+      "claim": "A month whose day the books are closed on is never made.",
+      "file": "db/migrations/0304_monthly_books.sql",
+      "original": "IF books.closed_through >= booked THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/repeating-journals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/repeating-journals.test.ts",
+          "name": "a closed month is named and not made; the others are, once, by two people at one moment",
+          "expected": "a closed month was made"
+        }
+      ]
+    },
+    {
+      "name": "bm1-month-before-its-day",
+      "claim": "A month is not made before its day has come.",
+      "file": "db/migrations/0304_monthly_books.sql",
+      "original": "IF booked > north_star_internal.ledger_business_day(",
+      "replacement": "IF false AND booked > north_star_internal.ledger_business_day(",
+      "test": {
+        "files": ["test/postgres/repeating-journals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/repeating-journals.test.ts",
+          "name": "a closed month is named and not made; the others are, once, by two people at one moment",
+          "expected": "a month still to come was made"
+        }
+      ]
+    },
+    {
+      "name": "bm1-figures-nobody-read",
+      "claim": "A press makes a month only with the version the person read: a change in between is told, not made in silence.",
+      "file": "db/migrations/0304_monthly_books.sql",
+      "original": "speaks.version <> read_version OR ",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/repeating-journals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/repeating-journals.test.ts",
+          "name": "change and stop count from a month on",
+          "expected": "a press made a month with figures nobody read"
+        }
+      ]
+    },
+    {
+      "name": "bm1-made-month-changed",
+      "claim": "What was made stays: a change or a stop speaks only for months without a draft.",
+      "file": "db/migrations/0304_monthly_books.sql",
+      "original": "  IF made IS NOT NULL THEN RAISE",
+      "replacement": "  IF false THEN RAISE",
+      "test": {
+        "files": ["test/postgres/repeating-journals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/repeating-journals.test.ts",
+          "name": "change and stop count from a month on",
+          "expected": "a month that is made was changed"
+        }
+      ]
+    },
+    {
+      "name": "bm1-other-company-journal",
+      "claim": "A journal that repeats in one company is never made in another.",
+      "file": "db/migrations/0304_monthly_books.sql",
+      "original": "(r.tenant_id, r.environment_id, r.company_id, r.repeat_id) = (t, e, company, repeated) AND r.from_month <= for_month",
+      "replacement": "(r.tenant_id, r.environment_id, r.repeat_id) = (t, e, repeated) AND r.from_month <= for_month",
+      "test": {
+        "files": ["test/postgres/repeating-journals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/repeating-journals.test.ts",
+          "name": "another company’s journals are neither shown nor made here",
+          "expected": "a journal of one company was made in another"
+        }
+      ]
+    },
+    {
+      "name": "bm1-repeat-without-right",
+      "claim": "The database asks the right to create a journal draft before one is set to repeat, whatever a page let through.",
+      "file": "db/migrations/0304_monthly_books.sql",
+      "original": "    IF writing THEN\n",
+      "replacement": "    IF false THEN\n",
+      "test": {
+        "files": ["test/postgres/repeating-journals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/repeating-journals.test.ts",
+          "name": "without the right to make a draft",
+          "expected": "a journal was set to repeat without the right to make one"
+        }
+      ]
+    },
+    {
+      "name": "bm1-review-pays",
+      "claim": "Reading the review of a payment run changes nothing: it is the press, undone.",
+      "file": "packages/postgres-provider/src/payment-run.ts",
+      "original": "rehearseConfirmedSteps(pool, context, randomUUID(), () =>",
+      "replacement": "commitConfirmedSteps(pool, context, randomUUID(), () =>",
+      "test": {
+        "files": ["test/postgres/payment-run.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/payment-run.test.ts",
+          "name": "one review with a total for each supplier; reading it changes nothing",
+          "expected": "reading the review paid"
+        }
+      ]
+    },
+    {
+      "name": "bm1-paid-meanwhile-named",
+      "claim": "A bill that was paid or changed since it was read ends the press, by name; nothing is paid with totals nobody read.",
+      "file": "packages/postgres-provider/src/payment-run.ts",
+      "original": "if (left.length) throw new BillsLeft(",
+      "replacement": "if (left.length < 0) throw new BillsLeft(",
+      "test": {
+        "files": ["test/postgres/payment-run.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/payment-run.test.ts",
+          "name": "a bill paid meanwhile is left out in words, and the rest needs a new yes",
+          "expected": "a bill paid meanwhile was not named"
+        }
+      ]
+    },
+    {
+      "name": "bm1-other-figures-paid",
+      "claim": "The yes covers the figures and the account that were read, and no others.",
+      "file": "packages/postgres-provider/src/payment-run.ts",
+      "original": "if (paid.digest !== digest) throw new FiguresChanged();",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/payment-run.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/payment-run.test.ts",
+          "name": "figures that are not the ones that were read are not paid",
+          "expected": "paid from another account than the one that was read"
+        }
+      ]
+    },
+    {
+      "name": "bm1-plan-takes-a-credit",
+      "claim": "A plan takes a supplier payment only: payable against cash and no third line. A supplier’s credit locks rows the plan does not name.",
+      "file": "db/migrations/0304_monthly_books.sql",
+      "original": "'northstar.ledger:role.cash' AND l->>'side' = 'C')))",
+      "replacement": "'northstar.ledger:role.cash' AND l->>'side' = 'C') OR lines IS NOT NULL))",
+      "test": {
+        "files": ["test/postgres/payment-run.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/payment-run.test.ts",
+          "name": "a plan takes a supplier payment and nothing that looks like one",
+          "expected": "the plan took a supplier credit"
+        }
+      ]
+    },
+    {
+      "name": "bm1-banking-is-income",
+      "claim": "Banking money that was received is a move between own accounts: it counts nowhere.",
+      "file": "db/migrations/0304_monthly_books.sql",
+      "original": "a.kind_role_id IN ('northstar.ledger:role.cash', 'northstar.ledger:role.undeposited_funds')",
+      "replacement": "a.kind_role_id IN ('northstar.ledger:role.cash')",
+      "test": {
+        "files": ["test/postgres/cash-flow.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cash-flow.test.ts",
+          "name": "opening plus movement is closing, and a transfer is nothing",
+          "expected": "the statement is not the one worked out by hand"
+        }
+      ]
+    },
+    {
+      "name": "bm1-mixed-sorted",
+      "claim": "An entry with money for several kinds is not sorted by a guess: it stands under its own name.",
+      "file": "db/migrations/0304_monthly_books.sql",
+      "original": "CASE WHEN s.one_side OR s.one_kind THEN s.kind ELSE 'mixed' END",
+      "replacement": "s.kind",
+      "test": {
+        "files": ["test/postgres/cash-flow.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cash-flow.test.ts",
+          "name": "an entry for several kinds is not sorted; one side by side is, each by its own amount",
+          "expected": "an entry for several kinds was sorted"
+        }
+      ]
+    },
+    {
+      "name": "bm1-void-counts-as-in",
+      "claim": "A voided payment is taken off where it stood, not shown as money that came in.",
+      "file": "db/migrations/0304_monthly_books.sql",
+      "original": "x.reverses_entry_id IS NOT NULL OR coalesce(x.reason_code, '') IN ('openItem.void', 'openItem.carryInVoid', 'postingRule.reverse')",
+      "replacement": "x.reverses_entry_id IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/cash-flow.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cash-flow.test.ts",
+          "name": "a voided payment is taken off where it stood",
+          "expected": "a voided payment still counts as money out"
+        }
+      ]
+    },
+    {
+      "name": "bm1-books-read-without-right",
+      "claim": "The cash flow statement asks the gate of the other statements in the database.",
+      "file": "db/migrations/0304_monthly_books.sql",
+      "original": "IF platform.ledger_report_access(company, released, pinned_fence, epoch) IS NOT TRUE THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/cash-flow.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cash-flow.test.ts",
+          "name": "who may not read the books reads nothing",
+          "expected": "the books were read without the right to"
+        }
+      ]
+    },
+    {
+      "name": "bm1-statement-never-off",
+      "claim": "The statement says so when its kinds and its accounts do not agree.",
+      "file": "apps/web/src/monthly-books.ts",
+      "original": "const balanced = opening + came - went === closing;",
+      "replacement": "const balanced = opening + came - went === closing || true;",
+      "test": {
+        "files": ["test/unit/monthly-books.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/monthly-books.test.ts",
+          "name": "the cash flow statement ties to the accounts, or says that it does not",
+          "expected": "true !== false"
+        }
+      ]
+    },
+    {
+      "name": "bm1-open-in-sign-in",
+      "claim": "The kind is closed where people sign in until its own review.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "  'declareMonthlyBooks',\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/declare-monthly-books-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-monthly-books-customize.test.ts",
+          "name": "it is closed where people sign in, by its kind and by its pages",
+          "expected": "the kind is open in the real sign-in"
+        }
+      ]
+    }
+  ]
+}
