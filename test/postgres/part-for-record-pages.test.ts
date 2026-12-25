@@ -39,6 +39,10 @@ import { moduleRead } from '../../packages/postgres-provider/src/stock-numbers-r
 import { orderedForRead } from '../../packages/postgres-provider/src/ordered-for-read.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 
+/** What suppliers still have to deliver or bill, in the words of the page. */
+const still = (amount: string) =>
+  `Suppliers still have to deliver or bill CAD ${amount} for this record, before tax. An order that is not sent yet is not in it, and neither is a bill that names no line of the order.`;
+
 test(
   'PART-FOR-JOB-1: a record says what was ordered for it and offers what is still short',
   { timeout: 900_000 },
@@ -225,6 +229,8 @@ test(
                 ordered: '4',
                 received: '0',
                 expected,
+                // Not sent yet: nothing is on order.
+                open: null,
               },
             ]);
             assert.equal(supply.offered, true);
@@ -371,6 +377,7 @@ test(
                 'both orders say that all of it will be held',
               );
             assert.deepEqual(await words(), [
+              still('6.00'),
               'Line 1 · Sample GASKET: 6 EA still to come, and it needs 3 EA. What comes first is held, up to that; the rest is free stock.',
             ]);
             await w.receive(
@@ -391,6 +398,8 @@ test(
               [{ kind: 'done' }, { kind: 'less', needs: '0' }],
             );
             assert.deepEqual(await words(), [
+              // Three came and no supplier billed them yet.
+              still('6.00'),
               'Line 1 · Sample GASKET: 3 EA here and held for this record. Nobody else can take it.',
               'Line 1 · Sample GASKET: 3 EA still to come, and it needs no more. What comes is free stock.',
             ]);
@@ -440,6 +449,7 @@ test(
             ]);
             assert.deepEqual(await row(j.recordId), [['3', '0', '0']]);
             assert.deepEqual(await words(), [
+              still('3.00'),
               'Line 1 · Sample WELD is not kept in stock, so nothing is held. 3 EA on order: what comes is received for this line.',
             ]);
             assert.deepEqual(await says(first), [
@@ -459,6 +469,8 @@ test(
               { kind: 'notStocked', needs: '3', coming: '6' },
             ]);
             assert.deepEqual(await words(), [
+              // The second order is not sent yet.
+              still('3.00'),
               'Line 1 · Sample WELD is not kept in stock, so nothing is held. 6 EA on order: what comes is received for this line. It still needs 3 EA, so more is ordered than it needs.',
             ]);
             // It arrives: nothing is held, and the line has it.
@@ -584,6 +596,7 @@ test(
               'an order of another part or for another place counts for the line',
             );
             assert.deepEqual(supplyWords(await page(j.recordId))!.notes, [
+              still('9.00'),
               'Line 1 · Sample BOLT: 3 EA still to order.',
               'Line 1 · Sample BOLT: PO-20 brings another part than this line now asks for. It is not counted for this line.',
               'Line 2 · Sample BOLT: 2 EA still to order.',

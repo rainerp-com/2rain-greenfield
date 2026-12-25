@@ -343,7 +343,7 @@ test('an owner adds clocked time, stock cost and an invoice to a record type alr
           assert.equal(taken.rows[0]?.[2], quantity);
           assert.deepEqual(
             await margin(made.address),
-            [['CAD', '0.00', cost, '0.00', cost, '-' + cost]],
+            [['CAD', '0.00', cost, '0.00', cost]],
             'the job does not show its parts’ cost',
           );
           await o.press('Bill lines');
