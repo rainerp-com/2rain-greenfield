@@ -12,6 +12,8 @@ import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 
 import { createSurfaceRuntimeServer } from '../../apps/web/src/app-server.js';
+import { submitCompositionAction } from '../../apps/web/src/surface-composition.js';
+import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
 import {
@@ -662,6 +664,29 @@ test('a difference is owed by whom the time was invoiced to, in that currency', 
   await drop();
 });
 
+/** The company moves to Chicago, an hour ahead; the answer moves it back. */
+async function toChicago(w: TimeWorld, from: string) {
+  await w.admin.query(
+    `INSERT INTO platform.business_calendar_versions(tenant_id,calendar_id,version,effective_from,time_zone,business_day_boundary)
+     SELECT tenant_id,calendar_id,2,$3,'America/Chicago','00:00' FROM platform.business_calendars WHERE (tenant_id,company_id)=($1,$2)`,
+    [w.tenant, COMPANY, from],
+  );
+  return async () => {
+    const client = await w.admin.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SET LOCAL session_replication_role='replica'");
+      await client.query(
+        'DELETE FROM platform.business_calendar_versions WHERE version=2 AND tenant_id=$1',
+        [w.tenant],
+      );
+      await client.query('COMMIT');
+    } finally {
+      client.release();
+    }
+  };
+}
+
 test('a correction keeps the hours the person saw when the company has moved to another zone', async () => {
   const s = await shop();
   const { w } = s;
@@ -674,15 +699,7 @@ test('a correction keeps the hours the person saw when the company has moved to 
     '2025-07-07T15:00:00Z',
     120,
   );
-  const zone = (name: string | null) =>
-    name
-      ? w.admin.query(
-          `INSERT INTO platform.business_calendar_versions(tenant_id,calendar_id,version,effective_from,time_zone,business_day_boundary)
-           SELECT tenant_id,calendar_id,2,'2025-08-01T00:00:00Z',$3,'00:00' FROM platform.business_calendars WHERE (tenant_id,company_id)=($1,$2)`,
-          [w.tenant, COMPANY, name],
-        )
-      : Promise.resolve();
-  await zone('America/Chicago');
+  const back = await toChicago(w, '2025-08-01T00:00:00Z');
   await w.clock('2025-08-05T16:00:00Z');
   try {
     await correct(w, w.ana, VISIT, visit, 'correct', {
@@ -700,18 +717,85 @@ test('a correction keeps the hours the person saw when the company has moved to 
       'other hours were stored than the person confirmed',
     );
   } finally {
-    const client = await w.admin.connect();
-    try {
-      await client.query('BEGIN');
-      await client.query("SET LOCAL session_replication_role='replica'");
-      await client.query(
-        'DELETE FROM platform.business_calendar_versions WHERE version=2 AND tenant_id=$1',
-        [w.tenant],
-      );
-      await client.query('COMMIT');
-    } finally {
-      client.release();
-    }
+    await back();
+  }
+  await drop();
+});
+
+test('Add time asks again when the company moved to another zone before the yes', async () => {
+  const s = await shop();
+  const { w } = s;
+  const { runtime } = w.world;
+  const drop = await named(w, w.ana, [RIGHT(VISIT)]);
+  const visit = await s.visit('Added over a move', '64');
+  await w.clock('2025-09-02T18:00:00Z');
+  /** One opened Add time page: each post keeps its token, as a browser does. */
+  const page = () => {
+    let token = '';
+    return (submission: Record<string, string>) =>
+      runtime.entry.run(headers(w.ana.actor), async (view) => {
+        const adds = (action: { readonly actionId: string }) =>
+          action.actionId === `${NS}:action.${VISIT}_add_time`;
+        const surface = readCompiledSurfaceManifest(view).surfaces.find(
+          (one) =>
+            one.surfaceRole === 'record' && one.composition?.actions.some(adds),
+        )!;
+        const { html } = await submitCompositionAction(
+          view,
+          surface,
+          `/?surface=${encodeURIComponent(surface.surfaceId)}&record=${visit}&${encodeURIComponent(SCOPE(VISIT))}=${COMPANY}`,
+          {
+            compositionAction: `${NS}:action.${VISIT}_add_time`,
+            ...(token && { taskToken: token }),
+            ...submission,
+          },
+          {
+            queryGateway: runtime.queryGateway,
+            operationGateway: runtime.operationGateway,
+            operationMediation: runtime.operationMediation,
+            timeClock: runtime.timeClock as never,
+          },
+          (html, _data, statusCode) => ({ html, statusCode }),
+        );
+        token = /name="taskToken" value="([^"]+)"/u.exec(html)?.[1] ?? token;
+        return html;
+      });
+  };
+  const at = (name: string) => `${NS}:input.${VISIT}_add_time_${name}`;
+  const typed = {
+    taskStage: 'prepare',
+    [at('person')]: w.ben.worker,
+    [at('from')]: local('2025-09-02', '09:00'),
+    [at('to')]: local('2025-09-02', '10:00'),
+    [at('reason')]: 'Never clocked in',
+  };
+  const review = async (post: ReturnType<typeof page>) => {
+    await post({});
+    const html = await post(typed);
+    const preparedId = /name="preparedId" value="([^"]+)"/u.exec(html)?.[1];
+    assert.ok(preparedId, html.replace(/<[^>]+>/gu, ' ').slice(-1500));
+    return { taskStage: 'confirm', preparedId };
+  };
+  const opened = page();
+  const yes = await review(opened);
+  const back = await toChicago(w, '2025-09-01T00:00:00Z');
+  try {
+    assert.match(
+      await opened(yes),
+      /The company’s time zone is America\/Chicago now\. Nothing was recorded\. Open Add time again and look at the times\./u,
+      'other hours were added than the person confirmed',
+    );
+    assert.deepEqual(await seconds(w, VISIT, visit), []);
+    // Opened again, the hours are Chicago's: 09:00 is 14:00Z.
+    const again = page();
+    await again(await review(again));
+    const rows = await w.entries('manager', VISIT, visit);
+    assert.deepEqual(
+      rows.map((row) => new Date(String(row.startedAt)).toISOString()),
+      ['2025-09-02T14:00:00.000Z'],
+    );
+  } finally {
+    await back();
   }
   await drop();
 });

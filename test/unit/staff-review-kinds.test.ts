@@ -139,6 +139,23 @@ test('prices that differ wait for a name of their own in a price rule set, and w
     waits(rule({}, { drafts: { prepared: 'whenDue' } }), ...all),
     true,
   );
+  // CLOCK-FIX-1: only "Correct time" writes the credit button of its time.
+  assert.equal(
+    waits(
+      {
+        kind: 'changeSet',
+        patches: [
+          {
+            kind: 'declareDocumentGeneration',
+            target: { kind: 'correctedTime' },
+          },
+        ],
+      },
+      ...all,
+    ),
+    true,
+    'a credit for corrected time is taken',
+  );
   for (const choice of ['corrections', 'dates'])
     assert.equal(
       waits(

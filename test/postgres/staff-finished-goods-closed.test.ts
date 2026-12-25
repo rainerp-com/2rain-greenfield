@@ -145,6 +145,11 @@ test('finished goods are refused in words until the installer opens them by name
           target: { lines: { share: { describe: 'x' } } },
         },
         { kind: 'declareDocumentGeneration', target: { kind: 'unusedTime' } },
+        // CLOCK-FIX-1
+        {
+          kind: 'declareDocumentGeneration',
+          target: { kind: 'correctedTime' },
+        },
         { kind: 'addBookingSlotTasks', choices: { stock: {}, downTime: {} } },
         { kind: 'addBookingSlotTasks', choices: { stock: {}, chargeStop: {} } },
         // BATCH-268

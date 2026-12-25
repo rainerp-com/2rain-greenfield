@@ -667,6 +667,60 @@
           "expected": "was called time on no job"
         }
       ]
+    },
+    {
+      "name": "clock-fix-merge-asks-what-is-due",
+      "claim": "A merge of two customers stops while something of invoiced time is still due, though an issued line names it.",
+      "file": "db/migrations/0294_clock_fix.sql",
+      "original": "          OR n.t IS NOT NULL AND north_star_internal.time_still_due(",
+      "replacement": "          OR false AND north_star_internal.time_still_due(",
+      "test": {
+        "files": ["test/postgres/merge-clocked-time.test.ts"],
+        "namePattern": "^CLOCK-FIX-1: time corrected or freed after its invoice stands in the way while something of it is still due$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/merge-clocked-time.test.ts",
+          "name": "CLOCK-FIX-1: time corrected or freed after its invoice stands in the way while something of it is still due",
+          "expected": "32\\.00 still due was merged away"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-credit-waits-in-sql",
+      "claim": "A set that brings a credit for corrected time is refused by the database, whatever was opened.",
+      "file": "db/migrations/0294_clock_fix.sql",
+      "original": " || @.kind == \"correctedTime\")",
+      "replacement": ")",
+      "test": {
+        "files": ["test/postgres/staff-finished-goods-closed.test.ts"],
+        "namePattern": "^finished goods are refused in words until the installer opens them by name, with a ruling$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-finished-goods-closed.test.ts",
+          "name": "finished goods are refused in words until the installer opens them by name, with a ruling",
+          "expected": "correctedTime"
+        }
+      ]
+    },
+    {
+      "name": "clock-fix-credit-waits-in-worker",
+      "claim": "A set that brings a credit for corrected time is refused by the worker, whatever was opened.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "          ['perLinked', 'share', 'kind=unusedTime', 'kind=correctedTime'].some(",
+      "replacement": "          ['perLinked', 'share', 'kind=unusedTime'].some(",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"],
+        "namePattern": "^prices that differ wait for a name of their own in a price rule set, and what no form writes for none$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "prices that differ wait for a name of their own in a price rule set, and what no form writes for none",
+          "expected": "a credit for corrected time is taken"
+        }
+      ]
     }
   ]
 }

@@ -569,12 +569,34 @@ export async function executeBillTime(
       const more: { chain: TimeChain; cents: bigint }[] = [];
       /** Lines of a removed draft of another invoice type: free again. */
       const strandedRows: SuppliedRow[] = [];
-      /** Seconds that wait on a live draft of another type, by draft. */
+      /** Lines that wait on a live draft of another type, by draft. */
       const waitingOn = new Map<
         string,
-        { binding: (typeof invoiceTypes)[number]; seconds: number }
+        { binding: (typeof invoiceTypes)[number]; of: SuppliedRow[] }
       >();
-      let unfound = 0;
+      const unfound: SuppliedRow[] = [];
+      /** CLOCK-FIX-1: invoiced time whose difference waits on such a draft. */
+      const waitsElsewhere = new Set<string>();
+      /** "2 h of Kitchen", or whose difference these lines bill. */
+      const linesWords = (of: readonly SuppliedRow[]) => {
+        const more = of.filter((row) => row.sources[0]?.corrects !== undefined);
+        const seconds = of
+          .filter((row) => !more.includes(row))
+          .flatMap(billedBy)
+          .reduce((sum, [, billed]) => sum + billed.seconds, 0);
+        return [
+          ...(seconds || !more.length
+            ? [`${durationWords(seconds)} of ${recordName}`]
+            : []),
+          ...(more.length
+            ? [
+                `what a correction added to the time of ${daysWords(more.flatMap(billedBy).map(([, billed]) => billed.day))} on ${recordName}`,
+              ]
+            : []),
+        ]
+          .join(' and ')
+          .replace(/^w/u, 'W');
+      };
       for (const row of supplied) {
         if (!row.issued) {
           if (states.has(row.line_id)) continue;
@@ -585,17 +607,15 @@ export async function executeBillTime(
           }
           // On a live draft its hours stay there. A line no invoice type
           // holds is never released on a guess, but it is said.
-          const seconds = billedBy(row).reduce(
-            (sum, [, billed]) => sum + billed.seconds,
-            0,
-          );
           for (const [entryId] of billedBy(row)) covered.add(entryId);
+          const corrects = row.sources[0]?.corrects;
+          if (corrects !== undefined) waitsElsewhere.add(corrects);
           if (other)
             waitingOn.set(row.item_id, {
               binding: other.binding,
-              seconds: seconds + (waitingOn.get(row.item_id)?.seconds ?? 0),
+              of: [...(waitingOn.get(row.item_id)?.of ?? []), row],
             });
-          else unfound += seconds;
+          else unfound.push(row);
           continue;
         }
         for (const [entryId] of billedBy(row)) covered.add(entryId);
@@ -641,7 +661,8 @@ export async function executeBillTime(
         const nowWords = durationWords(
           now.reduce((sum, one) => sum + one.seconds, 0),
         );
-        if (toBill > 0n) {
+        // Named below with the draft that holds it, never drafted beside it.
+        if (toBill > 0n && !waitsElsewhere.has(chain.baseId)) {
           if (chain.partyId === party && chain.currency === currency)
             more.push({ chain, cents: toBill });
           else {
@@ -667,18 +688,18 @@ export async function executeBillTime(
           );
         }
       }
-      for (const [draftId, { binding, seconds }] of waitingOn)
+      for (const [draftId, { binding, of }] of waitingOn)
         notes.push(
           ofTime(
-            `${durationWords(seconds)} of ${recordName} is already on ${await draftWords(client, storage, binding, tenantScope, draftId)} and is not billed here. Issue that draft, or remove the line there and press again.`,
+            `${linesWords(of)} is already on ${await draftWords(client, storage, binding, tenantScope, draftId)} and is not billed here. Issue that draft, or remove the line there and press again.`,
             'Time of this record is already on another draft invoice.',
             draftReads(binding),
           ),
         );
-      if (unfound)
+      if (unfound.length)
         notes.push(
           ofTime(
-            `${durationWords(unfound)} of ${recordName} was drafted onto a kind of invoice this application no longer has, so it is not billed here. Bring that kind of invoice back in Customize to issue it or to remove the line.`,
+            `${linesWords(unfound)} was drafted onto a kind of invoice this application no longer has, so it is not billed here. Bring that kind of invoice back in Customize to issue it or to remove the line.`,
             'Time of this record was drafted onto a kind of invoice this application no longer has.',
           ),
         );
@@ -1109,11 +1130,7 @@ export async function executeBillTime(
         withdraw.push(...strandedRows.map((row) => row.line_id));
         notes.push(
           ofTime(
-            `${durationWords(
-              strandedRows
-                .flatMap(billedBy)
-                .reduce((sum, [, billed]) => sum + billed.seconds, 0),
-            )} of ${recordName} was on another draft invoice that was removed, so it is free to bill again.`,
+            `${linesWords(strandedRows)} was on another draft invoice that was removed, so it is free to bill again.`,
             'Time of this record was on a draft invoice that was removed.',
           ),
         );

@@ -211,7 +211,7 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   finishedGoods  "What it makes goes into stock" (MAKE-STOCK-1)
  *   goodsBack      "Goods can go back to the supplier" (SUPPLIER-CREDIT-1)
  *   approvalStock  an approval with the stages where Take works (PAIRS-FIX-1)
- * and BATCH-268, money, asked by the same function (migration 0293):
+ * and BATCH-268, money, asked by the same function (last text: migration 0294):
  *   pricedBy       prices that differ by the record, its type or the customer
  *   fillGaps       a price that was left out comes from the price for everyone
  */
@@ -247,10 +247,10 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
 
 /**
  * Parts of kinds the forms use that no form writes (BATCH-264, BATCH-266,
- * BATCH-268): one press for each linked record, a line billed in shares, a
- * credit for unused time, time that is not charged, booked hours that change, a
- * hand-over put right, a rule that prepares its own drafts. No name opens them
- * inside a set.
+ * BATCH-268, CLOCK-FIX-1): one press for each linked record, a line billed in
+ * shares, a credit for unused or corrected time, time that is not charged,
+ * booked hours that change, a hand-over put right, a rule that prepares its own
+ * drafts. No name opens them inside a set.
  */
 const onNoForm = (change: unknown): boolean => {
   const { patches } = change as { patches?: unknown };
@@ -259,8 +259,8 @@ const onNoForm = (change: unknown): boolean => {
     patches.some(
       (one: { kind?: unknown }) =>
         (one.kind === 'declareDocumentGeneration' &&
-          ['perLinked', 'share', 'kind=unusedTime'].some((part) =>
-            carries(one, part),
+          ['perLinked', 'share', 'kind=unusedTime', 'kind=correctedTime'].some(
+            (part) => carries(one, part),
           )) ||
         (one.kind === 'addBookingSlotTasks' &&
           ['downTime', 'chargeStop', 'corrections', 'dates'].some((part) =>
