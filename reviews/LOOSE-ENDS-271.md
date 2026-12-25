@@ -1,0 +1,73 @@
+Verdict: REVISE
+0acd4b73e391bde0d85c21ac4c6b0d15b40596eb
+
+By reading only: no test, control or compile was run. Base 50bda0f31, the lane's seven commits. One blocking point (RULE J). The other repairs are sound.
+
+# Blocking
+## B1. A last stage without a "finished" mark is refused on a guess
+`packages/canonical-model/src/clock-stages.ts`, `overStagesOf` (about line 88) and `stageIsOver` (about line 56).
+The last commit frees a type only if NONE of its stages carries a mark. As soon as one stage is marked In progress, Success or Blocked, every stage without a way on counts as over, also one the owner left Neutral or marked "Needs attention". That is read from the shape of the design, not from a mark. `bill-stages.ts` says the same of such an end: "cannot be told from a finished one and is billed as before."
+
+**Example.** Jobs: New (neutral), In repair (In progress), Ready for pick-up (neutral), Cancelled (Blocked); actions Start, Finish, Cancel. Today a technician clocks the last test at Ready for pick-up: 0:30 at 64.00 = 32.00. With this branch:
+- The clock is refused. The page says "No action leads on from Ready for pick-up, so record the work on another Job". Followed, the 32.00 lands on another customer's job. Not followed, it is not billed.
+- The record names two ways out. One does not exist: "mark the stage as in progress". Customize writes a mark only for a NEW stage (`apply/lifecycle.ts` 411 and 894). Only adding an action helps.
+
+**The same function also misses the moves an engine makes.** `stagesOf`, behind the owner's own choice, counts them (`engineTransitionMoves`); `overStagesOf` does not, though the record says "the same meaning". Example: a receipt with Draft (In progress), Ready, Received, without Reopen. "Receive stock" leads on from Ready, but it is declared only in `documentPosting.state` (`apply/lifecycle-receive.ts`), so Ready counts as over:
+- "No action leads on from Ready" is untrue while that button stands on the page.
+- Customize offers Ready as a stage for the clock. An owner who ticked exactly Ready is refused by the database all the same.
+
+**Smallest repair,** in `overStagesOf` only (leave the owner's own choice as it is):
+- Over means: `stageCancels(...)`, or nothing leads on AND the stage is marked `success`. The `marked` test then goes.
+- "Nothing leads on" also counts the engine's moves of that type, for both halves.
+- The designs our own builder makes (Closed = Success, Cancelled = Blocked) stay cured, so S21 stays cured.
+
+**Tests:** in `time-correction-words.test.ts`, a type with one stage In progress and a neutral end, the same with a "Needs attention" end (both take time), and a Ready stage that only an engine moves on. Plus one control that puts the guess back: today nothing goes red when it returns, because only a type with no mark at all is tested.
+Correct the record's sentence about the way out, and say there that an unmarked end still takes a clock.
+
+# Judged one by one
+| Repair | Fault real | Smallest | Stops work of today | Red without it |
+|---|---|---|---|---|
+| (a) words of a correction, Add time, the button | yes | yes | no | yes |
+| (a) merge, both SQL lines | yes | yes | no, it frees | yes, two controls, one each way |
+| (b) old mark-up table | yes | yes | no | yes |
+| (b) waiting step that makes a record | yes | yes | only who sees just their own | yes, two controls |
+| (c) clock on a finished job | yes | no, B1 | **yes, B1** | yes |
+| (d) five short controls | yes | yes | no | by reading, yes |
+
+**The clock, (c), apart from B1**
+- One writer (`time_apply`) stands behind page, stale page, step, assistant and API. The stage is read under the locks already held, the line's record too. A race is tested.
+- A repeated press gets its first answer. Clock out never asks, so a clock that runs over the closing can be stopped. Corrections are not asked either. After reopening a clock starts again.
+- A line's own stages carry no marks and cannot cancel, so they never refuse by themselves.
+
+**The merge, (a), worked at 64.00 an hour**
+| Case | Button | Merge |
+|---|---|---|
+| 2:00 billed 128.00, 2:30 after closing | bills nothing, says "by hand" | goes |
+| 2:30 stated before closing | 32.00 | stops |
+| 1:00 never billed, corrected to 1:30 after closing | nothing | goes |
+| 1:00 never billed, untouched | 64.00 | stops |
+| two entries on one line, one corrected late | nothing (all must be approved) | goes |
+`time_approved` uses the same seconds and the same two causes as `isApproved`. What is billed does not change; only words and the merge do.
+
+**Restated SQL.** All three bodies were compared with 0303, their last text: only the named lines differ, no guard is lost. The new function is revoked from PUBLIC. No other lane of the wave restates any of the three.
+
+**Short controls.** Same broken line, each text found once, same reason. The two price tests give 900.00 and 1,000.00, and 1,400.00 - 1,000.00 = 400.00, by hand. What is lost: nothing now shows that the two whole shops themselves notice the slip. That is a fair price; say so in the record. The re-pointed older controls keep their mutation, and none is left on the replaced bodies of 0303.
+
+**Company B.** The release is unchanged to the byte. New for everybody: one sentence for the approver of a shown price (the pin `words`), and the words of the clock's stages.
+
+# Smaller points
+1. `surface-composition.ts`, `correctedRecordWords`: a stage that is not known (hidden or empty) becomes null, and then "This Job cannot be approved again" is said as a fact. Not known: keep "billed only once it is approved again".
+2. `clockOverSentence`: "record the work on another Job" invites hours on the wrong customer, also where B1 is right. Better: "make a new Job for it".
+3. If the history does not show the approval, the button now says "bill that time by hand", but the merge still stops for ever (`since IS NULL` counts as approved). Name it under Limits.
+4. A cancelling action that leads back to the first stage ("Call off", Scheduled to New) makes New a stage that only cancelling reaches: no clock on any new job. Bookings already refuse there. Leave the first stage out if it is cheap, else name it.
+5. The record still says "BUILDING (design)": no results, no list of controls run, no limits, no word on the pin that moved. `time_approved` rests on the test clock and the real clock being one; true outside tests.
+
+# For the join
+- `docgen-time.ts`: BILLED-STANDS-1 and MONEY-ASKS-1. `surface-composition.ts`: BILLED-STANDS-1, SHOP-STOCK-1, SMALL-GAPS-271. `serving-gateways.ts`: SHOP-RESULT-1, SMALL-GAPS-271, FIRST-PAGE-1, DROP-SHIP-1, PAPERS-LINKED-1, SEVERAL-UNITS-1.
+- `line-host.test.ts`: SMALL-GAPS-271 also changes it; keep this lane's last lines (0.50, refused).
+- `company-rule-pins.json`: SECTIONS-ONE-BILL-1, BUDGET-CHARTS-1, BOOKS-MONTH-1, SALES-TAX-T4A: make it again, never pick a side. Count CLASSIFIED again. Migration 0304 is taken by eleven more lanes.
+- MONEY-ASKS-1: a time line kept as "not billed again" still counts as standing in `time_still_due`, as in the button. One joined test: such a line, its time corrected upward, then the merge.
+- After the join run every test that starts a clock: a test of another lane that clocks on a Closed or Cancelled job turns red here.
+
+# Not verified
+That the controls go red and how long they take; the schema snapshot and ci.yml were not read line by line.
