@@ -27,7 +27,7 @@ Whoever clocks late work on a job at a last stage marked as finished is refused.
 
 ## Controls (`LOOSE-ENDS-271.expected-red.json`, ten; `WHOLE-SHOPS-1`, five)
 Each was applied in a copy of the tree, its test run once, and the set of red tests and their words compared with what is declared; the green half is the plain run below. The repository's own runner was used only to validate all 7,207 entries, not to run them.
-- **Ten of this packet, all red as declared:** `le271-clock-on-a-finished-job`, `-clock-on-a-line-of-a-closed-job`, `-over-is-guessed`, `-first-stage-not-told`, `-merge-waits-for-ever`, `-merge-loses-billable-time`, `-review-names-no-way-out`, `-old-mark-up-read`, `-new-record-of-somebody-else`, `-new-line-of-somebody-else`. Two were first declared wrongly and corrected. Two got a name pattern after their run.
+- **Ten of this packet, all red as declared:** `le271-clock-on-a-finished-job`, `-clock-on-a-line-of-a-closed-job`, `-over-is-guessed`, `-first-stage-not-told`, `-merge-waits-for-ever`, `-merge-loses-billable-time`, `-review-names-no-way-out`, `-old-mark-up-read`, `-new-record-of-somebody-else`, `-new-line-of-somebody-else`. Two were first declared wrongly and corrected. `-first-stage-not-told` got a name pattern after its run.
 - **The five `ws1-`:** red as declared. Two take half a minute, three under 5 minutes here for one run (before: 33 to 41 for both halves on GitHub).
 - **The twelve that follow:** red as declared. `merge-clocked-time-lost` now names its own test, as the new tests beside it turn red with it too.
 
