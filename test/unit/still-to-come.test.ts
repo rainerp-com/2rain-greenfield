@@ -13,6 +13,7 @@ import {
   stillToComeQuestion,
   takeOffOrders,
 } from '../../apps/web/src/still-to-come.js';
+import { endsOrderedFor } from '../../packages/canonical-model/src/line-stock.js';
 import type { OrderedAtEnd } from '../../packages/canonical-model/src/ordered-for.js';
 import {
   PROJECTION_FAMILY_IDS,
@@ -23,23 +24,27 @@ import { parseCompiledApplication } from '../../packages/postgres-provider/src/c
 import { projectionPayload } from '../compiler/helpers.js';
 import { rentalApplication } from '../helpers/line-totals-fixture.js';
 import {
+  changed,
   entity,
   field,
+  JOB,
+  ns,
   ORDER,
   withOrderingFor,
 } from '../helpers/part-for-record-designs.js';
 
 const authored = withOrderingFor();
-const { compiled } = parseCompiledApplication(
-  rentalApplication(authored as never, customPermissionBindings(authored)),
-).application;
+const catalogOf = (app: typeof authored) =>
+  projectionPayload<StorageTargetPayloadV1>(
+    parseCompiledApplication(
+      rentalApplication(app as never, customPermissionBindings(app)),
+    ).application.compiled,
+    PROJECTION_FAMILY_IDS.operationCatalog,
+  );
 const view = {
   projections: {
     operation: {
-      payload: projectionPayload<StorageTargetPayloadV1>(
-        compiled,
-        PROJECTION_FAMILY_IDS.operationCatalog,
-      ),
+      payload: catalogOf(authored),
     },
   },
 } as never;
@@ -190,4 +195,42 @@ test('only what was read is taken off, down to what came', async () => {
     [STILL_TO_COME]: 'keep',
   });
   assert.deepEqual(kept.writes, [], 'an order was changed unasked');
+});
+
+test('only a move after which arrivals are no longer held asks: not a way back, not a stage without a mark', () => {
+  // Reopen lets go of the hold and leads back to Draft, where what arrives is
+  // held. Paused carries no mark and has a shortcut from Draft into it.
+  const app = changed(withOrderingFor(true), {
+    kind: 'extendLifecycle',
+    entity: entity(JOB),
+    states: [{ label: 'Paused' }],
+    transitions: [
+      { label: 'Pause', from: 'Open', to: 'Paused' },
+      { label: 'Skip ahead', from: 'Draft', to: 'Paused' },
+      { label: 'Finish', from: 'Paused', to: 'Closed' },
+    ],
+    stock: {
+      lines: `${ns}relation.${JOB}_lines_parent`,
+      moves: [
+        { action: 'Reopen', does: 'releases' },
+        { action: 'Finish', does: 'releases' },
+      ],
+    },
+  });
+  const catalog = catalogOf(app);
+  assert.deepEqual(
+    [
+      'open',
+      'reopen',
+      'pause',
+      'skip_ahead',
+      'finish',
+      'close',
+      'cancel',
+    ].filter((move) =>
+      endsOrderedFor(catalog, `${ns}operation.${JOB}_action_${move}`),
+    ),
+    ['finish', 'close', 'cancel'],
+    'a move that keeps what arrives says it does not',
+  );
 });

@@ -114,9 +114,18 @@ test(
     const authored = changed(withKits, {
       kind: 'extendLifecycle',
       entity: entity(JOB),
-      states: [],
-      transitions: [],
-      editableIn: ['Open'],
+      // A stage without a mark, reached from Open and past it from Draft.
+      states: [{ label: 'Paused' }],
+      transitions: [
+        { label: 'Pause', from: 'Open', to: 'Paused' },
+        { label: 'Skip ahead', from: 'Draft', to: 'Paused' },
+        { label: 'Finish', from: 'Paused', to: 'Closed' },
+      ],
+      editableIn: ['Open', 'Paused'],
+      stock: {
+        lines: relation(`${LINES}_parent`),
+        moves: [{ action: 'Finish', does: 'releases' }],
+      },
     });
     await withEphemeralPostgres(
       'taken-line',
@@ -284,6 +293,20 @@ test(
               // A draft holds nothing.
               const draft = await w.job('S26 c', [[filter, '2']], true);
               assert.equal(await w.heldFor(draft.lines[0]!), 0);
+              // Paused does not say whether a job there holds. One that came past
+              // the opening holds nothing; one that was opened still does.
+              await w.move(JOB, draft.recordId, 'skip_ahead');
+              assert.equal(
+                await w.heldFor(await add(draft.recordId, filter, '1')),
+                0,
+                'a part is held for a job that no move made hold',
+              );
+              const paused = await w.job('S26 d', [[bolt, '1']]);
+              await w.move(JOB, paused.recordId, 'pause');
+              assert.equal(
+                await w.heldFor(await add(paused.recordId, filter, '1')),
+                1,
+              );
               // Closed, all of it is free again.
               await add(j.recordId, filter, '6');
               await w.move(JOB, j.recordId, 'close');

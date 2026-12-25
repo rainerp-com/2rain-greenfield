@@ -200,6 +200,23 @@
           "expected": "an old yes changed the order"
         }
       ]
+    },
+    {
+      "name": "way-back-called-the-end",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "claim": "Only a move after which arrivals are no longer held offers to take them off the order: were a way back called an end, a person would take goods off an order that the record still gets.",
+      "original": "      !on.arrivalStates.includes(to)",
+      "replacement": "      on.arrivalStates.length > 0",
+      "test": {
+        "files": ["test/unit/still-to-come.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/still-to-come.test.ts",
+          "name": "only a move after which arrivals are no longer held asks: not a way back, not a stage without a mark",
+          "expected": "a move that keeps what arrives says it does not"
+        }
+      ]
     }
   ]
 }

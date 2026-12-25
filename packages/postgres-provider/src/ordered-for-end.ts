@@ -9,7 +9,10 @@
 import type { PoolClient } from 'pg';
 
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
-import { unitsDecimal } from '../../canonical-model/src/line-stock.js';
+import {
+  endsOrderedFor,
+  unitsDecimal,
+} from '../../canonical-model/src/line-stock.js';
 import {
   comingOn,
   STILL_TO_COME_HIDDEN,
@@ -73,9 +76,11 @@ export const endedBound = (
   target: StorageTargetPayloadV1,
   operationId: string,
 ): OrderedForBound | null =>
-  orderedForBounds(view, target).find(({ on }) =>
-    on.releaseMoves.includes(operationId),
-  ) ?? null;
+  endsOrderedFor(view.projections.operation.payload, operationId)
+    ? (orderedForBounds(view, target).find(({ on }) =>
+        on.releaseMoves.includes(operationId),
+      ) ?? null)
+    : null;
 
 /** Everything a person must be able to read before a figure is told. */
 export const comingReads = (

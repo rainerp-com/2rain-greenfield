@@ -377,13 +377,26 @@ export function lineStockArrivals(
 }
 
 /**
- * TAKEN-LINE-1 (d): the record types whose need for what is still on order
- * this move ends: from then on what arrives is held for them no more.
+ * TAKEN-LINE-1 (d): whether this move ends a record's need for what is still
+ * on order: it lets go, and what arrives where it leads is held for the record
+ * no more. A release that leads back to a step where arrivals are held (Back
+ * to draft) ends nothing. Both are the binding's own facts, by which arrivals
+ * are held at run time, not a reading of the stages.
  */
 export function endsOrderedFor(catalog: unknown, operationId: string): boolean {
-  return lineStockBindings(catalog).some(({ binding }) =>
-    binding.host.orderedOn?.releaseMoves.includes(operationId),
-  );
+  const to = (
+    rows(catalog, 'operations').find((o) => o.operationId === operationId)
+      ?.effect as { readonly toStateId?: unknown } | undefined
+  )?.toStateId;
+  return lineStockBindings(catalog).some(({ binding }) => {
+    const on = binding.host.orderedOn;
+    return (
+      on !== undefined &&
+      typeof to === 'string' &&
+      on.releaseMoves.includes(operationId) &&
+      !on.arrivalStates.includes(to)
+    );
+  });
 }
 
 /**
