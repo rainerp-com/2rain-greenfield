@@ -146,8 +146,8 @@ export function openingDay(typed: string): string | null {
     : null;
 }
 
-/** Rows copied out of a spreadsheet: cells between tabs. A first row whose
- * last cell holds no digit is the heading and is left out. */
+/** Rows copied out of a spreadsheet: cells between tabs. A first row without
+ * any digit is the heading and is left out; a bill has a number or a date. */
 export function pastedBills(text: string): {
   readonly rows: readonly TypedBill[];
   readonly problems: readonly string[];
@@ -157,7 +157,7 @@ export function pastedBills(text: string): {
   for (const [index, line] of text.split(/\r\n|\r|\n/u).entries()) {
     if (line.trim() === '') continue;
     const cells = line.split('\t').map((c) => c.trim());
-    if (index === 0 && !/\d/u.test(cells.at(-1) ?? '')) continue;
+    if (index === 0 && !/\d/u.test(line)) continue;
     if (cells.length !== COLUMNS.length) {
       problems.push(
         `Pasted line ${String(index + 1)} has ${String(cells.length)} ${cells.length === 1 ? 'column' : 'columns'}, not five. Copy these columns, in this order: name, number, date, due date, amount left. Leave a due date nobody knows empty.`,

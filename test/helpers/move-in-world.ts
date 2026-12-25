@@ -199,6 +199,31 @@ export async function moveInWorld(
       actor?: string,
     ) =>
       answer(url(local), { ...formOf(review.html, 'enter'), ...change }, actor),
+    /** The right to issue one record type, taken from everybody meanwhile. */
+    async withoutIssue(local: string, check: () => Promise<void>) {
+      const { permissionId } = (
+        moveInDesign().authored.operations as {
+          operationId: string;
+          permission?: { targetId: string };
+          permissionId?: string;
+        }[]
+      )
+        .filter((o) => o.operationId === `${NS}operation.${local}_action_issue`)
+        .map((o) => ({
+          permissionId: o.permission?.targetId ?? o.permissionId,
+        }))[0]!;
+      const set = (to: string) =>
+        pool.query(
+          `UPDATE platform.current_policy_permission_grants SET revoked_at=${to} WHERE permission_id=$1`,
+          [permissionId],
+        );
+      assert.ok((await set('clock_timestamp()')).rowCount, permissionId);
+      try {
+        await check();
+      } finally {
+        await set('NULL');
+      }
+    },
     close: () => app.close(),
   };
 }

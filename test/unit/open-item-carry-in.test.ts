@@ -460,6 +460,20 @@ const viewOf = (
     policy,
   ).run({ headers: {} }, (value) => Promise.resolve(value));
 
+// MOVE-IN-1 registers the executor (OO-2b). An installation that does not have
+// it, an older one for instance, still answers with a refusal and nothing else.
+const answersCarryIn = CAPABILITY_EXECUTOR_FACTORIES.filter(
+  ({ capabilityId }) => capabilityId === OPEN_ITEM_CARRY_IN_CAPABILITY,
+);
+const withoutCarryIn = CAPABILITY_EXECUTOR_FACTORIES.filter(
+  (factory) => factory !== answersCarryIn.at(-1),
+);
+
+test('one executor of this program answers the carry-in', () => {
+  assert.equal(answersCarryIn.length, 1);
+  assert.equal(answersCarryIn[0]!.singleUseConfirmation, true);
+});
+
 test('invoking the carry-in is refused at the gateway: no executor is registered on its capability', async () => {
   const payload = carryInRelease();
   const operationCatalog = payload('operationCatalogPayload');
@@ -469,7 +483,7 @@ test('invoking the carry-in is refused at the gateway: no executor is registered
   // The product's real registry, built for this release as serving builds it.
   const reached: string[] = [];
   const executors = createRegisteredCapabilityExecutors(
-    CAPABILITY_EXECUTOR_FACTORIES,
+    withoutCarryIn,
     required,
     Object.freeze({
       actorIssuer: undefined as never,
@@ -507,7 +521,7 @@ test('invoking the carry-in is refused at the gateway: no executor is registered
     executors.some(({ capabilityId }) => capabilityId === ISSUE_CAPABILITY),
     'the registry built no open-item executor at all',
   );
-  const mediation = capabilityMediationAuthority(CAPABILITY_EXECUTOR_FACTORIES);
+  const mediation = capabilityMediationAuthority(withoutCarryIn);
   const policy = allowAll();
   const gateway = new SemanticOperationGateway(
     policy,
@@ -549,7 +563,7 @@ test('invoking the carry-in is refused at the gateway: no executor is registered
   );
   assert.deepEqual(reached, [], 'an executor answered the carry-in');
   assert.ok(
-    !CAPABILITY_EXECUTOR_FACTORIES.some(
+    !withoutCarryIn.some(
       ({ capabilityId }) => capabilityId === OPEN_ITEM_CARRY_IN_CAPABILITY,
     ),
     'an executor answered the carry-in: a factory registers its capability',

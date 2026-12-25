@@ -20,14 +20,21 @@ export const openingBillsKind = defineChangeKind({
     ],
   },
   targets: { key: 'openingBillsOffers', offers: openingBillsOffers },
-  apply: applyOpeningBills,
+  apply: (authored, patch, context) =>
+    applyOpeningBills(authored, patch, (into, entity, field) =>
+      context.addField(
+        into,
+        { kind: 'addField', entity, field },
+        context.previous,
+      ),
+    ),
   drafter: {
     input: z.strictObject({
       kind: z.literal('declareOpenItemCarryIn'),
       entity: draftId,
     }),
     guidance:
-      'Use declareOpenItemCarryIn when a business that already runs moves over and has invoices customers still owe, or bills it still owes, from the old system. Its list then has "Open bills at the start day": a person types or pastes number, date, due date and the amount left, and confirms. entity is a listed record type. It adds no permission, posts nothing by itself, and works out no tax inside an old bill.',
+      'Use declareOpenItemCarryIn when a business that already runs moves over and has invoices customers still owe, or bills it still owes, from the old system. Its list then has "Open bills at the start day": a person types or pastes number, date, due date and the amount left, and confirms. entity is a listed record type. It brings the date field “Due date” when the record type has no due date yet. It adds no permission, posts nothing by itself, and works out no tax inside an old bill.',
     examples: [
       {
         kind: 'declareOpenItemCarryIn',

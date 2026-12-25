@@ -228,9 +228,11 @@ test(
           );
 
           await t.test('who may not issue it sees nothing of it', async () => {
-            const page = await w.open(INVOICE, 'viewer');
-            assert.ok(page.status >= 400, String(page.status));
-            assert.doesNotMatch(page.text, /INV-71/u);
+            await w.withoutIssue(INVOICE, async () => {
+              const page = await w.open(INVOICE);
+              assert.equal(page.status, 403);
+              assert.doesNotMatch(page.text, /INV-71/u);
+            });
           });
 
           await t.test('another company has none of it', async () => {

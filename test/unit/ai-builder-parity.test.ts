@@ -1578,6 +1578,8 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   'addPresentationRevision',
   'addCalendarResourceRowsRevision',
   'declareBookingSet',
+  // MOVE-IN-1: the declarative descriptor form; parity is asserted in
+  // opening-bills-customize.test.ts.
   'declareOpenItemCarryIn',
   'saveWorkflow',
   // ROLE-PUBLISH-SIGNED-1: the staff role composer (staff-role-draft.ts) is
@@ -1667,12 +1669,11 @@ test('every change kind is in the matrix, a no-builder kind, or a frozen excepti
   assert.deepEqual(missing, []);
 });
 
-test('the seven drafter exceptions are frozen, and the matrix exceptions are among them', () => {
+test('the six drafter exceptions are frozen, and the matrix exceptions are among them', () => {
   assert.deepEqual(Object.keys(DRAFTER_EXCEPTIONS).sort(), [
     'addTimeEntries',
     'addWorkLog',
     'declareItemFlow',
-    'declareOpenItemCarryIn',
     // COMPANY-RULES-1: until slice 4 the platform team takes a rule off.
     'removeCompanyRule',
     'retireSignatureSlot',

@@ -1,4 +1,4 @@
-import type { SingleCustomizationPatch } from '../patch.js';
+import type { CustomField, SingleCustomizationPatch } from '../patch.js';
 import { applyDeclareOpenItemCarryIn } from '../open-item-role.js';
 import { relationLabels } from '../relation-labels.js';
 import {
@@ -57,12 +57,13 @@ function unanswered(def: Row, item: Row): string[] {
     item.amountFieldId,
     item.documentDateFieldId,
     item.dueDateFieldId,
-    (item.states as Row | undefined)?.fieldId,
     lines?.relationId,
   ]);
-  const states = rows(def, 'stateMachines').map((m) =>
-    target(m.stateField ?? m.stateFieldId),
-  );
+  // A stage is set by the record's own lifecycle.
+  for (const machine of rows(def, 'stateMachines')) {
+    const stage = machine.stateField as Row | undefined;
+    said.add(stage?.fieldId ?? stage?.targetId);
+  }
   return [
     ...rows(def, 'fields')
       .filter(
@@ -70,8 +71,7 @@ function unanswered(def: Row, item: Row): string[] {
           target(f.entity) === entityId &&
           f.presence === 'required' &&
           f.lifecycle !== 'retired' &&
-          !said.has(f.fieldId) &&
-          !states.includes(String(f.fieldId)),
+          !said.has(f.fieldId),
       )
       .map((f) => String(f.label)),
     ...rows(def, 'relations')
@@ -106,6 +106,7 @@ const fail = (sentence: string) =>
 export function applyOpeningBills(
   authored: Json,
   patch: Extract<SingleCustomizationPatch, { kind: 'declareOpenItemCarryIn' }>,
+  addField: (into: Json, entity: string, field: CustomField) => Outcome | null,
 ): Outcome | null {
   const item = list(authored, 'openItems').find(
     (entry) => entry.entityId === patch.entity,
@@ -117,8 +118,46 @@ export function applyOpeningBills(
       `Open bills cannot be brought in as ${labelOf(authored, patch.entity)}: ${missing.map((label) => `“${label}”`).join(', ')} must be filled in and an old bill does not say it. Make it optional first.`,
     );
   const problem = applyDeclareOpenItemCarryIn(authored, patch);
-  return problem ? fail(problem) : null;
+  if (problem) return fail(problem);
+  // An old bill has a due date of its own, and ages from it. The forms that
+  // make an invoice or a bill give it none, so it gets the field with this.
+  const bill = list(authored, 'openItems').find(
+    (entry) => entry.entityId === patch.entity,
+  );
+  if (!bill || bill.side !== 'debit' || bill.dueDateFieldId !== undefined)
+    return null;
+  const dueDate = () =>
+    list(authored, 'fields').find(
+      (f) =>
+        target(f.entity) === patch.entity &&
+        f.lifecycle !== 'retired' &&
+        f.label === DUE_DATE &&
+        (f.fieldType as Row).kind === 'dateFieldType',
+    );
+  if (!dueDate()) {
+    const added = addField(authored, patch.entity, {
+      label: DUE_DATE,
+      type: 'date',
+    } as CustomField);
+    if (added) return added;
+  }
+  const field = dueDate();
+  if (!field)
+    return fail(
+      `“${labelOf(authored, patch.entity)}” could not get its field “${DUE_DATE}”.`,
+    );
+  authored.openItems = list(authored, 'openItems').map((entry) =>
+    entry.entityId === patch.entity
+      ? { ...entry, dueDateFieldId: field.fieldId }
+      : entry,
+  );
+  return null;
 }
+const DUE_DATE = 'Due date';
+
+const dueBefore = (def: Row, entityId: unknown) =>
+  rows(def, 'openItems').find((item) => item.entityId === entityId)
+    ?.dueDateFieldId;
 
 /** What the approver reads when it is added. It cannot be taken off again. */
 export function openingBillsSentences(from: Row, to: Row): string[] {
@@ -136,6 +175,12 @@ export function openingBillsSentences(from: Row, to: Row): string[] {
           : 'the receivable account';
       return [
         `“${label}” gets “Open bills at the start day”: a person types or pastes what was still open in the old system, with its own number, date, due date and the amount left, reads every row and the sum, and confirms. Each becomes an open “${label}” and one entry between ${owed} and opening balances, dated the day before the books start. No sale, cost or tax is counted, and tax inside an old bill is not worked out.`,
+        ...(dueBefore(from, item.entityId) === undefined &&
+        item.dueDateFieldId !== undefined
+          ? [
+              `“${label}” ages from its “${String(rows(to, 'fields').find((f) => f.fieldId === item.dueDateFieldId)?.label)}” from now on, where one is filled in, and from its document date where none is. The documents there are have none until somebody fills it in.`,
+            ]
+          : []),
         `Whoever may issue a “${label}” may do it. No permission is added. A number that is there already is refused; a wrong one is taken back with Void.`,
       ];
     });
