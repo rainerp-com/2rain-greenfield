@@ -51,6 +51,7 @@ export function orderedOnSentence(
   return [
     `What a line of ${record} is short of can be ordered for it on ${orders}. The form opens filled with what is still to take and is neither free on the shelf, held nor ordered yet, and each line of ${orders} names the line it is for; a person checks it, chooses the rest and saves. A line that orders more than is still needed, because something covers it already, is saved only after a yes.`,
     `While the ${record} record is ${at}, what a confirmed receipt brings in for such a line, at the place the line is taken from, is held for it, up to what it still needs, and nobody else can take it.`,
+    `Goods that name no line, or more than a line needs, are held the same way when they come in, are put back or are let go: for the line that has waited longest and has nothing on order, then the next. This happens by itself; nobody is asked.`,
     `${moves ? `${moves} lets it go, and so does lowering or removing the line` : 'Lowering or removing the line lets it go'}${holds ? '' : ', or “Let go” on the record’s page by a person who may release a reservation'}; what was ordered stays ordered and is then free stock.`,
     ...(back
       ? [
