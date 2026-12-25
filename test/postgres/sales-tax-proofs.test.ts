@@ -307,58 +307,98 @@ test('SALES-TAX-T5 proofs', { timeout: 900_000 }, async (t) => {
         },
       );
       await t.test(
-        'the books ask the stored evidence again, and take no proof from the caller',
+        'another reason at the same total between the review and the yes is asked again',
         async () => {
-          const { party, proof } = await proven('Asked Works');
-          const on = await bill(party);
-          const [tenant, environment, company] = books.scope;
-          const asked = async (sql: string, values: unknown[]) => {
-            const client = await pool.connect();
-            try {
-              await client.query('BEGIN');
-              await client.query(
-                "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
-                [tenant, environment],
-              );
-              return await client.query(sql, values).then(
-                () => 'agreed',
-                (error: Error) => error.message,
-              );
-            } finally {
-              await client.query('ROLLBACK');
-              client.release();
-            }
-          };
-          const LIVE = `FROM platform.active_release_pointers p
+          const { party, proof } = await proven('Swapped Works');
+          const { invoice } = await tax.byHand(party, DAY, one());
+          const { confirm, said } = await tax.press(INVOICE, invoice);
+          assert.match(said, /“Paper 4471”/u);
+          await proofs.end(proof, '2020-01-01');
+          await proofs.enter(party, { proof: 'Paper 5' });
+          const { html } = await confirm();
+          assert.deepEqual(
+            await tax.entries(invoice),
+            [],
+            'a bill was issued with a reason nobody looked at',
+          );
+          assert.match(words(html), /Tax B is not charged: “Paper 5”\./u);
+          assert.equal((await issue(INVOICE, invoice)).total, '110.00');
+        },
+      );
+      await t.test(
+        'evidence that changes between the assessment and the books is refused',
+        async () => {
+          const { party } = await proven('Altered Works');
+          const { invoice, lines } = await tax.byHand(party, DAY, one());
+          await pool.query(
+            `CREATE FUNCTION public.t5_other_reason() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+               NEW.exemption_reason := 'Other'; RETURN NEW; END $$`,
+          );
+          await pool.query(
+            `CREATE TRIGGER t5_other_reason BEFORE INSERT ON platform.document_tax_line_components
+               FOR EACH ROW WHEN (NEW.exemption_scope = 'party') EXECUTE FUNCTION public.t5_other_reason()`,
+          );
+          try {
+            const ended = await tax.issue(INVOICE, invoice, lines).then(
+              () => 'issued',
+              () => 'refused',
+            );
+            assert.equal(
+              ended,
+              'refused',
+              'the books took a reason that no proof gives',
+            );
+            assert.deepEqual(await tax.entries(invoice), []);
+          } finally {
+            await pool.query(
+              'DROP TRIGGER t5_other_reason ON platform.document_tax_line_components',
+            );
+            await pool.query('DROP FUNCTION public.t5_other_reason()');
+          }
+          assert.equal((await issue(INVOICE, invoice)).total, '110.00');
+        },
+      );
+      await t.test('the books ask the stored evidence again', async () => {
+        const { party, proof } = await proven('Asked Works');
+        const on = await bill(party);
+        const [tenant, environment] = books.scope;
+        const asked = async (sql: string, values: unknown[]) => {
+          const client = await pool.connect();
+          try {
+            await client.query('BEGIN');
+            await client.query(
+              "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+              [tenant, environment],
+            );
+            return await client.query(sql, values).then(
+              () => 'agreed',
+              (error: Error) => error.message,
+            );
+          } finally {
+            await client.query('ROLLBACK');
+            client.release();
+          }
+        };
+        const LIVE = `FROM platform.active_release_pointers p
             CROSS JOIN LATERAL jsonb_array_elements(north_star_internal.ledger_release_projection(p.release_id,
               'northstar.compiler:projection-family.operation-catalog')->'operations') o
             WHERE p.tenant_id=$1 AND o->>'operationId'='${NS}operation.${INVOICE}_action_issue'`;
-          const again = () =>
-            asked(
-              `SELECT north_star_internal.tax_require_proofs(a, x.item, x.storage, '[{"code":"BOTH"}]')
+        const again = () =>
+          asked(
+            `SELECT north_star_internal.tax_require_proofs(a, x.item, x.storage, '[{"code":"BOTH"}]')
                  FROM platform.document_tax_assessments a, (SELECT o#>'{openItem,item}' AS item,
                    north_star_internal.ledger_release_projection(p.release_id,'northstar.compiler:projection-family.storage-target') AS storage ${LIVE}) x
                 WHERE a.record_id=$2`,
-              [tenant, on.id],
-            );
-          assert.equal(await again(), 'agreed');
-          await proofs.end(proof, '2020-01-01');
-          assert.equal(
-            await again(),
-            'openItemPost.unbalanced',
-            'the books take a tax that is not charged without its proof',
+            [tenant, on.id],
           );
-          assert.equal(
-            await asked(
-              `SELECT north_star_internal.tax_issue_exemptions('[{"componentId":"tax-b","scope":"party","reason":"Mine"}]',
-                 o#>'{openItem,item}', p.release_id, $2, $3, '${DAY}', '[{"code":"BOTH"}]') ${LIVE}`,
-              [tenant, on.id, company],
-            ),
-            'tax.exemptionInvalid',
-            'a proof was taken from the caller',
-          );
-        },
-      );
+        assert.equal(await again(), 'agreed');
+        await proofs.end(proof, '2020-01-01');
+        assert.equal(
+          await again(),
+          'openItemPost.unbalanced',
+          'the books take a tax that is not charged without its proof',
+        );
+      });
     },
     {
       credits: true,

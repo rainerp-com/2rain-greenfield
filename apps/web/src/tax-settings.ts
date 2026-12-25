@@ -10,6 +10,7 @@ import type {
 } from '../../../packages/postgres-provider/src/tax-catalog.js';
 import type { TaxSettingsScreens } from '../../../packages/postgres-provider/src/tax-settings-page.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
+import { unprintableInPdf } from '../../../packages/canonical-model/src/documents.js';
 import { ledgerRefusalSentence } from './ledger-refusals.js';
 
 export type { TaxSettingsScreens };
@@ -112,6 +113,8 @@ export interface DraftProof {
 /** Proofs with the names of those customers this person may open. */
 export interface ShownProofs extends TaxProofs {
   readonly search: string;
+  /** More customers have the name looked for than were asked. */
+  readonly more: boolean;
   readonly names: ReadonlyMap<string, string>;
 }
 const NO_PROOFS: ShownProofs = {
@@ -119,6 +122,7 @@ const NO_PROOFS: ShownProofs = {
   count: 0,
   proofs: [],
   search: '',
+  more: false,
   names: new Map(),
 };
 
@@ -951,6 +955,8 @@ export const PROOF_WORDS = {
   hidden: 'a customer you may not open',
   printed:
     'This text is printed on the customer’s own invoice as the reason. Write only what the customer may read.',
+  everything:
+    'A proof counts for everything sold to this customer on its days. One line cannot bear the tax all the same.',
   codes:
     'Keep the ordinary tax code on every line: a proof takes its tax away by itself when the invoice is issued. A code without tax would take the other taxes away as well.',
 } as const;
@@ -976,6 +982,12 @@ export function proofProposal(
     'Enter the number or paper, 200 signs at most. It is printed on the bill as the reason.',
     200,
   );
+  // Refused here: a bill issued with it could never be printed.
+  const sign = unprintableInPdf(proof);
+  if (sign !== null)
+    return wrong(
+      `The printed invoice cannot show the character “${sign}”. Write it another way.`,
+    );
   const from = day(values, 'from', 'the first day of this proof');
   const last =
     text(values, 'last') === ''
@@ -1185,6 +1197,8 @@ export interface TaxPageDeps {
     types: readonly string[],
     search: string,
     company: string,
+    /** Also those that are archived. */
+    archived?: boolean,
   ): Promise<TaxCustomers>;
   /** The names of those of these customers this person may open. */
   customerNames(
@@ -1376,6 +1390,7 @@ export async function taxSettingsPage(
   const proofsOf = async (
     customers: readonly string[] | null,
     search = '',
+    more = false,
   ): Promise<ShownProofs> => {
     const read = await screens.readProofs(view, company.recordId, customers);
     const named = new Map(
@@ -1387,6 +1402,7 @@ export async function taxSettingsPage(
     return {
       ...read,
       search,
+      more,
       names: await deps.customerNames([...named.values()], company.recordId),
     };
   };
@@ -1398,14 +1414,16 @@ export async function taxSettingsPage(
       company.recordId,
       [],
     );
-    const { found } = await deps.customers(
+    const { found, more } = await deps.customers(
       customerTypes,
       search,
       company.recordId,
+      true,
     );
     return proofsOf(
       found.map((one) => one.recordId),
       search,
+      more,
     );
   };
   const main = async (alert: string | null = null): Promise<TaxPage> => ({

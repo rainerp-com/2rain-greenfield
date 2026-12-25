@@ -2585,7 +2585,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           ]);
         }
         if (held?.proofs.length)
-          detail = `${detail} ${proofWords(held.proofs)}`.trim();
+          detail =
+            `${detail} ${proofWords(held.proofs, binding.tax?.effect === 'credit')}`.trim();
         if (target && credit && reviewedSource) {
           const source = this.#storage.item(target.apply.source);
           const fields = target.apply.source;

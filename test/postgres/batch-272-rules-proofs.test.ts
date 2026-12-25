@@ -133,10 +133,10 @@ test(
             const kept = (await rules.reasons(held.invoice))!;
             assert.equal(kept.issued, true);
             assert.deepEqual(
-              kept.lines.map((line) => [line.kind, line.code]),
+              kept.lines.map((line) => [line.kind, line.code]).sort(),
               [
-                ['Rent', 'BOTH'],
                 ['Fee', 'ONLY-A'],
+                ['Rent', 'BOTH'],
               ],
             );
           },

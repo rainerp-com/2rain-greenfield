@@ -271,6 +271,32 @@ test('SALES-TAX-T5 clicks', { timeout: 900_000 }, async (t) => {
             );
           },
         );
+        await t.test(
+          'a proof taken back reads so in the history; one of an archived customer is found',
+          async () => {
+            const gone = await customer('Gone Works');
+            await proofs.end(
+              await proofs.enter(gone, { proof: 'Paper G' }),
+              '2020-01-01',
+            );
+            await proofs.enter(gone, { proof: 'Paper H' });
+            await books.invoke('party_archive', {
+              recordId: gone,
+              expectedRevision: await books.revision('party', gone),
+            });
+            await open();
+            assert.match(
+              await page
+                .locator('[data-tax-history]')
+                .textContent()
+                .then(String),
+              /Paper G, taken back from its first day/u,
+            );
+            await page.getByLabel('Proofs of customer').fill('Gone');
+            await press('Find');
+            assert.match(await section(), /Gone Works .*Paper H/u);
+          },
+        );
         await t.test('two people at once: the second yes is told', async () => {
           const third = await customer('Third Works');
           const second = await person();
@@ -438,6 +464,36 @@ test('SALES-TAX-T5 clicks', { timeout: 900_000 }, async (t) => {
               ['Paper of two'],
               "a company reads another company's proof",
             );
+            // A bill this person may not read tells nothing of its customer.
+            const { invoice } = await tax.byHand(harbour, '2026-01-15', [
+              { amount: '100', code: 'BOTH', item: 'Work' },
+            ]);
+            const told = (headers: typeof as) =>
+              app.runtime.entry.run(headers, async (view) =>
+                (
+                  await app.runtime.draftProofs(
+                    view,
+                    { entityId: `${NS}entity.${INVOICE}`, recordId: invoice },
+                    `${NS}query.${INVOICE}_get`,
+                  )
+                ).map((one) => one.proof),
+              );
+            await pool.query(
+              `UPDATE platform.current_policy_memberships SET revoked_at=now()
+                WHERE principal_id=$1 AND role_id<>$2 AND revoked_at IS NULL`,
+              [buyer, role],
+            );
+            assert.deepEqual(
+              await told({
+                headers: { cookie: 'northstar-demo-actor=manager' },
+              }),
+              ['Paper <4471>'],
+            );
+            assert.deepEqual(
+              await told(as),
+              [],
+              'the proof of a customer was told on a bill this person may not read',
+            );
             assert.equal(
               await enter(COMPANY),
               'tax.writeDenied',
@@ -493,8 +549,19 @@ test('SALES-TAX-T5 clicks', { timeout: 900_000 }, async (t) => {
               ['taxProof'],
               'a customer was merged away with the proof it has',
             );
-            await proofs.end(id, '2026-01-01');
-            assert.deepEqual(await guards(), []);
+            const day = (offset: number) =>
+              new Date(Date.now() + offset * 86_400_000)
+                .toISOString()
+                .slice(0, 10);
+            await proofs.end(id, day(3));
+            assert.deepEqual(await guards(), ['taxProof']);
+            // The first day that no longer counts is today or yesterday.
+            await proofs.end(id, day(-1));
+            assert.deepEqual(
+              await guards(),
+              [],
+              'a proof that has ended still stops the merge',
+            );
           },
         );
         await t.test(

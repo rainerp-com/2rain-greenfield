@@ -17,6 +17,7 @@ export interface ProofOnBill {
   readonly taxName: string;
   /** The number or paper, as the company wrote it. */
   readonly proof: string;
+  readonly effectiveFrom: string;
   /** The first day that no longer counts; null while it has no last day. */
   readonly effectiveTo: string | null;
   /** False: it had ended by the tax date, so the tax is charged. */
@@ -64,11 +65,30 @@ const lastDay = (until: string) => {
 };
 
 /**
+ * A credit that names no invoice keeps the tax its lines say: whether the
+ * invoice was issued with the proof is for the person to answer.
+ */
+const creditWords = (proofs: readonly ProofOnBill[]): string =>
+  proofs.length === 0
+    ? ''
+    : [
+        ...proofs.map(
+          ({ taxName, proof, effectiveFrom }) =>
+            `This customer has a proof for ${taxName} from ${effectiveFrom}: “${proof}”.`,
+        ),
+        `This credit names no invoice, so it gives back the taxes of the codes on its lines. If the invoice was issued without ${proofs.map((one) => one.taxName).join(' or ')}, type a code without it.`,
+      ].join(' ');
+
+/**
  * What a person reads of them before a bill is issued; '' for none. Beside a
  * proof that counts stand the codes of the lines, so that nobody types one
  * without tax as well.
  */
-export const proofWords = (proofs: readonly ProofOnBill[]): string => {
+export const proofWords = (
+  proofs: readonly ProofOnBill[],
+  credit = false,
+): string => {
+  if (credit) return creditWords(proofs.filter((one) => one.counts));
   const said = proofs.map(({ taxName, proof, effectiveTo, counts }) =>
     counts || effectiveTo === null
       ? `${taxName} is not charged: “${proof}”.`
