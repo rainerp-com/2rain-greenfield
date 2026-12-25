@@ -1,3 +1,4 @@
+import { taxReasonFieldIds } from './document-tax-schema.js';
 import { CanonicalModelError, diagnostic } from './diagnostics.js';
 import type {
   ReleasedRecordImport,
@@ -139,6 +140,8 @@ export function releaseRecordImports(
         field.entity.targetId !== declaration.entityId ||
         seen.has(choice.fieldId) ||
         !contract!.writableFieldIds.includes(choice.fieldId) ||
+        // SALES-TAX-T4A: a person types it, a file never gives it.
+        taxReasonFieldIds(model).has(choice.fieldId) ||
         field.fieldType.kind === 'addressFieldType' ||
         !['public', 'internal'].includes(field.classification)
       )

@@ -251,7 +251,7 @@
     {
       "name": "t1-correction-keeps-prior",
       "claim": "The history keeps what a correction replaced.",
-      "file": "db/migrations/0296_tax_settings.sql",
+      "file": "db/migrations/0304_tax_rules.sql",
       "original": "THEN jsonb_build_object('prior', state) ELSE",
       "replacement": "THEN '{}'::jsonb ELSE",
       "test": {
@@ -273,7 +273,7 @@
     {
       "name": "t1-changed-since-review",
       "claim": "Of two people who change one thing at once, the second is refused.",
-      "file": "db/migrations/0296_tax_settings.sql",
+      "file": "db/migrations/0304_tax_rules.sql",
       "original": "IF state IS DISTINCT FROM r.seen THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -509,7 +509,7 @@
     {
       "name": "t1-registration-overlap",
       "claim": "Two numbers of one company for one place never overlap, and the refusal says so.",
-      "file": "db/migrations/0296_tax_settings.sql",
+      "file": "db/migrations/0304_tax_rules.sql",
       "original": "WHEN exclusion_violation THEN RAISE EXCEPTION 'tax.registrationOverlap';",
       "replacement": "WHEN division_by_zero THEN NULL;",
       "test": {
@@ -526,7 +526,7 @@
     {
       "name": "t1-id-kept-in-one-spelling",
       "claim": "A review keeps an ID in one spelling, however it was typed.",
-      "file": "db/migrations/0296_tax_settings.sql",
+      "file": "db/migrations/0304_tax_rules.sql",
       "original": "k WHERE north_star_internal.tax_id(proposal->>k) IS NOT NULL;",
       "replacement": "k WHERE false;",
       "test": {
@@ -543,7 +543,7 @@
     {
       "name": "t1-id-compared-as-an-id",
       "claim": "What a change is made against is found by the ID, not by its spelling.",
-      "file": "db/migrations/0296_tax_settings.sql",
+      "file": "db/migrations/0304_tax_rules.sql",
       "original": "AND g.registration_id = north_star_internal.tax_id(proposal->>'registrationId'))",
       "replacement": "AND g.registration_id::text = lower(proposal->>'registrationId'))",
       "test": {
@@ -645,7 +645,7 @@
     {
       "name": "t1-table-refusals-in-words",
       "claim": "A value only the table refuses is refused with its reason.",
-      "file": "db/migrations/0296_tax_settings.sql",
+      "file": "db/migrations/0304_tax_rules.sql",
       "original": "WHEN check_violation THEN GET",
       "replacement": "WHEN division_by_zero THEN GET",
       "test": {

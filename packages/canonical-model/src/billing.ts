@@ -444,6 +444,8 @@ export const BillingPlanSchema = z
                     .union([
                       z.strictObject({ code: id }),
                       z.strictObject({ fieldId: id }),
+                      // SALES-TAX-T4A: the tax rules answer for this kind.
+                      z.strictObject({ kind: z.string().min(1).max(120) }),
                     ])
                     .optional(),
                 }),

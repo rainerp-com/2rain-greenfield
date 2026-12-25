@@ -1,3 +1,4 @@
+import { taxReasonsRead } from './tax-answers.js';
 import { orderedForRead } from './ordered-for-read.js';
 import { buyingOrders } from './buying-orders.js';
 import { supplierCreditsWaiting } from './supplier-credits-waiting.js';
@@ -367,6 +368,7 @@ export interface ComposedApplicationRuntime {
   readonly stockTracking: StockTrackingScreens;
   /** SALES-TAX-T2: the Sales tax page's reads and confirmed changes. */
   readonly taxSettings: TaxSettingsScreens;
+  readonly taxReasons: ReturnType<typeof taxReasonsRead>;
   readonly stockNumbers: ReturnType<typeof stockNumbersRead> & {
     readonly trace: ReturnType<typeof stockNumberTraceRead>;
   };
@@ -744,6 +746,7 @@ export async function createComposedApplicationRuntime(
       ),
       stockTracking: stockTrackingScreens(runtimePool),
       taxSettings: taxSettingsScreens(runtimePool, policy),
+      taxReasons: taxReasonsRead(runtimePool),
       stockNumbers: {
         ...stockNumbersRead(runtimePool, queryGateway),
         trace: stockNumberTraceRead(runtimePool, queryGateway),

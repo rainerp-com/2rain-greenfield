@@ -48,7 +48,9 @@ import {
 } from './kept-records.js';
 import {
   declaresTaxedLineCredit,
+  declaresTaxRules,
   DOCUMENT_TAX_CREDIT_OPERATION_READER,
+  DOCUMENT_TAX_RULES_OPERATION_READER,
 } from './document-tax.js';
 import { OPENED_RECORD_OPERATION_READER } from './opened-record-schema.js';
 import { declaresOpenedRecords } from './opened-record.js';
@@ -518,6 +520,9 @@ export function postingOperationReaderFloors(
   // credit for a code of their own.
   if (declaresTaxedLineCredit(revision))
     declared.push(DOCUMENT_TAX_CREDIT_OPERATION_READER);
+  // SALES-TAX-T4A: a runtime below this rung would not ask the tax rules.
+  if (declaresTaxRules(revision))
+    declared.push(DOCUMENT_TAX_RULES_OPERATION_READER);
   // SUPPLIER-CREDIT-1: a runtime below this rung would credit goods sent back
   // without taking anything off what waits for them.
   if (declaresReturnedGoods(revision))

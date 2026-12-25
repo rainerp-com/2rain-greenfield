@@ -387,6 +387,13 @@ export const POSTING_REFERENCE_CLASS: Readonly<
   taxTotalFieldId: 'frozen',
   lineTaxCodeFieldId: 'frozen',
   lineExemptionReasonFieldId: 'frozen',
+  // SALES-TAX-T4A: what the tax rules are asked with, and a person's reason.
+  // The place of a billed record (`sources[].fieldId`) is frozen by `fieldId`
+  // below where its own type is posted, as its other money facts are.
+  lineKindFieldId: 'frozen',
+  lineReasonFieldId: 'frozen',
+  placeFieldId: 'frozen',
+  lineNumberFieldId: 'frozen',
   lineExemptComponentsFieldId: 'frozen',
   // Application ends (no posted rule of their own; frozen for completeness).
   sourceRelationId: 'frozen',

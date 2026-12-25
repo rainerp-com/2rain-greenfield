@@ -1,3 +1,7 @@
+import {
+  taxReasonRows,
+  type TaxReasons,
+} from '../../../packages/canonical-model/src/tax-answer-words.js';
 import { NOT_SHOWN_FOR_ROLE } from '../../../packages/canonical-model/src/role-reads.js';
 import { startsAsNote } from './starting-value-words.js';
 import { finishStandingWords } from '../../../packages/canonical-model/src/stock-finish.js';
@@ -57,6 +61,7 @@ import type {
 import { dueAgainOf } from '../../../packages/canonical-model/src/due-again.js';
 import {
   accountOf,
+  answerWords,
   claimsBack,
   daysWords,
   placeName,
@@ -645,6 +650,8 @@ export type SurfaceDataRenderState =
       readonly reversalsWaiting?: ReversalsWaiting;
       /** HAS-NOW-1: who has this record now, and what it still has. */
       readonly hasNow?: HasNowPanel;
+      /** SALES-TAX-T4A: why each line of this bill has its tax code. */
+      readonly taxReasons?: TaxReasons;
       /** COST-MANY-1: figures of the cost-collecting records linked here. */
       readonly linkedFigures?: LinkedFigures;
       /** SERVICE-DUE-1: what is due on, or about, this record. */
@@ -6111,12 +6118,59 @@ function taxAccounts(page: TaxMain): string {
   return `<section class="panel" data-tax-accounts><h2>Accounts of ${escapeHtml(page.company.label)}</h2><p>Each tax has an account for what you collect, and one for what you claim back if you claim any. Choosing one is the same as “Put account”, with the same right.</p>${rows.length ? taxTable(['Tax', 'Account', 'Change'], rows) : '<p>No tax yet. A tax appears here once it is in a tax code.</p>'}</section>`;
 }
 
+/** SALES-TAX-T4A: which code a line gets, by its kind and its place. */
+function taxRules(page: TaxMain): string {
+  const { settings } = page;
+  const rows = settings.rules.map((one) => [
+    escapeHtml(one.kind),
+    escapeHtml(placeName(settings, one.placeId)),
+    escapeHtml(answerWords(one.code)),
+    escapeHtml(
+      one.counts
+        ? daysWords(one.effectiveFrom, one.until)
+        : `from ${one.effectiveFrom}, but a newer rule took its place`,
+    ),
+    escapeHtml(
+      `${whoWords(one.enteredBy, page.principalId)}, ${whenWords(one.enteredAt)}`,
+    ),
+    one.counts && one.until === null
+      ? taxLink(
+          page,
+          'rule',
+          'Enter it again',
+          { rule: one.ruleId },
+          `${one.kind}, ${placeName(settings, one.placeId)}`,
+        )
+      : '',
+  ]);
+  return `<section class="panel" data-tax-rules><h2>Tax rules of ${escapeHtml(page.company.label)}</h2><p>A rule says which tax code one kind of line gets in one place, from a day. It counts for invoices that work with tax rules; you turn that on in Customize. A line without a rule is never guessed: its invoice waits.</p>${
+    rows.length
+      ? taxTable(
+          [
+            'Kind of line',
+            'Place',
+            'Tax code',
+            'Counts',
+            'Entered by',
+            'Change',
+          ],
+          rows,
+        )
+      : '<p>No tax rule yet.</p>'
+  }<p>${
+    settings.places.length && settings.codes.some((one) => one.active)
+      ? taxLink(page, 'rule', 'Add a tax rule')
+      : 'A rule needs a place and a tax code. Add those first.'
+  }</p></section>`;
+}
+
 const TAX_CHANGES: Readonly<Record<string, string>> = {
   putCode: 'Tax code',
   putPlace: 'Place',
   nameTax: 'Name of a tax',
   putRegistration: 'Tax number',
   correctNumber: 'Tax number corrected',
+  putRule: 'Tax rule',
   starter: 'Starter',
 };
 function taxHistory(page: TaxMain): string {
@@ -6126,11 +6180,15 @@ function taxHistory(page: TaxMain): string {
       (one) =>
         page.allCompanies ||
         one.action === 'putRegistration' ||
-        one.action === 'correctNumber',
+        one.action === 'correctNumber' ||
+        one.action === 'putRule',
     )
     .map((one) => {
       const details = one.details as {
-        readonly code?: string;
+        readonly code?: string | null;
+        readonly kind?: string;
+        readonly placeId?: string;
+        readonly effectiveFrom?: string;
         readonly label?: string;
         readonly registrationId?: string;
         readonly registrationNumber?: string;
@@ -6146,7 +6204,11 @@ function taxHistory(page: TaxMain): string {
       )?.registrationNumber;
       const before = details.prior?.label ?? details.prior?.registrationNumber;
       const what = [
-        details.code,
+        ...(one.action === 'putRule'
+          ? [
+              `“${details.kind ?? ''}” in ${placeName(page.settings, details.placeId ?? '')} from ${details.effectiveFrom ?? ''}: ${answerWords(details.code ?? null)}`,
+            ]
+          : [details.code]),
         details.label,
         details.registrationNumber ?? number,
         details.version?.effectiveFrom &&
@@ -6278,6 +6340,24 @@ function taxFormBody(page: TaxFormPage): string {
           title: 'Enter the last day of a tax number',
           html: `${keep('number')}<p>${escapeHtml(settings.numbers.find((one) => one.registrationId === values.number)?.registrationNumber ?? '')}</p>${date('last', 'Last day it counts')}`,
         };
+      case 'rule':
+        return {
+          title: 'Enter a tax rule',
+          html: `${input('kind', 'Kind of line, in the words your charges and invoices use', 120)}<label class="tax-field">Place<select name="place">${taxOptions(places, values.place ?? '', 'Choose a place')}</select></label><label class="tax-field">Tax code<select name="answer">${taxOptions(
+            [
+              ...settings.codes
+                .filter((one) => one.active)
+                .map((one) => ({
+                  id: one.code,
+                  label: `${one.code} · ${one.label}`,
+                })),
+              // A code is written in capitals, so this is never one.
+              { id: 'none', label: 'No answer: the invoice waits' },
+            ],
+            values.answer ?? '',
+            'Choose a tax code',
+          )}</select></label>${date('from', 'First day this rule counts')}`,
+        };
       case 'account': {
         const tax = values.tax ?? '';
         const use = values.use === 'paid' ? 'paid' : 'collected';
@@ -6340,7 +6420,7 @@ export function taxSettingsBody(
         '',
       )}<p><button class="primary-action" type="submit" name="taxStep" value="confirm">${escapeHtml(shown.yes)}</button> <a class="secondary-action" href="${escapeHtml(taxHref({ company: page.company.recordId }))}">No, go back</a></p></form></section>`;
   }
-  return `${heading}${alert}${page.saved ? '<p class="panel" role="status">Entered. It is shown below.</p>' : ''}<section class="panel" data-tax-page><h2>${escapeHtml(page.company.label)}</h2>${picker(page.companies, page.company.recordId)}<p>${escapeHtml(page.allCompanies ? TAX_WORDS.shared : TAX_WORDS.own)}</p></section>${taxMissing(page)}${page.allCompanies ? taxRates(page) : ''}${taxNumbers(page)}${taxAccounts(page)}${taxHistory(page)}`;
+  return `${heading}${alert}${page.saved ? '<p class="panel" role="status">Entered. It is shown below.</p>' : ''}<section class="panel" data-tax-page><h2>${escapeHtml(page.company.label)}</h2>${picker(page.companies, page.company.recordId)}<p>${escapeHtml(page.allCompanies ? TAX_WORDS.shared : TAX_WORDS.own)}</p></section>${taxMissing(page)}${page.allCompanies ? taxRates(page) : ''}${taxNumbers(page)}${taxAccounts(page)}${taxRules(page)}${taxHistory(page)}`;
 }
 
 /** REPAIR-EDGES-1: the records this bill or invoice was raised from. */
@@ -6461,6 +6541,20 @@ export function renderHasNow(context: SurfaceComponentContext): string {
     ? `<section class="panel" data-still-has><h2>What this record has now</h2>${now.has.map((line) => said(line, hasWords(line))).join('')}</section>`
     : '';
   return who + has;
+}
+
+/** SALES-TAX-T4A: the tax code of each line of this bill, and why. */
+export function renderTaxReasons(context: SurfaceComponentContext): string {
+  const reasons =
+    context.data?.status === 'READY' ? context.data.taxReasons : undefined;
+  if (!reasons?.lines.length) return '';
+  return `<section class="panel" data-tax-reasons="${reasons.issued ? 'issued' : 'draft'}"><h2>Tax code of each line</h2>${htmlTable(
+    reasons.issued
+      ? 'As it was when the invoice was issued'
+      : 'As it stands now; it is worked out again when the invoice is issued',
+    ['Line', 'Tax code', 'Why'],
+    taxReasonRows(reasons).map((row) => [...row]),
+  )}</section>`;
 }
 
 /** PART-FOR-JOB-1: which record each line of this order is bought for. */
@@ -7080,6 +7174,7 @@ function renderSections(context: SurfaceComponentContext): string {
         renderSupply(context) +
         renderHasNow(context) +
         renderPurposes(context) +
+        renderTaxReasons(context) +
         renderSlipPosition(context.data.slipPosition) +
         renderChargeSources(context.data.chargeSources) +
         renderRecordInquirySection(context.data.inquirySection) +
