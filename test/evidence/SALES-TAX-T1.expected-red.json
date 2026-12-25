@@ -510,8 +510,8 @@
       "name": "t1-registration-overlap",
       "claim": "Two numbers of one company for one place never overlap, and the refusal says so.",
       "file": "db/migrations/0307_tax_customer_proofs.sql",
-      "original": "WHEN exclusion_violation THEN GET",
-      "replacement": "WHEN division_by_zero THEN GET",
+      "original": "      RAISE EXCEPTION 'tax.registrationOverlap';",
+      "replacement": "      RAISE;",
       "test": {
         "files": ["test/postgres/tax-settings.test.ts"]
       },

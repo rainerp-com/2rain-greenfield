@@ -196,6 +196,10 @@ test('SALES-TAX-T5 clicks', { timeout: 900_000 }, async (t) => {
             const url = new URL('/', app.baseUrl);
             url.searchParams.set('surface', `${NS}surface.${INVOICE}_detail`);
             url.searchParams.set('record', invoice);
+            url.searchParams.set(
+              `${NS}parameter.${INVOICE}_get_legal_entity_scope`,
+              COMPANY,
+            );
             await page.goto(url.href);
             const told = page.locator('[data-draft-proofs]');
             assert.match(
@@ -203,6 +207,7 @@ test('SALES-TAX-T5 clicks', { timeout: 900_000 }, async (t) => {
               /not charged Tax B: “Paper <4471>” Keep the ordinary tax code/u,
               'the draft does not say that its customer has a proof',
             );
+            await page.getByLabel('More record actions').click();
             await page
               .getByRole('button', { name: /^Issue\b/u })
               .first()

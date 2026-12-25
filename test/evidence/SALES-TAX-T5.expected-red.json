@@ -1,0 +1,530 @@
+{
+  "version": 1,
+  "packet": "SALES-TAX-T5",
+  "entries": [
+    {
+      "name": "t5-one-day-too-long",
+      "claim": "A proof does not count on the day after its last one.",
+      "file": "db/migrations/0307_tax_customer_proofs.sql",
+      "original": "'counts', p.effective_to IS NULL OR p.effective_to > at",
+      "replacement": "'counts', p.effective_to IS NULL OR p.effective_to >= at",
+      "test": {
+        "files": ["test/postgres/sales-tax-proofs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "the proof ended the day before: 114.00, and the review says when; its last day still counts",
+          "expected": "an ended proof was followed"
+        }
+      ]
+    },
+    {
+      "name": "t5-before-its-first-day",
+      "claim": "A proof does not count before its first day.",
+      "file": "db/migrations/0307_tax_customer_proofs.sql",
+      "original": "          AND f.effective_from <= at AND (f.effective_to IS NULL",
+      "replacement": "          AND (f.effective_to IS NULL",
+      "test": {
+        "files": ["test/postgres/sales-tax-proofs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "a proof that starts the day after: 114.00",
+          "expected": "a proof counted before its day"
+        }
+      ]
+    },
+    {
+      "name": "t5-another-company",
+      "claim": "A proof of one company does nothing on a bill of another.",
+      "file": "db/migrations/0307_tax_customer_proofs.sql",
+      "original": "WHERE (f.tenant_id, f.environment_id, f.company_id, f.customer_entity_id, f.customer_id, f.component_id)\n            = (t, e, company, rel->>'targetEntityId', customer, k.component_id)",
+      "replacement": "WHERE (f.tenant_id, f.environment_id, f.customer_entity_id, f.customer_id, f.component_id)\n            = (t, e, rel->>'targetEntityId', customer, k.component_id)",
+      "test": {
+        "files": ["test/postgres/sales-tax-proofs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "the proof of one company does nothing in another",
+          "expected": "another company's proof was followed"
+        }
+      ]
+    },
+    {
+      "name": "t5-another-customer",
+      "claim": "A proof of one customer does nothing on the bill of another.",
+      "file": "db/migrations/0307_tax_customer_proofs.sql",
+      "original": "f.company_id, f.customer_entity_id, f.customer_id, f.component_id)\n            = (t, e, company, rel->>'targetEntityId', customer, k.component_id)",
+      "replacement": "f.company_id, f.customer_entity_id, f.component_id)\n            = (t, e, company, rel->>'targetEntityId', k.component_id)",
+      "test": {
+        "files": ["test/postgres/sales-tax-proofs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "another customer is charged as ever",
+          "expected": "a proof reached another customer"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "the proof ended the day before: 114.00, and the review says when; its last day still counts",
+          "expected": "an ended proof was followed"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "a proof that starts the day after: 114.00",
+          "expected": "a proof counted before its day"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "the proof of one company does nothing in another",
+          "expected": "another company's proof was followed"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "a proof for each tax: 100.00",
+          "expected": "did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "taken back from its first day: issued bills stay, the next one is taxed",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "a credit follows its invoice, not the proof of today",
+          "expected": "a credit gave back a tax that was never charged"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "a void mirrors a bill with a proof",
+          "expected": "strictly equal"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "a proof that changes between the review and the yes: nothing is issued",
+          "expected": "did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "a proof taken back while a bill is being issued waits for it",
+          "expected": "strictly equal"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "the books ask the stored evidence again, and take no proof from the caller",
+          "expected": "the books take a tax that is not charged without its proof"
+        }
+      ]
+    },
+    {
+      "name": "t5-taxes-on-this-bill",
+      "claim": "Only proofs for taxes on this bill are passed on.",
+      "file": "db/migrations/0307_tax_customer_proofs.sql",
+      "original": "(tax_item_proofs.codes IS NULL OR on_lines.codes <> '[]')",
+      "replacement": "(tax_item_proofs.codes IS NULL OR on_lines.codes IS NOT NULL)",
+      "test": {
+        "files": ["test/postgres/sales-tax-proofs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "a bill without tax B says nothing of it",
+          "expected": "no form with confirmationGrant"
+        }
+      ]
+    },
+    {
+      "name": "t5-review-without-the-proof",
+      "claim": "The review reckons with the same proofs as Issue.",
+      "file": "db/migrations/0307_tax_customer_proofs.sql",
+      "original": "      north_star_internal.tax_with_proofs(exemptions,binding->'item',released,item_id,company,\n        coalesce(facts->>'taxPoint',facts->>'day')::date,facts->'lines')) INTO assessment;",
+      "replacement": "      exemptions) INTO assessment;",
+      "test": {
+        "files": ["test/postgres/sales-tax-proofs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "a proof for tax B only: A 10.00, B 0.00, total 110.00, and the review says why",
+          "expected": "the review and the bill differ"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "the paper prints the reason",
+          "expected": "the review and the bill differ"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "a line without any tax beside it",
+          "expected": "the review and the bill differ"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "the proof ended the day before: 114.00, and the review says when; its last day still counts",
+          "expected": "the review and the bill differ"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "a proof for each tax: 100.00",
+          "expected": "the review and the bill differ"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "taken back from its first day: issued bills stay, the next one is taxed",
+          "expected": "the review and the bill differ"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "a credit follows its invoice, not the proof of today",
+          "expected": "the review and the bill differ"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "a void mirrors a bill with a proof",
+          "expected": "the review and the bill differ"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "a proof that changes between the review and the yes: nothing is issued",
+          "expected": "did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "a proof taken back while a bill is being issued waits for it",
+          "expected": "writers never waited"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "the books ask the stored evidence again, and take no proof from the caller",
+          "expected": "the review and the bill differ"
+        }
+      ]
+    },
+    {
+      "name": "t5-issue-without-the-proof",
+      "claim": "Issue follows the proof that the review showed.",
+      "file": "db/migrations/0307_tax_customer_proofs.sql",
+      "original": "  RETURN north_star_internal.tax_with_proofs(exemptions, item, released, record, company, at, lines); END $$;",
+      "replacement": "  RETURN exemptions; END $$;",
+      "test": {
+        "files": ["test/postgres/sales-tax-proofs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "a proof for tax B only: A 10.00, B 0.00, total 110.00, and the review says why",
+          "expected": "the review and the bill differ"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "the paper prints the reason",
+          "expected": "the review and the bill differ"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "a line without any tax beside it",
+          "expected": "the review and the bill differ"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "the proof ended the day before: 114.00, and the review says when; its last day still counts",
+          "expected": "the review and the bill differ"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "a proof for each tax: 100.00",
+          "expected": "the review and the bill differ"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "taken back from its first day: issued bills stay, the next one is taxed",
+          "expected": "the review and the bill differ"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "a credit follows its invoice, not the proof of today",
+          "expected": "the review and the bill differ"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "a void mirrors a bill with a proof",
+          "expected": "the review and the bill differ"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "a proof taken back while a bill is being issued waits for it",
+          "expected": "writers never waited"
+        },
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "the books ask the stored evidence again, and take no proof from the caller",
+          "expected": "the review and the bill differ"
+        }
+      ]
+    },
+    {
+      "name": "t5-books-ask-again",
+      "claim": "The books refuse a tax that was not charged without a proof.",
+      "file": "db/migrations/0307_tax_customer_proofs.sql",
+      "original": "AND c.exemption_scope IS DISTINCT FROM 'line' AND (c.exemption_scope, c.exemption_reason) IS DISTINCT FROM (p.scope, p.reason)",
+      "replacement": "AND false",
+      "test": {
+        "files": ["test/postgres/sales-tax-proofs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "the books ask the stored evidence again, and take no proof from the caller",
+          "expected": "the books take a tax that is not charged without its proof"
+        }
+      ]
+    },
+    {
+      "name": "t5-proof-of-the-caller",
+      "claim": "A proof is read from the store, never taken from the caller.",
+      "file": "db/migrations/0307_tax_customer_proofs.sql",
+      "original": "  IF jsonb_path_exists(exemptions, '$[*] ? (@.scope == \"party\")') THEN",
+      "replacement": "  IF false THEN",
+      "test": {
+        "files": ["test/postgres/sales-tax-proofs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "the books ask the stored evidence again, and take no proof from the caller",
+          "expected": "a proof was taken from the caller"
+        }
+      ]
+    },
+    {
+      "name": "t5-changed-while-issued",
+      "claim": "A proof does not change while a bill is being issued with it.",
+      "file": "db/migrations/0307_tax_customer_proofs.sql",
+      "original": "  PERFORM pg_advisory_xact_lock_shared(north_star_internal.tax_proof_lock(company));",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/sales-tax-proofs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "a proof taken back while a bill is being issued waits for it",
+          "expected": "writers never waited"
+        }
+      ]
+    },
+    {
+      "name": "t5-credit-follows-its-invoice",
+      "claim": "A credit gives back no tax that its invoice was issued without.",
+      "file": "db/migrations/0297_document_tax_credits.sql",
+      "original": "'unrounded', (CASE WHEN p.exemption_scope IS NULL THEN",
+      "replacement": "'unrounded', (CASE WHEN p.exemption_scope IS DISTINCT FROM 'line' THEN",
+      "test": {
+        "files": ["test/postgres/sales-tax-proofs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "a credit follows its invoice, not the proof of today",
+          "expected": "no form with confirmationGrant"
+        }
+      ]
+    },
+    {
+      "name": "t5-words-of-an-ended-proof",
+      "claim": "The review says that a proof has ended.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "        if (held?.proofs.length)",
+      "replacement": "        if (held?.exemptions.length)",
+      "test": {
+        "files": ["test/postgres/sales-tax-proofs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-proofs.test.ts",
+          "name": "the proof ended the day before: 114.00, and the review says when; its last day still counts",
+          "expected": "the review does not say that a proof ended"
+        }
+      ]
+    },
+    {
+      "name": "t5-type-without-posting",
+      "claim": "A bill whose type has no posting is reviewed with the proof as well.",
+      "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
+      "original": "                  ...(held?.exemptions ?? []),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/document-tax-issue.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-tax-issue.test.ts",
+          "name": "SALES-TAX-T5: a proof of the customer on a type without posting, beside a line exemption, and on a typed credit",
+          "expected": "the review of a type without posting leaves out the proof"
+        }
+      ]
+    },
+    {
+      "name": "t5-one-proof-a-day",
+      "claim": "Two proofs of one customer for one tax never share a day.",
+      "file": "db/migrations/0307_tax_customer_proofs.sql",
+      "original": "    daterange(effective_from, effective_to, '[)') WITH &&),",
+      "replacement": "    daterange(effective_from, effective_to, '[)') WITH =),",
+      "test": {
+        "files": ["test/postgres/sales-tax-proofs-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-proofs-clicks.test.ts",
+          "name": "the database refuses in words what no form would send",
+          "expected": "two proofs of one customer share a day"
+        }
+      ]
+    },
+    {
+      "name": "t5-never-longer",
+      "claim": "The days of a proof are never made longer.",
+      "file": "db/migrations/0307_tax_customer_proofs.sql",
+      "original": "      AND (f.effective_to IS NULL OR f.effective_to > (proposal->>'effectiveTo')::date) RETURNING",
+      "replacement": "      RETURNING",
+      "test": {
+        "files": ["test/postgres/sales-tax-proofs-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-proofs-clicks.test.ts",
+          "name": "the database refuses in words what no form would send",
+          "expected": "the days of a proof were made longer"
+        }
+      ]
+    },
+    {
+      "name": "t5-table-keeps-it",
+      "claim": "The table itself keeps what was entered.",
+      "file": "db/migrations/0307_tax_customer_proofs.sql",
+      "original": "       AND (OLD.effective_to IS NULL OR NEW.effective_to < OLD.effective_to)) IS NOT TRUE THEN",
+      "replacement": "       ) IS NOT TRUE THEN",
+      "test": {
+        "files": ["test/postgres/sales-tax-proofs-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-proofs-clicks.test.ts",
+          "name": "the table itself keeps what was entered",
+          "expected": "tax_customer_proofs"
+        }
+      ]
+    },
+    {
+      "name": "t5-read-one-company",
+      "claim": "The page reads the proofs of its own company only.",
+      "file": "db/migrations/0307_tax_customer_proofs.sql",
+      "original": "      WHERE (f.tenant_id, f.environment_id, f.company_id) = (t, e, company) AND (customers IS NULL",
+      "replacement": "      WHERE (f.tenant_id, f.environment_id) = (t, e) AND (customers IS NULL",
+      "test": {
+        "files": ["test/postgres/sales-tax-proofs-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-proofs-clicks.test.ts",
+          "name": "whoever may keep one company’s tax numbers enters and reads its proofs, and no other company’s",
+          "expected": "a company reads another company's proof"
+        }
+      ]
+    },
+    {
+      "name": "t5-end-one-company",
+      "claim": "A proof is ended only in its own company.",
+      "file": "db/migrations/0307_tax_customer_proofs.sql",
+      "original": "    WHERE (f.tenant_id, f.environment_id, f.company_id, f.proof_id) = (t, e, company, north_star_internal.tax_id(proposal->>'proofId'))",
+      "replacement": "    WHERE (f.tenant_id, f.environment_id, f.proof_id) = (t, e, north_star_internal.tax_id(proposal->>'proofId'))",
+      "test": {
+        "files": ["test/postgres/sales-tax-proofs-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-proofs-clicks.test.ts",
+          "name": "whoever may keep one company’s tax numbers enters and reads its proofs, and no other company’s",
+          "expected": "a company ended another company's proof"
+        }
+      ]
+    },
+    {
+      "name": "t5-changed-since-review",
+      "claim": "A proof entered by somebody else since the review stops the yes in those words.",
+      "file": "db/migrations/0307_tax_customer_proofs.sql",
+      "original": "    WHEN requested_action = 'putProof' THEN (SELECT jsonb_agg(",
+      "replacement": "    WHEN requested_action = 'putProof' AND false THEN (SELECT jsonb_agg(",
+      "test": {
+        "files": ["test/postgres/sales-tax-proofs-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-proofs-clicks.test.ts",
+          "name": "two people at once: the second yes is told",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "t5-merged-with-a-proof",
+      "claim": "A customer with a proof that counts is not merged away.",
+      "file": "packages/postgres-provider/src/record-merge.ts",
+      "original": "  return rows[0]!.stands ? ['taxProof'] : [];",
+      "replacement": "  return rows[0]!.stands ? [] : [];",
+      "test": {
+        "files": ["test/postgres/sales-tax-proofs-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-proofs-clicks.test.ts",
+          "name": "a customer with a proof that counts is not merged away; after its end it is",
+          "expected": "a customer was merged away with the proof it has"
+        }
+      ]
+    },
+    {
+      "name": "t5-draft-says-it",
+      "claim": "The page of a draft says that its customer has a proof.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "          if (draftProofs.length) data = { ...data, draftProofs };",
+      "replacement": "          if (!draftProofs.length) data = { ...data, draftProofs };",
+      "test": {
+        "files": ["test/postgres/sales-tax-proofs-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/sales-tax-proofs-clicks.test.ts",
+          "name": "an invoice issued by clicking says why tax B is not charged",
+          "expected": "data-draft-proofs"
+        }
+      ]
+    },
+    {
+      "name": "t5-last-day-typed",
+      "claim": "The last day that is typed still counts.",
+      "file": "apps/web/src/tax-settings.ts",
+      "original": "  const until = last === null ? null : dayAfter(last, 1);",
+      "replacement": "  const until = last;",
+      "test": {
+        "files": ["test/unit/tax-proofs.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/tax-proofs.test.ts",
+          "name": "a proof is entered with the first day that no longer counts",
+          "expected": "strictly|assert"
+        },
+        {
+          "file": "test/unit/tax-proofs.test.ts",
+          "name": "two proofs for one tax never share a day; the next one starts the day after",
+          "expected": "strictly|assert"
+        }
+      ]
+    }
+  ]
+}
