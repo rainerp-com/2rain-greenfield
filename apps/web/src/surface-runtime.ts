@@ -5,6 +5,9 @@ import {
   taxHref,
   taxSettingsPage,
   type TaxAccountInput,
+  type DraftProof,
+  type TaxCustomer,
+  type TaxCustomers,
   type TaxSettingsScreens,
 } from './tax-settings.js';
 import { FIGURES_SEEN } from '../../../packages/canonical-model/src/credit-limit.js';
@@ -1139,6 +1142,12 @@ export interface SurfaceRuntimeGateways {
   ) => Promise<TaxReasons | null>;
   /** SALES-TAX-T8: the tax report; absent in the real sign-in. */
   readonly taxReport?: TaxReportGateway;
+  /** SALES-TAX-T5: proofs that bear on a draft to a customer; as above. */
+  readonly draftProofs?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    record: { readonly entityId: string; readonly recordId: string },
+    readId: string,
+  ) => Promise<readonly DraftProof[]>;
   /** SUPPLIER-CREDIT-1: "Returned, credit expected" for this record. */
   readonly creditsWaiting?: (
     view: RuntimeViewContract.RequestRuntimeView,
@@ -2968,6 +2977,20 @@ async function renderSurfaceRuntimeWithDataInContext(
             )
             .catch(() => null);
           if (taxReasons) data = { ...data, taxReasons };
+        }
+        if (
+          gateways.draftProofs &&
+          selection.selected.surfaceRole === 'record' &&
+          !url.searchParams.has('print')
+        ) {
+          const draftProofs = await gateways
+            .draftProofs(
+              view,
+              data.records[0]!,
+              selection.selected.dataSourceQueryId,
+            )
+            .catch(() => []);
+          if (draftProofs.length) data = { ...data, draftProofs };
         }
         if (
           gateways.orderedFor &&
@@ -16561,6 +16584,129 @@ export async function renderTaxReport(
   });
 }
 
+/** SALES-TAX-T5: customers by part of their name, under the person's own rights. */
+async function findTaxCustomers(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateway: SemanticQueryGateway,
+  types: readonly string[],
+  search: string,
+  company: string,
+  archived = false,
+): Promise<TaxCustomers> {
+  const found: TaxCustomer[] = [];
+  let more = false;
+  for (const entityId of types) {
+    const list = namedListFor(view, entityId);
+    if (!list) continue;
+    const { nameField, query } = list;
+    // A list this person may not open offers no customer.
+    const result = await gateway
+      .invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: query.queryId,
+        arguments: {
+          includeArchived: archived,
+          list: {
+            schemaVersion: SHARED_LIST_QUERY_VERSION,
+            cursor: null,
+            pageSize: Math.min(STAFF_NAMES_PAGE, query.maximumResultCount),
+            search,
+            matchMode: 'substring',
+            sort: [{ fieldId: nameField, direction: 'ascending' }],
+            relationLabels: [],
+          },
+          ...(query.legalEntityScope && {
+            [query.legalEntityScope.operand.parameterId]: company,
+          }),
+        },
+      })
+      .catch(() => null);
+    if (!result) continue;
+    const { records, listCoverage } = requireSharedListResult(result);
+    more ||= listCoverage.hasMore;
+    const numbers = query.selections.filter(({ fieldId }) =>
+      /_(?:number|code)$/u.test(fieldId),
+    );
+    for (const record of records) {
+      const name = shownText(record, nameField);
+      if ((record.archived && !archived) || name === null) continue;
+      found.push({
+        entityId,
+        recordId: record.recordId,
+        name,
+        detail: numbers
+          .flatMap(({ fieldId }) => shownText(record, fieldId) ?? [])
+          .join(' · ')
+          .slice(0, 120),
+      });
+    }
+  }
+  return { search, found, more };
+}
+
+const shownText = (record: SemanticRecordDto, field: string) => {
+  const value = record.displayValues?.[field] ?? record.values[field];
+  return typeof value === 'string' &&
+    value.trim() &&
+    !record.withheldFieldIds?.includes(field)
+    ? value.trim()
+    : null;
+};
+
+/** The names of these customers, each read as its own page reads it. */
+async function taxCustomerNames(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateway: SemanticQueryGateway,
+  customers: readonly Pick<TaxCustomer, 'entityId' | 'recordId'>[],
+  company: string,
+): Promise<ReadonlyMap<string, string>> {
+  const names = new Map<string, string>();
+  const payload = view.projections.query.payload as unknown as {
+    queries: { queryId: string }[];
+  };
+  for (const entityId of new Set(customers.map((one) => one.entityId))) {
+    const nameField = namedListFor(view, entityId)?.nameField;
+    const get = payload.queries
+      .map(({ queryId }) =>
+        registeredSemanticQueryFromPinnedView(view, queryId),
+      )
+      .find(
+        (query) =>
+          query?.queryType === 'get' &&
+          query.lifecycle === 'active' &&
+          !query.readModel &&
+          query.sourceEntityId === entityId,
+      );
+    if (!nameField || get?.queryType !== 'get') continue;
+    const ids = customers.flatMap((one) =>
+      one.entityId === entityId ? [one.recordId] : [],
+    );
+    // A few at a time: a page shows a hundred at most.
+    for (let at = 0; at < ids.length; at += 5)
+      await Promise.all(
+        ids.slice(at, at + 5).map(async (recordId) => {
+          const result = await gateway
+            .invoke(view, {
+              schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+              queryId: get.queryId,
+              arguments: {
+                includeArchived: true,
+                recordId,
+                ...(get.legalEntityScope && {
+                  [get.legalEntityScope.operand.parameterId]: company,
+                }),
+              },
+            })
+            .catch(() => null);
+          const record = result?.records[0];
+          const name = record ? shownText(record, nameField) : null;
+          if (name !== null) names.set(recordId, name);
+        }),
+      );
+  }
+  return names;
+}
+
 /** The idempotency key of one yes: the same grant is always the same change. */
 const keyOfGrant = (grant: string) => {
   const hex = createHash('sha256').update(grant).digest('hex');
@@ -16596,6 +16742,17 @@ export async function renderTaxSettings(
       screens,
       companies: await openAccountsCompanies(view, gateways.queryGateway),
       today: (company) => sendingToday(view, gateways, company),
+      customers: (types, search, company, archived) =>
+        findTaxCustomers(
+          view,
+          gateways.queryGateway,
+          types,
+          search,
+          company,
+          archived,
+        ),
+      customerNames: (customers, company) =>
+        taxCustomerNames(view, gateways.queryGateway, customers, company),
       accountReview: async (operationId, input) =>
         (await mayPut(operationId, input))
           ? gateways.operationMediation.renderConfirmationGrant(

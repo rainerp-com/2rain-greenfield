@@ -475,6 +475,6 @@ test('the page is composed in the local demo and not in the real sign-in', () =>
   assert.doesNotMatch(source('pilot-composition-root.ts'), /taxReport/u);
   assert.match(
     source('composition-root.ts'),
-    /identityMode === 'LOCAL_DEMO' && \{\s*taxSettings: runtime\.taxSettings,\s*taxReasons: runtime\.taxReasons,\s*taxReport: runtime\.taxReport,\s*\}/u,
+    /identityMode === 'LOCAL_DEMO' && \{\s*taxSettings: runtime\.taxSettings,\s*taxReasons: runtime\.taxReasons,\s*draftProofs: runtime\.draftProofs,\s*taxReport: runtime\.taxReport,\s*\}/u,
   );
 });

@@ -452,6 +452,7 @@ const suiteDefinitions = [
       'test/unit/task-refusal-certainty.test.ts',
       'test/unit/task-sections.test.ts',
       'test/unit/tax-catalog-bindings.test.ts',
+      'test/unit/tax-proofs.test.ts',
       'test/unit/tax-report-page.test.ts',
       'test/unit/tax-rules-form.test.ts',
       'test/unit/three-in-one-setup.test.ts',

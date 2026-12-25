@@ -210,14 +210,16 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // MAKE-STOCK-1: + Preview finished goods, on Add to a record type.
     // SEND-MAIL-1 adds five: Send by email, Change it and Read and approve
     // here; Review the email and Yes, send it below. No declared Task has them.
-    // SALES-TAX-T8: Show, on the tax report.
+    // SALES-TAX-T8: Show, on the tax report. SALES-TAX-T5: Find, above the proofs.
     // CREDIT-LIMIT-2: + Preview change, on the form of the rule.
-    '<button type="submit">': 40,
+    '<button type="submit">': 41,
     // SALES-TAX-T2: the steps of the "Sales tax" page; no step of a declared
     // Task, so no tour names them.
     '<button class="primary-action" type="submit" name="taxStep" value="revie': 1,
     '<button class="primary-action" type="submit" name="taxStep" value="confi': 1,
     '<button class="secondary-action" type="submit" name="taxStep" value="mor': 1,
+    // SALES-TAX-T5: Find a customer, on the form of a proof.
+    '<button class="secondary-action" type="submit" name="taxStep" value="fin': 1,
     '<button class="primary-action" type="submit">': 2,
     // SIGNIN-CARE-1: Review the reversal, on a posted journal; it opens the
     // review and saves nothing.

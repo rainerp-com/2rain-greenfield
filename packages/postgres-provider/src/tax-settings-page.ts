@@ -39,7 +39,7 @@ export interface TaxStanding {
 
 export interface TaxSettingsScreens extends Pick<
   PostgresTaxCatalog,
-  'readSettings' | 'review' | 'confirm'
+  'readSettings' | 'readProofs' | 'review' | 'confirm'
 > {
   /**
    * Every yes of the page passes here first, for the catalog and for the
@@ -133,6 +133,8 @@ export function taxSettingsScreens(
   return {
     requirePerson,
     readSettings: (view, company) => catalog.readSettings(view, company),
+    readProofs: (view, company, customers) =>
+      catalog.readProofs(view, company, customers),
     review: (view, action, proposal, company) =>
       catalog.review(view, action, proposal, company),
     async confirm(view, reviewed, company) {
