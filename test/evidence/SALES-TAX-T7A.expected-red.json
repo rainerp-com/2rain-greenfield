@@ -199,6 +199,11 @@
           "file": "test/postgres/supplier-tax-journal.test.ts",
           "name": "the balance of a tax moved to its new account keeps the total of the tax",
           "expected": "succeeded"
+        },
+        {
+          "file": "test/postgres/supplier-tax-journal.test.ts",
+          "name": "an account once chosen for a tax that holds nothing yet still asks for the tax",
+          "expected": "succeeded"
         }
       ]
     },

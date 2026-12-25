@@ -230,7 +230,7 @@ test(
             const line = {
               account: '1320',
               side: 'debit',
-              amount: '4',
+              amount: '2',
             } as const;
             assert.match(
               String(await refused([line, cash])),
