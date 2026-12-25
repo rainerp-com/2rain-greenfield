@@ -830,7 +830,13 @@ function declaresPrimaryAction(surface: CompiledSurfaceDefinition): boolean {
 export function renderQueuePreview(
   tile: LauncherTile,
   present?: Parameters<typeof declaredCellText>[2],
-  words = {
+  words: {
+    readonly open: string;
+    readonly none: string;
+    readonly unavailable: string;
+    /** On a phone each value stands beside its name. */
+    readonly table?: 'review-pairs';
+  } = {
     open: 'View queue',
     none: 'No work is waiting in this queue.',
     unavailable: 'Queue rows are unavailable. Open the queue to try again.',
@@ -848,7 +854,7 @@ export function renderQueuePreview(
       ? `<p role="status">${words.unavailable}</p>`
       : preview.rows.length === 0
         ? `<p>${words.none}</p>`
-        : `<div class="data-table-wrap"><table><thead><tr>${columns.map((column) => `<th scope="col">${h(column.label)}</th>`).join('')}</tr></thead><tbody>${preview.rows
+        : `<div class="data-table-wrap"><table${words.table ? ` class="${words.table}"` : ''}><thead><tr>${columns.map((column) => `<th scope="col">${h(column.label)}</th>`).join('')}</tr></thead><tbody>${preview.rows
             .map(
               ({ record, href }) =>
                 `<tr data-record-id="${h(record.recordId)}">${columns

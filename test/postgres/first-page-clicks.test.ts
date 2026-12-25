@@ -75,11 +75,19 @@ test('a technician meets their page on a phone: their jobs, what is late, a new 
   await page.setViewportSize({ width: 390, height: 844 });
   await o.visit(app.baseUrl);
   assert.equal(await page.locator('main h1').innerText(), 'Technician');
-  assert.equal(await page.locator('.first-page__choice').count(), 0);
+  assert.equal(await page.locator('[data-first-page-choice]').count(), 0);
   // Two of the three jobs are this person's; one of them is late.
   assert.match(await part(PART.jobs).innerText(), /Jobs\s+2/u);
   assert.match(await part('late').innerText(), /Late\s+1\s+Due today: 1/u);
   assert.match(await part(PART.jobsList).innerText(), /Pump of Ben/u);
+  // Each value has its name beside it, though the heads are not on a phone.
+  assert.match(
+    await part(PART.jobsList)
+      .locator('td', { hasText: 'Open' })
+      .first()
+      .evaluate((cell) => getComputedStyle(cell, '::before').content),
+    /Status/u,
+  );
   const sent = await page.content();
   assert.doesNotMatch(sent, /Fence of Ana|North round/u);
   // Nothing on the page is wider than the phone.
@@ -164,7 +172,7 @@ test('two roles: both pages are named, one press changes, and the last one opens
   );
   await o.visit(app.baseUrl);
   assert.equal(await page.locator('main h1').innerText(), 'Office');
-  const choice = page.locator('.first-page__choice');
+  const choice = page.locator('[data-first-page-choice]');
   assert.deepEqual(await choice.locator('a').allInnerTexts(), [
     'Office',
     'Technician',

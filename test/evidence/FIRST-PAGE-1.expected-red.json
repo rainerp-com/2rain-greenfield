@@ -28,7 +28,7 @@
       "replacement": "        void days;",
       "test": {
         "files": ["test/postgres/step-late.test.ts"],
-        "namePattern": "a technician meets their own late jobs|who may not open the closed days"
+        "namePattern": "by a date: the oldest first|a technician meets their own late jobs|who may not open the closed days"
       },
       "kills": [
         {

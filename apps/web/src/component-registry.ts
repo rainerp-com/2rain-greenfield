@@ -5982,7 +5982,7 @@ function lateTable(
   const columns = ['Record', 'Stage', 'Due', 'How long'];
   const cell = (column: string, html: string) =>
     `<td role="cell" data-column-label="${column}">${html}</td>`;
-  return `<div class="data-table-wrap"><table class="review-pairs" role="table" data-late-part="${part}"><caption>${escapeHtml(caption)}</caption><thead role="rowgroup"><tr role="row">${columns.map((name) => `<th scope="col" role="columnheader">${name}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows
+  return `<div class="data-table-wrap"><table class="review-pairs" role="table" data-late-part="${part}"><caption class="sr-only">${escapeHtml(caption)}</caption><thead role="rowgroup"><tr role="row">${columns.map((name) => `<th scope="col" role="columnheader">${name}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows
     .map((row) => {
       const page = recordPageOf(links as SurfaceComponentContext, row.entityId);
       const name = escapeHtml(row.title || 'Open');
@@ -6075,6 +6075,7 @@ export function firstPageBody(
             (record, fieldId, value) =>
               displayFieldValue(view, record, fieldId, value),
             {
+              table: 'review-pairs',
               open: 'Open the list',
               none: 'No records.',
               unavailable:
@@ -6096,17 +6097,24 @@ export function firstPageBody(
     if (last?.group === group && group !== 'panel') last.html.push(html);
     else groups.push({ group, html: [html] });
   }
+  // No style of its own: the shared stylesheet, and with it every other page,
+  // stays as it is. `launcher-tiles` is the part of the grid a whole row takes.
+  const row = (html: string) => `<div class="launcher-tiles">${html}</div>`;
   const choice =
     pages.length > 1
-      ? `<nav class="first-page__choice" aria-label="Your first pages">${pages.map((page) => `<a href="${escapeHtml(page.href)}"${page.current ? ' aria-current="page"' : ''}>${escapeHtml(page.label)}</a>`).join('')}</nav>`
+      ? row(
+          `<nav class="surface-heading__actions" data-first-page-choice aria-label="Your first pages">${pages.map((page) => `<a class="list-view" href="${escapeHtml(page.href)}"${page.current ? ' aria-current="page"' : ''}>${escapeHtml(page.label)}</a>`).join('')}</nav>`,
+        )
       : '';
-  return `<section class="first-page" data-first-page><header><h1>${escapeHtml(title)}</h1></header>${choice}${groups
+  return `<section class="surface-grid" data-first-page>${row(`<h1>${escapeHtml(title)}</h1>`)}${choice}${groups
     .map(({ group, html }) =>
-      group === 'tiles'
-        ? `<div class="launcher-tiles"><ul>${html.join('')}</ul></div>`
-        : group === 'links'
-          ? `<p class="first-page__links">${html.join('')}</p>`
-          : html.join(''),
+      row(
+        group === 'tiles'
+          ? `<ul>${html.join('')}</ul>`
+          : group === 'links'
+            ? `<div class="surface-heading__actions">${html.join('')}</div>`
+            : html.join(''),
+      ),
     )
     .join('')}</section>`;
 }
