@@ -57,7 +57,22 @@ export interface EphemeralPostgresOptions {
   /** The data directory's tmpfs size; the default suits every test database. */
   dataSizeMegabytes?: number;
   trackStatements?: boolean;
+  /**
+   * CI-SPEED-5: start on a copy of this prepared cluster (a base backup made
+   * by test/helpers/prepared-cluster.ts) instead of an empty one.
+   */
+  preparedArchive?: string;
+  /** Server settings (`name=value`) given on the command line. */
+  settings?: readonly string[];
 }
+
+/**
+ * CI-SPEED-5: unpacks the prepared cluster into the container's own data
+ * volume, then runs the image's own entry point, which skips `initdb` because
+ * the volume already holds a cluster. The archive is mounted read-only.
+ */
+const PREPARED_ARCHIVE_IN_CONTAINER = '/prepared-cluster.tar';
+const UNPACK_PREPARED_CLUSTER = `tar -xf ${PREPARED_ARCHIVE_IN_CONTAINER} -C /var/lib/postgresql/data && exec docker-entrypoint.sh "$@"`;
 
 /**
  * The one data volume for a database that installs a whole release lineage and
@@ -153,6 +168,8 @@ export async function withEphemeralPostgres<T>(
   {
     dataSizeMegabytes = 256,
     trackStatements = false,
+    preparedArchive,
+    settings = [],
   }: EphemeralPostgresOptions = {},
 ): Promise<T> {
   if (!Number.isSafeInteger(dataSizeMegabytes) || dataSizeMegabytes < 1)
@@ -191,10 +208,24 @@ export async function withEphemeralPostgres<T>(
         'POSTGRES_HOST_AUTH_METHOD=trust',
         '--env',
         'POSTGRES_INITDB_ARGS=--no-sync',
+        ...(preparedArchive === undefined
+          ? []
+          : [
+              '--volume',
+              `${preparedArchive}:${PREPARED_ARCHIVE_IN_CONTAINER}:ro`,
+              '--entrypoint',
+              'sh',
+            ]),
       ],
-      trackStatements
-        ? ['-c', 'shared_preload_libraries=pg_stat_statements']
-        : [],
+      [
+        ...(preparedArchive === undefined
+          ? []
+          : ['-c', UNPACK_PREPARED_CLUSTER, 'sh', 'postgres']),
+        ...(trackStatements
+          ? ['-c', 'shared_preload_libraries=pg_stat_statements']
+          : []),
+        ...settings.flatMap((setting) => ['-c', setting]),
+      ],
     );
     started = true;
     runningDatabases.set(containerName, 0);
