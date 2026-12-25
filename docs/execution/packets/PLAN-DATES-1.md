@@ -45,7 +45,7 @@ All four points as in Rules (point 1 by the orchestrator's note: the later day s
 - Architecture, all 46 files: 6 cases red, all the sandbox: four need `docker ps` (`matrix lock and legacy-process waits...`, `matrix pre-lock guard sweeps...`, `... does not touch a concurrent lane...`, `matrix refuses to start when a recent planted container...`), two a folder root cannot write (`the matrix refuses to run when it cannot record its lease`, `the wrapper refuses...`).
 
 ## Not verified
-Hosted CI; `check:language-coverage` and `check:reachability` (they need a full run's evidence); the 8 older SHOP-PLAN-1 controls that run on PostgreSQL; a real browser (the page is plain HTML, read as text in the tests); the real sign-in (closed there with the whole of `addWorkPlan`); a real model call.
+Hosted CI; `check:language-coverage` and `check:reachability` (they need a full run's evidence); the 9 older SHOP-PLAN-1 controls that run on PostgreSQL; a real browser (the page is plain HTML, read as text in the tests); the real sign-in (closed there with the whole of `addWorkPlan`); a real model call.
 
 ## Test it yourself (Customize, a company with a work plan)
 1. Add a link "Starts with" from Job to Job. **Customize → Work plan**: choose it under "What it starts together with". Approve, go live.
