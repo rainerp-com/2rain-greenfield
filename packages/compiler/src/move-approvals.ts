@@ -432,8 +432,9 @@ export function moveApprovalProblem(
       const protectedFields = new Set([
         // Only header pricing can capture the civil day. Transition
         // arguments survive removal of an approval and bypass that writer.
-        ...pricedValues(revision.resolvedValues).flatMap(({ selectionPolicy }) =>
-          selectionPolicy ? [selectionPolicy.frozenDateFieldId] : [],
+        ...pricedValues(revision.resolvedValues).flatMap(
+          ({ selectionPolicy }) =>
+            selectionPolicy ? [selectionPolicy.frozenDateFieldId] : [],
         ),
         // Only the measured-entry writer validates the unit and records conversion evidence.
         ...quantityEntriesFor(revision, entity)
