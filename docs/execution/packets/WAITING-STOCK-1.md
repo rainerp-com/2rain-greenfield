@@ -1,8 +1,8 @@
 # WAITING-STOCK-1 — Free stock goes to the line that waits longest
 
-Status: BUILDING (code final, round 2; the last controls and gates are running)
+Status: BUILT (code accepted; the record finished by the joining lane of BATCH-272; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/WAITING-STOCK-1` from `packet/BATCH-270` at `50bda0f31`. Critical: stock, the posting kernel. No migration, permission, grant, role or account. One operation reader rung, **227** (provisional).
+Branch `packet/WAITING-STOCK-1` from `packet/BATCH-270` at `50bda0f31`. Critical: stock, the posting kernel. No migration, permission, grant, role or account. One operation reader rung, **230** on the joined tree (227 here).
 
 ## What was wrong, what it does now
 MAKE 24: 6 arrive that name no job, K needs 4, L needs 4: expected 4 and 2, got 0 and 0. REPAIR S32: 3 arrive, 2 and 2 needed: expected 2 and 1, got 0 and 0. Now what becomes free is held, in the transaction that frees it, for the line that waits longest, then the next.
@@ -36,25 +36,25 @@ Nothing, until a company chooses the step, except where a move already holds. Th
 B1, B2, B3 as above, each red first by the review's own example. The Job D line is back; `part-for-record-cost`, `holds-*` are as on the base. Small points 1, 2, 3, 4, 6 and 7 done; 5 is said above.
 **Speed** (`test/performance/waiting-lines.ts`, 500 waiting lines of one item, 20,000 old reservations, median of 5): a receipt nobody waits for 1,094 ms, one that 500 wait for 1,277 ms, the read for the arrival's page 170 ms.
 
+## Review round 2: ACCEPT (code) at `093672d48`
+Its five small points are in `a3905edef`, each with its test: the approver is told that open lines take what is free; the youngest hold gives way first, also the rest of a partly used one; old holds stand beside a return and a count after the choice is taken back; the yes to a return is bound to the names shown; Let go at Open and the review of a count are clicked.
+
 ## Customer B (`company-rule-pins.json` moved; both texts printed and compared)
 Release bytes, targets, prompt and approver's text are the same. New, additions only: `waitsFrom` in the schema of `extendLifecycle`, and one sentence of guidance for it.
 
-## Proof
-@@PROOF@@
-
-## Controls (`test/evidence/WAITING-STOCK-1.expected-red.json`, 27)
-@@CONTROLS@@
+## Controls (`test/evidence/WAITING-STOCK-1.expected-red.json`, 31)
+On the joined batch, on GitHub. This lane ended before it had written down which were red here.
 
 ## Gates
-@@GATES@@
+Run by the joining lane on trees of BATCH-272 (sandbox PostgreSQL 16, Node 22.22.2, Chromium): `waiting-stock` 10, `-booked` 1, `-races` 6, `batch-271-waiting` 5, `shop-stock-pick` 13, `direct-delivery-freight` 6; `-leaves` and `-clicks`: see BATCH-272's record.
 
 ## Not verified
 Hosted CI; the choice clicked in Customize by an owner (its form, its draft and the service's go-live are tested); a real model call. What gives way is worked out again when it is posted: a line made in between may give way instead of the one named.
 
 ## For the join
-- PROOF-2: MAKE's design names its first step, REPAIR's (no move holds there) names Open: @@PROOF2@@
+- PROOF-2: MAKE's design names its first step, REPAIR's (no move holds there) names Open. Without the choice MAKE 24 and REPAIR S32 stay as they are; `waiting-stock` runs both with it.
 - TAKEN-LINE-1: what its end of a line frees goes through `passOn`. MOVE-IN-1: decide whether stock moved in serves waiting lines.
-- For GitHub: the 27 and every older entry whose file changed here (`git diff --name-only 50bda0f31`).
+- For GitHub: the 31 and every older entry whose file changed here (`git diff --name-only 50bda0f31`).
 
 ## Decisions, and what the owner may change
 - A line whose goods are on open order takes no free stock. Stock that lay free before is not swept up. Left free: a count that finds more, a built-in receipt or transfer, a cancelled built-in order, a booking that ends.
