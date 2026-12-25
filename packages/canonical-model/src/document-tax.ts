@@ -45,6 +45,12 @@ export const DOCUMENT_TAX_CREDIT_OPERATION_READER = 224;
  * one is refused below it.
  */
 export const DOCUMENT_TAX_RULES_OPERATION_READER = 227;
+/**
+ * SALES-TAX-T7A: a printed tax, a credit that gives back the tax of a supplier's
+ * bill, or a journal that names the tax of its lines. A runtime below this rung
+ * would post our own figure, or the line without its tax.
+ */
+export const SUPPLIER_TAX_OPERATION_READER = 228;
 export const DOCUMENT_TAX_BINDING_VERSION = 'documentTax/v1' as const;
 /** The largest money scale the tax catalog computes at (0081: scale 0-6). */
 export const DOCUMENT_TAX_MAXIMUM_SCALE = 6;
@@ -58,6 +64,7 @@ export const isTaxKind = (kind: string): boolean =>
 
 export {
   documentTaxSchemas,
+  PRINTED_TAX_LIMIT_MAXIMUM,
   type DocumentTaxDeclaration,
 } from './document-tax-schema.js';
 
@@ -92,6 +99,9 @@ export const DocumentTaxBinding = z.strictObject({
         .optional(),
     })
     .optional(),
+  /** SALES-TAX-T7A: the tax as the supplier printed it, and how far it may differ. */
+  printedTaxFieldId: id.optional(),
+  printedTaxLimitMinor: z.int().min(0).optional(),
 });
 export type DocumentTaxBinding = z.infer<typeof DocumentTaxBinding>;
 
@@ -131,6 +141,8 @@ export interface DocumentTaxIssuer {
   readonly lineNumberFieldId?: string | undefined;
   /** A credit whose lines each name the invoice line they take back. */
   readonly takesInvoiceLines?: boolean | undefined;
+  /** It posts to the books at Issue; a printed tax is reviewed as an entry. */
+  readonly posts?: boolean | undefined;
 }
 
 export type DocumentTaxesBinding =
@@ -188,6 +200,30 @@ export function declaresTaxRules(definition: unknown): boolean {
     hasDocumentTaxes(definition) &&
     (definition as { documentTaxes: readonly object[] }).documentTaxes.some(
       (tax) => 'rules' in tax && tax.rules !== undefined,
+    )
+  );
+}
+
+const records = (value: unknown): readonly Record<string, unknown>[] =>
+  Array.isArray(value) ? (value as Record<string, unknown>[]) : [];
+
+/** SALES-TAX-T7A: what SUPPLIER_TAX_OPERATION_READER reads. */
+export function declaresSupplierTax(definition: unknown): boolean {
+  if (typeof definition !== 'object' || definition === null) return false;
+  const model = definition as Record<string, unknown>;
+  const taxes = records(model.documentTaxes);
+  return (
+    taxes.some((tax) => tax.printedTaxFieldId !== undefined) ||
+    records(model.openItems).some(
+      (item) =>
+        item.returned !== undefined &&
+        taxes.some((tax) => tax.entityId === item.entityId),
+    ) ||
+    records(model.operations).some(
+      ({ documentPosting }) =>
+        typeof documentPosting === 'object' &&
+        documentPosting !== null &&
+        'handTax' in documentPosting,
     )
   );
 }
@@ -340,6 +376,33 @@ export function bindDocumentTaxes(
         declaration.taxTotalFieldId,
         'The tax total is its own field, apart from every issuing role.',
       );
+    // SALES-TAX-T7A: the tax as the supplier's paper prints it.
+    const printed = declaration.printedTaxFieldId;
+    if (
+      (printed === undefined) !==
+      (declaration.printedTaxLimitMinor === undefined)
+    )
+      return refuse(
+        printed ?? subject,
+        'The tax as printed declares its field and how far it may differ together.',
+      );
+    if (printed !== undefined) {
+      const field = fieldOf(declaration.entityId, printed);
+      if (issuer.direction !== 'payable' || fromInvoice || !issuer.posts)
+        return refuse(
+          printed,
+          "Only a supplier's document that posts to the books takes the tax as printed; a credit for goods sent back gives back the tax of its bill.",
+        );
+      if (
+        field?.fieldType.kind !== 'textFieldType' ||
+        field.presence === 'required' ||
+        issuer.roleFieldIds.includes(printed)
+      )
+        return refuse(
+          printed,
+          'The tax as printed is its own optional text field of the document.',
+        );
+    }
     if (computed.has(declaration.taxTotalFieldId))
       return refuse(
         declaration.taxTotalFieldId,
@@ -445,6 +508,12 @@ export function bindDocumentTaxes(
           }),
         },
       }),
+      ...(printed !== undefined
+        ? {
+            printedTaxFieldId: printed,
+            printedTaxLimitMinor: declaration.printedTaxLimitMinor!,
+          }
+        : {}),
     });
   }
   return { status: 'bound', taxes };

@@ -18,11 +18,24 @@ export function supplierCreditRefusal(error: unknown): string | undefined {
       ? 'Everything on one of these return lines is credited or back in stock already. Remove the line, or void an earlier credit first.'
       : `Only ${left} of one return line still waits for a credit, and this credit takes ${typed} of it. Lower the quantity, or void an earlier credit first.`;
   }
+  // SALES-TAX-T7A: the detail is the tax, as the list of taxes names it.
+  if (key === 'taxOverBill')
+    return `This credit would give back more “${detail}” than the bill of these goods has left. Lower the amounts, or look at the other credits for them. Nothing was issued.`;
+  if (key === 'taxAccountRetired')
+    return `The tax of these goods was booked on ${detail}, and that account is switched off. Switch it on before crediting these goods. Nothing was issued.`;
+  if (key === 'taxNotClaimed')
+    return `“${detail}” on the bill of these goods was not claimed back in full, so it cannot be given back here. Nothing was issued.`;
   return key === undefined ? undefined : (REFUSALS[key] ?? REFUSALS.fallback);
 }
 const REFUSALS: Readonly<Record<string, string>> = {
   taxed:
-    'A credit with sales tax cannot be entered for goods sent back: how the tax is taken back has not been decided.',
+    'The bill of these goods was issued with sales tax, and this kind of credit has none now, so it would not give the tax back. Turn sales tax on for the credit first, in Customize.',
+  taxTwoBills:
+    'These goods were billed on two bills, and each bill keeps its own sales tax codes. Enter one credit for the goods of each bill.',
+  taxAccount:
+    'The account the tax of these goods was booked on was not found on their bill, so it cannot be given back. Ask your bookkeeper.',
+  taxLinesDiffer:
+    'One arrival was billed on two lines with different sales tax, so it cannot be told which of them came back. Ask your bookkeeper to correct the bill first.',
   returnMissing:
     'Name the return these goods went back on, and one of its lines on every line of the credit.',
   lineOfAnotherReturn:

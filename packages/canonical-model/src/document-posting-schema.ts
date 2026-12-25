@@ -48,6 +48,16 @@ const documentPosting = z.strictObject({
   state: z.strictObject({ field: id, from: id, to: id }),
   roles: roleMap.refine((value) => Object.keys(value).length >= 1),
   options: roleMap,
+  /** SALES-TAX-T7A, the ledger's journal only: which tax a line is about, by
+   * its name, and whether it was claimed back or is a payment. */
+  handTax: z
+    .strictObject({
+      taxFieldId: id,
+      useFieldId: id,
+      claimedBackOptionId: id,
+      paymentOptionId: id,
+    })
+    .optional(),
 });
 /**
  * UNIT-STOCK-1 (ruling K1): the header is the bookable unit itself. It has no

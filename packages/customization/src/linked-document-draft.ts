@@ -1661,8 +1661,10 @@ export function staffSettlementTargets(
     lineCredit?: { role: string; lines: string; taxed?: true };
     /** SUPPLIER-CREDIT-1: the return whose goods this bill type billed. */
     goods?: { entity: string; lines: string };
+    /** SALES-TAX-T7A: that bill bears tax, so its credit gives it back. */
+    taxedGoods?: true;
   }[] = [];
-  // Only a bill compared with what arrived, without sales tax, clears goods.
+  // Only a bill compared with what arrived clears goods.
   const goodsOf = (item: {
     entityId: string;
     posting?:
@@ -1676,8 +1678,7 @@ export function staffSettlementTargets(
       model.openItemPostings?.some(
         (rule) =>
           rule.openItemEntityId === item.entityId && rule.receiptComparison,
-      ) &&
-      !model.documentTaxes?.some((tax) => tax.entityId === item.entityId)
+      )
       ? goodsReturnOf(authored, line)
       : undefined;
   };
@@ -1716,7 +1717,10 @@ export function staffSettlementTargets(
       // Its lines' revenue may still be deferred over the coming months.
       recognized: !!item.posting.counterRole.recognition,
       ...(lineCreditOf(op) && { lineCredit: lineCreditOf(op)! }),
-      ...(goodsOf(item) && { goods: goodsOf(item)! }),
+      ...(goodsOf(item) && {
+        goods: goodsOf(item)!,
+        ...(op.tax && { taxedGoods: true as const }),
+      }),
     });
   }
   const key = (label: string) =>
@@ -1845,7 +1849,7 @@ export function draftSettlement(
         goods,
       ),
       // SALES-TAX-T3A: a credit of a taxed invoice's lines gives its tax back.
-      ...(byLine && target.lineCredit!.taxed
+      ...((byLine && target.lineCredit!.taxed) || (goods && target.taxedGoods)
         ? [{ kind: 'declareDocumentTax', schemaVersion: 'v6', entity }]
         : []),
       ...applicationDocument(

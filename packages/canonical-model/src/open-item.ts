@@ -1639,6 +1639,11 @@ export function bindOpenItems(
           lineNumberFieldId: `${lines.entityId.replace(':entity.', ':field.')}_line_number`,
         }),
       scale: scale!,
+      // SALES-TAX-T7A: a credit for goods sent back gives back its bill's tax.
+      ...(item.returned ? { takesInvoiceLines: true } : {}),
+      ...(binding.posting && postingFloor >= MAPPED_POSTING_OPERATION_READER
+        ? { posts: true }
+        : {}),
     });
     operationBindings.set(item.issue.operationId, {
       bindingVersion:
