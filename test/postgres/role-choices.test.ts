@@ -272,7 +272,7 @@ test('a tick on a one-company role opens exactly its own list', async (t) => {
         });
         assert.equal(record.status, 200);
         const words = record.html
-          .replace(/<(style|script)[\s\S]*?<\/\1>/gu, '')
+          .replace(/<(style|script)\b[\s\S]*?<\/\1\b[^>]*>/giu, '')
           .replace(/<[^>]+>/gu, ' ')
           .replace(/\s+/gu, ' ');
         assert.ok(

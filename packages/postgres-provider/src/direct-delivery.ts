@@ -876,7 +876,7 @@ export async function openPairedPress(
       (await withModuleRuntimeRole(client, () =>
         billedOnlyLetGo(
           client,
-          now.press.customerLines.map((recordId) => ({
+          now.press.customerLines!.map((recordId) => ({
             entityId: sold.binding.host.lineEntity,
             recordId,
           })),

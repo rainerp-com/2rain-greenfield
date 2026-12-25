@@ -31,6 +31,7 @@ import {
   type MarkUpRow,
   type StartingValue,
 } from '../../canonical-model/src/starting-value.js';
+import { withoutTrailing } from '../../canonical-model/src/linear-text.js';
 import { passOn } from './waiting-stock.js';
 import { sendsWhereLaterIsBooked } from '../../canonical-model/src/record-hold.js';
 import type { DiaryAnswer } from '../../runtime/src/semantic-query-gateway.js';
@@ -23189,6 +23190,10 @@ export function parseMutationInput(
   }
 }
 
+/** A typed price without the zeros that say nothing, read once from its end. */
+export const enteredDecimal = (value: string): string =>
+  withoutTrailing(value, '0').replace(/\.$/u, '').replace(/^-0$/u, '0');
+
 function validateMutationInput(
   contract: RegisteredOperationInputContract,
   input: MutationInput,
@@ -23219,10 +23224,7 @@ function validateMutationInput(
         explicitlyEntered.push(rule.fieldId);
       }
       if (typeof value === 'string' && /^-?(?:0|[1-9]\d*)\.\d+$/u.test(value))
-        patch[rule.fieldId] = value
-          .replace(/0+$/u, '')
-          .replace(/\.$/u, '')
-          .replace(/^-0$/u, '0');
+        patch[rule.fieldId] = enteredDecimal(value);
     }
     input = {
       ...input,

@@ -32,6 +32,7 @@ import {
   isCustomerInvoice,
   VoidArguments,
 } from '../../canonical-model/src/open-item-void.js';
+import { withoutTrailing } from '../../canonical-model/src/linear-text.js';
 import { docgenLineNumberFieldId } from '../../canonical-model/src/document-generation.js';
 import {
   lineExemptions,
@@ -467,7 +468,7 @@ function units(value: unknown, scale: number): bigint | null {
   if (typeof value !== 'string') return null;
   const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(value);
   if (!match) return null;
-  const fraction = (match[3] ?? '').replace(/0+$/u, '');
+  const fraction = withoutTrailing(match[3] ?? '', '0');
   if (fraction.length > scale) return null;
   const magnitude = BigInt(`${match[2]}${fraction.padEnd(scale, '0')}`);
   return match[1] === '-' ? -magnitude : magnitude;
