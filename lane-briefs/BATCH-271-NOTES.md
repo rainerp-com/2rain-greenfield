@@ -9,7 +9,7 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 | BILLED-STANDS-1 | 271 | ACCEPT at d9720b508 (round 5): JOIN; notes below; run PROOF-2 MAKE 31, 37 to 39 and REPAIR S13, S14, S36 at the joined tip |
 | SECTIONS-ONE-BILL-1 | 271 | ACCEPTED at 00d525434; controls and record follow: join the code now, take the newest commit by Claude again when its record says BUILT |
 | BOOKS-MONTH-1 | 271 | ACCEPT at 8b6a359a4: JOIN NOW (its migration 0304 gets the next free number); a one-word repair (repeatOpened) and the record follow, merge the BUILT head later |
-| SHOP-STOCK-1 | 271 | ACCEPT: tip e90c39f5a; its lane ended at 07:27Z without BUILT: the joining lane finishes its record |
+| SHOP-STOCK-1 | 271 | BUILT at b6f563d2c, its lane finished the record after all: merge this tip, do not write it yourself |
 | WAITING-STOCK-1 | 271 | ACCEPT (code) at 093672d48: JOIN NOW; five small repairs follow, take its newest commit by Claude again before the end |
 | LOOSE-ENDS-271 | 271 | ACCEPTED at 2f7b333ac (code); one PostgreSQL case, controls and record follow: join the code now, take the newest commit by Claude again when its record says BUILT |
 | MADE-PLAN-1 | 271 | ACCEPT at 86e0d6966: JOIN after WAITING-STOCK-1; migrations 0314 to 0316, readers the next three free; one small repair follows (take its newest commit by Claude again before the end) |
