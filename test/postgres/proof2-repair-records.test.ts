@@ -28,12 +28,12 @@ for (const [name, run] of [
     'S22, S24: not by the rules of the time clock itself, but by changes of their own',
     clockRules,
   ],
-  ['S3: one of several texts', oneOfSeveral],
   ['S5: two links are not compared', twoLinks],
   ['S19: a link for 21 days', aDayAtMost],
   ['S37, S38: Complete does not bill, Void does not wait', noStep],
 ] as const)
   test(`CANNOT BE SET UP ${name}`, run);
+test('S3 one of several texts, of those that may be empty', oneOfSeveral);
 
 test('repair records', { timeout: 1_500_000 }, (t) =>
   withRepairWorld(
