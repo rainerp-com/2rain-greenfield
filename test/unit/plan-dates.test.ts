@@ -101,7 +101,13 @@ async function read(
         cursor: null,
         named: true,
       }),
-    () => Promise.resolve(new Map()),
+    // Done work the reader may read, by its name.
+    (ids) =>
+      Promise.resolve(
+        new Map(
+          ids.filter((id) => id === 'welding').map((id) => [id, 'Welding']),
+        ),
+      ),
   );
   assert.ok(typeof page !== 'string', JSON.stringify(page));
   return page;
@@ -144,15 +150,17 @@ test('cutting ends on 2 June, welding not before the 8th: the 8th, decided by th
   assert.equal(line(page, 'welding').start, '2026-06-08');
   assert.deepEqual(line(page, 'welding').begins, {
     by: 'day',
+    on: '2026-06-08',
     waited: false,
     asked: '2026-06-08',
     fixed: false,
     late: 0,
-    early: null,
+    gaveWay: null,
+    early: 0,
   });
   assert.match(
     words(page, 'welding'),
-    /Decided by its “not before” day 2026-06-08/u,
+    /Decided by its “not before” day \(2026-06-08\)/u,
   );
   assert.doesNotMatch(words(page, 'welding'), /later than asked/u);
 });
@@ -165,7 +173,7 @@ test('cutting ends on 9 June: the 10th, decided by the one before, 2 days later 
   assert.equal(line(page, 'welding').begins?.late, 2);
   assert.match(
     words(page, 'welding'),
-    /Decided by the work before it 2 calendar days later than asked \(“not before” day 2026-06-08\)/u,
+    /Decided by the work before it \(2026-06-10\) 2 calendar days later than asked \(“not before” day 2026-06-08\)/u,
   );
   // A fixed date that cannot be kept says its days as well.
   const fixed = await read([
@@ -179,26 +187,54 @@ test('cutting ends on 9 June: the 10th, decided by the one before, 2 days later 
   );
 });
 
-test('the day asked for has no free hours: the days are said, with the reason', async () => {
-  const page = await read([cutting(16), welding({ earliest: '2026-06-06' })]);
+test('two causes in a row are both said: the day or the work before, then no free hours', async () => {
   // 6 June is a Saturday.
+  const page = await read([cutting(16), welding({ earliest: '2026-06-06' })]);
   assert.equal(line(page, 'welding').start, '2026-06-08');
   assert.match(
     words(page, 'welding'),
-    /day 2026-06-06 No free hours before that 2 calendar days later than asked/u,
+    /its “not before” day \(2026-06-06\), then no free hours until 2026-06-08 2 calendar days later than asked/u,
+  );
+  const full = await read([cutting(56), welding()], {
+    bench: [
+      { on: '2026-06-10', hours: [8, 16] },
+      { on: '2026-06-11', hours: [8, 16] },
+    ],
+  });
+  assert.equal(line(full, 'welding').start, '2026-06-12');
+  assert.match(
+    words(full, 'welding'),
+    /the work before it \(2026-06-10\), then no free hours until 2026-06-12 4 calendar days later than asked/u,
   );
 });
 
-test('a fixed date earlier than the “not before” day is said, never passed over', async () => {
-  const page = await read([
-    cutting(8),
-    welding({ fixed: '2026-06-03', earliest: '2026-06-08' }),
-  ]);
-  assert.equal(line(page, 'welding').start, '2026-06-03');
+test('“not before” never gives way without a word: beside a fixed date, beside its own booking', async () => {
+  const fixed = await read([cutting(16), welding({ fixed: '2026-06-03' })]);
+  assert.equal(line(fixed, 'welding').start, '2026-06-08');
   assert.match(
-    words(page, 'welding'),
-    /Starts before its “not before” day 2026-06-08 , because its fixed date is earlier/u,
+    words(fixed, 'welding'),
+    /Decided by its “not before” day \(2026-06-08\) Its fixed date 2026-06-03 is not kept : its “not before” day is later/u,
   );
+  // Without any work before it as well.
+  const alone = await read([
+    job('welding', 'bench', 8, { fixed: '2026-06-03', earliest: '2026-06-08' }),
+  ]);
+  assert.equal(line(alone, 'welding').start, '2026-06-08');
+  assert.match(words(alone, 'welding'), /fixed date 2026-06-03 is not kept/u);
+  const own = await read([cutting(16), welding()], {
+    bench: [{ on: '2026-06-04', hours: [8, 16], work: 'welding' }],
+  });
+  assert.equal(line(own, 'welding').start, '2026-06-04');
+  assert.deepEqual(line(own, 'welding').marks, []);
+  assert.match(
+    words(own, 'welding'),
+    /Decided by its own booking \(2026-06-04\) Its booking stands 4 calendar days before its “not before” day \(2026-06-08\)/u,
+  );
+  // Booked before the work it waits for ends: that is still said, and only then.
+  const early = await read([cutting(16), welding()], {
+    bench: [{ on: '2026-06-02', hours: [8, 16], work: 'welding' }],
+  });
+  assert.deepEqual(line(early, 'welding').marks, ['bookedTooEarly']);
 });
 
 test('painting starts with welding: both that morning, and the page says whose day it is', async () => {
@@ -209,7 +245,7 @@ test('painting starts with welding: both that morning, and the page says whose d
   }
   assert.match(
     words(page, 'painting'),
-    /Starts together with Welding , at 08:00 Decided by the day asked for Welding/u,
+    /Starts together with Welding , at 08:00 Decided by the day asked for Welding \(2026-06-08\)/u,
   );
   assert.match(words(page, 'welding'), /Starts together with Painting/u);
   // The end of what one of them waits for holds both.
@@ -217,6 +253,17 @@ test('painting starts with welding: both that morning, and the page says whose d
   for (const id of ['welding', 'painting'])
     assert.equal(line(late, id).start, '2026-06-10', id);
   assert.match(words(late, 'painting'), /Decided by the work before Welding/u);
+  // The one with the day waits for nothing itself: its days late are said too.
+  const priming = await read([
+    job('priming', 'saw', 56),
+    welding({ afterId: null }),
+    painting({ afterId: 'priming' }),
+  ]);
+  assert.equal(line(priming, 'welding').start, '2026-06-10');
+  assert.match(
+    words(priming, 'welding'),
+    /Decided by the work before Painting \(2026-06-10\) 2 calendar days later than asked/u,
+  );
 });
 
 test('the booth is taken until noon: both at noon, and the page says for which one', async () => {
@@ -227,11 +274,11 @@ test('the booth is taken until noon: both at noon, and the page says for which o
   }
   assert.match(
     words(page, 'welding'),
-    /at 12:00 No free hours for Painting before that/u,
+    /at 12:00 Decided by its “not before” day \(2026-06-08\), then no free hours for Painting until 2026-06-08 12:00/u,
   );
   assert.match(
     words(page, 'painting'),
-    /at 12:00 No free hours for this work before that/u,
+    /the day asked for Welding \(2026-06-08\), then no free hours for this work until 2026-06-08 12:00/u,
   );
 });
 
@@ -312,11 +359,20 @@ test('started work is not moved, nor is a booking; both are said', async () => {
   assert.equal(line(begun, 'painting').start, '2026-06-03');
   assert.match(
     words(begun, 'painting'),
-    /Starts with Welding , which has already begun/u,
+    /Starts with Welding : already begun/u,
   );
   // Done work holds nobody.
   const done = await read([painting()], {}, { finished: ['welding'] });
   assert.equal(line(done, 'painting').start, MONDAY);
+  assert.match(words(done, 'painting'), /Starts with Welding : already begun/u);
+  // Between two that wait for each other through a started one, nothing is left.
+  const between = await read([
+    painting({ earliest: '2026-06-03' }),
+    welding({ afterId: null, phase: 'started' }),
+    job('sanding', 'saw', 8, { withId: 'welding' }),
+  ]);
+  assert.equal(line(between, 'sanding').start, MONDAY);
+  assert.equal(line(between, 'painting').start, '2026-06-03');
   // Painting is booked for Thursday 10:00: welding comes to it.
   const own: Booked = {
     booth: [{ on: '2026-06-04', hours: [10, 16], work: 'painting' }],
@@ -327,7 +383,7 @@ test('started work is not moved, nor is a booking; both are said', async () => {
   assert.equal(line(booked, 'welding').together?.at, '10:00');
   assert.match(
     words(booked, 'welding'),
-    /Decided by a booking: that of Painting/u,
+    /Decided by the booking of Painting \(2026-06-04\)/u,
   );
   // Welding cannot be there on Thursday: the booking stays, and both say so.
   const apart = await read([cutting(16), welding(), painting()], own);
@@ -383,11 +439,106 @@ test('a partner or a circle the reader may not read leaves no name', async () =>
   const sent = JSON.stringify(page);
   for (const secret of ['SECRET', '"welding"', '"hidden"'])
     assert.ok(!sent.includes(secret), secret);
+  // The day it may not start before lies with the hidden work: nothing of it.
   assert.match(
     words(page, 'painting'),
-    /Starts together with other work, at 12:00/u,
+    /Is to start together with other work Decided by other work 2026-06-09/u,
   );
+  assert.deepEqual(line(page, 'painting').together, {
+    names: { work: [], other: true },
+    begun: { work: [], other: false },
+    of: { work: [], other: true },
+    room: { work: [], other: false },
+    at: null,
+    apart: { work: [], other: false },
+    unheld: { work: [], other: false },
+  });
+  assert.equal(line(page, 'painting').begins?.on, null);
+  // Nor that hidden work has begun, is booked, or is only a quote.
+  for (const hidden of [
+    { phase: 'started' as const },
+    { phase: 'quoted' as const, needed: '9' },
+    {},
+  ]) {
+    const other = await read(
+      [
+        welding({ visible: false, afterId: null, ...hidden }),
+        painting({ earliest: '2026-06-09' }),
+      ],
+      { bench: [{ on: '2026-06-04', hours: [10, 16], work: 'welding' }] },
+    );
+    assert.doesNotMatch(
+      words(other, 'painting'),
+      /begun|quote|booking|2026-06-04|10:00/u,
+    );
+  }
   assert.match(words(page, 'waits'), /In the circle: Waits , other work\./u);
+});
+
+test('a quote never holds or lifts agreed work; it takes the moment if there is room', async () => {
+  // The reviewer's shop: A is due on Monday 8 June, D goes first, C is a quote.
+  const a = job('a', 'saw', 8, { due: '2026-06-08', earliest: '2026-06-08' });
+  const d = job('d', 'bench', 8, { priority: 1, earliest: '2026-06-08' });
+  const c = job('c', 'saw', 8, { phase: 'quoted', withId: 'd' });
+  const page = await read([a, d, c]);
+  assert.deepEqual(
+    ['a', 'd', 'c'].map((id) => line(page, id).start),
+    ['2026-06-08', '2026-06-08', '2026-06-09'],
+  );
+  assert.match(
+    words(page, 'd'),
+    /Does not start together with C : a quote never holds agreed work/u,
+  );
+  assert.match(
+    words(page, 'c'),
+    /Does not start together with D : this is a quote, and a quote never holds agreed work Decided by D \(2026-06-08\), then no free hours for this work until 2026-06-09 08:00/u,
+  );
+  // With room it starts then, at the hour the agreed work begins.
+  const half = await read([
+    job('e', 'bench', 3, { earliest: '2026-06-08', due: '2026-06-08' }),
+    { ...d, priority: null },
+    { ...c, resourceId: 'booth' },
+  ]);
+  for (const id of ['d', 'c'])
+    assert.match(words(half, id), /Starts together with [CD] , at 11:00/u);
+  assert.deepEqual(hoursOf(half, 'd'), ['06-08 5', '06-09 3']);
+  // A quote that cannot be planned, or is named by the agreed work, is no hold.
+  const lost = await read([
+    { ...d, withId: 'c' },
+    { ...c, withId: null, needed: null },
+  ]);
+  assert.equal(line(lost, 'd').start, '2026-06-08');
+});
+
+test('groups that wait for each other are a circle, though no record comes back to itself', async () => {
+  const page = await read([
+    job('a', 'r1', 1, { withId: 'b' }),
+    job('b', 'r2', 1, { afterId: 'c' }),
+    job('c', 'r3', 1, { withId: 'd' }),
+    job('d', 'r4', 1, { afterId: 'a' }),
+  ]);
+  for (const id of ['a', 'b', 'c', 'd'])
+    assert.match(words(page, id), /In the circle: A , B , C , D \./u);
+  // Three that name each other round say one thing three times.
+  const round = await read([
+    job('a', 'r1', 1, { withId: 'b' }),
+    job('b', 'r2', 2, { withId: 'c' }),
+    job('c', 'r3', 3, { withId: 'a' }),
+  ]);
+  assert.match(words(round, 'a'), /Starts together with B , C , at 08:00/u);
+});
+
+test('one free only in the mornings, the other only in the afternoons: said as it is', async () => {
+  const days = Array.from({ length: 380 }, (_, n) => workDayAfter(MONDAY, n));
+  const page = await read(
+    [job('left', 'saw', 2), job('right', 'bench', 2, { withId: 'left' })],
+    {
+      saw: days.map((on) => ({ on, hours: [8, 12] as const })),
+      bench: days.map((on) => ({ on, hours: [12, 16] as const })),
+    },
+  );
+  for (const id of ['left', 'right'])
+    assert.match(words(page, id), /no moment was found at which/u);
 });
 
 test('without a typed day beside a link, and without a partner, nothing new is on the page', async () => {
@@ -409,6 +560,8 @@ function random(seed: number) {
 }
 test('1,500 made-up shops with pairs: one moment each, exact hours, no hour twice', () => {
   let pairs = 0;
+  let crossed = 0;
+  let compared = 0;
   for (let seed = 1; seed <= 1500; seed += 1) {
     const pick = random(seed);
     const say = 'seed ' + String(seed);
@@ -467,6 +620,28 @@ test('1,500 made-up shops with pairs: one moment each, exact hours, no hour twic
     );
     assert.equal(result.planned.length + result.notPlanned.length, count, say);
     const byId = new Map(result.planned.map((p) => [p.id, p]));
+    const phaseOf = (id: string) => items.find((w) => w.id === id)!.phase;
+    if (
+      !items.some(
+        (w) =>
+          w.phase !== 'quoted' && w.after && phaseOf(w.after.id) === 'quoted',
+      )
+    ) {
+      // Agreed work stands exactly as if the quotes did not name it.
+      const without = planWork({
+        ...input,
+        work: items
+          .filter((w) => w.phase !== 'quoted')
+          .map((w) =>
+            w.with && phaseOf(w.with.id) === 'quoted'
+              ? { ...w, with: null }
+              : w,
+          ),
+      });
+      for (const p of without.planned)
+        assert.deepEqual(byId.get(p.id)?.days, p.days, say + ': ' + p.id);
+      compared += 1;
+    }
     const used = new Map<string, number>();
     for (const p of result.planned) {
       const item = items.find((w) => w.id === p.id)!;
@@ -490,6 +665,18 @@ test('1,500 made-up shops with pairs: one moment each, exact hours, no hour twic
       }
       for (const other of p.together?.ids ?? []) {
         const partner = byId.get(other);
+        const quote = item.phase === 'quoted';
+        if (quote !== (items.find((w) => w.id === other)!.phase === 'quoted')) {
+          crossed += 1;
+          if (partner && !p.together!.unheld.includes(other))
+            assert.deepEqual(
+              [partner.start, partner.together!.at],
+              [p.start, p.together!.at],
+              say,
+            );
+          else if (partner && quote) assert.ok(p.start >= partner.start, say);
+          continue;
+        }
         assert.ok(partner, say + ': never one without the other');
         assert.deepEqual(
           [partner.start, partner.together!.at],
@@ -509,6 +696,10 @@ test('1,500 made-up shops with pairs: one moment each, exact hours, no hour twic
     }
   }
   assert.ok(pairs > 500, String(pairs) + ' pairs were met');
+  assert.ok(
+    crossed > 200 && compared > 300,
+    `${String(crossed)} ${String(compared)}`,
+  );
 });
 
 test('2,000 open pieces of work, 600 of them in pairs, within a second', () => {

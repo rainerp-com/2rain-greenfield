@@ -14,9 +14,11 @@ import {
   type CustomizeScreenService,
 } from '../../apps/web/src/customize-screen.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
+import { workPlanForm } from '../../apps/web/src/work-plan-form.js';
 import { workPlanBody } from '../../apps/web/src/work-plan.js';
 import {
   WORK_PLAN_READER,
+  WORK_PLAN_TOGETHER_READER,
   normalizeApplicationPackage,
   timelineDigest,
   timelineReader,
@@ -246,6 +248,58 @@ test('a plan sent as a timeline or a calendar of resources is refused', () => {
     assert.equal(result.status, 'refused', kind);
     assert.match(JSON.stringify(result), /drafted against an older version/u);
   }
+});
+
+// PLAN-DATES-1: the one new choice, in the form, the draft and the approver's text.
+test('what starts together is a second link, at its own reader, and never the first one', () => {
+  const pair = shopWithPlan(base, REPAIR, { together: true });
+  const source = pair.revision.body.sources[0]!;
+  assert.ok(source.kind === 'plannedWork');
+  assert.equal(source.withRelationId, id('relation', 'repair_starts_with'));
+  assert.equal(timelineReader(pair.revision.body), WORK_PLAN_TOGETHER_READER);
+  const manifest = {
+    surfaces: rows(pair.authored, 'surfaces')
+      .filter((x) => x.surfaceId === pair.revision.surfaceId)
+      .map((s) => ({
+        ...s,
+        lifecycle: 'retired',
+        dataSourceQueryId: pair.revision.body.listQuery.queryId,
+      })),
+  };
+  assert.equal(
+    timelineBindingsProblem(manifest, WORK_PLAN_TOGETHER_READER, {}),
+    null,
+  );
+  assert.match(
+    String(
+      timelineBindingsProblem(manifest, WORK_PLAN_TOGETHER_READER - 1, {}),
+    ),
+    /reader floor/u,
+  );
+  const was = applied(base, pair.chain.slice(0, -1));
+  assert.match(
+    diffOf(was, pair.authored),
+    /Work with a “Starts with” starts at the same moment as that Repair, each on its own Technician: where one of them has no free hours, both wait.*a quote never holds agreed work/su,
+  );
+  const form = workPlanForm(
+    workPlanOffers(pair.authored).find(
+      (o) => o.entityId === pair.revision.body.entityId,
+    )!,
+  );
+  assert.match(
+    form,
+    /What it starts together with <select name="withRelationId">.*<option value="northstar\.app:relation\.custom_repair_starts_with" selected>Starts with</su,
+  );
+  const both = {
+    ...planInput(REPAIR),
+    withRelationId: id('relation', 'repair_waits_for'),
+  };
+  assert.throws(
+    () => draftWorkPlan(workPlanOffers(was), both),
+    /Choose two different links: one for what it waits for, one for what it starts together with\./u,
+  );
+  // Without the choice nothing of it is in the plan.
+  assert.ok(!JSON.stringify(shop.revision).includes('withRelationId'));
 });
 
 test('a plan is changed, taken off and never kept from an older version', () => {

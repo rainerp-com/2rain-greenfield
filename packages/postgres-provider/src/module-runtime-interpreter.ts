@@ -15753,6 +15753,7 @@ async function readWorkPlan(
       readonly company: string | null;
     })[] = [];
     const finished = new Set<string>();
+    const quotes = new Set<string>();
     let outside = 0;
     for (const { body, source: plan } of plans) {
       const entity = requiredEntity(storage, body.entityId);
@@ -15878,14 +15879,22 @@ async function readWorkPlan(
       ];
       if (linked.length)
         for (const r of (
-          await client.query<{ id: string }>(
-            `SELECT ${pk}::text AS id
+          await client.query<{ id: string; done: boolean }>(
+            `SELECT ${pk}::text AS id, ${state}::text = ANY($2::text[]) AS done
                FROM north_star_module.${quoted(entity.physicalTableName)}
-              WHERE ${pk} = ANY($1::uuid[]) AND ${state}::text = ANY($2::text[])`,
-            [linked, plan.stages.done],
+              WHERE ${pk} = ANY($1::uuid[])
+                AND (${state}::text = ANY($2::text[])
+                  OR ${state}::text = ANY($3::text[]) AND ${archivePredicate(entity, false).join(' AND ')})`,
+            [
+              linked,
+              plan.stages.done,
+              // A quote that is left out holds no agreed work that starts with it.
+              quotedLeftOut ? plan.stages.quoted : [],
+            ],
           )
         ).rows)
-          finished.add(key(r.id));
+          if (r.done) finished.add(key(r.id));
+          else quotes.add(key(r.id));
     }
     // Only resources the reader may read: work on any other is not planned.
     const params: unknown[] = [];
@@ -15942,7 +15951,9 @@ async function readWorkPlan(
       timeOff = rows.map((r) => ({ resourceId: r.id, from: r.from, to: r.to }));
     }
     return {
-      work,
+      work: work.map((w) =>
+        w.withId != null && quotes.has(w.withId) ? { ...w, withId: null } : w,
+      ),
       finished,
       timeOff,
       outside: {

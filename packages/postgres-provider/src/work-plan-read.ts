@@ -2,6 +2,7 @@ import {
   planWork,
   workDayAfter,
   WORK_PLAN_HORIZON_DAYS,
+  type PlannedWork,
   type WorkGap,
   type WorkItem,
   type WorkNotPlanned,
@@ -386,13 +387,44 @@ export function workPlanPage(
   const namesOf = (ids: readonly string[]): WorkPlanNames => {
     const may = ids.flatMap((id) => {
       const w = rows.get(id);
-      return w?.visible ? [{ recordId: id, label: w.label }] : [];
+      const label = w ? (w.visible ? w.label : undefined) : names.get(id);
+      return label === undefined ? [] : [{ recordId: id, label }];
     });
     return { work: may, other: may.length < ids.length };
   };
   const axis = new CivilCalendar(facts.zone);
   const clock = (second: number) =>
     new Date(axis.wallAt(second * 1000)).toISOString().slice(11, 16);
+  /** How it begins. A cause that lies with work the reader may not read is only
+   * "other work": no kind of cause, no day and no hour. */
+  const beginning = (
+    p: PlannedWork,
+  ): Pick<WorkPlanLine, 'begins' | 'together'> => {
+    if (!p.begins) return {};
+    const t = p.together;
+    if (!t) return { begins: p.begins };
+    const [of, room] = [namesOf(t.of), namesOf(t.room)];
+    const [apart, unheld] = [namesOf(t.apart), namesOf(t.unheld)];
+    const begun = namesOf(t.begun);
+    const others = namesOf([...t.ids, ...t.begun]);
+    const unknown =
+      (of.other && !of.work.length) || (room.other && !room.work.length);
+    const nobody: WorkPlanNames = { work: [], other: false };
+    return {
+      begins: unknown
+        ? { ...p.begins, by: 'partner', on: null, waited: false }
+        : p.begins,
+      together: {
+        names: { work: namesOf(t.ids).work, other: others.other },
+        begun: { ...begun, other: false },
+        of: unknown ? { work: [], other: true } : { ...of, other: false },
+        room: unknown ? nobody : { ...room, other: false },
+        at: t.at === null || unknown ? null : clock(t.at),
+        apart: { ...apart, other: apart.other || unheld.other },
+        unheld: { ...unheld, other: false },
+      },
+    };
+  };
   const line = (
     id: string,
     notPlanned: WorkNotPlanned | null,
@@ -431,16 +463,7 @@ export function workPlanPage(
               : null,
           }
         : null,
-      ...(p?.begins && { begins: p.begins }),
-      ...(p?.together && {
-        together: {
-          names: namesOf(p.together.ids),
-          begun: namesOf(p.together.begun),
-          of: namesOf(p.together.of),
-          at: p.together.at === null ? null : clock(p.together.at),
-          apart: namesOf(p.together.apart),
-        },
-      }),
+      ...(p && beginning(p)),
       ...(stoppedBy && { stoppedBy: namesOf(stoppedBy) }),
     } satisfies WorkPlanLine;
   };
@@ -703,7 +726,13 @@ export async function planAroundDiary(
       list.filter((s) => !hidden.has(s.diary)),
     );
   const placed = placeWork(facts, frame, { spans, down });
-  const strangers = [...placed.twice].filter((id) => !placeOf.has(id));
+  const strangers = [
+    ...new Set([
+      ...placed.twice,
+      // A partner that is done is no longer among the open work.
+      ...placed.plan.planned.flatMap((p) => p.together?.begun ?? []),
+    ]),
+  ].filter((id) => !placeOf.has(id));
   return workPlanPage(
     facts,
     frame,

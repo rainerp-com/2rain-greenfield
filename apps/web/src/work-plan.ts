@@ -37,6 +37,8 @@ const REASONS: Record<WorkNotPlanned, string> = {
   togetherOutside:
     'What it starts together with is not done and not in this plan, so nobody can say when both can start.',
   togetherUnplanned: 'What it starts together with could not be planned.',
+  togetherNever:
+    'In the next 366 days no moment was found at which it and what it starts together with all have free hours.',
   togetherSamePlace:
     'It is to start together with other work on the same machine or person, which cannot do that many at once.',
   noRoom: 'There is no free time for it in the next 366 days.',
@@ -105,53 +107,85 @@ export function planStart(
   const { begins: b, together: t } = line;
   if (!b) return [];
   const said: string[] = [];
+  const others = (names: WorkPlanNames) => ({
+    ...names,
+    work: names.work.filter((w) => w.recordId !== line.recordId),
+  });
+  /** Whether a cause lies with this very work, at least also. */
+  const itself = (names: WorkPlanNames | undefined) =>
+    !names || names.work.some((w) => w.recordId === line.recordId);
   const day = b.fixed ? 'fixed date' : '“not before” day';
-  const alone =
-    !t ||
-    !some(t.names) ||
-    (!t.of.other &&
-      t.of.work.length === 1 &&
-      t.of.work[0]!.recordId === line.recordId);
-  if (t && some(t.begun))
-    said.push(`Starts with ${namesIn(t.begun, href)}, which has already begun`);
-  if (t && some(t.names)) {
-    const all = !some(t.apart);
-    said.push(
-      all && t.at
-        ? `Starts together with ${namesIn(t.names, href)}, at ${h(t.at)}`
-        : `Is to start together with ${namesIn(t.names, href)}`,
+  if (t) {
+    if (some(t.begun))
+      said.push(`Starts with ${namesIn(t.begun, href)}: already begun`);
+    const missed = new Set(
+      [...t.apart.work, ...t.unheld.work].map((w) => w.recordId),
     );
-    if (!all)
+    const joined = {
+      work: t.names.work.filter((w) => !missed.has(w.recordId)),
+      other: t.names.other && !t.apart.other,
+    };
+    if (some(joined))
       said.push(
-        `<strong>Does not start together with ${namesIn(t.apart, href)}</strong>, because a booking is not moved`,
+        t.at
+          ? `Starts together with ${namesIn(joined, href)}, at ${h(t.at)}`
+          : `Is to start together with ${namesIn(joined, href)}`,
+      );
+    if (some(t.apart))
+      said.push(
+        `<strong>Does not start together with ${namesIn(t.apart, href)}</strong>` +
+          (t.apart.other ? '' : ', for a booking is not moved'),
+      );
+    if (t.unheld.work.length)
+      said.push(
+        `<strong>Does not start together with ${namesIn(t.unheld, href)}</strong>: ` +
+          (line.phase === 'quoted'
+            ? 'this is a quote, and a quote never holds agreed work'
+            : 'a quote never holds agreed work'),
       );
   }
-  const whose = alone ? 'its own' : `that of ${namesIn(t.of, href, false)}`;
-  if (b.by === 'room' && t)
+  const on = b.on ? ` (${h(b.on)})` : '';
+  const whose = t ? namesIn(others(t.of), href, false) : '';
+  const free = b.waited ? ', then no free hours' : '';
+  const until =
+    free &&
+    (t && some(others(t.room))
+      ? ` for ${itself(t.room) ? 'this work and ' : ''}${namesIn(others(t.room), href, false)}`
+      : t && some(t.names)
+        ? ' for this work'
+        : '') + ` until ${h(line.start!)}${t?.at ? ' ' + h(t.at) : ''}`;
+  if (b.by === 'today') {
+    if (free) said.push(`No free hours${until}`);
+  } else
     said.push(
-      `No free hours for ${alone ? 'this work' : namesIn(t.of, href, false)} before that`,
+      'Decided by ' +
+        (b.by === 'partner'
+          ? (whose || 'other work') + on
+          : itself(t?.of)
+            ? {
+                day: `its ${day}`,
+                before: 'the work before it',
+                booked: 'its own booking',
+              }[b.by] + on
+            : {
+                day: `the day asked for ${whose}`,
+                before: `the work before ${whose}`,
+                booked: `the booking of ${whose}`,
+              }[b.by] + on) +
+        free +
+        until,
     );
-  else if (b.by === 'day')
-    said.push(
-      alone
-        ? `Decided by its ${day}${b.asked ? ' ' + h(b.asked) : ''}`
-        : `Decided by the day asked for ${namesIn(t.of, href, false)}`,
-    );
-  else if (b.by === 'before')
-    said.push(
-      alone
-        ? 'Decided by the work before it'
-        : `Decided by the work before ${namesIn(t.of, href, false)}`,
-    );
-  else if (b.by === 'booked') said.push(`Decided by a booking: ${whose}`);
-  if (b.waited) said.push('No free hours before that');
   if (b.asked && b.late > 0)
     said.push(
       `<strong>${count(b.late, 'later than asked')}</strong> (${day} ${h(b.asked)})`,
     );
-  if (b.early)
+  if (b.asked && b.early > 0)
     said.push(
-      `<strong>Starts before its “not before” day ${h(b.early)}</strong>, because its ${b.by === 'booked' ? 'booking' : 'fixed date'} is earlier`,
+      `<strong>Its booking stands ${count(b.early, 'before')} its ${day}</strong> (${h(b.asked)})`,
+    );
+  if (b.gaveWay)
+    said.push(
+      `<strong>Its fixed date ${h(b.gaveWay)} is not kept</strong>: its “not before” day is later`,
     );
   return said;
 }

@@ -619,11 +619,13 @@ export function workPlanSentences(
       : []),
     ...(s.withRelationId
       ? [
-          `Work with a ${link(s.withRelationId, Owner)} starts at the same moment as that ${Owner}, each on its own ${Resource}: where one of them has no free hours, both wait, and the page says for which one. They take the turn of whichever comes first. Work that has started, and a booking, is not moved for it.`,
+          `Work with a ${link(s.withRelationId, Owner)} starts at the same moment as that ${Owner}, each on its own ${Resource}: where one of them has no free hours, both wait, and the page says for which one. They take the turn of whichever comes first. Work that has started or is done holds nobody, a booking is not moved, and a quote never holds agreed work.`,
         ]
       : []),
     ...(s.earliestFieldId
-      ? [`Nothing starts before its ${name(s.earliestFieldId)}.`]
+      ? [
+          `Nothing starts before its ${name(s.earliestFieldId)}, also beside an earlier fixed date; only work that has started and its own booking stand where they are, and the page says so.`,
+        ]
       : []),
     'Stages: ' +
       WORK_PHASES.filter((phase) => s.stages[phase].length)

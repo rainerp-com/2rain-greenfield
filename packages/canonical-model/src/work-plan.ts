@@ -87,6 +87,8 @@ export type WorkNotPlanned =
   | 'togetherUnplanned'
   /** More of what starts together is on its resource than that does at once. */
   | 'togetherSamePlace'
+  /** Each has free hours, but never all of them at one moment. */
+  | 'togetherNever'
   /** Nothing is left within the horizon. */
   | 'noRoom';
 export type WorkMark =
@@ -112,29 +114,40 @@ export type WorkStartsBy =
   | 'today'
   /** Its own booking. */
   | 'booked'
-  /** Free hours of its machine or person; only said of work that starts together. */
-  | 'room';
+  /** Agreed work that this quote is to start together with. */
+  | 'partner';
 export interface WorkStart {
   readonly by: WorkStartsBy;
-  /** There were no free hours on the day that decided. */
+  /** The day that decided it; null when the reader may not know it. */
+  readonly on: string | null;
+  /** There were no free hours then, only later. */
   readonly waited: boolean;
-  /** The day typed for this work, and how many calendar days later it starts. */
+  /** The later of the days typed for this work, and how many calendar days
+   * after it the work starts. */
   readonly asked: string | null;
+  /** That day is its fixed date, not its "not before" day. */
   readonly fixed: boolean;
   readonly late: number;
-  /** It starts before this "not before" day: a fixed date or booking is earlier. */
-  readonly early: string | null;
+  /** Its fixed date, where a later "not before" day stands instead. */
+  readonly gaveWay: string | null;
+  /** How many calendar days before `asked` its own booking stands. */
+  readonly early: number;
 }
 export interface WorkTogether {
-  /** The others it is meant to start with; `begun` have started already. */
+  /** The others it is to start with. */
   readonly ids: readonly string[];
+  /** Those that have begun, or are done: they hold nobody. */
   readonly begun: readonly string[];
-  /** Whose day, earlier work, booking or missing hours set the moment. */
+  /** Whose day, earlier work or booking decided. */
   readonly of: readonly string[];
+  /** Who had no free hours then, so that all of them wait. */
+  readonly room: readonly string[];
   /** The moment, on the clock of `WorkDayRoom.free`; null when none was set. */
   readonly at: number | null;
   /** Of the others, those it does not start with, because one is booked. */
   readonly apart: readonly string[];
+  /** And those it does not start with because a quote never holds agreed work. */
+  readonly unheld: readonly string[];
 }
 export interface PlannedWork {
   readonly id: string;
@@ -151,7 +164,8 @@ export interface PlannedWork {
   /** Calendar days to spare before the due date; negative when late; null without one. */
   readonly spare: number | null;
   readonly marks: readonly WorkMark[];
-  /** Only for work with a typed day beside work before it, or in a group. */
+  /** Only for work whose typed day stands beside another day, work before it,
+   * an earlier booking of its own, or work it starts together with. */
   readonly begins?: WorkStart;
   readonly together?: WorkTogether;
 }
@@ -218,19 +232,27 @@ function workLinks(
   const begun = new Map<string, string[]>();
   const outside = new Map<string, string>();
   const itself = new Set<string>();
+  /** For a quote, the agreed work it is to start with, which it never holds. */
+  const leads = new Map<string, string[]>();
+  const add = (to: Map<string, string[]>, id: string, other: string) => {
+    const list = to.get(id) ?? [];
+    if (!list.includes(other)) to.set(id, [...list, other]);
+  };
   for (const w of work) {
-    if (!w.with || w.with.finished) continue;
+    if (!w.with) continue;
     const other = items.get(w.with.id);
-    if (other === w) itself.add(w.id);
+    if (w.with.finished) {
+      if (w.phase !== 'started') add(begun, w.id, w.with.id);
+    } else if (other === w) itself.add(w.id);
     else if (!other) {
       if (w.phase !== 'started') outside.set(w.id, w.with.id);
     } else if (w.phase === 'started' || other.phase === 'started') {
       // One of them has begun: it is never moved, and it holds nobody.
-      const [first, second] = w.phase === 'started' ? [w, other] : [other, w];
-      if (second.phase !== 'started') {
-        const list = begun.get(second.id) ?? [];
-        if (!list.includes(first.id)) begun.set(second.id, [...list, first.id]);
-      }
+      if (w.phase !== 'started') add(begun, w.id, other.id);
+      if (other.phase !== 'started') add(begun, other.id, w.id);
+    } else if (w.phase !== other.phase) {
+      const [quote, agreed] = w.phase === 'quoted' ? [w, other] : [other, w];
+      add(leads, quote.id, agreed.id);
     } else {
       const [a, b] = [groupOf.get(w.id)!, groupOf.get(other.id)!];
       if (a === b) continue;
@@ -238,8 +260,10 @@ function workLinks(
       for (const id of all) groupOf.set(id, all);
     }
   }
-  for (const list of new Set([...groupOf.values(), ...begun.values()]))
+  for (const list of new Set([...groupOf.values(), ...leads.values()]))
     list.sort((a, b) => compareWork(items.get(a)!, items.get(b)!));
+  // Done work is no item of the plan, so these go by their IDs.
+  for (const list of begun.values()) list.sort();
 
   // Groups that wait for each other in the end (Tarjan, without recursion).
   const circles = new Map<string, readonly string[]>();
@@ -251,8 +275,9 @@ function workLinks(
   const next = (group: Group) =>
     group.flatMap((id) => {
       const via = awaited(items.get(id)!);
-      const to = via === null ? undefined : groupOf.get(via);
-      return to ? [to] : [];
+      return [...(via === null ? [] : [via]), ...(leads.get(id) ?? [])].flatMap(
+        (to) => (groupOf.has(to) ? [groupOf.get(to)!] : []),
+      );
     });
   for (const root of new Set(groupOf.values())) {
     if (order.has(root)) continue;
@@ -292,7 +317,7 @@ function workLinks(
     }
   }
   for (const id of itself) if (!circles.has(id)) circles.set(id, [id]);
-  return { awaited, groupOf, begun, outside, circles };
+  return { awaited, groupOf, begun, leads, outside, circles };
 }
 
 /** Takes these stretches out of the free ones, one place of each. */
@@ -370,7 +395,9 @@ export function planWork(input: {
   const links = workLinks(input.work, items);
   const { awaited, groupOf } = links;
   /** Whether any work needs a time of day; without it no such state is kept. */
-  const timed = [...groupOf.values()].some((group) => group.length > 1);
+  const timed =
+    links.leads.size > 0 ||
+    [...groupOf.values()].some((group) => group.length > 1);
 
   for (const w of input.work) {
     const circle = links.circles.get(w.id);
@@ -406,17 +433,17 @@ export function planWork(input: {
       ? lastDay.get(id)!
       : lastDay.get(id)! + 1;
   };
-  const from = (w: WorkItem) =>
+  /** The later of the two typed days: "not before" never gives way. */
+  const typed = (w: WorkItem) =>
     w.phase === 'started'
-      ? 0
-      : Math.max(
-          0,
-          w.fixed !== null
-            ? workDaysBetween(today, w.fixed)
-            : w.earliest !== null
-              ? workDaysBetween(today, w.earliest)
-              : 0,
-        );
+      ? null
+      : w.fixed !== null && (w.earliest === null || w.fixed >= w.earliest)
+        ? w.fixed
+        : w.earliest;
+  const from = (w: WorkItem) => {
+    const day = typed(w);
+    return day === null ? 0 : Math.max(0, workDaysBetween(today, day));
+  };
 
   /** Work of a day without a time of its own, by resource and day. */
   const loose = new Map<string, number[]>();
@@ -424,6 +451,8 @@ export function planWork(input: {
   const cut = new Map<string, readonly WorkGap[]>();
   /** When work ends that ends on the day it began at a time of its own. */
   const endsAt = new Map<string, number>();
+  /** The moment work begins, for the quotes that are to start with it. */
+  const beginsAt = new Map<string, Moment>();
   const dayKey = (resource: string, at: number) => `${resource} ${String(at)}`;
   const gapsOf = (resource: WorkResource, at: number): readonly WorkGap[] => {
     const day = resource.days[at]!;
@@ -447,7 +476,7 @@ export function planWork(input: {
     const via = awaited(w);
     const own = from(w);
     const before = via === null ? 0 : freeAfter(via, w.resourceId!);
-    const asked = w.phase === 'started' ? null : (w.fixed ?? w.earliest);
+    const asked = typed(w);
     return { via, own, before, asked, first: Math.max(own, before) };
   };
   const startsBy = (b: ReturnType<typeof beginning>): WorkStartsBy =>
@@ -464,10 +493,9 @@ export function planWork(input: {
     /** The day of its own booking, when it has one. */
     promised: number | null,
     remaining: number,
-    group?: {
-      readonly by: WorkStartsBy;
-      readonly together: WorkTogether;
-    },
+    /** What decided the moment of the work it starts with, and that moment. */
+    group?: Pick<WorkStart, 'by' | 'on'> &
+      Pick<WorkTogether, 'of' | 'room' | 'at'>,
   ) => {
     const b = beginning(w);
     const days = [...given].sort((x, y) => x.at - y.at);
@@ -475,19 +503,24 @@ export function planWork(input: {
     const last = days.at(-1)?.at ?? b.first;
     const startDay = workDayAfter(today, start);
     const end = workDayAfter(today, last);
-    const partners = links.begun.get(w.id) ?? [];
-    const dated =
-      groupOf.get(w.id)!.length > 1 ||
-      partners.length > 0 ||
-      (b.via !== null && b.asked !== null);
+    const begun = links.begun.get(w.id) ?? [];
+    const gaveWay =
+      w.fixed !== null && b.asked !== null && w.fixed < b.asked
+        ? w.fixed
+        : null;
+    const early =
+      promised !== null && b.asked !== null
+        ? Math.max(0, workDaysBetween(startDay, b.asked))
+        : 0;
     const marks: WorkMark[] = [];
     if (remaining === 0) marks.push('hoursUsed');
-    if (promised !== null && promised < (dated ? b.before : b.first))
-      marks.push('bookedTooEarly');
+    if (promised !== null && promised < b.before) marks.push('bookedTooEarly');
     if (w.phase !== 'started' && w.fixed !== null) {
       if (w.fixed < today) marks.push('fixedPassed');
       else if (startDay !== w.fixed) marks.push('fixedMissed');
     }
+    const together =
+      groupOf.get(w.id)!.length > 1 || begun.length > 0 || group !== undefined;
     lastDay.set(w.id, last);
     planned.set(w.id, {
       id: w.id,
@@ -502,27 +535,38 @@ export function planWork(input: {
       booked: kept,
       spare: w.due === null ? null : workDaysBetween(end, w.due),
       marks,
-      ...(dated && {
+      ...((together ||
+        gaveWay !== null ||
+        early > 0 ||
+        (b.via !== null && b.asked !== null)) && {
         begins: {
           by: group?.by ?? (promised !== null ? 'booked' : startsBy(b)),
-          waited: !group && promised === null && start > b.first,
+          on:
+            group?.on ??
+            workDayAfter(today, promised !== null ? start : b.first),
+          waited: group
+            ? group.room.length > 0
+            : promised === null && start > b.first,
           asked: b.asked,
-          fixed: w.fixed !== null,
+          fixed: w.fixed !== null && gaveWay === null,
           late:
             b.asked === null
               ? 0
               : Math.max(0, workDaysBetween(b.asked, startDay)),
-          early:
-            w.earliest !== null && startDay < w.earliest ? w.earliest : null,
+          gaveWay,
+          early,
         },
       }),
-      ...((group || partners.length > 0) && {
-        together: group?.together ?? {
+      ...(together && {
+        together: {
+          // Filled in at the end, once it is known who starts with whom.
           ids: [],
-          begun: partners,
-          of: [w.id],
-          at: null,
+          begun,
+          of: group?.of ?? [w.id],
+          room: group?.room ?? [],
+          at: group?.at ?? null,
           apart: [],
+          unheld: [],
         },
       }),
     });
@@ -582,6 +626,20 @@ export function planWork(input: {
       cut.set(dayKey(resource.id, promised!), behind.rest);
       room[promised!]! -= behind.seconds;
       given.set(promised!, given.get(promised!)! + behind.seconds);
+    }
+    if (timed && (promised !== null || free.length)) {
+      // The day is unchanged by this: only its time is noted, for a quote.
+      const at = promised ?? free[0]!.at;
+      beginsAt.set(w.id, {
+        at,
+        second:
+          (promised === null
+            ? stretches(resource, at, -Infinity, free[0]!.seconds)?.start
+            : firstBooked(w)?.from) ??
+          gapsOf(resource, at)[0]?.from ??
+          resource.days[at]!.opens ??
+          0,
+      });
     }
     for (const { at, seconds } of free) {
       take(resource, at, seconds);
@@ -665,15 +723,14 @@ export function planWork(input: {
   };
 
   /** Work that begins at one moment, each on its own resource; also one piece
-   * of work behind other work that has a time. */
+   * of work behind other work that has a time, and a quote on its own that is
+   * to start with agreed work. */
   const placeTogether = (all: readonly WorkItem[]) => {
     const remaining = (w: WorkItem) => Math.max(0, w.needed! - w.done);
     const idle = all.filter((w) => remaining(w) === 0);
-    const booked = all.filter(
-      (w) => remaining(w) > 0 && w.booked?.some((b) => b.seconds > 0),
-    );
+    const booked = all.filter((w) => remaining(w) > 0 && firstBooked(w));
     const free = all.filter((w) => !idle.includes(w) && !booked.includes(w));
-    // Two at one time on a machine that does one thing at a time never can.
+    // More than a machine does at once can never begin on it together.
     for (const id of new Set(free.map((w) => w.resourceId!))) {
       const on = free.filter((w) => w.resourceId === id);
       if (on.length > resources.get(id)!.atOnce)
@@ -688,13 +745,13 @@ export function planWork(input: {
     if (holdBack(ids)) return;
     // Its own booking is never moved, so it is placed before the others.
     for (const w of [...idle, ...booked]) place(w);
-    if (holdBack(ids)) return;
+    if (holdBack(ids) || !free.length) return;
 
     const dayOpens = (at: number) =>
       Math.min(
         ...all.map((w) => resources.get(w.resourceId!)!.days[at]?.opens ?? 0),
       );
-    const floors = [
+    const floors: (Moment & { id: string; by: WorkStartsBy })[] = [
       ...free.map((w) => {
         const b = beginning(w);
         const second =
@@ -702,26 +759,26 @@ export function planWork(input: {
             ? endOf(b.via, w.resourceId!)
             : -Infinity;
         return {
-          w,
+          id: w.id,
           by: second > -Infinity ? ('before' as const) : startsBy(b),
           at: b.first,
           second: Math.max(second, dayOpens(b.first)),
         };
       }),
-      ...booked.map((w) => {
-        const first = firstBooked(w)!;
-        return {
-          w,
-          by: 'booked' as const,
-          at: first.at,
-          second: first.from ?? dayOpens(first.at),
-        };
-      }),
+      ...booked.map((w) => ({
+        id: w.id,
+        by: 'booked' as const,
+        ...beginsAt.get(w.id)!,
+      })),
+      ...all
+        .flatMap((w) => links.leads.get(w.id) ?? [])
+        .flatMap((id) =>
+          beginsAt.has(id)
+            ? [{ id, by: 'partner' as const, ...beginsAt.get(id)! }]
+            : [],
+        ),
     ];
-    const floor = floors.reduce<(typeof floors)[number] | null>(
-      (most, f) => (!most || later(f, most) > 0 ? f : most),
-      null,
-    );
+    const floor = floors.reduce((most, f) => (later(f, most) > 0 ? f : most));
     const undo: (() => void)[] = [];
     const back = () => {
       for (const step of undo.splice(0).reverse()) step();
@@ -740,7 +797,8 @@ export function planWork(input: {
       }
       return null;
     };
-    /** Places it from this moment; false when its hours never end in the plan. */
+    /** Places it from this moment; null when its hours never end in the plan.
+     * Every step can be taken back, so that all of them are placed or none. */
     const give = (w: WorkItem, t: Moment): Given[] | null => {
       const resource = resources.get(w.resourceId!)!;
       const room = left.get(resource.id)!;
@@ -787,106 +845,84 @@ export function planWork(input: {
       return open > 0 ? null : days;
     };
 
-    /** Says of work that stays where it is with whom it does not start. */
-    const tell = () => {
-      const began = new Map(
-        all.flatMap((w) => {
-          const own = floors.find((f) => f.w === w);
-          if (!own || !planned.has(w.id)) return [];
-          return [[w.id, own.by === 'booked' ? own : t!] as const];
-        }),
-      );
-      for (const w of all) {
-        const p = planned.get(w.id);
-        if (!p) continue;
-        const mine = began.get(w.id);
-        planned.set(w.id, {
-          ...p,
-          together: {
-            ids: ids.filter((id) => id !== w.id),
-            begun: links.begun.get(w.id) ?? [],
-            of: p.together?.of ?? [w.id],
-            at: mine?.second ?? null,
-            apart: all.flatMap((x) => {
-              if (x === w || !mine || idle.includes(x)) return [];
-              const theirs = began.get(x.id);
-              return theirs && later(theirs, mine) === 0 ? [] : [x.id];
-            }),
-          },
-        });
-      }
-    };
-
-    let t: Moment | null = floor;
-    let of: readonly WorkItem[] = [];
-    let by: WorkStartsBy = 'room';
-    const days = new Map<WorkItem, Given[]>();
-    if (floor && free.length) {
-      const alone = free.map((w) => ({ w, t: canBegin(w, floor) }));
-      let last = free[0]!;
-      let settled = false;
-      while (!settled) {
-        settled = true;
-        for (const w of free) {
-          const can: Moment | null = canBegin(w, t!);
-          const given: Given[] | null =
-            can && later(can, t!) === 0 ? give(w, can) : null;
-          if (given) {
-            days.set(w, given);
-            continue;
-          }
-          back();
-          if (!can || later(can, t!) === 0) {
-            refuse(w.id, 'noRoom');
-            holdBack(ids);
-            tell();
-            return;
-          }
-          t = can;
-          last = w;
-          settled = false;
-          break;
+    const alone = new Map(free.map((w) => [w.id, canBegin(w, floor)]));
+    const days = new Map<string, Given[]>();
+    let t: Moment = floor;
+    let last = free[0]!;
+    let settled = false;
+    while (!settled) {
+      settled = true;
+      for (const w of free) {
+        const can = canBegin(w, t);
+        const given = can && later(can, t) === 0 ? give(w, can) : null;
+        if (given) {
+          days.set(w.id, given);
+          continue;
         }
+        back();
+        if (!can || later(can, t) === 0) {
+          const own = alone.get(w.id);
+          const never = !own || !give(w, own);
+          back();
+          if (never) refuse(w.id, 'noRoom');
+          else
+            for (const x of free)
+              refuse(
+                x.id,
+                'togetherNever',
+                ids.filter((id) => id !== x.id),
+              );
+          holdBack(ids);
+          return;
+        }
+        t = can;
+        last = w;
+        settled = false;
+        break;
       }
-      if (later(t!, floor) > 0) {
-        of = alone.filter((x) => x.t && later(x.t, t!) === 0).map((x) => x.w);
-        if (!of.length) of = [last];
-      }
     }
-    if (floor && t && later(t, floor) === 0) {
-      const same = floors.filter((f) => later(f, floor) === 0);
-      by =
-        (['booked', 'day', 'before', 'today'] as const).find((x) =>
-          same.some((f) => f.by === x),
-        ) ?? 'today';
-      of = same.filter((f) => f.by === by).map((f) => f.w);
+    const same = floors.filter((f) => later(f, floor) === 0);
+    const by = (['booked', 'partner', 'day', 'before', 'today'] as const).find(
+      (x) => same.some((f) => f.by === x),
+    )!;
+    const slow = free.filter((w) => {
+      const own = alone.get(w.id);
+      return own && later(own, t) === 0;
+    });
+    const group = {
+      by,
+      on: workDayAfter(today, floor.at),
+      of: same.filter((f) => f.by === by).map((f) => f.id),
+      room:
+        later(t, floor) > 0
+          ? (slow.length ? slow : [last]).map((w) => w.id)
+          : [],
+      at: t.second,
+    };
+    const paired = all.length > 1 || all.some((w) => links.leads.has(w.id));
+    for (const w of free) {
+      finish(
+        w,
+        days.get(w.id)!,
+        [],
+        null,
+        remaining(w),
+        paired ? group : undefined,
+      );
+      beginsAt.set(w.id, t);
     }
-    if (!of.length) of = all;
-    if (all.length === 1) {
-      finish(all[0]!, days.get(all[0]!)!, [], null, remaining(all[0]!));
-      return;
-    }
-    for (const w of free)
-      finish(w, days.get(w)!, [], null, remaining(w), {
-        by,
-        together: {
-          ids: ids.filter((id) => id !== w.id),
-          begun: links.begun.get(w.id) ?? [],
-          of: of.map((x) => x.id),
-          at: t!.second,
-          apart: [],
-        },
-      });
-    tell();
   };
 
   // The first in the fixed order whose awaited work is settled goes next, and
   // with it the work it starts together with.
   let waiting = input.work.filter((w) => !refused.has(w.id)).sort(compareWork);
+  const known = (id: string) =>
+    !items.has(id) || planned.has(id) || refused.has(id);
   const settled = (w: WorkItem) => {
     const via = awaited(w);
     return (
-      via === null || !items.has(via) || planned.has(via) || refused.has(via)
+      (via === null || known(via)) &&
+      (links.leads.get(w.id) ?? []).every((id) => known(id))
     );
   };
   while (waiting.length) {
@@ -907,11 +943,14 @@ export function planWork(input: {
       const via = awaited(x);
       if (via !== null && !items.has(via)) refuse(x.id, 'waitsOutside');
       else if (via !== null && refused.has(via)) refuse(x.id, 'waitsUnplanned');
+      const lost = links.leads.get(x.id)?.filter((id) => refused.has(id));
+      if (lost?.length) refuse(x.id, 'togetherUnplanned', lost);
     }
     if (holdBack(group)) continue;
     const via = awaited(w);
     if (
       group.length > 1 ||
+      links.leads.has(w.id) ||
       (via !== null &&
         !w.booked?.length &&
         w.needed! > w.done &&
@@ -921,6 +960,63 @@ export function planWork(input: {
       placeTogether(all);
     else place(w);
   }
+  // With whom each starts in the end, once every moment is known.
+  const say = (
+    id: string,
+    others: readonly string[],
+    why: 'apart' | 'unheld',
+  ) => {
+    const p = planned.get(id);
+    if (!p) return;
+    const mine = beginsAt.get(id);
+    const missed = others.filter((other) => {
+      const theirs = beginsAt.get(other);
+      return !mine || !theirs || later(mine, theirs) !== 0;
+    });
+    const b = beginning(items.get(id)!);
+    planned.set(id, {
+      ...p,
+      begins: p.begins ?? {
+        by: startsBy(b),
+        on: workDayAfter(today, b.first),
+        waited: p.start > workDayAfter(today, b.first),
+        asked: b.asked,
+        fixed: items.get(id)!.fixed !== null,
+        late:
+          b.asked === null ? 0 : Math.max(0, workDaysBetween(b.asked, p.start)),
+        gaveWay: null,
+        early: 0,
+      },
+      together: {
+        ...(p.together ?? {
+          begun: [],
+          of: [id],
+          room: [],
+          apart: [],
+          unheld: [],
+        }),
+        ids: [...new Set([...(p.together?.ids ?? []), ...others])],
+        at: mine?.second ?? null,
+        [why]: missed,
+      },
+    });
+  };
+  for (const group of new Set(groupOf.values()))
+    if (group.length > 1)
+      for (const id of group)
+        if (planned.get(id)?.remaining)
+          // One whose hours are all used holds nobody and starts with nobody.
+          say(
+            id,
+            group.filter((x) => x !== id && planned.get(x)?.remaining !== 0),
+            'apart',
+          );
+  const quotes = new Map<string, string[]>();
+  for (const [quote, agreed] of links.leads) {
+    say(quote, agreed, 'unheld');
+    for (const id of agreed) quotes.set(id, [...(quotes.get(id) ?? []), quote]);
+  }
+  for (const [id, of] of quotes) say(id, of.sort(), 'unheld');
   return {
     planned: [...planned.values()].sort((a, b) =>
       compareWork(items.get(a.id)!, items.get(b.id)!),

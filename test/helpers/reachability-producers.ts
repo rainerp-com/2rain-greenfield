@@ -336,6 +336,7 @@ export const reachabilityProducers = [
     'test/unit/one-of-several-fields.test.ts',
     'test/unit/made-plan.test.ts',
     'test/unit/declare-journal-tax-customize.test.ts',
+    'test/unit/plan-dates.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-4.test.ts',

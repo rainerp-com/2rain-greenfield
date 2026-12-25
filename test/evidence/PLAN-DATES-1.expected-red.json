@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "PLAN-DATES-1",
+  "entries": [
+    {
+      "name": "pd-hidden-partner-nameless",
+      "claim": "Permissions: a partner or a record of a circle the reader may not read is never named. Red: its name is sent.",
+      "file": "packages/postgres-provider/src/work-plan-read.ts",
+      "original": "      const label = w ? (w.visible ? w.label : undefined) : names.get(id);\n      return label === undefined ? []",
+      "replacement": "      const label = w ? w.label : names.get(id);\n      return label === undefined ? []",
+      "test": {
+        "files": ["test/unit/plan-dates.test.ts"],
+        "namePattern": "^(a partner or a circle the reader may not read leaves no name)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/plan-dates.test.ts",
+          "name": "a partner or a circle the reader may not read leaves no name",
+          "expected": "SECRET"
+        }
+      ]
+    },
+    {
+      "name": "pd-hidden-cause-unsaid",
+      "claim": "Permissions: of a cause that lies with hidden work no kind, day or hour is told. Red: its typed day is.",
+      "file": "packages/postgres-provider/src/work-plan-read.ts",
+      "original": "    const unknown =\n      (of.other",
+      "replacement": "    const unknown =\n      Date.now() < 0 &&\n      (of.other",
+      "test": {
+        "files": ["test/unit/plan-dates.test.ts"],
+        "namePattern": "^(a partner or a circle the reader may not read leaves no name)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/plan-dates.test.ts",
+          "name": "a partner or a circle the reader may not read leaves no name",
+          "expected": "Is to start together with other work"
+        }
+      ]
+    },
+    {
+      "name": "pd-pair-in-booked-time",
+      "claim": "Bookings: work that starts together never stands on a place that is booked then. Red: a booking on a machine with two places takes none.",
+      "file": "packages/postgres-provider/src/work-plan-read.ts",
+      "original": "free.push({ ...gap, places: atOnce - used })",
+      "replacement": "free.push({ ...gap, places: atOnce })",
+      "test": {
+        "files": ["test/unit/plan-dates.test.ts"],
+        "namePattern": "^(two places at once: the pair may stand side by side there, and never on one place)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/plan-dates.test.ts",
+          "name": "two places at once: the pair may stand side by side there, and never on one place",
+          "expected": "11:00"
+        }
+      ]
+    },
+    {
+      "name": "pd-booking-stays",
+      "claim": "Bookings: a partner’s own booking is its moment and is never moved. Red: it is planned as if it had none.",
+      "file": "packages/canonical-model/src/work-plan.ts",
+      "original": "    const booked = all.filter((w) => remaining(w) > 0 && firstBooked(w));",
+      "replacement": "    const booked = all.filter((w) => remaining(w) < 0 && firstBooked(w));",
+      "test": {
+        "files": ["test/unit/plan-dates.test.ts"],
+        "namePattern": "^(started work is not moved, nor is a booking; both are said)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/plan-dates.test.ts",
+          "name": "started work is not moved, nor is a booking; both are said",
+          "expected": "06-04 6"
+        }
+      ]
+    }
+  ]
+}

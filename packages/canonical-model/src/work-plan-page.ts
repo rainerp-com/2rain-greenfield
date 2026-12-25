@@ -40,12 +40,18 @@ export interface WorkPlanLine {
     readonly names: WorkPlanNames;
     /** Those that have begun already. */
     readonly begun: WorkPlanNames;
-    /** Whose day, earlier work, booking or missing hours decided. */
+    /** Whose day, earlier work or booking decided. Of a cause that lies with
+     * work the reader may not read, only that: no kind, day or hour of it. */
     readonly of: WorkPlanNames;
+    /** Who had no free hours then. */
+    readonly room: WorkPlanNames;
     /** The common time of day, such as `12:00`. */
     readonly at: string | null;
-    /** Those it does not start with after all, one of them being booked. */
+    /** Those it does not start with, one of them being booked; also every
+     * other the reader may not read, without the reason. */
     readonly apart: WorkPlanNames;
+    /** Those it does not start with because a quote never holds agreed work. */
+    readonly unheld: WorkPlanNames;
   };
   /** The records of the circle, or the partners that stop it. */
   readonly stoppedBy?: WorkPlanNames;
