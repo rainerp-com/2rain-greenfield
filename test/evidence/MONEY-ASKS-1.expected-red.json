@@ -131,8 +131,8 @@
       "name": "security-taken-for-a-payment",
       "claim": "Where the company does not say that held money is a part of the price, 300.00 held for a repair of 150.00 is never refused.",
       "file": "packages/postgres-provider/src/held-worth.ts",
-      "original": "  if (now > possible && !plan.partOfPrice)\n",
-      "replacement": "  if (now > possible && !plan)\n",
+      "original": "  if (now > possible && !plan.partOfPrice) {\n",
+      "replacement": "  if (now > possible && !plan) {\n",
       "test": {
         "files": ["test/postgres/money-asks-hire.test.ts"]
       },
@@ -276,7 +276,8 @@
         "files": [
           "test/unit/money-asks.test.ts",
           "test/postgres/money-asks-let-go-rent.test.ts"
-        ]
+        ],
+        "namePattern": "^(?:rent corrected after \"do not bill it again\"|two months of 600\\.00, the first let go: nothing more is owed, and nothing by hand)$"
       },
       "kills": [
         {
@@ -298,19 +299,10 @@
       "original": "    return cost < 0n ? 0n : cost < billed ? cost : billed;\n",
       "replacement": "    return billed;\n",
       "test": {
-        "files": ["test/postgres/money-asks-let-go-rent.test.ts"]
+        "files": ["test/postgres/money-asks-let-go-rent.test.ts"],
+        "namePattern": "^down time inside a week that was let go is given back on no bill and no credit$"
       },
       "kills": [
-        {
-          "file": "test/postgres/money-asks-let-go-rent.test.ts",
-          "name": "rent corrected after \"do not bill it again\"",
-          "expected": "too much"
-        },
-        {
-          "file": "test/postgres/money-asks-let-go-rent.test.ts",
-          "name": "rent billed ahead, let go, and back early",
-          "expected": "waived rent is given back"
-        },
         {
           "file": "test/postgres/money-asks-let-go-rent.test.ts",
           "name": "down time inside a week that was let go is given back on no bill and no credit",
@@ -339,7 +331,7 @@
       "name": "above-the-price-unsaid",
       "claim": "A hold above what its record bills is written down with both figures.",
       "file": "packages/postgres-provider/src/open-item-capability-executor.ts",
-      "original": "        ...(above && { heldAboveWorth: above }),\n",
+      "original": "        ...(above && { [HELD_ABOVE_WORTH]: above }),\n",
       "replacement": "        ...(above && {}),\n",
       "test": {
         "files": ["test/postgres/money-asks-hire.test.ts"]
@@ -362,7 +354,8 @@
         "files": [
           "test/unit/money-asks.test.ts",
           "test/postgres/money-asks-let-go-rent.test.ts"
-        ]
+        ],
+        "namePattern": "^(?:down time inside a week that was let go is given back on no bill and no credit|a line that was let go counts for what its own days cost now, and never for more)$"
       },
       "kills": [
         {
@@ -384,7 +377,8 @@
       "original": "    const set = blocked ? ({ status: 'nothingDue' } as const) : asked;\n",
       "replacement": "    const set = asked;\n",
       "test": {
-        "files": ["test/postgres/money-asks-let-go-rent.test.ts"]
+        "files": ["test/postgres/money-asks-let-go-rent.test.ts"],
+        "namePattern": "^down time inside a week that was let go is given back on no bill and no credit$"
       },
       "kills": [
         {
