@@ -302,6 +302,11 @@
           "file": "test/postgres/tax-report-rights.test.ts",
           "name": "without the engine right nothing opens",
           "expected": "a person without the ledger right read the tax report"
+        },
+        {
+          "file": "test/postgres/tax-report-rights.test.ts",
+          "name": "\"Read posted books\" opens the report of its company, and no other",
+          "expected": "the right in one company opened the report of another"
         }
       ]
     },
