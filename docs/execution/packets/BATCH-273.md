@@ -39,11 +39,15 @@ After the review: a direct delivery whose bill is void and "not to be billed aga
 | `batch-273-taxed` | tax taken back once, charged once when billed again; a deposit beside tax is not compared; income over months ends with a void that says why |
 | `money-asks-let-go-parts` (changed) | its last case expected that the 40 % is freed under a standing 60 %; by the ruling it is refused, and freed after the later bill is void |
 
+## Red, and not of this batch: the page budget
+`test/performance/page-budget.test.ts` ("SPEED-1 page budget") is green on main `96d3ec037` and red on BATCH-272 `c2bc085c4` alone, with the same figures as here: nine pages send 2 to 4 statements above their ceiling (new purchase order 27 / 23, sales order 60 / 56, home 45 / 43). Cause: SHOP-STOCK-1. `loadShellMenu` (`surface-runtime.ts`) asks `dailyStock.shown` on every page, in a role switch of its own: `RESET ROLE`, the role check, `stock_parts_shown()`, `SET LOCAL ROLE`. Statements of one page compared: these four are the whole difference. Ceilings stay; the cure (no statement of its own on a page) belongs to 272, which lands first. Nothing was changed here.
+
 ## Found on the way
 - `PROOF-2` still asserted eight answers that these pieces and 271 put right (MAKE 23, 24 and 32, REPAIR S3, S26, S30, S35, S38). Its tests and its list follow.
 - Unit parts imported a helper of MONEY-ASKS-1 that can start a database; the lock test of the architecture suite would have been red in full CI. The design stands apart now (`money-asks-design.ts`).
 - The guard of change documents (`g16-linked-reads-s2`) did not know `held-worth.ts`: it takes the sentence of the action that issued a hold, no value of the document, and figures only for who may read them all. Named, with exactly that asserted.
 - Pins of customer B: since the kind "held money" stands before "step deadline", three digests moved; compared text by text, only the order differs. `line-host` lists readers 234 and 235.
+- "Held money is a part of the price" was not in the list of parts tried in pairs. It is now (`owed.heldPrice`): 267 orders with every other part, none refused, no order changes the result.
 - `waiting-stock-booked` was red on batch 271 at `081c3616a`; 271 repaired it in the same way meanwhile.
 - `linked-paper-signed` was red in its own words: whoever may not read a printed list is refused by the database already ("unavailable"), before the paper is asked. The case has both now: the list withheld, and one figure withheld ("shows something you may not see").
 - `new-change-kind` looks for the kind that comes last; the unit test X9 counts the reads of an executor, four since batch 271.
