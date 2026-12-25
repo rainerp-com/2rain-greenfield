@@ -582,6 +582,7 @@ import type { StockTrackingSettings } from './stock-tracking-settings.js';
 import { STOCK_NUMBER_TITLE, stockNumberHref } from './stock-number-page.js';
 import {
   dailyStockPage,
+  leadsTo,
   LOT_EXPIRY_TITLE,
   lotExpiryHref,
   PICK_LIST_TITLE,
@@ -2921,24 +2922,29 @@ async function renderSurfaceRuntimeWithDataInContext(
               ...data,
               recordNoteHref: stockNumberHref(itemRecord.recordId),
             };
-          // SHOP-STOCK-1: only where it is open; a serial number has no date.
-          if (
+          // SHOP-STOCK-1: only where it leads somewhere for this reader; a
+          // serial number has no date.
+          const daily =
             note &&
             Object.entries(itemRecord.values).some(
               ([field, value]) =>
                 field.endsWith(':field.item_tracking') &&
                 String(value).endsWith(':option.item_tracking_batch'),
-            ) &&
-            (
-              await gateways.dailyStock
-                ?.shown(view as never)
-                .catch(() => undefined)
-            )?.lotExpiry
-          )
+            )
+              ? await gateways.dailyStock
+                  ?.shown(view as never)
+                  .catch(() => undefined)
+              : undefined;
+          const dates = daily?.added.find(
+            (one) =>
+              one.item === itemRecord.recordId &&
+              (!compositionScope || one.company === compositionScope),
+          );
+          if (daily?.lotExpiry && (daily.owner || dates))
             data = {
               ...data,
               recordNoteExpiry: lotExpiryHref(
-                compositionScope,
+                dates?.company ?? compositionScope,
                 itemRecord.recordId,
               ),
             };
@@ -17672,7 +17678,7 @@ function shellDocument(
     : '';
   // SHOP-STOCK-1: named only where they are open.
   const daily = loadedShellMenus.get(view)?.dailyStock;
-  const dailyStock = `${daily?.pickList ? `<a href="${escapeHtml(pickListHref())}">${PICK_LIST_TITLE}</a>` : ''}${daily?.lotExpiry ? `<a href="${escapeHtml(lotExpiryHref(null))}">${LOT_EXPIRY_TITLE}</a>` : ''}`;
+  const dailyStock = `${daily && leadsTo(daily, 'pickList') ? `<a href="${escapeHtml(pickListHref())}">${PICK_LIST_TITLE}</a>` : ''}${daily && leadsTo(daily, 'lotExpiry') ? `<a href="${escapeHtml(lotExpiryHref(null))}">${LOT_EXPIRY_TITLE}</a>` : ''}`;
   const sidebarHtml = renderSidebarNavigation(
     view,
     withoutUnusedList(view, sidebarNavigation(navigation, launcher)),

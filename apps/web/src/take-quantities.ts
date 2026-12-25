@@ -14,10 +14,10 @@ import type { RequestRuntimeView } from '../../../packages/runtime/src/request-r
 import {
   bookingsNote,
   expiryWords,
-  firstLots,
   moreNumbers,
   notFree,
   NUMBERS_WITHHELD,
+  SharedLots,
   type StockNumbersGateway,
 } from './stock-numbers.js';
 import {
@@ -200,6 +200,7 @@ export async function offerTakeQuantities(
       }))) ||
     undefined;
   const notes: string[] = [];
+  const shared = new SharedLots();
   const boxes = owed.flatMap((line) => {
     const name = `Line ${String(line.lineNumber)}${line.item ? ` · ${line.item}` : ''}`;
     const unit = line.unit === null ? '' : ` ${line.unit}`;
@@ -229,7 +230,7 @@ export async function offerTakeQuantities(
     }
     const more = moreNumbers(stock.onHand);
     const first = new Map(
-      (stock.mode === 'batch' ? firstLots(stock.onHand, line.next) : []).map(
+      (stock.mode === 'batch' ? shared.first(stock.onHand, line.next) : []).map(
         ({ number, quantity }) => [number, quantity],
       ),
     );
@@ -449,10 +450,12 @@ export async function takeQuantityProblems(
         asked,
       }))) ||
     undefined;
+  const shared = new SharedLots();
   const absent = (lineId: string, number: string, quantity: string) => {
     const here = stock?.get(lineId)?.onHand;
     return here && here !== 'withheld'
-      ? notFree([{ number, quantity }], here)
+      ? (notFree([{ number, quantity }], here) ??
+          shared.take([{ number, quantity }], here))
       : null;
   };
   for (const box of boxes) {
@@ -505,16 +508,12 @@ export async function takeQuantityProblems(
         box,
         checked.problem.charAt(0).toUpperCase() + checked.problem.slice(1),
       );
-    else if (
-      line &&
-      boxNumber(box) !== null &&
-      absent(line.lineId, boxNumber(box)!, checked.quantity)
-    )
-      problems.set(
-        box,
-        absent(line.lineId, boxNumber(box)!, checked.quantity)!,
-      );
     else if (line && boxNumber(box) !== null) {
+      const problem = absent(line.lineId, boxNumber(box)!, checked.quantity);
+      if (problem) {
+        problems.set(box, problem);
+        continue;
+      }
       const total =
         (perLine.get(line.lineId) ?? 0n) + decimalUnits(checked.quantity);
       perLine.set(line.lineId, total);

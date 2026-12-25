@@ -9,8 +9,13 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import pg from 'pg';
 
+import { pickListSaid } from '../../apps/web/src/daily-stock.js';
 import { pickListRead } from '../../packages/postgres-provider/src/pick-list-read.js';
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
+import {
+  SemanticQueryPolicyDeniedError,
+  type SemanticQueryRequestEnvelope,
+} from '../../packages/runtime/src/semantic-query-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
   managerIsOwner,
@@ -23,6 +28,7 @@ import {
   NS,
   prepareLineStockWorld,
 } from '../helpers/line-stock-world.js';
+import { lineStockMember } from '../helpers/line-stock-fixture.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -37,7 +43,9 @@ test('SHOP-STOCK-1 pick list', { timeout: 900_000 }, async (t) => {
   await withEphemeralPostgres(
     'shop-stock-pick',
     async ({ connection, pool }) => {
-      const line = await prepareLineStockWorld(connection, pool, 'shop-pick');
+      const line = await prepareLineStockWorld(connection, pool, 'shop-pick', {
+        lineStock: false,
+      });
       try {
         const { world } = line;
         const scope = {
@@ -45,10 +53,22 @@ test('SHOP-STOCK-1 pick list', { timeout: 900_000 }, async (t) => {
           environmentId: line.app.runtime.identity.environmentId,
         };
         await line.ship({
-          kind: 'addField',
-          entity: ORDERS,
-          field: { label: 'Needed by', type: 'date' },
+          kind: 'changeSet',
+          patches: [
+            {
+              kind: 'addField',
+              entity: ORDERS,
+              field: { label: 'Needed by', type: 'date' },
+            },
+            {
+              kind: 'addField',
+              entity: `${ORDERS}_lines`,
+              field: { label: 'Unit', type: 'text' },
+            },
+          ],
         });
+        await line.ship(lineStockMember({ noun: 'parts', unit: true }));
+        await line.reloadPlan();
         const page = async (
           asked?: Parameters<typeof pickListUrl>[1],
           cookie = MANAGER.headers.cookie,
@@ -75,6 +95,7 @@ test('SHOP-STOCK-1 pick list', { timeout: 900_000 }, async (t) => {
               patch: { [`${NS}field.custom_repair_order_needed_by`]: day },
             } as Record<string, ImmutableJsonValue>),
           );
+        let paint = '';
         const DAY = '2027-05-04';
         const bolt = await line.stockItem('BOLT', '6');
         const van = (await world.read('location', line.van)).values;
@@ -190,7 +211,7 @@ test('SHOP-STOCK-1 pick list', { timeout: 900_000 }, async (t) => {
           'lots with a date: the one that ends first, once',
           async () => {
             await openDailyStock(pool, scope, ['lotExpiry']);
-            const paint = await itemsOf(line)('batch', 'PAINT');
+            paint = await itemsOf(line)('batch', 'PAINT');
             await comesIn(world, paint, line.van, [
               ['Y', '8'],
               ['X', '5'],
@@ -259,55 +280,139 @@ test('SHOP-STOCK-1 pick list', { timeout: 900_000 }, async (t) => {
             );
           },
         );
+        /** The list as somebody without the right to one of the lists. */
+        const without = async (denied: string, day: string) => {
+          const runtimePool = new pg.Pool({
+            host: String(connection.host),
+            port: Number(connection.port),
+            database: String(connection.database),
+            user: 'north_star_runtime',
+          });
+          try {
+            return await line.app.runtime.entry.run(MANAGER, async (view) => {
+              const { queryGateway } = line.app.runtime;
+              const read = pickListRead(runtimePool, {
+                invoke: (
+                  ...asked: [typeof view, SemanticQueryRequestEnvelope]
+                ) =>
+                  asked[1].queryId === `${NS}query.${denied}`
+                    ? Promise.reject(
+                        new SemanticQueryPolicyDeniedError(
+                          asked[1].queryId,
+                          asked[0],
+                        ),
+                      )
+                    : queryGateway.invoke(...asked),
+                previewEligibility: (
+                  ...asked: Parameters<typeof queryGateway.previewEligibility>
+                ) =>
+                  asked[1] === `${NS}query.${denied}`
+                    ? Promise.resolve('denied')
+                    : queryGateway.previewEligibility(...asked),
+              } as never);
+              const type = (await read.types(view, COMPANY)).find(
+                ({ entityId }) => entityId === ORDERS,
+              )!;
+              const asked = {
+                type,
+                dayField: `${NS}field.custom_repair_order_needed_by`,
+                day,
+                recordIds: [],
+              };
+              // Another company's list holds nothing of this one.
+              assert.deepEqual(
+                (await read.list(view, randomUUID(), asked)).records,
+                [],
+              );
+              return read.list(view, COMPANY, asked);
+            });
+          } finally {
+            await runtimePool.end();
+          }
+        };
+        const figures = (list: Awaited<ReturnType<typeof without>>) =>
+          list.rows.map(({ take, here, short }) => [take, here, short]);
         await t.test(
           'a person who may not read reservations is not told what is here or short',
           async () => {
-            const runtimePool = new pg.Pool({
-              host: String(connection.host),
-              port: Number(connection.port),
-              database: String(connection.database),
-              user: 'north_star_runtime',
-            });
-            const list = await line.app.runtime.entry.run(
-              MANAGER,
-              async (view) => {
-                const { queryGateway } = line.app.runtime;
-                const read = pickListRead(runtimePool, {
-                  invoke: queryGateway.invoke.bind(queryGateway),
-                  previewEligibility: (
-                    ...asked: Parameters<typeof queryGateway.previewEligibility>
-                  ) =>
-                    asked[1] === `${NS}query.reservation_list`
-                      ? Promise.resolve('denied')
-                      : queryGateway.previewEligibility(...asked),
-                } as never);
-                const type = (await read.types(view, COMPANY)).find(
-                  ({ entityId }) => entityId === ORDERS,
-                )!;
-                const asked = {
-                  type,
-                  dayField: `${NS}field.custom_repair_order_needed_by`,
-                  day: DAY,
-                  recordIds: [],
-                };
-                // Another company's list holds nothing of this one.
-                assert.deepEqual(
-                  (await read.list(view, randomUUID(), asked)).records,
-                  [],
-                );
-                return read
-                  .list(view, COMPANY, asked)
-                  .finally(() => runtimePool.end());
-              },
-            );
+            const list = await without('reservation_list', DAY);
             assert.equal(list.stockWithheld, true);
+            assert.deepEqual(figures(list), [
+              ['1', null, null],
+              ['5', null, null],
+            ]);
+          },
+        );
+        await t.test(
+          'who may not see movements is told that expired stock is not taken off, and no figure',
+          async () => {
+            const list = await without('inventory_movement_list', '2027-05-06');
+            assert.deepEqual(figures(list), [
+              ['4', null, null],
+              ['3', null, null],
+            ]);
+            assert.match(
+              pickListSaid(list, ''),
+              /expired stock could not be taken off for 2 lines/u,
+            );
+            assert.doesNotMatch(pickListSaid(list, ''), /Nothing is short/u);
+            // Of an item without dates nothing can be expired.
             assert.deepEqual(
-              list.rows.map(({ take, here, short }) => [take, here, short]),
+              figures(await without('inventory_movement_list', DAY)),
               [
-                ['1', null, null],
-                ['5', null, null],
+                ['1', '1', '0'],
+                ['5', '2', '3'],
               ],
             );
+          },
+        );
+        await t.test(
+          'lines that may not be read are named with their records, never as nothing',
+          async () => {
+            const list = await without('custom_repair_order_lines_list', DAY);
+            assert.deepEqual(list.rows, []);
+            const said = pickListSaid(list, '');
+            assert.match(said, /You may not read the lines of Job 1, Job 2/u);
+            assert.doesNotMatch(said, /Nothing is to be taken/u);
+          },
+        );
+        await t.test(
+          '2 boxes of an item counted in pieces: not known, and no lot is given to them',
+          async () => {
+            const boxes = await job('Job 6', '2', paint, '2027-05-07');
+            const lineId = boxes.lineIds[0]!;
+            line.succeeded(
+              await world.invoke('custom_repair_order_lines_update', {
+                recordId: lineId,
+                expectedRevision: (
+                  await world.read('custom_repair_order_lines', lineId)
+                ).revision,
+                patch: { [`${NS}field.custom_repair_order_lines_unit`]: 'BOX' },
+              } as Record<string, ImmutableJsonValue>),
+            );
+            const that = { type: ORDERS, day: '2027-05-07' };
+            const alone = (await page(that)).html;
+            assert.deepEqual(
+              pickRows(alone).map((row) => row.slice(1)),
+              [
+                [
+                  '2 BOX',
+                  'PAINT (PAINT)',
+                  'Job 6 2027-05-07',
+                  'Not known',
+                  'Not known',
+                  'Change the line to EA first',
+                ],
+              ],
+            );
+            assert.doesNotMatch(words(alone), /Nothing is short/u);
+            // The boxes take nothing away from the line after them.
+            await job('Job 7', '5', paint, '2027-05-07');
+            assert.deepEqual(pickRows((await page(that)).html)[1]?.slice(4), [
+              '5',
+              '0',
+              '5 of X (expires 2098-01-31)',
+            ]);
           },
         );
         await t.test('taken off again: the page is gone', async () => {

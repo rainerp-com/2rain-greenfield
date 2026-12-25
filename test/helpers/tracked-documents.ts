@@ -40,15 +40,16 @@ export async function comesIn(
   itemId: string,
   location: string,
   lines: readonly (readonly [number: string, quantity: string])[],
+  /** When it came in, for stock that has to have been there before. */
+  at: string = new Date().toISOString(),
 ) {
   const recordId = randomUUID();
-  const at = new Date().toISOString();
   await world.create(
     'inventory_transaction',
     {
       actor_id: 'fixture',
       effective_at: at,
-      recorded_at: at,
+      recorded_at: new Date().toISOString(),
       reason_code: 'SETUP',
       reason_narrative: 'Opening numbers',
       source_id: recordId,

@@ -67,6 +67,11 @@
           "file": "test/postgres/shop-stock-ship.test.ts",
           "name": "an expired lot is shipped on a yes for as many, and only once",
           "expected": "The input did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/shop-stock-ship.test.ts",
+          "name": "an expired lot is thrown away without a yes",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
@@ -142,8 +147,8 @@
       "name": "ss1-expired-filled-in",
       "claim": "An expired lot is never filled in. The mutant fills it in first.",
       "file": "apps/web/src/stock-numbers.ts",
-      "original": "if (!row.expires || row.expired || left",
-      "replacement": "if (!row.expires || left",
+      "original": "if (!row.expires || row.expired || open",
+      "replacement": "if (!row.expires || open",
       "test": {
         "files": ["test/postgres/shop-stock-expiry.test.ts"]
       },
@@ -200,6 +205,11 @@
         {
           "file": "test/postgres/shop-stock-pick.test.ts",
           "name": "what is past its date is not counted as here",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/shop-stock-pick.test.ts",
+          "name": "who may not see movements is told that expired stock is not taken off, and no figure",
           "expected": "Expected values to be strictly deep-equal"
         }
       ]
@@ -291,6 +301,210 @@
           "file": "test/unit/shop-stock.test.ts",
           "name": "SHOP-STOCK-1 late: the page and the assistant say the last day possible and the way out",
           "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "ss1-lot-filled-in-twice",
+      "claim": "What one line is filled in with is not offered to the next. The mutant forgets it.",
+      "file": "apps/web/src/stock-numbers.ts",
+      "original": "      this.#use(onHand, row.number, taken);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/shop-stock-ship.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-stock-ship.test.ts",
+          "name": "two lines of one item share a lot: 4 of X, then 1 of X and 2 of Y, and that is what leaves",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ss1-lines-take-too-much",
+      "claim": "Two lines that name more of a lot than there is are refused before anything is confirmed. The mutant looks at each line alone.",
+      "file": "apps/web/src/stock-numbers.ts",
+      "original": "if (wanted > left)",
+      "replacement": "if (wanted < 0n)",
+      "test": {
+        "files": ["test/postgres/shop-stock-ship.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-stock-ship.test.ts",
+          "name": "two lines of one item share a lot: 4 of X, then 1 of X and 2 of Y, and that is what leaves",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "ss1-slip-takes-too-much",
+      "claim": "A slip for more of a lot than there is, over several lines, is never made. The mutant makes it.",
+      "file": "packages/postgres-provider/src/line-stock-draft.ts",
+      "original": "if (here < together)",
+      "replacement": "if (here < 0n)",
+      "test": {
+        "files": ["test/postgres/shop-stock-expiry.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-stock-expiry.test.ts",
+          "name": "two lines of one item share a lot: 4 of X, then 1 of X and 2 of Y, and never more than is there",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "ss1-asked-on-the-slips-day",
+      "claim": "An expired lot is asked about on the day it leaves. The mutant asks for the day the slip was prepared.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "          recordedPeriod,\n          ordered.filter(",
+      "replacement": "          businessPeriod,\n          ordered.filter(",
+      "test": {
+        "files": ["test/postgres/shop-stock-expiry.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-stock-expiry.test.ts",
+          "name": "a slip prepared while the lot was good is asked about on the day it is confirmed",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "ss1-nothing-short-unknown",
+      "claim": "\"Nothing is short\" is said only when every line is known. The mutant says it beside a line that is not.",
+      "file": "apps/web/src/daily-stock.ts",
+      "original": "      !unknown.length &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/shop-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/shop-stock.test.ts",
+          "name": "SHOP-STOCK-1 pick list: it says nothing is short, or to take, only when it knows",
+          "expected": "The input was expected to not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "ss1-nothing-to-take-unread",
+      "claim": "\"Nothing is to be taken\" is not said where something could not be read. The mutant says it.",
+      "file": "apps/web/src/daily-stock.ts",
+      "original": "? 'Nothing was found to take in what could be read.'",
+      "replacement": "? 'Nothing is to be taken.'",
+      "test": {
+        "files": ["test/unit/shop-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/shop-stock.test.ts",
+          "name": "SHOP-STOCK-1 pick list: it says nothing is short, or to take, only when it knows",
+          "expected": "The input was expected to not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "ss1-expired-not-told",
+      "claim": "Who may not see which lots are here gets no figure for an item with dates. The mutant shows the figure with expired stock in it.",
+      "file": "packages/postgres-provider/src/pick-list-read.ts",
+      "original": "if (onHand === 'withheld' && dated.has(line.item!))",
+      "replacement": "if (onHand === 'withheld' && dated.size < 0)",
+      "test": {
+        "files": ["test/postgres/shop-stock-pick.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-stock-pick.test.ts",
+          "name": "who may not see movements is told that expired stock is not taken off, and no figure",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ss1-boxes-counted-as-pieces",
+      "claim": "Boxes are not counted as pieces of a lot. The mutant names 2 of the lot for 2 boxes.",
+      "file": "packages/postgres-provider/src/pick-list-read.ts",
+      "original": "        if (!same)\n",
+      "replacement": "        if (take < 0n)\n",
+      "test": {
+        "files": ["test/postgres/shop-stock-pick.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-stock-pick.test.ts",
+          "name": "2 boxes of an item counted in pieces: not known, and no lot is given to them",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "ss1-yes-of-an-assistant",
+      "claim": "An AI employee gives neither a yes nor a date. The mutant takes it for a person.",
+      "file": "db/migrations/0304_shop_stock.sql",
+      "original": "\n      AND NOT north_star_internal.is_not_a_person(m.tenant_id,m.environment_id,m.principal_id) LIMIT 1",
+      "replacement": " LIMIT 1",
+      "test": {
+        "files": ["test/postgres/shop-stock-ship.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-stock-ship.test.ts",
+          "name": "only the owner turns it on, only who may bring stock in gives a date, and no row is rewritten",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "ss1-yes-after-a-day",
+      "claim": "A yes is over after a day. The mutant keeps it.",
+      "file": "db/migrations/0304_shop_stock.sql",
+      "original": " AND y.given_at>clock_timestamp()-interval '1 day'",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/shop-stock-ship.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-stock-ship.test.ts",
+          "name": "an expired lot is shipped on a yes for as many, and only once",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "ss1-yes-for-the-old-date",
+      "claim": "A yes to one date does not serve after the date was changed. The mutant lets it.",
+      "file": "db/migrations/0304_shop_stock.sql",
+      "original": "one.lot,one.expires_on,who)",
+      "replacement": "one.lot,y.expires_on,who)",
+      "test": {
+        "files": ["test/postgres/shop-stock-ship.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-stock-ship.test.ts",
+          "name": "an expired lot is shipped on a yes for as many, and only once",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "ss1-late-closed-day",
+      "claim": "The refusal never names a day the books are closed for. The mutant names it.",
+      "file": "packages/runtime/src/refusal-sentences.ts",
+      "original": "    openFrom ??\n    new Date(",
+      "replacement": "    new Date(",
+      "test": {
+        "files": ["test/unit/shop-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/shop-stock.test.ts",
+          "name": "SHOP-STOCK-1 late: a closed day is never named, and a slip is not told to change its date",
+          "expected": "The input did not match the regular expression"
         }
       ]
     }

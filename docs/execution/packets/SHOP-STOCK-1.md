@@ -1,6 +1,6 @@
 # SHOP-STOCK-1 — Daily stock: a pick list, stock typed in late, and an expiry date on a lot
 
-Status: BUILDING (code final; controls and gates running)
+Status: BUILDING (code final, round 2; controls and gates running)
 CI tier: pending full
 Branch `packet/SHOP-STOCK-1` from `packet/BATCH-270` at `50bda0f31`. Critical: stock, one migration (0304, the join renumbers). No permission, role, ledger role, account, tax rule, change kind or reader rung.
 
@@ -16,8 +16,8 @@ Branch `packet/SHOP-STOCK-1` from `packet/BATCH-270` at `50bda0f31`. Critical: s
 **Part 3, expiry.** Closed until `staff open-kinds lotExpiry`. The owner switches it on for one company and one item followed by lot; off again at any time, the dates stay.
 - One page, `/?lotExpiry`: what expires within a number of days (30 unless typed), expired stock first; an item's lots with a date for each.
 - A date is set by a person who may post stock documents there (the route's own right, asked again by the database); each change is a new row with the name.
-- Offered at Take and at a shipment: usable lots by date, then lots without a date, then expired ones. The boxes start filled from the dated usable lots.
-- Taking an expired lot (a shipment, a slip) is refused by the posting, on the business day of the taking, until the same person has said yes with a reason for that lot and quantity. One yes serves one posting and stays with name, reason, quantity and document. Good to the end of its date. Counts, scrap, moves and returns to the supplier are not takings.
+- Offered at Take and at a shipment, each lot once over all lines: usable lots by date, then lots without a date, then expired ones. The boxes start filled from the dated usable lots.
+- Taking an expired lot (a shipment, a slip) is refused by the posting, on the business day it is confirmed (not the day its document states), until the same person has said yes with a reason for that lot and quantity. One yes serves one posting and stays with name, reason, quantity and document. Good to the end of its date. Counts, scrap, moves and returns to the supplier are not takings.
 - An AI employee cannot give the yes.
 
 | Worked: need 7 on 10 January | X, 5, to 31 Jan | Y, 8, to 31 Mar | Z, 4, no date |

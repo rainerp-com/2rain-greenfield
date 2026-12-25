@@ -29,6 +29,8 @@ export interface StockNumbersAtPlace {
   readonly booked?: number;
   /** Bookings of this item could not be read: a booked number may be listed. */
   readonly bookingsUnknown?: true;
+  /** SHOP-STOCK-1: the item and place they are of, for lines that share them. */
+  readonly shelf?: string;
 }
 export const NO_NUMBERS_HERE: StockNumbersAtPlace = { rows: [], total: 0 };
 
@@ -268,20 +270,57 @@ export const expiryWords = (row: StockNumberOnHand): string =>
       : ` · expires ${row.expires}`
     : '';
 
-/** SHOP-STOCK-1: how much of each lot to start with: the usable lots that have
- * a date, in the order they end, up to what is needed. */
-export function firstLots(
-  onHand: StockNumbersAtPlace,
-  needed: string,
-): readonly StockNumberEntry[] {
-  let left = scaled18(plainDecimal(needed) ?? '0');
-  return onHand.rows.flatMap((row) => {
-    const free = scaled18(plainDecimal(row.free) ?? '0');
-    if (!row.expires || row.expired || left <= 0n || free <= 0n) return [];
-    const taken = free < left ? free : left;
-    left -= taken;
-    return [{ number: row.number, quantity: text18(taken) }];
-  });
+/**
+ * SHOP-STOCK-1: what is left of each lot at a place while the lines of one
+ * form are gone through in turn. Two lines of one item never get, and never
+ * take, the same goods twice.
+ */
+export class SharedLots {
+  readonly #used = new Map<string, bigint>();
+
+  #left(onHand: StockNumbersAtPlace, row: StockNumberOnHand): bigint {
+    const used = this.#used.get(`${onHand.shelf ?? ''}/${row.number}`) ?? 0n;
+    return scaled18(plainDecimal(row.free) ?? '0') - used;
+  }
+  #use(onHand: StockNumbersAtPlace, number: string, quantity: bigint): void {
+    const key = `${onHand.shelf ?? ''}/${number}`;
+    this.#used.set(key, (this.#used.get(key) ?? 0n) + quantity);
+  }
+
+  /** What a line starts with: the usable lots that have a date, in the order
+   * they end, up to what it needs and what the lines before it left. */
+  first(
+    onHand: StockNumbersAtPlace,
+    needed: string,
+  ): readonly StockNumberEntry[] {
+    let open = scaled18(plainDecimal(needed) ?? '0');
+    return onHand.rows.flatMap((row) => {
+      const left = this.#left(onHand, row);
+      if (!row.expires || row.expired || open <= 0n || left <= 0n) return [];
+      const taken = left < open ? left : open;
+      open -= taken;
+      this.#use(onHand, row.number, taken);
+      return [{ number: row.number, quantity: text18(taken) }];
+    });
+  }
+
+  /** Takes what a line names; in words when the lines together want more. */
+  take(
+    entries: readonly StockNumberEntry[],
+    onHand: StockNumbersAtPlace,
+  ): string | null {
+    for (const entry of entries) {
+      const number = canonicalStockTrackingNumber(entry.number);
+      const row = onHand.rows.find((one) => one.number === number);
+      if (!row) continue;
+      const left = this.#left(onHand, row);
+      const wanted = scaled18(entry.quantity);
+      this.#use(onHand, number, wanted);
+      if (wanted > left)
+        return `Only ${plainDecimal(row.free) ?? row.free} of ${entry.number} can be taken here, and the lines above take ${left > 0n ? `all but ${text18(left)}` : 'all'} of it.`;
+    }
+    return null;
+  }
 }
 
 function scaled18(value: string): bigint {

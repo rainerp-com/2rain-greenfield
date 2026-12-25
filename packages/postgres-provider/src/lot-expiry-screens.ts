@@ -5,7 +5,12 @@ import {
 import type { Pool } from 'pg';
 
 import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
-import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
+import {
+  SEMANTIC_QUERY_REQUEST_VERSION,
+  SemanticQueryPolicyDeniedError,
+  type SemanticQueryGateway,
+} from '../../runtime/src/semantic-query-gateway.js';
+import { getOf } from './line-stock-position-read.js';
 import { storageOf } from './charge-so-far.js';
 import {
   fulfillmentColumn,
@@ -65,6 +70,8 @@ export interface LotExpiryPage {
     readonly id: string;
     readonly label: string;
     readonly mode: 'none' | 'batch' | 'unit';
+    /** What its stock is counted in; null when the reader may not see it. */
+    readonly unit: string | null;
     readonly on: boolean;
     readonly dates: readonly {
       readonly lot: string;
@@ -106,8 +113,31 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
       throw error;
     }
   };
+  /** The unit an item's stock is counted in, as this person's own read says. */
+  const unitOf = async (
+    view: RequestRuntimeView,
+    entityId: string,
+    itemId: string,
+  ): Promise<string | null> => {
+    try {
+      const { records } = await queries.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: getOf(entityId),
+        arguments: { recordId: itemId, includeArchived: true },
+      });
+      const unit =
+        records[0]?.values[
+          `${entityId.replace(':entity.', ':field.')}_base_unit`
+        ];
+      return typeof unit === 'string' && unit ? unit : null;
+    } catch (error) {
+      if (error instanceof SemanticQueryPolicyDeniedError) return null;
+      throw error;
+    }
+  };
   const screens = {
-    /** What is open here at all, and whether the reader is the owner. */
+    /** What is open here at all, whether the reader is the owner, and what
+     * each company they work in added. */
     async shown(view: RequestRuntimeView) {
       const { rows } = await withTrustedRequestRead(
         pool,
@@ -117,8 +147,13 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
             lotExpiry: boolean;
             pickList: boolean;
             owner: boolean;
+            added: readonly {
+              readonly company: string;
+              readonly part: 'lotExpiry' | 'pickList';
+              readonly item: string | null;
+            }[];
           }>(
-            'SELECT lot_expiry AS "lotExpiry",pick_list AS "pickList",owner FROM platform.stock_parts_shown()',
+            'SELECT lot_expiry AS "lotExpiry",pick_list AS "pickList",owner,added FROM platform.stock_parts_shown()',
           ),
       );
       return rows[0]!;
@@ -336,6 +371,7 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
               mode:
                 (await numbers.modes(view, [asked.itemId])).get(asked.itemId) ??
                 'none',
+              unit: await unitOf(view, `${ns}:entity.item`, asked.itemId),
               on: items.has(asked.itemId),
               dates: dates.map((d) => ({ ...d, at: d.at.toISOString() })),
               yeses: yeses.map((y) => ({ ...y, at: y.at.toISOString() })),

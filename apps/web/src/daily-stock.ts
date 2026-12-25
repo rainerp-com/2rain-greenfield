@@ -26,7 +26,19 @@ export interface DailyStockShown {
   readonly lotExpiry: boolean;
   readonly pickList: boolean;
   readonly owner: boolean;
+  /** What each company the reader works in has added. */
+  readonly added: readonly {
+    readonly company: string;
+    readonly part: 'lotExpiry' | 'pickList';
+    readonly item: string | null;
+  }[];
 }
+/** Whether a menu may name the page: it leads somewhere for this reader. */
+export const leadsTo = (
+  shown: DailyStockShown,
+  part: 'lotExpiry' | 'pickList',
+): boolean =>
+  shown[part] && (shown.owner || shown.added.some((one) => one.part === part));
 export interface DailyStockGateway {
   shown(view: never): Promise<DailyStockShown>;
   parts(
@@ -100,6 +112,7 @@ interface LotExpiryView {
     readonly id: string;
     readonly label: string;
     readonly mode: 'none' | 'batch' | 'unit';
+    readonly unit: string | null;
     readonly on: boolean;
     readonly dates: readonly {
       readonly lot: string;
@@ -146,9 +159,15 @@ export interface PickListView {
     readonly short: string | null;
     readonly lots: string | null;
     readonly from: string | null;
+    readonly held: { readonly until: string | null } | null;
+    readonly unknown: 'expired' | 'unit' | 'place' | null;
   }[];
   readonly stockWithheld: boolean;
-  readonly unread: readonly string[];
+  readonly unread: readonly {
+    readonly what: 'lines' | 'bookings';
+    readonly denied: boolean;
+    readonly names: readonly string[];
+  }[];
 }
 
 export type DailyStockPage =
@@ -214,13 +233,20 @@ export async function dailyStockPage(
   const expiry = url.searchParams.has(LOT_EXPIRY_PARAMETER);
   const shown = await context.gateway.shown(view);
   if (!(expiry ? shown.lotExpiry : shown.pickList)) return { kind: 'absent' };
+  // Who is not the owner sees only the companies that added it, whichever
+  // comes first; the owner sees them all, to add it.
+  const part = expiry ? 'lotExpiry' : 'pickList';
+  const adds = (id: string) =>
+    shown.added.some((one) => one.company === id && one.part === part);
+  const companies = context.companies.filter(
+    ({ id }) => shown.owner || adds(id),
+  );
   const asked = url.searchParams.get('company');
-  const company = context.companies.find(({ id }) => id === asked)
-    ? asked!
-    : asked
-      ? null
-      : (context.companies[0]?.id ?? null);
+  const company = asked
+    ? companies.find(({ id }) => id === asked)?.id
+    : (companies.find(({ id }) => adds(id)) ?? companies[0])?.id;
   if (!company) return { kind: 'absent' };
+  context = { ...context, companies };
   return expiry
     ? expiryPage(view, url, context, form, shown, company)
     : pickPage(view, url, context, form, shown, company);
@@ -335,7 +361,7 @@ async function expiryPage(
     ? `<section class="panel" data-lot-allow><h2>Take an expired lot</h2><p>An expired lot is not shipped or taken until you say yes here. Your yes is for one shipment or slip that you confirm yourself within a day, and stays on this page with your name.</p>${expired
         .map(
           (lot) =>
-            `<form method="post" data-lot-yes="${h(lot.lot)}">${hidden({ act: 'allow', lot: lot.lot, shown: lot.expires! })}<p><strong>Lot ${h(lot.lot)}</strong>, expired ${h(lot.expires!)}</p><label>How many <input name="quantity" inputmode="decimal" autocomplete="off" required></label> <label>Why <input name="reason" minlength="3" maxlength="300" autocomplete="off" required></label> <button type="submit">Yes, I take it although it is expired</button></form>`,
+            `<form method="post" data-lot-yes="${h(lot.lot)}">${hidden({ act: 'allow', lot: lot.lot, shown: lot.expires! })}<p><strong>Lot ${h(lot.lot)}</strong>, expired ${h(lot.expires!)}</p><label>How many${item.unit ? ` ${h(item.unit)}` : ' (in its own unit)'} <input name="quantity" inputmode="decimal" autocomplete="off" required></label> <label>Why <input name="reason" minlength="3" maxlength="300" autocomplete="off" required></label> <button type="submit">Yes, I take it although it is expired</button></form>`,
         )
         .join('')}</section>`
     : '';
@@ -372,6 +398,75 @@ async function expiryPage(
     }</p>${item.mode === 'batch' || item.on ? switchForm : ''}</section>${dates}${allow}${yeses}${history}<p class="panel"><a href="${h(lotExpiryHref(company))}">Everything that expires soon</a></p>`,
     problem === null ? 200 : 422,
   );
+}
+
+const atTime = (instant: string) =>
+  `${instant.slice(0, 16).replace('T', ' ')} UTC`;
+/** A unit that is only held may lapse: it is not said to be booked. */
+const bookedWords = (
+  from: string,
+  held: { readonly until: string | null } | null,
+) =>
+  held
+    ? `Only held${held.until ? ` until ${atTime(held.until)}` : ''}, not confirmed; from ${atTime(from)}`
+    : `Booked from ${atTime(from)}`;
+const some = (names: readonly string[]) =>
+  names.length > 5
+    ? `${names.slice(0, 5).join(', ')} and ${String(names.length - 5)} more`
+    : names.join(', ');
+
+/** The head of the list. It says "nothing" only of what was read and known. */
+export function pickListSaid(list: PickListView, which: string): string {
+  const count = (n: number, one: string, many: string) =>
+    `${String(n)} ${n === 1 ? one : many}`;
+  const lines = list.rows.filter((row) => row.from === null);
+  const short = lines.filter((row) => row.short !== null && row.short !== '0');
+  const unknown = lines.filter((row) => row.short === null);
+  const because = (why: 'expired' | 'unit' | 'place') =>
+    unknown.filter((row) => row.unknown === why).length;
+  const quiet = list.records.filter(
+    (record) =>
+      !list.rows.some((row) => row.record.recordId === record.recordId),
+  ).length;
+  const sorted = because('expired');
+  return [
+    `${count(list.records.length, 'record', 'records')}${which}.`,
+    short.length && `${count(short.length, 'line is', 'lines are')} short.`,
+    unknown.length &&
+      `Of ${count(unknown.length, 'line', 'lines')} it is not known whether anything is short.`,
+    lines.length &&
+      !short.length &&
+      !unknown.length &&
+      !list.unread.length &&
+      'Nothing is short.',
+    !list.rows.length &&
+      (list.unread.length
+        ? 'Nothing was found to take in what could be read.'
+        : 'Nothing is to be taken.'),
+    quiet &&
+      list.rows.length &&
+      !list.unread.length &&
+      `${count(quiet, 'of them has', 'of them have')} nothing to take.`,
+    list.more &&
+      'There are more records than this list reads; choose a day to see the others.',
+    list.stockWithheld && 'What is here and what is short is not shown to you.',
+    sorted &&
+      `You may not see stock movements, so expired stock could not be taken off for ${count(sorted, 'line', 'lines')}.`,
+    because('unit') &&
+      `${count(because('unit'), 'line is', 'lines are')} in another unit than the product is counted in.`,
+    because('place') &&
+      `${count(because('place'), 'line names', 'lines name')} no place to take from.`,
+    lines.length &&
+      !list.stockWithheld &&
+      'Short counts only the records on this list, in the order of their day and name.',
+    ...list.unread.map(({ what, denied, names }) =>
+      denied
+        ? `You may not read the ${what} of ${some(names)}, so what they need is not on this list.`
+        : `The ${what} of ${some(names)} could not be read, so what they need may be missing. Open this list again.`,
+    ),
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 async function pickPage(
@@ -447,43 +542,21 @@ async function pickPage(
           rows
             .map(
               (row) =>
-                `<tr data-pick-for="${h(row.record.name)}">${number(`${h(row.take)}${row.unit ? ` ${h(row.unit)}` : ''}`)}<td>${h(row.what)}</td><td>${link(row.record)}${row.record.day ? ` <small>${h(row.record.day)}</small>` : ''}</td>${number(h(row.here ?? (row.from ? '' : 'Not known')))}${number(row.short === null ? (row.from ? '' : 'Not known') : row.short === '0' ? '0' : `<strong data-pick-short>${h(row.short)}</strong>`)}<td>${h(row.lots ?? (row.from ? `Booked from ${row.from.slice(0, 16).replace('T', ' ')} UTC` : ''))}</td><td aria-label="Tick by hand">☐</td></tr>`,
+                `<tr data-pick-for="${h(row.record.name)}">${number(`${h(row.take)}${row.unit ? ` ${h(row.unit)}` : ''}`)}<td>${h(row.what)}</td><td>${link(row.record)}${row.record.day ? ` <small>${h(row.record.day)}</small>` : ''}</td>${number(h(row.here ?? (row.from ? '' : 'Not known')))}${number(row.short === null ? (row.from ? '' : 'Not known') : row.short === '0' ? '0' : `<strong data-pick-short>${h(row.short)}</strong>`)}<td>${h(row.lots ?? (row.from ? bookedWords(row.from, row.held) : ''))}</td><td aria-label="Tick by hand">☐</td></tr>`,
             )
             .join(''),
         )}</section>`,
     )
     .join('');
-  const short = list.rows.filter(
-    (row) => row.short !== null && row.short !== '0',
-  ).length;
-  const quiet = list.records.filter(
-    (record) =>
-      !list.rows.some((row) => row.record.recordId === record.recordId),
-  ).length;
-  const said = [
-    `${String(list.records.length)} ${list.records.length === 1 ? 'record' : 'records'}${ticked.length ? ' you ticked' : day ? ` with ${dayField!.label} ${day}` : ', all that are open'}.`,
-    list.rows.length
-      ? short
-        ? `${String(short)} ${short === 1 ? 'line is' : 'lines are'} short.`
-        : list.stockWithheld
-          ? ''
-          : 'Nothing is short.'
-      : 'Nothing is to be taken.',
-    quiet && list.rows.length
-      ? `${String(quiet)} of them ${quiet === 1 ? 'has' : 'have'} nothing to take.`
-      : '',
-    list.more
-      ? `There are more than ${String(list.records.length)}; choose a day to see the others.`
-      : '',
-    list.stockWithheld
-      ? 'What is here and what is short is not shown to you.'
-      : 'Short counts only the records on this list, in the order of their day and name.',
-    ...list.unread.map(
-      (what) =>
-        `${what.charAt(0).toUpperCase()}${what.slice(1)} could not be read, so this list may be missing something.`,
-    ),
-  ].filter(Boolean);
-  const facts = `<p class="${print ? 'print-note' : 'panel'}" data-pick-said>${h(said.join(' '))}</p>`;
+  const said = pickListSaid(
+    list,
+    ticked.length
+      ? ' you ticked'
+      : day
+        ? ` with ${dayField!.label} ${day}`
+        : ', all that are open',
+  );
+  const facts = `<p class="${print ? 'print-note' : 'panel'}" data-pick-said>${h(said)}</p>`;
   if (print)
     return {
       kind: 'page',

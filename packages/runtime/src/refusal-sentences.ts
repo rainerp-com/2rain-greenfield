@@ -551,8 +551,9 @@ export interface RefusalContext {
 
 /**
  * SHOP-STOCK-1: stock dated further back than its company allows. The posting
- * names the day typed, the day it was typed on and the limit; the sentence says
- * them with the last day possible and the two ways out.
+ * names the day typed, the day it was typed on, the limit and, where the books
+ * are closed for the day the limit gives, the first open one; the sentence says
+ * the last day possible and a way out that fits a typed day or a slip.
  */
 export function lateStockSentence(error: unknown): string | null {
   let refusal = error as {
@@ -566,21 +567,28 @@ export function lateStockSentence(error: unknown): string | null {
     refusal = (refusal.cause ?? null) as typeof refusal;
   }
   if (refusal?.code !== 'INVENTORY_BACKDATE_LIMIT_EXCEEDED') return null;
-  const { effectivePeriod, recordedPeriod } = refusal.details ?? {};
+  const { effectivePeriod, recordedPeriod, openFrom, prepared } =
+    refusal.details ?? {};
   const days = /exceeds the (\d+) day backdate window$/u.exec(
     refusal.message,
   )?.[1];
   const today = Date.parse(`${recordedPeriod ?? ''}T00:00:00Z`);
   if (!effectivePeriod || days === undefined || !Number.isFinite(today))
     return null;
-  const last = new Date(today - Number(days) * 86_400_000)
-    .toISOString()
-    .slice(0, 10);
+  const limit = `at most ${days} ${days === '1' ? 'day' : 'days'} late`;
+  // Nobody types the day of a prepared slip.
+  if (prepared)
+    return `This was prepared on ${effectivePeriod}, and stock can be taken or put back ${limit}, so it can no longer be confirmed. Nothing was changed. Discard it and prepare it again today.`;
   const count =
     'If only the quantity on hand has to be right, enter a stock count today.';
+  if (openFrom && recordedPeriod && openFrom > recordedPeriod)
+    return `Stock can be entered ${limit}, and this is for ${effectivePeriod}. The books are closed for every day that is possible today. Nothing was changed. Reopen the period first.`;
+  const last =
+    openFrom ??
+    new Date(today - Number(days) * 86_400_000).toISOString().slice(0, 10);
   return days === '0'
     ? `This company does not take stock entries for an earlier day, and this one is for ${effectivePeriod}. Nothing was changed. Date it today (${last}) and write the real day in its note. ${count}`
-    : `Stock can be entered at most ${days} ${days === '1' ? 'day' : 'days'} late, and this is for ${effectivePeriod}. The last day possible today is ${last}. Nothing was changed. Date it ${last} or later and write the real day in its note. ${count}`;
+    : `Stock can be entered ${limit}, and this is for ${effectivePeriod}. The last day possible today is ${last}${openFrom ? ', because the books are closed before it' : ''}. Nothing was changed. Date it ${last} or later and write the real day in its note. ${count}`;
 }
 
 /**

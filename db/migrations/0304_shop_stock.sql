@@ -5,8 +5,8 @@
 -- Opened, each company still has neither: the owner seat adds the list for a company, and the date for one item
 -- of one company. Another company that shares the item keeps every figure, offer and refusal.
 --
--- Good to the end of its date. A shipment or a slip that takes an expired lot is refused by the posting until the
--- person who takes it has said yes, for that lot, date and quantity, with a reason. One yes serves one posting.
+-- Good to the end of its date. A shipment or a slip that takes an expired lot is refused by the posting, on the
+-- business day it is confirmed (never on an earlier day the document states), until the person who takes it has said yes, for that lot, date and quantity, with a reason. One yes serves one posting.
 -- No role, permission or table grant. Every table is append-only: the newest row counts, the others are history.
 CREATE TABLE platform.stock_part_switches (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL,
@@ -63,14 +63,14 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   SELECT coalesce(named=ANY(north_star_internal.staff_open_change_kinds(north_star_internal.trusted_tenant_id(),
     north_star_internal.trusted_environment_id())),false)
 $$;
--- Who asks: a person, never an AI employee, with a role in the company.
+-- Who asks: a person (0245: no AI employee, robot or automation) with a role in the company.
 CREATE FUNCTION north_star_internal.stock_part_person(c uuid) RETURNS uuid
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   SELECT m.principal_id FROM platform.current_policy_memberships m JOIN platform.current_policy_roles ro USING (tenant_id,environment_id,role_id)
     WHERE (m.tenant_id,m.environment_id,m.principal_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),
         nullif(current_setting('north_star.principal_id',true),'')::uuid)
       AND m.revoked_at IS NULL AND ro.revoked_at IS NULL AND (m.legal_entity_id IS NULL OR m.legal_entity_id=c)
-      AND NOT coalesce(platform.is_ai_employee(m.tenant_id,m.environment_id,m.principal_id),false) LIMIT 1
+      AND NOT north_star_internal.is_not_a_person(m.tenant_id,m.environment_id,m.principal_id) LIMIT 1
 $$;
 -- The parts a company added: the pick list, and each item whose lots have a date.
 CREATE FUNCTION platform.stock_parts_on(c uuid) RETURNS TABLE(part text,item_id uuid)
@@ -80,10 +80,15 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
       ORDER BY x.part,x.item_id,x.change_no DESC) s
     WHERE s.turned_on AND north_star_internal.stock_part_open(s.part)
 $$;
--- What the pages may show at all: open here, and whether the reader holds the owner seat (0244).
-CREATE FUNCTION platform.stock_parts_shown() RETURNS TABLE(lot_expiry boolean,pick_list boolean,owner boolean)
+-- What the pages may show at all: open here, whether the reader holds the owner seat (0244), and what each
+-- company the reader works in has added, so that no menu leads to a page that is not there.
+CREATE FUNCTION platform.stock_parts_shown() RETURNS TABLE(lot_expiry boolean,pick_list boolean,owner boolean,added jsonb)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-  SELECT north_star_internal.stock_part_open('lotExpiry'),north_star_internal.stock_part_open('pickList'),platform.stock_tracking_owner()
+  SELECT north_star_internal.stock_part_open('lotExpiry'),north_star_internal.stock_part_open('pickList'),platform.stock_tracking_owner(),
+    coalesce((SELECT jsonb_agg(jsonb_build_object('company',c.company_id,'part',p.part,'item',p.item_id) ORDER BY c.company_id,p.part,p.item_id)
+      FROM (SELECT DISTINCT x.company_id FROM platform.stock_part_switches x WHERE (x.tenant_id,x.environment_id)=
+        (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())) c
+      CROSS JOIN LATERAL platform.stock_parts_on(c.company_id) p WHERE north_star_internal.stock_part_person(c.company_id) IS NOT NULL),'[]')
 $$;
 CREATE FUNCTION platform.stock_part_set(c uuid,named text,item uuid,turn_on boolean) RETURNS void
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
@@ -169,7 +174,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
       AND north_star_internal.stock_part_open('lotExpiry') AND north_star_internal.stock_part_person(c) IS NOT NULL
     ORDER BY d.change_no DESC LIMIT 100
 $$;
--- Asked by the posting for what a shipment or a slip takes, under the item's row lock, on its business day.
+-- Asked by the posting for what a shipment or a slip takes, under the item's row lock, on the business day it is
+-- confirmed: a slip prepared before the date was over is asked about all the same.
 CREATE FUNCTION north_star_internal.stock_expired_take(c uuid,kind text,source text,on_day date,lines jsonb) RETURNS void
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE one record; yes uuid; who uuid:=north_star_internal.stock_part_person(c); BEGIN
@@ -186,14 +192,21 @@ DECLARE one record; yes uuid; who uuid:=north_star_internal.stock_part_person(c)
     INSERT INTO platform.stock_expired_taken(tenant_id,environment_id,yes_id,source_type,source_id,quantity,business_day)
       VALUES(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),yes,kind,source,one.taken,on_day); END LOOP; END $$;
 
-REVOKE ALL ON FUNCTION north_star_internal.stock_part_row_kept(),north_star_internal.stock_part_open(text),
+-- The last day the books of a company that keeps its stock there are closed for; NULL: none.
+CREATE FUNCTION north_star_internal.stock_books_closed_through(c uuid) RETURNS date
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT l.closed_through FROM platform.ledger_companies l JOIN platform.stock_accounting_companies b USING (tenant_id,environment_id,company_id)
+    WHERE (l.tenant_id,l.environment_id,l.company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c)
+$$;
+
+REVOKE ALL ON FUNCTION north_star_internal.stock_books_closed_through(uuid),north_star_internal.stock_part_row_kept(),north_star_internal.stock_part_open(text),
   north_star_internal.stock_part_person(uuid),platform.stock_parts_on(uuid),platform.stock_parts_shown(),
   platform.stock_part_set(uuid,text,uuid,boolean),north_star_internal.stock_lot_dates_of(uuid,uuid[],date),
   north_star_internal.stock_lot_date_permitted(uuid,uuid),platform.stock_lot_date_allowed(uuid),
   platform.stock_lot_date_set(uuid,uuid,text,date),platform.stock_expired_allow(uuid,uuid,text,date,numeric,text),
   platform.stock_expired_yeses(uuid,uuid),platform.stock_lot_date_changes(uuid,uuid),north_star_internal.stock_expired_take(uuid,text,text,date,jsonb) FROM PUBLIC;
 -- The page's reads of stock run as the module role, and so does the posting.
-GRANT EXECUTE ON FUNCTION north_star_internal.stock_lot_dates_of(uuid,uuid[],date),
+GRANT EXECUTE ON FUNCTION north_star_internal.stock_books_closed_through(uuid),north_star_internal.stock_lot_dates_of(uuid,uuid[],date),
   north_star_internal.stock_expired_take(uuid,text,text,date,jsonb) TO north_star_module_runtime;
 GRANT EXECUTE ON FUNCTION platform.stock_parts_on(uuid),platform.stock_parts_shown(),platform.stock_part_set(uuid,text,uuid,boolean),
   platform.stock_lot_date_allowed(uuid),platform.stock_lot_date_set(uuid,uuid,text,date),

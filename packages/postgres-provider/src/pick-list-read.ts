@@ -24,6 +24,7 @@ import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operatio
 import {
   registeredSemanticQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
+  SemanticQueryPolicyDeniedError,
   type SemanticQueryGateway,
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
@@ -48,15 +49,19 @@ import {
   inBatches,
   queryOf,
 } from './line-stock-position-read.js';
+import { ModuleRuntimeInterpreterError } from './module-runtime-interpreter.js';
 import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
+import { datedItems } from './stock-lot-expiry.js';
 import { moduleRead, stockNumbersRead } from './stock-numbers-read.js';
 
 type Row = Record<string, unknown>;
 type Entity = StorageTargetPayloadV1['entities'][number];
 type Bound = ReturnType<typeof frozenLineStockBindings>[number];
 
-/** Records one list reads; the page says when there are more. */
+/** Records one list shows; the page says when there are more. */
 export const PICK_RECORDS = 60;
+/** Records one list looks at to find them: the reader may not open some. */
+const LOOKED_AT = 5 * PICK_RECORDS;
 
 export interface PickType {
   readonly entityId: string;
@@ -87,6 +92,10 @@ export interface PickRow {
   readonly lots: string | null;
   /** Of a booked unit: when it is to go out. */
   readonly from: string | null;
+  /** Of a unit that is held and not confirmed: until when, where it is said. */
+  readonly held: { readonly until: string | null } | null;
+  /** Why what is here is not known, though the person may read stock. */
+  readonly unknown: 'expired' | 'unit' | 'place' | null;
 }
 export interface PickList {
   readonly records: readonly PickRecord[];
@@ -95,8 +104,13 @@ export interface PickList {
   readonly rows: readonly PickRow[];
   /** Held and free are not shown to this person. */
   readonly stockWithheld: boolean;
-  /** Records whose lines, or whose bookings, could not be read as this person. */
-  readonly unread: readonly string[];
+  /** What could not be read as this person, by record: the list may miss it. */
+  readonly unread: readonly {
+    readonly what: 'lines' | 'bookings';
+    /** Policy keeps it from this person; else the read itself failed. */
+    readonly denied: boolean;
+    readonly names: readonly string[];
+  }[];
 }
 
 const surfacesOf = (view: RequestRuntimeView) =>
@@ -233,6 +247,12 @@ function endedOf(view: RequestRuntimeView, entityId: string) {
       }
     : null;
 }
+
+/** Refused, or in no company of theirs: the record is not theirs to know. */
+const notTheirs = (error: unknown): boolean =>
+  error instanceof SemanticQueryPolicyDeniedError ||
+  (error instanceof ModuleRuntimeInterpreterError &&
+    error.code === 'MODULE_LEGAL_ENTITY_READ_SCOPE_NOT_FOUND');
 
 const least = (a: bigint, b: bigint) => (a < b ? a : b);
 
@@ -377,34 +397,53 @@ export function pickListRead(pool: Pool, queries: SemanticQueryGateway) {
               AND (cardinality($2::uuid[])=0 OR ${storage.id(host)}=ANY($2::uuid[]))
               ${ended ? `AND ${storage.column(host, ended.field)}::text<>ALL($4::text[])` : 'AND $4::text[] IS NOT NULL'}) r
             WHERE $3::text IS NULL OR r.day=$3
-            ORDER BY r.day NULLS LAST,r.name,r.id LIMIT ${String(PICK_RECORDS + 1)}`,
+            ORDER BY r.day NULLS LAST,r.name,r.id LIMIT ${String(LOOKED_AT)}`,
           [company, asked.recordIds, asked.day, ended?.states ?? []],
         ),
       );
-      const records = (
-        await inBatches(hosts.slice(0, PICK_RECORDS), async ({ id, day }) => {
-          const row = await get(view, company, getOf(entityId), id).catch(
-            () => null,
-          );
-          // A record this person may not open is left out, and so is one whose
-          // day they may not see where the day chose it.
-          const hidden =
-            asked.dayField !== null &&
-            row?.withheldFieldIds?.includes(asked.dayField);
-          if (!row || (hidden && asked.day !== null)) return [];
-          const name = row.values[fieldOf(entityId, 'name')];
-          return [
-            {
-              entityId,
-              recordId: id,
-              name: typeof name === 'string' && name ? name : 'Record',
-              day: hidden ? null : day,
-            },
-          ];
-        })
-      ).flat();
+      // The reader's own right to each record is asked before any is counted.
+      const open: PickRecord[] = [];
+      for (
+        let at = 0;
+        at < hosts.length && open.length <= PICK_RECORDS;
+        at += PICK_RECORDS
+      )
+        open.push(
+          ...(
+            await inBatches(
+              hosts.slice(at, at + PICK_RECORDS),
+              async ({ id, day }) => {
+                const row = await get(view, company, getOf(entityId), id).catch(
+                  (error: unknown) => {
+                    // Any other failure is the page's: a record is never left
+                    // out without a word because a read broke.
+                    if (notTheirs(error)) return null;
+                    throw error;
+                  },
+                );
+                // One whose day they may not see is left out where the day
+                // chose it.
+                const hidden =
+                  asked.dayField !== null &&
+                  row?.withheldFieldIds?.includes(asked.dayField);
+                if (!row || (hidden && asked.day !== null)) return [];
+                const name = row.values[fieldOf(entityId, 'name')];
+                return [
+                  {
+                    entityId,
+                    recordId: id,
+                    name: typeof name === 'string' && name ? name : 'Record',
+                    day: hidden ? null : day,
+                  },
+                ];
+              },
+            )
+          ).flat(),
+        );
+      const records = open.slice(0, PICK_RECORDS);
       const of = new Map(records.map((record) => [record.recordId, record]));
-      const unread: string[] = [];
+      const unread: PickList['unread'][number][] = [];
+      const everyName = records.map(({ name }) => name);
       const ns = entityId.split(':')[0]!;
       const rows: PickRow[] = [];
       const placeNames = new Map<string, string>();
@@ -438,7 +477,7 @@ export function pickListRead(pool: Pool, queries: SemanticQueryGateway) {
       for (const bound of records.length ? boundsOf(view, entityId) : []) {
         const { operationId, binding } = bound;
         if (!(await mayRead(view, company, lineReads(view, bound)))) {
-          unread.push('lines');
+          unread.push({ what: 'lines', denied: true, names: everyName });
           continue;
         }
         const takeIn = binding.host.takeIn;
@@ -579,6 +618,11 @@ export function pickListRead(pool: Pool, queries: SemanticQueryGateway) {
           wanted.flatMap(({ line }) => (line.item ? [line.item] : [])),
         ),
       ]);
+      const dated = modes.size
+        ? await datedItems(pool, view, company)
+        : new Set<string>();
+      /** Places where expired stock could not be told from good stock. */
+      const unsorted = new Set<string>();
       /** What is left of each dated lot at a place, first to end first. */
       const lots = new Map<
         string,
@@ -612,6 +656,8 @@ export function pickListRead(pool: Pool, queries: SemanticQueryGateway) {
                     : [],
                 ),
           );
+          if (onHand === 'withheld' && dated.has(line.item!))
+            unsorted.add(shelf);
           // What is past its date is not stock to plan with.
           if (free && onHand !== 'withheld' && onHand.expired)
             free.set(
@@ -619,10 +665,10 @@ export function pickListRead(pool: Pool, queries: SemanticQueryGateway) {
               (free.get(shelf) ?? 0n) - decimalUnits(onHand.expired),
             );
         }
-        // Counted in the item's own unit; another one is converted by Take.
+        // Counted in the item's own unit; Take refuses a line in another one.
         const same = line.unit === null || line.unit === line.baseUnit;
         let here: bigint | null = null;
-        if (free && shelf && same) {
+        if (free && shelf && same && !unsorted.has(shelf)) {
           const mine = least(take, held.get(line.id) ?? 0n);
           const left = free.get(shelf) ?? 0n;
           const given = least(take - mine, left > 0n ? left : 0n);
@@ -630,7 +676,9 @@ export function pickListRead(pool: Pool, queries: SemanticQueryGateway) {
           here = mine + given;
         }
         let first: string | null = null;
-        if (mode !== 'none' && shelf) {
+        if (!same)
+          first = `Change the line to ${line.baseUnit ?? 'its unit'} first`;
+        else if (mode !== 'none' && shelf) {
           let need = take;
           const named: string[] = [];
           for (const lot of lots.get(shelf)!) {
@@ -665,6 +713,14 @@ export function pickListRead(pool: Pool, queries: SemanticQueryGateway) {
           short: here === null ? null : unitsDecimal(take - here),
           lots: first,
           from: null,
+          held: null,
+          unknown: !shelf
+            ? 'place'
+            : !same
+              ? 'unit'
+              : unsorted.has(shelf)
+                ? 'expired'
+                : null,
         });
       }
 
@@ -673,7 +729,7 @@ export function pickListRead(pool: Pool, queries: SemanticQueryGateway) {
       const usage = slots && usageOf(view, entityId);
       if (usage && records.length) {
         if (!(await mayRead(view, company, [usage.queryId])))
-          unread.push('bookings');
+          unread.push({ what: 'bookings', denied: true, names: everyName });
         else
           await inBatches(records, async (record) => {
             const row = await get(
@@ -687,7 +743,11 @@ export function pickListRead(pool: Pool, queries: SemanticQueryGateway) {
               row?.values[usage.field],
             );
             if (!live.success) {
-              unread.push(`the bookings of ${record.name}`);
+              unread.push({
+                what: 'bookings',
+                denied: false,
+                names: [record.name],
+              });
               return;
             }
             for (const booking of live.data.bookings) {
@@ -729,13 +789,16 @@ export function pickListRead(pool: Pool, queries: SemanticQueryGateway) {
                 short: null,
                 lots: null,
                 from: booking.agreed.start,
+                held:
+                  booking.state === 'hold' ? { until: booking.deadline } : null,
+                unknown: null,
               });
             }
           });
       }
       return {
         records,
-        more: hosts.length > PICK_RECORDS,
+        more: open.length > PICK_RECORDS || hosts.length === LOOKED_AT,
         rows: rows.toSorted(
           (a, b) =>
             Number(a.place === null) - Number(b.place === null) ||

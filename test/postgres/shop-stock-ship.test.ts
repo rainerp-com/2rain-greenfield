@@ -26,7 +26,7 @@ test('SHOP-STOCK-1 ship', { timeout: 600_000 }, async (t) => {
       tenantId: f.app.runtime.identity.tenantId,
       environmentId: f.app.runtime.identity.environmentId,
     };
-    await managerIsOwner(f as never, f.pool, scope);
+    const manager = await managerIsOwner(f as never, f.pool, scope);
     const paint = await w.item('batch', 'Paint');
     const adjust = async (lots: readonly (readonly [string, string])[]) => {
       const recordId = randomUUID();
@@ -152,6 +152,62 @@ test('SHOP-STOCK-1 ship', { timeout: 600_000 }, async (t) => {
       );
     });
 
+    await t.test(
+      'two lines of one item share a lot: 4 of X, then 1 of X and 2 of Y, and that is what leaves',
+      async () => {
+        const sale = await w.sell([
+          [paint, '4'],
+          [paint, '3'],
+        ]);
+        const [first, second] = sale.lines as [string, string];
+        const at = w.salesPage(sale.orderId);
+        const press = (lots: Record<string, string>) =>
+          w.task(at, 'ship_lines', {
+            ship_lines_location: f.location,
+            ship_lines_reference_kind: `${ns}:option.shipment_shipping_reference_kind_tracking`,
+            ship_lines_reference: 'TRK-1',
+            [`ship_lines_quantity@${first}`]: '4',
+            [`ship_lines_quantity@${second}`]: '3',
+            ...Object.fromEntries(
+              Object.entries(lots).map(([name, amount]) => [
+                `ship_lines_numbers@${name}`,
+                amount,
+              ]),
+            ),
+          });
+        const { review } = await press({});
+        assert.deepEqual(
+          [starts(review, first), starts(review, second)],
+          [
+            ['4', ''],
+            ['1', '2'],
+          ],
+        );
+        // By hand, more of X than there is: said before anything is confirmed.
+        const over = await press({
+          [`${first}~X`]: '4',
+          [`${second}~X`]: '3',
+        });
+        assert.match(
+          words(over.review),
+          /Only 5 of X can be taken here, and the lines above take all but 1 of it/u,
+        );
+        assert.doesNotMatch(over.review, /name="preparedId"/u);
+        await (
+          await press({
+            [`${first}~X`]: '4',
+            [`${second}~X`]: '1',
+            [`${second}~Y`]: '2',
+          })
+        ).confirm();
+        assert.deepEqual(await w.stock(paint), { Y: '6' });
+        await adjust([
+          ['X', '5'],
+          ['Y', '2'],
+        ]);
+      },
+    );
+
     const yesterday = await day(-1);
     const allow = (quantity: string) =>
       pressed({
@@ -206,8 +262,36 @@ test('SHOP-STOCK-1 ship', { timeout: 600_000 }, async (t) => {
           ],
         );
         assert.match(await again(), /Lot X expired on/u);
-        assert.deepEqual(await w.stock(paint), { X: '5', Y: '8' });
+        // Said more than a day ago.
+        await f.pool.query(
+          `INSERT INTO platform.stock_expired_yes(tenant_id,environment_id,company_id,item_id,lot,expires_on,quantity,reason,principal_id,given_at)
+           VALUES($1,$2,$3,$4,'X',$5,2,'said the day before',$6,clock_timestamp()-interval '25 hours')`,
+          [
+            scope.tenantId,
+            scope.environmentId,
+            f.scope,
+            paint,
+            yesterday,
+            manager,
+          ],
+        );
+        assert.match(await again(), /Lot X expired on/u);
+        // Said to another date than the lot has now.
+        const before = await day(-2);
         await allow('2');
+        await pressed({ act: 'date', lot: 'X', expires: before });
+        assert.match(
+          await again(),
+          new RegExp(`Lot X expired on ${before}`, 'u'),
+        );
+        assert.deepEqual(await w.stock(paint), { X: '5', Y: '8' });
+        await pressed({
+          act: 'allow',
+          lot: 'X',
+          shown: before,
+          quantity: '2',
+          reason: 'The customer knows',
+        });
         await again();
         assert.deepEqual(await w.stock(paint), { X: '3', Y: '8' });
         // It is used up: the next shipment is asked again.
@@ -270,6 +354,23 @@ test('SHOP-STOCK-1 ship', { timeout: 600_000 }, async (t) => {
           ),
           /stockLot\.denied/u,
         );
+        // An AI employee in the owner's role gives neither a yes nor a date.
+        const robot = randomUUID();
+        await f.pool.query(
+          `INSERT INTO platform.ai_employee_accounts(tenant_id,environment_id,principal_id,display_name,created_by) VALUES ($1,$2,$3,'Assistant',$4)`,
+          [scope.tenantId, scope.environmentId, robot, manager],
+        );
+        await f.pool.query(
+          `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id)
+           SELECT tenant_id,environment_id,gen_random_uuid(),$3,role_id,NULL FROM platform.current_policy_memberships
+            WHERE (tenant_id,environment_id,principal_id)=($1,$2,$4)`,
+          [scope.tenantId, scope.environmentId, robot, manager],
+        );
+        for (const sql of [
+          `SELECT platform.stock_expired_allow('${f.scope}','${paint}','X','${await day(-2)}',1,'because')`,
+          `SELECT platform.stock_lot_date_set('${f.scope}','${paint}','X','2099-01-01')`,
+        ])
+          assert.match(await asked(robot, sql), /stockLot\.denied/u);
         assert.match(
           await refused(
             f.pool.query("UPDATE platform.stock_expired_yes SET reason='no'"),

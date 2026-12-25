@@ -2802,10 +2802,22 @@ export class PostgresInventoryPostingService {
           client,
           parsed.legalEntityId,
           { type: parsed.sourceType, id: parsed.sourceId },
-          businessPeriod,
+          // The day it leaves, not the day its document states.
+          recordedPeriod,
           ordered.filter(({ itemId }) => trackingModes.get(itemId) === 'batch'),
         );
       enforceReasonAndApproval(configuration, actorEnvelope.actor, posting);
+      await sayLateStock(
+        client,
+        this.#binding,
+        context,
+        parsed.legalEntityId,
+        configuration,
+        businessPeriod,
+        recordedPeriod,
+        isDocumentPosting(posting) &&
+          ['issue', 'return'].includes(posting.binding.block.effect),
+      );
       enforceBackdate(configuration, businessPeriod, recordedPeriod);
       await enforcePeriodLock(
         client,
@@ -6342,6 +6354,49 @@ function enforceReasonAndApproval(
       { threshold },
     );
   }
+}
+
+/**
+ * SHOP-STOCK-1: the refusal of `enforceBackdate`, with what its sentence needs
+ * beside the days: the first day still open where the limit alone would name a
+ * closed one, and that nobody types the day of a prepared slip.
+ */
+async function sayLateStock(
+  client: PoolClient,
+  binding: PostingStorageBinding,
+  context: TrustedRequestContext,
+  legalEntityId: string,
+  configuration: InventoryPostingConfiguration,
+  effectivePeriod: string,
+  recordedPeriod: string,
+  prepared: boolean,
+): Promise<void> {
+  const days = configuration.maximumBackdateDays;
+  if (dateOrdinal(recordedPeriod) - dateOrdinal(effectivePeriod) <= days)
+    return;
+  const { rows } = await client.query<{ open: string | null }>(
+    `SELECT greatest(
+              (SELECT max(north_star_internal.inventory_business_period($1,${quoted(binding.periodLockClosedThroughColumn)}+interval '1 millisecond'))
+                 FROM ${table(binding, binding.periodLock)}
+                WHERE tenant_id=$1 AND environment_id=$2 AND ${quoted(binding.periodLock.legalEntityColumn!)}=$3
+                  AND ${quoted(binding.periodLock.archiveColumn)} IS NULL),
+              north_star_internal.stock_books_closed_through($3)+1)::text AS open`,
+    [context.tenantId, context.environmentId, legalEntityId],
+  );
+  const open = rows[0]!.open;
+  const closed =
+    open !== null && dateOrdinal(recordedPeriod) - dateOrdinal(open) < days;
+  if (closed || prepared)
+    throw postingError(
+      'INVENTORY_BACKDATE_LIMIT_EXCEEDED',
+      `effective period ${effectivePeriod} exceeds the ${String(days)} day backdate window`,
+      {
+        effectivePeriod,
+        recordedPeriod,
+        ...(closed && { openFrom: open }),
+        ...(prepared && { prepared: 'slip' }),
+      },
+    );
 }
 
 function enforceBackdate(

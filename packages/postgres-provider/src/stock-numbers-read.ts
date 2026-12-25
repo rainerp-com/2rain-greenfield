@@ -70,6 +70,8 @@ export interface StockNumbersAtPlace {
   readonly bookingsUnknown?: true;
   /** SHOP-STOCK-1: how much of what is free is past its date, if any. */
   readonly expired?: string;
+  /** The item and place they are of, for lines that share them. */
+  readonly shelf?: string;
 }
 const NOTHING_HERE: StockNumbersAtPlace = { rows: [], total: 0 };
 
@@ -461,6 +463,7 @@ function onePageNumbers(
         const listed = open.slice(0, LISTED_STOCK_NUMBERS);
         const shown = new Set(listed.map(([number]) => number));
         return {
+          shelf: `${where.itemId}/${where.locationId}`.toLowerCase(),
           total: open.length,
           ...(bookedAway && { booked: bookedAway }),
           ...(over > 0n && { expired: fulfillmentDecimal(over) }),

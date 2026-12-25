@@ -670,6 +670,8 @@ async function draftTake(
     );
   if (toTake.length === 0)
     refuse(`Nothing on this record is left to take from stock.`);
+  // SHOP-STOCK-1: what the lines before took of each number at a place.
+  const taken = new Map<string, bigint>();
   for (const row of toTake) {
     const location = row.location ?? record.location;
     if (!location)
@@ -695,9 +697,16 @@ async function draftTake(
         refuse(
           `Line ${row.number}: number ${row.trackingNumber} is not on hand where this line takes from.`,
         );
+      const key = `${row.item!}/${location!}/${canonicalStockTrackingNumber(row.trackingNumber)}`;
+      const together = (taken.get(key) ?? 0n) + decimalUnits(row.outstanding);
+      taken.set(key, together);
       if (here < decimalUnits(row.outstanding))
         refuse(
           `Line ${row.number}: only ${unitsDecimal(here)} of ${row.trackingNumber} is on hand where this line takes from.`,
+        );
+      if (here < together)
+        refuse(
+          `Line ${row.number}: only ${unitsDecimal(here)} of ${row.trackingNumber} is on hand where this line takes from, and with the lines before it ${unitsDecimal(together)} would be taken.`,
         );
     }
   }

@@ -234,8 +234,8 @@ import {
 import {
   bookingsNote,
   expiryWords,
-  firstLots,
   numbersText,
+  SharedLots,
   notFree as numbersNotFree,
   readNumbers,
   CHOSEN,
@@ -6457,6 +6457,8 @@ async function submitTaskStage(
     if (taskRowsDeclared) {
       const entered = enteredRows();
       const numbers = await loadNumbers(collected, entered);
+      // SHOP-STOCK-1: two lines never take the same goods of one lot.
+      const sharedLots = new SharedLots();
       for (const rowId of current.rowIds) {
         const row = frozenRow(rowId);
         const values = entered[rowId]!;
@@ -6515,7 +6517,9 @@ async function submitTaskStage(
               ? read.problem
               : onHand === 'withheld'
                 ? NUMBERS_WITHHELD
-                : onHand && numbersNotFree(read.entries, onHand);
+                : onHand &&
+                  (numbersNotFree(read.entries, onHand) ??
+                    sharedLots.take(read.entries, onHand));
           if (problem)
             rowErrors.set(rowField(numbersInput.inputId, rowId), problem);
           else if ('entries' in read) entries = read.entries;
@@ -8014,27 +8018,30 @@ async function submitTaskStage(
         await loadOneNumber(input, current.inputs),
       );
   // SHOP-STOCK-1: the first time a row's lots are offered, the ones that end
-  // first are filled in. What a person left empty after that stays empty.
-  const startingLots = (
-    rowId: string,
-    mode: StockNumberMode,
-    onHand: StockNumbersAtPlace | 'withheld' | null,
-  ) => {
-    const boxes = rowField(numbersInput!.inputId, rowId) + CHOSEN;
-    return mode === 'batch' &&
-      onHand !== null &&
-      onHand !== 'withheld' &&
-      !Object.keys(submission).some((name) => name.startsWith(boxes))
-      ? numbersText(
-          firstLots(
-            onHand,
-            canonicalDecimal(
-              current.rowInputs[rowId]?.[numbersPlan!.quantity] ?? '',
-            ) ?? '0',
-          ),
-        )
-      : '';
-  };
+  // first are filled in, each only as far as the rows before left of it. What
+  // a person left empty after that stays empty.
+  const startingLots = new Map<string, string>();
+  if (numbersPlan) {
+    const shared = new SharedLots();
+    const offered = (rowId: string) =>
+      Object.keys(submission).some((name) =>
+        name.startsWith(rowField(numbersInput!.inputId, rowId) + CHOSEN),
+      );
+    // What was chosen already comes off first, whichever row it is on.
+    for (const chosen of [true, false])
+      for (const [rowId, { mode, onHand }] of shownNumbers) {
+        if (mode !== 'batch' || !onHand || onHand === 'withheld') continue;
+        const row = current.rowInputs[rowId];
+        const quantity =
+          canonicalDecimal(row?.[numbersPlan.quantity] ?? '') ?? '0';
+        const value = row?.[numbersInput!.inputId] ?? '';
+        if (offered(rowId) || value) {
+          const read = readNumbers(value, mode, quantity);
+          if (chosen && 'entries' in read) shared.take(read.entries, onHand);
+        } else if (!chosen)
+          startingLots.set(rowId, numbersText(shared.first(onHand, quantity)));
+      }
+  }
   return taskDocument(() => {
     // Focus opens on the first input with a problem (autofocus without the
     // script), so the operator lands where the correction is needed.
@@ -8222,7 +8229,7 @@ async function submitTaskStage(
                   mode: 'none' as const,
                   onHand: null,
                 };
-                return `<td data-cell-role="input" data-column-label="${h(input.label)}">${renderNumbers({ key, label: `${input.label}, ${name}${context}`, mode, onHand, value: (current.rowInputs[rowId]?.[input.inputId] ?? '') || startingLots(rowId, mode, onHand), attributes: problem ? ` aria-invalid="true" aria-describedby="${h(described)}"${focus(problem) ? ' data-task-initial-focus autofocus' : ''}` : '' })}${message}</td>`;
+                return `<td data-cell-role="input" data-column-label="${h(input.label)}">${renderNumbers({ key, label: `${input.label}, ${name}${context}`, mode, onHand, value: (current.rowInputs[rowId]?.[input.inputId] ?? '') || (startingLots.get(rowId) ?? ''), attributes: problem ? ` aria-invalid="true" aria-describedby="${h(described)}"${focus(problem) ? ' data-task-initial-focus autofocus' : ''}` : '' })}${message}</td>`;
               }
               const numeric = numericRowInput(input);
               return `<td data-cell-role="input" data-column-label="${h(input.label)}"${numeric ? ' data-cell-kind="number"' : ''}><input name="${h(key)}" value="${h(current.rowInputs[rowId]?.[input.inputId] ?? '')}" aria-label="${h(`${input.label}, ${name}${context}`)}"${numeric ? ' inputmode="decimal" autocomplete="off"' : ''}${problem ? ` aria-invalid="true" aria-describedby="${h(described)}"${focus(problem) ? ' data-task-initial-focus autofocus' : ''}` : ''}>${message}</td>`;

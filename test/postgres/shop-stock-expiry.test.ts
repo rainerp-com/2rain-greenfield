@@ -170,6 +170,56 @@ test('SHOP-STOCK-1 expiry', { timeout: 600_000 }, async (t) => {
         );
 
         await t.test(
+          'two lines of one item share a lot: 4 of X, then 1 of X and 2 of Y, and never more than is there',
+          async () => {
+            const order = await w.order('RP-TWO', [
+              { description: 'Flour', qty: '4', item: flour },
+              { description: 'More flour', qty: '3', item: flour },
+            ]);
+            const [first, second] = order.lineIds as [string, string];
+            const { html } = await press(orderPage(order.recordId), {
+              compositionAction: `${NS}action.${TAKE}`,
+            });
+            const start = (line: string, lot: string) =>
+              new RegExp(
+                `<input[^>]*name="take-quantity\\.${line}~${lot}"[^>]*>`,
+                'u',
+              )
+                .exec(html)?.[0]
+                .match(/value="([^"]*)"/u)?.[1] ?? '';
+            assert.deepEqual(
+              [first, second].map((line) => [
+                start(line, 'X'),
+                start(line, 'Y'),
+              ]),
+              [
+                ['4', ''],
+                ['1', '2'],
+              ],
+            );
+            const take = (of: readonly (readonly [string, string, string])[]) =>
+              w.take(order.recordId, {
+                recordId: order.recordId,
+                quantities: of.map(([lineId, trackingNumber, quantity]) => ({
+                  lineId,
+                  trackingNumber,
+                  quantity,
+                })) as unknown as ImmutableJsonValue,
+              });
+            assert.match(
+              await refused(
+                take([
+                  [first, 'X', '4'],
+                  [second, 'X', '3'],
+                ]),
+              ),
+              /only 5 of X is on hand where this line takes from, and with the lines before it 7 would be taken/u,
+            );
+            assert.equal((await w.slips(order.recordId)).length, 0);
+          },
+        );
+
+        await t.test(
           'the list names what ends within the days asked, and no undated lot',
           async () => {
             const within = async (days: number) =>
@@ -245,6 +295,69 @@ test('SHOP-STOCK-1 expiry', { timeout: 600_000 }, async (t) => {
         );
 
         await t.test(
+          'a slip prepared while the lot was good is asked about on the day it is confirmed',
+          async () => {
+            const milk = await make('batch', 'MILK');
+            await comesIn(
+              w.world,
+              milk,
+              w.van,
+              [['W', '2']],
+              new Date(Date.now() - 5 * 86_400_000).toISOString(),
+            );
+            assert.equal((await press(at(milk), { act: 'on' })).status, 303);
+            assert.equal(
+              (
+                await press(at(milk), {
+                  act: 'date',
+                  lot: 'W',
+                  expires: yesterday,
+                })
+              ).status,
+              303,
+            );
+            const order = await w.order('RP-AGED', [
+              { description: 'Milk', qty: '2', item: milk },
+            ]);
+            w.succeeded(
+              await w.take(order.recordId, {
+                recordId: order.recordId,
+                quantities: [
+                  {
+                    lineId: order.lineIds[0]!,
+                    quantity: '2',
+                    trackingNumber: 'W',
+                  },
+                ],
+              }),
+            );
+            const [slip] = await w.slips(order.recordId);
+            // Prepared three days ago; the lot was good to yesterday.
+            await w.ageSlip(slip!.id, 3);
+            const confirm = async () => w.post(await w.review(slip!.id));
+            assert.match(await refused(confirm()), /INVENTORY_LOT_EXPIRED/u);
+            // With the yes it goes, and the yes is kept with the day it left.
+            assert.equal(
+              (
+                await press(at(milk), {
+                  act: 'allow',
+                  lot: 'W',
+                  shown: yesterday,
+                  quantity: '2',
+                  reason: 'For the pigs',
+                })
+              ).status,
+              303,
+            );
+            assert.equal((await confirm()).outcome, 'succeeded');
+            assert.match(
+              words((await open(at(milk))).html),
+              new RegExp(`For the pigs 2 on ${await day(0)}`, 'u'),
+            );
+          },
+        );
+
+        await t.test(
           'off again: everything is as before, and the dates are kept',
           async () => {
             assert.equal((await press(at(flour), { act: 'off' })).status, 303);
@@ -294,17 +407,94 @@ test('SHOP-STOCK-1 expiry', { timeout: 600_000 }, async (t) => {
               },
               { transaction: recordId },
             );
-            let failure: unknown;
-            await w.world
-              .invoke('inventory_transaction_post', {
-                recordId,
+            const why = async () => {
+              const failure = await w.world
+                .invoke('inventory_transaction_post', {
+                  recordId,
+                  expectedRevision: 1,
+                })
+                .catch((error: unknown) => error);
+              return plainRefusalSentence(failure) ?? String(failure);
+            };
+            assert.match(
+              await why(),
+              new RegExp(
+                `at most 7 days late, .*The last day possible today is ${await day(-7)}\\.`,
+                'u',
+              ),
+            );
+            // Closed through three days ago: that day is not named any more.
+            const lock = `${NS}entity.inventory_period_lock`;
+            await pool.query(
+              `UPDATE ${w.table(lock)} SET ${w.column(lock, `${NS}field.inventory_period_lock_closed_through`)} =
+                 (SELECT min(at)-interval '1 millisecond' FROM generate_series(date_trunc('minute',clock_timestamp())-interval '6 days',clock_timestamp(),interval '1 minute') at
+                   WHERE north_star_internal.inventory_business_period($1,at)::text=$2)`,
+              [scope.tenantId, await day(-2)],
+            );
+            assert.match(
+              await why(),
+              new RegExp(
+                `The last day possible today is ${await day(-2)}, because the books are closed before it`,
+                'u',
+              ),
+            );
+            // A slip: nobody types its day. The limit is set to today only.
+            const tea = await make('none', 'TEA');
+            const inAt = new Date(Date.now() - 2 * 86_400_000).toISOString();
+            const came = randomUUID();
+            await w.world.create(
+              'inventory_transaction',
+              {
+                actor_id: 'fixture',
+                effective_at: inAt,
+                recorded_at: new Date().toISOString(),
+                reason_code: 'SETUP',
+                reason_narrative: 'Came earlier',
+                source_id: came,
+                source_type: 'inventoryTransaction',
+                state: `${NS}option.inventory_transaction_state_draft`,
+                type: `${NS}option.inventory_transaction_type_adjustment`,
+              },
+              {},
+              came,
+            );
+            await w.world.create(
+              'inventory_transaction_line',
+              {
+                item_id: tea,
+                to_location_id: w.van,
+                line_number: '1',
+                quantity: '1',
+                unit_id: 'EA',
+              },
+              { transaction: came },
+            );
+            await pool.query(
+              `UPDATE ${w.table(lock)} SET ${w.column(lock, `${NS}field.inventory_period_lock_closed_through`)} = NULL`,
+            );
+            w.succeeded(
+              (await w.world.invoke('inventory_transaction_post', {
+                recordId: came,
                 expectedRevision: 1,
-              })
-              .catch((error: unknown) => (failure = error));
+              })) as never,
+            );
+            const order = await w.order('RP-LATE', [
+              { description: 'Tea', qty: '1', item: tea },
+            ]);
+            w.succeeded(await w.take(order.recordId));
+            const [slip] = await w.slips(order.recordId);
+            await w.ageSlip(slip!.id, 1);
+            await pool.query(
+              'UPDATE platform.inventory_posting_configurations SET maximum_backdate_days = 0',
+            );
+            const failure = await w.review(slip!.id).then(
+              (review) => w.post(review).catch((error: unknown) => error),
+              (error: unknown) => error,
+            );
             assert.match(
               plainRefusalSentence(failure) ?? String(failure),
               new RegExp(
-                `at most 7 days late, .*The last day possible today is ${await day(-7)}\\.`,
+                `This was prepared on ${await day(-1)}, .*Discard it and prepare it again today`,
                 'u',
               ),
             );

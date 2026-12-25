@@ -1,6 +1,11 @@
-import type { PoolClient } from 'pg';
+import {
+  trustedContextForRequestRuntimeView,
+  type RequestRuntimeView,
+} from '@north-star/runtime/request-runtime-view';
+import type { Pool, PoolClient } from 'pg';
 
 import { InventoryPostingError } from './inventory-posting-error.js';
+import { withTrustedRequestRead } from './request-context.js';
 
 /**
  * SHOP-STOCK-1 (migration 0304): an expiry date on a lot. The database holds
@@ -28,6 +33,25 @@ export async function lotDatesOf(
   return new Map(
     rows.map(({ lot, expires, expired }) => [lot, { expires, expired }]),
   );
+}
+
+/** The items whose lots a company gives a date. */
+export async function datedItems(
+  pool: Pool,
+  view: RequestRuntimeView,
+  company: string,
+): Promise<ReadonlySet<string>> {
+  const { rows } = await withTrustedRequestRead(
+    pool,
+    trustedContextForRequestRuntimeView(view),
+    (client) =>
+      client.query<{ item: string }>(
+        `SELECT item_id::text AS item FROM platform.stock_parts_on($1::uuid)
+          WHERE part='lotExpiry'`,
+        [company],
+      ),
+  );
+  return new Set(rows.map(({ item }) => item));
 }
 
 /** What is used up first: dated lots by date, then lots without one, then the
