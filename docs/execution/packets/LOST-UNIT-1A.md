@@ -1,8 +1,8 @@
 # LOST-UNIT-1A: "Report lost", and its undo
 
-Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
+Status: code final, round 3; its gates run (see Gates)
 CI tier: pending full
-Branch `packet/LOST-UNIT-1A` from `28e63b0b0`. Critical: money, stock, bookings. Migration 0294. Review round 1 (REVISE) is answered below.
+Branch `packet/LOST-UNIT-1A` from `28e63b0b0`. Critical: money, stock, bookings. Migration 0294. Review rounds 1 and 2 (REVISE) are answered below.
 Trades that use it: equipment or vehicle hire, and any unit booked for a time. No trade word is in the code; hires and pumps are test names.
 
 ## What was built
@@ -23,8 +23,14 @@ One press on a record whose booked unit is out and will not come back. The perso
 - **Answer 22** billed in advance: only the part until the loss is owed. A minimum of a period that had ended before the loss stays owed.
 Answers 20 to 22 reached this lane as commits on its own branch.
 
+## Review round 2
+- **M5** a minimum billed whole on an invoice whose period ended before the loss is named with that invoice and its amount (1,000.00 billed, 700.00 owed, 300.00 too much). "Is not charged" is said only of what nobody was billed; money and time minimums alike.
+- **M6** a least time runs from where the price rule counts its time: the hand-over under one continuous window, the opening of its first window otherwise. Agreed 1, out 3, lost 6 December: 400.00. The engine's own end of a minimum is asked, not a second one. Looked for elsewhere: under one continuous window a minimum "per window" was dropped even after it had run out; it is now treated as the same minimum written the other way.
+- **O6** lost before the agreed start, under a rule by agreed dates or one that charges from that start: reported, with no rent, and the page says so; rent billed already is named. Two refusals stay, and say to change the start of the record: a price with a fee or a meter in it (whether a fee is owed is not guessed), and a rule that by the owner's choice bills no early hand-over until a person changes the start.
+
 ## Shared code changed, and why
-- `billing/quote.ts`, `arrears.ts`, `billing-evidence.ts`: `withoutMinimum`, set only while a report stands.
+- `billing/quote.ts`, `cover.ts` (`durationEnd`, taken out of `durationFloor` unchanged), `arrears.ts`, `billing-evidence.ts`, `billing-refusals.ts`: `withoutMinimum`, set only while a report stands.
+- `billing-running-charge.ts`: which rules billed more than the rent until the loss.
 - `billing-quote.ts`: the time ends at the loss; what the minimum would have added.
 - `billing-generate.ts`, `billing-charge-set.ts`: the report in the draft's fence; rent past it is told as after a correction; its reads run on the connection of a press inside a press.
 - `record-writer-transaction.ts` (`readsDuringWrite`, `readsInsideHost`), `charge-so-far.ts` (`readInside`, minimum): a second connection waited for our own locks.
