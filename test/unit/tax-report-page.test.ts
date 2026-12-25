@@ -296,7 +296,6 @@ test('the file holds every figure and every sentence that the page holds', () =>
   assert.ok(pieces.length > 50, String(pieces.length));
   // Said by the page's own head, or by the file in its own words.
   const own = [
-    'Do not use these figures before this is cleared up. Ask whoever keeps the books.',
     'Nothing here is counted above.',
     'Compared with the books',
     'Place',
@@ -308,7 +307,10 @@ test('the file holds every figure and every sentence that the page holds', () =>
       !csv.includes(piece) &&
       !csv.includes(piece.replace(/\.$/u, '')) &&
       // A named list item: each of its words stands in the file.
-      !piece.split(/[:.]? /u).every((word) => csv.includes(word)),
+      !piece
+        .replace(/\.$/u, '')
+        .split(/[:.]? /u)
+        .every((word) => csv.includes(word)),
   );
   assert.deepEqual(missing, [], 'the file leaves out what the page holds');
 });
@@ -371,6 +373,84 @@ test('page, print and file say what the accountant decides, and claim nothing', 
       'a bill is said to be paid or claimed',
     );
   }
+});
+
+test('a bill older than the books: page, print and file ask the accountant, and none says what to report', () => {
+  const older = report({
+    earlyCount: 1,
+    early: [
+      { currency: 'CAD', day: '2019-12-30', stored: '14.00', document: null },
+    ],
+  });
+  const texts = [
+    ...['page', 'print'].map(
+      (output) =>
+        taxReportBody(
+          at(`/?taxReport=&company=${COMPANY}&output=${output}`)!,
+          older,
+          [{ recordId: COMPANY, label: 'Harbour' }],
+          links,
+        ).html,
+    ),
+    taxReportCsv(older, 'Harbour', () => 'Invoice', null),
+  ];
+  for (const text of texts) {
+    assert.ok(
+      text.includes(
+        'no figure here counts them. Ask your accountant whether their tax was already reported and whether the opening entry already holds it.',
+      ),
+      'a bill older than the books comes without the question for the accountant',
+    );
+    assert.doesNotMatch(
+      text.replaceAll(/<[^>]*>/gu, ' '),
+      /\b(?:report|file|declare|pay|bring) (?:their|this|the|your|it)\b/iu,
+      'a person is told what to report',
+    );
+  }
+});
+
+test('the file says not to use figures that do not agree, as the page and the print do', () => {
+  const wrong = report({ ties: false, brokenCount: 1, broken: [broken] });
+  const said =
+    'Do not use these figures before this is cleared up. Ask whoever keeps the books.';
+  for (const output of ['page', 'print'])
+    assert.ok(
+      taxReportBody(
+        at(`/?taxReport=&company=${COMPANY}&output=${output}`)!,
+        wrong,
+        [],
+        links,
+      ).html.includes(said),
+    );
+  const file = (of: TaxReport) =>
+    taxReportCsv(of, 'Harbour', () => 'Invoice', null);
+  assert.ok(
+    file(wrong).includes(said),
+    'the file does not say that its figures are not to be used',
+  );
+  assert.ok(!file(report()).includes(said), 'good figures are warned about');
+});
+
+test('only the month of today is called the current month', () => {
+  const said = (address: string, opened: boolean) =>
+    /<p data-tax-opened>([^<]*)<\/p>/u.exec(
+      taxReportBody(
+        at(`/?taxReport=&company=${COMPANY}${address}`)!,
+        report({ meta: { ...report().meta, opened } }),
+        [],
+        links,
+      ).html,
+    )?.[1];
+  assert.equal(
+    said('', true),
+    'This is the current month. Choose other days for another period.',
+  );
+  assert.equal(
+    said('&through=2026-02-20', true),
+    'This is the month of the last day. Choose other days for another period.',
+    'another month is called the current month',
+  );
+  assert.equal(said('&from=2026-02-01&through=2026-02-20', false), undefined);
 });
 
 test('too many bills: no figure, and the longest period that works', () => {

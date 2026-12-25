@@ -158,6 +158,13 @@ test(
                 [['1000', null]],
                 'the database named a document the reader may not open',
               );
+              // In the first company this person holds the report permission,
+              // and the engine right only in the other one.
+              assert.deepEqual(
+                [await kind(first), await asked(first)],
+                ['unavailable', null],
+                'the right in one company opened the report of another',
+              );
             },
           );
           await t.test(
