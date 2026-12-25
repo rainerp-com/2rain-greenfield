@@ -255,6 +255,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     CHANGE_HISTORY_OPERATION_READER,
     // ROLE-CHOICES-1.
     226,
+    // MONEY-ASKS-1: money that is a part of the price.
+    227,
   ];
   const highest = [
     SURFACE_READER_RUNGS,
