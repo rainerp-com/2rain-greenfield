@@ -470,8 +470,8 @@
       "name": "docgen3-release-table-untied",
       "claim": "I1 (fix round finding 8): docgen_release_raised proves 'archived' only in the named type's own table; untied, an archived record of another table carrying a raised ticket's ID releases the live ticket's line.",
       "file": "db/migrations/0304_raised_over.sql",
-      "original": "  IF target_table IS DISTINCT FROM (SELECT v->>'physicalTableName'\n",
-      "replacement": "  IF target_table IS NULL AND target_table IS DISTINCT FROM (SELECT v->>'physicalTableName'\n",
+      "original": "  IF target_table IS DISTINCT FROM (SELECT v->>'physicalTableName'\n      FROM jsonb_array_elements(platform.document_storage(t, e)->'entities') v\n      WHERE v->>'entityId' = target_entity AND v->>'lifecycle' = 'active')\n    THEN RAISE EXCEPTION 'docgen.releaseRefused'; END IF;\n  archived := cardinality(north_star_internal.docgen_raised_over(target_entity, ids));\n",
+      "replacement": "  EXECUTE format('SELECT count(*) FROM north_star_module.%I WHERE tenant_id=$1 AND environment_id=$2 AND record_id = ANY($3) AND archived_at IS NOT NULL', target_table)\n    INTO archived USING t, e, ids;\n",
       "kills": [
         {
           "file": "test/postgres/docgen-raise.test.ts",
