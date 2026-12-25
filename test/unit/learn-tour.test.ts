@@ -274,7 +274,16 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // this again; neither is a step of a declared Task, so no tour names it.
     '<button type="submit" class="secondary-action" name="${PICK}${row.record': 1,
     // BUY-FROM-LIST-1: + Read the orders, on "Order from this list".
-    '<button type="submit">': 7,
+    // BOOKS-MONTH-1: + Show, on the cash flow statement; it only reads.
+    '<button type="submit">': 8,
+    // BOOKS-MONTH-1: the presses of a journal that repeats and of a payment
+    // run; no step of a declared Task, so no tour names them.
+    '<button type="submit" name="${BOOKS_STEP}" value="${form.step}">': 1,
+    '<button type="submit" name="${BOOKS_STEP}" value="make">': 1,
+    '<button type="submit" name="${BOOKS_STEP}" value="change">': 1,
+    '<button type="submit" name="${BOOKS_STEP}" value="stop">': 1,
+    '<button type="submit" name="${BOOKS_STEP}" value="review">': 2,
+    '<button class="primary-action" type="submit" name="${BOOKS_STEP}" value=': 1,
     // DELIVER-UNIT-1: "Use this time" on the review of an action; it only
     // reads the review again.
     '<button class="secondary-action" type="submit" name="${WHEN_USE}" value=': 1,

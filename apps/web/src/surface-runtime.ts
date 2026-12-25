@@ -7675,7 +7675,7 @@ function renderRepeatForm(form: {
       (line, at) =>
         `<tr>${readyCell('Account', escapeHtml(line.account))}${readyCell('Side', line.side === 'D' ? 'Debit' : 'Credit')}${readyCell('Amount', `<input name="repeatAmount_${String(at)}" value="${escapeHtml(line.amount)}" inputmode="decimal" autocomplete="off" aria-label="Amount of line ${String(at + 1)}, ${escapeHtml(line.account)}">`)}</tr>`,
     ),
-  )}<p>On its day each month stands ready as a journal. A person makes the draft and posts it. The 31st is the last day of a shorter month. Nothing is posted by itself.</p>${form.twice ? '<p><label><input type="checkbox" name="repeatTwice" value="yes" required> Yes, set up another one: each month gets a second draft</label></p>' : ''}<p><button type="submit" name="${BOOKS_STEP}" value="${form.step}">${escapeHtml(form.button)}</button></p></form>`;
+  )}<p>On its day each month stands ready as a journal. A person makes the draft and posts it. The 31st is the last day of a shorter month. Nothing is posted by itself.</p>${form.twice ? '<p><label><input type="checkbox" name="repeatTwice" value="yes" required> Yes, set up another one: while the other one runs, each month gets a second draft</label></p>' : ''}<p><button type="submit" name="${BOOKS_STEP}" value="${form.step}">${escapeHtml(form.button)}</button></p></form>`;
 }
 
 /**
@@ -8025,7 +8025,7 @@ async function repeatingJournalsPage(
 }
 type Submitted = Readonly<Record<string, string | undefined>>;
 /** What a change form sends on to its second yes. */
-const REPEAT_FIELD = /^repeat(?:From|Until|Day|Memo|Amount_\d{1,2})$/u;
+const REPEAT_FIELD = /^repeat(?:From|Until|Day|Memo|Opened|Amount_\d{1,2})$/u;
 /** The lines with what was typed over them, for a form that is shown again. */
 const retyped = (journal: RepeatedJournal, typed: Submitted) => ({
   ...journal,

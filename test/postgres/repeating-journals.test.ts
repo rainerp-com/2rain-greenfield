@@ -405,12 +405,76 @@ test(
             4,
           );
           assert.match((await w.visit(change)).text, /CAD 2,200\.00/u);
+          // Somebody else agrees on 2,300.00 from April, before this one's yes.
+          const theirs = await w.visit(change, {
+            ...opened.fields,
+            repeatFrom: month(4),
+            repeatAmount_0: '2300',
+            repeatAmount_1: '2300',
+            booksStep: 'change',
+          });
+          await w.visit(change, { ...theirs.fields, booksStep: 'change' });
+          const late = await w.visit(change, {
+            ...asked.fields,
+            booksStep: 'change',
+          });
+          assert.equal(late.status, 422);
+          assert.match(late.text, /Somebody changed it since you looked/u);
+          // The form that comes back still holds 2,000.00: it asks again.
+          const next = await w.visit(change, {
+            ...late.fields,
+            booksStep: 'change',
+          });
+          assert.equal(
+            next.status,
+            422,
+            'what somebody else agreed was lost in silence',
+          );
+          assert.equal(
+            [
+              ...next.text.matchAll(
+                /CAD 2,300\.00 on 1 [^,]* as it is set up/gu,
+              ),
+            ].length,
+            4,
+          );
         },
       );
 
       await t.test(
         'two people set the same journal up at one moment: the second is told',
         async () => {
+          // Two calls of the database itself, with no page before them.
+          const bare = await w.journal(firstOf(-1), 'Bare', RENT);
+          const put = () =>
+            w.app.runtime.entry.run(
+              { headers: { cookie: 'northstar-demo-actor=manager' } },
+              (view) =>
+                w.app.runtime.repeatingJournals.put(view, COMPANY, {
+                  repeatId: randomUUID(),
+                  expected: 0,
+                  source: bare,
+                  from: firstOf(1),
+                  until: firstOf(2),
+                  day: 1,
+                  journal: {
+                    currency: 'CAD',
+                    memo: 'Bare',
+                    lines: [
+                      { account: '6000', side: 'D', amount: '1' },
+                      { account: '1010', side: 'C', amount: '1' },
+                    ],
+                  },
+                }),
+            );
+          const calls = await Promise.allSettled([put(), put()]);
+          const refused = calls.filter((c) => c.status === 'rejected');
+          assert.equal(
+            refused.length,
+            1,
+            'one journal was set up twice at one moment',
+          );
+          assert.match(String(refused[0]!.reason), /ledger\.repeatTwice/u);
           const both = await w.journal(firstOf(-1), 'Both', RENT);
           const at = w.listUrl('bookkeeping_draft', {
             books: 'repeat',

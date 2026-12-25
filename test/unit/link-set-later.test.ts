@@ -216,6 +216,9 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
   ]);
   assert.deepEqual(callers('issueConfirmationGrant'), [
     'apps/web/src/surface-runtime.ts',
+    // BOOKS-MONTH-1: the one yes to a run of supplier payments covers the
+    // Issue and the use of each, over the figures whose digest was read.
+    'packages/postgres-provider/src/payment-run.ts',
     'packages/postgres-provider/src/release-verification-service.ts',
   ]);
 });
