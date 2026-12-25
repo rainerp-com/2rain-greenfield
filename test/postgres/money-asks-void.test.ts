@@ -13,13 +13,10 @@ import { chromium } from '@playwright/test';
 
 import { OperationsAgentSession } from '../../packages/operations-agent/src/session.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { BILL, HELD, JOB, PAYMENT } from '../helpers/money-asks-design.js';
 import {
-  BILL,
   formsOf,
-  HELD,
-  JOB,
   MANAGER,
-  PAYMENT,
   said,
   withMoneyWorld,
   type MoneyWorld,

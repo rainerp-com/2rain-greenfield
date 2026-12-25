@@ -52,7 +52,7 @@ import {
   BookingSlotPatch,
   slotRevision,
 } from '../../packages/customization/src/booking-slot.js';
-import { HELD, MONEY_STEPS } from '../helpers/money-asks-world.js';
+import { HELD, MONEY_STEPS } from '../helpers/money-asks-design.js';
 import { composeSteps } from '../helpers/three-in-one-setup.js';
 import * as customization from '../../packages/customization/src/index.js';
 import * as openItemFixture from '../helpers/open-item-fixture.js';

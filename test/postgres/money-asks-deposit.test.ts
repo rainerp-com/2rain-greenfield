@@ -12,11 +12,13 @@ import { billAgain, letGo } from '../helpers/let-go.js';
 import {
   BILL,
   EXTRA,
-  formsOf,
   HELD,
   JOB,
   PAYMENT,
   PRICE_STEPS,
+} from '../helpers/money-asks-design.js';
+import {
+  formsOf,
   said,
   withMoneyWorld,
   type MoneyWorld,
