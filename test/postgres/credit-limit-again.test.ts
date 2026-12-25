@@ -182,6 +182,7 @@ test('the limit, asked again', { timeout: 900_000 }, async (t) => {
             const migrating = await pool.connect();
             let slowest = 0;
             let outcome: string | undefined;
+            let waits: Promise<unknown> = Promise.resolve();
             try {
               await migrating.query('BEGIN');
               await migrating.query(
@@ -191,7 +192,7 @@ test('the limit, asked again', { timeout: 900_000 }, async (t) => {
               await migrating.query(
                 `LOCK TABLE ${w.table(CUSTOMER)} IN ACCESS EXCLUSIVE MODE`,
               );
-              void opened.service.activate(drafted.patchId).then(
+              waits = opened.service.activate(drafted.patchId).then(
                 () => (outcome = 'live'),
                 (error: unknown) =>
                   (outcome = String((error as { code?: string }).code)),
@@ -212,6 +213,7 @@ test('the limit, asked again', { timeout: 900_000 }, async (t) => {
             } finally {
               await migrating.query('ROLLBACK');
               migrating.release();
+              await waits;
             }
             assert.ok(slowest < 2500, `a save waited ${String(slowest)} ms`);
             assert.equal(outcome, 'CUSTOMIZE_ACTIVATION_WAITING');

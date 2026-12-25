@@ -9,7 +9,9 @@
       "original": "  const over = together > limit;",
       "replacement": "  const over = together > limit + CREDIT_CENT;",
       "test": {
-        "files": ["test/postgres/credit-limit.test.ts"]
+        "files": [
+          "test/postgres/credit-limit.test.ts"
+        ]
       },
       "kills": [
         {
@@ -36,7 +38,9 @@
       "original": "  const over = together > limit;",
       "replacement": "  const over = together >= limit;",
       "test": {
-        "files": ["test/postgres/credit-limit.test.ts"]
+        "files": [
+          "test/postgres/credit-limit.test.ts"
+        ]
       },
       "kills": [
         {
@@ -58,7 +62,9 @@
       "original": "  if (limit === null) return null;",
       "replacement": "  if (limit === null) return stop(SAYS.hidden(subject));",
       "test": {
-        "files": ["test/postgres/credit-limit.test.ts"]
+        "files": [
+          "test/postgres/credit-limit.test.ts"
+        ]
       },
       "kills": [
         {
@@ -80,7 +86,9 @@
       "original": "  if (limit === null) return null;",
       "replacement": "  if (!limit) return null;",
       "test": {
-        "files": ["test/postgres/credit-limit.test.ts"]
+        "files": [
+          "test/postgres/credit-limit.test.ts"
+        ]
       },
       "kills": [
         {
@@ -97,7 +105,9 @@
       "original": "(charge.side === 'credit' ? -1n : 1n)",
       "replacement": "(charge.side === 'credit' ? 1n : 1n)",
       "test": {
-        "files": ["test/postgres/credit-limit.test.ts"]
+        "files": [
+          "test/postgres/credit-limit.test.ts"
+        ]
       },
       "kills": [
         {
@@ -114,7 +124,9 @@
       "original": "      WHERE s.issued`,",
       "replacement": "      WHERE true`,",
       "test": {
-        "files": ["test/postgres/credit-limit.test.ts"]
+        "files": [
+          "test/postgres/credit-limit.test.ts"
+        ]
       },
       "kills": [
         {
@@ -166,7 +178,9 @@
       "original": "      if (row.currency === of.currency) open += units;",
       "replacement": "      if (row.currency) open += units;",
       "test": {
-        "files": ["test/postgres/credit-limit.test.ts"]
+        "files": [
+          "test/postgres/credit-limit.test.ts"
+        ]
       },
       "kills": [
         {
@@ -183,7 +197,9 @@
       "original": "  if (!all) return stop(SAYS.otherCurrency(subject, own.currency, currency));",
       "replacement": "  if (!all) return null;",
       "test": {
-        "files": ["test/postgres/credit-limit.test.ts"]
+        "files": [
+          "test/postgres/credit-limit.test.ts"
+        ]
       },
       "kills": [
         {
@@ -200,7 +216,9 @@
       "original": "  return seen === figuresSeen(answer)",
       "replacement": "  return seen",
       "test": {
-        "files": ["test/postgres/credit-limit.test.ts"]
+        "files": [
+          "test/postgres/credit-limit.test.ts"
+        ]
       },
       "kills": [
         {
@@ -242,7 +260,9 @@
       "original": "  if (hold) {",
       "replacement": "  if (hold && !hold) {",
       "test": {
-        "files": ["test/postgres/credit-limit-together.test.ts"]
+        "files": [
+          "test/postgres/credit-limit-together.test.ts"
+        ]
       },
       "kills": [
         {
@@ -269,7 +289,9 @@
       "original": "      : `${customer} = ${next(which.customer)}::uuid AND ${of.live}",
       "replacement": "      : `${customer} IS DISTINCT FROM ${next(which.customer)}::uuid AND ${of.live}",
       "test": {
-        "files": ["test/postgres/credit-limit-together.test.ts"]
+        "files": [
+          "test/postgres/credit-limit-together.test.ts"
+        ]
       },
       "kills": [
         {
@@ -326,7 +348,9 @@
       "original": "  if (!mayRead)\n",
       "replacement": "  if (!mayRead && !over)\n",
       "test": {
-        "files": ["test/postgres/credit-limit-together.test.ts"]
+        "files": [
+          "test/postgres/credit-limit-together.test.ts"
+        ]
       },
       "kills": [
         {
@@ -348,7 +372,9 @@
       "original": "      if (!own) return builtIn.open + builtIn.onOrder;",
       "replacement": "      if (!own || own) return builtIn.open + builtIn.onOrder;",
       "test": {
-        "files": ["test/postgres/credit-limit-together.test.ts"]
+        "files": [
+          "test/postgres/credit-limit-together.test.ts"
+        ]
       },
       "kills": [
         {
@@ -365,7 +391,9 @@
       "original": "  const agreed = all.agreed + fromCents(sold.onOrder);",
       "replacement": "  const agreed = all.agreed + fromCents(sold.onOrder) * 0n;",
       "test": {
-        "files": ["test/postgres/credit-limit-together.test.ts"]
+        "files": [
+          "test/postgres/credit-limit-together.test.ts"
+        ]
       },
       "kills": [
         {
@@ -387,7 +415,9 @@
       "original": "        ? ownLimitCents(master?.[partyField(confirm.limit)])",
       "replacement": "        ? creditLimitCents(master?.[partyField(confirm.limit)])",
       "test": {
-        "files": ["test/postgres/credit-limit-together.test.ts"]
+        "files": [
+          "test/postgres/credit-limit-together.test.ts"
+        ]
       },
       "kills": [
         {
@@ -404,7 +434,9 @@
       "original": "    if (permissionOf(through) === permissionOf(chosen))",
       "replacement": "    if (permissionOf(through) === '')",
       "test": {
-        "files": ["test/unit/credit-limit.test.ts"]
+        "files": [
+          "test/unit/credit-limit.test.ts"
+        ]
       },
       "kills": [
         {
@@ -421,7 +453,9 @@
       "original": "    return next.amount > now.amount;",
       "replacement": "    return next.amount !== now.amount;",
       "test": {
-        "files": ["test/postgres/credit-limit-agreed.test.ts"]
+        "files": [
+          "test/postgres/credit-limit-agreed.test.ts"
+        ]
       },
       "kills": [
         {
@@ -438,7 +472,9 @@
       "original": "  if (!creating && !written && !back && !gone) return null;",
       "replacement": "  if (!creating && !written && !gone) return null;",
       "test": {
-        "files": ["test/postgres/credit-limit-agreed.test.ts"]
+        "files": [
+          "test/postgres/credit-limit-agreed.test.ts"
+        ]
       },
       "kills": [
         {
@@ -460,7 +496,9 @@
       "original": "          AND ${of.column(work.stateFieldId)}::text = ANY(${next(work.stateIds)}::text[])",
       "replacement": "          AND ${of.column(work.stateFieldId)}::text <> ALL(${next([])}::text[])",
       "test": {
-        "files": ["test/postgres/credit-limit-agreed.test.ts"]
+        "files": [
+          "test/postgres/credit-limit-agreed.test.ts"
+        ]
       },
       "kills": [
         {
@@ -502,7 +540,9 @@
       "original": "    if (key(now) === key(before)) return now;",
       "replacement": "    if (key(now) !== '') return now;",
       "test": {
-        "files": ["test/unit/credit-limit.test.ts"]
+        "files": [
+          "test/unit/credit-limit.test.ts"
+        ]
       },
       "kills": [
         {
@@ -519,7 +559,9 @@
       "original": "  for (const move of open) {\n",
       "replacement": "  for (const move of open.filter((one) => one === chosen || one === through)) {\n",
       "test": {
-        "files": ["test/unit/credit-limit.test.ts"]
+        "files": [
+          "test/unit/credit-limit.test.ts"
+        ]
       },
       "kills": [
         {
@@ -536,7 +578,9 @@
       "original": "    guardMove: ['kind=creditLimit'],\n",
       "replacement": "",
       "test": {
-        "files": ["test/unit/credit-limit.test.ts"]
+        "files": [
+          "test/unit/credit-limit.test.ts"
+        ]
       },
       "kills": [
         {
@@ -553,7 +597,9 @@
       "original": "    declared.push(CREDIT_LIMIT_OPERATION_READER);",
       "replacement": "    declared.push(PARTS_SETTLED_OPERATION_READER);",
       "test": {
-        "files": ["test/unit/credit-limit.test.ts"]
+        "files": [
+          "test/unit/credit-limit.test.ts"
+        ]
       },
       "kills": [
         {
@@ -615,7 +661,9 @@
       "original": "  if (byCustomer)",
       "replacement": "  if (byCustomer && !machine)",
       "test": {
-        "files": ["test/unit/credit-limit.test.ts"]
+        "files": [
+          "test/unit/credit-limit.test.ts"
+        ]
       },
       "kills": [
         {
@@ -632,7 +680,9 @@
       "original": "    ].every((one) => one === given.company) &&",
       "replacement": "    ].every((one) => one !== '') &&",
       "test": {
-        "files": ["test/postgres/credit-limit-together.test.ts"]
+        "files": [
+          "test/postgres/credit-limit-together.test.ts"
+        ]
       },
       "kills": [
         {
@@ -654,7 +704,9 @@
       "original": "      ...abroad.map(({ company }) => company),\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/credit-limit-together.test.ts"]
+        "files": [
+          "test/postgres/credit-limit-together.test.ts"
+        ]
       },
       "kills": [
         {
@@ -671,7 +723,9 @@
       "original": "::uuid AND ${of.company} IS NOT DISTINCT FROM ${next(which.record.company)}`",
       "replacement": "::uuid`",
       "test": {
-        "files": ["test/postgres/credit-limit-together.test.ts"]
+        "files": [
+          "test/postgres/credit-limit-together.test.ts"
+        ]
       },
       "kills": [
         {
@@ -688,7 +742,9 @@
       "original": "            AND ${line(lines.company)} IS NOT DISTINCT FROM ${of.company}`",
       "replacement": "            `",
       "test": {
-        "files": ["test/postgres/credit-limit-together.test.ts"]
+        "files": [
+          "test/postgres/credit-limit-together.test.ts"
+        ]
       },
       "kills": [
         {
@@ -705,7 +761,9 @@
       "original": "  if (currency === null || own) return position(null, null);",
       "replacement": "  if (currency === null) return position(null, null);",
       "test": {
-        "files": ["test/postgres/credit-limit-together.test.ts"]
+        "files": [
+          "test/postgres/credit-limit-together.test.ts"
+        ]
       },
       "kills": [
         {
@@ -741,11 +799,6 @@
         {
           "file": "test/postgres/credit-limit-again.test.ts",
           "name": "agreed work that is given to another customer is asked for that one",
-          "expected": "\\+ \\[\\]"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "an amount agreed with a customer is told only to who may read it",
           "expected": "'done'"
         },
         {
@@ -777,7 +830,9 @@
       "original": "  await holdRecord(client, storage, work, line.parent, company);\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/credit-limit-again.test.ts"]
+        "files": [
+          "test/postgres/credit-limit-again.test.ts"
+        ]
       },
       "kills": [
         {
@@ -794,7 +849,9 @@
       "original": "(entering === 'back' && now.counts)",
       "replacement": "entering === 'back'",
       "test": {
-        "files": ["test/postgres/credit-limit-again.test.ts"]
+        "files": [
+          "test/postgres/credit-limit-again.test.ts"
+        ]
       },
       "kills": [
         {
@@ -811,7 +868,9 @@
       "original": "(entering === 'back' && now.counts)",
       "replacement": "(entering === 'back' && !now)",
       "test": {
-        "files": ["test/postgres/credit-limit-again.test.ts"]
+        "files": [
+          "test/postgres/credit-limit-again.test.ts"
+        ]
       },
       "kills": [
         {
@@ -828,13 +887,15 @@
       "original": "  if (next.customer !== now.customer || next.currency !== now.currency)",
       "replacement": "  if (next.currency !== now.currency)",
       "test": {
-        "files": ["test/postgres/credit-limit-again.test.ts"]
+        "files": [
+          "test/postgres/credit-limit-again.test.ts"
+        ]
       },
       "kills": [
         {
           "file": "test/postgres/credit-limit-again.test.ts",
           "name": "agreed work that is given to another customer is asked for that one",
-          "expected": "\\+ \\[\\]"
+          "expected": "'done'"
         }
       ]
     },
@@ -845,7 +906,9 @@
       "original": "  if (move && (!counts(move.to) || (!counts(move.from) && move.asks)))",
       "replacement": "  if (move)",
       "test": {
-        "files": ["test/postgres/credit-limit-again.test.ts"]
+        "files": [
+          "test/postgres/credit-limit-again.test.ts"
+        ]
       },
       "kills": [
         {
@@ -862,7 +925,9 @@
       "original": "        !(await fieldsWithheldFrom(policy, view, counted)).size",
       "replacement": "        (await fieldsWithheldFrom(policy, view, counted)).size > -1",
       "test": {
-        "files": ["test/postgres/credit-limit-again.test.ts"]
+        "files": [
+          "test/postgres/credit-limit-again.test.ts"
+        ]
       },
       "kills": [
         {
@@ -879,7 +944,9 @@
       "original": " AND ${line(lines.live)}",
       "replacement": " AND ${line(lines.id)} IS NOT NULL",
       "test": {
-        "files": ["test/postgres/credit-limit-agreed.test.ts"]
+        "files": [
+          "test/postgres/credit-limit-agreed.test.ts"
+        ]
       },
       "kills": [
         {
@@ -911,7 +978,7 @@
         {
           "file": "test/postgres/credit-limit-again.test.ts",
           "name": "a going live that fails empties nothing, and one that succeeds empties what stands at 0 then",
-          "expected": "Customers whose credit limit of 0 became empty, which means no limit: 0"
+          "expected": "CUSTOMIZE_ACTIVATION_WAITING"
         },
         {
           "file": "test/postgres/credit-limit-again.test.ts",
@@ -927,11 +994,6 @@
           "file": "test/postgres/credit-limit-again.test.ts",
           "name": "both at once, over and over: never both, and nothing hangs",
           "expected": "10,000\\.00 is agreed: done \\| done"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "agreed work that is given to another customer is asked for that one",
-          "expected": "\\+ \\[\\]"
         },
         {
           "file": "test/postgres/credit-limit-again.test.ts",
@@ -962,7 +1024,9 @@
       "original": "  IF EXISTS (SELECT FROM platform.credit_limit_starts s\n",
       "replacement": "  EXECUTE format('UPDATE north_star_module.%I SET %I = NULL WHERE %I = 0', table_name, column_name, column_name);\n  IF EXISTS (SELECT FROM platform.credit_limit_starts s\n",
       "test": {
-        "files": ["test/postgres/credit-limit-again.test.ts"]
+        "files": [
+          "test/postgres/credit-limit-again.test.ts"
+        ]
       },
       "kills": [
         {
@@ -984,21 +1048,6 @@
           "file": "test/postgres/credit-limit-again.test.ts",
           "name": "both at once, over and over: never both, and nothing hangs",
           "expected": "10,000\\.00 is agreed: done \\| done"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "agreed work that is given to another customer is asked for that one",
-          "expected": "\\+ \\[\\]"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "an action that is added later into an agreed stage asks too",
-          "expected": "'done'"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "nothing is let through as a step of another action",
-          "expected": "\\+\\s+'done'"
         }
       ]
     },
@@ -1009,7 +1058,9 @@
       "original": "      ...(started.length ? { zeroStands: true as const } : {}),\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/credit-limit-again.test.ts"]
+        "files": [
+          "test/postgres/credit-limit-again.test.ts"
+        ]
       },
       "kills": [
         {
@@ -1026,21 +1077,6 @@
           "file": "test/postgres/credit-limit-again.test.ts",
           "name": "both at once, over and over: never both, and nothing hangs",
           "expected": "10,000\\.00 is agreed: done \\| done"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "agreed work that is given to another customer is asked for that one",
-          "expected": "\\+ \\[\\]"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "an action that is added later into an agreed stage asks too",
-          "expected": "'done'"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "nothing is let through as a step of another action",
-          "expected": "\\+\\s+'done'"
         }
       ]
     },
@@ -1051,7 +1087,9 @@
       "original": "SET %I = NULL, revision = revision + 1",
       "replacement": "SET %I = NULL, revision = revision",
       "test": {
-        "files": ["test/postgres/credit-limit-again.test.ts"]
+        "files": [
+          "test/postgres/credit-limit-again.test.ts"
+        ]
       },
       "kills": [
         {
@@ -1073,21 +1111,6 @@
           "file": "test/postgres/credit-limit-again.test.ts",
           "name": "both at once, over and over: never both, and nothing hangs",
           "expected": "10,000\\.00 is agreed: done \\| done"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "agreed work that is given to another customer is asked for that one",
-          "expected": "\\+ \\[\\]"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "an action that is added later into an agreed stage asks too",
-          "expected": "'done'"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "nothing is let through as a step of another action",
-          "expected": "\\+\\s+'done'"
         }
       ]
     },
@@ -1098,7 +1121,9 @@
       "original": "      AND s.emptied @> ARRAY[record]",
       "replacement": "      AND s.emptied IS NOT NULL",
       "test": {
-        "files": ["test/postgres/credit-limit-again.test.ts"]
+        "files": [
+          "test/postgres/credit-limit-again.test.ts"
+        ]
       },
       "kills": [
         {
@@ -1120,11 +1145,6 @@
           "file": "test/postgres/credit-limit-again.test.ts",
           "name": "both at once, over and over: never both, and nothing hangs",
           "expected": "10,000\\.00 is agreed: done \\| done"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "agreed work that is given to another customer is asked for that one",
-          "expected": "\\+ \\[\\]"
         }
       ]
     },
@@ -1160,21 +1180,6 @@
           "file": "test/postgres/credit-limit-again.test.ts",
           "name": "both at once, over and over: never both, and nothing hangs",
           "expected": "10,000\\.00 is agreed: done \\| done"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "agreed work that is given to another customer is asked for that one",
-          "expected": "\\+ \\[\\]"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "an action that is added later into an agreed stage asks too",
-          "expected": "'done'"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "nothing is let through as a step of another action",
-          "expected": "\\+\\s+'done'"
         },
         {
           "file": "test/postgres/credit-limit-agreed.test.ts",
@@ -1220,7 +1225,9 @@
       "original": "is what is true.\n        binding = withStoredSharingReport(\n          binding,\n          patch && (await this.#countedAtZero(context, active, patch)),",
       "replacement": "is what is true.\n        binding = withStoredSharingReport(\n          binding,\n          patch,",
       "test": {
-        "files": ["test/postgres/credit-limit-again.test.ts"]
+        "files": [
+          "test/postgres/credit-limit-again.test.ts"
+        ]
       },
       "kills": [
         {
@@ -1245,11 +1252,6 @@
         },
         {
           "file": "test/postgres/credit-limit-again.test.ts",
-          "name": "agreed work that is given to another customer is asked for that one",
-          "expected": "\\+ \\[\\]"
-        },
-        {
-          "file": "test/postgres/credit-limit-again.test.ts",
           "name": "an action that is added later into an agreed stage asks too",
           "expected": "'done'"
         },
@@ -1267,7 +1269,9 @@
       "original": "      patch && before === null ? await emptied().catch(() => null) : null;",
       "replacement": "      patch ? await emptied().catch(() => null) : null;",
       "test": {
-        "files": ["test/postgres/credit-limit-again.test.ts"]
+        "files": [
+          "test/postgres/credit-limit-again.test.ts"
+        ]
       },
       "kills": [
         {
@@ -1284,13 +1288,15 @@
       "original": "  if (limits.some(({ empties }) => empties))\n    await holdSharedMigrationLock(client);\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/credit-limit-again.test.ts"]
+        "files": [
+          "test/postgres/credit-limit-again.test.ts"
+        ]
       },
       "kills": [
         {
           "file": "test/postgres/credit-limit-again.test.ts",
           "name": "a going live that fails empties nothing, and one that succeeds empties what stands at 0 then",
-          "expected": "x"
+          "expected": "a save waited \\d+ ms"
         }
       ]
     }
