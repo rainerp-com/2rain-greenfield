@@ -21,12 +21,12 @@ Owner, 2026-12-25: "do both", to trimming the expected-red controls and correcti
 None. The judge is held by its own self-test: new E3 (named, not refused), beside the unchanged H4 (a hook failure is refused).
 
 ## Gates
-Green on the laptop at 4ff87297b: the judge's self-test (39 controls), eslint on the changed code, `check-records.sh`, `regen-shared --check`, and the evidence-on-demand, main-push, ci-tiers, ux-grammar, ci-main-push and record-claim tests.
+Green on the laptop at 4ff87297b: the judge's self-test (39 controls), eslint on the changed code, `check-records.sh`, `regen-shared --check`, and the evidence-on-demand, main-push, ci-tiers, ux-grammar, observability, ci-main-push and pr-records-reuse tests.
 Not finished, tests paused by the owner on 2026-12-25:
 - Full typecheck: stopped at 500 seconds on a laptop short of memory; no result.
 - `zone-data-guard`: 8 red because `ICU_TIMEZONE_FILES_DIR` was not set for the run; to be run again with it.
 - `repository-hygiene`: 1 red, it refuses to start beside another session's `north-star-*` container; to be run again without one.
-- `preflight`: 1 red (coverage digest; its child ended without an exit code). Probably load, not confirmed. The files after it in that run did not finish.
+- `preflight`: 1 red (coverage digest; its child ended without an exit code). Probably load, not confirmed. `record-claim-fidelity` and `surface-runtime-seam` never ran.
 - No full CI and no review yet. `.github/` changes, so an independent review is owed.
 
 ## Test it yourself
