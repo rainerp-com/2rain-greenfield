@@ -13,6 +13,7 @@ import { withHires, words } from '../helpers/rate-hires.js';
 import {
   CREDIT,
   INVOICE,
+  paper,
   salesTax,
   TAX_ON,
 } from '../helpers/sales-tax-world.js';
@@ -143,6 +144,24 @@ test(
         );
 
         await t.test(
+          'the paper says why tax B is missing, and the page keeps the reason of the rule beside it',
+          async () => {
+            const text = (await tax.printed(INVOICE, held.invoice)).replace(
+              /\s+/gu,
+              ' ',
+            );
+            assert.match(
+              text,
+              /Tax B: not charged on 1,?000\.00\. Paper 4471/u,
+            );
+            assert.match(text, /Tax A 10 % 1,?100\.00 110\.00/u);
+            const page = words(await tax.page(INVOICE, held.invoice));
+            assert.match(page, /As it was when the invoice was issued/u);
+            assert.match(page, /BOTH Rent, Place 1, rule from 2020-01-01/u);
+          },
+        );
+
+        await t.test(
           'without a proof the same lines come to 1,250.00',
           async () => {
             await issue(INVOICE, plain.invoice);
@@ -204,7 +223,7 @@ test(
           },
         );
       },
-      { credits: true, more: [PLACE_FIELD] },
+      { credits: true, more: [paper(INVOICE, 'Hire invoice'), PLACE_FIELD] },
     );
   },
 );
