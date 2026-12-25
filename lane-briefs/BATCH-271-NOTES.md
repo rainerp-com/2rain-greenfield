@@ -17,7 +17,7 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 | TAKEN-LINE-1 | 271 | being built |
 | MOVE-IN-1 | 271 | ACCEPTED at e1a0fe7d3: join the code now (its database picture lacks platform.opening_bills_taken_back; yours is made at the end anyway); take the newest commit by Claude again when its record says BUILT |
 | SMALL-GAPS-271 | 271 | being built |
-| DROP-SHIP-1 | 271 | in review, first round; try its conflicts on the -try branch now |
+| DROP-SHIP-1 | 271 | in review, second round (two repairs); try its conflicts on the -try branch now |
 | FIRST-PAGE-1 | 271 | in review, first round; try its conflicts on the -try branch now |
 | SALES-TAX-T4A | 272 | CODE ACCEPTED at d93cba36c (round 3); only controls, gates and the record are still missing: merge it on the -try branch now, onto packet/BATCH-272 once its record is filled in and the table says ACCEPTED |
 | SALES-TAX-T7A | 272 | ACCEPTED at 4fbc67939; two one-line repairs, controls and record follow: join the code now, take the newest commit by Claude again when its record says BUILT |
@@ -45,3 +45,5 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 - SECTIONS-ONE-BILL-1: shards 498 and 499, record-state-move.ts; BILLED-STANDS-1's interpreter must not bring leavesCancelled back.
 - MOVE-IN-1: the five stock functions start from ITS 0304, not from 0299: SHOP-STOCK-1 and MADE-PLAN-1, if they restate one of them, are laid on top.
 - SALES-TAX-T5: crossings with T4A, T7A, T8 as a table in origin/claude/review-SALES-TAX-T5:reviews/SALES-TAX-T5.md; the call of tax_require_proofs in open_item_post is the line easiest to lose at the join: T5's new control must go red without it on the joined tree.
+- DROP-SHIP-1 with WAITING-STOCK-1, a real clash: the unit that has just arrived for a direct delivery must never be held for another waiting job in the middle of the act, nor in its undo: leave direct goods out of passOn; joined test with two jobs waiting for the same item.
+- DROP-SHIP-1 with TAKEN-LINE-1, SHOP-STOCK-1, MADE-PLAN-1: they call lineStockPosition without `direct`: DROP-SHIP-1 makes it required, so the compiler names every place; a direct line is never held on the shelf nor put on a pick list.
