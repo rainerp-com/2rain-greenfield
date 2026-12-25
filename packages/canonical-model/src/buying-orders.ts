@@ -151,9 +151,11 @@ export interface LastPrice {
 }
 export interface PastSupplier {
   readonly supplierId: string;
-  /** Null when it was not asked for, or there is none this person may read in
-   * the item's unit. */
+  /** Null when it was not asked for, or for the reason beside it. */
   readonly last: LastPrice | null;
+  /** Bought from there only in another unit; or the last one tells this person
+   * no price. */
+  readonly noPrice?: 'otherUnit' | 'notShown';
   readonly currency: string | null;
   readonly placeId: string | null;
 }

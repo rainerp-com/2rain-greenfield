@@ -9,6 +9,7 @@ import {
   type BuyingRead,
   type OrderedLine,
   type OrderToMake,
+  type PastSupplier,
 } from '../../../packages/canonical-model/src/index.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import type { SemanticRecordDto } from '../../../packages/runtime/src/semantic-query-gateway.js';
@@ -147,6 +148,19 @@ export const notProposed = ({ name, unit, facts }: BuyingRow) =>
   facts.uncounted.length
     ? `${name} is not proposed: ${uncountedWords(facts.uncounted)} cannot be counted in ${unit || 'its own unit'}. Change that line, or add a Unit conversion where your business keeps them.`
     : null;
+/** An item that was read before and is not among the rows now. Past the rows
+ * this page looks at it can still be short, so that is said then. */
+export const goneWords = (cutOff: boolean) =>
+  cutOff
+    ? `An item you chose is not among the first ${String(MOST_ROWS)} rows any more, which are all this page looks at. It was taken off, and may still have to be ordered.`
+    : 'An item you chose is not short any more and was taken off.';
+/** Why no price stands beside a line yet. */
+export const noPriceWords = (supplier: PastSupplier | undefined) =>
+  supplier?.noPrice === 'otherUnit'
+    ? 'Bought from this supplier only in another unit: type the price of one'
+    : supplier?.noPrice === 'notShown'
+      ? 'The last order from this supplier shows you no price'
+      : 'No price from this supplier yet';
 /** What a proposal was worked out from: a press names what was read. */
 export const basisOf = (row: BuyingRow) =>
   [

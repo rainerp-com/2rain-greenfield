@@ -216,14 +216,15 @@ interface OrderLine {
 }
 
 /** Every live line of these items on this kind of order, in one company; or,
- * of all other items, the open lines that name a unit. */
+ * of all other items, the open lines in another unit than the item's own. */
 async function linesOf(
   client: PoolClient,
   target: StorageTargetPayloadV1,
   shape: Shape,
   company: string,
   itemIds: readonly string[],
-  others = false,
+  /** The item's table and its own unit: ask for the other items. */
+  others?: { readonly table: string; readonly unit: string },
 ): Promise<OrderLine[]> {
   const storage = new LineStockStorage(target);
   const header = storage.entity(shape.entityId);
@@ -277,7 +278,15 @@ async function linesOf(
         AND ${others ? 'NOT ' : ''}(ol.${storage.relation(line, shape.flow.itemRelationId)} = ANY($2::uuid[]))
         AND ol.${storage.archived(line)} IS NULL
         AND o.${storage.archived(header)} IS NULL
-        ${others ? `AND ${unit ?? 'NULL'} IS NOT NULL AND ${state} = ANY($3::text[])` : ''}
+        ${
+          others
+            ? `AND nullif(trim(${unit ?? 'NULL'}::text), '') IS NOT NULL AND ${state} = ANY($3::text[])
+        AND lower(trim(${unit ?? 'NULL'}::text)) IS DISTINCT FROM (
+              SELECT lower(trim(i.${others.unit})) FROM ${others.table} i
+               WHERE i.tenant_id = ol.tenant_id AND i.environment_id = ol.environment_id
+                 AND i.record_id = ol.${storage.relation(line, shape.flow.itemRelationId)})`
+            : ''
+        }
       ORDER BY line`,
     values,
   );
@@ -547,7 +556,7 @@ export function buyingOrders(
               byItem(past, itemId).sort(newest),
               (l) => l.supplier!,
             ).entries(),
-          ].slice(0, 5);
+          ].filter(([id], index) => index < 5 || id === priceOf);
           const known: PastSupplier[] = [];
           for (const [supplierId, bought] of suppliers) {
             const [latest] = bought;
@@ -573,6 +582,8 @@ export function buyingOrders(
                       order: same.name ?? 'Order',
                     }
                   : null,
+              ...(supplierId === priceOf &&
+                !price && { noPrice: same ? 'notShown' : 'otherUnit' }),
             });
           }
           return [
@@ -792,7 +803,10 @@ export function buyingOrders(
     )
       return [];
     const lines = await moduleRead(pool, view, (client) =>
-      linesOf(client, target, shape, company, itemIds, true),
+      linesOf(client, target, shape, company, itemIds, {
+        table: `north_star_module."${item.physicalTableName}"`,
+        unit: `"${base}"`,
+      }),
     );
     const others = [...new Set(lines.map((l) => l.item))];
     if (!others.length) return [];

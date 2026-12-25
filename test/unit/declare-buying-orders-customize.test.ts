@@ -4,6 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { goneWords, noPriceWords } from '../../apps/web/src/order-from-list.js';
 import {
   buyingOrdersOf,
   inOwnUnit,
@@ -99,6 +100,22 @@ test('a quantity in another unit is counted exactly, or not at all', () => {
     null,
     'never rounded',
   );
+});
+
+test('what the page says of an item that is gone, and of a price that is not there', () => {
+  assert.match(goneWords(false), /not short any more/u);
+  // Behind the rows it looks at, the page does not know whether it is short.
+  assert.doesNotMatch(goneWords(true), /not short any more/u);
+  assert.match(goneWords(true), /may still have to be ordered/u);
+  const known = {
+    supplierId: 'a',
+    last: null,
+    currency: null,
+    placeId: null,
+  } as const;
+  assert.equal(noPriceWords(undefined), 'No price from this supplier yet');
+  for (const noPrice of ['otherUnit', 'notShown'] as const)
+    assert.doesNotMatch(noPriceWords({ ...known, noPrice }), /yet/u);
 });
 
 test('the amount is quantity times price, rounded once to cents, half to even', () => {

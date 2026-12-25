@@ -327,10 +327,12 @@ import {
   buyingItem,
   buyingRow,
   isRecordId,
+  goneWords,
   keptOrders,
   lineCount,
   MOST_PICKS,
   MOST_ROWS,
+  noPriceWords,
   notProposed,
   ORDER_FROM_LIST,
   orderProblems,
@@ -6671,7 +6673,7 @@ function renderPicks(
           ),
         )}<p>You may read this list but not make “${escapeHtml(words.orderLabel)}”.</p>`
     : '<p>Nothing has to be ordered now.</p>';
-  return `${buyingHeading('Order from this list')}${buyingNotes(words.problems ?? [], 'Not yet')}<p>What is below its minimum or short for open orders. “To order” brings it up to its level, or to its minimum without one, less what will be there and what stands on a draft already.</p>${words.cut.map((s) => `<p>${escapeHtml(s)}</p>`).join('')}<section class="panel" aria-label="To order"><h2>To order</h2>${body}</section>${
+  return `${buyingHeading('Order from this list')}${buyingNotes(words.problems ?? [], 'Not yet')}<p>What is below its minimum or short for open orders. “To order” brings it up to its level, or to its minimum without one, less what will be there and what stands on a draft already. Only drafts of “${escapeHtml(words.orderLabel)}” are looked at: what stands on a draft of any other kind of order is not seen here.</p>${words.cut.map((s) => `<p>${escapeHtml(s)}</p>`).join('')}<section class="panel" aria-label="To order"><h2>To order</h2>${body}</section>${
     covered.length
       ? `<section class="panel" aria-label="Nothing more to order"><h2>Nothing more to order</h2><p>These are at their minimum, or a draft covers them. Open the draft to order more.</p>${readyTable(
           heads,
@@ -6946,6 +6948,7 @@ async function orderFromList(
     ...(short?.list ? [[short, SHORT_ITEM_LIST, '_shortage'] as const] : []),
   ] as const;
   const cut: string[] = [];
+  let cutOff = false;
   const items = new Map<string, NonNullable<ReturnType<typeof buyingItem>>>();
   for (const [surface, local, viewLocal] of reads) {
     const { rows, total } = await listViewRows(
@@ -6956,10 +6959,12 @@ async function orderFromList(
       company,
       now,
     );
-    if (rows.length < total)
+    if (rows.length < total) {
+      cutOff = true;
       cut.push(
         `Only ${String(rows.length)} of ${String(total)} items of ${surface.label} are shown. The others come up once these are on order: a draft does not move an item off this list until it is opened.`,
       );
+    }
     for (const record of rows) {
       const item = record.archived
         ? null
@@ -7079,7 +7084,8 @@ async function orderFromList(
   /** What a line starts with, and where its price comes from. */
   const priced = (row: BuyingRow, supplierId: string, currency: string) => {
     const last = currencyOf(row, supplierId)?.last;
-    if (!last) return { price: '', note: 'No price from this supplier yet' };
+    if (!last)
+      return { price: '', note: noPriceWords(currencyOf(row, supplierId)) };
     const said = `${last.currency ? `${last.currency} ` : ''}${moneyText(last.price)}${last.madeOn ? ` on ${last.madeOn}` : ''}, ${last.order}`;
     return last.currency !== null && last.currency !== currency
       ? { price: '', note: `Last ${said}: another currency` }
@@ -7099,7 +7105,9 @@ async function orderFromList(
       if (unknown) problems.push(unknown);
       else if (!row || row.proposed === '0')
         problems.push(
-          `${row?.name ?? 'An item you ticked'} need not be ordered any more. It is not ticked now.`,
+          row
+            ? `${row.name} need not be ordered any more. It is not ticked now.`
+            : goneWords(cutOff),
         );
       else if (!isRecordId(supplierId))
         problems.push(`Choose a supplier for ${row.name}.`);
@@ -7207,7 +7215,7 @@ async function orderFromList(
   const changedWords = (row: BuyingRow | undefined) =>
     row
       ? `${row.name}: ${row.projected} will be there now${row.facts.drafts.length ? `, and ${row.facts.drafted} stands on ${row.facts.drafts.map((d) => d.order).join(', ')}` : ''}. ${row.facts.uncounted.length ? `${notProposed(row)!} Its quantity is 0 now.` : row.proposed === '0' ? 'Nothing more has to be ordered, so its quantity is 0 now.' : `${row.proposed} still has to be ordered, and that is its quantity now.`}`
-      : 'An item is not short any more and was taken off.';
+      : goneWords(cutOff);
   const CHANGED = 'Something changed while you read. Nothing was made';
   // The same form sent again names the drafts it made, as they are called now:
   // what was typed since is not taken over, and the page says so.

@@ -213,6 +213,10 @@ test(
               '',
               'the price of a box became the price of one',
             );
+            assert.match(
+              review.text,
+              /Bought from this supplier only in another unit: type the price of one/u,
+            );
           });
 
           await t.test(
