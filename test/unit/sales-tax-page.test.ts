@@ -60,6 +60,7 @@ const settings = (over: Partial<TaxSettings> = {}): TaxSettings => ({
     { componentId: 'tax-a', label: 'Tax A', placeId: 'place-1' },
     { componentId: 'tax-b', label: 'Tax B', placeId: 'place-1' },
   ],
+  rules: [],
   codes: [
     {
       codeId: 'c',

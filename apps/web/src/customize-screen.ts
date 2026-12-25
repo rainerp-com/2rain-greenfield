@@ -1,3 +1,11 @@
+import {
+  draftTaxRules,
+  taxRulesSentences,
+} from '../../../packages/customization/src/tax-rules-draft.js';
+import {
+  taxRulesForms,
+  taxRulesSubmission,
+} from './customize-tax-rules-form.js';
 import { creditLimitSubmission } from './credit-limit-form.js';
 import {
   recordFactForms,
@@ -361,6 +369,7 @@ interface CustomizationTargets {
   readonly wordedButtons?: ServiceTargets['wordedButtons'];
   readonly timeBilling?: ServiceTargets['timeBilling'];
   readonly salesTax?: ServiceTargets['salesTax'];
+  readonly taxRules?: ServiceTargets['taxRules'];
   readonly collect?: ServiceTargets['collect'];
   readonly documentGenerations?: ServiceTargets['documentGenerations'];
   readonly bookingSlotTasks?: ServiceTargets['bookingSlotTasks'];
@@ -1360,6 +1369,24 @@ export async function renderCustomizeScreen(
             `<section class="panel" aria-label="What the moves mean preview">${moveKindSentences(
               targets.find((t) => t.entity === entity)!,
               member.meanings,
+            )
+              .map((line) => `<p>${escapeHtml(line)}</p>`)
+              .join('')}</section>`,
+          );
+        }
+        // SALES-TAX-T4A: the company's own rules name the code of each line.
+        if (
+          submission.kind === 'declareDocumentTax' &&
+          submission.taxRules === 'yes'
+        ) {
+          const targets = (await loadTargets()).taxRules ?? [];
+          const choice = taxRulesSubmission(submission);
+          const patch = draftTaxRules(targets, choice);
+          return drafted(
+            await service.draft(patch, 'visualBuilder', undefined, actor),
+            `<section class="panel" aria-label="Tax rules preview">${taxRulesSentences(
+              targets.find((t) => t.invoice === choice.invoice)!,
+              choice,
             )
               .map((line) => `<p>${escapeHtml(line)}</p>`)
               .join('')}</section>`,
@@ -2936,6 +2963,7 @@ function overviewGroups(
       content: [
         ratePlanForms(targets.ratePlanBindings),
         salesTaxForms(targets.salesTax ?? []),
+        taxRulesForms(targets.taxRules ?? []),
         documentFieldForm(targets),
         signatureSlotForms(targets),
         consentChangeForms(targets),

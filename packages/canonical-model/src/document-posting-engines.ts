@@ -48,7 +48,9 @@ import {
 } from './kept-records.js';
 import {
   declaresTaxedLineCredit,
+  declaresTaxRules,
   DOCUMENT_TAX_CREDIT_OPERATION_READER,
+  DOCUMENT_TAX_RULES_OPERATION_READER,
   SUPPLIER_TAX_OPERATION_READER,
   declaresSupplierTax,
 } from './document-tax.js';
@@ -520,6 +522,9 @@ export function postingOperationReaderFloors(
   // credit for a code of their own.
   if (declaresTaxedLineCredit(revision))
     declared.push(DOCUMENT_TAX_CREDIT_OPERATION_READER);
+  // SALES-TAX-T4A: a runtime below this rung would not ask the tax rules.
+  if (declaresTaxRules(revision))
+    declared.push(DOCUMENT_TAX_RULES_OPERATION_READER);
   // SALES-TAX-T7A: see the rung.
   if (declaresSupplierTax(revision))
     declared.push(SUPPLIER_TAX_OPERATION_READER);

@@ -1764,7 +1764,7 @@ export async function executeBill(
           }
           const code = bill.lines.taxCode;
           const taxCode =
-            code === undefined
+            code === undefined || 'kind' in code
               ? undefined
               : 'code' in code
                 ? code.code
@@ -1828,6 +1828,7 @@ export async function executeBill(
             cents: amount.toString(),
             ...(roleId !== undefined && { roleId }),
             ...(taxCode !== undefined && { taxCode }),
+            ...(code && 'kind' in code && { taxKind: code.kind }),
             ...(copied.length && { cells: copied }),
             replaces: replaced(line, unit),
             sourceLine: line.record_id,

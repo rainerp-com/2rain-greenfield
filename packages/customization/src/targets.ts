@@ -4,6 +4,7 @@ import {
   type SalesTaxLineMaker,
   type SalesTaxTarget,
 } from './document-tax-draft.js';
+import { taxRulesTargets, type TaxRulesTarget } from './tax-rules-draft.js';
 import type { StartingValueOffer } from './starting-value-offers.js';
 import type { RecordAdditionOffers } from './record-additions.js';
 import { collectTargets, type CollectTarget } from './collect-draft.js';
@@ -291,6 +292,8 @@ export interface CustomizationTargets {
   readonly timeBilling?: readonly TimeBillingTarget[];
   /** SALES-TAX-T3A: invoices the sales tax form can turn on, with their credits. */
   readonly salesTax?: readonly SalesTaxTarget[];
+  /** SALES-TAX-T4A: taxed invoices whose lines the company's rules can answer. */
+  readonly taxRules?: readonly TaxRulesTarget[];
   /** RATED-SOURCES-1: invoice types a collect button can be put on. */
   readonly collect?: readonly CollectTarget[];
   readonly documentGenerations?: readonly DocumentGenerationTarget[];
@@ -2151,6 +2154,7 @@ function formOffers(definition: unknown): {
   wordedButtons?: readonly WordedButton[];
   timeBilling?: readonly TimeBillingTarget[];
   collect?: readonly CollectTarget[];
+  taxRules?: readonly TaxRulesTarget[];
   salesTax?: readonly SalesTaxTarget[];
   documentGenerations?: readonly DocumentGenerationTarget[];
   bookingSlotTasks?: readonly BookingSlotTasksTarget[];
@@ -2242,6 +2246,7 @@ function formOffers(definition: unknown): {
   );
   const collect = safe('collect', () => collectTargets(definition), []);
   const salesTax = safe('sales tax', () => salesTaxTargets(definition), []);
+  const taxRules = safe('tax rules', () => taxRulesTargets(definition), []);
   const documentGenerations = safe(
     'document generation',
     () => documentGenerationTargets(definition),
@@ -2294,6 +2299,7 @@ function formOffers(definition: unknown): {
     ...(timeBilling.length ? { timeBilling } : {}),
     ...(collect.length ? { collect } : {}),
     ...(salesTax.length ? { salesTax } : {}),
+    ...(taxRules.length ? { taxRules } : {}),
     ...(documentGenerations.length ? { documentGenerations } : {}),
     ...(bookingSlotTasks.length ? { bookingSlotTasks } : {}),
     ...(bookingSlotStock.length ? { bookingSlotStock } : {}),

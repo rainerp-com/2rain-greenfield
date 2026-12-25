@@ -135,6 +135,7 @@ export const reachabilityProducers = [
     'test/unit/declare-buying-orders-customize.test.ts',
     'test/unit/role-choices.test.ts',
     'test/unit/declare-clock-stages-customize.test.ts',
+    'test/unit/tax-rules-form.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-1.test.ts',
