@@ -1,5 +1,34 @@
-Verdict: REVISE
-1d780c4cd4770817e9ee191972126c8d988bca59
+Verdict: ACCEPT
+006ff02f2791b6fa420f2ee50d79b1b615f4f0fc
+
+# SHOP-STOCK-1, round 4
+Read: the difference 1d780c4cd..006ff02f2 (product code: 241bec645), with b75889182 again. Read only: no test was run. The record still says "last controls and gates running", so those are not proven here. Nothing blocks.
+
+## B4: done
+- `packages/postgres-provider/src/lot-expiry-screens.ts`, `bringStockIn`: from the receiving capability only the receipt's post (`orderActionCatalog(...)?.inbound?.post`, else the legacy name); from the posting capability only the routes `document` and `post` of the existing list; an owner's own document only where its effect is `receive`. Purchase order close, reopen, cancel and amend, and count cancel, are out. Where the catalog cannot be read whole, the legacy name is asked, which only refuses more.
+- My case: Sam may cancel purchase orders and post nothing. He sets expired lot X to 31 December: `stockLot.denied`, "You may not do this in this company", and `mayDate` is false. Who may post a receipt, a stock document or a count still may.
+- The database's second lock is back without names (0304, `stock_lot_date_allowed`): confirmed by a person and carried out by a capability, as 0299 asks. An owner's receiving document has both (`lifecycle-receive.ts` 320), so nobody who should date a lot lost it.
+- A refused "Take the pick list off" now answers in words, on both forms of the page.
+
+## New faults looked for
+None found. Who may read is unchanged, and so is every line of the posting, the yes, the quantities and the other company's view. A robot and an AI employee are still refused by `stock_part_person`. No refusal rests on a guess from a design's shape (RULE J): the operations come from the release's own marks and route lists.
+
+## Tests and controls
+- The new test goes the real way (`setDate` and the page as the buyer, who has every right but the three posts), and asks the database about a plain edit. An added line in `shop-stock-expiry` says that an expired lot stays empty when the good ones do not suffice.
+- 30 controls, each original text stands exactly once, each named test exists. Two are new: `ss1-date-by-who-cancels-orders` and `ss1-date-by-an-edit`. `ss1-list-not-added` names another message now: the owner's page instead of the first 403, because the companies of a non-owner are chosen before it. It goes red for the same claim, so it is not weaker.
+- Not controlled, only tested: count cancel. Not needed.
+
+## For the join of batch 271 (read at cf3327f4a)
+- **The join may take the tip.** It also clears the two reds the batch names itself: page markup in `daily-stock.ts`, and 0306 naming a module's post action.
+- **Nothing of 86a7cbe02 becomes double.** The tip has no guard on the tables. Keep the three triggers `standing_never_a_person` in 0306, the control `b271-robot-behind-an-expired-yes` and the budget's pairs. The function refuses a robot that asks; the trigger refuses one whatever writes the row.
+- The lane's 0304 is the batch's 0306: carry the change of `stock_lot_date_allowed` and `stock_lot_date_set` into 0306 and leave no `0304_shop_stock.sql` behind. ELEVEN controls name the file now; the new `ss1-date-by-an-edit` must say 0306 too.
+- Conflicts by text: the packet record, the controls' list, and `CLASSIFIED` (2160 at the batch, one more is expected; regenerate it). Regenerate the database picture.
+- The batch's record: head and count of controls (30), and its two notes "not joined" and "red until newer heads" fall away.
+- Run after the join: `shop-stock-ship`, `-expiry`, `-pick`, `standing-authority`, `learn-tour`, the architecture suite.
+
+---
+
+(Round 3 was about 1d780c4cd4770817e9ee191972126c8d988bca59 and said REVISE.)
 
 # SHOP-STOCK-1, round 3
 Read: the difference 82af8f99a..1d780c4cd (product code: b75889182). Read only: no test was run. One small point blocks: who may type an expiry date became wider than the design says.
