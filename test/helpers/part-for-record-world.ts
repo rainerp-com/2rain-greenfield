@@ -79,6 +79,7 @@ export async function partForRecordWorld(
  * through Customize, so that it can be rolled back and made again. */
 export async function partForRecordService(
   authored: Json,
+  /** Put live in the open business first; undefined: it is in the design. */
   change: unknown,
   tenantSlug: string,
   connection: PoolConfig,
@@ -115,7 +116,7 @@ export async function partForRecordService(
             assert.equal(live.status, 'activated', JSON.stringify(live));
             return drafted;
           };
-          await publish(change);
+          if (change !== undefined) await publish(change);
           const { rows } = await pool.query<{ plan: StorageTargetPayloadV1 }>(
             `SELECT north_star_internal.booking_projection(tenant_id, environment_id, release_id, 'storageTargetPayload') AS plan
                FROM platform.active_release_pointers WHERE tenant_id = $1`,

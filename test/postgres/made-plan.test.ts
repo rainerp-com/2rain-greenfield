@@ -106,6 +106,8 @@ test(
           const before = await p.count();
           assert.deepEqual(await m.jobs(pool), []);
           const second = await p.review(page, { [frame]: null, [part]: null });
+          // Another form that only makes: no order of it says what was made.
+          const third = await p.review(page, { [frame]: null });
           const place = { [`work_${frame}_place`]: w.main };
           // The business has several places: nobody guesses one.
           const nowhere = await p.confirm(review);
@@ -141,6 +143,13 @@ test(
             const other = await p.confirm(second, place);
             assert.equal(other.status, 422, other.text.slice(-600));
             assert.match(other.text, /Nothing was made/u);
+            const only = await p.confirm(third, place);
+            assert.equal(
+              (await m.jobs(pool)).length,
+              1,
+              'a second form made the same frames again',
+            );
+            assert.equal(only.status, 422);
             assert.equal(await p.count(), count);
             assert.equal((await m.jobs(pool)).length, 1);
             // What it would make now is nothing.
@@ -186,6 +195,42 @@ test(
             ]);
             // The order for five parts still stands.
             assert.equal(figures(missing, 'PART')[5], '0 EA');
+          });
+
+          await t.test('two people at one moment: one makes it', async () => {
+            const now = await p.open();
+            const forms = [
+              await p.review(now, { [frame]: null }),
+              await p.review(now, { [frame]: null }),
+            ];
+            const jobs = (await m.jobs(pool)).length;
+            // The key of the item is held until both presses wait for it, so
+            // both have read the page's figures before either has made any.
+            const held = await pool.connect();
+            await held.query('BEGIN');
+            await held.query(
+              "SELECT pg_advisory_xact_lock(hashtextextended('northstar.buying-order:' || $1, 0))",
+              [JSON.stringify([...w.scope, frame])],
+            );
+            const pressed = forms.map((form) => p.confirm(form, place));
+            let waiting = 0;
+            for (let turn = 0; turn < 600 && waiting < 2; turn += 1) {
+              const { rows } = await pool.query<{ n: number }>(
+                "SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted",
+              );
+              waiting = rows[0]!.n;
+              if (waiting < 2) await new Promise((r) => setTimeout(r, 50));
+            }
+            await held.query('COMMIT');
+            held.release();
+            const said = await Promise.all(pressed);
+            assert.equal(waiting, 2, 'both presses did not meet');
+            assert.equal(
+              (await m.jobs(pool)).length,
+              jobs + 1,
+              'two people made the same frames twice',
+            );
+            assert.deepEqual(said.map((one) => one.status).sort(), [200, 422]);
           });
         } finally {
           await w.close();

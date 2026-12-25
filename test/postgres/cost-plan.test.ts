@@ -11,7 +11,7 @@ import test from 'node:test';
 import type { CostPlanStanding } from '../../packages/canonical-model/src/cost-plan.js';
 import { finishDesign, finishSteps, IDS } from '../helpers/finish-world.js';
 import { KEEPING } from '../helpers/made-plan.js';
-import { field, JOB, ns } from '../helpers/part-for-record-designs.js';
+import { changed, field, JOB, ns } from '../helpers/part-for-record-designs.js';
 import { partForRecordService } from '../helpers/part-for-record-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -29,8 +29,8 @@ test(
       'cost-plan',
       async ({ connection, pool }) => {
         const service = await partForRecordService(
-          finishDesign(),
-          KEEPING,
+          changed(finishDesign(), KEEPING),
+          undefined,
           'cost-plan',
           connection,
           pool,

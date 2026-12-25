@@ -1,3 +1,4 @@
+import { compareCodeUnits } from './diagnostics.js';
 import { finishMoney, finishOther, type FinishOthers } from './stock-finish.js';
 
 /**
@@ -88,7 +89,7 @@ export function costPlanWords(standing: CostPlanStanding): {
   const planned = new Map((plan?.lines ?? []).map((l) => [l.item, l]));
   const items = [
     ...new Set([...planned.keys(), ...parts.map((p) => p.item)]),
-  ].sort((a, b) => name(a).localeCompare(name(b)));
+  ].sort((a, b) => compareCodeUnits(name(a), name(b)));
   const totals = new Map<
     string,
     { scale: number; planned: bigint; actual: bigint }
@@ -167,7 +168,7 @@ export function costPlanWords(standing: CostPlanStanding): {
     ]);
   }
   for (const [currency, total] of [...totals].sort(([a], [b]) =>
-    a.localeCompare(b),
+    compareCodeUnits(a, b),
   )) {
     const at = { currency, scale: total.scale };
     // A plan with a hole in it has no total; the holes are named below.

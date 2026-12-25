@@ -122,9 +122,10 @@ test(
             /No plan was kept: it is not opened yet/u,
           );
           // Opened on its own page: the plan of its cost is kept.
+          const job = o.address();
           await o.press('Open');
-          await o.press('Confirm');
-          await o.reload();
+          await o.press('Confirm Open');
+          await o.visit(job);
           assert.match(
             await o.text(),
             /PART · Sample PART 12 CAD 24\.00 0 CAD 0\.00 CAD 24\.00 less/u,

@@ -44,8 +44,8 @@ test(
       'made-plan-edges',
       async ({ connection, pool }) => {
         const service = await partForRecordService(
-          finishing(),
-          PLANNING_DAYS,
+          changed(finishing(), PLANNING_DAYS),
+          undefined,
           'made-plan-edges',
           connection,
           pool,

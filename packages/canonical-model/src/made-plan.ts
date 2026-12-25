@@ -3,6 +3,7 @@ import {
   exactDecimal,
   exactUnits,
 } from './buying-orders.js';
+import { compareCodeUnits } from './diagnostics.js';
 import { itemFlowsOf, type ItemFlowRead } from './item-flow.js';
 import { STRUCTURE_MAXIMUM_DEPTH, structureBindings } from './structure.js';
 
@@ -312,7 +313,7 @@ const byDay = (a: { day: string | null }, b: { day: string | null }) =>
       ? 1
       : b.day === null
         ? -1
-        : a.day.localeCompare(b.day);
+        : compareCodeUnits(a.day, b.day);
 
 /** The list that makes an item: the one marked, else the only one. */
 function listOf(lists: readonly PlanList[], itemId: string) {
