@@ -6,66 +6,20 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
-import type { CreditLimitRequirement } from '../../packages/customization/src/credit-limit-draft.js';
-import type { CustomizationPatch } from '../../packages/customization/src/index.js';
 import { FIGURES_SEEN } from '../../packages/canonical-model/src/credit-limit.js';
 import { COMPANY } from '../agent/agent-world.js';
-import { NS, ORDER, recorded } from './taken-billing-fixture.js';
+import {
+  LIMIT,
+  CREDIT_CURRENCY,
+  REASON,
+  THROUGH,
+  letThroughParts,
+  creditRule,
+} from './credit-limit-design.js';
+import { NS, ORDER } from './taken-billing-fixture.js';
 import { CREDIT, withCreditedBills } from './taken-credit-world.js';
 
 export const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
-export const LIMIT = `${NS}field.party_credit_limit`;
-export const CREDIT_CURRENCY = `${NS}field.party_default_currency`;
-export const REASON = `${NS}field.${ORDER}_why_over_the_limit`;
-export const OVER = 'Open over the limit';
-export const THROUGH = 'open_over_the_limit';
-
-/** The second action and the text its reason stands in. */
-export const letThroughParts = [
-  {
-    kind: 'addField',
-    entity: `${NS}entity.${ORDER}`,
-    field: { label: 'Why over the limit', type: 'text' },
-  },
-  {
-    kind: 'extendLifecycle',
-    entity: `${NS}entity.${ORDER}`,
-    states: [],
-    transitions: [{ label: OVER, from: 'Draft', to: 'Open' }],
-  },
-] as const;
-
-export const creditRule = (
-  over: Partial<CreditLimitRequirement> = {},
-  action = 'Open',
-) => ({
-  kind: 'guardMove' as const,
-  entity: `${NS}entity.${ORDER}`,
-  action,
-  requires: {
-    kind: 'creditLimit' as const,
-    customer: `${NS}relation.${ORDER}_customer`,
-    limit: LIMIT,
-    amount: {
-      field: `${NS}field.${ORDER}_lines_charge`,
-      lines: `${NS}relation.${ORDER}_lines_parent`,
-    },
-    agreed: ['Open'],
-    letThrough: { action: OVER, reason: REASON },
-    ...over,
-  },
-});
-/** The order with the rule, applied to `patches`. */
-export const withCreditRule = (
-  patches: readonly CustomizationPatch[],
-  rule: unknown = creditRule(),
-) => {
-  let at = { patches: [...patches], authored: undefined as unknown };
-  for (const change of [...letThroughParts, rule])
-    at = recorded(at.patches, change);
-  return at;
-};
-
 export async function withCreditLimit(
   name: string,
   run: (company: ReturnType<typeof limited>) => Promise<void>,

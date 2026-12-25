@@ -21,12 +21,8 @@ import { withTrustedRequestTransaction } from '../../packages/postgres-provider/
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
-import {
-  creditRule,
-  letThroughParts,
-  MANAGER,
-  withCreditLimit,
-} from '../helpers/credit-limit-world.js';
+import { creditRule, letThroughParts } from '../helpers/credit-limit-design.js';
+import { MANAGER, withCreditLimit } from '../helpers/credit-limit-world.js';
 import { NS, ORDER } from '../helpers/taken-billing-fixture.js';
 
 test('one limit for everybody', { timeout: 900_000 }, (t) =>

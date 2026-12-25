@@ -53,7 +53,7 @@ import {
   letThroughParts,
   OVER,
   REASON,
-} from '../helpers/credit-limit-world.js';
+} from '../helpers/credit-limit-design.js';
 import { firstPartyAuthored } from '../helpers/customization-fixture.js';
 import {
   NS,

@@ -7,7 +7,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { THROUGH, withCreditLimit } from '../helpers/credit-limit-world.js';
+import { THROUGH } from '../helpers/credit-limit-design.js';
+import { withCreditLimit } from '../helpers/credit-limit-world.js';
 import { BILL } from '../helpers/taken-billing-fixture.js';
 import { issueCredit } from '../helpers/taken-credit-world.js';
 

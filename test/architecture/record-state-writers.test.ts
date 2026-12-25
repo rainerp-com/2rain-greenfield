@@ -262,6 +262,11 @@ export const SQL_STATE_WRITERS: Readonly<Record<string, StateWriter>> =
       reason:
         'BOOKING-EDGES-1 re-declares the customer decision definer (0203): the same single move, which now also tells what the record has.',
     },
+    'db/migrations/0294_credit_limit_closed.sql': {
+      updates: 1,
+      reason:
+        'CREDIT-LIMIT-2 turns a 0 into empty in the one limit column of a customer type, one time, when the rule first goes live. It moves no state.',
+    },
   });
 
 function sources(directory: string): string[] {
