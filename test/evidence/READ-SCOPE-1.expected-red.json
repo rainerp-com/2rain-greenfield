@@ -9,9 +9,7 @@
       "original": "      if ([...hidden].some((id) => text.includes(`\"${id}\"`)))\n        hidden.add(fieldId);",
       "replacement": "      if ([...hidden].some((id) => text.includes(`\"${id}\"`)))\n        void fieldId;",
       "test": {
-        "files": [
-          "test/unit/role-reads.test.ts"
-        ],
+        "files": ["test/unit/role-reads.test.ts"],
         "namePattern": "what is worked out from a hidden field"
       },
       "kills": [
@@ -29,9 +27,7 @@
       "original": "      if (WITHHELD.some((path) => path.test(mention.path))) continue;",
       "replacement": "      if (!PART_WORDS[mention.section]) continue;",
       "test": {
-        "files": [
-          "test/unit/role-reads.test.ts"
-        ],
+        "files": ["test/unit/role-reads.test.ts"],
         "namePattern": "a part of a kind nobody"
       },
       "kills": [
@@ -49,9 +45,7 @@
       "original": "    const shown = recorded ? null : roleReadsProblem(authored);",
       "replacement": "    const shown = recorded ? roleReadsProblem(authored) : null;",
       "test": {
-        "files": [
-          "test/unit/role-reads.test.ts"
-        ],
+        "files": ["test/unit/role-reads.test.ts"],
         "namePattern": "a part that would still show it is named"
       },
       "kills": [
@@ -69,9 +63,7 @@
       "original": "                  (_, at) => heldIn[at] === null || heldIn[at] === company,",
       "replacement": "                  (_, at) => heldIn[at] !== undefined,",
       "test": {
-        "files": [
-          "test/unit/role-reads.test.ts"
-        ],
+        "files": ["test/unit/role-reads.test.ts"],
         "namePattern": "rights add up, company by company"
       },
       "kills": [
@@ -89,10 +81,8 @@
       "original": "    ({ section }) => section === 'workflows',",
       "replacement": "    ({ section }) => section === '',",
       "test": {
-        "files": [
-          "test/unit/role-reads.test.ts"
-        ],
-        "namePattern": "an automatic step"
+        "files": ["test/unit/role-reads.test.ts"],
+        "namePattern": "an automatic step that may read"
       },
       "kills": [
         {
@@ -109,9 +99,7 @@
       "original": "    hidden.add(id);\n  return hidden;",
       "replacement": "    void id;\n  return hidden;",
       "test": {
-        "files": [
-          "test/postgres/role-reads.test.ts"
-        ],
+        "files": ["test/postgres/role-reads.test.ts"],
         "namePattern": "the field and what is worked out from it are absent and named. on the record and in every list"
       },
       "kills": [
@@ -129,9 +117,7 @@
       "original": "        if (namesField(request.input, new Set(unseen))) {",
       "replacement": "        if (namesField(request.input, new Set(unseen)) && !unseen.length) {",
       "test": {
-        "files": [
-          "test/postgres/role-reads.test.ts"
-        ],
+        "files": ["test/postgres/role-reads.test.ts"],
         "namePattern": "saving tells nothing either"
       },
       "kills": [
@@ -149,9 +135,7 @@
       "original": "    filterPlans.push(...ownPlans);",
       "replacement": "    filterPlans.push(...ownPlans.slice(0, 0));",
       "test": {
-        "files": [
-          "test/postgres/role-reads.test.ts"
-        ],
+        "files": ["test/postgres/role-reads.test.ts"],
         "namePattern": "lists, counts and searches cover"
       },
       "kills": [
@@ -169,9 +153,7 @@
       "original": "    return plans ? { own: plans } : {};",
       "replacement": "    return plans ? { own: plans.slice(0, 0) } : {};",
       "test": {
-        "files": [
-          "test/postgres/role-reads.test.ts"
-        ],
+        "files": ["test/postgres/role-reads.test.ts"],
         "namePattern": "a link to it says that it is not visible"
       },
       "kills": [
@@ -189,9 +171,7 @@
       "original": "    if (narrowed || others || (only && !only.has(rollup.fieldId))) {",
       "replacement": "    if (narrowed || (others && !rollup) || (only && !only.has(rollup.fieldId))) {",
       "test": {
-        "files": [
-          "test/postgres/role-reads.test.ts"
-        ],
+        "files": ["test/postgres/role-reads.test.ts"],
         "namePattern": "a total of the own lines is shown"
       },
       "kills": [
@@ -209,9 +189,7 @@
       "original": "        ...(creating ? [] : [{ entityId, recordId }]),\n        ...linked,",
       "replacement": "        ...(creating ? [] : [{ entityId, recordId }]).slice(0, 0),\n        ...linked.slice(0, 0),",
       "test": {
-        "files": [
-          "test/postgres/role-reads.test.ts"
-        ],
+        "files": ["test/postgres/role-reads.test.ts"],
         "namePattern": "nothing can be done with another person"
       },
       "kills": [
@@ -229,9 +207,7 @@
       "original": "    return shown\n      ? result",
       "replacement": "    return shown || readBack\n      ? result",
       "test": {
-        "files": [
-          "test/postgres/role-reads.test.ts"
-        ],
+        "files": ["test/postgres/role-reads.test.ts"],
         "namePattern": "a record made for somebody else"
       },
       "kills": [
@@ -249,9 +225,7 @@
       "original": "  const read = pinnedRecordReadQuery(view, entityId);",
       "replacement": "  const read = (view.projections.query.payload as unknown as { queries: { queryId: string; queryType: string; sourceEntityId: string; permissionId: string }[] }).queries.find((one) => one.queryType === 'get' && one.sourceEntityId === entityId);",
       "test": {
-        "files": [
-          "test/postgres/role-reads-approvals.test.ts"
-        ],
+        "files": ["test/postgres/role-reads-approvals.test.ts"],
         "namePattern": "who reads a type with a calendar"
       },
       "kills": [
@@ -269,9 +243,7 @@
       "original": "    if (this.mayTouch && !(await this.mayTouch(view, entityId, input.recordId)))",
       "replacement": "    if (this.mayTouch && !input.recordId)",
       "test": {
-        "files": [
-          "test/postgres/role-reads-approvals.test.ts"
-        ],
+        "files": ["test/postgres/role-reads-approvals.test.ts"],
         "namePattern": "another person’s job and one"
       },
       "kills": [
@@ -289,9 +261,7 @@
       "original": "    const rows = found.filter(({ recordId }) => mine.get(recordId) !== false);",
       "replacement": "    const rows = found.filter(({ recordId }) => mine.get(recordId) !== null);",
       "test": {
-        "files": [
-          "test/postgres/role-reads-approvals.test.ts"
-        ],
+        "files": ["test/postgres/role-reads-approvals.test.ts"],
         "namePattern": "another person’s job and one"
       },
       "kills": [
@@ -309,9 +279,7 @@
       "original": "      namesField(named, roleHiddenFieldIds(view)) &&",
       "replacement": "      namesField(named, new Set<string>()) &&",
       "test": {
-        "files": [
-          "test/postgres/role-reads-approvals.test.ts"
-        ],
+        "files": ["test/postgres/role-reads-approvals.test.ts"],
         "namePattern": "a request tells no hidden value"
       },
       "kills": [
@@ -329,9 +297,7 @@
       "original": "        (await asRead(view, [item])).some((read) => read.withheldFieldIds)",
       "replacement": "        (await asRead(view, [])).some((read) => read.withheldFieldIds)",
       "test": {
-        "files": [
-          "test/postgres/role-reads-approvals.test.ts"
-        ],
+        "files": ["test/postgres/role-reads-approvals.test.ts"],
         "namePattern": "a request tells no hidden value"
       },
       "kills": [
@@ -349,9 +315,7 @@
       "original": "          ...withoutWithheldValues(request, withheld),",
       "replacement": "          ...withoutWithheldValues(request, new Set(withheld.size ? [] : [''])),",
       "test": {
-        "files": [
-          "test/postgres/role-reads-approvals.test.ts"
-        ],
+        "files": ["test/postgres/role-reads-approvals.test.ts"],
         "namePattern": "a request tells no hidden value"
       },
       "kills": [
@@ -369,9 +333,7 @@
       "original": "  if (!plan.parent) return `${at(plan.personColumn)} = ${person}`;",
       "replacement": "  if (!plan.parent) return `(${at(plan.personColumn)} = ${person}) IS TRUE`;",
       "test": {
-        "files": [
-          "test/postgres/role-reads-approvals.test.ts"
-        ],
+        "files": ["test/postgres/role-reads-approvals.test.ts"],
         "namePattern": "100,000"
       },
       "kills": [
@@ -389,9 +351,7 @@
       "original": "(keys[one]?.[rule] ?? 'refused') === 'refused'",
       "replacement": "(keys[one]?.[rule] ?? 'named') === 'refused'",
       "test": {
-        "files": [
-          "test/unit/role-reads.test.ts"
-        ],
+        "files": ["test/unit/role-reads.test.ts"],
         "namePattern": "every key of an action"
       },
       "kills": [
@@ -409,9 +369,7 @@
       "original": "told.has(target(query.sourceEntity))",
       "replacement": "target(query.sourceEntity) === entityId",
       "test": {
-        "files": [
-          "test/unit/role-reads.test.ts"
-        ],
+        "files": ["test/unit/role-reads.test.ts"],
         "namePattern": "an automatic step that reads a total"
       },
       "kills": [
@@ -429,9 +387,7 @@
       "original": "      from: [...from, value],",
       "replacement": "      from: shown.has(value) ? [] : [...from, value],",
       "test": {
-        "files": [
-          "test/unit/role-reads.test.ts"
-        ],
+        "files": ["test/unit/role-reads.test.ts"],
         "namePattern": "a price made of a cost"
       },
       "kills": [
@@ -449,9 +405,7 @@
       "original": "    ...(rule.bands ? [] : [rule.sourceFieldId]),",
       "replacement": "    ...(rule.bands ? [] : []),",
       "test": {
-        "files": [
-          "test/unit/role-reads.test.ts"
-        ],
+        "files": ["test/unit/role-reads.test.ts"],
         "namePattern": "only a price with a mark-up"
       },
       "kills": [
@@ -469,9 +423,7 @@
       "original": "  return markUp === undefined\n    ? null",
       "replacement": "  return markUp !== null\n    ? null",
       "test": {
-        "files": [
-          "test/unit/role-reads.test.ts"
-        ],
+        "files": ["test/unit/role-reads.test.ts"],
         "namePattern": "only a price with a mark-up"
       },
       "kills": [
@@ -489,9 +441,7 @@
       "original": "      if (!somewhere((roles) => !rolesShowPrice(ofType, fieldId, roles)))",
       "replacement": "      if (!somewhere((roles) => !rolesShowPrice(ofType, fieldId, roles) && !roles.length))",
       "test": {
-        "files": [
-          "test/postgres/role-shown-prices.test.ts"
-        ]
+        "files": ["test/postgres/role-shown-prices.test.ts"]
       },
       "kills": [
         {
@@ -508,9 +458,7 @@
       "original": "      (!own(role) || roles.every(own)),",
       "replacement": "      (!own(role) || roles.some(own)),",
       "test": {
-        "files": [
-          "test/unit/role-reads.test.ts"
-        ],
+        "files": ["test/unit/role-reads.test.ts"],
         "namePattern": "a price shown on the own records"
       },
       "kills": [
@@ -528,9 +476,7 @@
       "original": "  return entries.length && view.formerStarts\n",
       "replacement": "  return entries.length && view.formerStarts?.length === 0\n",
       "test": {
-        "files": [
-          "test/postgres/role-hidden-starts.test.ts"
-        ]
+        "files": ["test/postgres/role-hidden-starts.test.ts"]
       },
       "kills": [
         {
