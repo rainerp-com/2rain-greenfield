@@ -29,6 +29,7 @@ import {
   roundsInTwo,
   roundsOut,
   roundsReport,
+  surface,
   technicianPage,
 } from './first-page-fixture.js';
 import {
@@ -41,31 +42,56 @@ import {
   roleReadsRelease,
   TECHNICIAN,
 } from './role-reads-fixture.js';
-import { viewOf } from './linked-view-fixture.js';
 import { roleReadsWorldOf } from './role-reads-world.js';
 import type { Person } from './time-clock-world.js';
 
-/** BATCH-271: a view of the calls cut by a field of the job each links to. */
-const callsOfUrgentJobs: readonly unknown[] = [
+const listColumns = (authored: Record<string, unknown>, list: string) =>
+  (
+    authored.surfaces as {
+      readonly surfaceId: string;
+      readonly list?: { readonly columns: readonly { columnId: string }[] };
+    }[]
+  )
+    .find((one) => one.surfaceId === surface(list))!
+    .list!.columns.map(({ columnId }) => columnId);
+/** BATCH-271: a view of the calls cut by a field of the machine each links to,
+ * which the helper does not see. */
+const CONDITION = field(`${MACHINE}_condition`);
+export const WORN = `northstar.app:option.${MACHINE}_condition_worn`;
+const callsOfWornMachines: readonly unknown[] = [
+  {
+    kind: 'addField',
+    entity: entity(MACHINE),
+    field: { label: 'Condition', type: 'choice', options: ['Good', 'Worn'] },
+  },
   {
     kind: 'addLink',
     entity: entity(CALL),
-    label: 'Job',
-    target: entity(JOB),
+    label: 'Machine',
+    target: entity(MACHINE),
     required: false,
   },
-  (authored: Record<string, unknown>) =>
-    viewOf(authored, CALL, 'Of urgent jobs', [
-      {
-        link: relation(`${CALL}_job`),
-        field: field(`${JOB}_priority`),
-        values: ['High'],
-      },
-    ]),
+  (authored: Record<string, unknown>) => ({
+    kind: 'saveListView',
+    surface: surface(`${CALL}_list`),
+    label: 'About worn machines',
+    // Every column the list has.
+    columns: listColumns(authored, `${CALL}_list`),
+    sort: [],
+    filters: [
+      { link: relation(`${CALL}_machine`), field: CONDITION, values: ['Worn'] },
+    ],
+  }),
 ];
+const conditionHidden = {
+  kind: 'declareRoleReads',
+  roleKey: HELPER,
+  entity: entity(MACHINE),
+  hiddenFields: [CONDITION],
+};
 const callsPart = (authored: Record<string, unknown>): string =>
   firstPageChoices(authored).find(
-    ({ label }) => label === 'Number of records: Calls, Of urgent jobs',
+    ({ label }) => label === 'Number of records: Calls, About worn machines',
   )!.value;
 
 /** A role the shipped application has. */
@@ -278,11 +304,12 @@ export const widerRelease = () => {
   return (more ??= roleReadsRelease(
     ...TRADES,
     ...MORE,
-    ...callsOfUrgentJobs,
+    ...callsOfWornMachines,
     officeRole,
     callsHelper,
     ownJobs,
     ...helperKeeps,
+    conditionHidden,
     byPromise,
     roundsInTwo,
     roundsOut,

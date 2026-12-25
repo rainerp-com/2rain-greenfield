@@ -1,6 +1,6 @@
 # SHOP-STOCK-1 — Daily stock: a pick list, stock typed in late, and an expiry date on a lot
 
-Status: BUILDING (code final, round 3; last controls and gates running)
+Status: BUILT (code accepted; the record finished by the joining lane of BATCH-271; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/SHOP-STOCK-1` from `packet/BATCH-270` at `50bda0f31`. Critical: stock, the posting kernel, one migration (`0306_shop_stock.sql`, the join renumbers). No permission, role, ledger role, account, tax rule, change kind or reader rung. No STOP. No pin of customer B moved. Fits any trade that keeps stock: repair, food, building supplies, hire.
 
@@ -29,13 +29,13 @@ Branch `packet/SHOP-STOCK-1` from `packet/BATCH-270` at `50bda0f31`. Critical: s
 - **Product change after the ACCEPT:** two architecture guards were red (page markup in its own file; two action names in the migration). The repair let whoever cancels orders date a lot (B4, round 3). Repaired in `241bec645`: only the posts that can bring stock in, and the database asks again that the operation is confirmed by a person and carried out by a capability.
 
 ## Controls
-Still running; filled in with real counts when done.
+30 (`test/evidence/SHOP-STOCK-1.expected-red.json`): on the joined batch, on GitHub. This lane ended before it had written down which were red here.
 
-## Gates (sandbox PostgreSQL 16, Node 22.22.2, Chrome)
-Still running; filled in with real counts when done.
+## Gates (run by the joining lane on trees of BATCH-271, sandbox PostgreSQL 16, Node 22.22.2, Chromium)
+`shop-stock-ship` 9, `shop-stock-expiry` 9 (it ran out of time once beside other runs and was green alone), `shop-stock-pick` 13, `owner-clicks-shop-stock` 5, `standing-authority` 15 (its three tables with a person had no guard against a robot; the join added it to the migration). None red.
 
 ## Not verified
-Still running; filled in with real counts when done.
+The full run on GitHub and the controls; the real sign-in; a phone. What this lane itself ran on its own tree is not known to the joining lane.
 
 ## Limits and follow-ups
 - A date is typed after the goods came in, not while receiving. No dates on serial numbers. No pick list for the built-in sales order.

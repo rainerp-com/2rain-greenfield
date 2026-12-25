@@ -24,6 +24,7 @@ import {
   PART,
   ROUND,
   TECHNICIAN,
+  WORN,
   firstPageWorld,
   technicianMay,
   widerRelease,
@@ -144,20 +145,11 @@ test('a sum and a view that rest on what is kept from the person are not there',
 });
 
 test('BATCH-271: a view cut by a hidden field of the record its rows link to is not there, not even by its name', async () => {
-  const job = await w.made(
-    JOB,
-    {
-      name: 'Shed',
-      value: '1',
-      promised: '2026-12-20',
-      priority: `northstar.app:option.${JOB}_priority_high`,
-    },
-    { technician: w.ben.worker },
-  );
+  const machine = await w.made(MACHINE, { name: 'Old saw', condition: WORN });
   await w.made(
     CALL,
     { call_number: 'C-0', customer_name: 'Weaver', answer_by: '2026-12-20' },
-    { job },
+    { machine },
   );
   const cut = (parts: readonly string[]) =>
     parts.filter((key) => key.includes(CALL));
@@ -165,8 +157,8 @@ test('BATCH-271: a view cut by a hidden field of the record its rows link to is 
   const office = await page();
   const [key] = cut(office.parts);
   assert.ok(key, office.parts.join());
-  assert.match(office.part(key), /^Calls, Of urgent jobs 1$/u);
-  // The helper may open calls and jobs, but does not see a job's priority.
+  assert.match(office.part(key), /^Calls, About worn machines 1$/u);
+  // The helper may open calls and machines, but not see how worn one is.
   await w.holdsOnly(w.ben, { key: HELPER, may });
   const helper = await page();
   assert.equal(helper.status, 200);
@@ -175,7 +167,7 @@ test('BATCH-271: a view cut by a hidden field of the record its rows link to is 
     [],
     'a view cut by a hidden field is on the page',
   );
-  assert.doesNotMatch(helper.html, /Of urgent jobs|data-first-page-failed/u);
+  assert.doesNotMatch(helper.html, /worn machines|data-first-page-failed/u);
   assert.ok(helper.parts.includes(PART.machines), helper.parts.join());
   await w.clear(CALL);
 });
