@@ -233,6 +233,11 @@
           "file": "test/postgres/direct-delivery-freight.test.ts",
           "name": "the freight of a delivery is the customer’s record’s alone",
           "expected": "the freight of a delivery lies on the shelf"
+        },
+        {
+          "file": "test/postgres/direct-delivery-freight.test.ts",
+          "name": "what came back before the freight takes its own part of it",
+          "expected": "342\\.00"
         }
       ]
     },
