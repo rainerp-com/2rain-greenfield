@@ -78,6 +78,9 @@ export interface BillStage {
 export function billStagesOf(
   definition: unknown,
   entityId: string,
+  /** `isCancelledEnd` where compile refuses: a change that was accepted before
+   * a record could come back from "Cancelled" still gives its bytes. */
+  is: typeof isCancelledEnd = isCalledOff,
 ): readonly BillStage[] {
   const { stateMachines, surfaces } = (definition ?? {}) as Json;
   const machine = rows(stateMachines).find(
@@ -91,7 +94,7 @@ export function billStagesOf(
   return rows(machine?.states).map((state) => {
     const id = String(state.stateId);
     const blocked = hasStageMeaning(surfaces, id, 'blocked');
-    const cancelled = isCalledOff(id, moves, blocked);
+    const cancelled = is(id, moves, blocked);
     return {
       id,
       label: String(state.label ?? id),

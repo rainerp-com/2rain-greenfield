@@ -25,6 +25,13 @@ export function workspacePrincipalKey(view: RequestRuntimeView) {
     identity.principalId,
   ]);
 }
+/** FIRST-PAGE-1: the company this person chose last, for a page that belongs to
+ * no list, and that choice kept from there. */
+export const rememberedCompany = (view: RequestRuntimeView) =>
+  preferences.get(workspacePrincipalKey(view));
+export const rememberCompany = (view: RequestRuntimeView, company: string) => {
+  preferences.set(workspacePrincipalKey(view), company);
+};
 export async function workspaceList(
   view: RequestRuntimeView,
   gateway: SemanticQueryGateway,

@@ -184,6 +184,7 @@ import { reportChartOf } from '../../canonical-model/src/report-chart.js';
 import { budgetSentences } from './change-kinds/declare-budget.js';
 import { monthlyBooksSentences } from './change-kinds/declare-monthly-books.js';
 import { dueAgainChangeSentences } from './due-again-offers.js';
+import { firstPageSentences } from './first-page-words.js';
 import { numberingChangeSentences } from './own-numbering.js';
 import { lineStockChangeSentences } from './line-stock-edit-draft.js';
 import {
@@ -909,6 +910,8 @@ export function renderReleaseDiff(input: {
     to as unknown as Json,
   ))
     lines.push(sentence);
+  // FIRST-PAGE-1: what a role meets first, and when a stage is late.
+  lines.push(...firstPageSentences(from, to));
   // HISTORY-1: which pages list the changes of their record.
   for (const sentence of changeHistorySentences(
     from as unknown as Json,

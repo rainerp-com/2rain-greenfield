@@ -1079,6 +1079,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/record-changes-read.ts',
     'packages/postgres-provider/src/record-merge-state.ts',
     'packages/postgres-provider/src/return-credit-plan.ts',
+    // FIRST-PAGE-1: on which day a record came into its stage; see below.
+    'packages/postgres-provider/src/step-late-read.ts',
     'packages/postgres-provider/src/step-notes.ts',
     // STEPS-2: which presses posted, by their operation and key only.
     'packages/postgres-provider/src/step-postings.ts',
@@ -1108,6 +1110,19 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     corrected,
     /`SELECT 1 FROM platform\.trust_business_change_documents d\n/u,
     'the correction of a bill returns something of a change document',
+  );
+  // FIRST-PAGE-1: it compares the stage field, chosen by a parameter, with the
+  // stage the record is in now, and answers with a day and the record's ID.
+  const late = source('step-late-read');
+  assert.deepEqual(
+    [late.match(/\bd\.changes\b[^\n]*/gu), late.match(/c->>'fieldId'[^\n]*/gu)],
+    [['d.changes) c'], ["c->>'fieldId' = $8"]],
+    'Late reads a change document’s values elsewhere',
+  );
+  assert.match(
+    late,
+    /`SELECT asked\.id,\n\s+to_char\(\(\(CASE WHEN moved\.state = \$5 THEN moved\.at\n[\s\S]{0,160}'YYYY-MM-DD'\) AS day\n\s+FROM unnest/u,
+    'Late returns something of a change document but a day',
   );
   // HISTORY-1: the one reader that shows values. It takes them out in one
   // place, and only after asking whether this person's own read of the record,

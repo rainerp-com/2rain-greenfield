@@ -60,6 +60,11 @@ import type {
   DueRow,
 } from '../../../packages/canonical-model/src/due-again.js';
 import { dueAgainOf } from '../../../packages/canonical-model/src/due-again.js';
+import type {
+  LateAnswer,
+  LateRow,
+} from '../../../packages/canonical-model/src/step-deadline.js';
+import { LATE_PARAMETER, LATE_REFUSALS, lateWords } from './step-late.js';
 import {
   accountOf,
   claimsBack,
@@ -342,6 +347,8 @@ import {
   renderLauncherScan,
   renderLauncherTiles,
   type LauncherRenderData,
+  renderQueuePreview,
+  type FirstPageShown,
 } from './surface-launcher.js';
 import {
   columnNameWithheld,
@@ -6188,6 +6195,174 @@ export function duePageBody(
         ? `<p role="alert" data-due-refusal="${answer.kind}">${escapeHtml(DUE_REFUSALS[answer.kind])}</p>`
         : `<p data-due-counts>Overdue: ${String(answer.counts.overdue)} · Due soon: ${String(answer.counts.soon)} · Not known: ${String(answer.counts.unknown)} · Not due yet: ${String(answer.counts.later)}</p>${answer.rows.length ? dueTable(answer.rows, links, `Worked out for ${answer.today}`) : '<p>Nothing to show here.</p>'}${dueMore(answer)}`;
   return `<section class="panel open-accounts" data-due-page><header><h1>Due</h1></header>${form}${body}</section>`;
+}
+
+/** FIRST-PAGE-1: rows of what is late, or due today, or not known. */
+function lateTable(
+  rows: readonly LateRow[],
+  links: DueLinks,
+  caption: string,
+  part: string,
+): string {
+  const columns = ['Record', 'Stage', 'Due', 'How long'];
+  const cell = (column: string, html: string) =>
+    `<td role="cell" data-column-label="${column}">${html}</td>`;
+  return `<div class="data-table-wrap"><table class="review-pairs" role="table" data-late-part="${part}"><caption class="sr-only">${escapeHtml(caption)}</caption><thead role="rowgroup"><tr role="row">${columns.map((name) => `<th scope="col" role="columnheader">${name}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows
+    .map((row) => {
+      const page = recordPageOf(links as SurfaceComponentContext, row.entityId);
+      const name = escapeHtml(row.title || 'Open');
+      return `<tr role="row" data-late data-record-id="${escapeHtml(row.recordId)}"><th scope="row" role="rowheader">${
+        page
+          ? `<a href="${escapeHtml(surfaceHref(page, row.recordId, false, links as SurfaceComponentContext))}">${name}</a>`
+          : name
+      }<br>${escapeHtml(row.entityLabel)}</th>${cell('Stage', escapeHtml(row.stage) + (row.began ? `<br>since ${escapeHtml(row.began)}` : ''))}${cell('Due', escapeHtml(row.dueOn ?? 'Not known'))}${cell('How long', escapeHtml(lateWords(row)))}</tr>`;
+    })
+    .join('')}</tbody></table></div>`;
+}
+
+export function latePageBody(
+  company: string | null,
+  answer: LateAnswer | null,
+  companies: readonly { readonly recordId: string; readonly label: string }[],
+  links: DueLinks,
+): string {
+  const form =
+    companies.length > 1
+      ? `<form method="get" action="/" class="open-accounts-form"><input type="hidden" name="${LATE_PARAMETER}" value=""><label>Company <select name="company" required>${companies.some((c) => c.recordId === company) ? '' : '<option value="">Choose a company</option>'}${companies.map((c) => `<option value="${escapeHtml(c.recordId)}"${c.recordId === company ? ' selected' : ''}>${escapeHtml(c.label)}</option>`).join('')}</select></label><button type="submit">Show</button></form>`
+      : '';
+  const part = (
+    title: string,
+    rows: readonly LateRow[],
+    count: number,
+    key: string,
+    none: string,
+  ) =>
+    `<h2>${title}: ${String(count)}</h2>${rows.length ? lateTable(rows, links, title, key) : none && `<p>${none}</p>`}${count > rows.length ? `<p>${String(count - rows.length)} more are not on this page.</p>` : ''}`;
+  const body =
+    answer === null
+      ? '<p>Choose a company.</p>'
+      : answer.kind !== 'late'
+        ? `<p role="alert" data-late-refusal="${answer.kind}">${escapeHtml(LATE_REFUSALS[answer.kind])}</p>`
+        : `<p>Worked out for ${escapeHtml(answer.today)}. The oldest stands first.</p>${part('Late', answer.late, answer.counts.late, 'late', 'Nothing is late.')}${part('Due today', answer.dueToday, answer.counts.today, 'today', 'Nothing is due today.')}${answer.counts.unknown ? part('Not known', answer.unknown, answer.counts.unknown, 'unknown', '') : ''}${
+            answer.withheld
+              ? '<p data-late-withheld>Something else can be late too, but it is not shown: you may not see all it is worked out from.</p>'
+              : ''
+          }`;
+  return `<section class="panel open-accounts" data-late-page><header><h1>Late</h1></header>${form}${body}</section>`;
+}
+
+/** FIRST-PAGE-1: a role's page; parts of one kind in a row stand together. */
+export function firstPageBody(
+  title: string,
+  pages: readonly {
+    readonly label: string;
+    readonly href: string;
+    readonly current: boolean;
+  }[],
+  parts: readonly FirstPageShown[],
+  missing: { readonly failed: boolean; readonly noCompany: boolean },
+  view: SurfaceComponentContext['view'],
+): string {
+  const tile = (
+    key: string,
+    label: string,
+    href: string,
+    value: string,
+    more = '',
+  ) =>
+    `<li><a class="launcher-tile" href="${escapeHtml(href)}" data-first-page-part="${escapeHtml(key)}"><strong class="launcher-tile__label">${escapeHtml(label)}</strong><span class="launcher-tile__count">${escapeHtml(value)}</span>${more ? `<span class="launcher-tile__description">${escapeHtml(more)}</span>` : ''}</a></li>`;
+  const one = (part: FirstPageShown): readonly [string, string] => {
+    switch (part.kind) {
+      case 'card':
+        return [
+          'tiles',
+          tile(part.key, part.label, part.href, part.value ?? 'Unavailable'),
+        ];
+      case 'late': {
+        const { answer } = part;
+        return [
+          'tiles',
+          answer.kind === 'late'
+            ? tile(
+                part.key,
+                'Late',
+                part.href,
+                String(answer.counts.late),
+                `Due today: ${String(answer.counts.today)}${answer.counts.unknown ? ` · Not known: ${String(answer.counts.unknown)}` : ''}${answer.withheld ? ' · Not all is shown' : ''}`,
+              )
+            : tile(
+                part.key,
+                'Late',
+                part.href,
+                'Unavailable',
+                answer.kind === 'narrow'
+                  ? 'Too much to count at once'
+                  : 'It could not be counted just now',
+              ),
+        ];
+      }
+      case 'list':
+        return [
+          'panel',
+          `<div data-first-page-part="${escapeHtml(part.key)}">${renderQueuePreview(
+            part.tile,
+            (record, fieldId, value) =>
+              displayFieldValue(view, record, fieldId, value),
+            {
+              table: 'review-pairs',
+              open: 'Open the list',
+              none: 'No records.',
+              unavailable:
+                'These records are unavailable. Open the list to try again.',
+            },
+          )}</div>`,
+        ];
+      default:
+        return [
+          'links',
+          `<a class="${part.kind === 'create' ? 'primary-action' : 'secondary-action'}" data-first-page-part="${escapeHtml(part.key)}" href="${escapeHtml(part.href)}">${escapeHtml(part.label)}</a>`,
+        ];
+    }
+  };
+  const groups: { group: string; html: string[] }[] = [];
+  for (const part of parts) {
+    const [group, html] = one(part);
+    const last = groups.at(-1);
+    if (last?.group === group && group !== 'panel') last.html.push(html);
+    else groups.push({ group, html: [html] });
+  }
+  // No style of its own: the shared stylesheet, and with it every other page,
+  // stays as it is. `launcher-tiles` is the part of the grid a whole row takes.
+  const row = (html: string) => `<div class="launcher-tiles">${html}</div>`;
+  const choice =
+    pages.length > 1
+      ? row(
+          `<nav class="surface-heading__actions" data-first-page-choice aria-label="Your first pages">${pages.map((page) => `<a class="list-view" href="${escapeHtml(page.href)}"${page.current ? ' aria-current="page"' : ''}>${escapeHtml(page.label)}</a>`).join('')}</nav>`,
+        )
+      : '';
+  return `<section class="surface-grid" data-first-page>${row(`<h1>${escapeHtml(title)}</h1>`)}${choice}${groups
+    .map(({ group, html }) =>
+      row(
+        group === 'tiles'
+          ? `<ul>${html.join('')}</ul>`
+          : group === 'links'
+            ? `<div class="surface-heading__actions">${html.join('')}</div>`
+            : html.join(''),
+      ),
+    )
+    .join('')}${
+    missing.noCompany
+      ? row(
+          '<p role="status" data-first-page-no-company>No company is open to you, so what belongs to a company is not shown here.</p>',
+        )
+      : ''
+  }${
+    missing.failed
+      ? row(
+          '<p role="status" data-first-page-failed>A part of this page could not be read just now. Try again.</p>',
+        )
+      : ''
+  }</section>`;
 }
 
 /* SALES-TAX-T2: the Sales tax page. Its words are in `tax-settings.ts`. */

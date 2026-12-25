@@ -64,6 +64,7 @@ import {
 import { OPEN_ACCOUNTS_PARAMETER } from './open-accounts.js';
 import { DUE_PARAMETER } from './due-again.js';
 import { LOT_EXPIRY_PARAMETER, PICK_LIST_PARAMETER } from './daily-stock.js';
+import { LATE_PARAMETER } from './step-late.js';
 import { TAX_PARAMETER } from './tax-settings.js';
 import { RECORD_MERGE_PARAMETER } from './record-merge.js';
 import { GIVE_NUMBERS_PARAMETER } from './give-numbers.js';
@@ -128,6 +129,7 @@ import {
   renderSurfaceRuntime,
   renderDue,
   renderDailyStock,
+  renderLate,
   renderTaxSettings,
   loadShellMenu,
   renderOpenAccounts,
@@ -1709,6 +1711,26 @@ async function handleRequest(
     ) {
       const page = await entry.run({ headers: request.headers }, (view) =>
         renderDue(view, url, gateways),
+      );
+      writeHtml(
+        response,
+        withLocalDemoIdentity(
+          page,
+          demoActors,
+          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
+            'buyer',
+          url.pathname + url.search,
+        ),
+      );
+      return;
+    }
+    if (
+      gateways?.stepLate &&
+      request.method === 'GET' &&
+      url.searchParams.has(LATE_PARAMETER)
+    ) {
+      const page = await entry.run({ headers: request.headers }, (view) =>
+        renderLate(view, url, gateways),
       );
       writeHtml(
         response,

@@ -215,7 +215,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // here; Review the email and Yes, send it below. No declared Task has them.
     // CREDIT-LIMIT-2: + Preview change, on the form of the rule.
     // DROP-SHIP-1: + Preview, on the form that lets a supplier deliver.
-    '<button type="submit">': 40,
+    '<button type="submit">': 41,
     // SALES-TAX-T2: the steps of the "Sales tax" page; no step of a declared
     // Task, so no tour names them.
     '<button class="primary-action" type="submit" name="taxStep" value="revie': 1,

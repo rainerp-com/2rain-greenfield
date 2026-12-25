@@ -120,6 +120,40 @@
           "expected": "two jobs for one machine stand on one draft"
         }
       ]
+    },
+    {
+      "name": "b271-linked-view-by-a-hidden-field",
+      "claim": "A view cut by a field of a linked record that the role does not see is left out of a first page, and its name with it.",
+      "file": "apps/web/src/withheld-names.ts",
+      "original": "      if (hidden?.has(field)) withheld.add(linkedField(queryId, field));\n",
+      "replacement": "      if (hidden?.has('')) withheld.add(linkedField(queryId, field));\n",
+      "test": {
+        "files": ["test/postgres/first-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-page.test.ts",
+          "name": "BATCH-271: a view cut by a hidden field of the record its rows link to is not there, not even by its name",
+          "expected": "a view cut by a hidden field is on the page"
+        }
+      ]
+    },
+    {
+      "name": "b271-recorded-step-refused",
+      "claim": "A recorded change keeps its bytes: a step that bills at a cancelled stage with a way back was accepted before BILLED-STANDS-1 and still is; only the press bills nothing there.",
+      "file": "packages/canonical-model/src/linked-step.ts",
+      "original": "billStagesOf(revision, targetEntityId, isCancelledEnd)",
+      "replacement": "billStagesOf(revision, targetEntityId)",
+      "test": {
+        "files": ["test/unit/lists-meet-holds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/lists-meet-holds.test.ts",
+          "name": "“cancel, then bill the lines” is refused in the design: a cancelled record is not billed",
+          "expected": "a recorded change to a stage with a way back is refused now"
+        }
+      ]
     }
   ]
 }

@@ -677,6 +677,13 @@ declaration(
   'entityId',
   id('entity.bookkeeping_draft'),
 ).lifecycle = 'retired';
+const withoutRepairList = structuredClone(repairOrders);
+declaration(
+  withoutRepairList,
+  'surfaces',
+  'surfaceId',
+  id('surface.custom_repair_order_list'),
+).lifecycle = 'retired';
 // BOM-3a: a parts list whose lines may name another parts list.
 const partsLists = applied(base, [structureFixture.listChange()]) as Base;
 const retiredPartsLists = structuredClone(partsLists);
@@ -1953,6 +1960,30 @@ const cases = {
     change: countsForAssemblies,
     code: 'RETIRED_TARGET',
     subject: countsForAssemblies.entity,
+  },
+  // FIRST-PAGE-1: a list the destination took away cannot stand on a page.
+  declareFirstPage: {
+    source: repairOrders,
+    conflict: withoutRepairList,
+    change: {
+      kind: 'declareFirstPage',
+      roleKey: 'mechanic-driver',
+      parts: [`list ${id('surface.custom_repair_order_list')}`],
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('surface.custom_repair_order_list'),
+  },
+  declareStepDeadline: {
+    source: clockedRepairOrders,
+    conflict: retiredClockedRepairOrders,
+    change: {
+      kind: 'declareStepDeadline',
+      entity: id('entity.custom_repair_order'),
+      state: id('state.custom_repair_order_open'),
+      days: '2',
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 

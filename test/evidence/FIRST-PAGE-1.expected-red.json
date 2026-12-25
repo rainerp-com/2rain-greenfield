@@ -1,0 +1,407 @@
+{
+  "version": 1,
+  "packet": "FIRST-PAGE-1",
+  "entries": [
+    {
+      "name": "first-page-late-own-records-only",
+      "claim": "A role kept to its own records is told of no other late record.",
+      "file": "packages/postgres-provider/src/step-late-read.ts",
+      "original": "  const conditions = own.map(",
+      "replacement": "  const conditions = own.slice(own.length).map(",
+      "test": {
+        "files": ["test/postgres/step-late.test.ts"],
+        "namePattern": "by a date: the oldest first|a technician meets their own late jobs"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-late.test.ts",
+          "name": "a technician meets their own late jobs and nothing of anybody else’s",
+          "expected": "Of Ana"
+        }
+      ]
+    },
+    {
+      "name": "first-page-late-needs-closed-days",
+      "claim": "Whoever may not open the closed days is not told a day worked out from them.",
+      "file": "packages/postgres-provider/src/step-late-read.ts",
+      "original": "        if (days?.length !== 0) continue;",
+      "replacement": "        void days;",
+      "test": {
+        "files": ["test/postgres/step-late.test.ts"],
+        "namePattern": "by a date: the oldest first|a technician meets their own late jobs|who may not open the closed days"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-late.test.ts",
+          "name": "who may not open the closed days is told no day worked out from them",
+          "expected": "0 !== 1"
+        }
+      ]
+    },
+    {
+      "name": "first-page-late-hidden-date",
+      "claim": "A date hidden from a role is told by no late record either.",
+      "file": "packages/postgres-provider/src/step-late-read.ts",
+      "original": "      if (by.kind === 'field' && hidden.has(by.fieldId)) continue;",
+      "replacement": "      if (by.kind === 'field' && hidden.has('')) continue;",
+      "test": {
+        "files": ["test/postgres/step-late.test.ts"],
+        "namePattern": "by a date: the oldest first|a technician meets their own late jobs|a date hidden from the role"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-late.test.ts",
+          "name": "a date hidden from the role leaves its rule out, and no day is told",
+          "expected": "0 !== 1"
+        }
+      ]
+    },
+    {
+      "name": "first-page-late-no-guess",
+      "claim": "A stage that no change tells of is not said to be late from the day the record was made.",
+      "file": "packages/postgres-provider/src/step-late-read.ts",
+      "original": "WHEN moved.at IS NULL AND $9 THEN",
+      "replacement": "WHEN moved.at IS NULL AND ($9 OR true) THEN",
+      "test": {
+        "files": ["test/postgres/step-late.test.ts"],
+        "namePattern": "a stage no change tells of"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-late.test.ts",
+          "name": "a stage no change tells of is not guessed at",
+          "expected": "Moved unsaid"
+        }
+      ]
+    },
+    {
+      "name": "first-page-role-of-its-company",
+      "claim": "A role held in one company opens no page in another.",
+      "file": "packages/postgres-provider/src/held-roles-read.ts",
+      "original": "                 OR membership.legal_entity_id = $4::uuid)",
+      "replacement": "                 OR membership.legal_entity_id = $4::uuid OR true)",
+      "test": {
+        "files": ["test/postgres/step-late.test.ts"],
+        "namePattern": "a role held in one company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-late.test.ts",
+          "name": "a role held in one company is no role in another",
+          "expected": "office"
+        }
+      ]
+    },
+    {
+      "name": "first-page-late-weekend",
+      "claim": "A day nobody works does not count as a working day.",
+      "file": "packages/canonical-model/src/step-deadline.ts",
+      "original": "    if (!by.weekdays.includes(weekday)) continue;",
+      "replacement": "    void weekday;",
+      "test": {
+        "files": ["test/unit/step-deadline.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-deadline.test.ts",
+          "name": "two working days: a weekend and closed days are passed over",
+          "expected": "2026-12-12"
+        },
+        {
+          "file": "test/unit/step-deadline.test.ts",
+          "name": "a working Saturday, a month end and a leap day",
+          "expected": "1969-12-27"
+        }
+      ]
+    },
+    {
+      "name": "first-page-late-closed-day",
+      "claim": "A closed day moves the day a stage is due.",
+      "file": "packages/canonical-model/src/step-deadline.ts",
+      "original": "    if (spans.some(([from, to]) => day >= from && day <= to)) continue;",
+      "replacement": "    void spans;",
+      "test": {
+        "files": ["test/unit/step-deadline.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-deadline.test.ts",
+          "name": "two working days: a weekend and closed days are passed over",
+          "expected": "2026-12-09"
+        },
+        {
+          "file": "test/unit/step-deadline.test.ts",
+          "name": "always closed: no day is invented",
+          "expected": "2026-12-08"
+        }
+      ]
+    },
+    {
+      "name": "first-page-late-today-apart",
+      "claim": "What is due today is not counted as late.",
+      "file": "packages/canonical-model/src/step-deadline.ts",
+      "original": "row.daysLate !== null && row.daysLate > 0",
+      "replacement": "row.daysLate !== null && row.daysLate >= 0",
+      "test": {
+        "files": ["test/unit/step-deadline.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-deadline.test.ts",
+          "name": "late, today and not known stand apart, the oldest first",
+          "expected": "Thursday"
+        }
+      ]
+    },
+    {
+      "name": "first-page-part-asks-its-right",
+      "claim": "A button to make a record is not on the page of whoever may not make it.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": ")) !== 'eligible'\n    )\n      return null;\n    return {\n      kind: 'create',",
+      "replacement": ")) === undefined\n    )\n      return null;\n    return {\n      kind: 'create',",
+      "test": {
+        "files": ["test/postgres/first-page-clicks.test.ts"],
+        "namePattern": "a right taken away"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-page-clicks.test.ts",
+          "name": "a right taken away takes its part off the page, not even its name is left",
+          "expected": "a button is shown to whoever may not press it"
+        }
+      ]
+    },
+    {
+      "name": "first-page-older-reader",
+      "claim": "An older program does not open a release with a first page and show Today instead.",
+      "file": "packages/compiler/src/projections.ts",
+      "original": "declaresFirstPages(original) ? FIRST_PAGE_SURFACE_READER : 0",
+      "replacement": "declaresFirstPages(original) ? 0 : 0",
+      "test": {
+        "files": ["test/unit/first-page-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/first-page-customize.test.ts",
+          "name": "only a release with the choice carries it and asks for the new reader",
+          "expected": "227"
+        }
+      ]
+    },
+    {
+      "name": "first-page-closed-in-sign-in",
+      "claim": "Neither choice opens in the real sign-in before a review of its own.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "  'declareDue',\n  'declareLifecycle',",
+      "replacement": "  'declareDue',\n  'declareFirstPage',\n  'declareLifecycle',",
+      "test": {
+        "files": ["test/unit/first-page-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/first-page-customize.test.ts",
+          "name": "both stay closed in the real sign-in",
+          "expected": "can be opened"
+        }
+      ]
+    },
+    {
+      "name": "first-page-one-connection",
+      "claim": "A page that shows Late asks for no second connection while it holds one.",
+      "file": "packages/postgres-provider/src/step-late-read.ts",
+      "original": "      withoutReadSnapshot(async (): Promise<LateAnswer> => {",
+      "replacement": "      (async (run: () => Promise<LateAnswer>) => run())(async (): Promise<LateAnswer> => {",
+      "test": {
+        "files": ["test/postgres/first-page.test.ts"],
+        "namePattern": "the page opens on one connection, for whoever may not open every list behind Late"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-page.test.ts",
+          "name": "the page opens on one connection, for whoever may not open every list behind Late",
+          "expected": "stood still"
+        }
+      ]
+    },
+    {
+      "name": "first-page-late-not-all",
+      "claim": "The card says that something is not shown wherever the Late page would.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "answer.withheld ? ' · Not all is shown' : ''",
+      "replacement": "answer.withheld ? '' : ''",
+      "test": {
+        "files": ["test/postgres/first-page.test.ts"],
+        "namePattern": "Late never says 0 without saying that something is not shown"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-page.test.ts",
+          "name": "Late never says 0 without saying that something is not shown",
+          "expected": "Not all is shown"
+        }
+      ]
+    },
+    {
+      "name": "first-page-late-hidden-name",
+      "claim": "A name hidden from a role is told by no late record.",
+      "file": "packages/postgres-provider/src/step-late-read.ts",
+      "original": "rule.titleFieldIds.filter((id) => !hidden.has(id))",
+      "replacement": "rule.titleFieldIds.filter((id) => !hidden.has(id) || true)",
+      "test": {
+        "files": ["test/postgres/first-page.test.ts"],
+        "namePattern": "a name kept from the role is not told by Late either"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-page.test.ts",
+          "name": "a name kept from the role is not told by Late either",
+          "expected": "Miller"
+        }
+      ]
+    },
+    {
+      "name": "first-page-late-one-bound",
+      "claim": "The bound counts the records of all stages together, so no part is shown as the whole.",
+      "file": "packages/postgres-provider/src/step-late-read.ts",
+      "original": "            room -= waiting.length;",
+      "replacement": "            room -= 0;",
+      "test": {
+        "files": ["test/postgres/first-page.test.ts"],
+        "namePattern": "10,000 open records at a stage. worked out in time, 200 shown, the rest counted. one bound for all stages together"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-page.test.ts",
+          "name": "10,000 open records at a stage: worked out in time, 200 shown, the rest counted; one bound for all stages together",
+          "expected": "a part is shown as the whole"
+        }
+      ]
+    },
+    {
+      "name": "first-page-hidden-view",
+      "claim": "A saved view narrowed by a field hidden from a role is not on its page.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "  const own = withheld.size\n    ? shownInsteadOf(",
+      "replacement": "  const own = withheld.size < 0\n    ? shownInsteadOf(",
+      "test": {
+        "files": ["test/postgres/first-page.test.ts"],
+        "namePattern": "a sum and a view that rest on what is kept from the person are not there"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-page.test.ts",
+          "name": "a sum and a view that rest on what is kept from the person are not there",
+          "expected": "a hidden view is on the page"
+        }
+      ]
+    },
+    {
+      "name": "first-page-role-not-held",
+      "claim": "The address opens no page of a role the person does not hold.",
+      "file": "apps/web/src/first-page.ts",
+      "original": "    .filter((page) => held.includes(page.roleKey))",
+      "replacement": "    .filter((page) => held.length > 0 || page.roleKey === '')",
+      "test": {
+        "files": ["test/postgres/first-page.test.ts"],
+        "namePattern": "a page of a role not held is not opened, and the page that has parts opens before Today"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-page.test.ts",
+          "name": "a page of a role not held is not opened, and the page that has parts opens before Today",
+          "expected": "a role not held is opened"
+        }
+      ]
+    },
+    {
+      "name": "first-page-failed-part-said",
+      "claim": "A part that could not be read is never left out without a word.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "      failed = true;",
+      "replacement": "      failed = false;",
+      "test": {
+        "files": ["test/postgres/first-page.test.ts"],
+        "namePattern": "a part that cannot be read says so and takes nothing with it"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-page.test.ts",
+          "name": "a part that cannot be read says so and takes nothing with it",
+          "expected": "data-first-page-failed"
+        }
+      ]
+    },
+    {
+      "name": "first-page-list-keeps-its-query",
+      "claim": "A list with one field kept from the person stays on their page, with its number.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "    ? shownInsteadOf(surface, surfaceWithoutFields(surface, withheld))",
+      "replacement": "    ? surfaceWithoutFields(surface, withheld)",
+      "test": {
+        "files": ["test/postgres/first-page.test.ts"],
+        "namePattern": "a sum and a view that rest on what is kept from the person are not there"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-page.test.ts",
+          "name": "a sum and a view that rest on what is kept from the person are not there",
+          "expected": "a list of theirs is gone"
+        }
+      ]
+    },
+    {
+      "name": "first-page-narrowed-list",
+      "claim": "A list that is one only through its first view is never counted without it.",
+      "file": "packages/canonical-model/src/first-page.ts",
+      "original": "    for (const view of firstViewNarrows(views)\n",
+      "replacement": "    for (const view of firstViewNarrows([])\n",
+      "test": {
+        "files": ["test/unit/first-page-customize.test.ts"],
+        "namePattern": "a list its first view narrows is offered by its views alone"
+      },
+      "kills": [
+        {
+          "file": "test/unit/first-page-customize.test.ts",
+          "name": "a list its first view narrows is offered by its views alone",
+          "expected": "Counter sales"
+        }
+      ]
+    },
+    {
+      "name": "first-page-late-clock",
+      "claim": "The five seconds of Late hold for the questions about rights as well.",
+      "file": "packages/postgres-provider/src/step-late-read.ts",
+      "original": "      if (now() >= end) throw new TooMany();",
+      "replacement": "      if (now() < 0) throw new TooMany();",
+      "test": {
+        "files": ["test/unit/step-deadline.test.ts"],
+        "namePattern": "five seconds hold for the questions about rights too, and each list is asked once"
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-deadline.test.ts",
+          "name": "five seconds hold for the questions about rights too, and each list is asked once",
+          "expected": "the clock is not looked at"
+        }
+      ]
+    },
+    {
+      "name": "first-page-gives-way",
+      "claim": "A page of which nothing could be read does not keep the page of a second role away.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "    if (read.parts.length > 0) {",
+      "replacement": "    if (read.parts.length > 0 || read.failed) {",
+      "test": {
+        "files": ["test/postgres/first-page.test.ts"],
+        "namePattern": "a page of which nothing could be read gives way to one that has parts"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-page.test.ts",
+          "name": "a page of which nothing could be read gives way to one that has parts",
+          "expected": "the search stopped"
+        }
+      ]
+    }
+  ]
+}

@@ -89,6 +89,8 @@ import {
   MAXIMUM_LINKED_FILTERS,
   MAXIMUM_LINKED_VALUES,
 } from './linked-view-filter.js';
+import { firstPageSchemas } from './first-page.js';
+import { stepDeadlineSchemas } from './step-deadline-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
 import { documentMatchSchemas } from './document-match-schema.js';
 import { postingRuleSchemas } from './posting-rule-schema.js';
@@ -3732,6 +3734,8 @@ const documentGenerations = documentGenerationSchemas(CanonicalIdSchema);
 const dueAgain = dueAgainSchemas(CanonicalIdSchema);
 // SMALL-GAPS-271: what is ordered for a record beside its posted cost.
 const orderedCosts = orderedCostSchemas(CanonicalIdSchema);
+const firstPages = firstPageSchemas(CanonicalIdSchema);
+const stepDeadlines = stepDeadlineSchemas(CanonicalIdSchema);
 // HISTORY-1: the record types whose page lists its changes.
 const changeHistory = changeHistorySchemas(CanonicalIdSchema);
 // BUDGET-CHARTS-1: the owner-built type a company calls its budget.
@@ -4267,6 +4271,8 @@ const v6NormalizedShape = {
   ...documentGenerations,
   ...dueAgain,
   ...orderedCosts,
+  ...firstPages,
+  ...stepDeadlines,
   ...changeHistory,
   ...companyBudget,
   ...monthlyBooks,
@@ -4462,6 +4468,8 @@ const v6AuthoredShape = {
   ...documentGenerations,
   ...dueAgain,
   ...orderedCosts,
+  ...firstPages,
+  ...stepDeadlines,
   ...changeHistory,
   ...companyBudget,
   ...monthlyBooks,

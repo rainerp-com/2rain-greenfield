@@ -14,6 +14,8 @@ import type { RecordImportGateway } from '../../runtime/src/record-import.js';
 import type { RecordApprovalGateway } from '../../runtime/src/record-approvals.js';
 import type { TimeClockGateway } from './time-clock.js';
 import type { DueAgainGateway } from './due-again-read.js';
+import type { HeldRolesGateway } from './held-roles-read.js';
+import type { StepLateGateway } from './step-late-read.js';
 import type { RecordChangesGateway } from './record-changes-read.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
 import type { RecordMergeGateway } from './record-merge.js';
@@ -333,6 +335,8 @@ export interface ComposedApplicationRuntime {
   readonly openAccounts: OpenAccountsGateway;
   /** SERVICE-DUE-1: what is due again, worked out when read. */
   readonly dueAgain: DueAgainGateway;
+  readonly stepLate: StepLateGateway;
+  readonly heldRoles: HeldRolesGateway;
   /** HISTORY-1: who changed what on a record, when, from what to what. */
   readonly recordChanges: RecordChangesGateway;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
@@ -645,6 +649,8 @@ export async function createComposedApplicationRuntime(
       viewer,
       openAccounts,
       dueAgain,
+      stepLate,
+      heldRoles,
       recordChanges,
       recordMerges,
       recordNumbers,
@@ -707,6 +713,8 @@ export async function createComposedApplicationRuntime(
       viewer,
       openAccounts,
       dueAgain,
+      stepLate,
+      heldRoles,
       recordChanges,
       recordMerges,
       recordNumbers,

@@ -2205,6 +2205,34 @@ part('role.narrow', 'One role loses an action', 'narrowPermission', {
   target: { kind: 'operation', id: action(JOB, 'finish') },
 });
 
+part(
+  'role.firstPage',
+  'A role has a first page of its own',
+  'declareFirstPage',
+  {
+    kind: 'declareFirstPage',
+    roleKey: 'mechanic-driver',
+    parts: [
+      `card ${NS}:surface.${JOB}_list`,
+      `list ${NS}:surface.${JOB}_list`,
+      `create ${NS}:surface.${JOB}_form`,
+    ],
+  },
+);
+part(
+  'stage.late',
+  'A job under way is late after two working days',
+  'declareStepDeadline',
+  {
+    kind: 'declareStepDeadline',
+    entity: entity(JOB),
+    state: `${NS}:state.${JOB}_under_way`,
+    days: '2',
+    weekdays: ['1', '2', '3', '4', '5'],
+  },
+  { needs: ['stages'] },
+);
+
 // ---- Views ------------------------------------------------------------------------------------
 part(
   'view.board',

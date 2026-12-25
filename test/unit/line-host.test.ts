@@ -273,6 +273,9 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // MADE-PLAN-1: what was planned, and the plan beside the buying list.
     231,
     232,
+    // FIRST-PAGE-1: the page of a role, and when a stage is late.
+    233,
+    234,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

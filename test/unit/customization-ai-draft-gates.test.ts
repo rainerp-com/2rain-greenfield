@@ -100,6 +100,9 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_KEPT_LINKS_INVALID: true,
   CUSTOMIZE_CHANGE_HISTORY_INVALID: true,
   CUSTOMIZE_BUDGET_INVALID: true,
+  // FIRST-PAGE-1: every refusal names what to choose instead.
+  CUSTOMIZE_FIRST_PAGE_INVALID: true,
+  CUSTOMIZE_STEP_DEADLINE_INVALID: true,
   // NUMBER-OWN-1: every refusal names what to correct.
   CUSTOMIZE_NUMBERING_INVALID: true,
   CUSTOMIZE_DUPLICATE_LABEL: true,

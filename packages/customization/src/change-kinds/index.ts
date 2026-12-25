@@ -12,6 +12,8 @@ import { timelineView } from './timeline-view.js';
 import { bookingSet } from './booking-set.js';
 import { budgetKind } from './declare-budget.js';
 import { orderedCostKind } from './declare-ordered-cost.js';
+import { firstPageKind } from './declare-first-page.js';
+import { stepDeadlineKind } from './declare-step-deadline.js';
 import { changeHistoryKind } from './declare-change-history.js';
 import { buyingOrdersKind } from './declare-buying-orders.js';
 import { costPlanKind } from './declare-cost-plan.js';
@@ -40,6 +42,8 @@ export * from './builder.js';
 export { boardView, calendarView, resourceRowsView, timelineView, bookingSet };
 export { budgetKind } from './declare-budget.js';
 export { orderedCostKind } from './declare-ordered-cost.js';
+export { firstPageKind } from './declare-first-page.js';
+export { stepDeadlineKind } from './declare-step-deadline.js';
 export { changeHistoryKind } from './declare-change-history.js';
 export { buyingOrdersKind } from './declare-buying-orders.js';
 export { costPlanKind } from './declare-cost-plan.js';
@@ -98,6 +102,8 @@ export const CHANGE_KINDS = Object.freeze([
   budgetKind,
   openingBillsKind,
   orderedCostKind,
+  firstPageKind,
+  stepDeadlineKind,
 ] as const);
 
 export type DescribedChangeKind = (typeof CHANGE_KINDS)[number]['kind'];

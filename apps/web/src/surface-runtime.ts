@@ -148,6 +148,21 @@ import {
   REST_SEEN_FIELD,
   restBeforeMove,
 } from './billed-rest.js';
+import {
+  FIRST_PAGE_PARAMETER,
+  firstPagesFor,
+  rememberFirstPage,
+  rememberedFirstPage,
+  type HeldRolesPageGateway,
+} from './first-page.js';
+import { lateHref, type LatePageGateway } from './step-late.js';
+import {
+  declaresFirstPages,
+  firstPagePartKey,
+  type FirstPage,
+  type FirstPagePart,
+} from '../../../packages/canonical-model/src/first-page.js';
+import { declaresStepDeadlines } from '../../../packages/canonical-model/src/step-deadline.js';
 import { billedSoFar } from '../../../packages/canonical-model/src/bill-share.js';
 import type { CreditsWaiting } from '../../../packages/canonical-model/src/credits-waiting.js';
 import {
@@ -396,11 +411,15 @@ import {
   workspaceSearch,
   resolveWorkspaceEntry,
   type WorkspaceEntry,
+  rememberCompany,
+  rememberedCompany,
+  workspacePrincipalKey,
 } from './workspace-entry.js';
 import { documentEditor } from './document-editor.js';
 import {
   companyParameterFor,
   launcherMetrics,
+  type FirstPageShown,
   launcherDigest,
   firstListRecord,
   launcherTiles,
@@ -642,6 +661,8 @@ import {
   mergedNoticeHtml,
   openAccountsBody,
   duePageBody,
+  firstPageBody,
+  latePageBody,
   taxSettingsBody,
   budgetPasteBody,
   type BudgetPasteState,
@@ -1534,6 +1555,9 @@ export interface SurfaceRuntimeGateways {
   readonly openAccounts?: OpenAccountsPageGateway;
   /** SERVICE-DUE-1: what is due again, worked out when read. */
   readonly dueAgain?: DuePageGateway;
+  /** FIRST-PAGE-1: what is late, and which roles this person holds. */
+  readonly stepLate?: LatePageGateway;
+  readonly heldRoles?: HeldRolesPageGateway;
   /** HISTORY-1: who changed what on a record; null where nobody asked for it. */
   readonly recordChanges?: RecordChangesGateway;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
@@ -1874,6 +1898,13 @@ async function renderSurfaceRuntimeWithDataInContext(
     await reads?.finishReads();
     return render();
   };
+  const first = await renderFirstPage(
+    view,
+    new URL(requestUrl, 'http://surface.local'),
+    gateways,
+    reads?.finishReads,
+  );
+  if (first) return first;
   const chosen = selectSurface(view, requestUrl);
   const selection =
     'statusCode' in chosen
@@ -18537,6 +18568,365 @@ export async function renderDue(
   });
 }
 
+/** FIRST-PAGE-1: what is late in one company, the oldest first. */
+export async function renderLate(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: Pick<
+    SurfaceRuntimeGateways,
+    'stepLate' | 'queryGateway' | 'taxSettings'
+  >,
+): Promise<SurfaceRuntimeResponse> {
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  await loadShellMenu(view, gateways);
+  if (!gateways.stepLate || url.searchParams.getAll('company').length > 1)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const companies = await openAccountsCompanies(view, gateways.queryGateway);
+  const company =
+    url.searchParams.get('company')?.trim() ||
+    (companies.length === 1 ? companies[0]!.recordId : null);
+  const answer = company
+    ? await gateways.stepLate.read(view as never, { company })
+    : null;
+  return Object.freeze({
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      null,
+      latePageBody(company, answer, companies, {
+        surfaces: selection.surfaces,
+        view,
+        ...(company && { legalEntitySelection: [company] }),
+      }),
+      null,
+      false,
+      null,
+      'Late',
+    ),
+    statusCode:
+      !answer || answer.kind === 'late' || answer.kind === 'undeclared'
+        ? 200
+        : answer.kind === 'unavailable'
+          ? 404
+          : 503,
+  });
+}
+
+interface FirstPageGateways {
+  readonly queryGateway: SemanticQueryGateway;
+  readonly operationGateway: Pick<
+    SemanticOperationGateway,
+    'previewTaskEligibility'
+  >;
+  readonly stepLate?: LatePageGateway;
+}
+
+/** One part as this person meets it, null when it is not theirs to see, or
+ * word that it belongs to a company and none is open to them. */
+async function shownPart(
+  view: RuntimeViewContract.RequestRuntimeView,
+  part: FirstPagePart,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  company: string | null,
+  gateways: FirstPageGateways,
+  now: Date,
+): Promise<FirstPageShown | 'noCompany' | null> {
+  const key = firstPagePartKey(part);
+  if (part.kind === 'late') {
+    if (!gateways.stepLate) return null;
+    if (!company) return 'noCompany';
+    const answer = await gateways.stepLate.read(view as never, { company });
+    return answer.kind === 'unavailable' || answer.kind === 'undeclared'
+      ? null
+      : { kind: 'late', key, href: lateHref(company), answer };
+  }
+  const surface = surfaces.find((one) => one.surfaceId === part.surface);
+  if (!surface) return null;
+  const { queryGateway } = gateways;
+  const links = {
+    view,
+    ...(company && { legalEntitySelection: [company] }),
+  };
+  if (part.kind === 'report') {
+    if (!surface.report) return null;
+    if (!company) return 'noCompany';
+    if (
+      !(await queryGateway.previewReport(
+        view,
+        reportQueryId(surface.report.reportId),
+        company,
+      ))
+    )
+      return null;
+    return {
+      kind: 'report',
+      key,
+      label: surface.label,
+      href: `/?${new URLSearchParams({ surface: surface.surfaceId, collectionCompany: company }).toString()}`,
+    };
+  }
+  const binding = readCompiledSurfaceDataBinding(view, surface);
+  if (part.kind === 'create') {
+    const operation = binding.operations.find((one) => one.intent === 'create');
+    if (
+      !operation ||
+      !surfaceSupportsRuntimeIntent(view, surface, surfaces, 'create') ||
+      (await gateways.operationGateway.previewTaskEligibility(
+        view,
+        [operation.operationId],
+        company,
+      )) !== 'eligible'
+    )
+      return null;
+    return {
+      kind: 'create',
+      key,
+      label: `New ${entityLabel(surface).toLowerCase()}`,
+      href: surfaceHref(surface, undefined, false, links),
+    };
+  }
+  if (binding.query.legalEntityScope && !company) return 'noCompany';
+  // As the list page does: without the fields kept from this person, and
+  // without a view that one of them narrows. What rests on such a value would
+  // say something of it, if only that it is there.
+  const withheld = await queryGateway.previewWithheldFields(
+    view,
+    binding.query.queryId,
+    company ? [company] : [],
+  );
+  const own = withheld.size
+    ? shownInsteadOf(surface, surfaceWithoutFields(surface, withheld))
+    : surface;
+  const { list } = own;
+  const shown = list?.views.find((one) => one.viewId === part.view);
+  if (
+    !list ||
+    (part.view !== undefined && !shown) ||
+    (part.kind === 'card' &&
+      part.sumField !== undefined &&
+      withheld.has(part.sumField))
+  )
+    return null;
+  const seen = surfaces.map((one) => (one === surface ? own : one));
+  // Without a view all records are meant; a list opens its first view.
+  const inView = part.view ?? (list.views.length ? 'all' : undefined);
+  const name = shown ? `${surface.label}, ${shown.label}` : surface.label;
+  if (part.kind === 'card') {
+    const sum =
+      part.sumField === undefined
+        ? null
+        : (list.columns.find((column) => column.field === part.sumField)
+            ?.label ?? 'Sum');
+    const [card] = await launcherMetrics(
+      view,
+      [
+        {
+          metricId: key,
+          label: sum === null ? name : `${sum}: ${name}`,
+          surface: part.surface,
+          ...(inView && { view: inView }),
+          ...(part.sumField && { sumField: part.sumField }),
+        },
+      ] as never,
+      seen,
+      company,
+      queryGateway,
+      now,
+    );
+    return card
+      ? {
+          kind: 'card',
+          key,
+          label: card.label,
+          href: card.href,
+          value: card.value,
+        }
+      : null;
+  }
+  const page = findRelatedSurface(view, surface, surfaces, 'record');
+  const [tile] = await launcherTiles(
+    view,
+    {
+      kind: 'surfaceLauncher',
+      schemaVersion: 'v6',
+      tiles: [
+        {
+          tileId: key,
+          label: name,
+          description: '',
+          orderKey: 0,
+          surface: part.surface,
+          ...(inView && { view: inView }),
+          ...(page && { preview: { recordSurface: page.surfaceId } }),
+        },
+      ],
+    } as never,
+    seen,
+    company,
+    queryGateway,
+    now,
+    null,
+    true,
+    true,
+  );
+  if (!tile) return null;
+  if (page && !tile.preview) throw new Error('First page list unavailable');
+  return { kind: 'list', key, tile };
+}
+
+/** The parts of a page, in the company's order, without those that are not
+ * this person's to see. One at a time: each read takes a connection. */
+async function firstPageParts(
+  view: RuntimeViewContract.RequestRuntimeView,
+  page: FirstPage,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  company: string | null,
+  gateways: FirstPageGateways,
+  now: Date,
+): Promise<{
+  readonly parts: readonly FirstPageShown[];
+  /** A part could not be read; which one is not said. */
+  readonly failed: boolean;
+  /** A part belongs to a company, and none is open to this person. */
+  readonly noCompany: boolean;
+}> {
+  const parts: FirstPageShown[] = [];
+  let failed = false;
+  let noCompany = false;
+  for (const part of page.parts)
+    try {
+      const shown = await shownPart(
+        view,
+        part,
+        surfaces,
+        company,
+        gateways,
+        now,
+      );
+      if (shown === 'noCompany') noCompany = true;
+      else if (shown) parts.push(shown);
+    } catch {
+      // It never takes the page with it, and is never left out without a word.
+      failed = true;
+    }
+  return { parts, failed, noCompany };
+}
+
+/**
+ * FIRST-PAGE-1: the page the company made for a role of this person, at `/`
+ * and at its own address; null where Today is what opens: no role with a page,
+ * or no part of it that is theirs to see.
+ */
+async function renderFirstPage(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: SurfaceRuntimeGateways,
+  finishReads: (() => Promise<void>) | undefined,
+): Promise<SurfaceRuntimeResponse | null> {
+  const asked = url.searchParams.get(FIRST_PAGE_PARAMETER);
+  if (
+    !gateways.heldRoles ||
+    (url.search !== '' && asked === null) ||
+    !declaresFirstPages(view.projections.surface.payload)
+  )
+    return null;
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return null;
+  const companies = await openAccountsCompanies(view, gateways.queryGateway);
+  const known = (id: string | null | undefined) =>
+    companies.find(({ recordId }) => recordId === id)?.recordId;
+  const wanted = url.searchParams.get('company');
+  if (wanted && !known(wanted))
+    return renderApplicationDiagnostic(422, {
+      code: 'WORKSPACE_COMPANY_UNAVAILABLE',
+    });
+  if (wanted) rememberCompany(view, wanted);
+  const company =
+    known(wanted) ??
+    known(rememberedCompany(view)) ??
+    (companies.find(({ main }) => main) ?? companies[0])?.recordId ??
+    null;
+  const pages = firstPagesFor(
+    view,
+    await gateways.heldRoles.read(view as never, company),
+  );
+  const person = workspacePrincipalKey(view);
+  if (asked && pages.some((one) => one.roleKey === asked))
+    rememberFirstPage(person, asked);
+  const first =
+    pages.find((one) => one.roleKey === asked) ??
+    pages.find((one) => one.roleKey === rememberedFirstPage(person));
+  // The page asked for, or chosen last; the next one when nothing on it is
+  // this person's to see. One that has only word of what is missing is shown
+  // when no other has a part.
+  type Read = Awaited<ReturnType<typeof firstPageParts>>;
+  let found: (Read & { readonly page: (typeof pages)[number] }) | undefined;
+  let bare: typeof found;
+  for (const page of new Set([...(first ? [first] : []), ...pages])) {
+    const read = await firstPageParts(
+      view,
+      page,
+      selection.surfaces,
+      company,
+      gateways,
+      gateways.clock?.() ?? new Date(),
+    );
+    if (read.parts.length > 0) {
+      found = { page, ...read };
+      break;
+    }
+    if (read.failed || read.noCompany) bare ??= { page, ...read };
+  }
+  found ??= bare;
+  if (!found) return null;
+  const { page, parts } = found;
+  await loadShellMenu(view, gateways);
+  await finishReads?.();
+  const href = (roleKey: string) =>
+    '/?' +
+    new URLSearchParams({
+      [FIRST_PAGE_PARAMETER]: roleKey,
+      ...(company && { company }),
+    }).toString();
+  const landing = landingSurface(selection.navigation, selection.surfaces);
+  return Object.freeze({
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      null,
+      firstPageBody(
+        page.label,
+        pages.map(({ roleKey, label }) => ({
+          label,
+          href: href(roleKey),
+          current: roleKey === page.roleKey,
+        })),
+        parts,
+        found,
+        view,
+      ),
+      landing && company
+        ? Object.freeze({
+            options: companies,
+            parameterId: 'company',
+            preservedParameters: Object.freeze([
+              Object.freeze([FIRST_PAGE_PARAMETER, page.roleKey] as const),
+            ]),
+            selectedRecordId: company,
+            targetSurfaceId: landing.surfaceId,
+          })
+        : null,
+      false,
+      null,
+      page.label,
+    ),
+    statusCode: 200,
+  });
+}
+
 /** The record page of one record, for the merge page's links. */
 function mergeRecordLink(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -19032,7 +19422,15 @@ export async function withMergedNotice(
 async function openAccountsCompanies(
   view: RuntimeViewContract.RequestRuntimeView,
   gateway: SemanticQueryGateway,
-): Promise<readonly { recordId: string; label: string; revision: number }[]> {
+): Promise<
+  readonly {
+    recordId: string;
+    label: string;
+    revision: number;
+    /** The one the company list calls the default. */
+    main: boolean;
+  }[]
+> {
   const { queryId } = COMPANY_LIST_QUERY;
   const field = (name: string) =>
     COMPANY_LIST_QUERY.sourceEntityId.replace(':entity.', ':field.') +
@@ -19044,7 +19442,14 @@ async function openAccountsCompanies(
         const label = record.values[field('name')];
         return typeof label === 'string' &&
           String(record.values[field('status')]).endsWith('_active')
-          ? [{ recordId: record.recordId, label, revision: record.revision }]
+          ? [
+              {
+                recordId: record.recordId,
+                label,
+                revision: record.revision,
+                main: record.values[field('is_default')] === true,
+              },
+            ]
           : [];
       },
     );
@@ -19709,6 +20114,10 @@ function shellDocument(
   const due = dueAgainOf(view.projections.surface.payload).rules.length
     ? `<a href="${escapeHtml(dueHref({ company: workspaceContext?.selectedRecordId ?? null }))}">Due</a>`
     : '';
+  // FIRST-PAGE-1.
+  const late = declaresStepDeadlines(view.projections.surface.payload)
+    ? `<a href="${escapeHtml(lateHref(workspaceContext?.selectedRecordId ?? null))}">Late</a>`
+    : '';
   // SALES-TAX-T2: named only for a person who may open it.
   const salesTax = loadedShellMenus.get(view)?.salesTax
     ? `<a href="${escapeHtml(taxHref())}">${TAX_TITLE}</a>`
@@ -19756,7 +20165,7 @@ function shellDocument(
           ${launcher ? renderShellSearch(view, launcher, workspaceContext) : ''}
           <details class="shell-account"><summary aria-label="Account and diagnostics"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span></summary><div class="shell-account__menu">
           <div class="principal" aria-label="Signed-in principal">Signed in</div>
-          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${timeClock ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${due}${salesTax}${dailyStock}
+          ${recordApprovals ? '<a href="/?recordApprovals">Record approvals</a>' : ''}${timeClock ? '<a href="/?myTime">My time</a>' : ''}${openAccounts}${due}${late}${salesTax}${dailyStock}
           <details class="shell-diagnostics"><summary>Diagnostics</summary><dl><dt>Tenant</dt><dd>${escapeHtml(view.tenantId)}</dd><dt>Environment</dt><dd>${escapeHtml(view.environmentId)}</dd><dt>Principal</dt><dd>${escapeHtml(view.principalId)}</dd><dt>Pinned release</dt><dd>${escapeHtml(view.release.releaseId)}</dd><dt>Release root</dt><dd>${escapeHtml(view.release.contentHash)}</dd><dt>Fence</dt><dd>${view.pointer.fence}</dd></dl></details>
           </div></details>
         </header>

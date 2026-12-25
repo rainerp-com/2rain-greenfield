@@ -27,7 +27,7 @@ import {
   SemanticQueryPolicyDeniedError,
   type SemanticRecordDto,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
-import { linkedRead, NAME_NOT_SHOWN } from './withheld-names.js';
+import { linkedField, linkedRead, NAME_NOT_SHOWN } from './withheld-names.js';
 
 /**
  * A declared List (canonical `surface.list`) read from the request URL. The
@@ -257,8 +257,10 @@ export function needsWithheldName(
       list,
       list.views.find((candidate) => candidate.viewId === viewId),
     ).some(
-      ({ queryId }) =>
-        withoutLabels.has(queryId) || withoutLabels.has(linkedRead(queryId)),
+      ({ queryId, fieldId }) =>
+        withoutLabels.has(queryId) ||
+        withoutLabels.has(linkedRead(queryId)) ||
+        withoutLabels.has(linkedField(queryId, fieldId)),
     )
   )
     return true;
