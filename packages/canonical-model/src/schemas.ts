@@ -82,7 +82,7 @@ import { documentEmailSchemas } from './document-email-schema.js';
 import { changeHistorySchemas } from './change-history.js';
 import { dueAgainSchemas } from './due-again-schema.js';
 import { firstPageSchemas } from './first-page.js';
-import { stepDeadlineSchemas } from './step-deadline.js';
+import { stepDeadlineSchemas } from './step-deadline-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
 import { documentMatchSchemas } from './document-match-schema.js';
 import { postingRuleSchemas } from './posting-rule-schema.js';

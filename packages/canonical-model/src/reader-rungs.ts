@@ -76,7 +76,7 @@ import { CHANGE_HISTORY_OPERATION_READER } from './change-history.js';
 import { DUE_AGAIN_OPERATION_READER } from './due-again.js';
 import { BUYING_ORDER_SURFACE_READER } from './buying-orders.js';
 import { FIRST_PAGE_SURFACE_READER } from './first-page.js';
-import { STEP_DEADLINE_SURFACE_READER } from './step-deadline.js';
+import { STEP_DEADLINE_SURFACE_READER } from './step-deadline-schema.js';
 import { OWN_NUMBERING_OPERATION_READER } from './field-numbering.js';
 import { STRUCTURE_OPERATION_READER } from './structure.js';
 import {

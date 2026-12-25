@@ -51,7 +51,7 @@
   "declareKeptLinks": "entity links",
   "declareKeptWhile": "actions entity link linkedStates states",
   "declareFirstPage": "parts roleKey",
-  "declareStepDeadline": "closedFrom closedTo dayField days entity remove remove=yes state weekdays",
+  "declareStepDeadline": "closedFrom closedTo dayField days entity remove remove=yes state weekdays weekdays=1 weekdays=2 weekdays=3 weekdays=4 weekdays=5 weekdays=6 weekdays=7",
   "declareRoleReads": "entity hiddenFields ownBy roleKey shownPrices",
   "declareLabourCost": "entity worker",
   "declareLifecycle": "addCost apply cancels cap costObject currency direction direction=in direction=out document effectiveAt enteredUnits entity from gathers headerRelation initial item kind=again kind=net kind=reduce kind=stored label lines location locked minus of operation originalLine quantity referenceMatch role role=attention role=blocked role=inProgress role=success sourceLink sourceReference states targetReference to trackingNumber transitions undo unit unitCost usedFor",

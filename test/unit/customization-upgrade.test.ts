@@ -639,6 +639,13 @@ declaration(
 // stock, and the same with the repair order retired.
 const repairOrders = applied(base, [lineStockFixture.hostChange()]) as Base;
 const retiredRepairOrders = structuredClone(repairOrders);
+const withoutRepairList = structuredClone(repairOrders);
+declaration(
+  withoutRepairList,
+  'surfaces',
+  'surfaceId',
+  id('surface.custom_repair_order_list'),
+).lifecycle = 'retired';
 // BOM-3a: a parts list whose lines may name another parts list.
 const partsLists = applied(base, [structureFixture.listChange()]) as Base;
 const retiredPartsLists = structuredClone(partsLists);
@@ -1869,7 +1876,7 @@ const cases = {
   // FIRST-PAGE-1: a list the destination took away cannot stand on a page.
   declareFirstPage: {
     source: repairOrders,
-    conflict: retiredRepairOrders,
+    conflict: withoutRepairList,
     change: {
       kind: 'declareFirstPage',
       roleKey: 'mechanic-driver',
