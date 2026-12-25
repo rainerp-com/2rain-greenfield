@@ -329,13 +329,8 @@
       "kills": [
         {
           "file": "test/postgres/loss-report.test.ts",
-          "name": "no other door adds a line to an agreed hire, or half a report",
+          "name": "no half of a report can stand",
           "expected": "loss\\\\\\.bookingApart"
-        },
-        {
-          "file": "test/postgres/loss-report.test.ts",
-          "name": "a hired pump is reported lost and the report is undone, to the cent",
-          "expected": "Something changed since you read it"
         }
       ]
     },
@@ -352,7 +347,7 @@
       "kills": [
         {
           "file": "test/postgres/loss-report.test.ts",
-          "name": "no other door adds a line to an agreed hire, or half a report",
+          "name": "no other door adds a line to an agreed hire",
           "expected": "open to anybody"
         }
       ]

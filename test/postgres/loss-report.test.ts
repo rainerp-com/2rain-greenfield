@@ -82,30 +82,26 @@ test('a hired pump is reported lost and the report is undone, to the cent', asyn
       );
     });
 
-    await t.test(
-      'no other door adds a line to an agreed hire, or half a report',
-      async () => {
-        const line = {
-          recordId: randomUUID(),
-          legalEntityId: COMPANY,
-          values: {
-            [field(`${LINES}_quantity`)]: '1',
-            [field(`${LINES}_line_number`)]: '1',
-          },
-          relations: {
-            [relation(`${LINES}_parent`)]: h.id,
-            [relation(`${LINES}_item`)]: s.item,
-            [relation(`${LINES}_place`)]: s.out,
-          },
-        };
-        assert.match(
-          await w.tried(`${LINES}_create`, line),
-          /precondition|PRECONDITION/u,
-          'the lines of an agreed hire are open to anybody',
-        );
-        assert.match(await halfReport(w, h, day(-1)), /loss\.bookingApart/u);
-      },
-    );
+    await t.test('no other door adds a line to an agreed hire', async () => {
+      const line = {
+        recordId: randomUUID(),
+        legalEntityId: COMPANY,
+        values: {
+          [field(`${LINES}_quantity`)]: '1',
+          [field(`${LINES}_line_number`)]: '1',
+        },
+        relations: {
+          [relation(`${LINES}_parent`)]: h.id,
+          [relation(`${LINES}_item`)]: s.item,
+          [relation(`${LINES}_place`)]: s.out,
+        },
+      };
+      assert.match(
+        await w.tried(`${LINES}_create`, line),
+        /precondition|PRECONDITION/u,
+        'the lines of an agreed hire are open to anybody',
+      );
+    });
 
     const key = randomUUID();
     const done = await p.report(h.id, day(-1), key);
@@ -211,6 +207,10 @@ test('a hired pump is reported lost and the report is undone, to the cent', asyn
         day(21, '09:00'),
       );
       assert.ok(again.booking());
+    });
+    // Last, on a pump of its own: where it could stand it would stop the rest.
+    await t.test('no half of a report can stand', async () => {
+      assert.match(await halfReport(w, other, day(-1)), /loss\.bookingApart/u);
     });
   });
 });
