@@ -15,7 +15,7 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 | MADE-PLAN-1 | 271 | in review, second round |
 | PAPERS-LINKED-1 | 271 | in review, second round |
 | TAKEN-LINE-1 | 271 | being built |
-| MOVE-IN-1 | 271 | in review, second round (two small repairs); try its conflicts on the -try branch now |
+| MOVE-IN-1 | 271 | ACCEPTED at e1a0fe7d3: join the code now (its database picture lacks platform.opening_bills_taken_back; yours is made at the end anyway); take the newest commit by Claude again when its record says BUILT |
 | SMALL-GAPS-271 | 271 | being built |
 | DROP-SHIP-1 | 271 | being built |
 | FIRST-PAGE-1 | 271 | being built |
