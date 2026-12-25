@@ -1,6 +1,6 @@
 # BATCH-271 — accepted pieces joined, and the crossings between them
 
-Status: BUILDING (five pieces joined; the others wait for their reviews)
+Status: BUILDING (six pieces joined; the others wait for their reviews)
 CI tier: pending full
 Branch `packet/BATCH-271` from `packet/BATCH-270` `8622e48a0`; batch 270 merged up to `30ee0b805`. Integrator lane: no new feature. Pieces still in review are tried on `packet/BATCH-271-try`, which is never merged.
 
@@ -12,6 +12,7 @@ Branch `packet/BATCH-271` from `packet/BATCH-270` `8622e48a0`; batch 270 merged 
 | SHOP-STOCK-1 | `82af8f99a` | 0306 | A pick list says what to take where. A lot can have an expiry date, and an expired one leaves only with a reason. |
 | LOOSE-ENDS-271 | `6db4dba73` (code `2f7b333ac`) | 0307 | No clock starts on a finished job. Time corrected on a closed job no longer blocks a merge of customers. |
 | SECTIONS-ONE-BILL-1 | `00d525434` | 0308 | The sections of one job are billed on one draft. A job shows one margin instead of three. |
+| MOVE-IN-1 | `e1a0fe7d3` | 0309 | Open bills and stock from your old system come in at the day your books start. A bill whose number is there already is refused. |
 
 Readers: 227 (budget, operation), 228 (chart, surface).
 
@@ -23,26 +24,29 @@ Readers: 227 (budget, operation), 228 (chart, surface).
 - **`staff_member_closed_part`** (0305) starts from 0302 and adds two rows. Every other restated function was compared with its last text; only the pieces' own lines differ.
 - **Company B's words** moved once more than each lane's own pin, because LOOSE-ENDS-271's sentence and BUDGET-CHARTS-1's and SECTIONS-ONE-BILL-1's stand together. Its release is the same bytes.
 
+- **MOVE-IN-1 with SHOP-STOCK-1:** `inventory-posting-service.ts`. Opening stock skips the day limit, and so the late sentence too. Opening stock is not one of WAITING-STOCK-1's arrivals.
+- **SHOP-STOCK-1 with the list of person questions:** `stock_part_person` was missing in `standing-authority.test.ts`; a robot is asked it now.
+
 ## Found early, on the try branch (nothing of it is joined)
 1. **SECTIONS-ONE-BILL-1 with BILLED-STANDS-1, what belongs to a record.** `record-above.ts` `linksAbove` counts a rule that is content with none, `billed-stands.ts` `belonging` does not: two jobs for one machine would share one draft. One function, `belongingLinks`, answers both there: a rule that needs at least one, a press that makes something for each, or kept as agreed; never the customer. The press for each is new for BILLED-STANDS-1. Its control `bst-machine-held-by-old-bills` moves to `record-above.ts`.
 2. **Merges without a conflict, does not compile:** `docgen-bill.ts`, both of the same two declare `beside`; `runtime/src/bill-stages.ts` loses the import of `isCancelledEnd` that SECTIONS-ONE-BILL-1's `cancelledStagesOf` needs (it stays that rule, which the database asks too, not BILLED-STANDS-1's wider `isCalledOff`); `surface-runtime.ts`, BOOKS-MONTH-1 and MOVE-IN-1 both import a `MOST_BILLS`.
 3. **MONEY-ASKS-1 with BILLED-STANDS-1:** `open-item-capability-executor.ts`, the list of who is told what: all four branches are kept. A line kept on a void bill holds nothing (`billedLines` reads the bill's state); BILLED-STANDS-1's test wrote that state by hand and now presses "Do not bill it again" itself.
-4. **SHOP-STOCK-1 with MOVE-IN-1:** `inventory-posting-service.ts`. Opening stock skips the day limit, and so the late sentence too. With WAITING-STOCK-1: opening stock is not one of the arrivals that serve waiting lines.
-5. **PAPERS-LINKED-1 with BUDGET-CHARTS-1, silent:** its `staff_member_closed_part` starts from 0302 and would open charts in the database again. Its text gets the two rows of 0305; `chart-closed-in-the-database` moves with it.
-6. **Readers:** BOOKS-MONTH-1, MADE-PLAN-1 and PAPERS-LINKED-1 took 223 and 227 to 229; the script gives the next free ones. `line-host.test.ts` lists every number once for each family.
-7. **MADE-PLAN-1 with SECTIONS-ONE-BILL-1:** `component-registry.ts`, `decimalMinus` came back from the base; SECTIONS-ONE-BILL-1 had removed it with its last caller.
+4. **PAPERS-LINKED-1 with BUDGET-CHARTS-1, silent:** its `staff_member_closed_part` starts from 0302 and would open charts in the database again. Its text gets the two rows of 0305; `chart-closed-in-the-database` moves with it.
+5. **Readers:** BOOKS-MONTH-1, MADE-PLAN-1 and PAPERS-LINKED-1 took 223 and 227 to 229; the script gives the next free ones. `line-host.test.ts` lists every number once for each family.
+6. **MADE-PLAN-1 with SECTIONS-ONE-BILL-1:** `component-registry.ts`, `decimalMinus` came back from the base; SECTIONS-ONE-BILL-1 had removed it with its last caller.
 
 ## General rule: does a compile check become stricter for something that could be live?
 - HIRE-FAULTS-2, SHOP-STOCK-1, SECTIONS-ONE-BILL-1: no compile check changes.
 - BUDGET-CHARTS-1: `companyBudgetProblem` asks only about its own new block.
+- **MOVE-IN-1: YES, open.** `declareOpenItemCarryIn` is not new: the assistant could draft it on the base. `apply/opening-bills.ts` `applyOpeningBills` now also asks for a due date, for a recorded change too. Compared on both trees, a bill without a due date and the same change: the base accepts it (367 fields, no due date); here it is refused ("already has a field called Due date"), or a new field is added where there is none. Either way the recorded chain no longer gives its stored bytes, and that company can save nothing more in Customize. Smallest cure, for the lane: a change that names no due date is applied as before, and the form and the assistant always say which one ("a new field" included). Closed in the real sign-in, so only demo applications can hold one.
 - LOOSE-ENDS-271: no. Which stages are over became narrower in Customize, so nothing accepted before is refused.
 
 ## Controls to run on GitHub
-New: all of `HIRE-FAULTS-2` (7), `BUDGET-CHARTS-1` (38), `SHOP-STOCK-1` (28), `LOOSE-ENDS-271` (9), `SECTIONS-ONE-BILL-1` (22). Changed or re-pointed:
-`batch-256-billed-time-said-left-out`, `batch-266-shares-closed-for-staff`, `batch-268-prepared-closed-for-staff`, `batch-268-corrections-closed-for-staff`, `booking-archive-check-unscoped`, `be-merge-takes-a-held-unit`, `be-merge-forgets-a-finished-holder`, `bl2-line-unit-checked-at-the-press`, `clock-fix-stage-of-the-record`, `clock-fix-merge-asks-what-is-due`, `dfs-line-company-dropped`, `dfs-shortfall-not-subtracted`, `booking-class-archive-member`, `mm-restored-beside`, `merge-unit-still-out`, `merge-customer-link-open`, `merge-credit-still-expected`, `merge-clocked-time-lost`, `merge-asset-in-the-books`, `read-scope-together-they-tell-the-cost`, `ws1-hire-billed-too-soon`, `ws1-exchange-stock-one-way`, `ws1-billed-amount-not-taken-off`, `ws1-job-billed-wrong-amount`, `ws1-unagreed-quote-billed`, `docgen1-line-cap-cut`, `docgen1-line-link-dropped`, `docgen3-release-live`, `docgen3-restore-reraise-allowed`, `docgen3-release-table-untied`.
+New: all of `HIRE-FAULTS-2` (7), `BUDGET-CHARTS-1` (38), `SHOP-STOCK-1` (28), `LOOSE-ENDS-271` (9), `SECTIONS-ONE-BILL-1` (22), `MOVE-IN-1` (15). Changed or re-pointed:
+`batch-256-billed-time-said-left-out`, `batch-266-shares-closed-for-staff`, `batch-268-prepared-closed-for-staff`, `batch-268-corrections-closed-for-staff`, `booking-archive-check-unscoped`, `be-merge-takes-a-held-unit`, `be-merge-forgets-a-finished-holder`, `bl2-line-unit-checked-at-the-press`, `clock-fix-stage-of-the-record`, `clock-fix-merge-asks-what-is-due`, `dfs-line-company-dropped`, `dfs-shortfall-not-subtracted`, `booking-class-archive-member`, `mm-restored-beside`, `merge-unit-still-out`, `merge-customer-link-open`, `merge-credit-still-expected`, `merge-clocked-time-lost`, `merge-asset-in-the-books`, `read-scope-together-they-tell-the-cost`, `ws1-hire-billed-too-soon`, `ws1-exchange-stock-one-way`, `ws1-billed-amount-not-taken-off`, `ws1-job-billed-wrong-amount`, `ws1-unagreed-quote-billed`, `document-books-cost`, `document-books-mirror`, `count-books-cost-right`, `count-books-figures-changed`, `count-books-mirror`, `count-books-booked-unit`, `count-books-closed`, `count-books-unread`, `count-books-ledger-line`, `books-reconcile-names-cent`, `books-reconcile-company`, `books-reconcile-entitlement-amount`, `books-reconcile-clearing-account`, `merge-live-clause-lost`, `oo-2a-carry-in-has-no-executor`, `ship-books-movement-role`, `ship-books-zeroed`, `ship-books-specific`, `x22-refuse-valued`, `receipt-books-reconcile`, `receipt-books-price`, `receipt-books-decision`, `receipt-books-rights-quantity`, `receipt-books-held-mirror`, `receipt-books-held-quantity`, `docgen1-line-cap-cut`, `docgen1-line-link-dropped`, `docgen3-release-live`, `docgen3-restore-reraise-allowed`, `docgen3-release-table-untied`.
 
 ## Open
-- **SHOP-STOCK-1 changed product code after its acceptance** (`b75889182`): the caller now names the operations that bring stock in, and the database no longer checks that they do. Not joined; it is being read.
+- **SHOP-STOCK-1 changed product code after its acceptance** (`b75889182`): the caller now names the operations that bring stock in, and the database no longer checks that they do. Not joined: the notes ask for a repair first.
 - The assistant's guide to labour cost (`declare-labour-cost.ts`) still says "Margin after labour".
 - `proof2-finish-undone-while-out` points at 0288: batch 270 repairs it (its point 12).
 - Owed at the end: `part-pairs`, the schema snapshots, the shard map, the full gates.
