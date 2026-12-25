@@ -283,6 +283,8 @@ export interface FormerStart {
   readonly referenceValueFieldId: string;
   /** Every field the value was made from, however many steps away. */
   readonly from: readonly string[];
+  /** Those among them it may be a plain copy of, with no mark-up between. */
+  readonly copies: readonly string[];
   /** The amounts of money among them, with their record type. */
   readonly prices: readonly {
     readonly entityId: string;

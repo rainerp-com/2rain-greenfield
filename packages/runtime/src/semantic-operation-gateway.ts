@@ -5131,6 +5131,12 @@ export class SemanticOperationGateway {
         this.currentPolicy,
         view,
         request.input,
+        () =>
+          this.#companiesOf(
+            view,
+            actedOn(view, definition),
+            isRecord(request.input) ? request.input.recordId : null,
+          ),
       );
       const commonExecution = {
         ...(unseen.size ? { emptiedUnseen: unseen } : {}),

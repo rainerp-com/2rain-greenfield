@@ -19,6 +19,7 @@ import {
   roleReadsKind,
   roleReadsOffers,
 } from '../../packages/customization/src/change-kinds/declare-role-reads.js';
+import { startsIn } from '../../packages/postgres-provider/src/former-starting-values.js';
 import { everyHeldRoleKept } from '../../packages/runtime/src/role-reads.js';
 import { roleReadLines } from '../../packages/customization/src/role-read-words.js';
 import {
@@ -35,6 +36,23 @@ import {
   TASK,
   VISIT,
 } from '../helpers/role-reads-fixture.js';
+import {
+  COMES_FROM,
+  LOOKED_UP,
+  PERCENT,
+  priceShop,
+  showItemPrice,
+  UP_TO,
+} from '../helpers/shown-prices-fixture.js';
+import {
+  BANDS,
+  ITEM_PRICE,
+  itemRule,
+  JOBS,
+  MATERIALS,
+  PARTS,
+  SELLING,
+} from '../helpers/starting-values-fixture.js';
 
 type Row = Record<string, unknown>;
 const normal = (authored: Row) =>
@@ -300,4 +318,143 @@ test('a stored role names its version; the company’s own key is read out of it
     'technician',
   );
   assert.equal(companyRoleKey('staff-owner'), 'staff-owner');
+});
+
+const costOfMaterial = field(`${MATERIALS}_cost`);
+const readsOf = (authored: Row, type: string) =>
+  compiledRoleReads(normal(authored))!.find(
+    (one) => one.entityId === entity(type),
+  );
+
+test('a price made of a cost is shown by a tick, and the mark-up is hidden with the same change', () => {
+  const before = priceShop();
+  assert.equal(before.said, null);
+  const { authored, said } = priceShop(showItemPrice);
+  assert.equal(said, null);
+  assert.deepEqual(readsOf(authored, PARTS), {
+    roleKey: 'technician',
+    entityId: entity(PARTS),
+    own: null,
+    // What starts from the mark-up tells it, but for the price that is shown.
+    hiddenFieldIds: [
+      ...[COMES_FROM, LOOKED_UP],
+      ...[
+        SELLING,
+        `${SELLING}_comes_from`,
+        `${SELLING}_looked_up`,
+        field(`${PARTS}_amount`),
+      ],
+    ].sort(),
+    shownFieldIds: [ITEM_PRICE],
+  });
+  assert.deepEqual(readsOf(authored, BANDS)!.hiddenFieldIds, [UP_TO, PERCENT]);
+  const words = roleReadLines(before.authored, authored).join('\n');
+  assert.match(
+    words,
+    /Access change: “Technician” sees “Item price” of [^ ]+ and what is worked out from it \(“Item amount”, “Items total”\), also without the right to see what it is made of\. The cost, the mark-up and the note of where the price came from stay hidden from this role\..* Somebody who hears the mark-up can work the cost out from the price\./u,
+  );
+  assert.match(
+    words,
+    /“Technician” no longer sees “Cost up to”, “Percent” of Markups/u,
+  );
+  // Taken back: the price goes, the mark-up stays hidden until it is given back.
+  const off = priceShop(showItemPrice, hide(PARTS));
+  assert.equal(off.said, null);
+  assert.equal(readsOf(off.authored, PARTS)?.shownFieldIds, undefined);
+  assert.match(
+    roleReadLines(authored, off.authored).join('\n'),
+    /“Technician” sees “Item price” of [^ ]+ only with the right to see what it is made of again/u,
+  );
+});
+
+test('only a price with a mark-up between can be shown, and only while the mark-up is hidden', () => {
+  // The evidence, and a price that is made of no mark-up, are not offered.
+  const { authored } = priceShop(showItemPrice);
+  const offer = roleReadsOffers(authored).find(
+    (one) => one.roleKey === 'technician' && one.entity === entity(PARTS),
+  )!;
+  assert.deepEqual(offer.prices.map(({ id }) => id).sort(), [
+    ITEM_PRICE,
+    SELLING,
+  ]);
+  assert.deepEqual(offer.shown, [ITEM_PRICE]);
+  for (const id of [COMES_FROM, field(`${PARTS}_quantity`)])
+    assert.match(
+      priceShop({ ...hide(PARTS), shownPrices: [id] }).said!,
+      /Only a price that starts from a cost with a mark-up can be shown without the cost/u,
+    );
+  assert.match(
+    priceShop({ ...showItemPrice, hiddenFields: [ITEM_PRICE] }).said!,
+    /it is hidden from this role as well\. Choose one of the two/u,
+  );
+  // The cost of a material is one this role sees.
+  assert.match(
+    priceShop({ ...hide(PARTS), shownPrices: [SELLING] }).said!,
+    /it starts from “Cost”, which this role sees, and with both the mark-up could be worked out/u,
+  );
+  // The mark-up given back while the price is shown.
+  assert.match(
+    priceShop(showItemPrice, hide(BANDS)).said!,
+    /“Item price” cannot be shown to “Technician” without the cost: with “Cost up to” of Markups the role could work the cost out\. Hide that from the role too, or take the price from the role first/u,
+  );
+  // The rule changed so that the price is the cost itself, or may be it.
+  const { markUp, atLeast, ...plain } = itemRule;
+  assert.match(
+    priceShop(showItemPrice, plain).said!,
+    /“Item price” cannot be shown to “Technician” without the cost: it may be exactly “Standard cost[^”]*”, with no mark-up between/u,
+  );
+  assert.match(
+    priceShop(showItemPrice, {
+      ...plain,
+      markUp,
+      atLeast: itemRule.from,
+    }).said!,
+    /it may be exactly “Standard cost/u,
+  );
+  assert.ok(atLeast);
+  // Taken off: the price stays shown, and what was hidden stays hidden.
+  const off = priceShop(showItemPrice, {
+    kind: 'declareStartingValue',
+    entity: entity(PARTS),
+    fieldId: ITEM_PRICE,
+    remove: 'yes',
+  });
+  assert.equal(off.said, null);
+  assert.deepEqual(readsOf(off.authored, PARTS)!.shownFieldIds, [ITEM_PRICE]);
+});
+
+test('a hidden field that a price starts from takes the price and its evidence with it', () => {
+  const { authored, said } = priceShop(hide(MATERIALS, costOfMaterial));
+  assert.equal(said, null);
+  assert.deepEqual(
+    readsOf(authored, PARTS)!.hiddenFieldIds,
+    [
+      SELLING,
+      `${SELLING}_comes_from`,
+      `${SELLING}_looked_up`,
+      field(`${PARTS}_amount`),
+    ].sort(),
+  );
+  assert.deepEqual(readsOf(authored, JOBS)!.hiddenFieldIds, [
+    field(`${JOBS}_parts_total`),
+  ]);
+  // With the tick the price is back, its evidence and the cost are not.
+  const shown = priceShop(hide(MATERIALS, costOfMaterial), {
+    ...hide(PARTS),
+    shownPrices: [SELLING],
+  });
+  assert.equal(shown.said, null);
+  const now = readsOf(shown.authored, PARTS)!;
+  assert.ok(!now.hiddenFieldIds.includes(SELLING));
+  assert.ok(!now.hiddenFieldIds.includes(field(`${PARTS}_amount`)));
+  assert.ok(now.hiddenFieldIds.includes(`${SELLING}_comes_from`));
+  assert.deepEqual(readsOf(shown.authored, JOBS)!.hiddenFieldIds, [
+    field(`${JOBS}_items_total`),
+  ]);
+  // A rule of an older release says what its price may be a plain copy of.
+  const [former] = startsIn(
+    Buffer.from(JSON.stringify(normal(authored))),
+  ).filter(({ fieldId }) => fieldId === SELLING);
+  assert.ok(former!.from.includes(costOfMaterial));
+  assert.ok(!former!.copies.includes(costOfMaterial));
 });

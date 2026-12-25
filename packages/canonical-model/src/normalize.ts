@@ -413,6 +413,9 @@ function normalizeParsed(
             ...(entry.hiddenFieldIds && {
               hiddenFieldIds: sortedStrings(entry.hiddenFieldIds),
             }),
+            ...(entry.shownFieldIds && {
+              shownFieldIds: sortedStrings(entry.shownFieldIds),
+            }),
           }))
           .sort((a, b) =>
             compareCodeUnits(

@@ -1,4 +1,12 @@
+import { standardCostFieldIds } from './item-costs.js';
 import type { RoleReadDeclaration } from './role-reads-schema.js';
+import {
+  startingValueCopies,
+  startingValueFields,
+  startingValueReads,
+  startingValues,
+  type StartingValueDeclaration,
+} from './starting-value-schema.js';
 
 /**
  * READ-SCOPE-1: what follows from a `roleReads` entry in one application, and
@@ -91,6 +99,8 @@ const OWN_EXCEPT: readonly RegExp[] = [
   /^surfaces\[\]\.(?:calendarResourceRows|launcher|map|measure|timeline)\./u,
   /^stateMachines\[\]\.transitions\[\]\.(?:approval|linkedSteps)/u,
 ];
+const STARTS_FROM =
+  /^resolvedValues\[\]\.(?:sourceFieldId|atLeastFieldId|otherwise\.fieldId|bands\.)/u;
 /** Where another type may name it: a link, whose name is withheld, a list of
  * linked records, a total or a report, which are withheld whole. */
 const OWN_NAMED_BY_OTHERS: readonly RegExp[] = [
@@ -138,7 +148,7 @@ const PART_WORDS: Readonly<Record<string, string>> = {
   progressMeasures: 'a count of what is done',
   quantityEntries: 'a measured amount',
   queries: 'the search for records',
-  resolvedValues: 'a price looked up in a list',
+  resolvedValues: 'a price or value looked up on another record',
   stateMachines: 'an action, its condition or its approval',
   workflows: 'an automatic step',
 };
@@ -176,18 +186,64 @@ function mentions(definition: unknown, ids: ReadonlySet<string>): Mention[] {
   return found;
 }
 
-/** `fieldIds` and every value worked out from them, on any record type. */
+/** The values of a design that start from another record. */
+export const startsOf = (
+  definition: unknown,
+): readonly StartingValueDeclaration[] =>
+  startingValues(
+    rowsOf(definition, 'resolvedValues'),
+  ) as unknown as readonly StartingValueDeclaration[];
+
+const isStart = ({ section, row }: Mention): boolean =>
+  section === 'resolvedValues' && startsOf({ [section]: [row] }).length > 0;
+
+/**
+ * What a value that starts from another record tells of what it was made of.
+ * The two fields of its evidence tell all of it, and the value. The value
+ * tells it too, but for one the role is shown: with a mark-up between, that
+ * tells only what it may take over as it is.
+ */
+export function startTells(
+  rule: Parameters<typeof startingValueFields>[0],
+  from: readonly string[],
+  copies: readonly string[],
+  shown: ReadonlySet<string>,
+): readonly { readonly fieldId: string; readonly from: readonly string[] }[] {
+  const [value, ...evidence] = startingValueFields(rule) as [string];
+  return [
+    { fieldId: value, from: shown.has(value) ? copies : from },
+    ...(evidence as readonly string[]).map((fieldId) => ({
+      fieldId,
+      from: [...from, value],
+    })),
+  ];
+}
+
+/** `fieldIds` and every value worked out from them, on any record type, but
+ * for the prices in `shown`. */
 export function hiddenWith(
   definition: unknown,
   fieldIds: readonly string[],
+  shown: readonly string[] = [],
 ): ReadonlySet<string> {
   const hidden = new Set(fieldIds);
-  const made = WORKED_OUT.flatMap((section) =>
-    rowsOf(definition, section).map(({ fieldId, ...from }) => ({
-      fieldId: String(fieldId),
-      text: JSON.stringify(from),
-    })),
-  );
+  const seen = new Set(shown);
+  const made = [
+    ...WORKED_OUT.flatMap((section) =>
+      rowsOf(definition, section).map(({ fieldId, ...from }) => ({
+        fieldId: String(fieldId),
+        text: JSON.stringify(from),
+      })),
+    ),
+    ...startsOf(definition).flatMap((rule) =>
+      startTells(
+        rule,
+        startingValueReads(rule),
+        startingValueCopies(rule),
+        seen,
+      ).map(({ fieldId, from }) => ({ fieldId, text: JSON.stringify(from) })),
+    ),
+  ];
   for (let before = -1; before !== hidden.size;) {
     before = hidden.size;
     for (const { fieldId, text } of made)
@@ -206,6 +262,47 @@ export function roleReadsOf(
   ) as unknown as readonly RoleReadDeclaration[];
 }
 
+/** All that one role does not see, and the prices it is shown. */
+export function roleSees(
+  definition: unknown,
+  roleKey: string,
+  chosen?: readonly string[],
+) {
+  const mine = roleReadsOf(definition).filter((one) => one.roleKey === roleKey);
+  const shown = mine.flatMap(({ shownFieldIds }) => shownFieldIds ?? []);
+  return {
+    shown,
+    hidden: hiddenWith(
+      definition,
+      chosen ?? mine.flatMap(({ hiddenFieldIds }) => hiddenFieldIds ?? []),
+      shown,
+    ),
+  };
+}
+
+/** What an item costs, and everything that tells it. */
+const costsOf = (definition: unknown) =>
+  hiddenWith(
+    definition,
+    rowsOf(definition, 'entities').flatMap((entity) =>
+      standardCostFieldIds(String(entity.entityId)),
+    ),
+  );
+
+/** The prices of a type that are made of an amount and a mark-up. */
+export function markedUpPrices(
+  definition: unknown,
+  entityId: string,
+): readonly StartingValueDeclaration[] {
+  return startsOf(definition).filter(
+    (rule) => rule.entityId === entityId && rule.bands !== undefined,
+  );
+}
+
+/** The fields that say how much is put on top of a cost. */
+export const markUpFields = ({ bands }: StartingValueDeclaration) =>
+  bands ? [bands.upToFieldId, bands.percentFieldId] : [];
+
 export const declaresRoleReads = (definition: unknown): boolean =>
   roleReadsOf(definition).length > 0;
 
@@ -216,6 +313,15 @@ const labels = (definition: unknown, section: string, key: string) =>
       String(row.label ?? row[key]),
     ]),
   );
+
+/** What each field is called; a total is no field of its type and names itself. */
+export const fieldLabels = (definition: unknown): ReadonlyMap<string, string> =>
+  new Map([
+    ...WORKED_OUT.flatMap((section) => [
+      ...labels(definition, section, 'fieldId'),
+    ]),
+    ...labels(definition, 'fields', 'fieldId'),
+  ]);
 
 /** The roles that can be kept from something: made of named permissions. */
 export function restrictableRoles(
@@ -327,7 +433,7 @@ export function roleReadsProblem(definition: unknown): RoleReadProblem | null {
     restrictableRoles(definition).map((role) => [role.roleKey, role.label]),
   );
   const types = labels(definition, 'entities', 'entityId');
-  const fieldLabels = labels(definition, 'fields', 'fieldId');
+  const fieldNames = fieldLabels(definition);
   for (const entry of declared) {
     const subject = entry.entityId;
     const role = roles.get(entry.roleKey);
@@ -348,9 +454,19 @@ export function roleReadsProblem(definition: unknown): RoleReadProblem | null {
       if (label === undefined)
         return {
           subject,
-          rule: `Only a field you added to ${type} can be hidden (${fieldLabels.get(fieldId) ?? fieldId}).`,
+          rule: `Only a field you added to ${type} can be hidden (${fieldNames.get(fieldId) ?? fieldId}).`,
         };
       const problem = hidingProblem(definition, entry, fieldId, label, role);
+      if (problem) return { subject: fieldId, rule: problem };
+    }
+    for (const fieldId of entry.shownFieldIds ?? []) {
+      const problem = showingProblem(
+        definition,
+        entry,
+        fieldId,
+        offered.get(fieldId),
+        role,
+      );
       if (problem) return { subject: fieldId, rule: problem };
     }
     if (entry.ownRelationId !== undefined) {
@@ -367,6 +483,54 @@ export function roleReadsProblem(definition: unknown): RoleReadProblem | null {
     }
   }
   return null;
+}
+
+/**
+ * Why a role cannot be shown a price without the cost. It holds as long as
+ * the price is made so: taken off, it asks nothing, and the price stays seen.
+ */
+function showingProblem(
+  definition: unknown,
+  { roleKey, entityId, hiddenFieldIds }: RoleReadDeclaration,
+  fieldId: string,
+  label: string | undefined,
+  role: string,
+): string | null {
+  if (label === undefined)
+    return `Only a field you added to this record type can be shown as a price (${fieldId}).`;
+  const refused = (why: string) =>
+    `“${label}” cannot be shown to “${role}” without the cost: ${why}`;
+  const starts = startsOf(definition);
+  if (starts.some((one) => startingValueFields(one).slice(1).includes(fieldId)))
+    return refused('it says what the price was made of.');
+  if (hiddenFieldIds?.includes(fieldId))
+    return refused(
+      'it is hidden from this role as well. Choose one of the two.',
+    );
+  const rule = starts.find(
+    (one) => one.entityId === entityId && one.fieldId === fieldId,
+  );
+  if (!rule) return null;
+  const names = fieldLabels(definition);
+  const { hidden } = roleSees(definition, roleKey);
+  const costs = costsOf(definition);
+  const copied = startingValueCopies(rule).find(
+    (id) => costs.has(id) || hidden.has(id),
+  );
+  if (copied !== undefined)
+    return refused(
+      `it may be exactly “${names.get(copied) ?? copied}”, with no mark-up between. Let it start with a mark-up and from nothing else that this role does not see, or take the price from the role first.`,
+    );
+  if (!costs.has(rule.sourceFieldId) && !hidden.has(rule.sourceFieldId))
+    return refused(
+      `it starts from “${names.get(rule.sourceFieldId) ?? rule.sourceFieldId}”, which this role sees, and with both the mark-up could be worked out. Hide that from the role too, or take the price from the role first.`,
+    );
+  const markUp = markUpFields(rule).find((id) => !hidden.has(id));
+  return markUp === undefined
+    ? null
+    : refused(
+        `with “${names.get(markUp) ?? markUp}” of ${labels(definition, 'entities', 'entityId').get(rule.bands!.entityId) ?? 'the mark-up'} the role could work the cost out. Hide that from the role too, or take the price from the role first.`,
+      );
 }
 
 /** The type a part of the application is about; null when it says none. */
@@ -436,6 +600,9 @@ function ownRecordsProblem(
   ]);
   for (const mention of mentions(definition, ids)) {
     const { section, row, path } = mention;
+    // Written on the person's own record, whatever it starts from; a value
+    // that starts from a record of this type may take over somebody else's.
+    if (isStart(mention) && !STARTS_FROM.test(path)) continue;
     if (section === 'workflows' && !path.includes('.grants.operations'))
       return ownRefusal(definition, mention, type, role);
     const mine = types.has(homeOf(definition, section, row) ?? '');
@@ -469,10 +636,12 @@ function hidingProblem(
 ): string | null {
   const refused = (why: string) =>
     `“${label}” cannot be hidden from “${role}”: ${why}`;
-  const names = labels(definition, 'fields', 'fieldId');
-  for (const id of hiddenWith(definition, [fieldId]))
+  const names = fieldLabels(definition);
+  for (const id of roleSees(definition, roleKey, [fieldId]).hidden)
     for (const mention of mentions(definition, new Set([id]))) {
       if (WITHHELD.some((path) => path.test(mention.path))) continue;
+      // What starts from it is hidden with it, and the server alone reads it.
+      if (isStart(mention)) continue;
       if (
         (WORKED_OUT as readonly string[]).includes(mention.section) &&
         mention.row.fieldId !== id
@@ -532,6 +701,8 @@ export interface CompiledRoleRead {
   readonly roleKey: string;
   readonly entityId: string;
   readonly hiddenFieldIds: readonly string[];
+  /** Prices it sees without the right to see the cost; absent when none. */
+  readonly shownFieldIds?: readonly string[];
   readonly own: OwnRecordsPlan | null;
 }
 
@@ -590,6 +761,7 @@ export function compiledRoleReads(
       roleKey: string;
       entityId: string;
       hidden: Set<string>;
+      shown: readonly string[];
       own: OwnRecordsPlan | null;
     }
   >();
@@ -599,14 +771,17 @@ export function compiledRoleReads(
       roleKey,
       entityId,
       hidden: new Set<string>(),
+      shown: [],
       own: null,
     };
     reached.set(key, found);
     return found;
   };
-  for (const { roleKey, entityId, hiddenFieldIds, ownRelationId } of declared) {
-    for (const id of hiddenWith(definition, hiddenFieldIds ?? []))
+  for (const one of declared) {
+    const { roleKey, entityId, hiddenFieldIds = [], ownRelationId } = one;
+    for (const id of roleSees(definition, roleKey, hiddenFieldIds).hidden)
       at(roleKey, typeOf.get(id) ?? entityId).hidden.add(id);
+    if (one.shownFieldIds) at(roleKey, entityId).shown = one.shownFieldIds;
     if (ownRelationId === undefined) continue;
     const plan = { kind: 'ownRecordsPlan' as const, relationId: ownRelationId };
     at(roleKey, entityId).own = { ...plan, entityId };
@@ -615,9 +790,10 @@ export function compiledRoleReads(
   }
   return [...reached.entries()]
     .sort(([a], [b]) => (a < b ? -1 : 1))
-    .map(([, { hidden, ...one }]) => ({
+    .map(([, { hidden, shown, ...one }]) => ({
       ...one,
       hiddenFieldIds: [...hidden].sort(),
+      ...(shown.length && { shownFieldIds: [...shown].sort() }),
     }));
 }
 

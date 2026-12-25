@@ -1,9 +1,10 @@
 import { opensOf } from '../../canonical-model/src/opened-record.js';
 import { isCustomizableRecordType } from '../../canonical-model/src/layout.js';
 import {
-  startingValueFields,
+  startingValueCopies,
   startingValueReads,
   startingValues,
+  type CompiledStartingValue,
 } from '../../canonical-model/src/starting-value-schema.js';
 import { namesField } from '../../canonical-model/src/item-costs.js';
 import { parseCalculatedDisplayProjection } from '../../canonical-model/src/calculated-display-projection.js';
@@ -13,7 +14,12 @@ import {
   mayReadItemCosts,
   recordWithoutFields,
 } from './item-costs.js';
-import { fieldsHiddenFromRoles, roleHiddenFieldIds } from './role-reads.js';
+import { startTells } from '../../canonical-model/src/role-reads.js';
+import {
+  fieldsHiddenFromRoles,
+  pricesShownToRoles,
+  roleHiddenFieldIds,
+} from './role-reads.js';
 import type {
   CurrentPolicyGateway,
   RequestRuntimeView,
@@ -63,16 +69,28 @@ const keyOf = (view: RequestRuntimeView): object | null => {
   );
 };
 
-const known = new WeakMap<object, ReadonlySet<string>>();
+/** READ-SCOPE-1: one set for each choice of prices shown without their cost. */
+type ByShown = Map<string, ReadonlySet<string>>;
+const NOTHING_SHOWN: ReadonlySet<string> = new Set();
+const setsOf = (all: WeakMap<object, ByShown>, key: object): ByShown => {
+  const found = all.get(key) ?? new Map<string, ReadonlySet<string>>();
+  all.set(key, found);
+  return found;
+};
+const nameOf = (shown: ReadonlySet<string>) => [...shown].sort().join(' ');
+
+const known = new WeakMap<object, ByShown>();
 
 /** The added amounts of this release, and what is worked out from them. */
 export function agreedPriceFieldIds(
   view: RequestRuntimeView,
+  shown = NOTHING_SHOWN,
 ): ReadonlySet<string> {
   const payload = view.projections.query.payload;
   const key = keyOf(view);
   if (!key) return new Set();
-  const before = known.get(key);
+  const sets = setsOf(known, key);
+  const before = sets.get(nameOf(shown));
   if (before) return before;
   const queries = rowsAt(payload, 'queries');
   /** Built-in types with a read that names no company: every company's. */
@@ -101,18 +119,25 @@ export function agreedPriceFieldIds(
   for (const { prices } of view.formerStarts ?? [])
     for (const price of prices)
       if (shared.has(price.entityId)) found.add(price.fieldId);
-  if (found.size > 0) followed(found, workedOut(view));
-  known.set(key, found);
+  // A price the company shows to a role is shown with an agreed price in it.
+  if (found.size > 0)
+    followed(
+      found,
+      workedOut(view, shown).filter(({ value }) => !value),
+    );
+  sets.set(nameOf(shown), found);
   return found;
 }
 
 type WorkedOut = readonly {
   readonly fieldId: string;
   readonly from: unknown;
+  /** READ-SCOPE-1: a price itself that the company shows to a role. */
+  readonly value?: true;
 }[];
 
 /** `found`, and everything worked out from it, however many steps away. */
-function followed(found: Set<string>, formulas: WorkedOut): void {
+export function followed(found: Set<string>, formulas: WorkedOut): void {
   for (let size = -1; size !== found.size;) {
     size = found.size;
     for (const { fieldId, from } of formulas)
@@ -120,7 +145,7 @@ function followed(found: Set<string>, formulas: WorkedOut): void {
   }
 }
 
-const knownCosts = new WeakMap<object, ReadonlySet<string>>();
+const knownCosts = new WeakMap<object, ByShown>();
 
 /**
  * LOOKUP-KEEP-1: the fields that tell what an item costs: its standard cost,
@@ -128,23 +153,27 @@ const knownCosts = new WeakMap<object, ReadonlySet<string>>();
  * owner's mark-up), with all that is worked out from that one. A release
  * without such a field has COST-HIDDEN-1's list and no other.
  */
-function costFieldIds(view: RequestRuntimeView): ReadonlySet<string> {
+function costFieldIds(
+  view: RequestRuntimeView,
+  shown = NOTHING_SHOWN,
+): ReadonlySet<string> {
   const key = keyOf(view);
   if (!key) return new Set();
-  const before = knownCosts.get(key);
+  const sets = setsOf(knownCosts, key);
+  const before = sets.get(nameOf(shown));
   if (before) return before;
   const costs = itemCostFieldIds(view);
   const started = new Set(
-    startedValues(view)
+    startedValues(view, shown)
       .filter(({ from }) => namesField(from, costs))
       .map(({ fieldId }) => fieldId),
   );
   let found = costs;
   if (started.size > 0) {
-    followed(started, workedOut(view));
+    followed(started, workedOut(view, shown));
     found = new Set([...costs, ...started]);
   }
-  knownCosts.set(key, found);
+  sets.set(nameOf(shown), found);
   return found;
 }
 
@@ -153,19 +182,34 @@ function costFieldIds(view: RequestRuntimeView): ReadonlySet<string> {
  * that did so under a rule that was live before: what it was filled with is
  * still stored, and tells the same.
  */
-function startedValues(view: RequestRuntimeView): WorkedOut {
+function startedValues(
+  view: RequestRuntimeView,
+  shown = NOTHING_SHOWN,
+): WorkedOut {
+  // READ-SCOPE-1: a price that is shown tells only what it may be a copy of.
+  const tells = (
+    rule: Pick<
+      CompiledStartingValue,
+      'fieldId' | 'basisFieldId' | 'referenceValueFieldId'
+    >,
+    from: readonly string[],
+    copies: readonly string[],
+  ): WorkedOut =>
+    startTells(rule, from, copies, shown).map((one) => ({
+      ...one,
+      ...(shown.has(one.fieldId) && one.fieldId === rule.fieldId
+        ? { value: true as const }
+        : {}),
+    }));
   const former = (view.formerStarts ?? []).flatMap((rule) =>
-    startingValueFields(rule).map((fieldId) => ({ fieldId, from: rule.from })),
+    tells(rule, rule.from, rule.copies),
   );
   const live = rowsAt(view.projections.operation.payload, 'operations').flatMap(
     (operation) =>
       startingValues(
         rowsAt(operation.inputContract, 'resolvedValues') as never,
-      ).flatMap((rule: Parameters<typeof startingValueFields>[0]) =>
-        startingValueFields(rule).map((fieldId) => ({
-          fieldId,
-          from: startingValueReads(rule as never),
-        })),
+      ).flatMap((rule: CompiledStartingValue) =>
+        tells(rule, startingValueReads(rule), startingValueCopies(rule)),
       ),
   );
   return [...live, ...former];
@@ -195,9 +239,12 @@ function totalsOnRead(view: RequestRuntimeView): WorkedOut {
 }
 
 /** Every stored formula, shown calculation and copy of the release. */
-function workedOut(view: RequestRuntimeView): WorkedOut {
+export function workedOut(
+  view: RequestRuntimeView,
+  prices = NOTHING_SHOWN,
+): WorkedOut {
   const shown = view.projections.formulaRule?.payload;
-  const started = startedValues(view);
+  const started = startedValues(view, prices);
   return [
     ...started,
     ...(started.length ? totalsOnRead(view) : []),
@@ -313,15 +360,19 @@ export async function fieldsWithheldFrom(
   companies: readonly string[] = [],
 ): Promise<ReadonlySet<string>> {
   const hidden = new Set<string>();
-  const costs = costFieldIds(view);
-  if (
-    namesField(named, costs) &&
-    !(await mayReadItemCosts(policy, view, startsPriceOf))
-  )
-    costs.forEach((id) => hidden.add(id));
-  const prices = agreedPriceFieldIds(view);
-  if (namesField(named, prices) && !(await mayReadAgreedPrices(policy, view)))
-    prices.forEach((id) => hidden.add(id));
+  const noCosts =
+    namesField(named, costFieldIds(view)) &&
+    !(await mayReadItemCosts(policy, view, startsPriceOf));
+  const noPrices =
+    namesField(named, agreedPriceFieldIds(view)) &&
+    !(await mayReadAgreedPrices(policy, view));
+  if (noCosts || noPrices) {
+    // READ-SCOPE-1: but for the prices the company shows to a role of theirs.
+    const shown = await pricesShownToRoles(policy, view, companies);
+    if (noCosts) costFieldIds(view, shown).forEach((id) => hidden.add(id));
+    if (noPrices)
+      agreedPriceFieldIds(view, shown).forEach((id) => hidden.add(id));
+  }
   // READ-SCOPE-1: what the company hides from a role of this person.
   for (const id of await fieldsHiddenFromRoles(policy, view, named, companies))
     hidden.add(id);
@@ -338,6 +389,8 @@ export async function emptiedUnseen(
   policy: CurrentPolicyGateway,
   view: RequestRuntimeView,
   input: unknown,
+  /** READ-SCOPE-1: the companies of the record it changes. */
+  companies: () => Promise<readonly string[]> = async () => [],
 ): Promise<ReadonlySet<string>> {
   const { patch, arguments: asked } = (input ?? {}) as {
     readonly patch?: unknown;
@@ -352,7 +405,13 @@ export async function emptiedUnseen(
     )
     .map(([id]) => id);
   if (emptied.length === 0) return new Set();
-  const hidden = await fieldsWithheldFrom(policy, view, emptied);
+  const hidden = await fieldsWithheldFrom(
+    policy,
+    view,
+    emptied,
+    undefined,
+    await companies(),
+  );
   return new Set(emptied.filter((id) => hidden.has(id)));
 }
 

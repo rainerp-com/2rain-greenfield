@@ -124,14 +124,17 @@ export const SHOP: readonly unknown[] = [
 ];
 
 /** A role that may do everything with the three types. */
-export const technicianRole = (authored: Row) => ({
+export const technicianRole = (
+  authored: Row,
+  also: readonly string[] = [],
+) => ({
   kind: 'saveStaffRole',
   role: {
     roleKey: TECHNICIAN,
     label: 'Technician',
     applicationPermissions: (authored.permissions as Row[])
       .map((one) => String(one.permissionId))
-      .filter((id) => id.includes(':permission.custom_')),
+      .filter((id) => id.includes(':permission.custom_') || also.includes(id)),
   },
 });
 export const hide = (type: string, ...fields: readonly string[]) => ({
@@ -170,18 +173,23 @@ const recorded = (change: unknown): CustomizationPatch => {
 type Drafted = (authored: Row, chain: readonly CustomizationPatch[]) => unknown;
 type Change = unknown;
 /** The shop after `changes`, or what the last one is refused with. */
-export function shop(...changes: readonly Change[]): {
+export const shop = (...changes: readonly Change[]) =>
+  shopOf(SHOP, technicianRole, ...changes);
+export function shopOf(
+  first: readonly unknown[],
+  ...changes: readonly Change[]
+): {
   readonly authored: Row;
   readonly said: string | null;
 } {
   shipped ??= JSON.parse(
     readFileSync('apps/web/release/app.authored.json', 'utf8'),
   ) as Row;
-  const chain = SHOP.map(recorded);
+  const chain = first.map(recorded);
   let done = applyCustomizationPatches(shipped, chain);
   assert.equal(done.status, 'applied', JSON.stringify(done).slice(0, 900));
   let authored = (done as unknown as { authored: Row }).authored;
-  for (const given of [technicianRole(authored), ...changes]) {
+  for (const given of changes) {
     const change =
       typeof given === 'function' ? (given as Drafted)(authored, chain) : given;
     chain.push(recorded(change));

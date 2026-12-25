@@ -17,7 +17,21 @@ export interface RoleReadDeclaration {
   readonly hiddenFieldIds?: readonly string[] | undefined;
   /** The link to a person that must name the signed-in one: own records. */
   readonly ownRelationId?: string | undefined;
+  /**
+   * Prices that start from a cost with a mark-up (`resolvedValues`), which the
+   * role sees without the right to see the cost. The cost, the mark-up and the
+   * note of where the price came from stay withheld.
+   */
+  readonly shownFieldIds?: readonly string[] | undefined;
 }
+
+const fieldIds = (id: z.ZodType<string>) =>
+  z
+    .array(id)
+    .min(1)
+    .max(64)
+    .refine((ids) => new Set(ids).size === ids.length)
+    .optional();
 
 export const roleReadsSchema = (id: z.ZodType<string>) =>
   z
@@ -27,18 +41,16 @@ export const roleReadsSchema = (id: z.ZodType<string>) =>
           schemaVersion: z.literal('v6'),
           roleKey: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u),
           entityId: id,
-          hiddenFieldIds: z
-            .array(id)
-            .min(1)
-            .max(64)
-            .refine((ids) => new Set(ids).size === ids.length)
-            .optional(),
+          hiddenFieldIds: fieldIds(id),
           ownRelationId: id.optional(),
+          shownFieldIds: fieldIds(id),
         })
         .refine(
           (one) =>
-            one.hiddenFieldIds !== undefined || one.ownRelationId !== undefined,
-          'It hides a field, or keeps the role to its own records',
+            one.hiddenFieldIds !== undefined ||
+            one.ownRelationId !== undefined ||
+            one.shownFieldIds !== undefined,
+          'It hides a field, keeps the role to its own records, or shows a price',
         ),
     )
     .min(1)

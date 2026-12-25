@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   hideableFields,
+  markedUpPrices,
   personLinks,
   restrictableRoles,
   roleReadsOf,
@@ -23,8 +24,12 @@ export interface RoleReadsOffer {
   readonly fields: readonly Choice[];
   /** Links to a person who can sign in. */
   readonly people: readonly Choice[];
+  /** Prices made of a cost and a mark-up. */
+  readonly prices: readonly Choice[];
   /** What is kept from it now. */
   readonly hidden: readonly string[];
+  /** The prices it sees now without the right to see the cost. */
+  readonly shown: readonly string[];
   readonly ownBy?: string;
 }
 
@@ -42,6 +47,8 @@ export const RoleReadsPatch = z.strictObject({
   hiddenFields: z.array(draftId).max(64),
   /** The link to a person: the role sees only records that name that person. */
   ownBy: draftId.optional(),
+  /** Prices made of a cost and a mark-up that the role sees without the cost. */
+  shownPrices: z.array(draftId).max(64).optional(),
 });
 
 type Row = Record<string, unknown>;
@@ -51,10 +58,20 @@ export function roleReadsOffers(
   const roles = restrictableRoles(definition);
   if (roles.length === 0) return [];
   const nameOfLink = relationLabels(definition as Row);
+  const now = roleReadsOf(definition);
   const types = ((definition.entities ?? []) as readonly Row[])
     .filter((entity) => entity.lifecycle !== 'retired')
     .map((entity) => {
       const id = String(entity.entityId);
+      const made = new Set(
+        markedUpPrices(definition, id).map(({ fieldId }) => fieldId as string),
+      );
+      const priced = new Set([
+        ...made,
+        ...now
+          .filter((one) => one.entityId === id)
+          .flatMap((one) => one.shownFieldIds ?? []),
+      ]);
       return {
         entity: id,
         label: String(entity.label),
@@ -62,6 +79,9 @@ export function roleReadsOffers(
           id: fieldId,
           label,
         })),
+        prices: hideableFields(definition, id)
+          .filter(({ fieldId }) => priced.has(fieldId))
+          .map(({ fieldId, label }) => ({ id: fieldId, label })),
         people: id.includes(':entity.custom_')
           ? personLinks(definition, id).map((link) => ({
               id: link,
@@ -71,7 +91,6 @@ export function roleReadsOffers(
       };
     })
     .filter(({ fields, people }) => fields.length || people.length);
-  const now = roleReadsOf(definition);
   return roles
     .flatMap((role) =>
       types.map((type): RoleReadsOffer => {
@@ -83,6 +102,7 @@ export function roleReadsOffers(
           roleLabel: role.label,
           ...type,
           hidden: entry?.hiddenFieldIds ?? [],
+          shown: entry?.shownFieldIds ?? [],
           ...(entry?.ownRelationId && { ownBy: entry.ownRelationId }),
         };
       }),
@@ -101,7 +121,7 @@ export const roleReadsKind = defineChangeKind({
     code: 'CUSTOMIZE_ROLE_READS_INVALID',
     repairable: true,
     rules: [
-      'declareRoleReads names a listed role, a listed record type of that role, listed fields and, optionally, one listed link to a person. It states everything that is kept from the role on that record type; an empty hiddenFields and no ownBy gives all of it back. It is refused when it changes nothing, and when a printed paper, a rule, an action or another part would still show a hidden field: take the field out of that part first.',
+      'declareRoleReads names a listed role, a listed record type of that role, listed fields and, optionally, one listed link to a person. It states everything that is kept from the role on that record type; an empty hiddenFields and no ownBy gives all of it back. shownPrices names listed prices only, and none that is in hiddenFields. It is refused when it changes nothing, and when a printed paper, a rule, an action or another part would still show a hidden field: take the field out of that part first.',
     ],
   },
   replayEntity: (patch) => patch.entity,
@@ -110,7 +130,7 @@ export const roleReadsKind = defineChangeKind({
   drafter: {
     input: RoleReadsPatch,
     guidance:
-      'Use declareRoleReads when the owner wants to keep a field from a role ("technicians must not see the purchase price") or to let a role see only its own records ("a technician sees only the jobs they are on"). roleKey and entity are one listed pair; hiddenFields lists the field IDs the role no longer sees, on pages, lists, searches, reports, exports and through the assistant, together with everything worked out from them; ownBy is a listed link from that record type to a person, and the role then sees only records, and their lines, that name the signed-in person there. State everything that is kept from the role on this record type, also what is kept already (hidden, ownBy). It gives nobody a right.',
+      'Use declareRoleReads when the owner wants to keep a field from a role ("technicians must not see the purchase price") or to let a role see only its own records ("a technician sees only the jobs they are on"). roleKey and entity are one listed pair; hiddenFields lists the field IDs the role no longer sees, on pages, lists, searches, reports, exports and through the assistant, together with everything worked out from them; ownBy is a listed link from that record type to a person, and the role then sees only records, and their lines, that name the signed-in person there. shownPrices lists prices (from prices) that are made of a cost and a mark-up and that this role is to see although it may not see the cost ("technicians may see the selling price, not what it cost us"); the cost, the mark-up and the note of where the price came from stay hidden. State everything that is kept from the role on this record type, also what is kept already (hidden, ownBy) and the prices it is shown already (shown). It gives nobody a right.',
     examples: [
       {
         kind: 'declareRoleReads',
@@ -133,6 +153,19 @@ export const roleReadsKind = defineChangeKind({
             value: field.id,
             label: (offer as RoleReadsOffer).hidden.includes(field.id)
               ? `${field.label} (hidden now)`
+              : field.label,
+          })),
+      },
+      {
+        name: 'shownPrices',
+        label:
+          'Selling prices made of a cost that this role sees, although it may not see the cost (the cost, the mark-up and the note of where the price came from stay hidden from it)',
+        control: 'checkboxes',
+        options: (offer) =>
+          (offer as RoleReadsOffer).prices.map((field) => ({
+            value: field.id,
+            label: (offer as RoleReadsOffer).shown.includes(field.id)
+              ? `${field.label} (shown now)`
               : field.label,
           })),
       },

@@ -1,5 +1,7 @@
 import {
   hideableFields,
+  markedUpPrices,
+  markUpFields,
   restrictableRoles,
 } from '../../../canonical-model/src/role-reads.js';
 import type { RoleReadDeclaration } from '../../../canonical-model/src/role-reads-schema.js';
@@ -43,9 +45,20 @@ export function applyRoleReads(
     one.roleKey === patch.roleKey && one.entityId === patch.entity;
   const before = all.find(mine);
   const hidden = [...new Set(patch.hiddenFields)].sort(compareCodeUnits);
+  const shown = [...new Set(patch.shownPrices ?? [])].sort(compareCodeUnits);
+  const prices = markedUpPrices(authored, patch.entity);
+  const added = shown.filter((id) => !before?.shownFieldIds?.includes(id));
+  const other = added.find((id) => !prices.some((one) => one.fieldId === id));
+  if (other !== undefined)
+    return refuse(
+      `Only a price that starts from a cost with a mark-up can be shown without the cost (${other}).`,
+    );
   if (
-    JSON.stringify([before?.hiddenFieldIds ?? [], before?.ownRelationId]) ===
-    JSON.stringify([hidden, patch.ownBy])
+    JSON.stringify([
+      before?.hiddenFieldIds ?? [],
+      before?.ownRelationId,
+      before?.shownFieldIds ?? [],
+    ]) === JSON.stringify([hidden, patch.ownBy, shown])
   )
     return refuse(
       before
@@ -54,7 +67,7 @@ export function applyRoleReads(
     );
   const next = [
     ...all.filter((one) => !mine(one)),
-    ...(hidden.length || patch.ownBy
+    ...(hidden.length || patch.ownBy || shown.length
       ? [
           {
             schemaVersion: version,
@@ -62,10 +75,31 @@ export function applyRoleReads(
             entityId: patch.entity,
             ...(hidden.length && { hiddenFieldIds: hidden }),
             ...(patch.ownBy && { ownRelationId: patch.ownBy }),
+            ...(shown.length && { shownFieldIds: shown }),
           } as RoleReadDeclaration,
         ]
       : []),
   ];
+  // Price and mark-up together tell the cost, so the mark-up is hidden from
+  // the role with it, and stays so until the company gives it back.
+  for (const price of prices.filter((one) => added.includes(one.fieldId))) {
+    const entityId = price.bands!.entityId;
+    const at = next.findIndex(
+      (one) => one.roleKey === patch.roleKey && one.entityId === entityId,
+    );
+    const known = at < 0 ? undefined : next[at];
+    const entry: RoleReadDeclaration = {
+      schemaVersion: version,
+      roleKey: patch.roleKey,
+      entityId,
+      ...known,
+      hiddenFieldIds: [
+        ...new Set([...(known?.hiddenFieldIds ?? []), ...markUpFields(price)]),
+      ].sort(compareCodeUnits),
+    };
+    if (at < 0) next.push(entry);
+    else next[at] = entry;
+  }
   if (next.length) authored.roleReads = next;
   else delete authored.roleReads;
   return null;

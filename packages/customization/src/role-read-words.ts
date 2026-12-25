@@ -1,8 +1,12 @@
 import {
+  fieldLabels,
   hiddenWith,
   restrictableRoles,
   roleReadsOf,
+  roleSees,
+  startsOf,
 } from '../../canonical-model/src/role-reads.js';
+import { startingValueFields } from '../../canonical-model/src/starting-value-schema.js';
 import { relationLabels } from './relation-labels.js';
 
 type Row = Readonly<Record<string, unknown>>;
@@ -13,8 +17,18 @@ const labelOf = (definition: unknown, section: string, key: string) => {
   );
   return (id: string) => names.get(id) ?? id;
 };
+const namesOf = (definition: unknown) => {
+  const names = fieldLabels(definition);
+  return (id: string) => names.get(id) ?? id;
+};
 const quoted = (names: readonly string[]) =>
   names.map((name) => `“${name}”`).join(', ');
+
+/** The notes of where a value came from, of every value that has them. */
+const evidence = (definition: unknown): ReadonlySet<string> =>
+  new Set(
+    startsOf(definition).flatMap((rule) => startingValueFields(rule).slice(1)),
+  );
 
 /**
  * READ-SCOPE-1: what the approver reads when a change keeps something from a
@@ -32,11 +46,16 @@ export function roleReadLines(from: unknown, to: unknown): string[] {
         (one) => one.roleKey === roleKey && one.entityId === entityId,
       );
       const chosen = entry?.hiddenFieldIds ?? [];
-      const all = hiddenWith(definition, chosen);
+      const all = roleSees(definition, roleKey, chosen).hidden;
+      const shown = entry?.shownFieldIds ?? [];
       return {
         chosen: new Set(chosen),
         follows: new Set([...all].filter((id) => !chosen.includes(id))),
         own: entry?.ownRelationId,
+        shown: new Set(shown),
+        with: new Set(
+          [...hiddenWith(definition, shown)].filter((id) => !all.has(id)),
+        ),
       };
     };
     const was = at(from);
@@ -44,8 +63,8 @@ export function roleReadLines(from: unknown, to: unknown): string[] {
     const known = restrictableRoles(to).find((one) => one.roleKey === roleKey);
     const role = `“${known?.label ?? roleKey}”`;
     const type = labelOf(to, 'entities', 'entityId')(entityId);
-    const field = labelOf(to, 'fields', 'fieldId');
-    const fieldBefore = labelOf(from, 'fields', 'fieldId');
+    const field = namesOf(to);
+    const fieldBefore = namesOf(from);
     const newly = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
       [...a].filter((id) => !b.has(id));
     const everyone = `This holds in the companies where somebody has this role, as soon as it goes live. Nobody has to be given the role again. Rights add up: somebody who has a second role there that reads ${type} without this restriction goes on seeing it (a foreman who is also a technician sees everything the foreman sees).`;
@@ -78,6 +97,24 @@ export function roleReadLines(from: unknown, to: unknown): string[] {
             ? ` ${quoted(back.filter((id) => was.follows.has(id)).map(fieldBefore))} keeps the values that were worked out from ${quoted([...now.chosen].map(field))}, which stays hidden: hide it as well if they are not to be seen.`
             : ''
         }`,
+      );
+    const prices = newly(now.shown, was.shown);
+    if (prices.length) {
+      const made = newly(now.with, was.with).filter(
+        (id) => !prices.includes(id) && !evidence(to).has(id),
+      );
+      lines.push(
+        `Access change: ${role} sees ${quoted(prices.map(field))} of ${type}${
+          made.length
+            ? ` and what is worked out from it (${quoted(made.map(field))})`
+            : ''
+        }, also without the right to see what it is made of. The cost, the mark-up and the note of where the price came from stay hidden from this role. It stays so when the price later starts from nothing. Somebody who hears the mark-up can work the cost out from the price. This holds in the companies where somebody has this role, as soon as it goes live.`,
+      );
+    }
+    const taken = newly(was.shown, now.shown);
+    if (taken.length)
+      lines.push(
+        `Access change: ${role} sees ${quoted(taken.map(fieldBefore))} of ${type} only with the right to see what it is made of again.`,
       );
     if (now.own !== was.own)
       lines.push(

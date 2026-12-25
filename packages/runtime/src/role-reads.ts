@@ -11,6 +11,7 @@ import {
   type CurrentPolicyGateway,
   type RequestRuntimeView,
 } from './request-runtime-view.js';
+import { followed, workedOut } from './agreed-prices.js';
 import { QUERY_POLICY_INPUT_VERSION } from './semantic-query-gateway.js';
 
 /**
@@ -35,7 +36,61 @@ export function roleReadsOfView(
   const payload = view.projections.query.payload as {
     readonly roleReads?: readonly CompiledRoleRead[];
   } | null;
-  return payload?.roleReads ?? [];
+  const entries = payload?.roleReads ?? [];
+  return entries.length && view.formerStarts
+    ? withFormerStarts(view, view.formerStarts, entries)
+    : entries;
+}
+
+const extended = new WeakMap<object, readonly CompiledRoleRead[]>();
+/**
+ * A value that started from a hidden field under a rule of an older release
+ * is still stored, with its evidence. The release no longer says so; what it
+ * tells is hidden from the role all the same.
+ */
+function withFormerStarts(
+  view: RequestRuntimeView,
+  starts: NonNullable<RequestRuntimeView['formerStarts']>,
+  entries: readonly CompiledRoleRead[],
+): readonly CompiledRoleRead[] {
+  const before = extended.get(starts);
+  if (before) return before;
+  const all = new Map<string, CompiledRoleRead>(
+    entries.map((one) => [`${one.roleKey} ${one.entityId}`, one]),
+  );
+  for (const roleKey of new Set(entries.map((one) => one.roleKey))) {
+    const mine = entries.filter((one) => one.roleKey === roleKey);
+    const known = new Set(mine.flatMap(({ hiddenFieldIds }) => hiddenFieldIds));
+    if (known.size === 0) continue;
+    const hidden = new Set(known);
+    followed(
+      hidden,
+      workedOut(
+        view,
+        new Set(mine.flatMap(({ shownFieldIds = [] }) => shownFieldIds)),
+      ),
+    );
+    const more = [...hidden].filter((id) => !known.has(id));
+    // What is added up from them elsewhere is judged by the type they are on.
+    for (const entityId of new Set(
+      more.length ? starts.map((one) => one.entityId) : [],
+    )) {
+      const key = `${roleKey} ${entityId}`;
+      const entry = all.get(key) ?? {
+        roleKey,
+        entityId,
+        hiddenFieldIds: [],
+        own: null,
+      };
+      all.set(key, {
+        ...entry,
+        hiddenFieldIds: [...entry.hiddenFieldIds, ...more],
+      });
+    }
+  }
+  const found = Object.freeze([...all.values()]);
+  extended.set(starts, found);
+  return found;
 }
 
 /** The type's own read, whose permission a person must hold to see it. */
@@ -71,6 +126,21 @@ async function everyRoleKept(
   entityId: string,
   companies: AskedCompanies,
 ): Promise<(kept: (roleKey: string) => boolean) => boolean> {
+  const somewhere = await placesWhereRead(policy, view, entityId, companies);
+  // Every role is asked, so that `kept` meets them all.
+  return (kept) => somewhere((roles) => roles.map(kept).every(Boolean));
+}
+
+/**
+ * Whether `held` is true of the roles that read the type, by the company's
+ * own keys, in some company the read is about. Not known: true.
+ */
+async function placesWhereRead(
+  policy: CurrentPolicyGateway,
+  view: RequestRuntimeView,
+  entityId: string,
+  companies: AskedCompanies,
+): Promise<(held: (roleKeys: readonly string[]) => boolean) => boolean> {
   const read = readOf(view, entityId);
   if (!read) return () => true;
   const { heldRoleGroups } = await authorizeCurrentPolicy(
@@ -86,7 +156,7 @@ async function everyRoleKept(
     }),
   );
   return heldRoleGroups
-    ? (kept) => everyHeldRoleKept(heldRoleGroups, companies, kept)
+    ? (held) => somewhereHeld(heldRoleGroups, companies, held)
     : () => true;
 }
 
@@ -95,6 +165,16 @@ export function everyHeldRoleKept(
   groups: readonly (readonly HeldRole[])[],
   companies: AskedCompanies,
   kept: (roleKey: string) => boolean,
+): boolean {
+  return somewhereHeld(groups, companies, (roles) =>
+    roles.map(kept).every(Boolean),
+  );
+}
+
+function somewhereHeld(
+  groups: readonly (readonly HeldRole[])[],
+  companies: AskedCompanies,
+  held: (roleKeys: readonly string[]) => boolean,
 ): boolean {
   return groups
     .map((roles) => {
@@ -106,13 +186,16 @@ export function everyHeldRoleKept(
         : [...new Set(heldIn)];
       return (
         asked.length === 0 ||
-        // Every company is looked at, so that `kept` meets every role.
+        // Every company is looked at, so that `held` meets every role.
         asked
           .map((company) =>
-            roles
-              .filter((_, at) => heldIn[at] === null || heldIn[at] === company)
-              .map(({ roleKey }) => kept(companyRoleKey(roleKey)))
-              .every(Boolean),
+            held(
+              roles
+                .filter(
+                  (_, at) => heldIn[at] === null || heldIn[at] === company,
+                )
+                .map(({ roleKey }) => companyRoleKey(roleKey)),
+            ),
           )
           .includes(true)
       );
@@ -172,6 +255,45 @@ export async function fieldsHiddenFromRoles(
     }
   }
   return hidden;
+}
+
+/**
+ * The prices made of a cost that this person sees through a role the company
+ * shows them to, wherever the read is about. A role that is shown them on its
+ * own records only counts when the person reads no other records.
+ */
+export async function pricesShownToRoles(
+  policy: CurrentPolicyGateway,
+  view: RequestRuntimeView,
+  companies: AskedCompanies = NO_COMPANY,
+): Promise<ReadonlySet<string>> {
+  const entries = roleReadsOfView(view);
+  const shown = new Set<string>();
+  for (const entityId of new Set(
+    entries.filter((one) => one.shownFieldIds).map((one) => one.entityId),
+  )) {
+    const ofType = entries.filter((one) => one.entityId === entityId);
+    const own = (roleKey: string) =>
+      ofType.some((one) => one.roleKey === roleKey && one.own !== null);
+    const somewhere = await placesWhereRead(policy, view, entityId, companies);
+    for (const fieldId of new Set(
+      ofType.flatMap(({ shownFieldIds = [] }) => shownFieldIds),
+    )) {
+      const shows = (roleKey: string) =>
+        ofType.some(
+          (one) =>
+            one.roleKey === roleKey && one.shownFieldIds?.includes(fieldId),
+        );
+      const without = somewhere(
+        (roles) =>
+          !roles.some(
+            (role) => shows(role) && (!own(role) || roles.every(own)),
+          ),
+      );
+      if (!without) shown.add(fieldId);
+    }
+  }
+  return shown;
 }
 
 /** The types of which this person reads only their own records, with how. */

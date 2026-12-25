@@ -1,12 +1,13 @@
 {
   "packet": "READ-SCOPE-1",
   "rationale": {
-    "unobserved": "What a company keeps from one of its own staff roles (roleReads: hidden fields, and a link that must name the signed-in person). The first-party release keeps nothing from any role; test/unit/role-reads.test.ts takes it through parse, Customize apply, normalization, compilation, the refusals and the words, test/unit/report-authorization.test.ts through reports, and test/postgres/role-reads.test.ts and test/postgres/role-reads-clicks.test.ts through publication and every read path on PostgreSQL."
+    "unobserved": "What a company keeps from one of its own staff roles (roleReads: hidden fields, a link that must name the signed-in person, and prices shown without their cost). The first-party release keeps nothing from any role; test/unit/role-reads.test.ts takes it through parse, Customize apply, normalization, compilation, the refusals and the words, test/unit/report-authorization.test.ts through reports, and test/postgres/role-reads.test.ts, role-reads-clicks, role-shown-prices and role-hidden-starts through publication and every read path on PostgreSQL."
   },
   "obligationKinds": [
     "authoredLanguage:$.roleReads.$presence",
     "authoredLanguage:$.roleReads[].hiddenFieldIds.$presence",
     "authoredLanguage:$.roleReads[].ownRelationId.$presence",
-    "authoredLanguage:$.roleReads[].schemaVersion"
+    "authoredLanguage:$.roleReads[].schemaVersion",
+    "authoredLanguage:$.roleReads[].shownFieldIds.$presence"
   ]
 }

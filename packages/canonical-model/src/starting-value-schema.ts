@@ -121,6 +121,20 @@ export function startingValueReads(rule: {
   ];
 }
 
+/**
+ * READ-SCOPE-1: the fields whose value it may take over as it is, with no
+ * mark-up between: whoever sees the value may see theirs.
+ */
+export function startingValueCopies(
+  rule: Parameters<typeof startingValueReads>[0],
+): readonly string[] {
+  return [
+    ...(rule.bands ? [] : [rule.sourceFieldId]),
+    ...(rule.otherwise?.kind === 'linked' ? [rule.otherwise.fieldId] : []),
+    ...(rule.atLeastFieldId ? [rule.atLeastFieldId] : []),
+  ];
+}
+
 /** The fields the server writes for it: the value itself and its evidence. */
 export function startingValueFields(rule: {
   readonly fieldId: string;

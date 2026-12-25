@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 
 import {
+  startingValueCopies,
   startingValueReads,
   startingValues,
   type CompiledStartingValue,
@@ -91,7 +92,11 @@ export async function formerStartsOf(
   const today = new Set(
     operationsOf(live).flatMap((operation) =>
       startingValues(operation.inputContract?.resolvedValues).map((rule) =>
-        keyOf(rule.fieldId, startingValueReads(rule)),
+        keyOf(
+          rule.fieldId,
+          startingValueReads(rule),
+          startingValueCopies(rule),
+        ),
       ),
     ),
   );
@@ -102,13 +107,16 @@ export async function formerStartsOf(
   return Object.freeze([...found.values()]);
 }
 
-const keyOf = (fieldId: string, reads: readonly string[]) =>
-  JSON.stringify([fieldId, [...reads].sort()]);
-const reads = new WeakMap<FormerStart, readonly string[]>();
+const keyOf = (
+  fieldId: string,
+  reads: readonly string[],
+  copies: readonly string[],
+) => JSON.stringify([fieldId, [...reads].sort(), [...copies].sort()]);
+const keys = new WeakMap<FormerStart, string>();
 const keyed = (starts: readonly FormerStart[]) =>
   starts.map((start) => ({
     start,
-    key: keyOf(start.fieldId, reads.get(start) ?? start.from),
+    key: keys.get(start) ?? keyOf(start.fieldId, start.from, start.copies),
   }));
 
 function operationsOf({ projections }: LoadedRequestRuntimeDefinition) {
@@ -161,8 +169,8 @@ export function startsIn(state: Uint8Array): readonly FormerStart[] {
       .filter(({ logicalType }) => logicalType === 'money')
       .map(({ fieldId }) => fieldId),
   );
-  return rules.map((rule) => {
-    const from = new Set(startingValueReads(rule));
+  const all = (ids: readonly string[]) => {
+    const from = new Set(ids);
     for (let size = -1; size !== from.size;) {
       size = from.size;
       for (const id of [...from])
@@ -170,19 +178,27 @@ export function startsIn(state: Uint8Array): readonly FormerStart[] {
           for (const candidate of owner.keys())
             if (text.includes(`"${candidate}"`)) from.add(candidate);
     }
+    return from;
+  };
+  return rules.map((rule) => {
+    const from = all(startingValueReads(rule));
     const start: FormerStart = Object.freeze({
       entityId: rule.entityId,
       fieldId: rule.fieldId,
       basisFieldId: rule.basisFieldId,
       referenceValueFieldId: rule.referenceValueFieldId,
       from: Object.freeze([...from]),
+      copies: Object.freeze([...all(startingValueCopies(rule))]),
       prices: Object.freeze(
         [...from]
           .filter((id) => money.has(id) && owner.has(id))
           .map((id) => ({ entityId: owner.get(id)!, fieldId: id })),
       ),
     });
-    reads.set(start, startingValueReads(rule));
+    keys.set(
+      start,
+      keyOf(rule.fieldId, startingValueReads(rule), startingValueCopies(rule)),
+    );
     return start;
   });
 }

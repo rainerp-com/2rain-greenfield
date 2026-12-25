@@ -847,7 +847,10 @@ export class PostgresMoveApprovalService {
     if (target.kind !== 'change') throw notDeclared();
     // LOOKUP-KEEP-1: nor does a proposal empty what its author may not see.
     const unseen = this.policy
-      ? await emptiedUnseen(this.policy, view, input.input)
+      ? await emptiedUnseen(this.policy, view, input.input, async () =>
+          // The record is looked for in this company alone, below.
+          input.companyId ? [input.companyId] : [],
+        )
       : new Set<string>();
     const staged = unseen.size
       ? {
