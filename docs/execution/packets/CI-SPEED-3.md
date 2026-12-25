@@ -1,63 +1,62 @@
 # CI-SPEED-3 — a PR whose newest commits change only packet records reuses the green full run of its previous head
 
-Status: BUILT (review fixes done; gates green in lane; full CI rides the orchestrator batch)
-Branch `packet/CI-SPEED-3` from `origin/claude/batch-247` `21f7f0947`, then `origin/packet/BATCH-247` `5ff507414` merged in (no rebase). Critical: `.github/` (the merge gate's select job). No migration, no permission or grant change (the select job keeps `contents: read` + `actions: read`). **The owner still decides whether this lands; it is not approved.**
+Status: BUILT (gates green in lane; full CI rides its own pull request)
 CI tier: pending full
+Branch `packet/CI-SPEED-3`: `f57106536` (accepted 20 December on batch 247), then `origin/main` `e0a729090` merged in (no rebase, no conflict). Critical: `.github/` decides when tests are NOT run. No migration, no permission or grant change (the select job keeps `contents: read` + `actions: read`). **The owner said yes on 24 December 2026 to this and nothing wider.**
 
 ## Start (what exists, what is missing, the slice)
 
-- Exists: `.github/scripts/main-push-reuse.mjs` reuses an exact-SHA full run for a push to main only (`decideReuse`, `lookupReuse`); `ci-selection.mjs` `docsOnly` checks raw modes.
-- Missing: on a pull request, the commit that writes the run address into the record (`CI tier: full <url>`) starts another 35-60 minute full run of code that already passed.
-- Slice: `.github/scripts/pr-records-reuse.mjs` (new), sharing `readAttemptJobs`, `repositoryGet`, `reuseOutputs` with `main-push-reuse.mjs` (moved there, behaviour unchanged); one `records_reuse` step in the `select` job.
-- Follow-ups (not built): make `ci-selection.mjs` itself refuse a dispatched `merge_sha` whose tree is not the merge of base and head (closes the inherited dispatch hole on P itself); re-measure how often reuse fires after a week.
+- Exists on main: `main-push-reuse.mjs` reuses an exact-SHA full run for a push to main only. A pull request that adds one commit with the run's address to its record runs all 499 jobs again.
+- Slice: one step in the `select` job, `.github/scripts/pr-records-reuse.mjs`, and `.github/scripts/ci-job-names.mjs`, which reads the expected jobs from `ci.yml`.
+- Follow-ups (not built): `ci-selection.mjs` could itself refuse a dispatched `merge_sha` whose tree is not the merge; count after a week how often reuse fires. Seen, not touched: `scripts/check-merge-window.mjs` reads only the first 100 of a run's jobs, and the roll-up job of a full run is number 498 of 499; that errs on the side of refusing.
 
 ## For the owner, in plain words
 
-- **No longer repeated:** when the only new commits on a PR are edits or additions of `docs/execution/packets/<name>.md`, the PostgreSQL, browser, performance, observability, language-coverage, integration and agent tests are not run again. The run summary names the earlier run that already passed them.
-- **Still runs on the new head:** quality (record tier line, format, regen check, build), unit, the node suites' compiler tests (the integration and agent tests there run only on a full tier, so they are skipped too and the guard now scans them), architecture (record-claim fidelity, preflight, ci-tiers) and the security scans. The merge queue still runs everything on the exact commit that becomes main; nothing here touches the queue, main pushes, forks or a requested full run.
-- **Worst case:** a future full-only test reads packet records in a way the guard does not recognise, so a PR shows green without that test seeing the new record. The merge queue then runs it and refuses the merge: one wasted queue slot, never a bad merge.
+- **Not repeated:** when the only new commits add or edit `docs/execution/packets/<name>.md`, the PostgreSQL, browser, performance, observability, language-coverage, integration and agent tests do not run again. The run summary names the run that already passed them.
+- **Still runs on the new head:** quality (with the check of the record's `CI tier` line), all five unit parts, the walkthroughs, compiler tests, architecture (record claims) and the security scans. The merge queue runs everything on the commit that becomes main.
+- **Worst case:** a future full-only test reads records in a way the guard does not recognise; the pull request shows green, the queue runs that test and refuses. One lost queue place, never a bad merge.
 
-## Claims (all seven must hold; any doubt or error = normal full run)
+## The seven claims against today's setup (any doubt = the normal full run)
 
-1. Event: `pull_request` from this repository with a promoted full plan; never `merge_group`, a queue ref, main, a dispatch, a fork or `tier=full` (`eligibleEvent`).
-2. Earlier head P is an ancestor of H; no merge commit in P..H; every commit and the P..H endpoint diff only add or modify regular (100644) `docs/execution/packets/*.md` (rename, delete, symlink, 100755, nested, other paths refused).
-3. Same base SHA: the source merge commit has parents exactly `[pr.base.sha, P]` **and its tree equals a local `git merge-tree --write-tree <base> <P>`** (any difference or git error refuses); the run's head is P or the base and used the same `ci.yml` blob as this run.
-4. The source is a completed, successful `workflow_dispatch` titled `CI full · M_prev` whose `Executed-file reachability (full M_prev)` job and every other job succeeded except promotion and the fail-fast canceller; a reused run is never a source. Every page of each dispatch listing is read (more than 10 pages refuses), so a red or cancelled full run of the same code is never outvoted.
-5. Reuse only downgrades to `tier=quick, files=[], promote=false` (shared `reuseOutputs`); the record readers' jobs keep `if: promote == 'false'`.
-6. Guard test: no file a full-only job runs reads `docs/execution/packets` or walks `docs/` / `docs/execution/`, and none imports a record reader (the three scripts, or any reader module in `test/unit|architecture|compiler`). `test/integration/` and `test/agent/` are scanned as full-only.
-7. Any lookup error, unreadable event file, unreadable merge commit or checkout mismatch returns "run normally"; the summary names the reused run.
+1. **Event.** Leans on `ci-selection.mjs` giving `full/true` and on the pull request event. Holds. Now also needs the pull request's number (claim 4).
+2. **Records only.** Leans on git alone: single-parent commits from the new head back, each adding or editing regular `packets/<name>.md`. Holds unchanged.
+3. **Same base, same code.** Leans on `inputs.merge_sha` in the title `CI full · <merge>`, the merge commit's parents and its tree. Holds. Proven on GitHub: both merge commits of PR 371 could still be read after the pull request had moved on and merged, and both trees equal the local `git merge-tree`.
+4. **The source is a complete green full run.** **Did not hold; rebuilt.** The hand-written name of the canceller job was old, so reuse would never have fired; a job missing from the list was not noticed at all. Now the expected names and results come from `ci.yml` itself (the source used the same file): exactly those jobs, each once. Missing, new, renamed, repeated, skipped or red refuses. Also refused now, since each hid a red run: a re-run (attempt 2 or later), a red run of an earlier head of the same code behind a green nearer one, a red, cancelled or unfinished queue run of this pull request on this base, an unfinished dispatch, a listing that shows fewer runs than it counts.
+5. **What still runs, and who judges.** Leans on `reuseOutputs` (quick, no files) and today's job conditions. Holds. New test: the quick jobs are read from `ci.yml`; quality and architecture have no step that asks for the tier; the roll-up waits for every job and refuses a reused head when a quick job is skipped, cancelled or missing, or a job is unknown; `CI gate` refuses without the roll-up, and refuses a quick tier in the queue. No test may be mapped to a changed record, because reuse selects none.
+6. **Guard over full-only jobs.** Its scan of files held (it takes every file outside the quick folders). It did not read `ci.yml`. Now the full-only jobs come from there, their own commands may not name `docs/` or the records, and every file a full-only producer names (all shards, browser, performance, observability) must be in the scan.
+7. **Errors.** Holds. Added: a job condition, name or matrix in `ci.yml` of a shape the reader does not know throws, so the full run follows.
 
-## Review fixes (REVISE 6aefa19be -> each item, what changed)
+Records that cite a run: `check-record-ci-tier.mjs` runs in quality on every tier, so on the new head too; the queue still refuses `CI tier: pending`.
 
-- F1 guard blind spot -> `test/integration/` and `test/agent/` removed from `QUICK_DIRECTORIES` (asserted scanned); new `WALKS_DOCS` pattern (`'docs'`, `'docs/execution'`, `join('docs', 'execution')`); full-only imports of quick-directory reader modules (found by scan, e.g. `record-claim-fidelity.ts`) are offenders. Controls: `guard-integration`, `guard-agent`, `guard-docs-walk`, `guard-quick-import`. Record sentence on node suites corrected.
-- F2 tree not bound -> `lookupPrReuse` reads `tree.sha` and refuses unless it equals `git merge-tree --write-tree base P`; a missing tree or failing merge-tree runs normally. Test: crafted commit with parents [base, P] and the base's tree. Control: `merge-tree`.
-- F3 one page -> `listed` reads every page, refuses beyond 10. Test: red run on page 2 of the base listing; 1000-run listing refuses. Control: `every-page`.
-- F4 sub-checks without controls -> `same-workflow` (ci.yml blob), `run-head-bound` (new case: spoof commit with the same ci.yml), `second-parent` (new case: twin head with identical content), `not-outvoted` (kills both outvote tests).
-- F5 event file -> `decide` reads the event file inside its own guard; missing or garbage file runs normally. Control: `event-file`.
-- `same-base` stayed genuine: the merge-tree check also refuses a moved base whose tree changed, so the control now kills a new case (base moved by an empty commit, same tree).
+## PR 371, the decision that would have been taken
 
-## Decisions
+- **Head `46401ca8b`: no reuse, and that is right.** Its last three commits are records only, but they stand on the merge `33e1b8c10`. The earlier full run 51684533364 tested `66f1afd12`; between the two lie merges and test files (`customer-link-days.test.ts`, `LINK-DAYS-1.expected-red.json`). It was not a records-only predecessor, so the second full run 51693798008 was needed.
+- **One more records-only commit on `46401ca8b`: reuse of 51693798008** (499 jobs: 497 green, 2 skipped as expected).
+- Both answers come from the fixture `test/fixtures/ci-speed-3/pr-371.json` in the tests, and also from the live GitHub API, read only (the extra commit existed only in a scratch clone).
 
-- Candidates come from walking H's single-parent records-only history, not `event.before`: a force-pushed old head is simply not on the walk.
-- `main-push-reuse.mjs` gained exports only; `matchesFullRun`/`decideReuse` lines are byte-identical.
+## Controls (`test/evidence/CI-SPEED-3.expected-red.json`, 30 of 30 red and restored here)
 
-## Controls (`test/evidence/CI-SPEED-3.expected-red.json`, all 19 MUTATION_RED in lane)
+All names start with `ci-speed-3-`. Kept: `same-repository`, `regular-records`, `same-base`, `same-workflow`, `run-head-bound`, `second-parent`, `merge-tree`, `not-outvoted`, `record-readers-run`, `error-runs-normally`, `event-file`, `guard-full-only-readers`, `guard-integration`, `guard-agent`, `guard-docs-walk`, `guard-quick-import`. Re-pointed: `full-reachability`, `no-partial-source`, `every-page`. New: `missing-job`, `unknown-job`, `first-attempt`, `earlier-head-red`, `queue-red`, `short-listing`, `unknown-shape`, `roll-up-missing-job`, `tier-line-checked`, `no-record-selects-files`, `guard-workflow-command`.
 
-- Conditions 1-7: `same-repository`; `regular-records`; `same-base`, `merge-tree`, `same-workflow`, `run-head-bound`, `second-parent`; `full-reachability`, `no-partial-source`, `not-outvoted`, `every-page`; `record-readers-run`; `guard-full-only-readers`, `guard-integration`, `guard-agent`, `guard-docs-walk`, `guard-quick-import`; `error-runs-normally`, `event-file`.
+## Gates (sandbox, Node 22.22.2)
 
-## Gates (sandbox, Node 22.23.5; no digest tests involved)
+- Architecture suite, all 46 files, spread over three clones instead of one after another: 447 of 452 tests pass. The other 5 cannot pass in this sandbox and are red on `e0a729090` here too: 3 matrix guard tests list real Docker containers (`dependency-boundaries`), 2 lease tests need a user who is not root (`test-lock-observability`). Two more passed only with a stand-in for `docker` (one of them needs `docker ps`, which `fake-docker.sh` lacks; the stand-in is not committed), as did the 5 container clean-up tests.
+- `pr-records-reuse.test.ts` 16/16, `main-push.test.ts` 6/6.
+- typecheck clean; eslint and prettier clean on touched files; `regen-shared --check` current; expected-red validate OK (6,919 entries). No PostgreSQL file touched, none run. No workflow dispatched, no pull request opened.
 
-- `pr-records-reuse.test.ts` 13/13; `main-push.test.ts` 6/6; expected-red `--run` 19/19 CI-SPEED-3; validator OK (392 manifests).
-- typecheck clean; eslint + prettier clean on touched files; `regen-shared --check` current.
-- `repository-hygiene.test.ts` 18/19: the red "matrix lock ... bounded deadline" is red at `5ff507414` too.
-- Not run: no hosted workflow (none dispatched, per brief); the real GitHub API shape (`tree.sha`, paging) is from documentation and recorded answers only.
+## Not proven before the first real use
+
+- That the step works inside GitHub with the job's own token, and that skipped full-only jobs end in a green `CI gate` there. This packet's own pull request cannot show it before its first full run is green: `ci.yml` must be the same in both runs.
+- That a red queue run is listed under its branch name after the queue drops the entry (seen for green ones only: pull requests 370 and 371).
+
+**At the first use the orchestrator looks at four things.** (1) The summary of "Select CI tier and covered tests" says "Records-only change since `<head>` ... already succeeded in run N". (2) Run N is green, attempt 1, and its title names the merge of this base and that head. (3) `git diff --name-only <head> <new head>` lists only `docs/execution/packets/*.md`. (4) Quality, five unit parts, walkthroughs, compiler, architecture, five scans, the reachability job "(quick ...)" and `CI gate` are green, the rest skipped. The queue's full run must then be green too; if it is red for a test the pull request skipped, take the `records_reuse` step out and file the case.
 
 ## Test it yourself
 
-1. `node --import tsx --test test/architecture/pr-records-reuse.test.ts` — 13 pass: reuse, chain, base-dispatched source; every refusal case, crafted merge tree, later-page red run, unreadable event file, guard.
-2. `bash scripts/check-expected-red.sh --run ci-speed-3-merge-tree` — `MUTATION_RED`, then restored.
-3. On a real PR: push a code commit, wait for full green, push a record-only commit. The new run's "Select" summary says "Records-only change since ... already succeeded in run N"; PostgreSQL jobs show skipped; quality still runs.
+1. `node --import tsx --test test/architecture/pr-records-reuse.test.ts` — 16 pass.
+2. `bash scripts/check-expected-red.sh --run ci-speed-3-missing-job` — `MUTATION_RED`, then restored.
+3. On a pull request with a green full run, push a commit that changes only its record, and look at the four things above.
 
 ```record-claim
-{"schemaVersion":"northstar.record-claim/v1","packet":"CI-SPEED-3","base":"5ff5074149a2851cbf8b060ec300cbf2a155696e","head":"ba1ab4609c19106736b3824b5cd99d141e8a6026","changedPaths":[".github/scripts/main-push-reuse.mjs",".github/scripts/pr-records-reuse.mjs",".github/workflows/ci.yml","docs/execution/packets/CI-SPEED-3.md","test/architecture/main-push.test.ts","test/architecture/pr-records-reuse.test.ts","test/architecture/repository-hygiene.test.ts","test/evidence/CI-SPEED-3.expected-red.json"],"symbols":[{"path":".github/scripts/pr-records-reuse.mjs","name":"lookupPrReuse"}]}
+{"schemaVersion":"northstar.record-claim/v1","packet":"CI-SPEED-3","base":"e0a7290904ba4f3dc071da65e185dbc903223847","head":"8534e245cfb72a7bef0c3b8eab22a044d69c366b","changedPaths":[".github/scripts/ci-job-names.mjs",".github/scripts/main-push-reuse.mjs",".github/scripts/pr-records-reuse.mjs",".github/workflows/ci.yml","docs/execution/packets/CI-SPEED-3.md","test/architecture/main-push.test.ts","test/architecture/pr-records-reuse.test.ts","test/architecture/repository-hygiene.test.ts","test/evidence/CI-SPEED-3.expected-red.json","test/fixtures/ci-speed-3/pr-371.json"],"symbols":[{"path":".github/scripts/pr-records-reuse.mjs","name":"lookupPrReuse"},{"path":".github/scripts/ci-job-names.mjs","name":"fullRunJobs"}]}
 ```
