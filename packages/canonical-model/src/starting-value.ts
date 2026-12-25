@@ -170,8 +170,10 @@ export function startingValueOf(
   if (!source) return atLeast ? least() : otherwise();
   let value = source;
   let basis = names.source;
-  if (rule.bands) {
-    const row = markUpRowFor(read.bands ?? [], String(read.source), names);
+  if (rule.bands || rule.percent !== undefined) {
+    const row = rule.bands
+      ? markUpRowFor(read.bands ?? [], String(read.source), names)
+      : { upTo: null, percent: rule.percent! };
     // A gap in the owner's table is never bridged with another amount.
     if (!row)
       return {
@@ -199,9 +201,43 @@ export const typedOver = (found: StartingValue): string =>
   found.basis === null ? TYPED_ONLY : `${TYPED_OVER}: ${found.basis}`;
 
 /** The words again once the looked-up value is typed back in. */
-export const notTypedOver = (basis: unknown): string | null =>
-  typeof basis !== 'string'
-    ? null
-    : basis.startsWith(`${TYPED_OVER}: `)
-      ? basis.slice(TYPED_OVER.length + 2)
-      : basis;
+export const notTypedOver = (basis: unknown): string | null => {
+  if (typeof basis !== 'string') return null;
+  const [first] = basis.split(SINCE) as [string];
+  return first.startsWith(`${TYPED_OVER}: `)
+    ? first.slice(TYPED_OVER.length + 2)
+    : first;
+};
+
+/**
+ * MARKUP-1: the cost on the record changed after its price was looked up. The
+ * price stays as it was told; what it would be now is said beside it.
+ */
+const SINCE = '. Since then: ';
+export const sinceThen = (
+  basis: string | null,
+  now: StartingValue,
+): string | null =>
+  now.basis === null
+    ? basis
+    : `${basis ?? TYPED_ONLY}${SINCE}${now.basis}${
+        now.value === null
+          ? ''
+          : `, which makes ${money(now.value)}. Empty this field and save to take that`
+      }`;
+/** What was said since, kept when neither the cost nor the price changed. */
+export const keepSince = (
+  basis: string | null,
+  before: unknown,
+): string | null => {
+  const said = typeof before === 'string' ? before.indexOf(SINCE) : -1;
+  return basis === null || said < 0
+    ? basis
+    : `${basis}${(before as string).slice(said)}`;
+};
+
+/** Two currencies that are not known to be one: nothing is converted. */
+export const inAnotherCurrency = (name: string): StartingValue => ({
+  value: null,
+  basis: `“${name}” is not in the currency of this record`,
+});

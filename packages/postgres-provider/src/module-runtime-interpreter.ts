@@ -20,10 +20,14 @@ import {
   startingValueFields,
   startingValues,
   type CompiledStartingValue,
+  type StartingCurrency,
 } from '../../canonical-model/src/starting-value-schema.js';
 import {
+  inAnotherCurrency,
+  keepSince,
   notTypedOver,
   sameStartingValue,
+  sinceThen,
   startingValueOf,
   StartingValueRefusal,
   TYPED_ONLY,
@@ -2258,6 +2262,7 @@ export class PostgresModuleRuntimeInterpreter
                 scope.storage,
                 line,
                 request.create,
+                view,
                 numbered,
               ),
             );
@@ -3690,6 +3695,7 @@ export class PostgresModuleRuntimeInterpreter
                     currentStorage,
                     currentEntity,
                     request.definition,
+                    request.view,
                     await freezeSelectionHeader(
                       client,
                       currentStorage,
@@ -3963,6 +3969,7 @@ export class PostgresModuleRuntimeInterpreter
                         currentStorage,
                         line,
                         create,
+                        request.view,
                         seed,
                         request.context.principalId,
                         surfacePayload,
@@ -6924,6 +6931,9 @@ const MAXIMUM_MARK_UP_ROWS = 1_000;
  *   holds what was looked up follows the new link, also to empty.
  * - Anything else a person wrote stays, and so does a value whose link did
  *   not change, whatever the linked record says today.
+ * - MARKUP-1: so does a price made from a cost on this very record when that
+ *   cost changes: a customer may have been told it. What it would be now is
+ *   said in the evidence, and a person who empties the price takes it.
  *
  * The linked record is read in this record's own company; the evidence is the
  * server's alone, whatever the caller sent.
@@ -6935,6 +6945,7 @@ async function resolveStartingValues(
   definition:
     | RegisteredRecordOperationDefinition
     | RegisteredTransitionOperationDefinition,
+  view: SemanticOperationExecutionRequest['view'],
   input: MutationInput,
   {
     relinked = null,
@@ -6970,10 +6981,37 @@ async function resolveStartingValues(
       !old ||
       (fill?.allowed !== false &&
         !(await standsOnInvoice(client, entity.entityId, input.recordId))));
+  /** The record as this write leaves it, a cost worked out from it included. */
+  const image = async (reads: readonly string[]) => {
+    const worked = definition.inputContract?.derivedFields?.some((field) =>
+      reads.includes(field.fieldId),
+    );
+    const written = worked
+      ? (
+          await deriveStoredDecimals(
+            client,
+            storage,
+            entity,
+            definition,
+            view,
+            { ...input, patch },
+            prior,
+          )
+        ).input.patch
+      : patch;
+    return { ...old, ...written };
+  };
   for (const rule of rules) {
     const { fieldId, basisFieldId, referenceValueFieldId } = rule;
     delete patch[basisFieldId];
     delete patch[referenceValueFieldId];
+    const own =
+      rule.relationId === undefined
+        ? await image([
+            rule.sourceFieldId,
+            ...(rule.atLeastFieldId ? [rule.atLeastFieldId] : []),
+          ])
+        : null;
     const wanted = Object.hasOwn(patch, fieldId)
       ? patch[fieldId]
       : (old?.[fieldId] ?? null);
@@ -6992,7 +7030,43 @@ async function resolveStartingValues(
       // Nothing is looked up again: only what the evidence says can change.
       // It is also put right where it was left behind: the value was edited
       // while the rule was off, or by an older release.
-      const basis = basisOfTyped(rule, old, current);
+      let basis = basisOfTyped(rule, old, current);
+      if (own && fill?.allowed !== false) {
+        const changed = [rule.sourceFieldId, rule.atLeastFieldId].some(
+          (id) =>
+            id !== undefined &&
+            !sameStartingValue(own[id] ?? null, old[id] ?? null),
+        );
+        if (!changed) basis = keepSince(basis, old[basisFieldId]);
+        else {
+          // An answer the owner's table cannot give stops nobody here.
+          const now = await readStartingValue(
+            client,
+            storage,
+            entity,
+            rule,
+            input,
+            update,
+            false,
+            own,
+          ).catch((error: unknown) => {
+            if (error instanceof StartingValueRefusal) return null;
+            throw error;
+          });
+          if (now && !sameStartingValue(now.value, current))
+            basis = sinceThen(basis, now);
+          else if (now?.value != null) {
+            // Typed in, or changed back: it is what the cost makes.
+            basis = now.basis;
+            patch[referenceValueFieldId] = now.value;
+          }
+          if (!sameStartingValue(basis, old[basisFieldId] ?? null)) {
+            if (fill) fill.made = true;
+            patch[basisFieldId] = basis;
+          }
+          continue;
+        }
+      }
       if (sameStartingValue(current, old[fieldId] ?? null)) {
         if (
           kept === null ||
@@ -7029,6 +7103,7 @@ async function resolveStartingValues(
         input,
         update,
         otherwiseMoved,
+        own,
       );
     } catch (error) {
       if (!(error instanceof StartingValueRefusal)) throw error;
@@ -7198,6 +7273,7 @@ async function refillAfterLinkSet(
     storage,
     entity,
     update,
+    request.view,
     {
       recordId,
       expectedRevision: prior.revision,
@@ -7283,16 +7359,22 @@ async function readStartingValue(
   update: boolean,
   /** Only the other link was changed, and the value came through it. */
   otherwiseOnly: boolean,
+  /** The record itself, where the source stands on it. */
+  own: Readonly<Record<string, ImmutableJsonValue>> | null,
 ): Promise<StartingValue> {
-  const reads = new Map<string, Set<string>>([
-    [
-      rule.relationId,
-      new Set([
-        rule.sourceFieldId,
-        ...(rule.atLeastFieldId ? [rule.atLeastFieldId] : []),
-      ]),
-    ],
-  ]);
+  const reads = new Map<string, Set<string>>(
+    rule.relationId === undefined
+      ? []
+      : [
+          [
+            rule.relationId,
+            new Set([
+              rule.sourceFieldId,
+              ...(rule.atLeastFieldId ? [rule.atLeastFieldId] : []),
+            ]),
+          ],
+        ],
+  );
   const { otherwise, bands } = rule;
   if (otherwise?.kind === 'linked') {
     const fields = reads.get(otherwise.relationId) ?? new Set<string>();
@@ -7306,10 +7388,24 @@ async function readStartingValue(
     update,
     reads,
   );
-  const at = (relationId: string, fieldId: string) =>
-    (values[pathOperandKey(relationId, fieldId)] ?? null) as
+  const at = (relationId: string | undefined, fieldId: string) =>
+    ((relationId === undefined
+      ? own?.[fieldId]
+      : values[pathOperandKey(relationId, fieldId)]) ?? null) as
       string | number | boolean | null;
   const source = otherwiseOnly ? null : at(rule.relationId, rule.sourceFieldId);
+  const { currencies } = rule;
+  if (currencies && source !== null) {
+    const of = (one: StartingCurrency) =>
+      currencyAt(client, storage, entity, one, input, update);
+    const mine = await of(currencies.own);
+    for (const [one, name] of [
+      [currencies.source, rule.names.source],
+      [currencies.bands, rule.names.bands ?? ''],
+    ] as const)
+      if (one && (mine === null || (await of(one)) !== mine))
+        return inAnotherCurrency(name);
+  }
   return startingValueOf(rule, {
     source,
     ...(rule.atLeastFieldId && !otherwiseOnly
@@ -7327,6 +7423,50 @@ async function readStartingValue(
       ? { bands: await readMarkUpRows(client, storage, entity, rule, input) }
       : {}),
   });
+}
+
+/**
+ * MARKUP-1: the currency a record names for its money, through the links from
+ * this one. It is read without a lock: only whether two are the same is asked.
+ * Null: not known, which is never the same as another.
+ */
+async function currencyAt(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entity: StorageEntity,
+  where: StartingCurrency,
+  input: MutationInput,
+  update: boolean,
+): Promise<string | null> {
+  if ('code' in where) return where.code;
+  let of = entity;
+  /** Null: the record that is being written. */
+  let recordId: string | null = null;
+  const stored = async (column: string): Promise<string | null> => {
+    if (recordId === null && !update) return null;
+    const { rows } = await client.query<{ value: string | null }>(
+      `SELECT ${column}::text AS value
+         FROM ${resolvedTable(of)}
+        WHERE tenant_id = north_star_internal.trusted_tenant_id()
+          AND environment_id = north_star_internal.trusted_environment_id()
+          AND ${quoted(of.recordIdentity.column)} = $1::uuid`,
+      [recordId ?? input.recordId],
+    );
+    return rows[0]?.value ?? null;
+  };
+  for (const relationId of where.via) {
+    const relation = resolvedRelation(storage, relationId);
+    const next: string | null =
+      (recordId === null ? input.relations[relationId] : null) ??
+      (await stored(quoted(relation.relationColumn.physicalName)));
+    if (next === null) return null;
+    recordId = next;
+    of = requiredEntity(storage, relation.targetEntityId);
+  }
+  const typed = recordId === null ? input.patch[where.fieldId] : undefined;
+  return typeof typed === 'string'
+    ? typed
+    : stored(resolvedColumn(of, where.fieldId));
 }
 
 /** Every live row of the owner's mark-up table, in the writer's company. */
@@ -7388,6 +7528,7 @@ async function resolveStoredValues(
   definition:
     | RegisteredRecordOperationDefinition
     | RegisteredTransitionOperationDefinition,
+  view: SemanticOperationExecutionRequest['view'],
   input: MutationInput,
   actor: string,
   pinnedSurface: unknown,
@@ -7402,6 +7543,7 @@ async function resolveStoredValues(
     storage,
     entity,
     definition,
+    view,
     input,
     { fill },
   );

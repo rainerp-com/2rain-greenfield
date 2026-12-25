@@ -3,6 +3,7 @@ import { itemAmountCurrency } from './item-costs.js';
 import {
   pricedValues,
   startingValueFields,
+  type StartingCurrency,
   startingValues,
   type CompiledStartingValue,
   type StartingValueDeclaration,
@@ -3395,6 +3396,24 @@ export function bindLineTotals(
     ]),
     ...(v6.openItemApplications ?? []).map((one) => one.entityId),
   ]);
+  /** Whether a stored value is worked out from one of these fields. */
+  const worksOutFrom = (
+    fieldId: string,
+    of: ReadonlySet<string>,
+    seen = new Set<string>(),
+  ): boolean => {
+    if (of.has(fieldId)) return true;
+    if (seen.has(fieldId)) return false;
+    seen.add(fieldId);
+    return declarations.derived.some(
+      (one) =>
+        one.fieldId === fieldId &&
+        [
+          ...termFields(one.expression),
+          ...(one.pricing ? pricingFieldIds(one.pricing) : []),
+        ].some((operand) => worksOutFrom(operand, of, seen)),
+    );
+  };
   /**
    * LOOKUP-KEEP-1: one starting value, bound to its fields, or why not. Every
    * amount is in the currency (and unit) of the target, on every record; every
@@ -3444,8 +3463,27 @@ export function bindLineTotals(
         : type;
     };
     const amount = amountOf(target);
-    if (amount === undefined || (amount && storedBindingField(amount.binding)))
-      return `${String(target.label)} keeps its currency in another field; only money that is always in one currency can start from a linked record.`;
+    if (
+      amount === undefined ||
+      amount?.binding !== amountOf(kept)?.binding ||
+      (amount === null) !== (amountOf(kept) === null)
+    )
+      return `${String(target.label)} and what was looked up for it are not in one currency.`;
+    /** Money whose record names its currency: compared at each save. */
+    const inStored = !!amount && !!storedBindingField(amount.binding);
+    const mixed = (type: Typed) =>
+      !!amount?.currency &&
+      !!type.currency &&
+      (inStored || !!storedBindingField(type.binding));
+    const currencyAt = (
+      type: Typed,
+      through: readonly string[] = [],
+    ): StartingCurrency => {
+      const stored = storedBindingField(type.binding);
+      return stored
+        ? { via: [...through, ...stored.via], fieldId: stored.fieldId }
+        : { code: type.currency!.slice('fixed:'.length) };
+    };
     const COPIED = [
       'textFieldType',
       'integerFieldType',
@@ -3492,11 +3530,9 @@ export function bindLineTotals(
         return `${name} is restricted, so nothing can start from it.`;
       if (amount) {
         const type = amountOf(source);
-        if (type && storedBindingField(type.binding))
-          return `${name} keeps its currency in another field; only money that is always in one currency can be copied.`;
         if (
           !type ||
-          type.currency !== amount.currency ||
+          (type.currency !== amount.currency && !mixed(type)) ||
           type.unit !== amount.unit
         )
           return `${name} is not in the currency or unit of ${String(target.label)}; nothing is converted.`;
@@ -3512,12 +3548,70 @@ export function bindLineTotals(
       shows.set(source.fieldId, from.entityId);
       return null;
     };
-    const { otherwise, bands } = start;
-    let problem = linkedField(start.relationId, start.sourceFieldId);
+    const { otherwise, bands, percent, relationId } = start;
+    /** MARKUP-1: a cost on the record itself, typed or worked out from what
+     * is typed, or itself looked up through a link. */
+    const ownField = (fieldId: string): string | null => {
+      const source = fieldOf(entityId, fieldId);
+      const own = new Set(startingValueFields(start));
+      if (!source || own.has(fieldId))
+        return `${String(target.label)} starts from another field of this record.`;
+      const name = String(source.label);
+      if (!amount || (!bands && percent === undefined))
+        return `${String(target.label)} would be the same as ${name}. Choose a percentage or a mark-up table.`;
+      if (
+        rollupFields.has(fieldId) ||
+        derivedTotalIds.has(fieldId) ||
+        coreWritten.has(fieldId)
+      )
+        return `${name} is added up by the system, so nothing can start from it.`;
+      if (
+        pricedValues(v6.resolvedValues).some((one) => one.fieldId === fieldId)
+      )
+        return `${name} is looked up in a price list, so nothing can start from it.`;
+      if (
+        starts.some(
+          (one) =>
+            (one.fieldId === fieldId && one.relationId === undefined) ||
+            (one !== start &&
+              startingValueFields(one).slice(1).includes(fieldId)),
+        )
+      )
+        return `${name} starts from another field of this record itself. Let ${String(target.label)} start from that one.`;
+      if (worksOutFrom(fieldId, own))
+        return `${name} is worked out from ${String(target.label)}, so it cannot be its start.`;
+      return sourceProblem(source, owner);
+    };
+    const from = (fieldId: string) =>
+      relationId === undefined
+        ? ownField(fieldId)
+        : linkedField(relationId, fieldId);
+    let problem = from(start.sourceFieldId);
+    if (!problem && percent !== undefined && (!amount || bands))
+      problem = amount
+        ? 'Choose a percentage or a mark-up table, not both.'
+        : 'Only a number or an amount has a mark-up.';
     if (!problem && start.atLeastFieldId !== undefined)
       problem = amount
-        ? linkedField(start.relationId, start.atLeastFieldId)
+        ? (from(start.atLeastFieldId) ??
+          (amountOf(fields.get(start.atLeastFieldId)!)!.binding ===
+          amountOf(fields.get(start.sourceFieldId)!)!.binding
+            ? null
+            : 'The lowest value is in the currency of what it starts from.'))
         : 'Only a number or an amount has a lowest value.';
+    if (!problem && inStored && otherwise)
+      problem = `${String(target.label)} is in the currency its record names, so it is not known in which currency the amount for “where there is none” would be. Leave that out.`;
+    if (
+      !problem &&
+      otherwise?.kind === 'linked' &&
+      storedBindingField(
+        (fields.get(otherwise.fieldId) &&
+          amountOf(fields.get(otherwise.fieldId)!)?.binding) ??
+          null,
+      )
+    )
+      problem =
+        'Where there is none, choose an amount that is always in one currency.';
     if (!problem && otherwise?.kind === 'linked')
       problem = linkedField(otherwise.relationId, otherwise.fieldId);
     if (!problem && otherwise?.kind === 'fixed') {
@@ -3538,6 +3632,8 @@ export function bindLineTotals(
       if (!amount || !table || !upTo || !percent)
         problem =
           'A mark-up table is a record type with an amount “up to” and a percentage, for a field that holds an amount.';
+      else if (storedBindingField(amountOf(upTo)?.binding ?? null))
+        problem = `${String(upTo.label)} must always be in one currency.`;
       else if (upTo.presence !== 'optional')
         problem = `${String(upTo.label)} must be optional: the record without it is for everything above.`;
       else if (!rate || rate.currency !== null || rate.unit !== null)
@@ -3556,15 +3652,39 @@ export function bindLineTotals(
       }
     }
     if (problem) return problem;
+    const source = amount && amountOf(fields.get(start.sourceFieldId)!);
+    const upTo = bands && amountOf(fields.get(bands.upToFieldId)!);
+    // One field names the currency of both: they cannot differ.
+    const oneField =
+      relationId === undefined && source?.binding === amount?.binding;
+    const currencies =
+      amount && source && (mixed(source) || (upTo && mixed(upTo)))
+        ? {
+            own: currencyAt(amount),
+            ...(oneField
+              ? {}
+              : {
+                  source: currencyAt(
+                    source,
+                    relationId === undefined ? [] : [relationId],
+                  ),
+                }),
+            ...(upTo ? { bands: currencyAt(upTo) } : {}),
+          }
+        : null;
     return {
       shows,
       compiled: {
         kind: start.kind,
         fieldId: start.fieldId,
-        relationId: start.relationId,
+        ...(relationId === undefined ? {} : { relationId }),
         sourceFieldId: start.sourceFieldId,
         ...(otherwise ? { otherwise } : {}),
         ...(bands ? { bands } : {}),
+        ...(percent === undefined ? {} : { percent }),
+        ...(currencies && (currencies.source || currencies.bands)
+          ? { currencies }
+          : {}),
         ...(start.atLeastFieldId === undefined
           ? {}
           : { atLeastFieldId: start.atLeastFieldId }),
@@ -3639,7 +3759,11 @@ export function bindLineTotals(
   // LOOKUP-KEEP-1: values that start from a linked record. The sources each
   // one shows, by field, for the formulas and totals made of it.
   const startShows = new Map<string, ReadonlyMap<string, string>>();
-  for (const start of starts) {
+  // A cost may itself be looked up through a link: that one comes first.
+  for (const start of [
+    ...starts.filter(({ relationId }) => relationId !== undefined),
+    ...starts.filter(({ relationId }) => relationId === undefined),
+  ]) {
     const { entityId } = start;
     const target = fieldOf(entityId, start.fieldId);
     const bound = target && startBinding(start, target);

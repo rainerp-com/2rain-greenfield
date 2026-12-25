@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { applyStartingValue } from '../apply/declare-starting-value.js';
 import {
   startingValueOffers,
+  THIS_RECORD,
   type StartingValueOffer,
 } from '../starting-value-offers.js';
 import { defineChangeKind } from './descriptor.js';
@@ -22,10 +23,15 @@ export const StartingValuePatch = z.strictObject({
   kind: z.literal('declareStartingValue'),
   entity: draftId,
   fieldId: draftId,
-  /** "link field" of the offer's sources. */
+  /** "link field" of the offer's sources; "this field" on the record itself. */
   from: joined(2).optional(),
   /** "record type, up to, percentage" of the offer's mark-ups. */
   markUp: joined(3).optional(),
+  /** So many percent on top of `from`, or off with a minus; or `markUp`. */
+  percent: z
+    .string()
+    .regex(/^-?(?:0|[1-9]\d{0,3})(?:\.\d{1,4})?$/u)
+    .optional(),
   /** "link field": the higher of the two; the same link as `from`. */
   atLeast: joined(2).optional(),
   /** "link field": where `from` gives nothing. */
@@ -50,7 +56,7 @@ export const startingValueKind = defineChangeKind({
     code: 'CUSTOMIZE_STARTING_VALUE_INVALID',
     repairable: true,
     rules: [
-      'declareStartingValue names a listed field of a record type you built and, in from, one of its listed sources exactly as listed (a link and a field of the linked record). Both hold the same kind of value; money is in the same one currency on both sides and nothing is converted. atLeast is a source of the same link. Give otherwise (a listed source) or otherwiseAmount (a plain number), never both. markUp is one of the listed mark-ups of the field. It is refused when it changes nothing.',
+      'declareStartingValue names a listed field of a record type you built and, in from, one of its listed sources exactly as listed (a link and a field of the linked record). Both hold the same kind of value; money is in the same one currency on both sides and nothing is converted. atLeast is a source of the same link. Give otherwise (a listed source) or otherwiseAmount (a plain number), never both. markUp is one of the listed mark-ups of the field; percent is a plain number above -100 and not 0; never both. A source that begins with "this" stands on the same record and needs one of the two. Where the record names its own currency there is no otherwise. It is refused when it changes nothing.',
     ],
   },
   replayEntity: (patch) => patch.entity,
@@ -66,7 +72,7 @@ export const startingValueKind = defineChangeKind({
   drafter: {
     input: StartingValuePatch,
     guidance:
-      'Use declareStartingValue when a field should be filled in from the linked record but a person may change it ("a new job starts at the customer’s hourly price", "the delivery charge starts as the one of the site", "the selling price is the cost plus our mark-up"). The value is looked up when the record is saved with the field empty and then stays: a later change of the linked record changes no saved record. Use addDerivedValue instead when nobody may type over it. `from` is a listed source of the field. `otherwise` or `otherwiseAmount` says what it is when the linked record has none (the company’s own price). For a mark-up by bands, first add a record type with an optional money field for the upper limit and a decimal field for the percentage; it is then listed under markUps, and `atLeast` may name the list price on the same linked record. The company fills the bands in as records; leave the limit of the last one empty. Two fields that show what was looked up and where it came from are added by itself. Naming the same field again changes the rule; `remove: "yes"` takes it off and keeps all values. Publishing adds no permissions and changes no record.',
+      'Use declareStartingValue when a field should be filled in from the linked record but a person may change it ("a new job starts at the customer’s hourly price", "the delivery charge starts as the one of the site", "the selling price is the cost plus our mark-up"). The value is looked up when the record is saved with the field empty and then stays: a later change of the linked record changes no saved record. Use addDerivedValue instead when nobody may type over it. `from` is a listed source of the field. `otherwise` or `otherwiseAmount` says what it is when the linked record has none (the company’s own price). For a mark-up by bands, first add a record type with an optional money field for the upper limit and a decimal field for the percentage; it is then listed under markUps, and `atLeast` may name the list price on the same linked record. The company fills the bands in as records; leave the limit of the last one empty. For one mark-up without a table give `percent` ("plus 25 percent": "25"; "10 percent less": "-10"). When the cost stands on the record or line itself (what outside work, travel or freight costs there), use the listed source that begins with "this": it needs `percent` or `markUp`, and when the cost is changed later the price stays and the page says what it would be. Two fields that show what was looked up and where it came from are added by itself. Naming the same field again changes the rule; `remove: "yes"` takes it off and keeps all values. Publishing adds no permissions and changes no record.',
     examples: [
       {
         kind: 'declareStartingValue',
@@ -74,6 +80,13 @@ export const startingValueKind = defineChangeKind({
         fieldId: 'northstar.app:field.custom_example_jobs_hourly_price',
         from: 'northstar.app:relation.custom_example_jobs_customer northstar.app:field.custom_party_hourly_price',
         otherwiseAmount: '95.00',
+      },
+      {
+        kind: 'declareStartingValue',
+        entity: 'northstar.app:entity.custom_example_jobs_outside_work',
+        fieldId: 'northstar.app:field.custom_example_jobs_outside_work_price',
+        from: 'this northstar.app:field.custom_example_jobs_outside_work_cost',
+        percent: '25',
       },
     ],
   },
@@ -93,8 +106,14 @@ export const startingValueKind = defineChangeKind({
         options: (offer) => offered(offer).markUps,
       },
       {
+        name: 'percent',
+        label: 'or plus so many percent (less with a minus)',
+        control: 'text',
+        maxLength: 10,
+      },
+      {
         name: 'atLeast',
-        label: 'but at least (of the same linked record)',
+        label: 'but at least (of the same record it starts from)',
         control: 'select',
         options: amounts,
       },
@@ -102,7 +121,12 @@ export const startingValueKind = defineChangeKind({
         name: 'otherwise',
         label: 'Where there is none, it starts as',
         control: 'select',
-        options: sources,
+        options: (offer) =>
+          offered(offer).currencyNamed
+            ? []
+            : sources(offer).filter(
+                ({ value }) => !value.startsWith(`${THIS_RECORD} `),
+              ),
       },
       {
         name: 'otherwiseAmount',

@@ -361,7 +361,8 @@ test('the form and the assistant draft the same member', () => {
   assert.ok(offer);
   assert.deepEqual(
     offer.sources.map(({ value }) => value),
-    [hourlyRule.from],
+    // MARKUP-1: beside the linked record, another amount of the job itself.
+    [hourlyRule.from, `this ${LABOUR.value.fieldId}`],
   );
   assert.deepEqual(
     changeKindFormInput(startingValueKind, offer, {

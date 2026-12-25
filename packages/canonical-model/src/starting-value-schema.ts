@@ -13,6 +13,9 @@ import { z } from 'zod';
  *   everything above.
  * - `atLeastFieldId`: another field of the same linked record; the higher of
  *   the two is taken.
+ * - MARKUP-1: without a `relationId` the source stands on the record itself (a
+ *   cost on the line), and then a mark-up is owed. `percent` is a mark-up
+ *   without a table: so many percent on top, or off.
  *
  * `referenceValueFieldId` keeps what was looked up and `basisFieldId` where
  * it came from, in words. Only the server writes either.
@@ -23,11 +26,17 @@ const DECIMAL = z.string().regex(/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/u);
 
 const NAME = z.string().min(1).max(180);
 
+/** Below -100 % there is nothing left to take off; 0 is no mark-up. */
+const PERCENT = z
+  .string()
+  .regex(/^-?(?:0|[1-9]\d{0,3})(?:\.\d{1,4})?$/u)
+  .refine((value) => Number(value) > -100 && Number(value) !== 0);
+
 function shared(id: z.ZodType<string>) {
   return {
     kind: z.literal(STARTING_VALUE_KIND),
     fieldId: id,
-    relationId: id,
+    relationId: id.optional(),
     sourceFieldId: id,
     otherwise: z
       .discriminatedUnion('kind', [
@@ -42,6 +51,7 @@ function shared(id: z.ZodType<string>) {
     bands: z
       .strictObject({ entityId: id, upToFieldId: id, percentFieldId: id })
       .optional(),
+    percent: PERCENT.optional(),
     atLeastFieldId: id.optional(),
     basisFieldId: id,
     referenceValueFieldId: id,
@@ -62,8 +72,24 @@ export function startingValueSchemas(id: z.ZodType<string>) {
     schemaVersion: z.literal('v6'),
     entityId: id,
   });
+  const currency = z.union([
+    z.strictObject({ code: z.string().length(3) }),
+    /** Through these links, from the record itself, to the field. */
+    z.strictObject({ via: z.array(id).max(3), fieldId: id }),
+  ]);
   const compiled = z.strictObject({
     ...shared(id),
+    /**
+     * MARKUP-1: money whose record names its currency. The value is looked up
+     * only when the source and the table are in the currency of the field.
+     */
+    currencies: z
+      .strictObject({
+        own: currency,
+        source: currency.optional(),
+        bands: currency.optional(),
+      })
+      .optional(),
     /** Absent when the value is copied as it is (text, a date, a yes/no). */
     decimal: z
       .strictObject({
@@ -78,6 +104,9 @@ export function startingValueSchemas(id: z.ZodType<string>) {
 export type CompiledStartingValue = z.infer<
   ReturnType<typeof startingValueSchemas>['compiled']
 >;
+export type StartingCurrency = NonNullable<
+  CompiledStartingValue['currencies']
+>['own'];
 export type StartingValueDeclaration = z.infer<
   ReturnType<typeof startingValueSchemas>['declared']
 >;
@@ -111,6 +140,7 @@ export function startingValueReads(rule: {
   readonly sourceFieldId: string;
   readonly otherwise?: CompiledStartingValue['otherwise'];
   readonly bands?: CompiledStartingValue['bands'];
+  readonly percent?: string | undefined;
   readonly atLeastFieldId?: string | undefined;
 }): readonly string[] {
   return [
@@ -129,7 +159,7 @@ export function startingValueCopies(
   rule: Parameters<typeof startingValueReads>[0],
 ): readonly string[] {
   return [
-    ...(rule.bands ? [] : [rule.sourceFieldId]),
+    ...(rule.bands || rule.percent !== undefined ? [] : [rule.sourceFieldId]),
     ...(rule.otherwise?.kind === 'linked' ? [rule.otherwise.fieldId] : []),
     ...(rule.atLeastFieldId ? [rule.atLeastFieldId] : []),
   ];
@@ -149,4 +179,42 @@ export function declaresStartingValues(definition: unknown): boolean {
   const rules = (definition as { resolvedValues?: unknown } | null)
     ?.resolvedValues;
   return Array.isArray(rules) && rules.some((rule) => isStartingValue(rule));
+}
+
+/**
+ * MARKUP-1: a cost on the record itself, a percentage without a table, or
+ * money whose record names its currency. An older runtime would read no source,
+ * leave the mark-up out, or take one currency for another.
+ */
+export const MARKED_UP_OPERATION_READER = 240;
+export function declaresMarkedUpValues(definition: unknown): boolean {
+  const { resolvedValues, entities } = (definition ?? {}) as {
+    readonly resolvedValues?: unknown;
+    readonly entities?: readonly {
+      readonly reportSource?: {
+        readonly amounts?: readonly {
+          readonly fieldId: string;
+          readonly currency: { readonly kind: string };
+        }[];
+      };
+    }[];
+  };
+  const starts = Array.isArray(resolvedValues)
+    ? startingValues(resolvedValues as StartingValueDeclaration[])
+    : [];
+  if (!starts.length) return false;
+  const named = new Set(
+    (entities ?? []).flatMap(({ reportSource }) =>
+      (reportSource?.amounts ?? [])
+        .filter(({ currency }) => currency.kind === 'stored')
+        .map(({ fieldId }) => fieldId),
+    ),
+  );
+  return starts.some(
+    (rule) =>
+      rule.relationId === undefined ||
+      rule.percent !== undefined ||
+      named.has(rule.fieldId) ||
+      named.has(rule.sourceFieldId),
+  );
 }

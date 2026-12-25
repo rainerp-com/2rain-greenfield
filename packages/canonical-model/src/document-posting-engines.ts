@@ -3,7 +3,9 @@ import {
   MONTHLY_BOOKS_OPERATION_READER,
 } from './monthly-books.js';
 import {
+  declaresMarkedUpValues,
   declaresStartingValues,
+  MARKED_UP_OPERATION_READER,
   STARTING_VALUE_OPERATION_READER,
 } from './starting-value-schema.js';
 import {
@@ -418,6 +420,10 @@ export function postingOperationReaderFloors(
   // evidence from the caller.
   if (declaresStartingValues(revision))
     declared.push(STARTING_VALUE_OPERATION_READER);
+  // MARKUP-1: a lower runtime reads no source on the record itself, leaves a
+  // percentage out, and compares no currencies.
+  if (declaresMarkedUpValues(revision))
+    declared.push(MARKED_UP_OPERATION_READER);
   // JOB-RIGHT-1: a lower runtime would cancel a job with its parts still out,
   // or archive what was agreed.
   if (declaresPartsSettled(revision))

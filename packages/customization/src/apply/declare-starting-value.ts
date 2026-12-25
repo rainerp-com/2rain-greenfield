@@ -4,7 +4,7 @@ import { startingValues } from '../../../canonical-model/src/starting-value-sche
 import type { StartingValueDeclaration } from '../../../canonical-model/src/starting-value-schema.js';
 import type { CustomField, SingleCustomizationPatch } from '../patch.js';
 import { relationLabels } from '../relation-labels.js';
-import { startingKindOf } from '../starting-value-offers.js';
+import { startingKindOf, THIS_RECORD } from '../starting-value-offers.js';
 import {
   type Json,
   type Outcome,
@@ -85,7 +85,10 @@ export function applyStartingValue(
     return {
       relationId,
       fieldId,
-      name: `${labelOf('fields', fieldId)} of ${nameOfLink(relationId)}`,
+      name:
+        relationId === THIS_RECORD
+          ? labelOf('fields', fieldId)
+          : `${labelOf('fields', fieldId)} of ${nameOfLink(relationId)}`,
     };
   };
   const from = pair(patch.from);
@@ -94,8 +97,20 @@ export function applyStartingValue(
     return fail(
       'The lowest value is another field of the same linked record it starts from.',
     );
+  if (patch.percent !== undefined) {
+    if (patch.markUp !== undefined)
+      return fail('Choose a percentage or a mark-up table, not both.');
+    if (Number(patch.percent) === 0 || Number(patch.percent) <= -100)
+      return fail(
+        'Give a percentage that is not 0 and takes off less than everything, such as 25 or -10.',
+      );
+  }
   const otherwise =
     patch.otherwise === undefined ? null : pair(patch.otherwise);
+  if (otherwise?.relationId === THIS_RECORD)
+    return fail(
+      'Where there is none, choose a field of a linked record or a set amount.',
+    );
   const [table = '', upTo = '', percent = ''] = patch.markUp?.split(' ') ?? [];
 
   // The evidence, once: a rule taken off and set again finds it where it was.
@@ -122,7 +137,7 @@ export function applyStartingValue(
     schemaVersion: version,
     entityId: patch.entity,
     fieldId: patch.fieldId,
-    relationId: from.relationId,
+    ...(from.relationId === THIS_RECORD ? {} : { relationId: from.relationId }),
     sourceFieldId: from.fieldId,
     ...(otherwise
       ? {
@@ -144,6 +159,7 @@ export function applyStartingValue(
           },
         }
       : {}),
+    ...(patch.percent === undefined ? {} : { percent: patch.percent }),
     ...(atLeast ? { atLeastFieldId: atLeast.fieldId } : {}),
     basisFieldId: basis,
     referenceValueFieldId: kept,
