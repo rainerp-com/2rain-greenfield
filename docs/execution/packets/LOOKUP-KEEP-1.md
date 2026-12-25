@@ -1,8 +1,8 @@
 # LOOKUP-KEEP-1 — a field that starts from a linked record, may be typed over, and stays
 
-Status: BUILDING (accepted in round 4 at 8e7d13aa1; the controls are being run on the last commit)
+Status: BUILT (gates green in the lane; full CI rides BATCH-270)
 CI tier: pending full
-Branch `packet/LOOKUP-KEEP-1` from `origin/main` 28e63b0b0 (batches 251 to 268, EXT-FIELDS-1 in it). Critical: money. Design b40544ac1, read and ACCEPTED with rulings D1 to D7; all are built in.
+Branch `packet/LOOKUP-KEEP-1` from `origin/main` 28e63b0b0 (batches 251 to 268, EXT-FIELDS-1 in it). Critical: money. Design b40544ac1, read and ACCEPTED with rulings D1 to D7; all are built in. Code final, round 4, is 8e7d13aa1, ACCEPTED; after it only tests, controls, one line pair of `scripts/new-change-kind.mjs` and this record changed.
 
 Owner's answer to the earlier open question: a company may show such a price by a tick, never the cost, the mark-up or the evidence. Lane READ-SCOPE-1 builds that tick; here the price stays hidden with its sources.
 
@@ -51,14 +51,22 @@ Both texts were printed and compared with main. Release, assistant's prompt and 
 ## Numbers
 No migration. Operation reader 211. PostgreSQL shards 356 to 362. No permission, grant, account or tax. The pair list has one new part, `record.starts`: tried with every other part in both orders, no new refusal.
 
-## Controls (`test/evidence/LOOKUP-KEEP-1.expected-red.json`, 32)
-Being run on the last commit with the repository's runner, each restored. Done so far: `start-follows-a-later-price`, `start-replaces-what-was-typed`, `start-mark-ups-of-any-company`.
-
-## Not verified
-Full CI (rides BATCH-270); the join with the other pieces; no import and no real model was run.
-
 ## Test it yourself
 1. In the local demo (closed in the real sign-in): Customize, "What a field starts as", choose "Hourly price of Jobs", Continue, choose "Hourly price of the Customer", type 95.00 for where there is none. Draft change, read the sentence, Approve, Activate now.
 2. Give a customer 85.00 and make a job for it with the price left empty: the saved job shows 85.00 and "Hourly price comes from Hourly price of Customer". A job of a customer without a price shows 95.00.
 3. Type 80.00 over it: it stays, and the page says "Typed over". Change the customer to 90.00: the old jobs stay as they are, a new job gets 90.00.
 4. Or run (about 5 min) `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/starting-values-clicks.test.ts`.
+
+## Controls (`test/evidence/LOOKUP-KEEP-1.expected-red.json`), 32, each run red for its declared reason and restored on 8e7d13aa1 or later
+`follows-a-later-price`, `replaces-what-was-typed`, `mark-ups-of-any-company`, `fills-what-is-billed`, `costs-the-save`, `keeps-the-old-link`, `tells-the-cost`, `tells-the-cost-in-a-total`, `tells-an-agreed-price`, `limit-not-included`, `one-of-two-rows`, `converts-a-currency`, `shown-to-more-roles`, `on-an-older-server`, `page-sends-what-is-hidden`, `empties-what-is-hidden`, `tells-the-old-cost`, `forged-while-off`, `stale-evidence`, `adds-to-what-was-approved`, `other-link-prices-again`, `offers-an-empty-box`, `drops-what-was-typed`, `approves-what-is-hidden`, `asks-the-bookings-right`, `count-tells-the-price`, `tells-where-it-came-from`, `card-tells-the-price`, `forged-evidence`, `cleared-link-keeps`, `typed-back-counts-as-typed`, `move-leaves-the-evidence` (each begins with `start-`).
+Seven older controls whose text moved, red and restored as well, same claims: `header-write-rederives-lines`, `move-with-patch-rederives-lines`, `header-derived-before-lines`, `g15-line-fill-resolved-price`, `logic-block-target-resolved`, `ext-agreed-price-copy-shown`, `g15-resolve-create`.
+The sum and the count of hidden prices are proved on a unit test: on PostgreSQL those two mutations stayed green, because the read of the total's own lines withholds it too.
+
+## Gates (sandbox, PostgreSQL 16 en_US.utf8, Node 22.22.2)
+- typecheck, eslint and prettier on touched files, `regen-shared --check`, `expected-red validate` (6842 entries): green.
+- PostgreSQL, this packet (tests passed): starting-values 11, -links 3, -rights 2, -billed 5, -clicks 4 (browser), -withheld 7 (browser), -agreed 7.
+- PostgreSQL, neighbours: item-cost-hidden 16, customer-own-rate 3, link-set-later 17, price-lists 6, line-fill 1, line-fill-member 1, unit-link-later 1, kept-records 6, price-kind-agreed 9, universal-calculations-2 13, request-runtime-view 21, x30-approval-block 30, approval-composes 11, approved-linked-step 8, staff-open-kinds 1, approver-reads 3, pairs-fix-approval 1, named-approver 6, recorded-approver 1.
+- Unit and architecture: 344 files that name what this packet touches, 4645 tests, 4635 passed, 1 skipped, 9 not ok. Three need a real Docker or a machine whose root can be refused a write (two of them tried on main here: red as well). Four are the compile-time test: over its 90 s while other runs shared the machine (main too); alone it passes, 86.8 s. One was red because this record was being edited (it asks for a clean tree). One was real: the anchors of `scripts/new-change-kind.mjs`, cured. The last two pass now.
+
+## Not verified
+No full CI, no full PostgreSQL suite no real model and no real sign-in was run here; nor the join with the other pieces. No import, and no server older than this packet. The pair list and the texts of company B were compared at round 1; the code they read has changed since only in the approver's sentences.
