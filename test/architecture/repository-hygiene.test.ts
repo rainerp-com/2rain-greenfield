@@ -398,6 +398,7 @@ const suiteDefinitions = [
       'test/unit/schedule-work.test.ts',
       'test/unit/search-key.test.ts',
       'test/unit/shared-names.test.ts',
+      'test/unit/shop-stock.test.ts',
       'test/unit/signature-receipt.test.ts',
       'test/unit/signature-slot-admission.test.ts',
       'test/unit/signature-slot-consent-plan.test.ts',

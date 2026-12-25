@@ -297,7 +297,7 @@ async function expiryPage(
       title,
       `${companyForm(context, LOT_EXPIRY_PARAMETER, company, { days: String(days) })}<form class="panel" method="get">${hidden({ [LOT_EXPIRY_PARAMETER]: '', company })}<label>Expires within <input name="days" value="${String(days)}" inputmode="numeric" size="4"> days</label> <button type="submit">Show</button></form>${
         read.lots.length
-          ? `<section class="panel" data-lots-expiring>${table(['Expires', 'Item', 'Lot', 'Place', 'On hand'], rows)}</section>`
+          ? `<section class="panel print-section" data-lots-expiring>${table(['Expires', 'Item', 'Lot', 'Place', 'On hand'], rows)}</section>`
           : `<p class="panel" data-lots-none>Nothing on hand expires within ${String(days)} days, and nothing on hand is expired.</p>`
       }<p class="panel">Only lots that have a date are listed. A lot gets its date on the page of its item: open the item, then “${h(title)}”.</p>`,
     );
@@ -312,7 +312,7 @@ async function expiryPage(
       .map((one) => `${one.quantity} at ${one.place}`)
       .join(', ');
   const dates = item.on
-    ? `<section class="panel" data-lot-dates><h2>Lots on hand</h2>${
+    ? `<section class="panel print-section" data-lot-dates><h2>Lots on hand</h2>${
         lots.length
           ? table(
               ['Lot', 'On hand', 'Expires'],
@@ -340,7 +340,7 @@ async function expiryPage(
         .join('')}</section>`
     : '';
   const yeses = item.yeses.length
-    ? `<section class="panel" data-lot-yeses><h2>Expired lots that were allowed</h2>${table(
+    ? `<section class="panel print-section" data-lot-yeses><h2>Expired lots that were allowed</h2>${table(
         ['Lot', 'Expired', 'Allowed', 'By', 'When', 'Why', 'Taken'],
         item.yeses
           .map(
@@ -351,7 +351,7 @@ async function expiryPage(
       )}</section>`
     : '';
   const history = item.dates.length
-    ? `<details class="panel" data-lot-date-history><summary>Who entered these dates</summary>${table(
+    ? `<details class="panel print-section" data-lot-date-history><summary>Who entered these dates</summary>${table(
         ['Lot', 'Expires', 'By', 'When'],
         item.dates
           .map(
@@ -442,7 +442,7 @@ async function pickPage(
   const sections = [...places]
     .map(
       ([place, rows]) =>
-        `<section class="${print ? 'print-section' : 'panel'}" data-pick-place="${h(place)}"><h2>${h(place || 'No place named')}</h2>${table(
+        `<section class="${print ? '' : 'panel '}print-section" data-pick-place="${h(place)}"><h2>${h(place || 'No place named')}</h2>${table(
           ['Take', 'What', 'For', 'Here', 'Short', 'Which first', 'Taken'],
           rows
             .map(

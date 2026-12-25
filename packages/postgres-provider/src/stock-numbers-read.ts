@@ -68,6 +68,8 @@ export interface StockNumbersAtPlace {
   readonly booked?: number;
   /** Bookings of this item could not be read: a booked number may be listed. */
   readonly bookingsUnknown?: true;
+  /** SHOP-STOCK-1: how much of what is free is past its date, if any. */
+  readonly expired?: string;
 }
 const NOTHING_HERE: StockNumbersAtPlace = { rows: [], total: 0 };
 
@@ -451,11 +453,17 @@ function onePageNumbers(
             (free.get(number) ?? 1n) > 0n ? [] : [number],
           ),
         ).size;
+        const over = open.reduce(
+          (sum, [number, quantity]) =>
+            dates.get(number)?.expired ? sum + quantity : sum,
+          0n,
+        );
         const listed = open.slice(0, LISTED_STOCK_NUMBERS);
         const shown = new Set(listed.map(([number]) => number));
         return {
           total: open.length,
           ...(bookedAway && { booked: bookedAway }),
+          ...(over > 0n && { expired: fulfillmentDecimal(over) }),
           ...(unknown && { bookingsUnknown: true as const }),
           rows: [
             ...listed,

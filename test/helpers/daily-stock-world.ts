@@ -3,7 +3,9 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 
 import { recordStaffKinds } from '../../apps/api/src/staff-open-kinds.js';
+import { COMPANY } from '../agent/agent-world.js';
 import { MANAGER, type prepareLineStockWorld } from './line-stock-world.js';
+import { words } from './tracked-stock-world.js';
 
 type World = Awaited<ReturnType<typeof prepareLineStockWorld>>;
 
@@ -33,11 +35,16 @@ export async function managerIsOwner(
   const principal = await w.app.runtime.entry.run(MANAGER, (view) =>
     Promise.resolve(view.principalId),
   );
-  const role = randomUUID();
-  await pool.query(
-    "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,'staff-owner')",
-    [scope.tenantId, scope.environmentId, role],
+  const { rows } = await pool.query<{ role: string }>(
+    "SELECT role_id AS role FROM platform.current_policy_roles WHERE (tenant_id,environment_id,role_key)=($1,$2,'staff-owner') AND revoked_at IS NULL",
+    [scope.tenantId, scope.environmentId],
   );
+  const role = rows[0]?.role ?? randomUUID();
+  if (!rows[0])
+    await pool.query(
+      "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,'staff-owner')",
+      [scope.tenantId, scope.environmentId, role],
+    );
   await pool.query(
     'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,gen_random_uuid(),$3,$4,NULL)',
     [scope.tenantId, scope.environmentId, principal, role],
@@ -49,3 +56,32 @@ export async function managerIsOwner(
   );
   return principal;
 }
+
+/** The pick list's own address, with what a person chose on it. */
+export const pickListUrl = (
+  baseUrl: string,
+  asked: Readonly<Record<string, string | readonly string[]>> = {},
+) => {
+  const query = new URLSearchParams({ pickList: '', company: COMPANY });
+  for (const [name, value] of Object.entries(asked))
+    for (const one of [value].flat()) query.append(name, one);
+  return `${baseUrl}/?${query.toString()}`;
+};
+
+/** [place, take, what, for, here, short, which first] of every row shown. */
+export const pickRows = (html: string) =>
+  html
+    .split('data-pick-place="')
+    .slice(1)
+    .flatMap((section) =>
+      [
+        ...section
+          .split('</section>')[0]!
+          .matchAll(/<tr data-pick-for[^]*?<\/tr>/gu),
+      ].map(([row]) => [
+        section.slice(0, section.indexOf('"')),
+        ...[...row.matchAll(/<td[^>]*>([^]*?)<\/td>/gu)]
+          .slice(0, 6)
+          .map(([, cell]) => words(cell!).trim()),
+      ]),
+    );

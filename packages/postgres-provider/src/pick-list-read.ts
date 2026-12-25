@@ -110,11 +110,17 @@ const words = (id: string) => {
   return local.charAt(0).toUpperCase() + local.slice(1);
 };
 
+/** A field's own words, from any list or record page that shows it. */
 function fieldLabel(view: RequestRuntimeView, fieldId: string): string | null {
-  for (const surface of surfacesOf(view))
-    for (const field of (surface.fields as readonly Row[] | undefined) ?? [])
-      if (field.fieldId === fieldId && typeof field.label === 'string')
-        return field.label;
+  for (const surface of surfacesOf(view)) {
+    const { columns } = (surface.list ?? {}) as { columns?: readonly Row[] };
+    const { fields } = (surface.composition ?? {}) as {
+      fields?: readonly Row[];
+    };
+    for (const shown of [...(columns ?? []), ...(fields ?? [])])
+      if (shown.field === fieldId && typeof shown.label === 'string')
+        return shown.label;
+  }
   return null;
 }
 function typeLabel(view: RequestRuntimeView, entityId: string): string {
@@ -170,14 +176,32 @@ function usageOf(view: RequestRuntimeView, entityId: string) {
   const field = found?.readModel?.resultFields?.usage;
   return found && field ? { queryId: found.queryId, field } : null;
 }
-/** Where a unit is kept: its type's one link to a place. */
-function placeOf(storage: StorageTargetPayloadV1, entityId: string) {
+/** Where a unit is kept: as its stock says (`documentStock/v6`, effect
+ * `transfer`), else its type's one link to a place. */
+function placeOf(
+  view: RequestRuntimeView,
+  storage: StorageTargetPayloadV1,
+  entityId: string,
+): string | null {
+  for (const op of parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  )) {
+    const block = 'documentPosting' in op ? op.documentPosting : undefined;
+    if (
+      op.lifecycle === 'active' &&
+      block &&
+      'effect' in block &&
+      block.effect === 'transfer' &&
+      block.header.entity === entityId
+    )
+      return block.roles.location;
+  }
   const links = storage.relations.filter(
     (r) =>
       r.sourceEntityId === entityId &&
       r.targetEntityId === `${entityId.split(':')[0]!}:entity.location`,
   );
-  return links.length === 1 ? links[0]! : null;
+  return links.length === 1 ? links[0]!.relationId : null;
 }
 const isDay = (column: Entity['columns'][number]) =>
   /^(?:date|timestamp)/u.test(column.postgresqlType);
@@ -293,7 +317,7 @@ export function pickListRead(pool: Pool, queries: SemanticQueryGateway) {
         ({ binding }) => binding.host.entity,
       ),
       ...[...slotsOf(view)].flatMap(([owner, slots]) =>
-        [...slots.values()].some((unit) => placeOf(storage, unit))
+        [...slots.values()].some((unit) => placeOf(view, storage, unit))
           ? [owner]
           : [],
       ),
@@ -565,6 +589,36 @@ export function pickListRead(pool: Pool, queries: SemanticQueryGateway) {
           line.item && line.location
             ? lineStockHoldIdentityKey(line.item, line.location)
             : null;
+        const mode = (line.item && modes.get(line.item)) || 'none';
+        if (mode !== 'none' && shelf && !lots.has(shelf)) {
+          const onHand = await numbers.onHand(view, {
+            company,
+            itemId: line.item!,
+            locationId: line.location!,
+          });
+          lots.set(
+            shelf,
+            onHand === 'withheld'
+              ? []
+              : onHand.rows.flatMap((lot) =>
+                  lot.expires && !lot.expired
+                    ? [
+                        {
+                          number: lot.number,
+                          expires: lot.expires,
+                          left: decimalUnits(lot.free),
+                        },
+                      ]
+                    : [],
+                ),
+          );
+          // What is past its date is not stock to plan with.
+          if (free && onHand !== 'withheld' && onHand.expired)
+            free.set(
+              shelf,
+              (free.get(shelf) ?? 0n) - decimalUnits(onHand.expired),
+            );
+        }
         // Counted in the item's own unit; another one is converted by Take.
         const same = line.unit === null || line.unit === line.baseUnit;
         let here: bigint | null = null;
@@ -575,32 +629,8 @@ export function pickListRead(pool: Pool, queries: SemanticQueryGateway) {
           free.set(shelf, left - given);
           here = mine + given;
         }
-        const mode = (line.item && modes.get(line.item)) || 'none';
         let first: string | null = null;
         if (mode !== 'none' && shelf) {
-          if (!lots.has(shelf)) {
-            const onHand = await numbers.onHand(view, {
-              company,
-              itemId: line.item!,
-              locationId: line.location!,
-            });
-            lots.set(
-              shelf,
-              onHand === 'withheld'
-                ? []
-                : onHand.rows.flatMap((lot) =>
-                    lot.expires && !lot.expired
-                      ? [
-                          {
-                            number: lot.number,
-                            expires: lot.expires,
-                            left: decimalUnits(lot.free),
-                          },
-                        ]
-                      : [],
-                  ),
-            );
-          }
           let need = take;
           const named: string[] = [];
           for (const lot of lots.get(shelf)!) {
@@ -612,6 +642,10 @@ export function pickListRead(pool: Pool, queries: SemanticQueryGateway) {
               `${unitsDecimal(given)} of ${lot.number} (expires ${lot.expires})`,
             );
           }
+          // Never more than is here.
+          const rest = here === null ? need : here - (take - need);
+          if (named.length && rest > 0n)
+            named.push(`${unitsDecimal(rest)} of another lot`);
           first = named.length
             ? named.join(', ')
             : mode === 'unit'
@@ -658,7 +692,7 @@ export function pickListRead(pool: Pool, queries: SemanticQueryGateway) {
             }
             for (const booking of live.data.bookings) {
               const unitType = slots.get(booking.slotId);
-              const link = unitType && placeOf(target, unitType);
+              const link = unitType && placeOf(view, target, unitType);
               if (booking.state === 'inUse' || !unitType || !link) continue;
               const unitId = booking.resourceId;
               const name = unitId
@@ -677,7 +711,7 @@ export function pickListRead(pool: Pool, queries: SemanticQueryGateway) {
                 const unit = storage.entity(unitType);
                 const { rows: at } = await moduleRead(pool, view, (client) =>
                   client.query<{ place: string | null }>(
-                    `SELECT ${storage.relation(unit, link.relationId)}::text AS place
+                    `SELECT ${storage.relation(unit, link)}::text AS place
                        FROM ${storage.table(unit)}
                       WHERE ${storage.id(unit)}=$1::uuid AND ${storage.company(unit)}=$2::uuid`,
                     [unitId, company],

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-400 (estimate 200 s)
+// postgres-suite: postgres-486 (estimate 200 s)
 /**
  * SHOP-STOCK-1 on PostgreSQL: an expiry date on a lot, by the pages a person
  * uses, over an owner-built record whose lines take stock. The lot that ends
