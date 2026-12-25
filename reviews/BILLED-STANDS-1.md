@@ -1,7 +1,55 @@
 Verdict: REVISE
-27aa6384477aaf2b8a52197c3d44a34ca882bd9c
+6a698a30b1e403734ddabddff9541f8d8f698534
+
+# Round 4
+The difference 27aa63844..6a698a30b, by reading; no suite was run. The stage rules were called as pure functions in a scratch copy. 6a698a30b is 551d24dac plus one commit to the controls. The open point of round 3 is done for the record that is moved, and done wrongly for what belongs to it: one new blocking point, with a small repair.
+
+## The open point of round 3
+An agreed line of which nothing is billed is named, with its amount (billed-stands.ts, `restOf`): DONE for the lines of the record itself.
+- 8,000.00 at 40 % leaves 4,800.00, beside 2,000.00 at nothing: two lines, 6,800.00.
+- 150.00 billed in full beside 32.00 at nothing: 32.00.
+- A line at 0.00 is left out (`> 0`).
+- 800.00 of 2,000.00 billed and 200.00 of it credited: 1,200.00. Right: a credit gives no share back.
+- Nothing billed at all: only told, and it closes. Also when the only bill is credited in full.
+- A list whose lines are costs: never named, `agreedLines` takes only what a button bills in shares.
+- A line billed whole before it was billed in shares: left out, by `open_item_billed_whole` (the runtime may call it; it reads one company).
+
+## Blocking
+**1. An extra that the customer declined is asked for as "not billed yet".** billed-stands.ts, `restOf`, the filter `open`: a line of a record that BELONGS to the moved one counts when its stage is not cancelled and `isFinished(book, state)`. `isFinished` is not "taken up": without a mark it is true for every stage after which only a way back comes, and it does not look at the mark Blocked. `isCancelled` does not help: a Blocked stage with a way back is not called off.
+- PROOF-2's own section: "Declined" is marked Blocked and has "Ask again" back to Waiting. Calculated with the code of this SHA: cancelled false, finished true, so it counts.
+- PROOF-2's own row "37 a job closes when everything is billed or dropped" (`closedWhenBilled`): North 8,000.00 and South 2,000.00 billed in full, Extra 700.00 approved, then dropped. The project comes to 10,000.00, all of it billed. Close now refuses with "Not billed yet: CAD 700.00 of Extra (0 % is billed)". By reading, that test turns red at this SHA; at round 3 the press went through.
+- On the page the person must write why 700.00 "will never be billed", though nobody owes it, and it is kept in the history as an amount given up. A board, a step, the assistant and an automation are refused. The design says plainly, with its mark, that the extra was not taken up: this is against RULE J, and against the comment above the function ("an offer that nobody took up is owed by nobody").
+- The same for an end "Declined" without a mark and without a way out: finished true. There the design says nothing, so nothing may be asked.
+- Also `!at` in the same filter: a button that names no stages makes a belonging record count in EVERY stage that is not cancelled, a waiting offer and "Declined" with a way back too.
+- Repair, in that filter only: a line of a belonging record counts where its stage is not cancelled, not marked Blocked, and is either NAMED by a button of the agreed price (`at?.includes(state)`) or marked Success (`book.means(state, 'success')`). `isFinished` stays as it is for the moves. Approved, Done and Billed of PROOF-2 still count, Waiting and Declined do not.
+- Tests: the three amounts above, closing with no question; the same with 700.00 left Approved in a design that lets the project close: 700.00 is named. One control that takes the test for the stage away. No test at this SHA has a belonging record at nothing, which is why the suites are green. Run PROOF-2's file on `claude/wip-BILLED-STANDS-1-proof2` with this tip merged in; it was last merged before round 3.
+
+## Smaller points of round 3
+1. parts-out.ts, `line.share` alone: DONE. 150.00 credited in full closes; an ordinary void is still refused. Test.
+2. The approver's sentence: DONE ("stays, but can no longer be issued"). Test.
+3. Cancel with a bill on records that only link to it: DONE, told and not refused, three bills and "N more" at most, under the reader's own rights. Test with the loaner.
+4. Automations are not told: DONE, claim 7 of the record.
+
+## Small, not blocking
+1. billed-moves.ts, `stays`: "and stays owed" is also said of a bill that is paid, for example an old paid repair of a machine that is retired. "and stays billed" is true for both.
+2. The record, "Work that is live today and can now be stopped", does not name the new case: a job with one agreed line billed and another at nothing (150.00 and 32.00) is now asked at Close, and refused on a board, by a step and by an automation. Before, it closed.
+
+## Tests and controls
+Nothing is weaker. The changed unit expectation (`closes` is told too) follows the new rule. All 674 controls on the files this packet touches match exactly once. The one new control and the three changed ones name texts that stand in the tests.
+
+## New faults looked for and not found
+Another company, wider rights (a list of the lines and of the bills must be open), locks, removed lines and records, the yes for figures that changed since: right. Not checked: two buttons that bill the same line in shares from two different amount fields; if a design may have that, such a line would be named twice.
+
+## For the join of batch 271
+- No migration and no reader here, so nothing to renumber beside 0313 and 231.
+- Shared with SECTIONS-ONE-BILL-1: docgen-bill.ts, module-runtime-interpreter.ts, supplied-line-words.ts, runtime/src/bill-stages.ts and the `proof2-*` helpers. Ask `pressStop` for each section; name a refused section and bill the others.
+- Its `cancelledStagesOf` and migration 0308 use the narrower "cancelled" (`isCancelledEnd`), this packet the wider `isCalledOff` (also a stage that only cancelling actions lead to, with a way back). Decide on one, or say in the record where they differ.
+- Shared with DROP-SHIP-1: module-runtime-interpreter.ts, record-changes-read.ts, semantic-operation-gateway.ts. With SMALL-GAPS-271: surface-composition.ts, surface-runtime.ts, module-runtime-interpreter.ts, record-changes-read.ts.
+- In open-item-capability-executor.ts the batch adds the opening bill (`carryIn`) beside `#void` and Issue: keep both checks of this packet, and the check in Void before the lines are released.
+- Run PROOF-2's MAKE and REPAIR files at the joined tip: MAKE 37 is the one that shows the blocking point.
 
 # Round 3
+Round 3 was read at 27aa6384477aaf2b8a52197c3d44a34ca882bd9c (REVISE).
 The difference 4b2981428..27aa63847, by reading; no suite was run. 27aa63847 is 0b0429140 plus the record. The points of round 2 are done. One thing is blocking. It is not new in this round: I missed it in rounds 1 and 2.
 
 ## The open points of round 2
