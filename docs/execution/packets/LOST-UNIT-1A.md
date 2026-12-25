@@ -52,6 +52,7 @@ Sandbox, Node 22.22.2, PostgreSQL 16 through a stand-in for Docker, vendored zon
 - **Unit, architecture, compiler**: 6,304 green, 1 skipped, 8 red in 4 files that need Docker, a login that is not root, or an idle processor: `dependency-boundaries` 3, `repository-hygiene` 1, `test-lock-observability` 2, `performance-budget` 2. **Integration**: 478 green, 2 skipped.
 - **Controls**: 21, each red for its own reason and green again, through `check-expected-red.sh --run`; so are the four older ones pointed again. All 6,831 entries still name live text.
 - Typecheck, eslint and prettier on every touched file, `regen-shared --check`, production build: clean; `check-records.sh` names nothing of this packet.
+- **A second session on `0dc1aa1b2`** (its own full list is in the merged branch `claude/LOST-UNIT-1A-gates-round-2`): the nine files 52 of 52; touched unit files with `billing-rules` and `semantic-gateways` 369; `proof-make-price` 12, `proof-hire-rules` 5; architecture 423 green, 6 red that are red on the base too; ten older controls whose text or file moved red and restored, 10 of 10; of the packet's own controls it had run 8 of 21 when it ended.
 
 ## Test it yourself
 1. In Customize, on a type with a booked unit and a price rule: "Report lost". Choose the unit, the customer, the replacement price and who may press.
