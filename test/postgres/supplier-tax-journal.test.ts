@@ -212,6 +212,33 @@ test(
           },
         );
 
+        await t.test(
+          'an account once chosen for a tax that holds nothing yet still asks for the tax',
+          async () => {
+            // Put account wrote its receipt; since then the tax moved on.
+            await taxes.account('1320', []);
+            const chosen = await w.pool.query(
+              `INSERT INTO platform.ledger_account_map_receipts
+               SELECT m.tenant_id,m.environment_id,m.company_id,900,
+                 (SELECT g.grant_id FROM platform.ledger_approval_grants g WHERE (g.tenant_id,g.environment_id)=(m.tenant_id,m.environment_id) LIMIT 1),
+                 'northstar.ledger:role.tax_recoverable',$2,NULL,NULL,a.account_id
+                 FROM platform.ledger_account_maps m JOIN platform.ledger_accounts a USING (tenant_id,environment_id,company_id)
+                WHERE m.company_id=$1 AND a.account_code='1320'`,
+              [COMPANY, TAX_A],
+            );
+            assert.equal(chosen.rowCount, 1);
+            const line = {
+              account: '1320',
+              side: 'debit',
+              amount: '4',
+            } as const;
+            assert.match(
+              String(await refused([line, cash])),
+              /fill in Tax and Tax is/u,
+            );
+          },
+        );
+
         await t.test('any other account works as before', async () => {
           const { id, post } = await journal([
             { account: '2390', side: 'debit', amount: '2' },

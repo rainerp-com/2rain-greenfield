@@ -38,6 +38,10 @@ test('a refused preview says why in plain words', () => {
     /Set the intercompany accounts/u,
   );
   assert.match(
+    intercompanyRefusal('error: ledger.intercompanyTaxAccount'),
+    /Book it by hand with a journal in each company, and name the tax/u,
+  );
+  assert.match(
     intercompanyRefusal('ledger.invalidOperation'),
     /\(ledger\.invalidOperation\)/u,
   );

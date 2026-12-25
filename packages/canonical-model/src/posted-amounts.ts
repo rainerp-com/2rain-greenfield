@@ -395,6 +395,13 @@ export const POSTING_REFERENCE_CLASS: Readonly<
   placeFieldId: 'frozen',
   lineNumberFieldId: 'frozen',
   lineExemptComponentsFieldId: 'frozen',
+  // SALES-TAX-T7A: the tax a bill prints; a journal line's tax and its use,
+  // whose two choices are options and not fields.
+  printedTaxFieldId: 'frozen',
+  taxFieldId: 'frozen',
+  useFieldId: 'frozen',
+  claimedBackOptionId: 'structural',
+  paymentOptionId: 'structural',
   // Application ends (no posted rule of their own; frozen for completeness).
   sourceRelationId: 'frozen',
   targetRelationId: 'frozen',

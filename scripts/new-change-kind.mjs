@@ -77,9 +77,9 @@ export function insertions(n, packet) {
     },
     {
       file: 'packages/customization/src/change-kinds/index.ts',
-      anchor: '  dayClockKind,\n] as const);',
+      anchor: '  journalTaxKind,\n] as const);',
       text: null,
-      replace: `  dayClockKind,\n  ${n.descriptor},\n] as const);`,
+      replace: `  journalTaxKind,\n  ${n.descriptor},\n] as const);`,
     },
     {
       file: 'packages/customization/src/change-kinds/index.ts',
@@ -94,9 +94,9 @@ export function insertions(n, packet) {
     },
     {
       file: 'packages/customization/src/patch.ts',
-      anchor: '  DayClockPatch,\n  TemplateBindingPatchSchema,\n',
+      anchor: '  JournalTaxPatch,\n  TemplateBindingPatchSchema,\n',
       text: null,
-      replace: `  DayClockPatch,\n  ${n.pascal}Patch,\n  TemplateBindingPatchSchema,\n`,
+      replace: `  JournalTaxPatch,\n  ${n.pascal}Patch,\n  TemplateBindingPatchSchema,\n`,
     },
     {
       file: 'packages/customization/src/apply/shared.ts',
