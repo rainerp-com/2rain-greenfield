@@ -2349,7 +2349,12 @@ test('a signed-in owner publishes a payable against an existing priced receipt',
             ...extra,
           }),
         );
-      const voided = await voidOf();
+      // MONEY-ASKS-1: a void asks why first; no yes is offered before that.
+      const question = await voidOf();
+      assert.equal(question.status, 200, 'the void did not ask why');
+      assert.match(question.html, /name="voidReason"/u);
+      assert.doesNotMatch(question.html, /name="confirmationGrant"/u);
+      const voided = await voidOf({ voidReason: 'Entered by mistake' });
       assert.equal(voided.status, 200, 'the void did not offer confirmation');
       // Submit the confirmation form exactly as rendered.
       const voidForm =
