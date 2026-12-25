@@ -600,6 +600,18 @@ test(
               documentPdfText(await sheet.bytes()),
               /Agreed total: 2,370\.00/u,
             );
+            // It names no section, and still keeps those it was added up from.
+            const kept = await pool.query<{ record: string }>(
+              `SELECT r->>'recordId' AS record FROM platform.document_versions v,
+                 jsonb_array_elements(v.generated_source->'queries') q, jsonb_array_elements(q->'rows') r
+               WHERE v.version_id=$1 AND q ? 'path'`,
+              [sheet.versionId],
+            );
+            assert.deepEqual(
+              kept.rows.map(({ record }) => record).sort(),
+              job.parts.slice(0, 2).sort(),
+              'the sections behind a figure',
+            );
             const permission = `northstar.app:permission.${job.part}_read`;
             const back = await withdraw(permission);
             // Also when a claim below fails: the next case starts whole.
@@ -729,14 +741,34 @@ test(
                 'This paper shows something you may not see, so it does not open for you.',
               );
             };
-            const party = async (name: string) =>
-              (
-                await world.create('party', {
-                  name,
-                  number: `P-${name}`,
-                  contact_summary: 'In person',
-                })
-              ).recordId;
+            /** A record of a type that all companies share. */
+            const shared = async (
+              type: string,
+              values: Record<string, string>,
+              links: Record<string, string> = {},
+            ) => {
+              const recordId = randomUUID();
+              const named = (kind: string, all: Record<string, string>) =>
+                Object.fromEntries(
+                  Object.entries(all).map(([name, value]) => [
+                    `northstar.app:${kind}.${name}`,
+                    value,
+                  ]),
+                );
+              const done = await world.invoke(`${type}_create`, {
+                recordId,
+                values: named('field', values),
+                relations: named('relation', links),
+              });
+              assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+              return recordId;
+            };
+            const party = (name: string) =>
+              shared('party', {
+                party_name: name,
+                party_number: `P-${name}`,
+                party_contact_summary: 'In person',
+              });
             const [me, colleague] = [await party('Sam'), await party('Robin')];
             for (const [fitter, fee] of [
               [me, '40.5'],
@@ -783,30 +815,18 @@ test(
             await pool.query(roles, [...at, 'demo-']);
 
             // What an item costs, on a shelf's paper.
-            const { recordId: kept } = await (async () => {
-              const recordId = randomUUID();
-              const done = await world.invoke('custom_shelf_create', {
-                recordId,
-                values: { 'northstar.app:field.custom_shelf_name': 'A1' },
-              });
-              assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
-              return { recordId };
-            })();
-            const item = randomUUID();
-            const itemMade = await world.invoke('item_create', {
-              recordId: item,
-              values: {
-                'northstar.app:field.item_sku': 'BOLT-1',
-                'northstar.app:field.item_name': 'Bolt',
-                'northstar.app:field.item_base_unit': 'EA',
-                'northstar.app:field.item_standard_cost_cad': '20',
+            const kept = await shared('custom_shelf', {
+              custom_shelf_name: 'A1',
+            });
+            await shared(
+              'item',
+              {
+                item_sku: 'BOLT-1',
+                item_name: 'Bolt',
+                item_base_unit: 'EA',
+                item_standard_cost_cad: '20',
               },
-              relations: { 'northstar.app:relation.custom_item_shelf': kept },
-            } as never);
-            assert.equal(
-              itemMade.outcome,
-              'succeeded',
-              JSON.stringify(itemMade),
+              { custom_item_shelf: kept },
             );
             const sheet = await made(
               'custom_shelf',
@@ -815,7 +835,10 @@ test(
               {},
               '',
             );
-            assert.match(documentPdfText(await sheet.bytes()), /20\.00/u);
+            assert.match(
+              documentPdfText(await sheet.bytes()),
+              /Bolt\n20\nTotal\n20/u,
+            );
             assert.equal(
               (await opened('custom_shelf', kept, sheet, 'buyer', '')).status,
               200,

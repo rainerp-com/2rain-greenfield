@@ -491,3 +491,46 @@ test('rows under rows and a sum are drawn over pages; a plain table is as before
     'dfdd1237b4d192b3d921fe0ec6cc8aebb345b5f4a90451f8937f4b5651f69c0e',
   );
 });
+
+test('the approver reads which role a printed figure keeps out of the paper, whichever comes first', () => {
+  const plain = normalized(authored) as Record<string, unknown>;
+  const printed = normalized(apply(authored, JOB.paper(authored))) as Record<
+    string,
+    unknown
+  >;
+  const own = (definition: Record<string, unknown>, part = JOB.partEntity) => ({
+    ...definition,
+    staffRoles: [
+      { roleKey: 'fitter', label: 'Fitter', applicationPermissions: [] },
+    ],
+    roleReads: [
+      {
+        schemaVersion: 'v6',
+        roleKey: 'fitter',
+        entityId: part,
+        ownRelationId: 'northstar.app:relation.custom_section_fitter',
+      },
+    ],
+  });
+  const told = (from: unknown, to: unknown) =>
+    JSON.stringify(
+      renderReleaseDiff({
+        diff: { changes: [] },
+        storage: [],
+        from,
+        to,
+      } as never),
+    ).includes(
+      '“Fitter” sees only its own records of Section, so “Agreed total” is not shown to it, and “Job paper”, made by somebody else, does not open for it.'.replaceAll(
+        '"',
+        '\\"',
+      ),
+    );
+  // The paper comes after the restriction, then the restriction after it.
+  assert.ok(told(own(plain), own(printed)));
+  assert.ok(told(printed, own(printed)));
+  // Nothing new, nothing kept from a role, or records of another type.
+  assert.ok(!told(own(printed), own(printed)));
+  assert.ok(!told(plain, printed));
+  assert.ok(!told(plain, own(printed, JOB.entity)));
+});

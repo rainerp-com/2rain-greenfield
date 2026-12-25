@@ -296,13 +296,18 @@ test(
         );
         return { ...job, invite };
       };
-      /** The database opens no signature on a paper that is no longer true. */
+      /** The database stores no signature on a paper that is no longer true:
+       * the paper is still read, the last step (`contact_sign`) gives nothing. */
       const notSigned = async (
         { invite }: Awaited<ReturnType<typeof invited>>,
         why: string,
       ) => {
         assert.equal((await f.read(invite.handle)).rows.length, 1, 'read');
-        await assert.rejects(sign(invite), /@@REFUSAL@@/u, why);
+        await assert.rejects(
+          sign(invite),
+          /^AssertionError.*: the contact signed$/u,
+          why,
+        );
       };
 
       await t.test(
