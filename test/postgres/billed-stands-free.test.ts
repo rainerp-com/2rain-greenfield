@@ -76,16 +76,16 @@ test('ordinary work goes on', { timeout: 1_200_000 }, (t) =>
         await o.move(LOANER, loaner, 'give_back');
         // It is let go, and the bill that stays is named.
         const [named] = await o.warned(LOANER, loaner, 'retire');
-        assert.match(
-          named ?? '',
-          /^Issued bill B-\S+ stands on records that link to this one, and stays owed\.$/u,
-        );
         for (const action of ['lend', 'give_back', 'retire'])
           assert.equal(
             await refused(o.move(LOANER, loaner, action)),
             'done',
             `an old bill keeps a machine from ${action}`,
           );
+        assert.match(
+          named ?? '',
+          /^Issued bill B-\S+ stands on records that link to this one, and stays owed\.$/u,
+        );
       },
     );
 
