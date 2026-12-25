@@ -494,8 +494,9 @@ test(
         await t.test(
           'a chosen code that cannot stay is named on the page of Generate charges: 140.00 instead of 100.00 is never silent',
           async () => {
-            // Back after 20 days, so that the next press has nothing more to bill.
-            const on = await billed('Place 2', 20 * DAY);
+            // Back after two weeks and two days: 1,000.00 at the list's prices and
+            // at the customer's own, and the next press has nothing more to bill.
+            const on = await billed('Place 2', 16 * DAY);
             const rent = (await rules.drafted(on.bill))[1]!;
             await rules.change(`${INVOICE}_lines`, rent.id, {
               [lineField('kind_of_line')]: 'Fee',
