@@ -1,6 +1,6 @@
 # BUDGET-CHARTS-1 — A budget beside the income statement, and a chart on a company's own report
 
-Status: BUILDING (code final, round 2, after the REVISE of review round 1; gates are running)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/BUDGET-CHARTS-1` from `origin/packet/BATCH-270` 50bda0f31. Critical by content: rights, and one migration that closes a part. No question open. Nothing posts or sends.
 
@@ -51,6 +51,16 @@ Release, assistant's prompt and approver's text: the same bytes. New are only an
 - Not by quarter, department or record; no copy of last year; no approval step on a budget. The check page cannot say that an account code is unknown; the statement does.
 - At most 300 amounts in one paste. English month names. No chart on built-in statements, no stacked bars, no export of a chart.
 - Two people who paste the same month at the same moment can both store it; the statement then shows no budget and names it.
+
+## Controls
+38 in `test/evidence/BUDGET-CHARTS-1.expected-red.json`: 18 for the budget, 11 for pasting, 9 for the chart. Each was broken in a separate copy, went red for its own reason and was restored; so were the three older ones that point at 0304.
+
+## Gates (own runs, 25 December, PostgreSQL 16, Node 22.22.2, the machine's Chromium)
+- **Static:** typecheck, eslint and prettier on the changed files, `regen-shared --check`, shard packing, language coverage, boundaries, `check:app-release`, `check:demo-release`: passed.
+- **PostgreSQL, own files, on the final code:** `company-budget` 8, `-limits` 8 (2,000 rows in about 0.5 s; a locked table; 6,000 rows), `-clicks` 1, `report-chart-clicks` 1: all passed. **Clicked:** the owner names the budget, a person pastes, adds and reads the statement at phone width; bars and a line from Customize to the page, bars on a phone, and a person without the field sees neither chart nor table.
+- **PostgreSQL, neighbours:** `ledger-statements`, `ledger-report-reads`, `report-admission`, `-reader-bounds`, `-read-only`, `-v2-provider`, `-pivot-provider`, `report-analysis`, `-analysis-reader`, `-company-reader-bytes`, `-company-reader-invoice-report`, `link-grouped-views`, `role-reads`, `staff-open-kinds`, `staff-open-sets`: all passed. `migrations` is 10 of 10 with the schema picture made whole; with the base's stale one 3 fail.
+- **Unit, architecture, compiler:** 235 files that load a changed module. Red are four, and not from this packet: `learn-tour` (buttons of other lanes) and `part-pairs` (their pairs and words), both red on 50bda0f31 too; `dependency-boundaries` 3 and `repository-hygiene` 1, which need a real Docker.
+- **Not verified:** hosted CI; the other unit files; `test-lock-observability` and `performance-budget` (they need an idle machine or Docker); a real model; a screen reader.
 
 ## Test it yourself
 1. In the demo, Customize: add a type "Budget row" with Account (text), Month (date), Amount (money, CAD), all required; then "Budget: use it as the budget".
