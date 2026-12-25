@@ -315,6 +315,14 @@ test(
           };
         };
         const hidden = async () => {
+          const { l, j, page, text } = await benReads();
+          assert.doesNotMatch(text, tells);
+          assert.doesNotMatch(page, /plus 60|(?<!\d)(?:20|32)\.00/u);
+          for (const id of [ITEM_PRICE, ITEM_AMOUNT])
+            assert.ok(l.withheldFieldIds?.includes(id), id);
+          assert.ok(j.withheldFieldIds?.includes(ITEMS_TOTAL));
+          // And whoever may see it still does.
+          assert.deepEqual(await amounts(old), ['32.00', '32.00']);
           const told = await changes(BEN);
           assert.doesNotMatch(
             told.text,
@@ -324,14 +332,6 @@ test(
           assert.ok(!told.text.includes(ITEM_PRICE), 'its field is named');
           assert.equal(told.leftOut, true);
           assert.match((await changes('manager')).text, /plus 60/u);
-          const { l, j, page, text } = await benReads();
-          assert.doesNotMatch(text, tells);
-          assert.doesNotMatch(page, /plus 60|(?<!\d)(?:20|32)\.00/u);
-          for (const id of [ITEM_PRICE, ITEM_AMOUNT])
-            assert.ok(l.withheldFieldIds?.includes(id), id);
-          assert.ok(j.withheldFieldIds?.includes(ITEMS_TOTAL));
-          // And whoever may see it still does.
-          assert.deepEqual(await amounts(old), ['32.00', '32.00']);
         };
         const evidence = async () =>
           (await w.world.read(PARTS, old)).values[`${ITEM_PRICE}_comes_from`];
