@@ -453,7 +453,7 @@
     },
     {
       "name": "read-scope-tick-on-own-records",
-      "claim": "A price shown on a role’s own records is not shown on everybody’s through another role.",
+      "claim": "A price shown on a role’s own records is not shown on other records through another role, be they everybody’s or its own by another link.",
       "file": "packages/runtime/src/role-reads.ts",
       "original": "        roles.every((other) => own(other) === own(role))),",
       "replacement": "        roles.some((other) => own(other) === own(role))),",
@@ -465,7 +465,7 @@
         {
           "file": "test/unit/role-reads.test.ts",
           "name": "a price shown on the own records of one role is not shown on everybody’s through another",
-          "expected": "a clerk reads them all"
+          "expected": "the jobs they plan are other jobs"
         }
       ]
     },
