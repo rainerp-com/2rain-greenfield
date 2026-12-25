@@ -22,7 +22,7 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 | SALES-TAX-T4A | 272 | CODE ACCEPTED at d93cba36c (round 3); only controls, gates and the record are still missing: merge it on the -try branch now, onto packet/BATCH-272 once its record is filled in and the table says ACCEPTED |
 | SALES-TAX-T7A | 272 | ACCEPTED at 4fbc67939; two one-line repairs, controls and record follow: join the code now, take the newest commit by Claude again when its record says BUILT |
 | SALES-TAX-T8 | 272 | in review, second round |
-| SALES-TAX-T5 | 272 | being built |
+| SALES-TAX-T5 | 272 | in review, first round; try its conflicts on the -try branch now |
 | JOB-MARK-1 | 272 | starts 04:49Z |
 ## Crossings, each with a joined test
 - MONEY-ASKS-1 with BILLED-STANDS-1: a line kept as "not billed again" stands on a VOID invoice: it holds no cancel, no turning back, no close, and does not stop an earlier share from being voided. One shared question after the join.
