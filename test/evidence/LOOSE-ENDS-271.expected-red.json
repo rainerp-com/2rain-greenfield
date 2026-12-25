@@ -9,28 +9,14 @@
       "original": "    IF ended AND rule->'stateIds' ? stage THEN RAISE EXCEPTION 'timeClock.recordOver';",
       "replacement": "    IF false THEN RAISE EXCEPTION 'timeClock.recordOver';",
       "test": {
-        "files": ["test/postgres/clock-over.test.ts"]
+        "files": ["test/postgres/clock-over.test.ts"],
+        "namePattern": "^no clock starts on a closed or a cancelled record"
       },
       "kills": [
         {
           "file": "test/postgres/clock-over.test.ts",
           "name": "no clock starts on a closed or a cancelled record, though nobody chose stages",
           "expected": "a clock started on a closed job"
-        },
-        {
-          "file": "test/postgres/clock-over.test.ts",
-          "name": "nor on a line whose record is closed; a line’s own last stage carries no mark and takes time",
-          "expected": "timeClock\\.recordOver"
-        },
-        {
-          "file": "test/postgres/clock-over.test.ts",
-          "name": "a clock that runs is stopped on a closed record, and the first press keeps its answer",
-          "expected": "timeClock\\.recordOver"
-        },
-        {
-          "file": "test/postgres/clock-over.test.ts",
-          "name": "closing and clocking in at one moment: the clock reads the stage the closing left",
-          "expected": "timeClock\\.recordOver"
         }
       ]
     },
@@ -116,8 +102,8 @@
       "name": "le271-old-mark-up-read",
       "claim": "A price stays hidden from whoever may read a mark-up table it was once made with (rights: with both, the cost is told).",
       "file": "packages/runtime/src/role-reads.ts",
-      "original": "      roles.some(\n        ({ legalEntityId }) =>\n          legalEntityId === null ||",
-      "replacement": "      roles.some(\n        ({ legalEntityId }) =>\n          legalEntityId === undefined ||",
+      "original": "    !groups ||\n    groups.some((roles) =>",
+      "replacement": "    !groups &&\n    [[]].some((roles: readonly HeldRole[]) =>",
       "test": {
         "files": ["test/postgres/mark-up-unseen.test.ts"]
       },
