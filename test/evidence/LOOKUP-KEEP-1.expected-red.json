@@ -16,6 +16,11 @@
           "file": "test/postgres/starting-values.test.ts",
           "name": "a later price changes no saved job",
           "expected": "90.00"
+        },
+        {
+          "file": "test/postgres/starting-values.test.ts",
+          "name": "the mark-up of the owner’s own table",
+          "expected": "33.00"
         }
       ]
     },
@@ -23,31 +28,16 @@
       "name": "start-replaces-what-was-typed",
       "claim": "What a person typed over the looked-up value stays.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "    const follows =\n      current === null ||",
-      "replacement": "    const follows =\n      !old ||\n      current === null ||",
+      "original": "      (old && kept !== null && sameStartingValue(current, kept));",
+      "replacement": "      (old && kept !== null);",
       "test": {
-        "files": ["test/postgres/starting-values.test.ts"]
+        "files": ["test/postgres/starting-values-links.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/starting-values.test.ts",
-          "name": "80.00 typed over it stays 80.00",
-          "expected": "85.00"
-        },
-        {
-          "file": "test/postgres/starting-values.test.ts",
-          "name": "a later price changes no saved job",
-          "expected": "80.00"
-        },
-        {
-          "file": "test/postgres/starting-values.test.ts",
-          "name": "the mark-up of the owner’s own table",
-          "expected": "Two records of"
-        },
-        {
-          "file": "test/postgres/starting-values.test.ts",
-          "name": "back to the release before, and it is as it was",
-          "expected": "80"
+          "file": "test/postgres/starting-values-links.test.ts",
+          "name": "another customer: a value nobody typed over follows, a typed one stays",
+          "expected": "60"
         }
       ]
     },
@@ -548,6 +538,16 @@
         {
           "file": "test/postgres/starting-values.test.ts",
           "name": "80.00 typed over it stays 80.00",
+          "expected": "Typed over"
+        },
+        {
+          "file": "test/postgres/starting-values.test.ts",
+          "name": "a later price changes no saved job",
+          "expected": "Typed over"
+        },
+        {
+          "file": "test/postgres/starting-values.test.ts",
+          "name": "nobody writes the evidence",
           "expected": "Typed over"
         },
         {
