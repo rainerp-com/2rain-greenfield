@@ -1087,7 +1087,7 @@ part(
         ordering: 'fromList',
         supplier: relation(`${own}_supplier`),
         price: field(`${own}_lines_unit_rate`),
-        amount: field(`${own}_lines_amount`),
+        lineAmount: field(`${own}_lines_amount`),
       },
     ]);
   },
