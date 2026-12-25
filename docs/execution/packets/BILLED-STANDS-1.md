@@ -14,7 +14,6 @@ Branch `packet/BILLED-STANDS-1` from `packet/BATCH-270` at 50bda0f31. Money: Cri
 4. **No bill without the work.** A section whose every work order was cancelled is not billed again. MAKE 31. Issue refuses a draft of a cancelled record or of one whose work is gone, also where the button names no stages, and names the record; the button takes the line off, and Cancel warns of the draft before the yes.
 5. **Shares are taken back last first.** Void of 33.00 waits for 33.01 and 34.00 and names the record and the bills. MAKE 30.
 6. **Beside an agreed price** the other bill buttons are off the page and bill nothing by any door. "Parts are billed" takes the parts of such a job as covered **once a part of that price is issued** (also one credited since: its button bills it no more); until then Close is refused with "bill the agreed price first": 150.00 agreed and nothing billed, a draft, and a void bill. An hourly job in the same type still waits for its 54.00. A draft of 54.00 from before the price was agreed goes off by its own button, which stays on the page until then. An extra is a line with its own price beside the agreed one: 32.00, tested. Agreed price taken off: 214.00.
-
 7. **What is let go is said** (review round 2). Closed without the mark Success and with a way back: "Not billed yet: CAD 1,200.00 of South (40 % is billed). You can still confirm." Back to the first stage without the mark In progress: "Issued bill B-000004 stands on this record". The page, the board, the assistant and an approver read it (`previewMoveWarnings`), under their own rights. Cancel names a bill on records that only link to this one ("every job is closed, or there is none"). An automation or a step nobody watches reads none of these sentences. The approver of a design reads which mark decides it.
 
 **What belongs to a record:** records that link to it, of which its own rule needs at least one (`linkedHereIn`), or that are kept as agreed with it (`whileLinked`). A rule content with none holds nothing: a machine is lent again whatever its old jobs billed. The customer of the bills is never held.
@@ -40,14 +39,32 @@ Page, list, board, assistant, workflow, import and a step pass `prepareMutationO
 - Where the button of the agreed price also bills in Closed, closing at 40 % says nothing: the rest can still be billed there.
 - "Cancelled" now means the same to the button, the approver, the forms and a merge of customers: also a stage that only cancelling actions lead to and from which a record may come back. A button without stages stops billing there; a fee for the cancellation is billed by hand.
 
-**Speed:** Cancel of a job with nothing billed takes 110 to 143 ms with 50,000 claims in the company, 127 to 193 ms with a few; a refusal 244 ms. It reads by the record and its lines, not by the type.
+**Speed** (measured in round 2): Cancel of a job with nothing billed takes 110 to 143 ms with 50,000 claims in the company, 127 to 193 ms with a few; a refusal 244 ms. It reads by the record and its lines, not by the type.
 
 ## Not held, listed
 - A customer's answer on a link (`contact_decide`, SQL): open since BILLED-CHARGE-1, needs a decision and a migration.
 - A move an engine makes at a person's press (undoing a hand-over): `assertRecordStateMove` does not ask this. An UNFINISHED job with 50.00 issued can be archived. A purchase order with a supplier's issued bill can be cancelled where only its own guards look.
 - Rent drafted by a rate plan is still issued after its order was cancelled: used days are owed.
 - Work billed first and given an agreed price afterwards is not compared with it. A draft from before is still issued beside it by whoever does not press its button. A section's draft is still issued after its project went back to a quote with nothing issued.
+- A section of a project with nothing billed, in a stage that is not marked and that no button of its agreed price names, is neither asked for nor told of when the project closes. Cure: mark that stage Success, or name it in the button.
+- Not checked: two buttons that bill one line in shares from two different amount fields. If a design may have that, such a line is named twice.
 
 ## For the join
 - PROOF-2: "TODAY WRONG" 30, 31, 37, "38, 39" and S36 turn; their files are on `claude/wip-BILLED-STANDS-1-proof2`. The four `proof2-*` helpers here are PROOF-2's own.
 - MONEY-ASKS-1: this check in Void stands before the lines are released. SECTIONS-ONE-BILL-1: `pressStop` is asked for each section, and one refused section must be named, not stop the others.
+
+## Review
+Five rounds (`origin/claude/review-BILLED-STANDS-1`), accepted at d9720b508. After it only tests, evidence and this record changed. **ef7bc4088 must not be used alone:** it was committed while a control had changed `module-runtime-interpreter.ts` in the same folder; f1651ca89 puts the file back, and `packages`, `apps` and `scripts` are equal to d9720b508.
+
+## Controls and gates, run in the lane (Node 22.22.2, PostgreSQL)
+- 25 of 25 own controls red and restored, and 6 older ones on the same lines (4 re-pointed in BILL-LINES-STAGE-1 and INVOICE-WORDS-1). Five own ones ran on round 4 (6a698a30b), before the filter for declined extras; one own and one older on f1651ca89; the rest on d9720b508.
+- PostgreSQL, 38 files, 0 fail: `billed-stands` 14, `-free` 9, `-clicks` 9 (browser), `parts-settled` 8, `bill-stages` 22 (on round 4), `billed-shares` 14; five files are still running when this line is written.
+- PROOF-2 with this tip: `make-contract` 23 pass and 2 fail (rows 34 and 35, which fail on BATCH-270 too), `repair-stock` 13, `repair-hours` 23.
+- Unit: 176 files, 2,413 pass, 3 fail, the same three on 50bda0f31: `merge-points-at`, `learn-tour`, `customization-ai-draft-slice2`. The new "Go on" button is listed in `learn-tour`.
+- tsc, eslint, prettier, regen-shared, boundaries, app-release, language-coverage and expected-red are green. Four architecture tests need Docker and fail on 50bda0f31 too (`dependency-boundaries` 17 to 19, `repository-hygiene` 9).
+- **Not verified:** the full matrix, `check:reachability` (needs its files), a phone, two companies in one test of this packet. `company-rule-pins.json` did not move.
+
+## Test it yourself
+1. Bill a job for 50.00, issue it, press Cancel: it names the bill. Void the bill: Cancel goes through.
+2. Agree 2,000.00, bill to 40 %, press Close: it asks about CAD 1,200.00. Give a reason, confirm, and read it in the history.
+3. Give a job an agreed price of 150.00: "Bill time" is gone from its page. Add an extra of 32.00 beside it and bill it.
