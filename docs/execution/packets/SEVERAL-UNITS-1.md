@@ -1,9 +1,21 @@
 # SEVERAL-UNITS-1 — one order holds several units, each on a line of its own
 
-Status: DESIGN (waits for an independent read; nothing is built)
+Status: BUILDING (read answered; slices 1, 2a, 2b go live together)
 CI tier: pending full
 Branch `packet/SEVERAL-UNITS-1` from `packet/BATCH-270` `b07ff7aaa`. Critical: money. From PROOF-2's list, HIRE S40, S17, S5. Trades: rental yards, tool cribs, loan units of repair shops, events. No trade word goes into the code.
 **[ran]** = on PostgreSQL on this base. **[spike]** = the same with two guards lifted in a throwaway copy, not committed. The rest is read.
+
+## The six proofs with two connections: ALL HOLD (`several-units-locks`, 15 checks)
+The locks themselves, by the product's own functions, on one order with two units out. The order: coverage of the ORDER, then of each unit; the draft; the order FOR SHARE, then lines by ID; every booking in ONE call; agreed prices by record, last.
+| | Holds | The same done wrong |
+|---|---|---|
+| 1 Two Generates | the second waits, one draft, 720.00 | without the order's row: two drafts |
+| 2 Two Issues sharing both units | the second waits, then goes on | one unit at a time, or a price lock between: PostgreSQL ends one (40P01) |
+| 3 Issue beside the next period's run | one waits, both finish | as 2 |
+| 4 Return or exchange of a unit | waits; the bill has the old use whole or the new | the cursor differs, so an old bill is refused |
+| 5 Edit, add, remove, copy lines | they wait or go beside it; a new line is for the next press | a line held before its order: 40P01 |
+| 6 Void, and a price agreed on a unit | a Void is seen whole when all is read in one statement | unit by unit: half of it; price before coverage: 40P01 |
+A draft in 1 and 6 is a row in a test table; the product's own draft follows with slice 2a.
 
 ## Answer
 A LINE that holds a booking already does nearly all of it. Only its PRICE is refused, and the units would stand on separate drafts. So: let a line do what its record can (LINE-PRICE-1, planned in LINES-AND-BUILT-IN-1, never built). No new kind of booking.
