@@ -1,0 +1,582 @@
+{
+  "version": 1,
+  "packet": "WAITING-STOCK-1",
+  "entries": [
+    {
+      "name": "waiting-oldest-first",
+      "file": "packages/postgres-provider/src/waiting-stock.ts",
+      "claim": "The line that waits longest is served first: were the newest served first, the job that has waited for weeks would get nothing.",
+      "original": "    return x[k]! < y[k]!\n      ? -1",
+      "replacement": "    return x[k]! > y[k]!\n      ? -1",
+      "test": {
+        "files": ["test/postgres/waiting-stock.test.ts"],
+        "namePattern": "^WAITING-STOCK-1: free stock goes to the line that waits longest$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/waiting-stock.test.ts",
+          "name": "MAKE 24: 6 come for nobody, 4 and 2",
+          "expected": "free stock did not go to the lines that wait, oldest first"
+        },
+        {
+          "file": "test/postgres/waiting-stock.test.ts",
+          "name": "REPAIR S32: 3 come for nobody, 2 and 1",
+          "expected": "3 of 4 did not go 2 to the older and 1 to the later"
+        },
+        {
+          "file": "test/postgres/waiting-stock.test.ts",
+          "name": "eight wait, four come",
+          "expected": "the line that waits longest is not first"
+        },
+        {
+          "file": "test/postgres/waiting-stock.test.ts",
+          "name": "cancelled, lowered and removed",
+          "expected": "of four that wait the first did not get the 3"
+        },
+        {
+          "file": "test/postgres/waiting-stock.test.ts",
+          "name": "put back: the oldest first",
+          "expected": "of three that wait the first two did not get the 4"
+        },
+        {
+          "file": "test/postgres/waiting-stock.test.ts",
+          "name": "a line whose goods are on order waits",
+          "expected": "a line got free stock for what is on order for it"
+        }
+      ]
+    },
+    {
+      "name": "waiting-more-than-came",
+      "file": "packages/postgres-provider/src/waiting-stock.ts",
+      "claim": "No more is held than became free just now: were what lay free before swept up too, a job would take stock nobody gave it.",
+      "original": "[needs, rest, free].reduce",
+      "replacement": "[needs, free].reduce",
+      "test": {
+        "files": ["test/postgres/waiting-stock.test.ts"],
+        "namePattern": "^WAITING-STOCK-1: free stock goes to the line that waits longest$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/waiting-stock.test.ts",
+          "name": "MAKE 24: 6 come for nobody, 4 and 2",
+          "expected": "a line got other than what came just now"
+        },
+        {
+          "file": "test/postgres/waiting-stock.test.ts",
+          "name": "what is bought for a line is its own",
+          "expected": "an older line took what was bought for another"
+        }
+      ]
+    },
+    {
+      "name": "waiting-more-than-needed",
+      "file": "packages/postgres-provider/src/waiting-stock.ts",
+      "claim": "A line gets no more than it still needs: otherwise the first line would keep all 6 where it needs 4.",
+      "original": "[needs, rest, free].reduce",
+      "replacement": "[rest, free].reduce",
+      "test": {
+        "files": ["test/postgres/waiting-stock.test.ts"],
+        "namePattern": "^WAITING-STOCK-1: free stock goes to the line that waits longest$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/waiting-stock.test.ts",
+          "name": "MAKE 24: 6 come for nobody, 4 and 2",
+          "expected": "free stock did not go to the lines that wait, oldest first"
+        },
+        {
+          "file": "test/postgres/waiting-stock.test.ts",
+          "name": "REPAIR S32: 3 come for nobody, 2 and 1",
+          "expected": "3 of 4 did not go 2 to the older and 1 to the later"
+        },
+        {
+          "file": "test/postgres/waiting-stock.test.ts",
+          "name": "eight wait, four come",
+          "expected": "the line that waits longest is not first"
+        },
+        {
+          "file": "test/postgres/waiting-stock.test.ts",
+          "name": "put back: the oldest first",
+          "expected": "of three that wait the first two did not get the 4"
+        },
+        {
+          "file": "test/postgres/waiting-stock.test.ts",
+          "name": "a line whose goods are on order waits",
+          "expected": "a line got free stock for what is on order for it"
+        },
+        {
+          "file": "test/postgres/waiting-stock.test.ts",
+          "name": "a sales order lets its reservation go",
+          "expected": "what a sales order let go did not go to the line that waits"
+        }
+      ]
+    },
+    {
+      "name": "waiting-let-go-comes-back",
+      "file": "packages/postgres-provider/src/waiting-stock.ts",
+      "claim": "What a person lets go is not held again at once for the same line, also while the line has another hold: otherwise its holds could never all be let go.",
+      "original": "        by?.lineId ?? null,",
+      "replacement": "        null,",
+      "test": {
+        "files": ["test/postgres/waiting-stock.test.ts"],
+        "namePattern": "^WAITING-STOCK-1: free stock goes to the line that waits longest$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/waiting-stock.test.ts",
+          "name": "MAKE 24: 6 come for nobody, 4 and 2",
+          "expected": "two lines pass on to each other what a person wants free"
+        }
+      ]
+    },
+    {
+      "name": "waiting-to-and-fro",
+      "file": "packages/postgres-provider/src/waiting-stock.ts",
+      "claim": "A line that let go by hand is not served by the next let-go: otherwise two waiting lines pass the goods to each other for ever and nobody else can have them.",
+      "original": "fact.held !== '0' || !refused.has(fact.id)",
+      "replacement": "fact.held !== '0' || refused.has(fact.id) || true",
+      "test": {
+        "files": ["test/postgres/waiting-stock.test.ts"],
+        "namePattern": "^WAITING-STOCK-1: free stock goes to the line that waits longest$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/waiting-stock.test.ts",
+          "name": "MAKE 24: 6 come for nobody, 4 and 2",
+          "expected": "two lines pass on to each other what a person wants free"
+        }
+      ]
+    },
+    {
+      "name": "waiting-cancelled-holds-again",
+      "file": "packages/postgres-provider/src/waiting-stock.ts",
+      "claim": "What a cancelled record lets go is not held for that record again: its step is written after its holds are let go.",
+      "original": "        by?.recordId ?? null,",
+      "replacement": "        null,",
+      "test": {
+        "files": ["test/postgres/waiting-stock.test.ts"],
+        "namePattern": "^WAITING-STOCK-1: free stock goes to the line that waits longest$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/waiting-stock.test.ts",
+          "name": "cancelled, lowered and removed",
+          "expected": "what a cancelled record let go did not go to the next line"
+        }
+      ]
+    },
+    {
+      "name": "waiting-move-not-passed-on",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "What a move lets go is held for the next line in the same transaction, not left to whoever presses first.",
+      "original": "  for (const one of letGo)\n",
+      "replacement": "  for (const one of letGo.slice(0, 0))\n",
+      "test": {
+        "files": ["test/postgres/waiting-stock.test.ts"],
+        "namePattern": "^WAITING-STOCK-1: free stock goes to the line that waits longest$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/waiting-stock.test.ts",
+          "name": "cancelled, lowered and removed",
+          "expected": "what a cancelled record let go did not go to the next line"
+        }
+      ]
+    },
+    {
+      "name": "waiting-bought-for-another",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "claim": "What an arrival holds for the line it was bought for is not counted again as free: 5 come, 3 are for the younger line, so the older one gets 2, not 4.",
+      "original": "leftForWaiting(freeing.stock, kept)",
+      "replacement": "leftForWaiting(freeing.stock, kept.slice(0, 0))",
+      "test": {
+        "files": ["test/postgres/waiting-stock.test.ts"],
+        "namePattern": "^WAITING-STOCK-1: free stock goes to the line that waits longest$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/waiting-stock.test.ts",
+          "name": "what is bought for a line is its own",
+          "expected": "an older line took what was bought for another"
+        }
+      ]
+    },
+    {
+      "name": "waiting-while-on-order",
+      "file": "packages/postgres-provider/src/waiting-stock.ts",
+      "claim": "A line whose goods are on order waits for those: otherwise it is covered twice and a line with nothing ordered goes short.",
+      "original": "order.status === 'open' ? sum + comingOn(order) : sum",
+      "replacement": "order.status === 'open' ? sum + 0n * comingOn(order) : sum",
+      "test": {
+        "files": ["test/postgres/waiting-stock.test.ts"],
+        "namePattern": "^WAITING-STOCK-1: free stock goes to the line that waits longest$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/waiting-stock.test.ts",
+          "name": "a line whose goods are on order waits",
+          "expected": "a line got free stock for what is on order for it"
+        }
+      ]
+    },
+    {
+      "name": "waiting-sent-back-takes-given",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "claim": "Goods that go back to the supplier take only the hold they brought: a hold made of other, free stock stays.",
+      "original": ".filter((h) => h.reason === ARRIVED && !h.given)",
+      "replacement": ".filter((h) => h.reason === ARRIVED)",
+      "test": {
+        "files": ["test/postgres/waiting-stock.test.ts"],
+        "namePattern": "^WAITING-STOCK-1: free stock goes to the line that waits longest$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/waiting-stock.test.ts",
+          "name": "sent back: what was free stock stays",
+          "expected": "goods that went back took the hold of other goods with them"
+        }
+      ]
+    },
+    {
+      "name": "waiting-order-let-go",
+      "file": "packages/postgres-provider/src/fulfillment-lifecycle.ts",
+      "claim": "A reservation of a sales order that is let go is held for the line that waits, as every other hold is.",
+      "original": "            quantity: remaining,\n",
+      "replacement": "            quantity: remaining - remaining,\n",
+      "test": {
+        "files": ["test/postgres/waiting-stock.test.ts"],
+        "namePattern": "^WAITING-STOCK-1: free stock goes to the line that waits longest$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/waiting-stock.test.ts",
+          "name": "MAKE 24: 6 come for nobody, 4 and 2",
+          "expected": "what was let go did not go to the next line, or came back at once"
+        },
+        {
+          "file": "test/postgres/waiting-stock.test.ts",
+          "name": "a sales order lets its reservation go",
+          "expected": "what a sales order let go did not go to the line that waits"
+        }
+      ]
+    },
+    {
+      "name": "waiting-record-not-locked",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "claim": "The records that wait are locked before anything is held for them: otherwise stock is held for a record that is being cancelled at that moment, and stays there for nobody.",
+      "original": "        WHERE ${storage.id(host)} = $1 AND ${storage.company(host)} = $2::uuid\n        FOR UPDATE`,\n      [recordId, company],",
+      "replacement": "        WHERE ${storage.id(host)} = $1 AND ${storage.company(host)} = $2::uuid`,\n      [recordId, company],",
+      "test": {
+        "files": ["test/postgres/waiting-stock-races.test.ts"],
+        "namePattern": "^WAITING-STOCK-1: two people free the same stock at one moment$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/waiting-stock-races.test.ts",
+          "name": "the oldest is cancelled meanwhile",
+          "expected": "free stock was held for a record that had just ended"
+        },
+        {
+          "file": "test/postgres/waiting-stock-races.test.ts",
+          "name": "two records let go at one moment",
+          "expected": "a cancelled record holds what the other let go"
+        },
+        {
+          "file": "test/postgres/waiting-stock-races.test.ts",
+          "name": "an arrival and a cancel lock crosswise",
+          "expected": "the two never met|an arrival or a cancel was lost"
+        },
+        {
+          "file": "test/postgres/waiting-stock-races.test.ts",
+          "name": "an arrival beside a cancellation of its line",
+          "expected": "only 1 sessions queued"
+        }
+      ]
+    },
+    {
+      "name": "waiting-number-nobody-chose",
+      "file": "packages/postgres-provider/src/waiting-stock.ts",
+      "claim": "An item followed by lot or serial number is held for nobody by itself: nobody chose the number.",
+      "original": "        !fact.followed &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/waiting-stock-back.test.ts"],
+        "namePattern": "^WAITING-STOCK-1: put back, two companies, numbers and the pages$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/waiting-stock-back.test.ts",
+          "name": "an item followed by number",
+          "expected": "a numbered item was held though nobody chose its number"
+        }
+      ]
+    },
+    {
+      "name": "waiting-page-rights",
+      "file": "packages/postgres-provider/src/ordered-for-read.ts",
+      "claim": "The page of an arrival tells what is held only to a person who may read reservations.",
+      "original": "            ...hostReads(bound),\n            stockReads(bound)[0]!,\n",
+      "replacement": "            ...hostReads(bound),\n",
+      "test": {
+        "files": ["test/postgres/waiting-stock-back.test.ts"],
+        "namePattern": "^WAITING-STOCK-1: put back, two companies, numbers and the pages$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/waiting-stock-back.test.ts",
+          "name": "the pages name record, line and quantity",
+          "expected": "a person who may not read reservations is told what is held"
+        }
+      ]
+    },
+    {
+      "name": "waiting-booked-unit",
+      "file": "packages/postgres-provider/src/waiting-stock.ts",
+      "claim": "Where units of an item are kept for booking, what comes is given to nobody: a unit can be booked before it is here, and its goods would go to somebody else.",
+      "original": "    units.has(key) ? [] : [shelf],",
+      "replacement": "    units.has(key) && !shelf ? [] : [shelf],",
+      "test": {
+        "files": ["test/postgres/waiting-stock-booked.test.ts"],
+        "namePattern": "^WAITING-STOCK-1: what comes where units are booked is held for no line$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/waiting-stock-booked.test.ts",
+          "name": "WAITING-STOCK-1: what comes where units are booked is held for no line",
+          "expected": "what came for a booked unit was held for a line that waits"
+        }
+      ]
+    },
+    {
+      "name": "waiting-draft-takes-unsaid",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "claim": "A draft waits only where the company says so. Read from the shape of the steps, a quote nobody answered would take the stock an agreed job needs.",
+      "original": "orderedOn.arrivalStates.filter((st) => said.includes(st))",
+      "replacement": "orderedOn.arrivalStates.filter((st) => said.length < 99 || said.includes(st))",
+      "test": {
+        "files": ["test/postgres/holds-without-shipment.test.ts"],
+        "namePattern": "^HOLDS-HOME-1: goods are held for a record in a release without a shipment$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/holds-without-shipment.test.ts",
+          "name": "hold, take and cancel",
+          "expected": "Only 0 of PUMP is free at this location"
+        }
+      ]
+    },
+    {
+      "name": "waiting-from-open-counts-a-draft",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "claim": "“From Open on” is no draft, also where Open can go back to Draft: a record in Draft may never have been open.",
+      "original": "    .filter((st) => !before.has(st) && arrivals.arrivalStates.includes(st))",
+      "replacement": "    .filter((st) => arrivals.arrivalStates.includes(st))",
+      "test": {
+        "files": ["test/unit/waiting-stock.test.ts"],
+        "namePattern": "^WAITING-STOCK-1: from Open on is not a draft, though Open can go back to it$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/waiting-stock.test.ts",
+          "name": "WAITING-STOCK-1: from Open on is not a draft, though Open can go back to it",
+          "expected": "state.custom_jobs_draft"
+        }
+      ]
+    },
+    {
+      "name": "waiting-hold-cannot-be-let-go",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "claim": "Where a move of the record holds, a person can still let go what was held of free stock: otherwise only cancelling the record would free it.",
+      "original": "      hold.given === true ||\n",
+      "replacement": "      hold.given === undefined ||\n",
+      "test": {
+        "files": ["test/postgres/waiting-stock-steps.test.ts"],
+        "namePattern": "^WAITING-STOCK-1: lines wait from the step the company says$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/waiting-stock-steps.test.ts",
+          "name": "said: from Draft on",
+          "expected": "A hold is released by its own record, not here"
+        }
+      ]
+    },
+    {
+      "name": "waiting-wrong-goods-stay",
+      "file": "packages/postgres-provider/src/waiting-stock.ts",
+      "claim": "Goods that must leave go: were the holds of free stock as firm as others, 6 wrong parts could not go back and a count that finds 3 of 4 would be refused.",
+      "original": "    if (rest <= 0n || gone.has(hold.id)) continue;",
+      "replacement": "    if (rest !== 0n || gone.has(hold.id)) continue;",
+      "test": {
+        "files": ["test/postgres/waiting-stock-leaves.test.ts"],
+        "namePattern": "^WAITING-STOCK-1: holds of free stock give way to goods that must leave$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/waiting-stock-leaves.test.ts",
+          "name": "6 wrong parts go back",
+          "expected": "the review does not name whose hold gives way"
+        },
+        {
+          "file": "test/postgres/waiting-stock-leaves.test.ts",
+          "name": "bought for one, the rest held for another",
+          "expected": "FULFILLMENT_RESERVATION_SHORTAGE|held by live reservations"
+        },
+        {
+          "file": "test/postgres/waiting-stock-leaves.test.ts",
+          "name": "a count finds 3 of 4",
+          "expected": "null"
+        }
+      ]
+    },
+    {
+      "name": "waiting-oldest-gives-way",
+      "file": "packages/postgres-provider/src/waiting-stock.ts",
+      "claim": "The youngest line gives way first: otherwise the job that waited longest would lose what it was first in line for.",
+      "original": "    a.since > b.since ? -1 : a.since < b.since ? 1 : a.id < b.id ? 1 : -1,",
+      "replacement": "    a.since > b.since ? 1 : a.since < b.since ? -1 : a.id < b.id ? 1 : -1,",
+      "test": {
+        "files": ["test/postgres/waiting-stock-leaves.test.ts"],
+        "namePattern": "^WAITING-STOCK-1: holds of free stock give way to goods that must leave$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/waiting-stock-leaves.test.ts",
+          "name": "6 wrong parts go back",
+          "expected": "the review does not name whose hold gives way"
+        },
+        {
+          "file": "test/postgres/waiting-stock-leaves.test.ts",
+          "name": "a count finds 3 of 4",
+          "expected": "the count does not say whose hold gives way"
+        }
+      ]
+    },
+    {
+      "name": "waiting-bought-gives-way",
+      "file": "packages/postgres-provider/src/waiting-stock.ts",
+      "claim": "What was bought for a line never gives way to a count: only holds of free stock do.",
+      "original": "  const given = rows.filter(({ number }) => GIVEN.test(number));",
+      "replacement": "  const given = rows.filter(({ number }) => number || GIVEN.test(number));",
+      "test": {
+        "files": ["test/postgres/waiting-stock-leaves.test.ts"],
+        "namePattern": "^WAITING-STOCK-1: holds of free stock give way to goods that must leave$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/waiting-stock-leaves.test.ts",
+          "name": "what was bought for a line stays",
+          "expected": "a count took what was bought for a line"
+        }
+      ]
+    },
+    {
+      "name": "waiting-return-says-nothing",
+      "file": "packages/postgres-provider/src/document-stock-executor.ts",
+      "claim": "Before the yes to a return to the supplier the person reads whose hold gives way.",
+      "original": "? partSummary().replace(/([^.])$/u, '$1.') + answers() + giving",
+      "replacement": "? partSummary().replace(/([^.])$/u, '$1.') + answers()",
+      "test": {
+        "files": ["test/postgres/waiting-stock-leaves.test.ts"],
+        "namePattern": "^WAITING-STOCK-1: holds of free stock give way to goods that must leave$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/waiting-stock-leaves.test.ts",
+          "name": "6 wrong parts go back",
+          "expected": "the review does not name whose hold gives way"
+        }
+      ]
+    },
+    {
+      "name": "waiting-count-says-nothing",
+      "file": "packages/postgres-provider/src/inventory-posting-capability-executor.ts",
+      "claim": "Before the yes to a count the person reads whose hold gives way, also in a company without stock in its books.",
+      "original": "    if (!giving) return preview;",
+      "replacement": "    if (giving !== null) return preview;",
+      "test": {
+        "files": ["test/postgres/waiting-stock-leaves.test.ts"],
+        "namePattern": "^WAITING-STOCK-1: holds of free stock give way to goods that must leave$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/waiting-stock-leaves.test.ts",
+          "name": "a count finds 3 of 4",
+          "expected": "null"
+        }
+      ]
+    },
+    {
+      "name": "waiting-deadlock-loses-an-arrival",
+      "file": "packages/postgres-provider/src/document-stock-executor.ts",
+      "claim": "An arrival that PostgreSQL ends in a deadlock with a cancel is posted again: the person at the dock is not refused.",
+      "original": "          error.details.sqlstate !== '40P01'",
+      "replacement": "          error.details.sqlstate !== '40P0X'",
+      "test": {
+        "files": ["test/postgres/waiting-stock-races.test.ts"],
+        "namePattern": "^WAITING-STOCK-1: two people free the same stock at one moment$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/waiting-stock-races.test.ts",
+          "name": "an arrival and a cancel lock crosswise",
+          "expected": "40P01"
+        }
+      ]
+    },
+    {
+      "name": "waiting-set-aside-given",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "claim": "Goods set aside are held for nobody.",
+      "original": "                .filter((line) => !line.returnPlace)\n                .map((line) => ({\n                  item:",
+      "replacement": "                .filter((line) => line.id)\n                .map((line) => ({\n                  item:",
+      "test": {
+        "files": ["test/postgres/waiting-stock-doors.test.ts"],
+        "namePattern": "^WAITING-STOCK-1: finished, taken in again and set aside$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/waiting-stock-doors.test.ts",
+          "name": "goods set aside",
+          "expected": "what was set aside is held for a line"
+        }
+      ]
+    },
+    {
+      "name": "waiting-declined-gets-a-part",
+      "file": "packages/postgres-provider/src/waiting-stock.ts",
+      "claim": "A record whose approval was declined gets no part of an arrival: its approved move holds all or nothing, and asks whether it holds nothing.",
+      "original": "    if (declined.get(hostId)) continue;",
+      "replacement": "    if (declined.get(hostId) === undefined) continue;",
+      "test": {
+        "files": ["test/postgres/waiting-stock-declined.test.ts"],
+        "namePattern": "^WAITING-STOCK-1: what a declined approval lets go stays for that record$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/waiting-stock-declined.test.ts",
+          "name": "WAITING-STOCK-1: what a declined approval lets go stays for that record",
+          "expected": "a record with a declined approval holds a part of what it needs"
+        }
+      ]
+    },
+    {
+      "name": "waiting-slip-name-told",
+      "file": "packages/postgres-provider/src/ordered-for-read.ts",
+      "claim": "The name of the slip that took goods is told only to a person who may read slips.",
+      "original": "row.ended?.startsWith('Taken on ') && !line.slips",
+      "replacement": "row.ended?.startsWith('Taken off ') && !line.slips",
+      "test": {
+        "files": ["test/postgres/waiting-stock-back.test.ts"],
+        "namePattern": "^WAITING-STOCK-1: put back, two companies, numbers and the pages$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/waiting-stock-back.test.ts",
+          "name": "the pages name record, line and quantity",
+          "expected": "the name of a slip is told to a person who may not read slips"
+        }
+      ]
+    }
+  ]
+}

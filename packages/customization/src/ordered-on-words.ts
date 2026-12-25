@@ -20,6 +20,8 @@ export function orderedOnSentence(
     readonly arrivalStates: readonly string[];
     readonly releaseMoves: readonly string[];
     readonly keptReleases?: readonly string[];
+    /** WAITING-STOCK-1: lines wait from a step on. */
+    readonly waits?: unknown;
   },
   /** A move of the record holds stock too: it has a move that lets go. */
   holds: boolean,
@@ -51,10 +53,10 @@ export function orderedOnSentence(
   return [
     `What a line of ${record} is short of can be ordered for it on ${orders}. The form opens filled with what is still to take and is neither free on the shelf, held nor ordered yet, and each line of ${orders} names the line it is for; a person checks it, chooses the rest and saves. A line that orders more than is still needed, because something covers it already, is saved only after a yes.`,
     `While the ${record} record is ${at}, what a confirmed receipt brings in for such a line, at the place the line is taken from, is held for it, up to what it still needs, and nobody else can take it.`,
-    `${moves ? `${moves} lets it go, and so does lowering or removing the line` : 'Lowering or removing the line lets it go'}${holds ? '' : ', or “Let go” on the record’s page by a person who may release a reservation'}; what was ordered stays ordered and is then free stock.`,
+    `${moves ? `${moves} lets it go, and so does lowering or removing the line` : 'Lowering or removing the line lets it go'}${holds ? '' : ', or “Let go” on the record’s page by a person who may release a reservation'}; what was ordered stays ordered and is then free stock${derived.waits ? ', or held for the next line that waits' : ''}.`,
     ...(back
       ? [
-          `A record can come back after ${back}; ${back} still lets it go, and nothing is held again until more arrives${holds ? ' or a move holds it' : ''}.`,
+          `A record can come back after ${back}; ${back} still lets it go, and nothing is held again until more arrives${derived.waits ? ', another record lets it go' : ''}${holds ? ' or a move holds it' : ''}.`,
         ]
       : []),
     'An item followed by lot or serial number is not held. While something is held, this cannot be undone. Nothing is ordered, received or billed by itself, and nobody gets a new right.',

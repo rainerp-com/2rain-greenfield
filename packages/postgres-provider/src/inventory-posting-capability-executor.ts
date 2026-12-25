@@ -61,6 +61,11 @@ import {
 } from './module-runtime-interpreter.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import {
+  givingWayWords,
+  leavingOf,
+  servingWords,
+} from './giving-way-review.js';
+import {
   executeStockCountChange,
   hydrateStockCount,
   stockCountBinding,
@@ -156,7 +161,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
 
   constructor(
     private readonly context: PostgresCapabilityOperationExecutorContext,
-    storage: StorageTargetPayloadV1,
+    private readonly storage: StorageTargetPayloadV1,
     storageContentHash: string,
   ) {
     this.#binding = inventoryDraftBinding(storage);
@@ -170,6 +175,12 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
         releaseContentHash: context.releaseContentHash,
         releaseId: context.releaseId,
         storageTarget: storage,
+        operationCatalog: context.projection(
+          PROJECTION_FAMILY_IDS.operationCatalog,
+        ).payload,
+        surfaceManifest: context.projection(
+          PROJECTION_FAMILY_IDS.surfaceManifest,
+        ).payload,
         storageTargetContentHash: storageContentHash,
       }),
       Object.freeze({ currentInstant: context.currentInstant }),
@@ -694,7 +705,40 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
       revision !== request.expectedRevision
     )
       return null;
-    return this.#previewed(request, document);
+    const preview = await this.#previewed(request, document);
+    if (route !== 'post' || preview?.kind === 'refused') return preview;
+    // WAITING-STOCK-1: whose hold of free stock gives way to what is missing.
+    // MOVE-IN-1: and who gets what opening stock brings.
+    const leaving = leavingOf(document.lines);
+    const at = [
+      this.context,
+      request.view,
+      this.storage,
+      document.company,
+    ] as const;
+    const giving =
+      (await givingWayWords(...at, leaving)) +
+      (document.openingAt && !document.reversal
+        ? await servingWords(
+            ...at,
+            leaving.map((one) => ({ ...one, quantity: -one.quantity })),
+          )
+        : '');
+    if (!giving) return preview;
+    if (preview) return { ...preview, summary: preview.summary + giving };
+    const nameOf = productNames(this.context, request.view, document.entityId);
+    return {
+      kind: 'preview',
+      summary: giving.trim(),
+      columns: ['Line', 'Product', 'Difference'],
+      rows: await Promise.all(
+        document.lines.map(async (line) => [
+          line.number,
+          await nameOf(line.itemId),
+          `${line.quantity} ${line.unitId}`,
+        ]),
+      ),
+    };
   }
 
   /** COUNT-BOOKS-1: a count or an adjustment of a company with stock in its

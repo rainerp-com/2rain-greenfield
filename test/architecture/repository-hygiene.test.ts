@@ -488,6 +488,7 @@ const suiteDefinitions = [
       'test/unit/verification-sentence-ports.test.ts',
       'test/unit/viewer-filters.test.ts',
       'test/unit/visible-text.test.ts',
+      'test/unit/waiting-stock.test.ts',
       'test/unit/web-surface-generic-styling-ratchet.test.ts',
       'test/unit/web-surface-hex-literal-ratchet.test.ts',
       'test/unit/whole-shops-amounts.test.ts',

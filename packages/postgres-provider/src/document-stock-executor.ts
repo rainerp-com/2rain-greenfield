@@ -14,6 +14,8 @@ import {
 } from './document-stock-cost-inputs.js';
 import { display, fraction } from './inventory-valuation.js';
 import { billsAsOrdered } from '../../canonical-model/src/line-stock.js';
+import { fulfillmentQuantity } from './fulfillment.js';
+import { givingWayWords } from './giving-way-review.js';
 import { frozenLineStockBindings } from './line-stock-guard.js';
 import { asOrderedButton } from './line-stock-position-read.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
@@ -587,6 +589,31 @@ export class DocumentStockExecutor {
         .map((words) => ' ' + words)
         .join('');
     };
+    // WAITING-STOCK-1: whose hold of free stock makes room for these goods.
+    const giving =
+      binding.block.effect === 'sendBack'
+        ? await givingWayWords(
+            this.service,
+            request.view,
+            this.storage,
+            request.company,
+            image.lines.map((l) => ({
+              item: l.itemId,
+              location: l.locationId,
+              quantity: fulfillmentQuantity(l.quantity),
+            })),
+            {
+              operationId: request.definition.operationId,
+              lines: image.lines.map((l) => ({
+                receiptLineId: l.id,
+                itemId: l.itemId,
+                locationId: l.locationId,
+                unitId: l.unitId,
+                quantity: l.quantity,
+              })),
+            },
+          )
+        : '';
     const original =
       binding.original && image.original
         ? (await label(binding.original.link, [image.original.record])).get(
@@ -638,7 +665,7 @@ export class DocumentStockExecutor {
               : 'Issue stock effective ' + image.effectiveAt) +
           withSentence(
             image.part
-              ? partSummary().replace(/([^.])$/u, '$1.') + answers()
+              ? partSummary().replace(/([^.])$/u, '$1.') + answers() + giving
               : journalSummary(),
             await carriedSummary(),
           ),
@@ -931,7 +958,19 @@ export class DocumentStockExecutor {
           )
         : kernel.postDocumentIssue(context, actor, command);
     };
-    const posted = await post(p.image).catch(async (error: unknown) => {
+    // WAITING-STOCK-1: an arrival has the records that wait, a move has its own
+    // and wants another. PostgreSQL ends one of the two, whole; it goes again.
+    const once = (image: DocumentStockImage) =>
+      post(image).catch((error: unknown) => {
+        if (
+          listed ||
+          !(error instanceof InventoryPostingError) ||
+          error.details.sqlstate !== '40P01'
+        )
+          throw error;
+        return post(image);
+      });
+    const posted = await once(p.image).catch(async (error: unknown) => {
       if (!(error instanceof DocumentReferenceChanged) || listed) throw error;
       const { image: again } = await this.#discover(
         request,
@@ -942,7 +981,7 @@ export class DocumentStockExecutor {
       // The kernel asks again, under its locks, where the goods land.
       const image = landed(again, p.image.leads ?? new Map());
       if (image.digest !== p.image.digest) return stale();
-      return post({
+      return once({
         ...image,
         ...(p.image.costDigest ? { costDigest: p.image.costDigest } : {}),
       });

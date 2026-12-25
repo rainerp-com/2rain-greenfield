@@ -58,9 +58,20 @@ import {
   noteLostCommit,
 } from '../../runtime/src/operation-fault.js';
 import { runWriteCheck, setTrustedIdentity } from './request-context.js';
-import { writerConnection } from './record-writer-transaction.js';
+import {
+  recordWriterAttempt,
+  writerConnection,
+} from './record-writer-transaction.js';
+import { passesThrough } from './direct-delivery.js';
 import { recordCreations } from './record-creation-occurrences.js';
 import { ExchangeMoveRefused } from './record-holds.js';
+import {
+  givingHosts,
+  holdForWaiting,
+  leftForWaiting,
+  planGivingWay,
+  waitingHosts,
+} from './waiting-stock.js';
 import {
   applyLineStockHoldRelief,
   lineStockHoldIdentityKey,
@@ -68,6 +79,7 @@ import {
   holdReliefEnds,
   lineStockHoldReliefAt,
   lockArrivalHosts,
+  lockWaitingHosts,
   lockLineStockHost,
   planLineStockArrivals,
   planLineStockHoldRelief,
@@ -471,6 +483,10 @@ export interface InventoryPostingRegistrationV1 {
   readonly releaseId: string;
   readonly storageTarget: StorageTargetPayloadV1;
   readonly storageTargetContentHash: string;
+  /** WAITING-STOCK-1: what a count reads to know whose hold gives way. */
+  readonly operationCatalog?: unknown;
+  /** And, with it, which lines wait for opening stock. */
+  readonly surfaceManifest?: unknown;
 }
 
 export interface InventoryPostingAuthorizationV1 {
@@ -2620,14 +2636,121 @@ export class PostgresInventoryPostingService {
       enforceForwardDate(posting.postingRole, businessPeriod, recordedPeriod);
       // The record whose stock a slip or put-back moves, before the item rows:
       // the order a unit's hand-over takes them in (UNIT-STOCK-1).
+      // WAITING-STOCK-1: what comes in or back is held for the lines that wait
+      // for it, below; their records are locked with these, in one order. What
+      // is set aside is nobody's, and what a supplier delivers straight to the
+      // customer (DROP-SHIP-1) never lies here.
+      const straight =
+        isDocumentPosting(posting) && this.#binding.holds !== null
+          ? await passesThrough(
+              client,
+              this.registration.storageTarget,
+              posting.binding.view.projections.operation.payload,
+              {
+                effect: posting.binding.block.effect,
+                operationId: posting.request.operationId,
+                original:
+                  posting.request.image.original?.record ??
+                  posting.request.recordId,
+                company: posting.request.company,
+                together:
+                  recordWriterAttempt(this.pool, context)?.whole === true,
+              },
+            )
+          : false;
+      // MOVE-IN-1: opening stock is goods that become free, as an arrival's
+      // are; its undo is a count that takes them away again, below.
+      const opening =
+        isStockCountPosting(posting) &&
+        this.#binding.holds !== null &&
+        !!legacyApproval?.openingAt;
+      const freeing =
+        isDocumentPosting(posting) &&
+        ['receive', 'takeBack', 'return'].includes(
+          posting.binding.block.effect,
+        ) &&
+        this.#binding.holds &&
+        !straight
+          ? {
+              at: {
+                client,
+                target: this.registration.storageTarget,
+                view: posting.binding.view,
+                scope: context,
+                company: posting.request.company,
+              },
+              stock: posting.request.image.lines
+                .filter((line) => !line.returnPlace)
+                .map((line) => ({
+                  item: line.itemId,
+                  location: line.locationId,
+                  quantity: fulfillmentQuantity(line.quantity),
+                })),
+            }
+          : opening
+            ? {
+                at: {
+                  client,
+                  target: this.registration.storageTarget,
+                  view: {
+                    projections: {
+                      operation: {
+                        payload: this.registration.operationCatalog,
+                      },
+                      surface: { payload: this.registration.surfaceManifest },
+                    },
+                  },
+                  scope: context,
+                  company: parsed.legalEntityId,
+                },
+                stock: leavingStock(ordered).map((one) => ({
+                  ...one,
+                  quantity: -one.quantity,
+                })),
+              }
+            : null;
+      const waiting = freeing
+        ? await waitingHosts(freeing.at, freeing.stock)
+        : [];
+      // And goods that must leave: a return to the supplier, or what a count
+      // did not find. Holds of free stock give way to them.
+      const leaving =
+        this.#binding.holds &&
+        !straight &&
+        (isStockCountPosting(posting) || posting.postingRole === 'sendBack')
+          ? {
+              at: {
+                client,
+                target: this.registration.storageTarget,
+                catalog: isDocumentPosting(posting)
+                  ? posting.binding.view.projections.operation.payload
+                  : this.registration.operationCatalog,
+                scope: context,
+                company: parsed.legalEntityId,
+              },
+              stock: leavingStock(ordered),
+            }
+          : null;
+      const giving = leaving
+        ? await givingHosts(leaving.at, leaving.stock)
+        : [];
+      let hosts: ReadonlySet<string> = new Set();
+      if (!isDocumentPosting(posting) && giving.length + waiting.length)
+        hosts = await lockWaitingHosts(
+          client,
+          this.registration.storageTarget,
+          parsed.legalEntityId,
+          [...giving, ...waiting],
+        );
       if (isDocumentPosting(posting) && this.#binding.holds)
-        await lockLineStockHost(
+        hosts = await lockLineStockHost(
           client,
           this.registration.storageTarget,
           posting.binding.view.projections.operation.payload,
           posting.request.operationId,
           posting.request.company,
           posting.request.image.original?.record ?? posting.request.recordId,
+          posting.binding.block.effect === 'return' ? waiting : [],
         );
       // PART-FOR-JOB-1: and the records a receipt brings something in for, or
       // whose goods go back to the supplier or come in from there again. The
@@ -2648,6 +2771,7 @@ export class PostgresInventoryPostingService {
             incoming.request.operationId,
             incoming.request.company,
             incoming.request.image.lines.map((line) => line.id),
+            [...waiting, ...giving],
           )
         : null;
       if (isDocumentPosting(posting))
@@ -2753,7 +2877,7 @@ export class PostgresInventoryPostingService {
       // PART-FOR-JOB-1: what a receipt brings in, or takes in again, for the
       // lines of records its order was made for is held for them, in this
       // transaction; what goes back to the supplier takes its hold with it.
-      const holdReliefs = incoming
+      const namedReliefs = incoming
         ? await (
             incoming.binding.block.effect === 'sendBack'
               ? planLineStockSentBack
@@ -2777,6 +2901,66 @@ export class PostgresInventoryPostingService {
         : holdRelief
           ? [holdRelief]
           : [];
+      const holdReliefs = leaving
+        ? [
+            ...namedReliefs,
+            ...(await planGivingWay(
+              leaving.at,
+              leaving.stock,
+              namedReliefs,
+              posting.postingRole === 'sendBack'
+                ? 'Gave way: the goods went back to the supplier'
+                : 'Gave way: a count did not find the goods',
+            )),
+          ]
+        : namedReliefs;
+      const applyReliefs = async () => {
+        const kept: LineStockHoldReliefWrite[] = [];
+        for (const relief of holdReliefs) {
+          const prior = await priorHoldRows(
+            client,
+            this.#binding,
+            context,
+            relief,
+          );
+          const written = await applyLineStockHoldRelief(client, relief);
+          kept.push(...written);
+          await verifyLineStockHoldRelief(
+            client,
+            this.#binding,
+            context,
+            relief,
+            prior,
+            written,
+            coverage,
+          );
+        }
+        return kept;
+      };
+      // WAITING-STOCK-1: the rest, for the lines that wait longest.
+      const serve = async (
+        kept: readonly LineStockHoldReliefWrite[],
+        locked: ReadonlySet<string>,
+        arrivalId: string,
+      ) => {
+        for (const { relief, written } of freeing
+          ? await holdForWaiting(
+              freeing.at,
+              leftForWaiting(freeing.stock, kept),
+              locked,
+              arrivalId,
+            )
+          : [])
+          await verifyLineStockHoldRelief(
+            client,
+            this.#binding,
+            context,
+            relief,
+            await priorHoldRows(client, this.#binding, context, relief),
+            written,
+            coverage,
+          );
+      };
       // RETURN-PART-2: what a return's "No" closes is decided at its confirm,
       // under the lock of the record it belongs to.
       const closing =
@@ -3202,16 +3386,7 @@ export class PostgresInventoryPostingService {
           ? await closeReturnedLines(client, closing)
           : [])
           coverage.observed(closeReturnedLines, written);
-        for (const relief of holdReliefs)
-          await verifyLineStockHoldRelief(
-            client,
-            this.#binding,
-            context,
-            relief,
-            await priorHoldRows(client, this.#binding, context, relief),
-            await applyLineStockHoldRelief(client, relief),
-            coverage,
-          );
+        await serve(await applyReliefs(), awaiting ?? hosts, r.recordId);
         await verifyDocumentCompanions(
           client,
           this.#binding,
@@ -3221,6 +3396,8 @@ export class PostgresInventoryPostingService {
           coverage,
         );
       }
+      if (isStockCountPosting(posting))
+        await serve(await applyReliefs(), hosts, parsed.sourceId);
       if (isUnitTransfer(posting)) {
         // The unit's own row is not written: its transition is the booking
         // event, outside the module schema, which the deferred pairing check
@@ -6521,6 +6698,22 @@ async function enforcePeriodLock(
       { closedThrough: lock, effectiveAt, legalEntityId },
     );
   }
+}
+
+/** WAITING-STOCK-1: what leaves each place in all, of the movements posted. */
+function leavingStock(movements: readonly PlannedMovement[]) {
+  return [
+    ...Map.groupBy(movements, (m) =>
+      lineStockHoldIdentityKey(m.itemId, m.locationId),
+    ).values(),
+  ].map((moved) => ({
+    item: moved[0]!.itemId,
+    location: moved[0]!.locationId,
+    quantity: -moved.reduce(
+      (sum, m) => sum + fulfillmentQuantity(m.quantityDelta),
+      0n,
+    ),
+  }));
 }
 
 async function enforceNegativeStock(

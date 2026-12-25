@@ -24,9 +24,9 @@ import {
   orderedBeyond,
   type OrderedForLine,
 } from '../../canonical-model/src/ordered-for.js';
-import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import {
   heldForLines,
+  type HeldForLine,
   readLinesOf,
   slipLinesOf,
   type HoldLine,
@@ -70,15 +70,22 @@ export interface OrderShape {
   readonly receipt: ReturnType<typeof receiptOf>;
 }
 
-const catalogOf = (view: RequestRuntimeView) =>
+/** What is read of a release here: its operations and its pages. */
+export interface ReleaseDesign {
+  readonly projections: {
+    readonly operation: { readonly payload: unknown };
+    readonly surface: { readonly payload: unknown };
+  };
+}
+const catalogOf = (view: ReleaseDesign) =>
   view.projections.operation.payload as {
     readonly operations?: readonly Row[];
   };
-const surfacesOf = (view: RequestRuntimeView) =>
+const surfacesOf = (view: ReleaseDesign) =>
   (view.projections.surface.payload as { readonly surfaces?: readonly Row[] })
     .surfaces ?? [];
 
-function receiptOf(view: RequestRuntimeView, lineEntityId: string) {
+function receiptOf(view: ReleaseDesign, lineEntityId: string) {
   const catalog = catalogOf(view);
   const [found, ...more] = (catalog.operations ?? []).flatMap((o) => {
     if ((o.documentPosting as Row | undefined)?.effect !== 'receive') return [];
@@ -91,7 +98,7 @@ function receiptOf(view: RequestRuntimeView, lineEntityId: string) {
   return found && !more.length ? found : null;
 }
 
-function endedStatesOf(view: RequestRuntimeView, stateField: string) {
+function endedStatesOf(view: ReleaseDesign, stateField: string) {
   const moves = (catalogOf(view).operations ?? []).flatMap((o) => {
     const e = o.effect as Row | undefined;
     return o.lifecycle !== 'retired' &&
@@ -111,7 +118,7 @@ function endedStatesOf(view: RequestRuntimeView, stateField: string) {
 }
 
 function shapeOf(
-  view: RequestRuntimeView,
+  view: ReleaseDesign,
   storage: StorageTargetPayloadV1,
   relationId: string,
 ): OrderShape | null {
@@ -167,7 +174,7 @@ function shapeOf(
 
 /** Every "ordered for" link of the release. */
 export function orderedForBounds(
-  view: RequestRuntimeView,
+  view: ReleaseDesign,
   storage: StorageTargetPayloadV1,
 ): OrderedForBound[] {
   return frozenLineStockBindings(catalogOf(view)).flatMap(
@@ -180,7 +187,7 @@ export function orderedForBounds(
 }
 
 /** Whether this release lets anything be ordered for a record at all. */
-export const mayOrderFor = (view: RequestRuntimeView): boolean =>
+export const mayOrderFor = (view: ReleaseDesign): boolean =>
   frozenLineStockBindings(catalogOf(view)).some(
     ({ binding }) => binding.host.orderedOn !== undefined,
   );
@@ -197,7 +204,7 @@ export interface SupplyFact extends HoldLine {
    * what no order has brought yet. */
   readonly owed: string;
   /** Null when it was not asked for. */
-  readonly holds: readonly { recordId: string; quantity: string }[] | null;
+  readonly holds: readonly HeldForLine[] | null;
   readonly held: string;
   readonly orders: readonly OrderedForFact[];
 }

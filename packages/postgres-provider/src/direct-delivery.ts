@@ -508,6 +508,84 @@ async function deliveredSlips(
   return rows;
 }
 
+/**
+ * WAITING-STOCK-1: whether what this posting brings, or takes, only passes
+ * through: a receipt that goes straight to the customer, and both halves of its
+ * undo. Such goods never lie free, so they serve no line that waits, and no
+ * hold gives way to them. What the customer brings back by an ordinary put-back
+ * lies on the shelf and is free like any other.
+ */
+export async function passesThrough(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  catalog: unknown,
+  posted: {
+    readonly effect: string;
+    readonly operationId: string;
+    /** The arrival; of goods that come back, the slip they left on. */
+    readonly original: string;
+    readonly company: string;
+    /** It is one step of several in one transaction. */
+    readonly together: boolean;
+  },
+): Promise<boolean> {
+  const { effect, operationId, original, company, together } = posted;
+  if (effect === 'receive')
+    return (
+      (await readDelivery(
+        client,
+        target,
+        catalog,
+        operationId,
+        original,
+        company,
+      )) !== null
+    );
+  if (!together) return false;
+  for (const bound of directBounds(catalog)) {
+    if (effect === 'sendBack' && bound.sendBack?.operationId === operationId)
+      return (
+        (
+          await deliveredSlips(
+            client,
+            target,
+            catalog,
+            bound,
+            original,
+            company,
+          )
+        ).length > 0
+      );
+    if (
+      effect !== 'return' ||
+      bound.binding.return.returnOperation !== operationId
+    )
+      continue;
+    const storage = new LineStockStorage(target);
+    const { slip } = lineStockMachines(catalog, bound.take, bound.binding);
+    const { sourceEntityId } = target.relations.find(
+      (r) => r.relationId === bound.direct.arrivalLine,
+    )!;
+    const line = storage.entity(sourceEntityId);
+    const { relationId } = target.relations.find(
+      (r) =>
+        r.sourceEntityId === sourceEntityId &&
+        r.targetEntityId === slip.entityId &&
+        r.ownership === 'parentScopedChild',
+    )!;
+    const { rowCount } = await client.query(
+      `SELECT 1 FROM ${storage.table(line)}
+        WHERE ${storage.relation(line, relationId)} = $1
+          AND ${storage.company(line)} = $2::uuid
+          AND ${storage.relation(line, bound.direct.arrivalLine)} IS NOT NULL
+        LIMIT 1`,
+      [original, company],
+    );
+    return rowCount === 1;
+  }
+  return false;
+}
+
 export interface PairedPlan {
   readonly press: PairedPress;
   /** What the two halves lock first: item and place. */

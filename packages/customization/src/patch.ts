@@ -359,12 +359,19 @@ const extendLifecycle = z
             hold: z.array(label).max(MAXIMUM_LIFECYCLE_TRANSITIONS).optional(),
           })
           .optional(),
+        /**
+         * WAITING-STOCK-1: the step (its label) from which the lines wait for
+         * stock nobody ordered for them; null takes it back, so that they wait
+         * only where a move holds.
+         */
+        waitsFrom: label.nullable().optional(),
       })
       .refine(
         (value) =>
           value.moves !== undefined ||
           value.takeIn !== undefined ||
-          value.beforeApproval !== undefined,
+          value.beforeApproval !== undefined ||
+          value.waitsFrom !== undefined,
         { message: 'a stock change names moves, take steps or both' },
       )
       .optional(),

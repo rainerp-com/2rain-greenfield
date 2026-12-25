@@ -127,11 +127,15 @@ import {
   type SlipStockFigures,
 } from '../../../packages/canonical-model/src/line-stock.js';
 import type {
+  ArrivalGiven,
   OrderPurposes,
   RecordSupply,
 } from '../../../packages/canonical-model/src/ordered-for.js';
 import {
   count,
+  givenIntro,
+  givenSince,
+  givenWhat,
   ORDER_FOR,
   orderForValue,
   purposeName,
@@ -666,6 +670,8 @@ export type SurfaceDataRenderState =
       /** PART-FOR-JOB-1: ordered for this record; what this order is for. */
       readonly supply?: RecordSupply;
       readonly purposes?: OrderPurposes;
+      /** WAITING-STOCK-1: held from what this arrival brought. */
+      readonly given?: ArrivalGiven;
       /** SIGNIN-CARE-1: the reversal of this journal, still to post. */
       readonly journalReversal?: JournalReversalPanel;
       /** SIGNIN-CARE-1: on a company's page, its journals still to reverse. */
@@ -6709,10 +6715,35 @@ export function renderPurposes(context: SurfaceComponentContext): string {
               name
                 ? `for ${page ? `<a href="${escapeHtml(surfaceHref(page, line.record!.recordId, false, context))}">${escapeHtml(name)}</a>` : escapeHtml(name)}. `
                 : ''
-            }${escapeHtml(purposeWords(line))}</li>`;
+            }${escapeHtml(purposeWords(line, purposes.waits))}</li>`;
           })
           .join('')}</ul>`;
   return `<section class="panel" data-order-purposes="${purposes.status}"><h2>What these lines are for</h2>${body}</section>`;
+}
+
+/** WAITING-STOCK-1: for which records something of this arrival was held. */
+export function renderGiven(context: SurfaceComponentContext): string {
+  const given =
+    context.data?.status === 'READY' ? context.data.given : undefined;
+  if (!given) return '';
+  const { title, text } = givenIntro(given.status === 'ready' && given.letGo);
+  const body =
+    given.status === 'withheld'
+      ? '<p>For records you cannot open.</p>'
+      : `<p>${escapeHtml(text)}</p><ul>${given.holds
+          .map((hold) => {
+            if (!hold?.record) return '<li>For another record.</li>';
+            const { record } = hold;
+            const page = recordPageOf(context, record.entityId);
+            const name = `${record.name}, line ${String(record.lineNumber)}`;
+            return `<li>${escapeHtml(givenWhat(hold))} for ${
+              page
+                ? `<a href="${escapeHtml(surfaceHref(page, record.recordId, false, context))}">${escapeHtml(name)}</a>`
+                : escapeHtml(name)
+            }. ${escapeHtml(givenSince(hold))}</li>`;
+          })
+          .join('')}</ul>`;
+  return `<section class="panel" data-arrival-given="${given.status}"><h2>${escapeHtml(title)}</h2>${body}</section>`;
 }
 
 /** SUPPLIER-CREDIT-1: billed goods that went back and wait for a credit. */
@@ -7346,6 +7377,7 @@ function renderSections(context: SurfaceComponentContext): string {
         renderSupply(context) +
         renderHasNow(context) +
         renderPurposes(context) +
+        renderGiven(context) +
         renderSlipPosition(context.data.slipPosition) +
         renderChargeSources(context.data.chargeSources) +
         renderRecordInquirySection(context.data.inquirySection) +

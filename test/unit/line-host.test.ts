@@ -263,7 +263,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     MONTHLY_BOOKS_OPERATION_READER,
     // DROP-SHIP-1.
     229,
-    // SMALL-GAPS-271.
+    // SMALL-GAPS-271; WAITING-STOCK-1 has 230 in another family.
+    230,
     230,
     231,
   ];

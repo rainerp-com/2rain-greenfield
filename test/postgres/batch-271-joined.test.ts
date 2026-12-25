@@ -1,15 +1,20 @@
-// postgres-suite: postgres-500 (estimate 200 s)
+// postgres-suite: postgres-500 (estimate 380 s)
 /**
  * BATCH-271, joined tests on PostgreSQL. A journal entry is planned by one
  * function for every press (`ledger_entry_planned`): a payment to a supplier in
  * a run (BOOKS-MONTH-1) and goods a supplier delivers straight to the customer
  * (DROP-SHIP-1) both ask it, in one company.
+ *
+ * And a job's page has one margin (SECTIONS-ONE-BILL-1), which what is only
+ * ordered (SMALL-GAPS-271) never enters; goods a supplier delivers straight to
+ * the customer cost the job once, although their order names the job.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { COMPANY } from '../agent/agent-world.js';
+import { countsForJobs } from '../helpers/ordered-cost-designs.js';
 import { withDirect } from '../helpers/direct-delivery-designs.js';
 import {
   directBooks,
@@ -19,18 +24,35 @@ import {
   stockDifference,
 } from '../helpers/direct-delivery-world.js';
 import {
+  BUILD_STEPS,
+  JOB as BUILT,
+  ORDER as BUILD_ORDER,
+  OUTSIDE,
+  PRICE,
+  TYPES,
+} from '../helpers/proof2-make-build.js';
+import { withMakeWorld } from '../helpers/proof2-make-open.js';
+import { day, workshop } from '../helpers/proof2-make-world.js';
+import { entity, field, N, relation } from '../helpers/proof-names.js';
+import {
   BILL_TYPE,
   PAYMENT_TYPE,
   paysBills,
   supplierTypes,
 } from '../helpers/monthly-books-designs.js';
 import { withBills } from '../helpers/part-for-record-books.js';
-import { changed, companyDay, ns } from '../helpers/part-for-record-designs.js';
-import { partForRecordWorld } from '../helpers/part-for-record-world.js';
+import {
+  changed,
+  companyDay,
+  JOB,
+  ns,
+} from '../helpers/part-for-record-designs.js';
+import { partForRecordService } from '../helpers/part-for-record-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { link } from '../helpers/three-in-one-setup.js';
 
 test(
   'a supplier is paid in a run after a delivery straight to the customer',
@@ -43,8 +65,9 @@ test(
     await withEphemeralPostgres(
       'batch-271-joined',
       async ({ connection, pool }) => {
-        const w = await partForRecordWorld(
+        const w = await partForRecordService(
           authored,
+          countsForJobs,
           'batch-271-joined',
           connection,
           pool,
@@ -57,6 +80,23 @@ test(
              VALUES ($1,$2,$3,gen_random_uuid(),'1010','northstar.ledger:role.cash',true,'Bank')`,
             w.scope,
           );
+          const orderedFor = async (job: string) => {
+            const url = new URL('/', w.origin);
+            url.searchParams.set('surface', `${ns}surface.${JOB}_detail`);
+            url.searchParams.set('record', job);
+            url.searchParams.set(
+              `${ns}parameter.${JOB}_get_legal_entity_scope`,
+              COMPANY,
+            );
+            const html = await (
+              await fetch(url, {
+                headers: { cookie: 'northstar-demo-actor=manager' },
+              })
+            ).text();
+            const at = html.indexOf('data-record-ordered=');
+            assert.ok(at > 0, 'the page says nothing of what is ordered');
+            return html.slice(at, html.indexOf('</div>', at));
+          };
           const item = await w.item('CRATE');
           const deliver = async (name: string) => {
             const job = await d.job(name, [[item, '1', true]]);
@@ -74,6 +114,13 @@ test(
             );
             assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
             assert.equal(await d.cost(job.recordId), '80.00');
+            // Kept in stock and delivered: a cost of the job, never on order.
+            const shown = await orderedFor(job.recordId);
+            assert.match(
+              shown,
+              /1 ordered line of goods kept in stock is not counted here/u,
+            );
+            assert.doesNotMatch(shown, /160\.00/u);
             return { order, arrival };
           };
           await deliver('Job 1');
@@ -163,10 +210,91 @@ test(
             ['0'],
           );
         } finally {
-          await w.runtime.close();
+          await w.close();
         }
       },
       LINEAGE_INSTALL_VOLUME,
     );
   },
+);
+
+test(
+  '144.00 billed, 135.00 posted and 120.00 more ordered is one margin of 9.00',
+  { timeout: 900_000 },
+  () =>
+    withMakeWorld(
+      'batch-271-margin',
+      [
+        ...BUILD_STEPS,
+        {
+          name: 'An outside bill names the order line',
+          draft: () =>
+            link(
+              entity(`${OUTSIDE}_lines`),
+              'Order line',
+              entity(`${BUILD_ORDER}_lines`),
+              false,
+            ),
+        },
+        {
+          name: 'What is ordered for a job counts until its bill comes',
+          draft: () => ({
+            ...countsForJobs,
+            entity: entity(BUILT),
+            link: relation(`${BUILD_ORDER}_lines_for_jobs`),
+            lineAmount: field(`${BUILD_ORDER}_lines_amount`),
+            stages: [`${N}state.${BUILD_ORDER}_open`],
+          }),
+        },
+      ],
+      async (company) => {
+        const w = await workshop(company);
+        await w.enableAll();
+        const grinding = await w.item('GRINDING', {
+          inventory_policy: `${N}option.item_inventory_policy_non_stocked`,
+        });
+        const job = await w.job('Ground', [[grinding, '1']], {}, {}, false);
+        const outside = await w.create(
+          OUTSIDE,
+          { name: 'Coating', currency: 'CAD', document_date: day() },
+          { supplier: w.supplier },
+        );
+        await w.create(
+          `${OUTSIDE}_lines`,
+          { line_number: '1', item: 'Coating', amount: '135' },
+          { parent: outside, job: job.id },
+        );
+        await w.posted(`${OUTSIDE}_action_issue`, outside);
+        await w.buy([[grinding, '1', '120']], { forLine: job.lines[0]! });
+        const price = await w.create(
+          PRICE,
+          { line_number: '1', section: 'All', agreed: '144' },
+          { parent: job.id },
+        );
+        const bill = (
+          await w.press(`${BUILT}_customer_invoices_generate`, {
+            ...(await w.onRecord(BUILT, job.id)),
+            shares: [{ lineId: price, upTo: '100' }],
+          })
+        ).capabilityResult as { documentId: string };
+        await w.edit(TYPES.invoice, bill.documentId, { document_date: day() });
+        await w.posted(`${TYPES.invoice}_action_issue`, bill.documentId);
+        const shown = await w.page(BUILT, job.id);
+        // Posted, ordered, together; then billed and its one margin.
+        assert.match(
+          shown,
+          /Posted cost Ordered, not billed Posted and ordered together CAD 135\.00 120\.00 255\.00/u,
+        );
+        assert.match(
+          shown,
+          /All cost Margin CAD 144\.00 135\.00 (?:0\.00 )?135\.00 9\.00/u,
+        );
+        assert.doesNotMatch(shown, /Margin after labour|Invoiced less cost/u);
+        assert.doesNotMatch(
+          shown,
+          /-111\.00|24\.00|-120\.00/u,
+          'what is only ordered was taken off a margin',
+        );
+      },
+    ),
 );
