@@ -1,29 +1,59 @@
 # SMALL-GAPS-271 — Five small gaps of general blocks
 
-Status: IN PROGRESS (design; built part by part)
+Status: IN PROGRESS (built; controls and last runs under way)
 CI tier: pending full
-Branch `packet/SMALL-GAPS-271` from `origin/packet/BATCH-270` b07ff7aaa. PROOF-2 list: REPAIR S20, S3, S33 and MAKE 22, 41, 12.
+Branch `packet/SMALL-GAPS-271` from `origin/packet/BATCH-270` b07ff7aaa. PROOF-2 list: REPAIR S20, S3, S33 and MAKE 22, 41, 12. No question for the owner. No new right, role, ledger role, account or tax rule. All names and amounts are invented.
 
-## Design
-### 1. A list cut by a linked record (REPAIR S20)
-- **Exists:** a saved view keeps rows by a choice or stage of its OWN record or by "mine" (`customization/src/apply/list-view.ts` `resolveViewFilters`); the page, the tab counts, the CSV and a card on Today all read the view (`apps/web/src/list-declaration.ts` `declaredListArguments`, `apply/metric-card.ts`).
-- **Smallest:** a view may hold `linked`: a link shown as a column of the list, a choice or the stage of the record it names, one or more values, and "only" or "leave out". It is one more condition of the one statement (`module-runtime-interpreter.ts` `listSharedRecords`), so list, count, card and CSV cannot differ. A row whose link is empty is kept by "leave out" and dropped by "only".
-- **Who:** the link's own read decides, as for its name in the column, and the field must be one the linked list shows this person. Who may not read it gets the refusal of the view, never the uncut list. Calendar, Map and Board refuse such a view by name.
-- **Amounts:** 3 open tasks, one of a Draft job: view and count 2; the job is opened: 3; back to Draft: 2.
-### 2. "At least one of these" (REPAIR S3)
-- **Exists:** `compiler/src/formula-validation-examples.ts` multiplies every value of every field and cuts at 512 rows, so with four texts the first field is never empty and no refused example is found. Two and three optional texts pass today. With the record's name (always required) in the rule, no record can ever break it.
-- **Smallest:** when the first rows prove nothing, a second set is tried: all empty, all filled, then one and two fields changed from those. Designs that compile today keep their bytes. A rule that names a field which is always filled is refused in words that name the field.
-### 3. Clocked hours say what still runs (MAKE 22)
-- **Exists:** `platform.time_seconds_for_records` (0285) adds ended entries; the page says "Open clocks are not counted."
-- **Smallest:** one read function beside it (migration 0304), same arguments and same right, gives the running clocks and their seconds. The total stays 2.25 for sums and formulas; page and list read "2.25 · 0.50 running". Withheld with the total, whole.
-- **Amounts:** 1.50 + 0.75 = 2.25, 0.50 running; clocked out: 2.75 and nothing running.
-### 4. Work ordered outside counts from the order on (REPAIR S33)
-- **Exists:** the record's margin counts what is posted (`ledger_record_pl`); a bill line can name the record as its cost and the order line it is for (`ordered-for-cost.ts`).
-- **Smallest:** one declaration an owner adds, "Ordered cost": which order line, its link to the record (or to a line of it), its amount, and the order's stages that count. The page then shows, under the posted cost and never added to it without a name, "Ordered, not billed: 120.00" with each order. An issued bill line that names the order line and the record replaces it; a void brings it back. Nothing is posted.
-- **Who:** the reader's own reads of orders, bills and their lines; one that is missing: "not shown to you", no figure.
-- **Amounts:** cost 0.00, ordered 120.00, together 120.00; billed 135.00: 135.00, 0.00, 135.00; void: 0.00, 120.00, 120.00.
-- **Out:** goods kept in stock (they cost the record when taken); the difference of 18.00 or 12.00 as a line to bill.
-### 5. MAKE 41 and 12
-Read first; what is small is built, the rest is written here.
+## What a company can do now
+**1. A list cut by a linked record (S20).** In a saved view an owner ticks stages or choices of the record a row links to, and "only" or "leave out". The page, the number on the tab, the card on Today and the CSV ask one and the same condition (`linked-view-filter.ts`, `linkedFilterPredicate`). 3 open tasks, one of a Draft job: 2; the job is opened: 3; back to Draft: 2. A hire firm keeps the deliveries of monthly hires: 1 of 4. The approver reads what is left out, that a row without a link stays or goes, and who cannot open the view.
+**2. "At least one of these fields" (S3).** Customize offers it as a form, for 2 to 12 fields; the assistant can propose it. The compiler tries more example records only when its first ones prove nothing, so designs that compiled before keep their bytes. A rule that names a field which is always filled is refused by that field's name: "“Name” must always be filled in, so this rule would never refuse anything. Leave it out of the rule."
+**3. Clocked hours say what still runs (MAKE 22).** 1.50 + 0.75 = 2.25, and beside it 0.50 running, on the record, its line and the list; the assistant says it too. Sums, formulas and exports keep 2.25. Clocked out: 2.75 and no note.
+**4. Ordered work counts for its record (S33).** New change "Ordered cost" (`ordered-cost.ts`): an owner names the link, the amount and the stages of the order at which it counts. Real orders are placed in the tests:
 
-No new right, role, account or tax rule. Undo of 1, 2 and 4: take the view, rule or declaration off; nothing stored depends on it. A company that adds none of them sees nothing new, but for the words of 3.
+| Job | Posted cost | Ordered, not billed | Posted and ordered together |
+|---|---|---|---|
+| order in Draft | nothing is told as ordered | | |
+| order open, 120.00 | 0.00 | 120.00 | 120.00 |
+| bill of 135.00 drafted | 0.00 | 120.00 | 120.00 |
+| bill issued | 135.00 | 0.00 | 135.00 ("15.00 more") |
+| bill void | 0.00 | 120.00 | 120.00 |
+| bill of 110.00 issued | 110.00 | 0.00 | 110.00 ("10.00 less") |
+
+Second trade: an assembly with 80.50 and 19.50 ordered straight for it (100.00; the first billed: 80.50, 19.50, 100.00). Nothing is posted or stored; margins on the page stay what is posted.
+
+## Part 5, read and not built
+- **MAKE 41 (the finish makes the record of the one unit, with its serial number).** Not small. A finish posts stock; making a record of another type in the same press needs the right to add that type inside a posting, an undo that decides what becomes of the unit's own history, and the owner's word on when a unit is stock and when an asset. The number itself is kept with the stock today.
+- **MAKE 12 (cost by section of a work order).** Hours by section work today (hours on lines). Parts do not: a take posts its cost to the work order as a whole, and a section needs its own cost holder in the posting writer (`stock_books_write`). That is money in the ledger and a packet of its own, after COST-OBJECT-SOURCES-3.
+
+## Who sees what
+- View: needs the right to the linked list. Without it the view, its number and its card are not told, and the gateway refuses the question itself. Refused beside "own records only" of the linked type.
+- Running time: only with the total it stands beside (the database function asks the total's own function first).
+- Ordered: needs the lists of orders, bills and their lines, the item, and the posted cost. One missing, or only one's own of them: no figure, whether or not anything is ordered.
+- Real sign-in: "Ordered cost", and the linked part of a view, stay closed until their own review (0305). "At least one of these" is a rule like the others that may be opened.
+- Undo: delete the view, take the rule or the declaration off. Nothing stored depends on them.
+
+## What stages mean (lane rule J)
+No stage is judged by its place. A view and an ordered cost use only the stages the owner ticked; a bill counts by the draft and void stages its own posting names. Tested with one trade that ticked Closed and one that did not, with moves back to Draft, a cancelled order, and issue and void made by the posting.
+
+## Customer B
+Release bytes unchanged. Pins of the words moved; both texts compared. New, all offers: linked stages in "saved view" (2 lists), the change "Ordered cost" (no offer for them, their list is empty), the check "at least one". Nothing removed or reworded.
+
+## Gates
+GATES
+
+## Not verified, and limits
+- The full CI. Six architecture tests fail in this sandbox and on the untouched base alike (four need Docker, two a user that is not root).
+- Views go by stage or choice only, two conditions at most; Calendar, Map, Board and the assistant's own list reading do not offer such a view.
+- A bill for a part of an ordered line takes the whole line's place; the page shows the difference in words and drafts no line for it (the 18.00 and 12.00 of S33). Goods kept in stock are left out and counted in a note. The table of linked records shows posted cost only.
+- "At least one" does not take yes/no fields.
+
+## Test it yourself
+1. Customize, lists, save a view of the tasks; under Job tick Draft and "leave out". Go live, open the view: tasks of draft jobs are gone, and the tab shows the same number. Open one of those jobs: its tasks appear.
+2. Customize, rules, "At least one of these fields": serial, plate, colour, mark. Add a machine with none of them: refused in your words. With a plate: saved.
+3. Clock in on a task and open its job: the hours, and beside them how much still runs.
+4. Customize, "Ordered cost": the link from the order's line to the job, its amount, the stages Open and Received. Order grinding at 120.00 for a job, open the job; issue a bill of 135.00 for that line; void it.
+
+## For the joiner
+- Migrations 0304, 0305 and readers 227, 228 are provisional. 0305 states `staff_member_closed_part` again from 0302: one last text with all rows; three older controls (BATCH-266 one, BATCH-268 two) follow it.
+- `line-host.test.ts` and `surface-composition.ts` are shared with LOOSE-ENDS-271. The base's `db/schema.snapshot.json` was behind its own migrations; it is made again here.
+- PROOF-2: its refusal test for four texts now passes the compiler, and names "Name" where Name is in the rule; its "TODAY WRONG" notes for S20 and S33 hold until its shops add these parts; MAKE 22 reads the running time.
