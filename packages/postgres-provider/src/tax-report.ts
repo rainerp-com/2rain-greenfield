@@ -29,7 +29,7 @@ import {
  * The bills without an entry are counted in the same snapshot.
  */
 export const TAX_FIGURES = [
-  'sales',
+  'sold',
   'taxed',
   'untaxed',
   'collected',

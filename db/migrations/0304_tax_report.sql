@@ -135,7 +135,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   ), behind AS (
     -- The rows behind the one figure asked for.
     SELECT f.* FROM (
-      SELECT 'sales' AS figure,currency_code,NULL::text AS tax_id,NULL::uuid AS account_id,entry_number,day,document_entity_id AS source_type_id,record_id,reason AS reason_code,'bills' AS origin,net AS amount FROM sales
+      SELECT 'sold' AS figure,currency_code,NULL::text AS tax_id,NULL::uuid AS account_id,entry_number,day,document_entity_id AS source_type_id,record_id,reason AS reason_code,'bills' AS origin,net AS amount FROM sales
       UNION ALL SELECT 'taxed',currency_code,tax_id,NULL,entry_number,day,document_entity_id,record_id,reason,'bills',base FROM stored WHERE collects AND entry_id IS NOT NULL
       UNION ALL SELECT 'untaxed',s.currency_code,ask->>'tax',NULL,s.entry_number,s.day,s.document_entity_id,s.record_id,s.reason,'bills',
         s.net-coalesce((SELECT k.base FROM stored k WHERE (k.assessment_id,k.reason,k.tax_id)=(s.assessment_id,s.reason,ask->>'tax')),0) FROM sales s

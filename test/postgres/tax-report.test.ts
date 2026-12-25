@@ -95,7 +95,7 @@ test(
             const figures: [TaxReportFigure, string][] = [
               ...report.sales.map((r): [TaxReportFigure, string] => [
                 {
-                  figure: 'sales',
+                  figure: 'sold',
                   currency: r.currency,
                   tax: null,
                   account: null,

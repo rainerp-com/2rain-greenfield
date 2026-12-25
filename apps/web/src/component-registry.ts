@@ -10446,7 +10446,7 @@ export function taxReportBody(
   );
   const title =
     behind && report.behind
-      ? `${TAX_FIGURE_WORDS[behind.figure]}${account ? `: account ${account.code} ${account.label}` : behind.figure === 'sales' ? '' : `: ${tax ? taxReportName(tax) : (behind.tax ?? 'Tax not named')}`}`
+      ? `${TAX_FIGURE_WORDS[behind.figure]}${account ? `: account ${account.code} ${account.label}` : behind.figure === 'sold' ? '' : `: ${tax ? taxReportName(tax) : (behind.tax ?? 'Tax not named')}`}`
       : TAX_REPORT_TITLE;
   const tie = taxTieHtml(report, named);
   let body: string;
@@ -10500,7 +10500,7 @@ export function taxReportBody(
                   )
                   .join('')}</tbody></table></div>`
               : ''
-          }${sales ? `<table data-tax-table="sales"><tbody><tr><th scope="row">${TAX_FIGURE_WORDS.sales}</th>${amount(sales.net, { figure: 'sales', currency, tax: null, account: null })}</tr></tbody></table>` : ''}${
+          }${sales ? `<table data-tax-table="sales"><tbody><tr><th scope="row">${TAX_FIGURE_WORDS.sold}</th>${amount(sales.net, { figure: 'sold', currency, tax: null, account: null })}</tr></tbody></table>` : ''}${
             accounts.length
               ? `<h3>Compared with the books</h3><div class="print-table"><table data-tax-table="accounts"><thead><tr>${heads(['Account', ...TAX_ACCOUNT_COLUMNS.map((c) => TAX_FIGURE_WORDS[c]), 'Left over'], 1)}</tr></thead><tbody>${accounts
                   .map(

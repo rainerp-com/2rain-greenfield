@@ -18,7 +18,7 @@ export const TAX_REPORT_TITLE = 'Tax report';
 
 /** What each figure is, as its heading and as the title of its bills. */
 export const TAX_FIGURE_WORDS: Readonly<Record<TaxFigure, string>> = {
-  sales: 'All sales on these bills',
+  sold: 'All sales on these bills',
   taxed: 'Sales with this tax',
   untaxed: 'Sales without this tax',
   collected: 'Collected',
@@ -86,7 +86,7 @@ export function readTaxReportAsk(url: URL): TaxReportAsk | null {
     behind = {
       figure: figure as TaxFigure,
       currency,
-      tax: ofAccount || figure === 'sales' ? null : one('tax'),
+      tax: ofAccount || figure === 'sold' ? null : one('tax'),
       account,
     };
   }
