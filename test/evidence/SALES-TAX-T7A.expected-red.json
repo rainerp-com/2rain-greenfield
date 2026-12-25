@@ -92,7 +92,7 @@
     },
     {
       "name": "t7a-goods-unclaimed",
-      "claim": "Received goods are never billed with tax that is not claimed in full.",
+      "claim": "Received goods billed with tax that is not claimed in full are refused in words (without this check a second one still refuses, by a code).",
       "file": "db/migrations/0304_supplier_tax.sql",
       "original": "  IF FOUND THEN RAISE EXCEPTION 'billClaim.taxNotClaimed: %',unclaimed; END IF;\n",
       "replacement": "",
@@ -103,7 +103,7 @@
         {
           "file": "test/postgres/supplier-tax-goods.test.ts",
           "name": "tax that is not claimed in full waits for the accountant",
-          "expected": "TODO"
+          "expected": "billClaim\\.exactCostRequired"
         }
       ]
     },
