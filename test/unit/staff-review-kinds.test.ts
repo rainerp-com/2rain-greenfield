@@ -176,6 +176,35 @@ test('prices that differ wait for a name of their own in a price rule set, and w
     );
 });
 
+test('every field of the posting of a ready form has an answer: only months wait', () => {
+  // The kind is never opened alone; the ready forms' sets hold it by its kind.
+  const OPEN =
+    'allowedRoleIds costObjectLink creditsInvoiceRelationId defaultRoleId direction entity itemFieldId lineChoosesAccount lineEntityId lineRoleFieldId orderAccountRelationId orderUnitPriceFieldId quantityFieldId receiptComparison receiptLink ruleId shape side stockLines';
+  const names = new Set(
+    patchFieldNames()
+      .get('declareOpenItemPosting')!
+      .map((name) => name.split('=')[0]!),
+  );
+  const waits = (name: string) =>
+    partWaits(
+      {
+        kind: 'changeSet',
+        patches: [{ kind: 'declareOpenItemPosting', [name]: 'x' }],
+      },
+      openedKinds(['declareOpenItemPosting', name]),
+    );
+  assert.deepEqual(
+    [...names].filter(waits).sort(),
+    ['recognizeOverTime', 'spreadCosts'],
+    'income or costs over months are taken inside a set',
+  );
+  assert.deepEqual(
+    [...names].filter((name) => !waits(name)).sort(),
+    OPEN.split(' '),
+    'the posting has a field nobody ruled on',
+  );
+});
+
 test('the walk reads a second object that looks like the first and differs further down', () => {
   // The parts of a parsed schema that the walk reads.
   const schema = (def: object) => ({ _zod: { def } });

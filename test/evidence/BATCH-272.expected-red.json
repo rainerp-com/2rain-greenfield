@@ -35,6 +35,40 @@
           "expected": "a reversal does not mean what its entry meant"
         }
       ]
+    },
+    {
+      "name": "b272-income-months-open-in-sql",
+      "claim": "Rights: income over months waits for its own review in the real sign-in, and the database asks for itself.",
+      "file": "db/migrations/0307_income_over_months_waits.sql",
+      "original": "    OR jsonb_path_exists(change,'$.patches[*] ? (@.kind == \"declareOpenItemPosting\").recognizeOverTime')\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/staff-finished-goods-closed.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/staff-finished-goods-closed.test.ts",
+          "name": "finished goods are refused in words until the installer opens them by name, with a ruling",
+          "expected": "recognizeOverTime"
+        }
+      ]
+    },
+    {
+      "name": "b272-income-months-open-in-sign-in",
+      "claim": "Rights: the same in the worker.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "carries(one, 'recognizeOverTime')",
+      "replacement": "carries(one, 'recognizeOverTimeNever')",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "every field of the posting of a ready form has an answer: only months wait",
+          "expected": "income or costs over months are taken inside a set"
+        }
+      ]
     }
   ]
 }
