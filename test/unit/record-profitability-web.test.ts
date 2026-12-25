@@ -72,3 +72,18 @@ test('a report from before the profitability read renders only the months', () =
   };
   assert.equal(renderRecordProfitability(older), '');
 });
+
+test('a month of an invoice or bill line counts as that line, not as a journal', () => {
+  const posted = (kind: string) =>
+    renderRecordProfitability({
+      ...report,
+      sources: ['journal'],
+      partsNotIncluded: 0,
+      postings: [{ ...report.postings[0]!, kind }],
+    });
+  assert.match(
+    posted('recognition'),
+    /Margin counts journals and the invoice or bill lines that name this record\. Not in it: time recorded/u,
+  );
+  assert.match(posted('manual'), /Not in it: invoices, bills and time/u);
+});

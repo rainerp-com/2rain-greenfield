@@ -56,7 +56,7 @@
     {
       "name": "revrec-closed-period",
       "claim": "A recognition run and a recognition reversal never post into closed books: the one ledger writer (0155, not this packet) refuses an entry dated on or before closed-through, and neither adds a path around it. Without the writer's check the reversal's own writer call (dated the run's closed day) and a run dated in a closed month both commit; the reversal's named refusal (recognition.reversalPeriodClosed) is only the readable message in front of the writer.",
-      "file": "db/migrations/0272_ledger_entry_plans.sql",
+      "file": "db/migrations/0308_job_mark.sql",
       "original": "  IF period.closed_through IS NOT NULL AND entry_day <= period.closed_through THEN RAISE EXCEPTION 'ledger.closedBooks: %', period.closed_through; END IF;\n",
       "replacement": "  IF false AND period.closed_through IS NOT NULL AND entry_day <= period.closed_through THEN RAISE EXCEPTION 'ledger.closedBooks: %', period.closed_through; END IF;\n",
       "test": {
@@ -149,7 +149,7 @@
     {
       "name": "revrec-permission",
       "claim": "Only a person whose published role carries northstar.ledger:permission.recognition_run runs recognition. With the run checking another ledger permission (books_close) instead, a person without recognition_run runs it.",
-      "file": "db/migrations/0294_prepaid_costs.sql",
+      "file": "db/migrations/0308_job_mark.sql",
       "original": "      'northstar.ledger:permission.recognition_run') a;\n  IF policy_version IS DISTINCT FROM 'northstar.current-policy/' || locked THEN RAISE EXCEPTION 'ledger.stalePolicy'; END IF;\n  IF stored IS DISTINCT FROM (input->>'expectedRevision')::bigint THEN RAISE EXCEPTION 'ledger.staleRevision'; END IF;\n  IF day > ",
       "replacement": "      'northstar.ledger:permission.books_close') a;\n  IF policy_version IS DISTINCT FROM 'northstar.current-policy/' || locked THEN RAISE EXCEPTION 'ledger.stalePolicy'; END IF;\n  IF stored IS DISTINCT FROM (input->>'expectedRevision')::bigint THEN RAISE EXCEPTION 'ledger.staleRevision'; END IF;\n  IF day > ",
       "test": {
@@ -463,7 +463,7 @@
     {
       "name": "revrec-preview-changed",
       "claim": "A confirmation posts exactly the moves the person reviewed (the digest binds them). Without the digest comparison a credit note issued after the review is booked by a confirmation that never showed it.",
-      "file": "db/migrations/0294_prepaid_costs.sql",
+      "file": "db/migrations/0308_job_mark.sql",
       "original": "  IF plan->>'digest' IS DISTINCT FROM args->>'digest' THEN RAISE EXCEPTION 'recognition.previewChanged'; END IF;\n",
       "replacement": "",
       "test": {

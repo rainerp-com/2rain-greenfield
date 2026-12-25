@@ -5,7 +5,7 @@
     {
       "name": "entry-outside-the-plan",
       "claim": "In a transaction with a plan, an entry whose rows are not in it is refused. The mutant asks only the marker, so an entry of a series nobody locked is written.",
-      "file": "db/migrations/0272_ledger_entry_plans.sql",
+      "file": "db/migrations/0308_job_mark.sql",
       "original": "  IF NOT planned OR (planned IS NULL",
       "replacement": "  IF (planned IS NULL",
       "test": {
