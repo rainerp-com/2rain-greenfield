@@ -23,6 +23,7 @@ import {
 import type { TrustedRequestContext } from '@north-star/runtime';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import type { PairedPress } from '../../runtime/src/paired-press.js';
+import { billedOnlyLetGo, LET_GO_WAY_OUT } from './docgen-invoiced-guard.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
 import { orderedForBounds } from './ordered-for-facts.js';
 import {
@@ -865,6 +866,26 @@ export async function openPairedPress(
       ],
     );
     const billed = rows[0]?.billed;
+    // MONEY-ASKS-1: a void invoice is not voided again.
+    const sold = directBounds(view.projections.operation.payload).find(
+      ({ sendBack }) => sendBack?.operationId === operationId,
+    );
+    if (
+      billed === 'customer' &&
+      sold &&
+      (await withModuleRuntimeRole(client, () =>
+        billedOnlyLetGo(
+          client,
+          now.press.customerLines.map((recordId) => ({
+            entityId: sold.binding.host.lineEntity,
+            recordId,
+          })),
+        ),
+      ))
+    )
+      return refuseDelivery(
+        `A voided invoice left these goods of the customer of ${now.press.record} marked as not to be billed again, so the delivery cannot be taken back in one step. ${LET_GO_WAY_OUT} Nothing was changed.`,
+      );
     if (billed)
       return refuseDelivery(
         billed === 'customer'

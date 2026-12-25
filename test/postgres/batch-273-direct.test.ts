@@ -13,15 +13,25 @@ import pg from 'pg';
 import { pickListRead } from '../../packages/postgres-provider/src/pick-list-read.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { buyingPages } from '../helpers/buying-orders-pages.js';
-import { DIRECT, withDirect } from '../helpers/direct-delivery-designs.js';
 import {
+  CUSTOMER_BILL,
+  DIRECT,
+  directChange,
+  withBilledLines,
+  withDirect,
+} from '../helpers/direct-delivery-designs.js';
+import {
+  directBooks,
   directSteps,
   RECEIVE,
   refusal,
+  SEND_BACK,
 } from '../helpers/direct-delivery-world.js';
+import { billAgain, letGo } from '../helpers/let-go.js';
 import { PLANNING_DAYS, withoutPlan } from '../helpers/made-plan.js';
 import {
   changed,
+  companyDay,
   entity,
   JOB,
   ns,
@@ -29,6 +39,7 @@ import {
   orderingChange,
   relation,
 } from '../helpers/part-for-record-designs.js';
+import { withBills } from '../helpers/part-for-record-books.js';
 import {
   partForRecordService,
   partForRecordWorld,
@@ -343,6 +354,73 @@ test(
           assert.match(after.text, /Nothing is missing for the open orders/u);
         } finally {
           await w.close();
+        }
+      },
+      LINEAGE_INSTALL_VOLUME,
+    ),
+);
+
+test(
+  'BATCH-273: a delivery whose bill was voided as not to be billed again is taken back once its lines are due again',
+  { timeout: 900_000 },
+  () =>
+    withEphemeralPostgres(
+      'batch-273-undo',
+      async ({ connection, pool }) => {
+        const sold = withBilledLines();
+        const w = await partForRecordWorld(
+          withBills(changed(sold, directChange(sold))),
+          'batch-273-undo',
+          connection,
+          pool,
+        );
+        try {
+          await directBooks(w, pool);
+          const d = directSteps(w, pool, '50');
+          const item = await w.item('CRATE');
+          const job = await d.job('Job 1', [[item, '5', true]]);
+          const order = await w.order('Order 1', [
+            { item, quantity: '5', for: job.lines[0]!, rate: '20' },
+          ]);
+          const truck = await w.arrival('Truck 1', order.recordId, [
+            { item, quantity: '5', origin: order.lines[0]!, cost: '20' },
+          ]);
+          await d.confirm(RECEIVE, await d.review(RECEIVE, truck));
+          w.succeeded(
+            await w.press(
+              `${ns}operation.${JOB}_${CUSTOMER_BILL.replace('custom_', '')}_generate`,
+              {
+                recordId: job.recordId,
+                expectedRevision: (await w.world.read(JOB, job.recordId))
+                  .revision,
+              },
+            ),
+          );
+          const { rows } = await pool.query<{ id: string }>(
+            `SELECT record_id::text AS id FROM ${w.table(entity(CUSTOMER_BILL)).name} WHERE archived_at IS NULL`,
+          );
+          const bill = rows[0]!.id;
+          await d.change(CUSTOMER_BILL, bill, {
+            [`${ns}field.${CUSTOMER_BILL}_document_date`]: companyDay(),
+          });
+          await w.posted(`${ns}operation.${CUSTOMER_BILL}_action_issue`, bill);
+          const back = await w.sendBack(truck, [order.lines[0]!], ['5']);
+          const undo = async () =>
+            d.confirm(SEND_BACK, await d.review(SEND_BACK, back));
+          assert.match(await refusal(undo()), /Void that invoice first/u);
+          await letGo(w.world, CUSTOMER_BILL, bill);
+          const said = await refusal(undo());
+          assert.match(
+            said,
+            /A voided invoice left these goods of the customer of Job 1 marked as not to be billed again.*choose “Bill it again” first/u,
+            'the refusal asks to void an invoice that is void',
+          );
+          assert.doesNotMatch(said, /Void that invoice first/u);
+          await billAgain(w.world, CUSTOMER_BILL, bill);
+          assert.equal((await undo()).outcome, 'succeeded');
+          assert.equal(await d.cost(job.recordId), '0.00');
+        } finally {
+          await w.runtime.close();
         }
       },
       LINEAGE_INSTALL_VOLUME,

@@ -168,7 +168,19 @@ const allLetGo = async (
 ): Promise<boolean> =>
   lineIds.length > 0 &&
   (await letGoLines(client, lineIds)).size === new Set(lineIds).size;
-const LET_GO_WAY_OUT =
+/** The same of records: they are billed, and only by voided invoices that left
+ * them as not to be billed again. */
+export const billedOnlyLetGo = async (
+  client: PoolClient,
+  records: readonly { readonly entityId: string; readonly recordId: string }[],
+): Promise<boolean> => {
+  const issued: string[] = [];
+  for (const { entityId, recordId } of records)
+    for (const row of await invoicedLines(client, entityId, recordId))
+      if (row.issued) issued.push(row.line_id);
+  return allLetGo(client, issued);
+};
+export const LET_GO_WAY_OUT =
   'Open that invoice and choose “Bill it again” first, or leave this as it is.';
 
 /** LOOKUP-KEEP-1: whether a live invoice line, drafted or issued, was made
