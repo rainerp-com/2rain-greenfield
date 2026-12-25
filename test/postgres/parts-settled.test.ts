@@ -397,6 +397,26 @@ test('parts taken are billed or back, to the cent', { timeout: 900_000 }, (t) =>
             'accepted',
             'a job at an agreed price waits for parts that no button bills',
           );
+          // Credited in full, it is billed all the same: its button bills it
+          // no more, so Close does not send anybody there.
+          const back = await agreed('Order goodwill');
+          const all = (
+            (
+              await world.invoke(agreedPress, {
+                recordId: back.id,
+                expectedRevision: await revision(ORDER, back.id),
+                shares: [{ lineId: back.line, upTo: '100' }],
+              } as never)
+            ).capabilityResult as { documentId: string }
+          ).documentId;
+          await issue(all, '150');
+          const [line] = await billLines(all);
+          await confirm(issueCredit, await credit(all, line!.id, '150'));
+          assert.equal(
+            await move('close', back.id),
+            'accepted',
+            'sent to a button that bills nothing',
+          );
           const hourly = await order('Order hourly', [
             { quantity: '10', price: '18', total: '180', perSlip: '3' },
           ]);

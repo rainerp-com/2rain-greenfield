@@ -242,7 +242,8 @@ test('a move let go without a mark is told of, with a mark it is asked or refuse
   assert.deepEqual(told({}, 'agreed', 'closed'), [null, 'rest']);
   assert.deepEqual(
     told({ closed: 'success' }, 'agreed', 'closed'),
-    ['closes', null],
+    // Asked, or told where nothing at all is billed.
+    ['closes', 'closes'],
     'a marked end is not asked about',
   );
   const marked: Marks = { closed: 'success' };

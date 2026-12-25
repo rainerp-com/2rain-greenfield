@@ -128,20 +128,23 @@ export function billedMove(
 }
 
 /**
- * What a person reads before the yes to a move that is let go only because its
- * design does not say what it does. Nothing is refused or asked for it.
+ * What a person reads before the yes to a move that may be let go with
+ * something billed, or not billed yet. Nothing is refused or asked for it.
  *
  * - `rest`: into a stage in which no button bills the rest of an agreed price,
  *   or, for work billed by what belongs to it, one that only leads back;
- * - `stands`: to the first stage, with something issued.
+ * - `stands`: to the first stage, with something issued;
+ * - `closes`, where nothing at all is billed: then it is not asked;
+ * - `cancels`: something is billed on a record that only links to this one.
  */
 export function toldMove(
   book: StageBook,
   move: StageMove,
-): 'rest' | 'stands' | null {
+): 'rest' | 'stands' | 'closes' | 'cancels' | null {
   const { from, to } = move;
-  if (from === to || isCancelled(book, from) || billedMove(book, move))
-    return null;
+  if (from === to || isCancelled(book, from)) return null;
+  const known = billedMove(book, move);
+  if (known) return known === 'turnsBack' ? null : known;
   if (to === book.initial) return 'stands';
   const unbilled = book.agreed.length
     ? !book.agreed.some((stages) => !stages || stages.includes(to))
@@ -318,9 +321,17 @@ export const BILLED_STANDS = Object.freeze({
   restHidden:
     'A part of an agreed price is not billed yet. You may not see which.',
   /** Before the yes to a move that goes on with something issued. */
-  stays: (bills: readonly string[] | null): string => {
-    const which = bills === null ? 'an issued bill' : listed(bills);
-    return `${which.charAt(0).toUpperCase()}${which.slice(1)} ${bills !== null && bills.length > 1 ? 'stand' : 'stands'} on this record or on what belongs to it, and ${bills !== null && bills.length > 1 ? 'stay' : 'stays'} owed.`;
+  stays: (bills: readonly string[] | null, linked = false): string => {
+    const which =
+      bills === null
+        ? 'an issued bill'
+        : listed(
+            bills.length > 4
+              ? [...bills.slice(0, 3), `${String(bills.length - 3)} more`]
+              : bills,
+          );
+    const many = bills !== null && bills.length > 1;
+    return `${which.charAt(0).toUpperCase()}${which.slice(1)} ${many ? 'stand' : 'stands'} on ${linked ? 'records that link to this one' : 'this record or on what belongs to it'}, and ${many ? 'stay' : 'stays'} owed.`;
   },
   restAsk: 'Why will this never be billed?',
   restWithheld: (move: string): string =>

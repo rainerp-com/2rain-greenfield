@@ -316,7 +316,7 @@ test('the approver reads where nothing is billed, and when a later change starts
   );
   assert.match(
     said(to, refused),
-    /“Bill again” does not bill a “Orders” that is “Refused”: that is a cancelled record\./u,
+    /“Bill again” does not bill a “Orders” that is “Refused”: that is a cancelled record\. A draft made before stays, but can no longer be issued/u,
   );
   // Refused is marked as cancelling, not Blocked; a Blocked end says so.
   assert.doesNotMatch(said(to, refused), /marked Blocked/u);

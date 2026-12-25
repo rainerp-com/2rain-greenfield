@@ -169,7 +169,7 @@ export function billStageChanges(from: Definition, to: Definition): string[] {
     const stopped = cancelled.filter(({ id }) => !was(id)?.cancelled);
     if (stopped.length)
       said.push(
-        `${name} does not bill a ${type} that is ${quoted(stopped)}: that is a cancelled record. A draft made before stays, and what was issued stays billed.`,
+        `${name} does not bill a ${type} that is ${quoted(stopped)}: that is a cancelled record. A draft made before stays, but can no longer be issued, and what was issued stays billed.`,
         ...blockedWords(stopped),
       );
     const again = stages.filter((s) => !s.cancelled && was(s.id)?.cancelled);

@@ -74,6 +74,12 @@ test('ordinary work goes on', { timeout: 1_200_000 }, (t) =>
         await o.move(REPAIR, id, 'complete');
         await o.move(REPAIR, id, 'close');
         await o.move(LOANER, loaner, 'give_back');
+        // It is let go, and the bill that stays is named.
+        const [named] = await o.warned(LOANER, loaner, 'retire');
+        assert.match(
+          named ?? '',
+          /^Issued bill B-\S+ stands on records that link to this one, and stays owed\.$/u,
+        );
         for (const action of ['lend', 'give_back', 'retire'])
           assert.equal(
             await refused(o.move(LOANER, loaner, action)),
@@ -172,6 +178,77 @@ test('ordinary work goes on', { timeout: 1_200_000 }, (t) =>
           });
         });
         assert.equal(await o.state(REPAIR, one.id), 'closed');
+      },
+    );
+
+    await t.test(
+      'an agreed line of which nothing is billed is not billed yet either',
+      async () => {
+        /** Completed, with agreed lines, each billed up to its percent. */
+        const job = async (
+          name: string,
+          lines: readonly (readonly [string, string, string | null])[],
+        ) => {
+          const { id } = await o.repair(name, []);
+          const made: string[] = [];
+          for (const [k, [work, agreed]] of lines.entries())
+            made.push(
+              await o.create(
+                AGREED,
+                { line_number: String(k + 1), work, agreed },
+                { parent: id },
+              ),
+            );
+          await o.move(REPAIR, id, 'open');
+          for (const [k, [, , upTo]] of lines.entries())
+            if (upTo)
+              await o.issue(
+                (await o.billAgreed({ id, line: made[k] }, upTo)).documentId,
+              );
+          await o.move(REPAIR, id, 'complete');
+          return id;
+        };
+        const openOf = async (id: string) => {
+          const asked = await o.rest(REPAIR, id, 'close');
+          return asked.status === 'open'
+            ? asked.lines
+                .map((one) => `${one.left} of ${one.name}, ${one.percent} %`)
+                .sort()
+            : asked.status;
+        };
+        const two = await job('Two', [
+          ['North', '8000', '40'],
+          ['South', '2000', null],
+          ['Free of charge', '0', null],
+        ]);
+        assert.deepEqual(
+          await openOf(two),
+          ['CAD 2,000.00 of South, 0 %', 'CAD 4,800.00 of North, 40 %'],
+          '4,800.00 is named where 6,800.00 is open',
+        );
+        const asked = await o.rest(REPAIR, two, 'close');
+        await o.closed(REPAIR, two, 'close', {
+          seen: asked.status === 'open' ? asked.seen : '',
+          reason: 'The customer stopped',
+        });
+        const [kept] = (await o.keptRest(two)) as [{ rest: unknown[] }];
+        assert.equal(kept.rest.length, 2, 'the history keeps both');
+        const extra = await job('Extra', [
+          ['All', '150', '100'],
+          ['Extra', '32', null],
+        ]);
+        assert.deepEqual(await openOf(extra), ['CAD 32.00 of Extra, 0 %']);
+        assert.match(
+          await refused(o.move(REPAIR, extra, 'close')),
+          /Not billed yet: CAD 32\.00 of Extra \(0 % is billed\)/u,
+        );
+        // Nothing billed at all: told, and it closes as it always did.
+        const none = await job('None', [['All', '2000', null]]);
+        assert.equal(await openOf(none), 'none');
+        assert.deepEqual(await o.warned(REPAIR, none, 'close'), [
+          'Not billed yet: CAD 2,000.00 of All (0 % is billed).',
+        ]);
+        assert.equal(await refused(o.move(REPAIR, none, 'close')), 'done');
       },
     );
 

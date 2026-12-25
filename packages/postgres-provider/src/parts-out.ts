@@ -148,9 +148,10 @@ export async function partsOutFact({
     company,
   );
   // BILLED-STANDS-1: an agreed price covers them, and no button bills them
-  // beside it, but only once a part of that price is issued and stands: the
-  // rest of it is asked for by the move itself. Until then it is what is not
-  // billed yet. What waits on a slip is still asked.
+  // beside it, but only once a part of that price is issued: the rest of it is
+  // asked for by the move itself. Until then it is what is not billed yet. A
+  // share that was credited, or voided for good, keeps its claim: its button
+  // bills it no more, so it is billed. What waits on a slip is still asked.
   const scope = { client, storage: target, view, company };
   const agreed =
     condition.kind === 'partsBilled' && byLine.size
@@ -162,7 +163,7 @@ export async function partsOutFact({
       await billedLines(scope, [
         { entityId: agreed.entityId, ids: agreed.lineIds },
       ])
-    ).some((line) => line.share && line.stands);
+    ).some((line) => line.share);
   if (covered) byLine.clear();
   if (!byLine.size && !waiting.length) return null;
   const { figure, item } = partsReads(takeOperationId, factCatalogs(view));

@@ -396,7 +396,7 @@
       "name": "bst-agreed-price-only-typed",
       "claim": "Money: a price that was only typed covers nothing. Without it a job closes with 150.00 agreed and nothing billed, against the rule of its owner.",
       "file": "packages/postgres-provider/src/parts-out.ts",
-      "original": "    ).some((line) => line.share && line.stands);\n",
+      "original": "    ).some((line) => line.share);\n",
       "replacement": "    ).every((line) => line.lineId);\n",
       "test": {
         "files": ["test/postgres/parts-settled.test.ts"]
@@ -423,6 +423,23 @@
           "file": "test/postgres/billed-stands-free.test.ts",
           "name": "what an unmarked design lets go is said with the amount or the bill",
           "expected": "closed at 800.00 of 2,000.00 without a word"
+        }
+      ]
+    },
+    {
+      "name": "bst-nothing-billed-not-named",
+      "claim": "Money: an agreed line of which nothing is billed is named too: 6,800.00 is open, not 4,800.00.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "        if (settled.has(id)) continue;\n",
+      "replacement": "        if (id) continue;\n",
+      "test": {
+        "files": ["test/postgres/billed-stands-free.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands-free.test.ts",
+          "name": "an agreed line of which nothing is billed is not billed yet either",
+          "expected": "4,800.00 is named where 6,800.00 is open"
         }
       ]
     },
