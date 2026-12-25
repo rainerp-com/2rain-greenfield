@@ -3,6 +3,10 @@ import { ownerDatesInput } from './booking-dates.js';
 import { sendsWhereLaterIsBooked } from '../../canonical-model/src/record-hold.js';
 import { CompiledKeptRecords } from '../../canonical-model/src/kept-records.js';
 import {
+  BILLED_REST,
+  type BilledRestYes,
+} from '../../canonical-model/src/billed-moves.js';
+import {
   FIGURES_SEEN,
   letsThroughCredit,
 } from '../../canonical-model/src/credit-limit.js';
@@ -2255,6 +2259,8 @@ export class SemanticOperationGateway {
     describe?: DescribeStepDraft,
     /** DELIVER-UNIT-1: when its units really left or came back. */
     stated?: StatedMoment,
+    /** BILLED-STANDS-1: the yes to never billing the rest, as it was given. */
+    rest?: BilledRestYes,
   ): Promise<{
     readonly review: LinkedStepPreview;
     readonly input?: Record<string, ImmutableJsonValue>;
@@ -2276,6 +2282,7 @@ export class SemanticOperationGateway {
       false,
       describe,
       stated,
+      rest,
     );
     return reviewed.grant
       ? {
@@ -2301,6 +2308,7 @@ export class SemanticOperationGateway {
     named = false,
     describe?: DescribeStepDraft,
     stated?: StatedMoment,
+    rest?: BilledRestYes,
   ): Promise<{
     readonly review: LinkedStepPreview;
     readonly input?: Record<string, ImmutableJsonValue>;
@@ -2407,6 +2415,7 @@ export class SemanticOperationGateway {
       ...(moveArguments ? { arguments: moveArguments } : {}),
       ...(asked ? { ruleInputs: asked.inputs } : {}),
       ...(credit ? { [FIGURES_SEEN]: credit.seen } : {}),
+      ...(rest ? { [BILLED_REST]: { ...rest } } : {}),
       linkedSteps: told.linkedSteps!.map(
         (step) => ({ ...step }) as Record<string, ImmutableJsonValue>,
       ),
@@ -5793,6 +5802,10 @@ function assertClosedOperationArguments(
     ruledSteps(definition.effect.linkedSteps).length
   )
     admitted.add('ruleInputs');
+  // BILLED-STANDS-1: a yes to closing work billed in part. The state writer
+  // reads it only where something is not billed.
+  if (definition.effect.kind === 'transitionStateEffect')
+    admitted.add(BILLED_REST);
   // CREDIT-LIMIT-2: the figures the yes to let a record through was given to.
   if (letsThroughCredit(definition.effect)) admitted.add(FIGURES_SEEN);
   if (Object.keys(value).some((key) => !admitted.has(key))) {

@@ -72,6 +72,19 @@ import {
   readDueAsk,
   type DuePageGateway,
 } from './due-again.js';
+import {
+  BILLED_REST,
+  BILLED_STANDS,
+  REST_REASON_LENGTH,
+  billedRestYes,
+  type BilledRestYes,
+  type RestAsked,
+} from '../../../packages/canonical-model/src/billed-moves.js';
+import {
+  REST_REASON_FIELD,
+  REST_SEEN_FIELD,
+  restBeforeMove,
+} from './billed-rest.js';
 import { billedSoFar } from '../../../packages/canonical-model/src/bill-share.js';
 import type { CreditsWaiting } from '../../../packages/canonical-model/src/credits-waiting.js';
 import {
@@ -9957,6 +9970,32 @@ async function submitSurfaceRuntimeIntentInContext(
       .catch(() => null);
     return { step, declined };
   };
+  // BILLED-STANDS-1: a move that closes work billed in part asks first, on a
+  // page of its own; the answer goes along with the yes.
+  let restYes: BilledRestYes | undefined;
+  if (operation.transition && !submission.confirmationGrant) {
+    const rest = await restBeforeMove(
+      view,
+      gateways.unbilledLines,
+      operation.operationId,
+      submission.recordId,
+      legalEntitySelectionForSurface(
+        binding,
+        new URL(requestUrl, 'http://surface-runtime.local'),
+      )[0],
+    );
+    if (rest.status === 'open') {
+      restYes =
+        submission[REST_SEEN_FIELD] === rest.seen
+          ? (typedRestOf(submission) ?? undefined)
+          : undefined;
+      if (!restYes)
+        return {
+          statusCode: 200,
+          html: restQuestion(operation.label, submission, requestUrl, rest),
+        };
+    }
+  }
   const showMoveReview = async (
     note?: string,
     moveArguments?: Readonly<
@@ -10000,6 +10039,7 @@ async function submitSurfaceRuntimeIntentInContext(
         moveArguments,
         drafts.describe,
         at,
+        restYes,
       );
     try {
       let prepared = await reviewAt(stated);
@@ -10564,6 +10604,7 @@ async function submitSurfaceRuntimeIntentInContext(
         );
       return operationDiagnostic('OPERATION_CONFIRMATION_REQUIRED', 422);
     }
+    restYes = billedRestYes(input[BILLED_REST]) ?? undefined;
     // DELIVER-UNIT-1: a time that is typed is never dropped: Confirm does what
     // was reviewed only when that is what the page still says.
     const asked = linked && unreviewedTime(submission, input.linkedSteps);
@@ -12488,6 +12529,10 @@ function operationInput(
     : {
         expectedRevision,
         recordId,
+        // BILLED-STANDS-1: why the rest will never be billed, with the yes.
+        ...(operation.transition && typedRestOf(submission)
+          ? { [BILLED_REST]: { ...typedRestOf(submission)! } }
+          : {}),
         // CREDIT-LIMIT-2: the figures the page showed go along with the yes.
         ...(operation.transition &&
         typeof submission[FIGURES_SEEN] === 'string' &&
@@ -18817,6 +18862,32 @@ interface AskedTime {
 }
 
 /** What the page posted, without the time, a confirmation or an approval. */
+/** BILLED-STANDS-1: what a person said about the rest, as the page posted it. */
+const typedRestOf = (submission: SurfaceRuntimeSubmission) =>
+  billedRestYes({
+    seen: submission[REST_SEEN_FIELD],
+    reason: submission[REST_REASON_FIELD],
+  });
+function restQuestion(
+  label: string,
+  submission: SurfaceRuntimeSubmission,
+  requestUrl: string,
+  rest: Extract<RestAsked, { status: 'open' }>,
+): string {
+  const { pathname, search } = new URL(
+    requestUrl,
+    'http://surface-runtime.local',
+  );
+  const kept = Object.entries(submission)
+    .filter(([key]) => key !== REST_REASON_FIELD && key !== REST_SEEN_FIELD)
+    .map(
+      ([key, value]) =>
+        `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
+    )
+    .join('');
+  return `<main data-billed-rest><h1>${escapeHtml(label)}</h1><p>${escapeHtml(BILLED_STANDS.rest(rest.lines))}</p><p>Bill the rest first, or say why it never will be. The reason is kept with your name.</p><form method="post" action="${escapeHtml(pathname + search)}">${kept}<input type="hidden" name="${REST_SEEN_FIELD}" value="${escapeHtml(rest.seen)}"><label class="field">${escapeHtml(BILLED_STANDS.restAsk)}<input type="text" name="${REST_REASON_FIELD}" maxlength="${String(REST_REASON_LENGTH)}" required value="${escapeHtml(submission[REST_REASON_FIELD] ?? '')}"></label><button type="submit">Go on</button></form></main>`;
+}
+
 const withoutStatedTime = (submission: SurfaceRuntimeSubmission) =>
   Object.fromEntries(
     Object.entries(submission).filter(

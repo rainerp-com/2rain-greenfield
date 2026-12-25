@@ -82,7 +82,7 @@ import {
   returnedQuantity,
 } from './return-credit-plan.js';
 import { BILLED_STANDS } from '../../canonical-model/src/billed-moves.js';
-import { billListsOf, laterSharesStand, workGone } from './billed-stands.js';
+import { voidReadsOf, laterSharesStand, workGone } from './billed-stands.js';
 import { linesOfMovedTime } from './corrected-time-plan.js';
 import {
   lockUnusedTimeRecord,
@@ -1168,7 +1168,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               request.view,
               this.context.queryGateway,
               prepared.company,
-              billListsOf(request.view),
+              voidReadsOf(request.view, this.#storage.target),
             )
           : isOpenItemIssueApply(binding)
             ? await this.#unusedTold(

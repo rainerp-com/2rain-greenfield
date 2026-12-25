@@ -5,6 +5,9 @@ import test from 'node:test';
 import {
   BILLED_STANDS,
   billedMove,
+  billedRestYes,
+  restKept,
+  restKeptWords,
   restsOn,
   type StageBook,
 } from '../../packages/canonical-model/src/billed-moves.js';
@@ -136,14 +139,45 @@ test('the words name the bill and the way out', () => {
     BILLED_STANDS.refused('Cancel', 'stands', ['issued bill B-1']),
     '“Cancel” cannot go ahead: issued bill B-1 stands on this record or on what belongs to it. To go on, void it first, or credit it in full. Nothing was changed.',
   );
+  const rest = [
+    { name: 'North', percent: '40', left: 'CAD 1,200.00' },
+    { name: 'South', percent: '10', left: 'CAD 90.00' },
+  ];
   assert.equal(
-    BILLED_STANDS.refused('Close', { percent: '40' }, [
-      'issued bill B-1',
-      'issued bill B-2',
-    ]),
-    '“Close” cannot go ahead: only 40 % of an agreed price is billed, on issued bill B-1 and issued bill B-2. Bill the rest first. To drop it instead, void them first, or credit them in full. Nothing was changed.',
+    BILLED_STANDS.rest(rest),
+    'Not billed yet: CAD 1,200.00 of North (40 % is billed) and CAD 90.00 of South (10 % is billed).',
+  );
+  assert.match(
+    BILLED_STANDS.laterShares(['House', 'Barn'], ['issued bill B-2']),
+    /agreed price of House and Barn is billed on issued bill B-2.*void that one/u,
   );
   const hidden = BILLED_STANDS.refused('Cancel', { behind: 'sections' }, null);
   assert.doesNotMatch(hidden, /B-/u);
   assert.match(hidden, /Ask|ask someone who may open bills/u);
+});
+
+test('a yes to the rest needs its figures and a reason', () => {
+  assert.deepEqual(billedRestYes({ seen: 'a', reason: ' Stopped ' }), {
+    seen: 'a',
+    reason: 'Stopped',
+  });
+  for (const no of [
+    null,
+    'a',
+    {},
+    { seen: 'a', reason: ' ' },
+    { reason: 'Stopped' },
+    { seen: 'a', reason: 'x'.repeat(201) },
+    { seen: 'a', reason: 'Stopped', more: 1 },
+  ])
+    assert.equal(billedRestYes(no), null, JSON.stringify(no));
+  const kept = restKept(
+    [{ name: 'North', percent: '40', left: 'CAD 1,200.00' }],
+    'Stopped',
+  );
+  assert.equal(
+    restKeptWords(kept),
+    'A part of an agreed price will never be billed: Stopped',
+  );
+  assert.doesNotMatch(restKeptWords('broken'), /broken/u);
 });

@@ -149,18 +149,71 @@ test('work that is billed stands', { timeout: 1_200_000 }, (t) =>
     );
 
     await t.test(
-      'a section at 40 % is not closed, one at 100 % is',
+      'a section at 40 % is closed only with a yes that names the rest',
       async () => {
         const one = await working('Close');
-        const bill = await billed(one.section, '40');
+        await billed(one.section, '40');
         await o.move(SECTION, one.section.id, 'finish');
         const said = await refused(
           o.move(SECTION, one.section.id, 'all_billed'),
         );
-        assert.notEqual(said, 'done', 'a section at 40 % was closed');
-        assert.match(said, /40 %/u);
-        await names(said, bill);
-        await billed(one.section, '100');
+        assert.notEqual(said, 'done', 'a section at 40 % was closed unasked');
+        assert.match(
+          said,
+          /Not billed yet: CAD 4,800\.00 of Close North \(40 % is billed\)\./u,
+        );
+        assert.match(said, /say there why it will never be billed/u);
+        const asked = await o.rest(SECTION, one.section.id, 'all_billed');
+        assert.equal(asked.status, 'open');
+        // A yes to other figures is no yes, and one without a reason neither.
+        for (const [seen, reason] of [
+          ['another', 'The customer stopped'],
+          [asked.status === 'open' ? asked.seen : '', ' '],
+        ] as const)
+          assert.notEqual(
+            await refused(
+              o.closed(SECTION, one.section.id, 'all_billed', { seen, reason }),
+            ),
+            'done',
+            'closed without a yes to these figures',
+          );
+        const yes = {
+          seen: asked.status === 'open' ? asked.seen : '',
+          reason: 'The customer stopped',
+        };
+        // Only a page shows the figures a yes is given to.
+        assert.notEqual(
+          await refused(
+            o.closed(SECTION, one.section.id, 'all_billed', yes, 'AGENT'),
+          ),
+          'done',
+          'closed by a channel that shows no figures',
+        );
+        await o.closed(SECTION, one.section.id, 'all_billed', yes);
+        assert.deepEqual(await o.keptRest(one.section.id), [
+          {
+            rest: [
+              { name: 'Close North', percent: '40', left: 'CAD 4,800.00' },
+            ],
+            reason: 'The customer stopped',
+          },
+        ]);
+        // The project asks the same, and nothing is credited.
+        assert.match(
+          await refused(o.move(DEAL, one.deal, 'close')),
+          /CAD 4,800\.00 of Close North/u,
+        );
+        const whole = await o.rest(DEAL, one.deal, 'close');
+        assert.equal(whole.status, 'open');
+        await o.closed(DEAL, one.deal, 'close', {
+          seen: whole.status === 'open' ? whole.seen : '',
+          reason: 'The customer stopped',
+        });
+        // Undo: opened again, and the rest can be billed after all.
+        await o.move(DEAL, one.deal, 'reopen');
+        await o.move(SECTION, one.section.id, 'bill_again');
+        const last = await billed(one.section, '100');
+        assert.equal(await o.total(last), '4800.00');
         assert.equal(
           await refused(o.move(SECTION, one.section.id, 'all_billed')),
           'done',
@@ -210,6 +263,7 @@ test('work that is billed stands', { timeout: 1_200_000 }, (t) =>
       ]);
       const said = await o.voidSaid(bills[0]!);
       assert.notEqual(said, 'done', '33.00 was taken back before 34.00');
+      assert.match(said, /agreed price of Cents All /u);
       for (const later of [bills[1]!, bills[2]!])
         assert.ok(said.includes(await o.number(later)), said);
       for (const bill of [bills[2]!, bills[1]!, bills[0]!])
@@ -237,7 +291,20 @@ test('work that is billed stands', { timeout: 1_200_000 }, (t) =>
             'work was billed beside its agreed price',
           );
           assert.match(said, /agreed price/u);
+          assert.match(said, /a line of its own .* “Bill agreed price”/u);
         }
+        // An extra, as the refusal says: a line of its own, 32.00.
+        const extra = await o.create(
+          AGREED,
+          { line_number: '2', work: 'Half an hour more', agreed: '32' },
+          { parent: one.id },
+        );
+        const more = await o.issue(
+          (await o.billAgreed({ id: one.id, line: extra }, '100')).documentId,
+        );
+        assert.equal(await o.total(more), '32.00');
+        assert.equal(await o.voided(BILL, more), 'succeeded');
+        assert.equal(await o.archive(AGREED, extra), 'succeeded');
         // Undo: void, the agreed price off, and the real work is billed.
         assert.equal(await o.voided(BILL, first), 'succeeded');
         assert.equal(await o.archive(AGREED, one.line!), 'succeeded');

@@ -270,6 +270,7 @@ import {
   stockDifferenceRefusal,
   type StockDifferencesGateway,
 } from './stock-difference.js';
+import { offerRestBox, restProblems, typedRest } from './billed-rest.js';
 import { offerShareBoxes, shareProblems, typedShares } from './share-boxes.js';
 import { LINE_STOCK_QUANTITIES } from '../../../packages/canonical-model/src/line-stock.js';
 import {
@@ -5657,6 +5658,13 @@ async function submitTaskStage(
         scope,
         data.record,
       )) ??
+      (await offerRestBox(
+        view,
+        gateways.unbilledLines,
+        action,
+        scope,
+        data.record,
+      )) ??
       (await offerTakeQuantities(
         view,
         gateways,
@@ -6549,6 +6557,7 @@ async function submitTaskStage(
         rowsError = `Enter at most ${String(MAXIMUM_TASK_ROWS)} lines at a time.`;
     }
     for (const [inputId, problem] of [
+      ...restProblems(current.action, collected),
       ...(await takeQuantityProblems(
         view,
         gateways,
@@ -7308,6 +7317,7 @@ async function submitTaskStage(
       if (quantities) object[LINE_STOCK_QUANTITIES] = quantities;
       Object.assign(object, putBackAnswers(current.action, values));
       Object.assign(object, typedShares(current.action, values));
+      Object.assign(object, typedRest(current.action, values));
       Object.assign(object, current.prepared?.stepCarries);
       return object;
     };

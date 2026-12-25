@@ -3,10 +3,13 @@
  * `billed-stands-fixture.ts`, by the operations their pages press.
  */
 import { AGREED, COSTS, CREDIT, REPAIR } from './billed-stands-fixture.js';
-import type { Json } from './proof-names.js';
+import { COMPANY } from '../agent/agent-world.js';
+import { entity, type Json } from './proof-names.js';
 import { BILL } from './proof2-make-contract.js';
 import { day, office, refused } from './proof2-make-deal.js';
 import type { MakeWorld } from './proof2-make-open.js';
+
+const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };
 
 export async function standsWorld(w: MakeWorld) {
   await w.books();
@@ -88,6 +91,55 @@ export async function standsWorld(w: MakeWorld) {
       () => 'done',
       (error: Error & { sentence?: string }) => error.sentence ?? error.message,
     );
+  const effectOf = (type: string, action: string) =>
+    (
+      w.authored.stateMachines as {
+        entity: { targetId: string };
+        transitions: {
+          transitionId: string;
+          fromState: { targetId: string };
+          toState: { targetId: string };
+        }[];
+      }[]
+    )
+      .filter((one) => one.entity.targetId === entity(type))
+      .flatMap((one) => one.transitions)
+      .find(({ transitionId }) => transitionId.endsWith(`_${action}`))!;
+  /** What the page asks before this move. */
+  const rest = (type: string, id: string, action: string) =>
+    w.app.runtime.entry.run(manager, (view) => {
+      const { fromState, toState } = effectOf(type, action);
+      return w.app.runtime.unbilledLines.rest(
+        view,
+        COMPANY,
+        { entityId: entity(type), recordId: id },
+        { from: fromState.targetId, to: toState.targetId, cancels: false },
+      );
+    });
+  /** The move with the answer a page sends along with the yes. */
+  const closed = async (
+    type: string,
+    id: string,
+    action: string,
+    yes: { readonly seen: string; readonly reason: string },
+    channel: 'UI' | 'AGENT' = 'UI',
+  ) =>
+    w.world.invoke(
+      `${type}_action_${action}`,
+      { ...(await w.onRecord(type, id)), billedRest: yes } as never,
+      { channel } as never,
+    );
+  /** What the record's own history keeps of it. */
+  const keptRest = async (id: string) =>
+    (
+      await w.pool.query<{ kept: string }>(
+        `SELECT c#>>'{newState,value}' AS kept
+           FROM platform.trust_business_change_documents d
+          CROSS JOIN LATERAL jsonb_array_elements(d.changes) c
+          WHERE d.record_id=$1 AND c->>'fieldId'='billedRest'`,
+        [id],
+      )
+    ).rows.map(({ kept }) => JSON.parse(kept) as unknown);
   /** A credit note for one line of a bill, issued. */
   const credit = async (bill: string, amount: string) => {
     const [line] = await w.linesOf(`${BILL}_lines`, bill);
@@ -116,6 +168,9 @@ export async function standsWorld(w: MakeWorld) {
     number,
     credit,
     voidSaid,
+    rest,
+    closed,
+    keptRest,
   };
 }
 export type StandsWorld = Awaited<ReturnType<typeof standsWorld>>;

@@ -8,6 +8,10 @@
  * beside its record (a posting, a step, a cost) is named by the action alone,
  * never by its figures: those stand in sections with rights of their own.
  */
+import {
+  BILLED_REST_KEPT,
+  restKeptWords,
+} from '../../canonical-model/src/billed-moves.js';
 import type { Pool, PoolClient } from 'pg';
 import {
   PROJECTION_FAMILY_IDS,
@@ -292,6 +296,15 @@ export function changesFrom(input: {
         rows.push({
           ...base(own),
           what: { kind: newState.value === true ? 'archived' : 'restored' },
+        });
+        continue;
+      }
+      // BILLED-STANDS-1: why the rest of an agreed price is never billed. The
+      // amounts are money of its lines, so the reason alone is told here.
+      if (audit === BILLED_REST_KEPT) {
+        rows.push({
+          ...base(own),
+          what: { kind: 'action', label: restKeptWords(newState.value) },
         });
         continue;
       }

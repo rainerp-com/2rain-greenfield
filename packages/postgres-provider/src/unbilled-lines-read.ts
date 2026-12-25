@@ -42,7 +42,8 @@ import {
   sharesOf,
   type LineShares,
 } from './billed-shares-read.js';
-import { agreedPriceOf } from './billed-stands.js';
+import type { RestAsked } from '../../canonical-model/src/billed-moves.js';
+import { agreedPriceOf, restAsked } from './billed-stands.js';
 import { billKeyPrefix } from './docgen-bill.js';
 import { takenCents, takenSource, type TakenUnit } from './docgen-taken.js';
 import {
@@ -737,6 +738,32 @@ export function unbilledLinesRead(
             2,
           )}`,
         };
+      } catch {
+        return { status: 'withheld' };
+      }
+    },
+
+    /** BILLED-STANDS-1: what is not billed of the agreed prices of a record
+     * that this move closes, or of what belongs to it. */
+    async rest(
+      view: RequestRuntimeView,
+      company: string,
+      record: RecordKey,
+      move: {
+        readonly from: string;
+        readonly to: string;
+        readonly cancels: boolean;
+      },
+    ): Promise<RestAsked> {
+      try {
+        const { asked, reads } = await reading(view, (client, storage) =>
+          withModuleRuntimeRole(client, () =>
+            restAsked({ client, storage, view, company }, record, move),
+          ),
+        );
+        return (await mayRead(view, company, reads))
+          ? asked
+          : { status: 'withheld' };
       } catch {
         return { status: 'withheld' };
       }
