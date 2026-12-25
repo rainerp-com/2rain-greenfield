@@ -1,6 +1,6 @@
 # CREDIT-LIMIT-2 — An action stops when the customer's credit limit is reached
 
-Status: BUILDING (code complete; gates and controls running)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/CREDIT-LIMIT-2` from `origin/main` 28e63b0b0. Critical: money and rights. Released from the hold by the owner on 24 December. Used by hire, fabrication, repair, wholesale; no trade word in the code.
 
@@ -50,7 +50,14 @@ Copy the closed list again from the last text on `main`; 0294 becomes 0306. Thes
 
 ## Not verified
 - Joining two customers with agreed work by running it; a let-through that also needs an approval; a real model; hosted CI.
-@@GATES@@
+- In this machine without Docker, seven older tests of the test lock and the container guard (`dependency-boundaries` 3, `test-lock-observability` 2, `repository-hygiene` 1, `release-activation` 1, which pauses a container) fail: `docker` is missing, or a file is meant to be unwritable and the lane runs as root. The three of the lock and hygiene files fail here on untouched `main` too. Hosted CI has to show all seven.
+
+## Gates (own runs, 24 and 25 December)
+- PostgreSQL, own files: `credit-limit` 6, `credit-limit-together` 11, `credit-limit-agreed` 8, `credit-limit-again` 10, `credit-limit-clicks` 5 (a real browser), all passed.
+- PostgreSQL, older files, all passed: `customer-credit`, `payables`, `guard-move`, `parts-settled`, `kept-records`, `booking-edges-moves`, `x3-guarded-moves`, `staff-open-kinds`, `staff-open-sets`, `booking-set-customize`, `customize-release-switch`, `tenant-isolation`, `migrations`; `release-activation` but for the one above.
+- Unit: the 189 files that touch the changed modules, 3,265 tests; three lists had to learn the new names and pass now, and the 69 files that touch the form ran again at the end (988 tests). Architecture: all files, but for the ones above.
+- 48 controls in `test/evidence/CREDIT-LIMIT-2.expected-red.json`: each was broken in a separate copy, went red for its own reason and was restored. Three controls of the closed list (BATCH-266, BATCH-268) point at 0294 now, because it holds the live text.
+- `check:app-release`, `check:demo-release`, `check:boundaries`, expected-red (6,858 entries), the schema picture, `regen-shared`, typecheck, eslint and prettier on the changed files: passed.
 
 ## Test it yourself
 1. Customize: add to your order type an action "Confirm over the limit" beside "Confirm", and an optional text "Why".
