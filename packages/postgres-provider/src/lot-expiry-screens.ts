@@ -138,7 +138,7 @@ export interface LotExpiryPage {
   } | null;
 }
 
-interface StockPartsShown {
+export interface StockPartsShown {
   readonly lotExpiry: boolean;
   readonly pickList: boolean;
   readonly owner: boolean;
