@@ -64,14 +64,17 @@ test(
         const rules = taxRules(hires);
 
         /** A dated draft of 28 days and the cover, for a hire at a place. */
-        const billed = async (place: string | null = 'Place 1') => {
+        const billed = async (
+          place: string | null = 'Place 1',
+          back: number | null = null,
+        ) => {
           const on = await hire(RULED_HIRES, AGREED, 90, party);
           if (place !== null)
             await rules.change(HIRE_TYPE, on.recordId, {
               [HANDED_OVER]: place,
             });
-          await on.out(null);
-          await on.elapsed(18 * DAY);
+          await on.out(back);
+          await on.elapsed(back === null ? 18 * DAY : back + DAY);
           await on.generate();
           const [line] = await on.lines();
           const { invoice } = line!;
@@ -491,7 +494,8 @@ test(
         await t.test(
           'a chosen code that cannot stay is named on the page of Generate charges: 140.00 instead of 100.00 is never silent',
           async () => {
-            const on = await billed('Place 2');
+            // Back after 20 days, so that the next press has nothing more to bill.
+            const on = await billed('Place 2', 20 * DAY);
             const rent = (await rules.drafted(on.bill))[1]!;
             await rules.change(`${INVOICE}_lines`, rent.id, {
               [lineField('kind_of_line')]: 'Fee',

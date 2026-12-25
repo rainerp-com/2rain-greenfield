@@ -19,11 +19,12 @@ Branch `packet/SALES-TAX-T4A` from `packet/BATCH-270` `50bda0f31` (T1, T2, T3A a
 - 28 days 1,000.00 (Rent: A and B) and 10 % = 100.00 (Fee: only A): A 110.00, B 40.00, in all 1,250.00. Entry: receivable 1,250.00; revenue 1,100.00; A 110.00; B 40.00. The void mirrors all four, also after the rule changed.
 - Rent changed to only A after drafting: refused with BOTH and ONLY-A; the new code typed: A 110.00, in all 1,210.00. No tax with a reason: 10.00, in all 1,110.00.
 
-## After the full review (REVISE at `248fa8f2c`), round 2
-1. **A reason is a person's own.** "Fill lines", a button's copy, an automatic step and an imported file are refused as writers of it; defaults were already. A fill never sets the invoice's place either, and a step never the place of a billed record. A kind may be filled or copied, as a button may write it.
-2. **A chosen code and its reason stay when the button drafts the line again**, also over a charge's fixed code: 1,000.00 with ONLY-A "Agreed in writing", drafted again as 1,100.00: 110.00, not 154.00. If the line is of another kind now, or was taken off, the page of the press names the code and the reason, before anybody issues.
-3. **The new field references are classed as frozen** in `posted-amounts.ts`. Ruling: the place field of an order freezes where the order's own type is posted, as its other money facts do.
-4. A code without a rate on the day, one no longer used and one not on the list are said on the draft, never shown as "No tax". The picker for words no longer offers the kind and the reason.
+## After the reviews (REVISE at `248fa8f2c`; REVISE, small, at `dff985212`)
+1. **A reason is a person's own.** "Fill lines", a button's copy, an automatic step and an imported file are refused as writers of it; defaults were already. A fill never sets the invoice's place, a step never the place of a billed record. A kind may be filled or copied, as a button may write it.
+2. **A chosen code and its reason stay when the button drafts the line again**, also over a charge's fixed code: 1,000.00 with ONLY-A "Agreed in writing", drafted again as 1,100.00: 110.00, not 154.00. They follow the charge when its days change too (a return put right), which the test found and no review had. A fixed code that a person cleared with a reason is not put back: 84.00, not 0.00.
+3. **Where they cannot stay, the page of the press names them**, before anybody issues: the line is of another kind now or was taken off. All four buttons that draft lines again go through one function; Generate charges now says it also when nothing else was dropped.
+4. **The new field references are classed as frozen** in `posted-amounts.ts`. Ruling: the place field of an order freezes by the order type's own posted state, never by its invoice's; a test shows both.
+5. A code without a rate on the day, one no longer used and one not on the list are said on the draft, never shown as "No tax". The picker for words no longer offers the kind and the reason. The sentence on what a step may not set names the place that decides a tax.
 
 ## Company B
 Its application, screens, offers, prompt and the approver's text have the same bytes. What moved in `company-rule-pins.json` is the assistant's description of the one shared change `declareDocumentTax`: a new optional `rules`, `kind` beside `code` in `lineCodes`, and one sentence on when to use them. Both texts were compared word for word.
@@ -39,6 +40,7 @@ Closed in the real sign-in: the change kind is never opened there, and neither t
 ## Known and left
 - **T4b:** clocked time, collected bills and the daily run cannot name a kind. On such an invoice their lines wait for a person to type it.
 - The assistant may type a code and a reason on a draft for the person it works for, as it may edit any draft field; the line's history shows who, and a person confirms Issue with both on the page. Not tested here.
+- A code typed over a charge's fixed one without a reason is kept on the first new draft and lost on the second. Issue stops at it in words, so no money is wrong.
 - An invoice type that already has a field named "Place" is refused by its name; rename that field first. The record types that say a place are chosen once, when the rules are turned on.
 - "Still missing" says nothing about rules. Credits with typed codes, supplier bills (T7A) and customers without tax (T5) have no rules.
 
