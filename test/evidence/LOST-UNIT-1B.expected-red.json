@@ -34,7 +34,7 @@
         {
           "file": "test/postgres/lost-unit.test.ts",
           "name": "no replacement price is refused with what to fill in; 0.00 is a price",
-          "expected": "has no Replacement price"
+          "expected": "Total CAD 525.00"
         }
       ]
     },
@@ -52,7 +52,7 @@
         {
           "file": "test/postgres/lost-unit.test.ts",
           "name": "a day to come, one before it went out and no day at all are refused in words",
-          "expected": "is still to come"
+          "expected": "The booking ends on"
         }
       ]
     },
@@ -106,7 +106,7 @@
         {
           "file": "test/postgres/lost-unit.test.ts",
           "name": "a price in another currency than the hire is refused in words",
-          "expected": "is in CAD and this record is in USD"
+          "expected": "Total USD"
         }
       ]
     },
@@ -142,7 +142,7 @@
         {
           "file": "test/postgres/lost-unit-bare.test.ts",
           "name": "rent billed past the loss is named with its invoice and amount, never netted; its credit stops the undo",
-          "expected": "The input did not match"
+          "expected": "is made void, dated today"
         }
       ]
     },
@@ -196,7 +196,7 @@
         {
           "file": "test/postgres/lost-unit-bare.test.ts",
           "name": "a unit in stock whose cost is not fully known is refused, with what is missing",
-          "expected": "is not fully known"
+          "expected": "The booking ends on"
         }
       ]
     },
