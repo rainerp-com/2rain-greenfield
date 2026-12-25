@@ -43,6 +43,8 @@ test(
         const tax = await salesTax(hires, books);
         const rules = taxRules(hires);
         const proofs = taxProofs(hires);
+        // The invoice and its credit together, then the rules on the invoice.
+        await change(TAX_ON);
         await change([RULES_ON]);
         await rules.enter('Rent', 'BOTH');
         await rules.enter('Fee', 'ONLY-A');
@@ -202,7 +204,7 @@ test(
           },
         );
       },
-      { more: [...TAX_ON, PLACE_FIELD] },
+      { more: [PLACE_FIELD] },
     );
   },
 );
