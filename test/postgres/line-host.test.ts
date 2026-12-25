@@ -248,44 +248,48 @@ test('SMALL-GAPS-271: hours that still run are said beside the total, of the lin
   assert.equal(await running('manager', JOB, job), undefined);
   await at.at(1);
   assert.equal((await w.clockIn(w.ana, TASK, weld)).state, 'open');
-  await at.at(30);
-  const shown = await read(w, 'manager', JOB, job);
-  assert.equal(shown.values[JOB_LINES], '2.25', 'a running clock was added');
-  const half = { clocks: 1, hours: '0.50' };
-  assert.deepEqual(
-    shown.running,
-    // "All hours" is worked out from the hours of the lines.
-    { [JOB_LINES]: half, [JOB_ALL]: null },
-    'the total left out a running clock without a word',
-  );
-  assert.deepEqual(await running('manager', TASK, weld), {
-    [TASK_HOURS]: half,
-  });
-  assert.equal(await running('manager', TASK, grind), undefined);
-  const restore = await withoutPermission(w, w.ben, ENTRIES_PERMISSION(TASK));
   try {
-    for (const [local, recordId] of [
-      [JOB, job],
-      [TASK, weld],
-    ] as const)
-      assert.equal(
-        await running('buyer', local, recordId),
-        undefined,
-        'a running clock was told to somebody who may not see the time',
-      );
-    // The database says nothing either, behind the first check.
+    await at.at(30);
+    const shown = await read(w, 'manager', JOB, job);
+    assert.equal(shown.values[JOB_LINES], '2.25', 'a running clock was added');
+    const half = { clocks: 1, hours: '0.50' };
     assert.deepEqual(
-      await runningRows(w, weld),
-      [],
-      'the database told a running clock to somebody without the right',
+      shown.running,
+      // "All hours" is worked out from the hours of the lines.
+      { [JOB_LINES]: half, [JOB_ALL]: null },
+      'the total left out a running clock without a word',
     );
+    assert.deepEqual(await running('manager', TASK, weld), {
+      [TASK_HOURS]: half,
+    });
+    assert.equal(await running('manager', TASK, grind), undefined);
+    const restore = await withoutPermission(w, w.ben, ENTRIES_PERMISSION(TASK));
+    try {
+      for (const [local, recordId] of [
+        [JOB, job],
+        [TASK, weld],
+      ] as const)
+        assert.equal(
+          await running('buyer', local, recordId),
+          undefined,
+          'a running clock was told to somebody who may not see the time',
+        );
+      // The database says nothing either, behind the first check.
+      assert.deepEqual(
+        await runningRows(w, weld),
+        [],
+        'the database told a running clock to somebody without the right',
+      );
+    } finally {
+      await restore();
+    }
+    assert.deepEqual(await runningRows(w, weld), [
+      { record: weld, clocks: '1', seconds: '1800' },
+    ]);
   } finally {
-    await restore();
+    // The tests share one world: nobody stays clocked in.
+    await w.settle();
   }
-  assert.deepEqual(await runningRows(w, weld), [
-    { record: weld, clocks: '1', seconds: '1800' },
-  ]);
-  await w.settle();
   const after = await read(w, 'manager', JOB, job);
   assert.equal(after.values[JOB_LINES], '2.75');
   assert.equal(after.running, undefined);
