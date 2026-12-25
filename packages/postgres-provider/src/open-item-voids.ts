@@ -73,7 +73,12 @@ export const BILL_AGAIN_FACTORY = documentPressFactory({
 /** The turn of the invoice's customer, before the invoice's row is locked, as
  * a void and an Issue take it. */
 async function inCustomersTurn(
-  { client, storage, view, company }: StandsScope & {
+  {
+    client,
+    storage,
+    view,
+    company,
+  }: StandsScope & {
     readonly view: RequestRuntimeView;
   },
   entityId: string,
