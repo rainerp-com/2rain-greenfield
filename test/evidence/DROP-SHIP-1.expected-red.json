@@ -88,7 +88,7 @@
         {
           "file": "test/postgres/direct-delivery-doors.test.ts",
           "name": "one order, one address",
-          "expected": "has one address"
+          "expected": "another record"
         }
       ]
     },
