@@ -1,27 +1,53 @@
 # MOVE-IN-1 — A running business moves over: open bills and opening stock at the start day
 
-Status: BUILDING (design pushed; code follows)
+Status: BUILDING (round 2 of the review built; gates and controls running)
 CI tier: pending full
-From `origin/packet/BATCH-270` 50bda0f31. Critical: money and stock. No new role, permission, ledger role, account or tax rule is needed. No STOP.
+From `origin/packet/BATCH-270` 50bda0f31. Critical: money and stock. Migration `0304_opening_stock.sql` (the join renumbers). No new role, permission, ledger role, account or tax rule; no reader rung. No STOP.
 
-## Design
-**What exists**
-- Posting of a carried bill: `platform.open_item_carry_in` (`db/migrations/0155_open_item_carry_in.sql:514`): one entry against `opening_balance`, dated the day before the books start; number unique for each company and type (for bills we owe: for each supplier); a void before the seal posts the mirror and frees the number.
-- Its declaration: `carryIn` on an open-item type (`packages/customization/src/open-item-role.ts:599`). No form offers it, and no executor runs it (`open-item-capability-executor.ts:657` refuses).
-- Opening stock: a count has the type "Opening inventory" (`packages/domain/src/app/order-entry.ts:855`), only a label. With stock in the books a count posts to Stock differences (`0299:969`), and the adjustment reason OPENING is refused (`stock-difference.ts:71`).
+## What a person sees
+- **Open bills.** The owner adds "Bring in open bills" to an invoice or bill type in Customize, and says which date is the due date (or a new field "Due date" is added). Its list then has "Open bills at the start day". Rows are typed or pasted from a spreadsheet: name, number, date, due date, amount left; one currency; the total of the old system if known. "Read the bills" checks every row and names what is wrong; nothing is entered unless the rows add up to that total. After Confirm each bill is an ordinary open record that ages, is paid and is credited like any other. The page then shows all that came in, and says whether receivables or payables hold the same on that day.
+- **Opening stock.** A stock count of the type "Opening inventory", with place, item, quantity, lot or serial. Post asks what one of each costs and shows the entry before the yes: Inventory against 3900, dated the day before the books start. The average cost starts from it. Reverse takes it back.
+- The page says that tax inside an opening bill is not worked out.
 
-**Smallest version**
-1. Customize: "Bring in open bills" on a record type that is an invoice or bill with a posting rule. Off until chosen, read in words by the approver.
-2. Its list then has "Open bills at the start day": rows typed or pasted (who, number, date, due date, amount left), one currency, and the total of the old system. Read: every row checked, the sum compared with that total. Confirm: each bill becomes an ordinary open record and one entry, in one transaction for each bill (the ledger allows one opening entry in a transaction). A refused row is named, the others stand, and the same form sent again adds nothing.
-3. The page shows what was brought in and what receivables or payables hold at that day: equal, or by how much not.
-4. Opening stock with stock in the books: a count of the type "Opening inventory" (place, item, quantity, lot or serial). Post asks what one of each line costs and shows the entry: debit Inventory, credit 3900, dated the day before the books start, movements at the end of that day. One new migration.
+## Worked amounts (brief's, clicked and through the database)
+Customers 1,200.00 + 300.00: receivable +1,500.00. Supplier 450.00: payable. 10 at 12.50: Inventory 125.00. 3900 = -1,500.00 + 450.00 - 125.00 = **-1,175.00**; assets 1,625.00 = debts 450.00 + equity 1,175.00. The balance sheet balances.
 
-**Who may see and do it.** The bills: who may issue that record type; names and amounts come through the person's own reads. The stock: who may post a count, and may read costs. The kind of change stays closed in the real sign-in (`staff-review-kinds.ts`); the stock part is closed under a word of its own, `openingStock`.
+## Who may, and what is closed
+Bills: who may issue that record type; others see no link and are refused. Stock: who may post a count; a cost is stated only by a person who may read costs. Both are closed in the real sign-in: `declareOpenItemCarryIn` waits for its own review, and opening stock opens by its own word, `openingStock`. Until then a count of that type does what it did before.
 
-**Worked amounts.** Customers 1,200.00 and 300.00: debit receivable, credit 3900 1,500.00. Supplier 450.00: debit 3900, credit payable. Stock 10 at 12.50: debit Inventory 125.00, credit 3900. 3900 = -1,500.00 + 450.00 - 125.00 = **-1,175.00**. Assets 1,625.00 = debts 450.00 + equity 1,175.00.
+## Rules
+- **The same number.** It is cleaned once, when the row is read: characters nobody sees go, every kind of space (a no-break one too), single or in a run, is one space, none at the ends. That is what is shown, compared and stored. Capitals do not matter. `INV 71`, `inv  71` are one bill; `INV-71` and `INV71` are two (nothing is guessed). For bills we owe the number counts for each supplier.
+- A row is refused in words: number there already (also twice in one paste), unknown name, two of one name (every page of the search is read; if it does not end, the row says so), a date that is not 2026-01-31, a date on or after the start, due before its date, nothing left, a negative amount (credits of the old system are not brought in here), an amount readable two ways (`1.200`).
+- Each bill is a record and an entry of its own, whole or not at all (the ledger allows one opening entry in a transaction). A refused one is named, the others stand; pasting all again is refused by name, so nothing comes in twice. At most 50 at one press.
+- **A wrong bill**: Void, while nothing is paid on it. It ends on the day of its mirror entry, so list, statement and account agree afterwards. Its number is free again.
+- **A workflow** that waits for such a document to become Open does NOT start for a bill brought in (it did; stopped, tested). One that waits for a new or changed record does start: the approver reads both.
+- **Opening stock** is refused once the item moved in the company, in words. Another opening count is not a movement: a second place, any order, two people at one moment; reversing one leaves the other. Undo is refused after a movement; the page says so at Confirm, not earlier.
+- **The 7 day limit on late stock** does not touch it: that limit is on a day a person types, and this day is the company's own, the day before its books start, however long ago. A closed month, a closed stock period or a sealed start still refuses. Every other stock document keeps the limit.
+- An adjustment with the reason Opening points to the count. Correcting a posted opening count is an ordinary count: its difference goes to Stock differences, today; to change the opening itself, Reverse and count again.
 
-**Refused in words.** A number already there (also twice in one paste), a date on or after the start, nothing left to pay, an unknown or double name, a sum that is not the old total. Stock: any other movement of that item in the company, a line without a cost, no right to costs, a second currency, a closed month.
+## The full review, round 1 (REVISE), and what changed
+B1 number cleaning (above). B2 a voided bill ends on its mirror's day (`opening_bills_taken_back`, `open-accounts.ts`; a payment that was on it for a while is open again on those days too). Points 1, 2, 4, 5, 7, 9, 10 of its list: done. For 9: 50 rows with 78-letter names send 59 KB; longer ones are told to split. Found by our own test meanwhile: a draft's page offered a bare "Carry in" button; it is gone.
+Left, by name: (3) the assistant's list still gives "notYetExecutable" as the reason it is not offered carry-in; it stays withheld, the word is old. (6) `1,200` is read as 1,200.00 and shown. (8) correction of an opening count, above. (11) a supplier's bill entered later the ordinary way under the same number is not recognised as the one brought in.
 
-**Undo.** A bill: Void, while nothing is applied to it; its number is free again. Stock: Reverse on the count, while no other movement of its items followed: the exact mirror, on the same day.
+## Customer B
+The company-rule pins moved by additions only: an empty list `openingBillsOffers`, and the schema and words of the new kind. Prompt and release digests are the same.
 
-**Stays out.** Tax inside an opening bill (the page says so); foreign rates; the seal of the start day; other opening balances (bank, loans); credits and prepayments brought in through the page; opening stock through an adjustment (it points to the count).
+## Controls (`test/evidence/MOVE-IN-1.expected-red.json`), each red and restored here
+Stock: `mi1-opening-after-movement`, `mi1-opening-undone-late`, `mi1-opening-other-place`, `mi1-opening-closed`, `mi1-opening-cost-right`, `mi1-opening-closed-books`. Bills: `mi1-bill-twice`, `mi1-bill-old-total`, `mi1-bill-unread-yes`, `mi1-bill-other-company`, `mi1-bill-heading-guess`, `mi1-bill-spaces`, `mi1-bill-void-day`, `mi1-bill-no-start`, `mi1-bill-second-page`.
+For the orchestrator to run: 24 older controls now point to 0304, where their function was stated again (COUNT-BOOKS-1, BUILDER-ISSUE-BOOKS-1, INV-BOOKS-RECEIVE, MERGE-RECORDS-1, ORDER-SHIPMENT-BOOKS-1, X22-S1B-RAILS, X9-RECEIVE-BOOKS-1).
+
+## Gates
+Running; written with the last commit.
+
+## For the join
+0304 states again, from 0299: `stock_check_fresh`, `stock_books_reconcile_movements`, `stock_book_difference`, `stock_finish_difference`, `stock_difference_read`. The writer is not restated: the undo of opening stock hands it the reversed lines. The schema snapshot on the base was stale, so ours also gains functions and columns of other packets.
+
+## Left out
+Tax inside an opening bill; foreign rates; closing the start day; other opening balances (bank, loans); credits and prepayments; adopting an existing record as carried. A credit note by lines cannot take a carried bill (it has no lines); one with a typed amount can.
+
+## Test it yourself
+1. Customize an invoice type with a posting rule: "Bring in open bills", approve, go live.
+2. Its list: "Open bills at the start day". Paste two rows of 1,200.00 and 300.00, total 1,500.00, Read, Confirm. "Who owes us" for that day shows 1,500.00.
+3. Paste the same rows again: both are refused by number. Void one and enter it again.
+4. As the installer: `staff open-kinds --ruling "my yes, today" openingStock`. Stock counts, New, type Opening inventory, 10 of an item, Post, cost 12.50: the dialog says 125.00 against 3900.
+5. Ship one, then Reverse the count: it is refused in words.

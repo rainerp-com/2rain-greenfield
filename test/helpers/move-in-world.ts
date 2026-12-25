@@ -100,6 +100,7 @@ export async function moveInWorld(
     );
     for (const [code, kind] of [
       ['1000', 'cash'],
+      ['1050', 'undeposited_funds'],
       ['1100', 'receivable'],
       ['2000', 'payable'],
       ['3900', 'opening_balance'],
@@ -152,6 +153,22 @@ export async function moveInWorld(
         )
       ).rows.map((r) => [r.code, Number(r.net)]),
     );
+  const without = async (
+    permissionId: string,
+    check: () => Promise<void>,
+  ): Promise<void> => {
+    const set = (to: string) =>
+      pool.query(
+        `UPDATE platform.current_policy_permission_grants SET revoked_at=${to} WHERE permission_id=$1`,
+        [permissionId],
+      );
+    assert.ok((await set('clock_timestamp()')).rowCount, permissionId);
+    try {
+      await check();
+    } finally {
+      await set('NULL');
+    }
+  };
   return {
     app,
     world,
@@ -204,8 +221,14 @@ export async function moveInWorld(
       actor?: string,
     ) =>
       answer(url(local), { ...formOf(review.html, 'enter'), ...change }, actor),
-    /** The right to issue one record type, taken from everybody meanwhile. */
-    async withoutIssue(local: string, check: () => Promise<void>) {
+    /** “Who owes us” as of today. */
+    owed: () =>
+      answer(
+        new URL(`/?openAccounts=receivable&company=${COMPANY}`, app.baseUrl),
+      ),
+    /** One right, taken from everybody meanwhile. */
+    without,
+    withoutIssue(local: string, check: () => Promise<void>) {
       const { permissionId } = (
         moveInDesign().authored.operations as {
           operationId: string;
@@ -217,17 +240,7 @@ export async function moveInWorld(
         .map((o) => ({
           permissionId: o.permission?.targetId ?? o.permissionId,
         }))[0]!;
-      const set = (to: string) =>
-        pool.query(
-          `UPDATE platform.current_policy_permission_grants SET revoked_at=${to} WHERE permission_id=$1`,
-          [permissionId],
-        );
-      assert.ok((await set('clock_timestamp()')).rowCount, permissionId);
-      try {
-        await check();
-      } finally {
-        await set('NULL');
-      }
+      return without(permissionId!, check);
     },
     close: () => app.close(),
   };

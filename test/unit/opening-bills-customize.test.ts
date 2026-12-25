@@ -156,7 +156,7 @@ test('rows too long for one press are said, not lost', () => {
 });
 
 test('a credit of the old system, and a list nobody read to its end', () => {
-  const said = (amount: string, found: readonly string[] | null) =>
+  const said = (amount: string, found: string[] | 'withheld' | 'unread') =>
     checkedBills(
       typedBills({
         billsCurrency: 'CAD',
@@ -168,7 +168,11 @@ test('a credit of the old system, and a list nobody read to its end', () => {
     ).problems.join();
   for (const amount of ['-300.00', '(300.00)', '−300'])
     assert.match(said(amount, ['a']), /less than nothing. A credit/u);
-  assert.match(said('300', null), /not read to its end/u);
+  assert.match(said('300', 'unread'), /not read to its end/u);
+  assert.match(
+    said('300', 'withheld'),
+    /may not see the names of customers.*Ask someone/u,
+  );
 });
 
 test('a number twice, a total that differs, too many rows', () => {

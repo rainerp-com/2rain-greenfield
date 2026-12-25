@@ -283,6 +283,10 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="submit" class="secondary-action">': 2,
   },
   'apps/web/src/surface-runtime.ts': {
+    // MOVE-IN-1: Read, Confirm and Change of "Open bills at the start day", its
+    // own page from a type's list; no step of a declared Task.
+    '<button class="primary-action">': 2,
+    '<button class="secondary-action">': 1,
     '<button>': 3,
     '<button name="everywhere" value="true">': 1,
     // BUILDER-UNAPPLY-FORM-1: one Release per verified applied row.
