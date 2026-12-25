@@ -1,4 +1,23 @@
 Verdict: ACCEPT
+da6cd62e3eb25723dfc3deca870f344aeee28aa3
+
+# Round 2 (25 December 2026): only 748233e41..da6cd62e3
+
+One commit, six files, only the limit and its words. All right.
+
+- **Value:** `'500000'` with `'60'`, once each in the shared block of `ci.yml`, `evidence.yml` and `main-evidence.yml`; no job overrides it.
+- **Test:** asks for exactly these values in all three. **Control:** its original text stands exactly once in `ci.yml`, and its test name and expected message match the renamed test.
+- **500,000 instead of 1,000,000 leaves no harmful gap.** The 13 slow checkouts I measured took 684 to 1,411 seconds. For about 211 MB that is 150,000 to 310,000 bytes a second on average, so all lie under the limit. A download just above it takes about 7 minutes. That can only push the longest jobs over their own time: a red, never a false green. No such download was seen; healthy ones averaged 3.7 million or more.
+- **What can still go wrong:** three crawling attempts in a row turn the job red after about 4 minutes. That is honest and quicker than before.
+- **Words:** the comment and the record are true. The speeds are averages worked out from the size and the time, not measured in the download itself.
+- **Reuse:** round 1's conditions now hold for the new head. The source must be the full run of da6cd62e3, green at its first attempt; no earlier run can serve, because `ci.yml` changed. Then only commits to `docs/execution/packets/*.md`, with main still at e0a729090.
+
+Not checked: no suite was run. That a cut download is fetched again is read from the action's source; the first "Operation too slow" in a log will show it.
+
+---
+Round 1, of 748233e41, kept below.
+
+Verdict: ACCEPT
 748233e4189c54ef7b3317fd5684233bc47cd783
 
 Read: the difference f633f3e1d..748233e41 outside docs/. Nothing here can turn a red job green, weaken a check or let anything wider than records skip the full run. **One warning: the download limit may not fire at all on the slow checkouts it was made for (part 2).**
