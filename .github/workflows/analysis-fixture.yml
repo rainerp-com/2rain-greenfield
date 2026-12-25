@@ -23,9 +23,44 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
+      # CHECKOUT-RETRY-1: a download that hangs is cut off and tried once more,
+      # from an empty folder; then the commit is proven. The limit is five times
+      # the slowest normal checkout (12 s for one commit, 67 s for the whole
+      # history). Each block stands here once; `*name` repeats it.
+      - &one-commit
+        name: Check out repository
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: &one-commit-inputs
           persist-credentials: false
+      - &empty-folder
+        name: Empty the folder after a failed checkout
+        if: steps.checkout.outcome != 'success'
+        env:
+          JOB: ${{ github.job }}
+        run: |
+          # A git process that outlived the cut would still write into the folder.
+          pkill -KILL -u "$(id -u)" '^git' || true
+          find "${GITHUB_WORKSPACE:?}" -mindepth 1 -delete
+          echo "Second checkout used: the first one of job \`$JOB\` failed or was cut off (CHECKOUT-RETRY-1)." >> "$GITHUB_STEP_SUMMARY"
+      - &one-commit-again
+        name: Check out repository again
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 2
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: *one-commit-inputs
+      - &prove-commit
+        name: Prove the commit checked out
+        env:
+          WANTED: ${{ github.sha }}
+        run: &prove-run |
+          head=$(git rev-parse HEAD)
+          if [[ "$head" != "$WANTED" ]]; then
+            echo "::error::The checkout stands on $head, not on $WANTED."
+            exit 1
+          fi
       - name: Provision a separate rootless daemon on this ephemeral runner
         run: |
           set -euxo pipefail
@@ -67,9 +102,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
+      - *one-commit
+      - *empty-folder
+      - *one-commit-again
+      - *prove-commit
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .node-version

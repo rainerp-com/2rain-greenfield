@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { expandWorkflowAnchors } from '../helpers/workflow-anchors.js';
 
 // RUN-FASTER-1, part 3: a broken build stops the run at once, any other red
 // lets the rest go on, and no red becomes green. Whether GitHub hands on the
 // output of a failed job is seen only on a real run (the packet record).
-const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
+const workflow = expandWorkflowAnchors(
+  readFileSync('.github/workflows/ci.yml', 'utf8'),
+);
 
 function job(id: string): string {
   const start = workflow.indexOf(`\n  ${id}:\n`);
@@ -44,9 +47,12 @@ const stop = /^ {4}if: (.+)$/mu.exec(job('fail-fast'))?.[1] ?? '';
 
 test('types and build run first in quality, right after the install', () => {
   assert.deepEqual(
-    steps.slice(0, 6).map(({ name }) => name),
+    steps.slice(0, 9).map(({ name }) => name),
     [
       'Check out repository',
+      'Empty the folder after a failed checkout',
+      'Check out repository again',
+      'Prove the commit checked out',
       'Set up pinned Node.js',
       'Enable Corepack',
       'Install frozen dependencies',
@@ -54,7 +60,11 @@ test('types and build run first in quality, right after the install', () => {
       'Build',
     ],
   );
-  assert.ok(steps.slice(0, 6).every(({ condition }) => !condition));
+  // Only the second checkout waits for a red (CHECKOUT-RETRY-1).
+  assert.deepEqual(
+    steps.slice(0, 9).flatMap(({ condition }, at) => (condition ? [at] : [])),
+    [1, 2],
+  );
 });
 
 test('only red types or a red build stop the run', () => {
@@ -86,7 +96,7 @@ test('only red types or a red build stop the run', () => {
 });
 
 test('after a good build every static check runs, whatever was red before it', () => {
-  const checks = steps.slice(6).filter(({ name }) => !/^Retain /u.test(name));
+  const checks = steps.slice(9).filter(({ name }) => !/^Retain /u.test(name));
   assert.deepEqual(
     checks.map(({ name }) => name),
     [
@@ -115,5 +125,13 @@ test('after a good build every static check runs, whatever was red before it', (
         name,
       );
   }
-  assert.doesNotMatch(workflow, /continue-on-error/u, 'a red step may pass');
+  // The one exception is a first checkout: checkout-retry.test.ts.
+  assert.doesNotMatch(
+    workflow.replaceAll(
+      /^ {8}id: checkout\n {8}timeout-minutes: \d\n {8}continue-on-error: true\n/gmu,
+      '',
+    ),
+    /continue-on-error/u,
+    'a red step may pass',
+  );
 });

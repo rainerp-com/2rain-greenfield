@@ -10,6 +10,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
+import { expandWorkflowAnchors } from '../helpers/workflow-anchors.js';
 
 /**
  * `.github/workflows/evidence.yml` runs two heavy local steps on GitHub's
@@ -49,7 +50,7 @@ test('the input pin sees the bracket form and a run line', () => {
 });
 
 test('the evidence workflow is label-gated, read-only and pinned', () => {
-  const workflow = readFileSync(workflowPath, 'utf8');
+  const workflow = expandWorkflowAnchors(readFileSync(workflowPath, 'utf8'));
 
   assert.match(
     workflow,
@@ -98,16 +99,20 @@ test('the evidence workflow is label-gated, read-only and pinned', () => {
       /uses: actions\/checkout@[0-9a-f]{40} # v4\n {8}with:\n {10}ref: (.+)\n/gu,
     ),
   ].map((match) => match[1]);
-  assert.deepEqual(checkouts, [
-    '${{ github.event.pull_request.head.sha || inputs.ref }}',
-    '${{ needs.select-controls.outputs.head_sha }}',
-    '${{ needs.select-controls.outputs.head_sha }}',
-    '${{ needs.select-controls.outputs.head_sha }}',
-    '${{ github.event.pull_request.head.sha }}',
-    '${{ inputs.ref }}',
-    '${{ inputs.ref }}',
-    '${{ needs.select-files.outputs.head_sha }}',
-  ]);
+  // Each stands twice: the checkout and its one retry (CHECKOUT-RETRY-1).
+  assert.deepEqual(
+    checkouts,
+    [
+      '${{ github.event.pull_request.head.sha || inputs.ref }}',
+      '${{ needs.select-controls.outputs.head_sha }}',
+      '${{ needs.select-controls.outputs.head_sha }}',
+      '${{ needs.select-controls.outputs.head_sha }}',
+      '${{ github.event.pull_request.head.sha }}',
+      '${{ inputs.ref }}',
+      '${{ inputs.ref }}',
+      '${{ needs.select-files.outputs.head_sha }}',
+    ].flatMap((ref) => [ref, ref]),
+  );
   assert.equal(
     checkouts.length,
     workflow.match(/uses: actions\/checkout@/gu)?.length,
@@ -149,7 +154,8 @@ test('the evidence workflow is label-gated, read-only and pinned', () => {
       "BASE_SHA: ${{ github.event.pull_request.base.sha || 'origin/main' }}",
     ),
   );
-  // A dispatch input appears only as a checkout's ref, inside the PR_BODY
+  // A dispatch input appears only as a checkout's ref (the first, its retry and
+  // the env of the proof), inside the PR_BODY
   // expression and in the two mode conditions: never in a `run:` block, a
   // `--base` or an `echo`.
   assert.deepEqual(
@@ -157,11 +163,17 @@ test('the evidence workflow is label-gated, read-only and pinned', () => {
     [
       "(github.event_name == 'workflow_dispatch' && inputs.mode == 'controls') ||",
       'ref',
+      'ref',
+      'WANTED',
       'PR_BODY',
       'if',
       'ref',
+      'ref',
+      'WANTED',
       'if',
       'ref',
+      'ref',
+      'WANTED',
       'FILES',
     ],
   );
@@ -649,7 +661,7 @@ test('a control counts only when the log shows its red and its restored green', 
 
 test('both workflows run the controls in two equal matrices and count them', () => {
   for (const path of [workflowPath, '.github/workflows/main-evidence.yml']) {
-    const workflow = readFileSync(path, 'utf8');
+    const workflow = expandWorkflowAnchors(readFileSync(path, 'utf8'));
     const body = (id: string) => {
       const job = workflowJob(workflow, id);
       return job.slice(job.indexOf('\n')).split('\n\n')[0]?.trimEnd();

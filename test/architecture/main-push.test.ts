@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
+import { expandWorkflowAnchors } from '../helpers/workflow-anchors.js';
 
 // MAIN-PUSH-1: the push-to-main CI reuses an exact-SHA full run, and a push to
 // main reproduces the expected-red controls its merge added or changed.
@@ -114,7 +115,9 @@ test('ci.yml wires the reuse through the select job and keeps scans on every pus
 });
 
 test('main-evidence.yml runs the changed controls on every push to main, read-only', () => {
-  const wf = readFileSync('.github/workflows/main-evidence.yml', 'utf8');
+  const wf = expandWorkflowAnchors(
+    readFileSync('.github/workflows/main-evidence.yml', 'utf8'),
+  );
   assert.match(wf, /^ {6}fail-fast: false\n {6}max-parallel: 8$/mu);
   assert.match(
     wf,

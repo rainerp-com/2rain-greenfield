@@ -92,12 +92,48 @@ jobs:
       count: ${{ steps.select.outputs.count }}
       head_sha: ${{ steps.resolve.outputs.head_sha }}
     steps:
+      # CHECKOUT-RETRY-1: a download that hangs is cut off and tried once more,
+      # from an empty folder; then the commit is proven. The limit is five times
+      # the slowest normal checkout (12 s for one commit, 67 s for the whole
+      # history). Each block stands here once; `*name` repeats it.
       - name: Check out the commit under test
+        id: checkout
+        timeout-minutes: 6
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
+        with: &select-inputs
           ref: ${{ github.event.pull_request.head.sha || inputs.ref }}
           fetch-depth: 0
           persist-credentials: false
+      - &empty-folder
+        name: Empty the folder after a failed checkout
+        if: steps.checkout.outcome != 'success'
+        env:
+          JOB: ${{ github.job }}
+        run: |
+          # A git process that outlived the cut would still write into the folder.
+          pkill -KILL -u "$(id -u)" '^git' || true
+          find "${GITHUB_WORKSPACE:?}" -mindepth 1 -delete
+          echo "Second checkout used: the first one of job \`$JOB\` failed or was cut off (CHECKOUT-RETRY-1)." >> "$GITHUB_STEP_SUMMARY"
+      - name: Check out the commit under test again
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 6
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: *select-inputs
+      - name: Prove the commit checked out
+        env:
+          WANTED: ${{ github.event.pull_request.head.sha || inputs.ref }}
+        run: &prove-run |
+          head=$(git rev-parse HEAD)
+          # A dispatch may name a branch or a tag instead of a commit.
+          if [[ ! "$WANTED" =~ ^[0-9a-f]{40}$ ]]; then
+            WANTED=$(git rev-parse --verify --quiet "refs/remotes/origin/${WANTED#refs/heads/}" ||
+              git rev-parse --verify --quiet "refs/tags/${WANTED#refs/tags/}^{commit}")
+          fi
+          if [[ "$head" != "$WANTED" ]]; then
+            echo "::error::The checkout stands on $head, not on $WANTED."
+            exit 1
+          fi
       # Resolved once, so every control job and every cited line names the same
       # commit even when `ref` was a branch that moves.
       - name: Resolve the commit under test
@@ -144,12 +180,28 @@ jobs:
       # Whole history for every control (CI-8): tests read it (`git show
       # SHA:file`, archived worktrees, readReportsPredecessor), and with one
       # commit they fail as "the mutated run executed no test".
-      - name: Check out the commit under test
+      - &tested-commit
+        name: Check out the commit under test
+        id: checkout
+        timeout-minutes: 6
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
+        with: &tested-commit-inputs
           ref: ${{ needs.select-controls.outputs.head_sha }}
           fetch-depth: 0
           persist-credentials: false
+      - *empty-folder
+      - &tested-commit-again
+        name: Check out the commit under test again
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 6
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: *tested-commit-inputs
+      - &prove-commit
+        name: Prove the commit checked out
+        env:
+          WANTED: ${{ needs.select-controls.outputs.head_sha }}
+        run: *prove-run
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -213,12 +265,10 @@ jobs:
       # Whole history for every control (CI-8): tests read it (`git show
       # SHA:file`, archived worktrees, readReportsPredecessor), and with one
       # commit they fail as "the mutated run executed no test".
-      - name: Check out the commit under test
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ needs.select-controls.outputs.head_sha }}
-          fetch-depth: 0
-          persist-credentials: false
+      - *tested-commit
+      - *empty-folder
+      - *tested-commit-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -270,10 +320,23 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Check out the commit under test
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
+        with: &tally-inputs
           ref: ${{ needs.select-controls.outputs.head_sha }}
           persist-credentials: false
+      - *empty-folder
+      - name: Check out the commit under test again
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 2
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: *tally-inputs
+      - name: Prove the commit checked out
+        env:
+          WANTED: ${{ needs.select-controls.outputs.head_sha }}
+        run: *prove-run
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -298,10 +361,23 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out the pull request head
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
+        with: &regen-inputs
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
+      - *empty-folder
+      - name: Check out the pull request head again
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 2
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: *regen-inputs
+      - name: Prove the commit checked out
+        env:
+          WANTED: ${{ github.event.pull_request.head.sha }}
+        run: *prove-run
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -353,11 +429,24 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out the commit under test
+        id: checkout
+        timeout-minutes: 6
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
+        with: &snapshot-inputs
           ref: ${{ inputs.ref }}
           fetch-depth: 0
           persist-credentials: false
+      - *empty-folder
+      - name: Check out the commit under test again
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 6
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: *snapshot-inputs
+      - name: Prove the commit checked out
+        env:
+          WANTED: ${{ inputs.ref }}
+        run: *prove-run
       # Resolved once, so the artifact and every printed line name one commit
       # even when `ref` was a branch that moves.
       - name: Resolve the commit under test
@@ -421,10 +510,23 @@ jobs:
       head_sha: ${{ steps.validate.outputs.head_sha }}
     steps:
       - name: Check out the commit under test
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
+        with: &select-files-inputs
           ref: ${{ inputs.ref }}
           persist-credentials: false
+      - *empty-folder
+      - name: Check out the commit under test again
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 2
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: *select-files-inputs
+      - name: Prove the commit checked out
+        env:
+          WANTED: ${{ inputs.ref }}
+        run: *prove-run
       # The input reaches the script through the environment only. Every path
       # must be a test TypeScript file or a browser spec that exists at the ref.
       - name: Refuse unrecognized or missing test paths
@@ -462,11 +564,24 @@ jobs:
         file: ${{ fromJSON(needs.select-files.outputs.files) }}
     steps:
       - name: Check out the commit under test
+        id: checkout
+        timeout-minutes: 6
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
+        with: &files-inputs
           ref: ${{ needs.select-files.outputs.head_sha }}
           fetch-depth: 0
           persist-credentials: false
+      - *empty-folder
+      - name: Check out the commit under test again
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 6
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: *files-inputs
+      - name: Prove the commit checked out
+        env:
+          WANTED: ${{ needs.select-files.outputs.head_sha }}
+        run: *prove-run
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:

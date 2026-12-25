@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "packet": "CHECKOUT-RETRY-1",
+  "entries": [
+    {
+      "name": "checkout-retry-no-limit",
+      "claim": "A checkout that hangs is cut off at its own limit.",
+      "file": ".github/workflows/ci.yml",
+      "original": "      - &one-commit\n        name: Check out repository\n        id: checkout\n        timeout-minutes: 2\n",
+      "replacement": "      - &one-commit\n        name: Check out repository\n        id: checkout\n",
+      "test": {
+        "files": ["test/architecture/checkout-retry.test.ts"],
+        "namePattern": "every checkout has a limit and one retry with the same inputs"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/checkout-retry.test.ts",
+          "name": "every checkout has a limit and one retry with the same inputs",
+          "expected": "no limit"
+        }
+      ]
+    },
+    {
+      "name": "checkout-retry-other-ref",
+      "claim": "The second checkout asks for the same ref with the same inputs.",
+      "file": ".github/workflows/ci.yml",
+      "original": "        with: *one-commit-inputs\n",
+      "replacement": "        with:\n          ref: ${{ github.sha }}\n",
+      "test": {
+        "files": ["test/architecture/checkout-retry.test.ts"],
+        "namePattern": "every checkout has a limit and one retry with the same inputs"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/checkout-retry.test.ts",
+          "name": "every checkout has a limit and one retry with the same inputs",
+          "expected": "retry with other inputs"
+        }
+      ]
+    },
+    {
+      "name": "checkout-retry-no-second",
+      "claim": "A first checkout that failed is followed by a second one.",
+      "file": ".github/workflows/ci.yml",
+      "original": "        with: *whole-history-inputs\n",
+      "replacement": "        with: *whole-history-inputs\n      - *whole-history-again\n",
+      "test": {
+        "files": ["test/architecture/checkout-retry.test.ts"],
+        "namePattern": "every checkout has a limit and one retry with the same inputs"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/checkout-retry.test.ts",
+          "name": "every checkout has a limit and one retry with the same inputs",
+          "expected": "a checkout stands alone"
+        }
+      ]
+    },
+    {
+      "name": "checkout-retry-no-proof",
+      "claim": "After the checkout every job proves its commit.",
+      "file": ".github/workflows/ci.yml",
+      "original": "        with: *whole-history-inputs\n      - *prove-commit\n",
+      "replacement": "        with: *whole-history-inputs\n",
+      "test": {
+        "files": ["test/architecture/checkout-retry.test.ts"],
+        "namePattern": "every job proves the commit it asked for, whichever checkout succeeded"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/checkout-retry.test.ts",
+          "name": "every job proves the commit it asked for, whichever checkout succeeded",
+          "expected": "no proof"
+        }
+      ]
+    },
+    {
+      "name": "checkout-retry-proof-accepts-any",
+      "claim": "The proof refuses a commit that was not asked for.",
+      "file": ".github/workflows/ci.yml",
+      "original": "          if [[ \"$head\" != \"$WANTED\" ]]; then\n",
+      "replacement": "          if [[ -z \"$head\" ]]; then\n",
+      "test": {
+        "files": ["test/architecture/checkout-retry.test.ts"],
+        "namePattern": "the proof accepts the commit asked for and refuses every other"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/checkout-retry.test.ts",
+          "name": "the proof accepts the commit asked for and refuses every other",
+          "expected": "another commit is accepted"
+        }
+      ]
+    },
+    {
+      "name": "checkout-retry-other-step-may-fail",
+      "claim": "No step but a first checkout may fail and let the job go on.",
+      "file": ".github/workflows/ci.yml",
+      "original": "      - name: Typecheck\n        id: typecheck\n",
+      "replacement": "      - name: Typecheck\n        id: typecheck\n        continue-on-error: true\n",
+      "test": {
+        "files": ["test/architecture/checkout-retry.test.ts"],
+        "namePattern": "no step but a first checkout may fail and go on"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/checkout-retry.test.ts",
+          "name": "no step but a first checkout may fail and go on",
+          "expected": "a red step may pass"
+        }
+      ]
+    },
+    {
+      "name": "checkout-retry-half-made-folder",
+      "claim": "The second checkout starts in an empty folder.",
+      "file": ".github/workflows/ci.yml",
+      "original": "          find \"${GITHUB_WORKSPACE:?}\" -mindepth 1 -delete\n",
+      "replacement": "          find \"${GITHUB_WORKSPACE:?}\" -mindepth 1 -name none -delete\n",
+      "test": {
+        "files": ["test/architecture/checkout-retry.test.ts"],
+        "namePattern": "every checkout has a limit and one retry with the same inputs"
+      },
+      "kills": [
+        {
+          "file": "test/architecture/checkout-retry.test.ts",
+          "name": "every checkout has a limit and one retry with the same inputs",
+          "expected": "-mindepth 1 -delete"
+        }
+      ]
+    }
+  ]
+}

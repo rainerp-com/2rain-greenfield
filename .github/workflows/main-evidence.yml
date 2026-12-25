@@ -40,12 +40,46 @@ jobs:
       names_b: ${{ steps.select.outputs.names_b }}
       count: ${{ steps.select.outputs.count }}
     steps:
-      - name: Check out the pushed commit
+      # CHECKOUT-RETRY-1: a download that hangs is cut off and tried once more,
+      # from an empty folder; then the commit is proven. The limit is five times
+      # the slowest normal checkout (12 s for one commit, 67 s for the whole
+      # history). Each block stands here once; `*name` repeats it.
+      - &pushed-commit
+        name: Check out the pushed commit
+        id: checkout
+        timeout-minutes: 6
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
+        with: &pushed-commit-inputs
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - &empty-folder
+        name: Empty the folder after a failed checkout
+        if: steps.checkout.outcome != 'success'
+        env:
+          JOB: ${{ github.job }}
+        run: |
+          # A git process that outlived the cut would still write into the folder.
+          pkill -KILL -u "$(id -u)" '^git' || true
+          find "${GITHUB_WORKSPACE:?}" -mindepth 1 -delete
+          echo "Second checkout used: the first one of job \`$JOB\` failed or was cut off (CHECKOUT-RETRY-1)." >> "$GITHUB_STEP_SUMMARY"
+      - &pushed-commit-again
+        name: Check out the pushed commit again
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 6
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: *pushed-commit-inputs
+      - &prove-commit
+        name: Prove the commit checked out
+        env:
+          WANTED: ${{ github.sha }}
+        run: &prove-run |
+          head=$(git rev-parse HEAD)
+          if [[ "$head" != "$WANTED" ]]; then
+            echo "::error::The checkout stands on $head, not on $WANTED."
+            exit 1
+          fi
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -84,12 +118,10 @@ jobs:
       matrix:
         control: ${{ fromJSON(needs.select-controls.outputs.names_a) }}
     steps:
-      - name: Check out the pushed commit
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
+      - *pushed-commit
+      - *empty-folder
+      - *pushed-commit-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -144,12 +176,10 @@ jobs:
       matrix:
         control: ${{ fromJSON(needs.select-controls.outputs.names_b) }}
     steps:
-      - name: Check out the pushed commit
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
+      - *pushed-commit
+      - *empty-folder
+      - *pushed-commit-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -195,10 +225,23 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Check out the commit under test
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
+        with: &tally-inputs
           ref: ${{ github.sha }}
           persist-credentials: false
+      - *empty-folder
+      - name: Check out the commit under test again
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 2
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: *tally-inputs
+      - name: Prove the commit checked out
+        env:
+          WANTED: ${{ github.sha }}
+        run: *prove-run
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:

@@ -66,12 +66,44 @@ jobs:
       browser: ${{ steps.reuse.outputs.browser || steps.records_reuse.outputs.browser || steps.select.outputs.browser }}
       reused_run: ${{ steps.reuse.outputs.reused_run || steps.records_reuse.outputs.reused_run }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          # Promotion inputs may select a PR merge. Queue selection always runs from the queue commit.
+      # CHECKOUT-RETRY-1: a download that hangs is cut off and tried once more,
+      # from an empty folder; then the commit is proven. The limit is five times
+      # the slowest normal checkout (12 s for one commit, 67 s for the whole
+      # history). Each block stands here once; `*name` repeats it.
+      # Promotion inputs may select a PR merge. Queue selection always runs from the queue commit.
+      - name: Check out repository
+        id: checkout
+        timeout-minutes: 6
+        continue-on-error: true
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: &selected-commit-inputs
           ref: ${{ (github.event_name == 'merge_group' || startsWith(github.ref, 'refs/heads/gh-readonly-queue/')) && github.sha || inputs.merge_sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - &empty-folder
+        name: Empty the folder after a failed checkout
+        if: steps.checkout.outcome != 'success'
+        env:
+          JOB: ${{ github.job }}
+        run: |
+          # A git process that outlived the cut would still write into the folder.
+          pkill -KILL -u "$(id -u)" '^git' || true
+          find "${GITHUB_WORKSPACE:?}" -mindepth 1 -delete
+          echo "Second checkout used: the first one of job \`$JOB\` failed or was cut off (CHECKOUT-RETRY-1)." >> "$GITHUB_STEP_SUMMARY"
+      - name: Check out repository again
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 6
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: *selected-commit-inputs
+      - name: Prove the commit checked out
+        env:
+          WANTED: ${{ (github.event_name == 'merge_group' || startsWith(github.ref, 'refs/heads/gh-readonly-queue/')) && github.sha || inputs.merge_sha || github.sha }}
+        run: &prove-run |
+          head=$(git rev-parse HEAD)
+          if [[ "$head" != "$WANTED" ]]; then
+            echo "::error::The checkout stands on $head, not on $WANTED."
+            exit 1
+          fi
       - id: select
         run: node .github/scripts/ci-selection.mjs
       # MAIN-PUSH-1: a push to main whose exact SHA already passed a full
@@ -156,10 +188,26 @@ jobs:
     outputs:
       replay: ${{ steps.replay.outcome }}
     steps:
-      - name: Check out repository
+      - &one-commit
+        name: Check out repository
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
+        with: &one-commit-inputs
           ref: ${{ inputs.merge_sha || github.sha }}
+      - *empty-folder
+      - &one-commit-again
+        name: Check out repository again
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 2
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: *one-commit-inputs
+      - &prove-commit
+        name: Prove the commit checked out
+        env:
+          WANTED: ${{ inputs.merge_sha || github.sha }}
+        run: *prove-run
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -186,10 +234,10 @@ jobs:
     outputs:
       replay: ${{ steps.replay.outcome }}
     steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
+      - *one-commit
+      - *empty-folder
+      - *one-commit-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -216,10 +264,10 @@ jobs:
     outputs:
       replay: ${{ steps.replay.outcome }}
     steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
+      - *one-commit
+      - *empty-folder
+      - *one-commit-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -251,11 +299,23 @@ jobs:
     outputs:
       broken: ${{ steps.typecheck.outcome == 'failure' || steps.build.outcome == 'failure' }}
     steps:
-      - name: Check out repository
+      - &whole-history
+        name: Check out repository
+        id: checkout
+        timeout-minutes: 6
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
+        with: &whole-history-inputs
           ref: ${{ inputs.merge_sha || github.sha }}
           fetch-depth: 0
+      - *empty-folder
+      - &whole-history-again
+        name: Check out repository again
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 6
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: *whole-history-inputs
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -350,11 +410,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
-          fetch-depth: 0
+      - *whole-history
+      - *empty-folder
+      - *whole-history-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -398,11 +457,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
-          fetch-depth: 0
+      - *whole-history
+      - *empty-folder
+      - *whole-history-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -451,11 +509,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
-          fetch-depth: 0
+      - *whole-history
+      - *empty-folder
+      - *whole-history-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -528,10 +585,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
+      - *one-commit
+      - *empty-folder
+      - *one-commit-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -585,11 +642,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
-          fetch-depth: 0
+      - *whole-history
+      - *empty-folder
+      - *whole-history-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -644,10 +700,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
+      - *one-commit
+      - *empty-folder
+      - *one-commit-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -915,11 +971,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
-          fetch-depth: 0
+      - *whole-history
+      - *empty-folder
+      - *whole-history-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1201,11 +1256,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
-          fetch-depth: 0
+      - *whole-history
+      - *empty-folder
+      - *whole-history-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1249,10 +1303,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
+      - *one-commit
+      - *empty-folder
+      - *one-commit-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1280,10 +1334,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
+      - *one-commit
+      - *empty-folder
+      - *one-commit-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1313,10 +1367,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
+      - *one-commit
+      - *empty-folder
+      - *one-commit-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1347,10 +1401,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
+      - *one-commit
+      - *empty-folder
+      - *one-commit-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1378,10 +1432,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
+      - *one-commit
+      - *empty-folder
+      - *one-commit-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1411,10 +1465,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
+      - *one-commit
+      - *empty-folder
+      - *one-commit-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1442,10 +1496,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
+      - *one-commit
+      - *empty-folder
+      - *one-commit-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1473,10 +1527,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
+      - *one-commit
+      - *empty-folder
+      - *one-commit-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1520,10 +1574,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
+      - *one-commit
+      - *empty-folder
+      - *one-commit-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1556,10 +1610,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
+      - *one-commit
+      - *empty-folder
+      - *one-commit-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1592,10 +1646,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
+      - *one-commit
+      - *empty-folder
+      - *one-commit-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1626,10 +1680,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
+      - *one-commit
+      - *empty-folder
+      - *one-commit-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1661,10 +1715,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
+      - *one-commit
+      - *empty-folder
+      - *one-commit-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1695,10 +1749,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
+      - *one-commit
+      - *empty-folder
+      - *one-commit-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1741,10 +1795,10 @@ jobs:
     # same six tests took 16.5 and Chromium's system deps 3.1 (20.2 in all).
     timeout-minutes: 30
     steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
+      - *one-commit
+      - *empty-folder
+      - *one-commit-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1776,10 +1830,10 @@ jobs:
     # same six tests took 16.5 and Chromium's system deps 3.1 (20.2 in all).
     timeout-minutes: 30
     steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
+      - *one-commit
+      - *empty-folder
+      - *one-commit-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1811,10 +1865,10 @@ jobs:
     # same six tests took 16.5 and Chromium's system deps 3.1 (20.2 in all).
     timeout-minutes: 30
     steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
+      - *one-commit
+      - *empty-folder
+      - *one-commit-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1845,11 +1899,10 @@ jobs:
     # Main's slowest green was 17.9 minutes, 7.5 of them installing Chromium.
     timeout-minutes: 30
     steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
-          fetch-depth: 0
+      - *whole-history
+      - *empty-folder
+      - *whole-history-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1883,11 +1936,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
-          fetch-depth: 0
+      - *whole-history
+      - *empty-folder
+      - *whole-history-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1917,10 +1969,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
+      - *one-commit
+      - *empty-folder
+      - *one-commit-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1998,10 +2050,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Check out repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ inputs.merge_sha || github.sha }}
+      - *one-commit
+      - *empty-folder
+      - *one-commit-again
+      - *prove-commit
       - name: Set up pinned Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -2160,10 +2212,24 @@ jobs:
     if: always()
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
+      - name: Check out repository
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: &gate-commit-inputs
           ref: ${{ github.sha }}
           persist-credentials: false
+      - *empty-folder
+      - name: Check out repository again
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 2
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: *gate-commit-inputs
+      - name: Prove the commit checked out
+        env:
+          WANTED: ${{ github.sha }}
+        run: *prove-run
       - env:
           CI_JOB_RESULTS: ${{ toJSON(needs) }}
         run: node .github/scripts/ci-gate.mjs
