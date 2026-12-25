@@ -23,7 +23,7 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 | SALES-TAX-T7A | 272 | ACCEPTED at 4fbc67939; two one-line repairs, controls and record follow: join the code now, take the newest commit by Claude again when its record says BUILT |
 | SALES-TAX-T8 | 272 | in review, second round |
 | SALES-TAX-T5 | 272 | in review, second round (three small repairs); keep it on the -try branch; its control t5-credit-follows-its-invoice must point at T7A text |
-| JOB-MARK-1 | 272 | starts 04:49Z |
+| JOB-MARK-1 | 272 | BUILT at 3ecc7dd54, in review, first round; try its conflicts and its last function texts on the -try branch now |
 ## Crossings, each with a joined test
 - MONEY-ASKS-1 with BILLED-STANDS-1: a line kept as "not billed again" stands on a VOID invoice: it holds no cancel, no turning back, no close, and does not stop an earlier share from being voided. One shared question after the join.
 - HIRE-FAULTS-2: migration 0304 shared with LOOSE-ENDS-271, MONEY-ASKS-1, SECTIONS-ONE-BILL-1; render.ts with SECTIONS-ONE-BILL-1; refusal-sentences.ts with MONEY-ASKS-1.
