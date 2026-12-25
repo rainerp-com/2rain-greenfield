@@ -87,6 +87,7 @@ export function taxedByCode(
         isOpenItemIssue(issue) &&
         issue.item.entityId === entityId &&
         issue.tax?.direction === 'output' &&
+        issue.tax.effect === 'charge' &&
         !issue.tax.fromInvoice
       );
     },

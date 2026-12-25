@@ -16466,6 +16466,7 @@ async function findTaxCustomers(
   types: readonly string[],
   search: string,
   company: string,
+  archived = false,
 ): Promise<TaxCustomers> {
   const found: TaxCustomer[] = [];
   let more = false;
@@ -16479,7 +16480,7 @@ async function findTaxCustomers(
         schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
         queryId: query.queryId,
         arguments: {
-          includeArchived: false,
+          includeArchived: archived,
           list: {
             schemaVersion: SHARED_LIST_QUERY_VERSION,
             cursor: null,
@@ -16503,7 +16504,7 @@ async function findTaxCustomers(
     );
     for (const record of records) {
       const name = shownText(record, nameField);
-      if (record.archived || name === null) continue;
+      if ((record.archived && !archived) || name === null) continue;
       found.push({
         entityId,
         recordId: record.recordId,
@@ -16616,8 +16617,15 @@ export async function renderTaxSettings(
       screens,
       companies: await openAccountsCompanies(view, gateways.queryGateway),
       today: (company) => sendingToday(view, gateways, company),
-      customers: (types, search, company) =>
-        findTaxCustomers(view, gateways.queryGateway, types, search, company),
+      customers: (types, search, company, archived) =>
+        findTaxCustomers(
+          view,
+          gateways.queryGateway,
+          types,
+          search,
+          company,
+          archived,
+        ),
       customerNames: (customers, company) =>
         taxCustomerNames(view, gateways.queryGateway, customers, company),
       accountReview: async (operationId, input) =>

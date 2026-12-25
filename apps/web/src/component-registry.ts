@@ -6140,9 +6140,11 @@ function taxProofs(page: TaxMain): string {
       ? `<form method="get" action="/" class="open-accounts-form"><input type="hidden" name="${TAX_PARAMETER}" value=""><input type="hidden" name="company" value="${escapeHtml(page.company.recordId)}"><label>Proofs of customer<input name="proofsOf" maxlength="64" autocomplete="off" value="${escapeHtml(proofs.search)}"></label><button type="submit">Find</button></form>`
       : '';
   const none = proofs.search
-    ? 'No proof of a customer with this name.'
+    ? proofs.more
+      ? 'No proof of the first customers with this name.'
+      : 'No proof of a customer with this name.'
     : 'No proof yet: every customer is charged every tax.';
-  return `<section class="panel" data-tax-proofs><h2>Customers without a tax, for ${escapeHtml(page.company.label)}</h2><p>While a proof counts, a bill of this company to that customer is issued without that tax and prints the number or paper as the reason. Another company needs its own proof.</p>${search}${rows.length ? taxTable(['Customer', 'Not charged', 'Number or paper', 'Counts', 'Change'], rows) : `<p>${none}</p>`}${proofs.count > rows.length ? `<p>${String(rows.length)} of ${String(proofs.count)} are shown. Find a customer by name to see the others.</p>` : ''}<p>${
+  return `<section class="panel" data-tax-proofs><h2>Customers without a tax, for ${escapeHtml(page.company.label)}</h2><p>While a proof counts, a bill of this company to that customer is issued without that tax and prints the number or paper as the reason. Another company needs its own proof.</p>${search}${rows.length ? taxTable(['Customer', 'Not charged', 'Number or paper', 'Counts', 'Change'], rows) : `<p>${none}</p>`}${proofs.more ? '<p>There are more customers with this in their name than were looked at. Type more of the name.</p>' : ''}${proofs.count > rows.length ? `<p>${String(rows.length)} of ${String(proofs.count)} are shown. Find a customer by name to see the others.</p>` : ''}<p>${
     settings.taxes.length
       ? taxLink(page, 'proof', 'Add a proof')
       : 'There is no tax yet. Once a tax is in a tax code, you can add a proof.'
@@ -6184,6 +6186,7 @@ function taxHistory(page: TaxMain): string {
           readonly label?: string;
           readonly registrationNumber?: string;
           readonly proof?: string;
+          readonly effectiveFrom?: string;
         };
       };
       const number = page.settings.numbers.find(
@@ -6198,7 +6201,11 @@ function taxHistory(page: TaxMain): string {
           `rates from ${details.version.effectiveFrom}`,
         details.customerId && page.proofs.names.get(details.customerId),
         details.proof ?? details.prior?.proof,
-        details.effectiveTo && 'last day entered',
+        details.effectiveTo &&
+          (one.action === 'endProof' &&
+          details.effectiveTo === details.prior?.effectiveFrom
+            ? 'taken back from its first day'
+            : 'last day entered'),
         before && `before: ${before}`,
       ]
         .filter(Boolean)
@@ -6343,7 +6350,7 @@ function taxFormBody(page: TaxFormPage): string {
             })),
             values.tax ?? '',
             'Choose a tax',
-          )}</select></label>${input('proof', 'Number or paper', 200)}<p>${escapeHtml(PROOF_WORDS.printed)}</p>${date('from', 'First day it counts')}${date('last', 'Last day it counts, empty if there is none')}`,
+          )}</select></label>${input('proof', 'Number or paper', 200)}<p>${escapeHtml(PROOF_WORDS.printed)} ${escapeHtml(PROOF_WORDS.everything)}</p>${date('from', 'First day it counts')}${date('last', 'Last day it counts, empty if there is none')}`,
         };
       }
       case 'proofEnd': {

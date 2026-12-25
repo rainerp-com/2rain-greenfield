@@ -10,15 +10,17 @@
 --    stored record, its taxes from the codes of its lines, on its tax date. The
 --    review, the assessment and the post all ask it. Only proofs for taxes on
 --    this bill are answered.
--- 3. What it answered is frozen with the bill as the exemption of scope 'party'
---    that 0081 already stores. A credit of invoice lines reads that evidence
---    (0297) and never asks here.
+-- 3. Only a bill that charges follows a proof. What it answered is frozen with
+--    the bill as the exemption of scope 'party' that 0081 already stores. A
+--    credit of invoice lines reads that evidence (0297) and never asks here; a
+--    credit that names no invoice keeps the tax its lines say, and its review
+--    tells the person that there is a proof.
 -- 4. Rights: a proof is entered, ended and read by whoever may enter and read
 --    the company's tax numbers (0296). No role, permission, ledger role or
 --    account kind is new, and no person is granted anything.
 --
--- Lock order of a change: that of 0296's confirm, then the customer FOR SHARE,
--- then the company's proof lock. An issue holds that lock shared from its
+-- Lock order of a change: that of 0296's confirm, then the company's proof
+-- lock, then the customer FOR SHARE. An issue holds that lock shared from its
 -- assessment to its end, and takes codes and registrations after it.
 
 CREATE TABLE platform.tax_customer_proofs (
@@ -118,12 +120,12 @@ DECLARE company uuid := north_star_internal.tax_id(proposal->>'companyId'); cust
         AND (proposal->>'effectiveTo')::date > (proposal->>'effectiveFrom')::date))) IS NOT TRUE THEN
     RAISE EXCEPTION 'tax.invalidProof'; END IF;
   IF NOT north_star_internal.tax_company_live(company, true) THEN RAISE EXCEPTION 'tax.companyUnavailable'; END IF;
+  -- Bills that are being issued finish first; the next one reads this proof.
+  PERFORM pg_advisory_xact_lock(north_star_internal.tax_proof_lock(company));
   IF NOT north_star_internal.tax_customer_live(company, proposal->>'customerEntityId', customer) THEN
     RAISE EXCEPTION 'tax.customerUnavailable'; END IF;
   IF NOT EXISTS (SELECT FROM platform.tax_components k
       WHERE (k.tenant_id, k.environment_id, k.component_id) = (t, e, proposal->>'componentId')) THEN RAISE EXCEPTION 'tax.taxUnknown'; END IF;
-  -- Bills that are being issued finish first; the next one reads this proof.
-  PERFORM pg_advisory_xact_lock(north_star_internal.tax_proof_lock(company));
   INSERT INTO platform.tax_customer_proofs(tenant_id, environment_id, proof_id, company_id, customer_entity_id, customer_id,
       component_id, proof, effective_from, effective_to, receipt_id)
     VALUES (t, e, chosen, company, proposal->>'customerEntityId', customer, proposal->>'componentId', btrim(proposal->>'proof'),
@@ -165,7 +167,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   EXECUTE format('SELECT %I FROM north_star_module.%I WHERE (tenant_id,environment_id,record_id,legal_entity_id)=($1,$2,$3,$4)',
     rel#>>'{relationColumn,physicalName}', header->>'physicalTableName') INTO customer USING t, e, record, company;
   RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('componentId', k.component_id, 'taxName', k.label, 'proof', p.proof,
-        'effectiveTo', p.effective_to::text, 'counts', p.effective_to IS NULL OR p.effective_to > at, 'codes', on_lines.codes) ORDER BY k.label, k.component_id), '[]')
+        'effectiveFrom', p.effective_from::text, 'effectiveTo', p.effective_to::text, 'counts', p.effective_to IS NULL OR p.effective_to > at, 'codes', on_lines.codes) ORDER BY k.label, k.component_id), '[]')
     FROM platform.tax_components k CROSS JOIN LATERAL (SELECT f.* FROM platform.tax_customer_proofs f
         WHERE (f.tenant_id, f.environment_id, f.company_id, f.customer_entity_id, f.customer_id, f.component_id)
             = (t, e, company, rel->>'targetEntityId', customer, k.component_id)
@@ -179,17 +181,17 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       WHERE (c.tenant_id, c.environment_id) = (t, e) AND c.code = ANY (tax_item_proofs.codes)) on_lines
     WHERE (k.tenant_id, k.environment_id) = (t, e) AND (tax_item_proofs.codes IS NULL OR on_lines.codes <> '[]')); END $$;
 
--- Those that count, as the engine takes them (0081).
-CREATE FUNCTION north_star_internal.tax_party_exemptions(proofs jsonb) RETURNS jsonb
+-- Those that count, as the engine takes them (0081); none on a credit.
+CREATE FUNCTION north_star_internal.tax_party_exemptions(item jsonb, proofs jsonb) RETURNS jsonb
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT coalesce(jsonb_agg(jsonb_build_object('componentId', p->>'componentId', 'scope', 'party', 'reason', p->>'proof')
-      ORDER BY p->>'componentId'), '[]') FROM jsonb_array_elements(proofs) p WHERE (p->>'counts')::boolean
+      ORDER BY p->>'componentId'), '[]') FROM jsonb_array_elements(proofs) p WHERE item->>'side' = 'debit' AND (p->>'counts')::boolean
 $$;
 
 -- What the preview (0297) adds to the exemptions typed on the lines.
 CREATE FUNCTION north_star_internal.tax_with_proofs(exemptions jsonb, item jsonb, released uuid, record uuid, company uuid, at date, lines jsonb)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
-  SELECT exemptions || north_star_internal.tax_party_exemptions(north_star_internal.tax_item_proofs(item,
+  SELECT exemptions || north_star_internal.tax_party_exemptions(item, north_star_internal.tax_item_proofs(item,
     north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.storage-target'), record, company, at,
     ARRAY(SELECT l->>'code' FROM jsonb_array_elements(lines) l)))
 $$;
@@ -199,7 +201,7 @@ $$;
 -- refused by the post, unless exactly this proof gives it.
 CREATE FUNCTION north_star_internal.tax_issue_exemptions(exemptions jsonb, item jsonb, released uuid, record uuid, company uuid, at date, lines jsonb)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$ BEGIN
-  IF item->>'direction' IS DISTINCT FROM 'receivable' THEN RETURN exemptions; END IF;
+  IF (item->>'direction', item->>'side') IS DISTINCT FROM ('receivable', 'debit') THEN RETURN exemptions; END IF;
   PERFORM pg_advisory_xact_lock_shared(north_star_internal.tax_proof_lock(company));
   RETURN north_star_internal.tax_with_proofs(exemptions, item, released, record, company, at, lines); END $$;
 
@@ -207,13 +209,25 @@ RETURNS jsonb LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS
 -- says is there by a proof of this customer, and every proof that counts was followed.
 CREATE FUNCTION north_star_internal.tax_require_proofs(assessment platform.document_tax_assessments, item jsonb, storage jsonb, lines jsonb)
 RETURNS void LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$ BEGIN
-  IF EXISTS (SELECT FROM platform.document_tax_line_components c LEFT JOIN jsonb_to_recordset(north_star_internal.tax_party_exemptions(
+  IF EXISTS (SELECT FROM platform.document_tax_line_components c LEFT JOIN jsonb_to_recordset(north_star_internal.tax_party_exemptions(item,
       north_star_internal.tax_item_proofs(item, storage, assessment.record_id, assessment.company_id, assessment.tax_point,
         ARRAY(SELECT l->>'code' FROM jsonb_array_elements(lines) l)))) AS p("componentId" text, scope text, reason text)
       ON p."componentId" = c.component_id
     WHERE (c.tenant_id, c.environment_id, c.assessment_id) = (assessment.tenant_id, assessment.environment_id, assessment.assessment_id)
       AND c.exemption_scope IS DISTINCT FROM 'line' AND (c.exemption_scope, c.exemption_reason) IS DISTINCT FROM (p.scope, p.reason)) THEN
     RAISE EXCEPTION 'openItemPost.unbalanced'; END IF; END $$;
+
+-- The plan of a bill (0297) with the proofs it follows, so that the yes covers
+-- them: another reason at the same total is asked again. Without one the plan
+-- and its digest stay as they were.
+CREATE FUNCTION north_star_internal.tax_plan_with_proofs(plan jsonb, binding jsonb, storage jsonb, record uuid, company uuid, facts jsonb)
+RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$ DECLARE followed jsonb; BEGIN
+  IF NOT binding ? 'tax' OR binding->'tax' ? 'fromInvoice' THEN RETURN plan; END IF;
+  followed := north_star_internal.tax_party_exemptions(binding->'item', north_star_internal.tax_item_proofs(binding->'item', storage, record,
+    company, coalesce(facts->>'taxPoint', facts->>'day')::date, ARRAY(SELECT l->>'code' FROM jsonb_array_elements(facts->'lines') l)));
+  IF followed = '[]' THEN RETURN plan; END IF;
+  plan := (plan - 'postingDigest') || jsonb_build_object('taxProofs', followed);
+  RETURN plan || jsonb_build_object('postingDigest', encode(sha256(convert_to(plan::text, 'UTF8')), 'hex')); END $$;
 
 -- 0296's three steps of a change, whole, with two more kinds of change.
 CREATE OR REPLACE FUNCTION north_star_internal.tax_subject_state(t uuid, e uuid, requested_action text, proposal jsonb) RETURNS jsonb
@@ -367,7 +381,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         coalesce(facts->>'taxPoint',facts->>'day')::date,facts->'lines')) INTO assessment;
     IF binding#>>'{item,direction}'='payable' THEN
       facts := facts || jsonb_build_object('allocations',north_star_internal.tax_allocate_input(assessment)->'parts'); END IF; END IF;
-  RETURN north_star_internal.open_item_post_plan(binding,company,item_id,facts,coalesce(assessment->'components','[]')); END $$;
+  RETURN north_star_internal.tax_plan_with_proofs(
+    north_star_internal.open_item_post_plan(binding,company,item_id,facts,coalesce(assessment->'components','[]')),binding,
+    north_star_internal.ledger_release_projection(released,'northstar.compiler:projection-family.storage-target'),item_id,company,facts); END $$;
 
 -- 0297's assessment of a confirmed issue, whole, with the same proofs.
 CREATE OR REPLACE FUNCTION platform.open_item_assess_tax(grant_key uuid, company uuid, entity text, record uuid, requested_direction text, requested_effect text, currency text, declared_point date, document_date date, doc_scale integer, lines jsonb, exemptions jsonb) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -490,7 +506,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       RAISE EXCEPTION 'openItemPost.unbalanced'; END IF; END IF;
   IF subtotal IS NULL OR (subtotal,subtotal+tax_sum) IS DISTINCT FROM ((facts->>'subtotal')::numeric,(facts->>'total')::numeric) THEN
     RAISE EXCEPTION 'openItemPost.unbalanced'; END IF;
-  plan := north_star_internal.open_item_post_plan(binding,company,item_id,facts,components);
+  plan := north_star_internal.tax_plan_with_proofs(
+    north_star_internal.open_item_post_plan(binding,company,item_id,facts,components),binding,storage,item_id,company,facts);
   -- The plan keeps each line within what was billed, so this can not happen; it
   -- is asked all the same, because a cent too much would be paid out.
   IF EXISTS (SELECT FROM jsonb_array_elements(again) c WHERE (c->>'tax')::numeric > (c->>'left')::numeric) THEN
@@ -521,11 +538,11 @@ DECLARE op jsonb; item jsonb; proofs jsonb; BEGIN
     RAISE EXCEPTION 'ledger.unavailable'; END IF;
   proofs := north_star_internal.tax_item_proofs(item, north_star_internal.ledger_release_projection(released,
     'northstar.compiler:projection-family.storage-target'), item_id, company, at, codes);
-  RETURN jsonb_build_object('proofs', proofs, 'exemptions', north_star_internal.tax_party_exemptions(proofs)); END $$;
+  RETURN jsonb_build_object('proofs', proofs, 'exemptions', north_star_internal.tax_party_exemptions(item, proofs)); END $$;
 
 -- The proofs that count for the customer of a draft on its tax date, whatever
 -- codes its lines have, for whoever may read that draft: said on its page, so
--- that nobody types a code without tax as well. It rides on the right to read
+-- that nobody types a code without tax as well. Not on a credit. It rides on the right to read
 -- the document, as the printed tax does (0297). NULL: not a draft of a taxed
 -- bill to a customer, or this person may not read it.
 CREATE FUNCTION platform.document_tax_proofs(released uuid, read_id text, record uuid) RETURNS jsonb
@@ -541,7 +558,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       'northstar.compiler:projection-family.operation-catalog')->'operations') o
     CROSS JOIN LATERAL (SELECT coalesce(o#>'{openItem,issue}', o->'openItem') AS issue) b
     WHERE o->>'lifecycle' = 'active' AND o#>>'{effect,capability,targetId}' = 'northstar.openitem:capability.open_item_issue'
-      AND b.issue#>>'{item,entityId}' = reading->>'sourceEntityId' AND b.issue ? 'tax' AND NOT b.issue->'tax' ? 'fromInvoice' LIMIT 1;
+      AND b.issue#>>'{item,entityId}' = reading->>'sourceEntityId' AND b.issue ? 'tax' AND NOT b.issue->'tax' ? 'fromInvoice'
+      AND b.issue#>>'{item,side}' = 'debit' LIMIT 1;
   IF binding IS NULL THEN RETURN NULL; END IF;
   storage := north_star_internal.ledger_release_projection(released, 'northstar.compiler:projection-family.storage-target');
   names := north_star_internal.open_item_credit_names(storage, reading->>'sourceEntityId');
@@ -573,15 +591,16 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         JOIN platform.tax_catalog_receipts q USING (tenant_id, environment_id, receipt_id)))); END $$;
 
 -- Whether a record has a proof that counts or is still to count, in any
--- company: a merge asks it before the record goes. A day of margin, because a
--- company's day can be behind the UTC one.
+-- company: a merge asks it before the record goes. From the day after a proof's
+-- last day, by that company's own calendar (0243), it stands no more.
 CREATE FUNCTION north_star_internal.tax_proof_stands(entity text, record uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT EXISTS (SELECT FROM platform.tax_customer_proofs f
     WHERE (f.tenant_id, f.environment_id, f.customer_entity_id, f.customer_id)
         = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), entity, record)
       AND (f.effective_to IS NULL OR (f.effective_to > f.effective_from
-        AND f.effective_to >= (clock_timestamp() AT TIME ZONE 'UTC')::date)))
+        AND f.effective_to > coalesce(north_star_internal.open_item_send_today(f.tenant_id, f.environment_id, f.company_id),
+          (clock_timestamp() AT TIME ZONE 'UTC')::date))))
 $$;
 
 ALTER TABLE platform.tax_customer_proofs ENABLE ROW LEVEL SECURITY;
@@ -591,7 +610,8 @@ DO $access$ DECLARE routine text; BEGIN
   FOREACH routine IN ARRAY ARRAY['north_star_internal.tax_proof_shorter()', 'north_star_internal.tax_proof_lock(uuid)',
       'north_star_internal.tax_customer_types()', 'north_star_internal.tax_customer_live(uuid,text,uuid)',
       'north_star_internal.tax_put_proof(uuid,uuid,jsonb,uuid)', 'north_star_internal.tax_end_proof(uuid,uuid,jsonb,uuid)',
-      'north_star_internal.tax_item_proofs(jsonb,jsonb,uuid,uuid,date,text[])', 'north_star_internal.tax_party_exemptions(jsonb)',
+      'north_star_internal.tax_item_proofs(jsonb,jsonb,uuid,uuid,date,text[])', 'north_star_internal.tax_party_exemptions(jsonb,jsonb)',
+      'north_star_internal.tax_plan_with_proofs(jsonb,jsonb,jsonb,uuid,uuid,jsonb)',
       'north_star_internal.tax_with_proofs(jsonb,jsonb,uuid,uuid,uuid,date,jsonb)',
       'north_star_internal.tax_issue_exemptions(jsonb,jsonb,uuid,uuid,uuid,date,jsonb)',
       'north_star_internal.tax_require_proofs(platform.document_tax_assessments,jsonb,jsonb,jsonb)',

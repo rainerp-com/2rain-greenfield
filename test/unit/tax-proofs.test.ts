@@ -103,6 +103,21 @@ test('what is missing or wrong in a proof is said in words', () => {
   );
 });
 
+test('a sign the paper cannot print is refused when the proof is entered', () => {
+  const typedAs = (proof: string) =>
+    proofProposal(settings, [], customer, typed({ proof }));
+  for (const [proof, sign] of [
+    ['№ 4471', '№'],
+    ['Paper 4471\u2011B', '\u2011'],
+    ['Zakład 7', 'ł'],
+  ] as const)
+    assert.equal(
+      said(() => typedAs(proof)),
+      `The printed invoice cannot show the character “${sign}”. Write it another way.`,
+    );
+  assert.equal(typedAs('Nº 4471, “é”').body.proof, 'Nº 4471, “é”');
+});
+
 test('two proofs for one tax never share a day; the next one starts the day after', () => {
   const beside = (
     over: Partial<TaxProof>,
@@ -167,6 +182,7 @@ test('before the yes: the customer, the tax, the words and the days', () => {
         count: 1,
         proofs: [proof],
         search: '',
+        more: false,
         names: new Map(named ? [[CUSTOMER, 'Harbour Works']] : []),
       },
     );
@@ -193,6 +209,7 @@ test('before a bill is issued: what is not charged, and which proof had ended', 
     componentId: 'tax-b',
     taxName: 'Tax B',
     proof: 'Paper 4471',
+    effectiveFrom: '2026-01-01',
     effectiveTo: null,
     counts: true,
     codes: ['BOTH'],
@@ -206,6 +223,25 @@ test('before a bill is issued: what is not charged, and which proof had ended', 
     ]),
     'Tax A is charged: the proof “Paper 4471” ended on 2026-02-28. Tax B is not charged: “Paper 4471”. The lines keep their tax code BOTH: a proof takes its tax away by itself.',
   );
+});
+
+test('a credit that names no invoice: the person is told of the proof and decides', () => {
+  const held = [
+    {
+      componentId: 'tax-b',
+      taxName: 'Tax B',
+      proof: 'Paper 9',
+      effectiveFrom: '2026-01-01',
+      effectiveTo: null,
+      counts: true,
+      codes: ['BOTH'],
+    },
+  ];
+  assert.equal(
+    proofWords(held, true),
+    'This customer has a proof for Tax B from 2026-01-01: “Paper 9”. This credit names no invoice, so it gives back the taxes of the codes on its lines. If the invoice was issued without Tax B, type a code without it.',
+  );
+  assert.equal(proofWords([{ ...held[0]!, counts: false }], true), '');
 });
 
 test('every refusal of a proof has its own sentence', () => {
