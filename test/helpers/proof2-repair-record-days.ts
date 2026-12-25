@@ -163,7 +163,7 @@ async function due(w: World, about: string) {
   return { today: answer.today, row: row! };
 }
 
-/** S7: the bill of such a job is in the stock scenarios. */
+/** S7: that such a job is not billed is in `proof2-repair-own-days.ts`. */
 export async function whose(w: World) {
   assert.match(await said(w.create(JOB, { name: 'S7' })), has(WHOSE));
   await w.create(JOB, { name: 'S7 ours', for_ourselves: true });

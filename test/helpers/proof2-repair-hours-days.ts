@@ -102,7 +102,7 @@ async function pump(w: W, name: string, price = '18') {
   assert.deepEqual(await costs(w, id), { parts: '22.50', labour: '60.00' });
   return id;
 }
-/** S12: nobody is billed by itself, so a free job is one nobody bills. */
+/** S12 on a job without a mark: it is free only as long as nobody bills it. */
 export async function freeOfCharge(w: W) {
   const gained = await since(w);
   const id = await pump(w, 'S12');
@@ -116,9 +116,14 @@ export async function freeOfCharge(w: W) {
     /Part on S12 at nothing is 0\.00 and was not billed\. Nothing new to bill/u,
   );
 }
-/** S13: the agreed price is a line of the other costs, billed by itself. */
+/**
+ * S13: the agreed price is a line of the other costs, billed by itself. The
+ * buttons for the real work stay beside it: what they bill is returned, 0.00
+ * expected, and what the customer owes then, 150.00 expected.
+ */
 export async function agreedPrice(w: W) {
   const id = await pump(w, 'S13');
+  const gained = await since(w);
   // The list is written while the job is open.
   await w.move(JOB, id, 'reopen');
   await w.create(
@@ -130,23 +135,24 @@ export async function agreedPrice(w: W) {
   const first = (await w.button(id, COSTS)).documentId!;
   assert.deepEqual(await amounts(w, first), ['150.00']);
   assert.equal(await w.issue(BILL, first), '150.00');
+  assert.deepEqual(await costs(w, id), { parts: '22.50', labour: '60.00' });
   await w.move(JOB, id, 'reopen');
   await w.clocked(id, 30);
   await complete(w, id);
   assert.match(await w.said(w.button(id, COSTS)), /Nothing new to bill/u);
-  // But the buttons for the real work still bill it beside the agreed price.
-  const beside = await billed(w, id);
-  assert.equal(beside.total, '214.00');
-  for (const { recordId } of await w.linesOf(`${BILL}_lines`, beside.draft))
-    await w.archive(`${BILL}_lines`, recordId);
-  await w.archive(BILL, beside.draft);
-  // Undo: void, no agreed price, and the real work is billed.
+  const { draft: beside } = await w.bill(id);
+  const more = beside ? await w.issue(BILL, beside) : '0.00';
+  const owed = (await gained())['1100'];
+  if (beside) assert.equal(await w.voided(BILL, beside), 'done');
+  // Undo: void, no agreed price, and the real work is billed: 182.00 and the
+  // half hour more, 32.00.
   assert.equal(await w.voided(BILL, first), 'done');
   const [line] = await w.linesOf(COST, id);
   await w.move(JOB, id, 'reopen');
   assert.equal(await w.archive(COST, line!.recordId), 'succeeded');
   await complete(w, id);
   assert.equal((await billed(w, id)).total, '214.00');
+  return { more, owed };
 }
 
 /** S2 c, d, e and S24: today nobody can add, change or remove an entry. */

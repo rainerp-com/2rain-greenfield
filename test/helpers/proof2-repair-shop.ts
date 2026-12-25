@@ -86,12 +86,9 @@ export async function workshop(
       name: rows[0]!.name,
     });
   };
-  for (const [operation, cost] of [
-    [`${ARRIVAL}_action_receive_stock`],
-    [local(STOCK.issueOperationId), '5000'],
-    [local(STOCK.returnOperationId), '5000'],
-  ] as const)
-    await w.press(
+  /** "Set up stock accounting" for one action that moves stock at cost. */
+  const stockAccounts = async (operation: string, cost?: string) =>
+    w.press(
       'bookkeeping_stock_setup',
       await company({
         operationId: `${N}operation.${operation}`,
@@ -101,6 +98,9 @@ export async function workshop(
         permanent: 'yes',
       }),
     );
+  await stockAccounts(`${ARRIVAL}_action_receive_stock`);
+  await stockAccounts(local(STOCK.issueOperationId), '5000');
+  await stockAccounts(local(STOCK.returnOperationId), '5000');
   // The company is ready.
   const { rows: of } = await pool.query<{ t: string; e: string }>(
     'SELECT tenant_id::text AS t, environment_id::text AS e FROM platform.ledger_companies LIMIT 1',
@@ -131,20 +131,21 @@ export async function workshop(
     pool.query(
       `CREATE OR REPLACE FUNCTION north_star_internal.time_now() RETURNS timestamptz LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$ SELECT ${instant === null ? 'clock_timestamp()' : `'${new Date(instant).toISOString()}'::timestamptz`} $$`,
     );
-  const clockIn = async (id: string) => {
+  const clockIn = async (id: string, type = JOB) => {
     last += 60_000;
     await timeClock(last);
-    return (await w.press(`${JOB}_clock_in`, { recordId: id }))
+    return (await w.press(`${type}_clock_in`, { recordId: id }))
       .capabilityResult as { entryId: string; revision: number };
   };
   const clockOut = async (
     id: string,
     entry: { entryId: string; revision: number },
     minutes: number,
+    type = JOB,
   ) => {
     last += minutes * 60_000;
     await timeClock(last);
-    await w.press(`${JOB}_clock_out`, {
+    await w.press(`${type}_clock_out`, {
       recordId: id,
       arguments: { entryId: entry.entryId, entryRevision: entry.revision },
     });
@@ -159,8 +160,8 @@ export async function workshop(
     for (const entry of rows) await clockOut(id, entry, 1);
     return rows.length;
   };
-  const clocked = async (id: string, minutes: number) =>
-    clockOut(id, await clockIn(id), minutes);
+  const clocked = async (id: string, minutes: number, type = JOB) =>
+    clockOut(id, await clockIn(id, type), minutes, type);
 
   /** Pieces of an item at every place together, and what they are worth. */
   const shelf = async (id: string) => {
@@ -517,6 +518,7 @@ export async function workshop(
   };
   return {
     ...w,
+    stockAccounts,
     registerTax,
     followNumbers,
     STOCK,
@@ -554,8 +556,13 @@ export async function workshop(
     said,
     stopClock,
     /** "Add a pay rate" of the person who clocks. */
-    payRate: async (jobId: string, rate: string, from = '2026-01-01') =>
-      w.press(`${JOB}_set_rate`, {
+    payRate: async (
+      jobId: string,
+      rate: string,
+      from = '2026-01-01',
+      type = JOB,
+    ) =>
+      w.press(`${type}_set_rate`, {
         recordId: jobId,
         arguments: {
           workerRecordId: ana,

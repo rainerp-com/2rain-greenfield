@@ -21,6 +21,7 @@ import {
   taxed,
   withTax,
 } from './proof2-repair-stock-steps.js';
+import { OWN_STEPS } from './proof2-repair-own-steps.js';
 import { recordType, set, type Step } from './three-in-one-setup.js';
 
 export const LIST = 'custom_price_lists';
@@ -150,4 +151,5 @@ export const HOURS_STEPS: readonly Step[] = [
   due,
   taxed,
   withTax,
+  ...OWN_STEPS,
 ];
