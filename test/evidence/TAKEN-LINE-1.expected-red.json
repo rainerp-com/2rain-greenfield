@@ -156,14 +156,13 @@
       "original": "  if (chosen[STILL_TO_COME] !== 'off') return [];",
       "replacement": "  if (chosen[STILL_TO_COME] === undefined) return [];",
       "test": {
-        "files": ["test/postgres/taken-line-clicks.test.ts"],
-        "namePattern": "^TAKEN-LINE-1: a job is closed by clicking, and what is still to come is kept or taken off the order$"
+        "files": ["test/unit/still-to-come.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/taken-line-clicks.test.ts",
-          "name": "TAKEN-LINE-1: a job is closed by clicking, and what is still to come is kept or taken off the order",
-          "expected": "an order was changed though nobody chose it"
+          "file": "test/unit/still-to-come.test.ts",
+          "name": "only what was read is taken off, down to what came",
+          "expected": "an order was changed unasked"
         }
       ]
     },
@@ -174,14 +173,13 @@
       "original": "    if (!seen.has(seenOf(line))) {",
       "replacement": "    if (!seen.size) {",
       "test": {
-        "files": ["test/postgres/taken-line-clicks.test.ts"],
-        "namePattern": "^TAKEN-LINE-1: a job is closed by clicking, and what is still to come is kept or taken off the order$"
+        "files": ["test/unit/still-to-come.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/taken-line-clicks.test.ts",
-          "name": "TAKEN-LINE-1: a job is closed by clicking, and what is still to come is kept or taken off the order",
-          "expected": "it is not as it was when you confirmed"
+          "file": "test/unit/still-to-come.test.ts",
+          "name": "only what was read is taken off, down to what came",
+          "expected": "an old yes changed the order"
         }
       ]
     }

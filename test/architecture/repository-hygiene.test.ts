@@ -426,6 +426,7 @@ const suiteDefinitions = [
       'test/unit/step-posting.test.ts',
       'test/unit/steps-beside-others.test.ts',
       'test/unit/steps-that-stay.test.ts',
+      'test/unit/still-to-come.test.ts',
       'test/unit/stock-action-meaning.test.ts',
       'test/unit/stock-difference-live-bodies.test.ts',
       'test/unit/stock-difference.test.ts',
