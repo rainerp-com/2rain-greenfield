@@ -350,6 +350,18 @@ export function orderedByForm(
   };
 }
 
+/** TAKEN-LINE-1: a line of a record that holds, held for less than it needs. */
+export const heldInPartSentence = (line: {
+  readonly lineNumber: string;
+  readonly item: string | null;
+  readonly unit: string | null;
+  readonly needs: string;
+  readonly held: string;
+}): string => {
+  const unit = line.unit ? ` ${line.unit}` : '';
+  return `Line ${line.lineNumber}${line.item ? ` · ${line.item}` : ''} still needs ${line.needs}${unit}: ${line.held === '0' ? 'none is' : `only ${line.held}${unit} is`} held for this record.`;
+};
+
 /** TAKEN-LINE-1 (d): what is still to come on one order for a line of a record
  * that is about to end. */
 export interface StillToCome {
@@ -366,6 +378,8 @@ export interface ComingFact extends StillToCome {
   readonly orderLineId: string;
   readonly ordered: string;
   readonly received: string;
+  /** A receipt names this order line, also when its goods went back. */
+  readonly receipted: boolean;
 }
 
 /** TAKEN-LINE-1 (d): the order lines behind what is still to come. */
@@ -396,6 +410,6 @@ export const stillToComeSentence = (lines: readonly StillToCome[]): string =>
     )
     .join(
       '; ',
-    )}. It stays on the order, and what arrives after this is not kept for this record.`;
+    )}. Unless it is taken off the order, it stays there, and what arrives after this is not kept for this record.`;
 export const STILL_TO_COME_HIDDEN =
   'Whether something is still on order for this record is not shown to you. What is stays on its order.';

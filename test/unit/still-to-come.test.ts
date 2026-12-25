@@ -62,6 +62,7 @@ const line = (more: Partial<Line> = {}): Line => ({
   orderLineNumber: 2,
   ordered: '5',
   received: '3',
+  receipted: true,
   coming: '2',
   revision: 4,
   closedTo: null,
@@ -108,15 +109,25 @@ const off = (seen: string) => ({
 test('the question keeps what comes unless the person says otherwise', async () => {
   const question = await stillToComeQuestion(
     view,
-    person([line(), line({ orderLineId: 'l2', order: 'PO-2', received: '0' })])
-      .gateways,
+    person([
+      line(),
+      line({
+        orderLineId: 'l2',
+        order: 'PO-2',
+        received: '0',
+        receipted: false,
+      }),
+    ]).gateways,
     move,
   );
   assert.equal(
     question?.choice?.off,
     'Take it off the order: PO-1, line 2 goes from 5 EA to 3 EA; PO-2, line 2 is removed.',
   );
-  assert.equal(question.choice.typed, null);
+  assert.equal(
+    question.choice.typed,
+    'A bill already made for the order is not changed: check it there.',
+  );
   assert.match(
     renderStillToCome(question),
     /value="keep" checked>.*value="off"> Take it off/u,
@@ -147,6 +158,14 @@ test('an order that cannot be changed says why and offers nothing', async () => 
     ],
   });
   assert.doesNotMatch(renderStillToCome(closed), /<input/u);
+  // 3 came and 3 went back: its receipt stands, so it is not removed.
+  const back = await stillToComeQuestion(
+    view,
+    person([line({ received: '0', coming: '5' })]).gateways,
+    move,
+  );
+  assert.equal(back?.choice, null);
+  assert.match(back?.stays[0] ?? '', /goods came on it before and went back/u);
   const without = person([line()], false);
   assert.deepEqual(await stillToComeQuestion(view, without.gateways, move), {
     choice: null,
@@ -167,12 +186,18 @@ test('an order that cannot be changed says why and offers nothing', async () => 
 test('only what was read is taken off, down to what came', async () => {
   const seen = person([
     line(),
-    line({ orderLineId: 'l2', order: 'PO-2', received: '0', coming: '5' }),
+    line({
+      orderLineId: 'l2',
+      order: 'PO-2',
+      received: '0',
+      receipted: false,
+      coming: '5',
+    }),
   ]);
   assert.deepEqual(
     await takeOffOrders(view, seen.gateways, move, off('l1~2 l2~5')),
     [
-      'PO-1, line 2 now orders 3 EA, what came. 2 EA taken off.',
+      'PO-1, line 2 now orders 3 EA, what is here of it. 2 EA taken off.',
       'PO-2, line 2 was taken off the order.',
     ],
   );

@@ -126,6 +126,7 @@ export async function comingFor(
               orderLineId: order.orderLineId,
               ordered: order.ordered,
               received: order.received,
+              receipted: order.receipted,
               coming: unitsDecimal(coming),
             },
           ]

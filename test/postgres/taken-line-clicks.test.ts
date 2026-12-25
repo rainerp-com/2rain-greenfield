@@ -155,7 +155,7 @@ test(
           await o.press('Close');
           assert.match(
             await o.text(),
-            /Still on order for this record: line 1 · Sample SEAL, 2 EA on PO-1\. It stays on the order, and what arrives after this is not kept for this record\./u,
+            /Still on order for this record: line 1 · Sample SEAL, 2 EA on PO-1\. Unless it is taken off the order, it stays there, and what arrives after this is not kept for this record\./u,
             'what is still to come is not said before the yes',
           );
           assert.match(
@@ -168,7 +168,7 @@ test(
           await o.press('Confirm Close');
           assert.match(
             await o.text(),
-            /PO-1, line 1 now orders 3 EA, what came\. 2 EA taken off\./u,
+            /PO-1, line 1 now orders 3 EA, what is here of it\. 2 EA taken off\./u,
           );
           assert.equal(
             await asks(order.lines[0]!),
@@ -192,7 +192,7 @@ test(
           await o.press('Cancel');
           assert.match(
             await o.text(),
-            /Take it off the order: PO-2, line 1 is removed\. PO-3, line 1 stays on the order: the order is Sent, and its lines cannot be changed there\. “Change again” on the order opens them\./u,
+            /Take it off the order: PO-2, line 1 is removed\. A bill already made for the order is not changed: check it there\. PO-3, line 1 stays on the order: the order is Sent, and its lines cannot be changed there\. “Change again” on the order opens them\./u,
           );
           await o.press('Confirm Cancel');
           assert.deepEqual(

@@ -72,6 +72,7 @@ import {
   itemsTaken,
   lineStockHoldIdentities,
   holdSavedLine,
+  lockSavedLines,
   settleArrivedHolds,
 } from './line-stock-hold.js';
 import { closesLinesOf, settleEditedLine } from './line-stock-owed.js';
@@ -2108,6 +2109,7 @@ export class PostgresModuleRuntimeInterpreter
             );
           const line = requiredEntity(scope.storage, binding.targetLineEntity);
           const generated: string[] = [];
+          const written: MutationInput[] = [];
           for (const row of preview.rows) {
             const id = randomUUID();
             const seed = parseMutationInput(
@@ -2181,15 +2183,20 @@ export class PostgresModuleRuntimeInterpreter
               view.projections.operation.payload,
             );
             generated.push(id);
-            // TAKEN-LINE-1: a copied line is held as an added one is.
-            await settleHeldLine(
-              client,
-              scope.storage,
-              line,
-              writer,
-              prepared.input,
-            );
+            written.push(prepared.input);
           }
+          // TAKEN-LINE-1: copied lines are held as added ones are.
+          await lockSavedLines(
+            client,
+            scope.storage,
+            view.projections.operation.payload,
+            line.entityId,
+            generated,
+            context,
+            scope.company,
+          );
+          for (const filled of written)
+            await settleHeldLine(client, scope.storage, line, writer, filled);
           const entity = requiredEntity(scope.storage, binding.targetEntity);
           const revision = quoted(entity.optimisticRevision.column);
           const updated = await client.query(

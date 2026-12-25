@@ -88,7 +88,9 @@ async function waysOf(
         ? `the order is ${line.closedTo.state}, and its lines cannot be changed there.${actions.length ? ` “${actions.join('” or “')}” on the order opens them.` : ''}`
         : id === null || !allowed.get(id)
           ? 'you may not change lines of this order.'
-          : null,
+          : line.received === '0' && line.receipted
+            ? 'goods came on it before and went back, so it is not removed. Lower it on the order if no more is to come.'
+            : null,
     });
   }
   return ways;
@@ -109,13 +111,16 @@ const read = async (
         .catch(() => null)) ?? null)
     : null;
 
+const BILLED =
+  'A bill already made for the order is not changed: check it there.';
+
 /** The question on the confirmation, in words; the registry draws it. */
 export interface StillToComeQuestion {
   readonly choice: {
     readonly keep: string;
     readonly off: string;
-    /** What stays as it was typed on the order line; null when nothing does. */
-    readonly typed: string | null;
+    /** What stays as it is: money typed on the order line, and its bill. */
+    readonly typed: string;
     readonly seen: string;
   } | null;
   /** What stays on its order whatever is chosen, and why. */
@@ -146,8 +151,8 @@ export async function stillToComeQuestion(
           off: `Take it off the order: ${off}.`,
           typed:
             atEnd.typedMoney && can.some((line) => line.received !== '0')
-              ? 'A price or an amount typed on that order line stays as it is. Check it on the order.'
-              : null,
+              ? `A price or an amount typed on that order line stays as it is. ${BILLED}`
+              : BILLED,
           seen: can.map(seenOf).join(' '),
         }
       : null,
@@ -219,7 +224,7 @@ export async function takeOffOrders(
       notes.push(
         line.received === '0'
           ? `${place(line)} was taken off the order.`
-          : `${place(line)} now orders ${count(line, line.received)}, what came. ${count(line, line.coming)} taken off.`,
+          : `${place(line)} now orders ${count(line, line.received)}, what is here of it. ${count(line, line.coming)} taken off.`,
       );
     } catch (error) {
       notes.push(

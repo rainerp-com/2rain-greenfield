@@ -187,6 +187,8 @@ export const mayOrderFor = (view: RequestRuntimeView): boolean =>
 
 export interface OrderedForFact extends OrderedForLine {
   readonly orderLineId: string;
+  /** A receipt names it, whatever became of the goods. */
+  readonly receipted: boolean;
 }
 /** One line of a record as it stands now. */
 export interface SupplyFact extends HoldLine {
@@ -340,6 +342,14 @@ async function ordersOf(
         (value) => `$${String(values.push(value))}`,
       )})::text`
     : `'0'`;
+  const receiptLine =
+    order.receipt && storage.entity(order.receipt.lineEntityId);
+  const receipted = receiptLine
+    ? `EXISTS (SELECT 1 FROM ${storage.table(receiptLine)} rl
+                WHERE rl.${storage.relation(receiptLine, order.receipt!.lineOriginRelationId)} = ol.${storage.id(line)}
+                  AND rl.${storage.company(receiptLine)} = $2::uuid
+                  AND rl.${storage.archived(receiptLine)} IS NULL)`
+    : 'false';
   const others = bounds.flatMap((b) =>
     b.on.relation !== on.relation && b.order.lineEntityId === order.lineEntityId
       ? [`ol.${storage.relation(line, b.on.relation)} IS NOT NULL`]
@@ -363,6 +373,7 @@ async function ordersOf(
     two: boolean;
     ordered: string | null;
     received: string;
+    receipted: boolean;
   }>(
     `SELECT ol.${storage.id(line)}::text AS order_line,
             ol.${storage.relation(line, on.relation)}::text AS line,
@@ -375,7 +386,8 @@ async function ordersOf(
             ${place} AS place,
             ${others.length ? `(${others.join(' OR ')})` : 'false'} AS two,
             trim_scale(ol.${storage.column(line, order.quantity)})::text AS ordered,
-            ${came} AS received
+            ${came} AS received,
+            ${receipted} AS receipted
        FROM ${storage.table(line)} ol
        JOIN ${storage.table(header)} o
          ON o.${storage.id(header)} = ol.${storage.relation(line, order.parent)}
@@ -408,6 +420,7 @@ async function ordersOf(
       misfit,
       ordered: row.ordered ?? '0',
       received: row.received,
+      receipted: row.receipted,
       expected: row.expected,
     });
   }

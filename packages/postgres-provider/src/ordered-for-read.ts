@@ -18,11 +18,13 @@ import { wayToEdit } from '../../runtime/src/way-to-edit.js';
 import {
   decimalUnits,
   endsOrderedFor,
+  lineStockPosition,
   unitsDecimal,
   type LineStockBinding,
 } from '../../canonical-model/src/line-stock.js';
 import {
   comingOn,
+  heldInPartSentence,
   heldOnArrival,
   orderedByForm,
   stillNeeded,
@@ -56,10 +58,18 @@ import { bookedStockRead } from './booked-stock-read.js';
 import { storageOf } from './charge-so-far.js';
 import {
   freeOnShelves,
+  heldForLines,
   lineStockHoldIdentityKey,
   lineStockHoldLetsGo,
+  lineStockRecordHolds,
+  readLinesOf,
+  slipLinesOf,
 } from './line-stock-hold.js';
-import { LineStockStorage } from './line-stock-guard.js';
+import {
+  frozenLineStockBindings,
+  lineStockMachines,
+  LineStockStorage,
+} from './line-stock-guard.js';
 import { extraAsked, extraKey, type ExtraAsked } from './ordered-for-asked.js';
 import {
   comingBeside,
@@ -625,6 +635,112 @@ export function orderedForRead(
             ? { [order.place.relation]: [...places][0]! }
             : {},
       };
+    },
+
+    /**
+     * TAKEN-LINE-1: a record that holds, of a type nothing can be ordered for:
+     * its lines that hold less than they still need. Only to somebody who may
+     * read its lines, its slips and the reservations.
+     */
+    async heldInPart(
+      view: RequestRuntimeView,
+      company: string,
+      record: RecordKey,
+    ): Promise<readonly string[]> {
+      const catalog = view.projections.operation.payload;
+      const found = frozenLineStockBindings(catalog).find(
+        ({ binding }) =>
+          binding.host.entity === record.entityId &&
+          binding.host.hold?.placeMoves.length &&
+          binding.host.orderedOn === undefined,
+      );
+      if (!found) return [];
+      const { operationId, binding } = found;
+      const machines = lineStockMachines(catalog, operationId, binding);
+      const { slip, back } = machines;
+      const ns = record.entityId.split(':')[0]!;
+      if (
+        !(await mayRead(view, company, [
+          getOf(binding.host.entity),
+          queryOf(binding.host.lineEntity),
+          getOf(`${ns}:entity.item`),
+          queryOf(slip.entityId),
+          queryOf(`${slip.entityId}_lines`),
+          queryOf(back.entityId),
+          ...(back.lines ? [queryOf(back.lines.entityId)] : []),
+          queryOf(`${ns}:entity.reservation`),
+        ]))
+      )
+        return [];
+      const target = await storageOf(pool, view);
+      return moduleRead(pool, view, async (client) => {
+        if (
+          !(await lineStockRecordHolds(
+            client,
+            target,
+            catalog,
+            binding,
+            company,
+            record.recordId,
+          ))
+        )
+          return [];
+        const storage = new LineStockStorage(target);
+        const lines = await readLinesOf(
+          client,
+          target,
+          storage,
+          binding,
+          company,
+          { hostIds: [record.recordId] },
+        );
+        const slips = await slipLinesOf(
+          client,
+          target,
+          storage,
+          catalog,
+          operationId,
+          binding,
+          machines,
+          record.recordId,
+          company,
+        );
+        const held = await heldForLines(
+          client,
+          target,
+          scopeOf(view),
+          company,
+          lines.map(({ id }) => id),
+        );
+        const { lines: positions } = lineStockPosition(
+          lines.map((l) => ({
+            lineId: l.id,
+            lineNumber: Number(l.number),
+            itemId: l.item,
+            stocked: l.stocked,
+            quantity: l.quantity,
+          })),
+          slips.filter((s) => s.slipState === 'taken'),
+        );
+        return lines.flatMap((line, k) => {
+          const { status } = positions[k]!;
+          const has = (held.get(line.id) ?? []).reduce(
+            (sum, h) => sum + decimalUnits(h.quantity),
+            0n,
+          );
+          return status.kind === 'toTake' && has < decimalUnits(status.quantity)
+            ? [
+                heldInPartSentence({
+                  lineNumber: line.number,
+                  item: line.name ?? line.sku,
+                  unit: line.unit ?? line.baseUnit,
+                  needs: status.quantity,
+                  held: unitsDecimal(has),
+                }),
+              ]
+            : [];
+        });
+      });
     },
 
     /** The order's own page; null when its lines can be for nothing. */

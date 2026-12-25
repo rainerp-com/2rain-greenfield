@@ -219,7 +219,11 @@ test(
               // 4 of the 5 are back: 1 is out, so 1 is allowed and less is not.
               // They are held for the job again, and that hold follows the line.
               await putBack(slip, '4');
-              assert.equal(await w.heldFor(line), 5);
+              assert.equal(
+                await w.heldFor(line),
+                5,
+                'what a line was raised by, or what came back, is not held',
+              );
               assert.match(
                 await refusal(save(line, { needed: '0.5' })),
                 /: 1 EA taken from stock and not put back, so this line cannot be lowered to 0\.5\./u,
@@ -247,6 +251,7 @@ test(
               assert.match(
                 await refusal(save(j.lines[0]!, { needed: '3' })),
                 /5 EA taken from stock/u,
+                'a line that was below already is lowered further',
               );
             },
           );
@@ -306,6 +311,22 @@ test(
               assert.equal(
                 await w.heldFor(await add(paused.recordId, filter, '1')),
                 1,
+              );
+              // Whether a paused job holds, the design does not say: its lines
+              // change there as they always did, and the hold follows.
+              const fixed = await w.job('S26 e', [
+                [filter, '5'],
+                [filter, '2'],
+              ]);
+              await w.move(JOB, fixed.recordId, 'pause');
+              w.succeeded(await save(fixed.lines[0]!, { needed: '3' }));
+              w.succeeded(await remove(fixed.lines[1]!));
+              assert.deepEqual(
+                [
+                  await w.heldFor(fixed.lines[0]!),
+                  await w.heldFor(fixed.lines[1]!),
+                ],
+                [3, 0],
               );
               // Closed, all of it is free again.
               await add(j.recordId, filter, '6');
@@ -445,7 +466,7 @@ test(
                 ],
               );
               assert.deepEqual(said, [
-                'Still on order for this record: line 1 · Sample SEAL, 2 EA on PO-35. It stays on the order, and what arrives after this is not kept for this record.',
+                'Still on order for this record: line 1 · Sample SEAL, 2 EA on PO-35. Unless it is taken off the order, it stays there, and what arrives after this is not kept for this record.',
               ]);
               // This owner's orders are fixed once they are open.
               assert.deepEqual(

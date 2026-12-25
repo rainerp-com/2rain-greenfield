@@ -34,6 +34,13 @@ export interface OrderedForGateway {
     company: string,
     record: RecordKey,
   ) => Promise<RecordSupply | null>;
+  /** TAKEN-LINE-1: where nothing can be ordered for a record that holds: its
+   * lines that hold less than they still need. */
+  readonly heldInPart: (
+    view: RequestRuntimeView,
+    company: string,
+    record: RecordKey,
+  ) => Promise<readonly string[]>;
   readonly forOrder: (
     view: RequestRuntimeView,
     company: string,

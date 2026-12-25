@@ -261,6 +261,24 @@ function itemNames(binding: LineStockBinding) {
   };
 }
 
+/** The record's own name. */
+async function labelOf(
+  client: PoolClient,
+  storage: LineStockStorage,
+  binding: LineStockBinding,
+  hostId: string,
+  company: string,
+): Promise<string | null> {
+  const host = storage.entity(binding.host.entity);
+  const header = await client.query<{ label: string | null }>(
+    `SELECT ${storage.column(host, `${binding.host.entity.replace(':entity.', ':field.')}_name`)}::text AS label
+       FROM ${storage.table(host)}
+      WHERE ${storage.id(host)} = $1 AND ${storage.company(host)} = $2::uuid`,
+    [hostId, company],
+  );
+  return header.rows[0]?.label ?? null;
+}
+
 export async function readLines(
   client: PoolClient,
   target: StorageTargetPayloadV1,
@@ -269,15 +287,8 @@ export async function readLines(
   hostId: string,
   company: string,
 ): Promise<{ label: string | null; lines: HoldLine[] }> {
-  const host = storage.entity(binding.host.entity);
-  const header = await client.query<{ label: string | null }>(
-    `SELECT ${storage.column(host, `${binding.host.entity.replace(':entity.', ':field.')}_name`)}::text AS label
-       FROM ${storage.table(host)}
-      WHERE ${storage.id(host)} = $1 AND ${storage.company(host)} = $2::uuid`,
-    [hostId, company],
-  );
   return {
-    label: header.rows[0]?.label ?? null,
+    label: await labelOf(client, storage, binding, hostId, company),
     lines: await readLinesOf(client, target, storage, binding, company, {
       hostIds: [hostId],
     }),
@@ -1205,9 +1216,20 @@ export async function applyLineStockHold(
       // PART-FOR-JOB-1, TAKEN-LINE-1: a line no move has held for can change,
       // and a new one can come; after the write it holds what it needs and
       // gives up what it does not (`settleArrivedHolds`, `holdSavedLine`).
+      // Nor is one refused where the design does not say that the record holds
+      // (a stage reached both with a hold and without one).
       if (
         role === 'lines' &&
-        !holds.some((h) => h.line === write.recordId && placedByMove(h))
+        (!holds.some((h) => h.line === write.recordId && placedByMove(h)) ||
+          (binding.host.orderedOn !== undefined &&
+            !(await lineStockRecordHolds(
+              client,
+              target,
+              catalog,
+              binding,
+              company,
+              hostId,
+            ))))
       )
         continue;
       if (holds.length)
@@ -2237,6 +2259,36 @@ function bookedBeyond(error: unknown): bigint | null {
 }
 
 /**
+ * TAKEN-LINE-1: the stock of lines that were copied into a record together,
+ * locked as one before any of them is held for, so that two copies of the same
+ * items in another order wait for each other instead of stopping each other.
+ */
+export async function lockSavedLines(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  catalog: unknown,
+  entityId: string,
+  lineIds: readonly string[],
+  scope: Scope,
+  company: string,
+): Promise<void> {
+  if (!lineIds.length || !holdsArrivalsFor(catalog, entityId)) return;
+  const storage = new LineStockStorage(target);
+  const lines: HoldLine[] = [];
+  for (const { binding } of holdingBindings(catalog))
+    if (
+      binding.host.lineEntity === entityId &&
+      binding.host.hold.placeMoves.length
+    )
+      lines.push(
+        ...(await readLinesOf(client, target, storage, binding, company, {
+          lineIds,
+        })),
+      );
+  await lockIdentities(client, scope, company, lines);
+}
+
+/**
  * TAKEN-LINE-1 (b): after a line was added, changed or brought back, in the
  * same transaction. While its record stands where it holds, or holds by a move
  * already, the line holds what it still needs beyond what is held for it, as
@@ -2284,9 +2336,12 @@ export async function holdSavedLine(
       continue;
     const host = storage.entity(binding.host.entity);
     const { hostId } = line;
-    // A record that holds nowhere now is not worth a wait for its stock.
+    // A record that holds nowhere now is not worth a wait for its stock. After
+    // a declined approval its approved move holds for it again, for every line
+    // or none (rule C): a hold made here would be taken for that one.
     const holdsNow = async () =>
-      (await lineStockRecordHolds(
+      !(await declinePending(client, cols, scope, company, hostId)) &&
+      ((await lineStockRecordHolds(
         client,
         target,
         catalog,
@@ -2294,9 +2349,9 @@ export async function holdSavedLine(
         company,
         hostId,
       )) ||
-      (await liveHolds(client, cols, scope, company, hostId)).some(
-        placedByMove,
-      );
+        (await liveHolds(client, cols, scope, company, hostId)).some(
+          placedByMove,
+        ));
     if (!(await holdsNow())) continue;
     await lockIdentities(client, scope, company, [line]);
     await client.query(
@@ -2306,16 +2361,7 @@ export async function holdSavedLine(
       [hostId, company],
     );
     if (!(await holdsNow())) continue;
-    const { label, lines } = await readLines(
-      client,
-      target,
-      storage,
-      binding,
-      hostId,
-      company,
-    );
-    const mine = lines.find((l) => l.id === lineId);
-    if (!mine) continue;
+    const label = await labelOf(client, storage, binding, hostId, company);
     const taken = (
       await slipLinesOf(
         client,
@@ -2333,10 +2379,10 @@ export async function holdSavedLine(
       [
         {
           lineId,
-          lineNumber: Number(mine.number),
-          itemId: mine.item,
-          stocked: mine.stocked,
-          quantity: mine.quantity,
+          lineNumber: Number(line.number),
+          itemId: line.item,
+          stocked: line.stocked,
+          quantity: line.quantity,
         },
       ],
       taken,

@@ -563,7 +563,7 @@ export function renderStillToCome(
   const { choice, stays } = question;
   const kept = stays.map((line) => `<p>${escapeHtml(line)}</p>`).join('');
   return choice
-    ? `<fieldset data-still-to-come><legend>What is still on order</legend><label><input type="radio" name="${STILL_TO_COME}" value="keep" checked> ${escapeHtml(choice.keep)}</label><label><input type="radio" name="${STILL_TO_COME}" value="off"> ${escapeHtml(choice.off)}</label>${choice.typed ? `<p>${escapeHtml(choice.typed)}</p>` : ''}${kept}<input type="hidden" name="${STILL_TO_COME_SEEN}" value="${escapeHtml(choice.seen)}"></fieldset>`
+    ? `<fieldset data-still-to-come><legend>What is still on order</legend><label><input type="radio" name="${STILL_TO_COME}" value="keep" checked> ${escapeHtml(choice.keep)}</label><label><input type="radio" name="${STILL_TO_COME}" value="off"> ${escapeHtml(choice.off)}</label><p>${escapeHtml(choice.typed)}</p>${kept}<input type="hidden" name="${STILL_TO_COME_SEEN}" value="${escapeHtml(choice.seen)}"></fieldset>`
     : `<section data-still-to-come>${kept}</section>`;
 }
 
@@ -656,6 +656,8 @@ export type SurfaceDataRenderState =
       readonly lineOf?: LineRecord;
       /** PART-FOR-JOB-1: ordered for this record; what this order is for. */
       readonly supply?: RecordSupply;
+      /** TAKEN-LINE-1: lines that are held for only in part, in words. */
+      readonly heldInPart?: readonly string[];
       readonly purposes?: OrderPurposes;
       /** SIGNIN-CARE-1: the reversal of this journal, still to post. */
       readonly journalReversal?: JournalReversalPanel;
@@ -6382,6 +6384,8 @@ export function renderSupply(context: SurfaceComponentContext): string {
   const supply = data?.supply;
   const record = data?.composition?.record ?? data?.records[0];
   const words = supply && supplyWords(supply);
+  if (!supply && data?.heldInPart?.length)
+    return `<section class="panel" data-held-in-part><h2>Held for this record</h2>${data.heldInPart.map((line) => `<p>${escapeHtml(line)}</p>`).join('')}</section>`;
   if (!supply || !words || !record) return '';
   const page = recordPageOf(context, supply.orderEntityId);
   const rows = words.rows.map(
