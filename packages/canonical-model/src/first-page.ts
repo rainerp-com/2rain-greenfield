@@ -107,6 +107,25 @@ export function createOperationOf(def: unknown, entityId: string) {
   });
 }
 
+/** What a saved view may say and still have every record in it. */
+const SHOWS_ALL = new Set(['viewId', 'label', 'orderKey', 'filters', 'layout']);
+/** Whether the view a list opens leaves records out. Such a list is what it is
+ * called only through its views: Counter sales reads every sales order. */
+function firstViewNarrows(views: readonly Row[]): boolean {
+  const [first] = [...views].sort(
+    (a, b) =>
+      Number(a.orderKey) - Number(b.orderKey) ||
+      String(a.viewId).localeCompare(String(b.viewId)),
+  );
+  return (
+    first !== undefined &&
+    (rows(first, 'filters').length > 0 ||
+      Object.keys(first).some(
+        (key) => first[key] !== undefined && !SHOWS_ALL.has(key),
+      ))
+  );
+}
+
 /** Everything a first page can be made of, by the names people know. */
 export function firstPageChoices(def: unknown): readonly FirstPageChoice[] {
   const queries = new Map(rows(def, 'queries').map((q) => [q.queryId, q]));
@@ -167,7 +186,9 @@ export function firstPageChoices(def: unknown): readonly FirstPageChoice[] {
       list.progress || list.figures
         ? []
         : ((query.listSumFields ?? []) as readonly string[]);
-    for (const view of [undefined, ...views]) {
+    for (const view of firstViewNarrows(views)
+      ? views
+      : [undefined, ...views]) {
       const at = {
         surface: id,
         ...(view && { view: String(view.viewId) }),

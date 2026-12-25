@@ -6035,7 +6035,7 @@ export function firstPageBody(
     readonly current: boolean;
   }[],
   parts: readonly FirstPageShown[],
-  failed: boolean,
+  missing: { readonly failed: boolean; readonly noCompany: boolean },
   view: SurfaceComponentContext['view'],
 ): string {
   const tile = (
@@ -6126,7 +6126,13 @@ export function firstPageBody(
       ),
     )
     .join('')}${
-    failed
+    missing.noCompany
+      ? row(
+          '<p role="status" data-first-page-no-company>No company is open to you, so what belongs to a company is not shown here.</p>',
+        )
+      : ''
+  }${
+    missing.failed
       ? row(
           '<p role="status" data-first-page-failed>A part of this page could not be read just now. Try again.</p>',
         )

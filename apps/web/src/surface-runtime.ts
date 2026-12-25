@@ -16711,7 +16711,8 @@ interface FirstPageGateways {
   readonly stepLate?: LatePageGateway;
 }
 
-/** One part as this person meets it, or null when it is not theirs to see. */
+/** One part as this person meets it, null when it is not theirs to see, or
+ * word that it belongs to a company and none is open to them. */
 async function shownPart(
   view: RuntimeViewContract.RequestRuntimeView,
   part: FirstPagePart,
@@ -16719,10 +16720,11 @@ async function shownPart(
   company: string | null,
   gateways: FirstPageGateways,
   now: Date,
-): Promise<FirstPageShown | null> {
+): Promise<FirstPageShown | 'noCompany' | null> {
   const key = firstPagePartKey(part);
   if (part.kind === 'late') {
-    if (!company || !gateways.stepLate) return null;
+    if (!gateways.stepLate) return null;
+    if (!company) return 'noCompany';
     const answer = await gateways.stepLate.read(view as never, { company });
     return answer.kind === 'unavailable' || answer.kind === 'undeclared'
       ? null
@@ -16736,9 +16738,9 @@ async function shownPart(
     ...(company && { legalEntitySelection: [company] }),
   };
   if (part.kind === 'report') {
+    if (!surface.report) return null;
+    if (!company) return 'noCompany';
     if (
-      !surface.report ||
-      !company ||
       !(await queryGateway.previewReport(
         view,
         reportQueryId(surface.report.reportId),
@@ -16773,6 +16775,7 @@ async function shownPart(
       href: surfaceHref(surface, undefined, false, links),
     };
   }
+  if (binding.query.legalEntityScope && !company) return 'noCompany';
   // As the list page does: without the fields kept from this person, and
   // without a view that one of them narrows. What rests on such a value would
   // say something of it, if only that it is there.
@@ -16781,9 +16784,10 @@ async function shownPart(
     binding.query.queryId,
     company ? [company] : [],
   );
-  const list = (
-    withheld.size ? surfaceWithoutFields(surface, withheld) : surface
-  ).list;
+  const own = withheld.size
+    ? shownInsteadOf(surface, surfaceWithoutFields(surface, withheld))
+    : surface;
+  const { list } = own;
   const shown = list?.views.find((one) => one.viewId === part.view);
   if (
     !list ||
@@ -16793,10 +16797,7 @@ async function shownPart(
       withheld.has(part.sumField))
   )
     return null;
-  // The page keeps its fields: they are what binds it to its query.
-  const seen = surfaces.map((one) =>
-    one === surface ? { ...surface, list } : one,
-  );
+  const seen = surfaces.map((one) => (one === surface ? own : one));
   // Without a view all records are meant; a list opens its first view.
   const inView = part.view ?? (list.views.length ? 'all' : undefined);
   const name = shown ? `${surface.label}, ${shown.label}` : surface.label;
@@ -16876,9 +16877,12 @@ async function firstPageParts(
   readonly parts: readonly FirstPageShown[];
   /** A part could not be read; which one is not said. */
   readonly failed: boolean;
+  /** A part belongs to a company, and none is open to this person. */
+  readonly noCompany: boolean;
 }> {
   const parts: FirstPageShown[] = [];
   let failed = false;
+  let noCompany = false;
   for (const part of page.parts)
     try {
       const shown = await shownPart(
@@ -16889,12 +16893,13 @@ async function firstPageParts(
         gateways,
         now,
       );
-      if (shown) parts.push(shown);
+      if (shown === 'noCompany') noCompany = true;
+      else if (shown) parts.push(shown);
     } catch {
       // It never takes the page with it, and is never left out without a word.
       failed = true;
     }
-  return { parts, failed };
+  return { parts, failed, noCompany };
 }
 
 /**
@@ -16942,8 +16947,11 @@ async function renderFirstPage(
     pages.find((one) => one.roleKey === asked) ??
     pages.find((one) => one.roleKey === rememberedFirstPage(person));
   // The page asked for, or chosen last; the next one when nothing on it is
-  // this person's to see.
-  let found;
+  // this person's to see. One that has only word of what is missing is shown
+  // when no other has a part.
+  type Read = Awaited<ReturnType<typeof firstPageParts>>;
+  let found: (Read & { readonly page: (typeof pages)[number] }) | undefined;
+  let bare: typeof found;
   for (const page of new Set([...(first ? [first] : []), ...pages])) {
     const read = await firstPageParts(
       view,
@@ -16953,12 +16961,15 @@ async function renderFirstPage(
       gateways,
       gateways.clock?.() ?? new Date(),
     );
-    if (read.parts.length === 0 && !read.failed) continue;
-    found = { page, ...read };
-    break;
+    if (read.parts.length > 0) {
+      found = { page, ...read };
+      break;
+    }
+    if (read.failed || read.noCompany) bare ??= { page, ...read };
   }
+  found ??= bare;
   if (!found) return null;
-  const { page, parts, failed } = found;
+  const { page, parts } = found;
   await loadShellMenu(view, gateways);
   await finishReads?.();
   const href = (roleKey: string) =>
@@ -16982,7 +16993,7 @@ async function renderFirstPage(
           current: roleKey === page.roleKey,
         })),
         parts,
-        failed,
+        found,
         view,
       ),
       landing && company

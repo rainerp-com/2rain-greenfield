@@ -11,6 +11,14 @@ import {
   stepDueDay,
   type LateRow,
 } from '../../packages/canonical-model/src/step-deadline.js';
+import { createStepLateGateway } from '../../packages/postgres-provider/src/step-late-read.js';
+import {
+  TRADES,
+  byPromise,
+  pageManifest,
+  roundsInTwo,
+  roundsOut,
+} from '../helpers/first-page-fixture.js';
 
 const working = (count: number, weekdays = [1, 2, 3, 4, 5]) => ({
   kind: 'workingDays' as const,
@@ -102,4 +110,41 @@ test('late, today and not known stand apart, the oldest first', () => {
     parts.unknown.map((one) => one.title),
     ['Nothing typed'],
   );
+});
+
+test('five seconds hold for the questions about rights too, and each list is asked once', async () => {
+  const { payload } = pageManifest(
+    ...TRADES,
+    byPromise,
+    roundsInTwo,
+    roundsOut,
+  );
+  const read = async (takes: number) => {
+    let clock = 0;
+    const asked: string[] = [];
+    const answer = await createStepLateGateway({
+      now: () => clock,
+      pool: {} as never,
+      policy: async () => ({}) as never,
+      storage: async () => null,
+      queryGateway: {
+        previewEligibility: async (_view: unknown, queryId: string) => {
+          clock += takes;
+          asked.push(queryId);
+          return 'ineligible';
+        },
+      } as never,
+    }).read({ projections: { surface: { payload } } } as never, {
+      company: '74000000-0000-4000-8000-000000000001',
+    });
+    return { kind: answer.kind, asked };
+  };
+  // Three stages of two types, and nobody may open either list.
+  const quick = await read(0);
+  assert.equal(quick.kind, 'unavailable');
+  assert.equal(quick.asked.length, 2);
+  assert.equal(new Set(quick.asked).size, 2);
+  const slow = await read(6_000);
+  assert.equal(slow.kind, 'narrow', 'the clock is not looked at');
+  assert.equal(slow.asked.length, 1);
 });

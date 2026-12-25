@@ -237,7 +237,14 @@ export const widerRelease = () => {
   const page = (roleKey: string) => (authored: Record<string, unknown>) => ({
     kind: 'declareFirstPage',
     roleKey,
-    parts: [urgentPart(authored), PRICES, PART.machines, PART.jobsList, 'late'],
+    parts: [
+      urgentPart(authored),
+      PRICES,
+      PART.machines,
+      PART.jobs,
+      PART.jobsList,
+      'late',
+    ],
   });
   return (more ??= roleReadsRelease(
     ...TRADES,

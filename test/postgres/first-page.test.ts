@@ -97,12 +97,20 @@ test('a sum and a view that rest on what is kept from the person are not there',
   // The helper is kept to their own jobs, so there is one of theirs.
   await w.made(
     JOB,
-    { name: 'Gate', value: '1', promised: '2026-12-02' },
+    {
+      name: 'Gate',
+      value: '1',
+      promised: '2026-12-02',
+      priority: `northstar.app:option.${JOB}_priority_high`,
+    },
     { technician: w.ben.worker },
   );
   await w.holdsOnly(w.ben, { key: OFFICE, may });
   const office = await page();
-  assert.equal(urgent(office.parts).length, 1);
+  const [high] = urgent(office.parts);
+  assert.ok(high, office.parts.join());
+  assert.match(office.part(PART.jobs), /^Jobs 2$/u);
+  assert.match(office.part(high), /^Jobs, Urgent 1$/u);
   assert.ok(office.parts.includes(PRICES), office.parts.join());
   assert.match(office.part(PRICES), /^Price \(CAD\): Items /u);
   // A sum is there for whoever may open its list, and gone without that.
@@ -120,7 +128,9 @@ test('a sum and a view that rest on what is kept from the person are not there',
   assert.deepEqual(urgent(helper.parts), [], 'a hidden view is on the page');
   assert.ok(helper.parts.includes(PART.machines));
   assert.doesNotMatch(helper.html, /Urgent/u);
-  // The list itself is there, without the two columns kept from the helper.
+  // The list itself is there, and its number, without the two columns kept
+  // from the helper.
+  assert.match(helper.part(PART.jobs), /^Jobs 1$/u, 'a list of theirs is gone');
   assert.ok(helper.parts.includes(PART.jobsList), helper.parts.join());
   assert.doesNotMatch(helper.html, /data-first-page-failed/u);
   const heads = (html: string) =>
@@ -140,6 +150,22 @@ test('without a right to any part Today opens, and nothing is said to have faile
   });
   await page(`/?home=${TECHNICIAN}&company=${COMPANY}`);
   assert.doesNotMatch((await page()).html, /data-first-page/u);
+});
+
+test('who has no company to open is told so, not to try again', async () => {
+  await w.holdsOnly(w.ben, {
+    key: TECHNICIAN,
+    may: (id) => technicianMay(id) && !id.includes('legal_entity'),
+  });
+  const { html, parts, status } = await page();
+  assert.equal(status, 200);
+  assert.match(
+    html,
+    /data-first-page-no-company>No company is open to you, so what belongs to a company is not shown here\./u,
+  );
+  assert.doesNotMatch(html, /data-first-page-failed/u);
+  for (const key of ['late', PART.jobs, PART.jobsList])
+    assert.ok(!parts.includes(key), key);
 });
 
 test('a name kept from the role is not told by Late either', async () => {
@@ -233,6 +259,32 @@ test('a part that cannot be read says so and takes nothing with it', async () =>
     /^Late Unavailable It could not be counted just now$/u,
   );
   assert.ok((await page()).parts.includes(PART.jobsList));
+});
+
+test('a page of which nothing could be read gives way to one that has parts', async () => {
+  await w.holdsOnly(
+    w.ben,
+    { key: DRIVER, may },
+    { key: TECHNICIAN, may: technicianMay },
+  );
+  const { name } = await w.storedAt(await w.round('South round', '2026-12-01'));
+  const away = (from: string, to: string) =>
+    w.admin.query(`ALTER TABLE north_star_module.${from} RENAME TO ${to}`);
+  const asked = `/?home=${DRIVER}&company=${COMPANY}`;
+  assert.deepEqual((await page(asked)).parts, [PART.roundsList]);
+  await away(name, 'first_page_away');
+  try {
+    const other = await page(asked);
+    assert.match(other.html, /<h1>Technician<\/h1>/u, 'the search stopped');
+    assert.ok(other.parts.includes(PART.jobs));
+    // With no other page the failed one says so.
+    await w.holdsOnly(w.ben, { key: DRIVER, may });
+    const alone = await page(asked);
+    assert.match(alone.html, /<h1>Mechanic\/Driver<\/h1>/u);
+    assert.match(alone.html, /data-first-page-failed/u);
+  } finally {
+    await away('first_page_away', name);
+  }
 });
 
 test('10,000 open records at a stage: worked out in time, 200 shown, the rest counted; one bound for all stages together', async (t) => {

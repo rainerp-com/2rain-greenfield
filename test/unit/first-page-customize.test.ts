@@ -8,6 +8,7 @@ import test from 'node:test';
 import {
   FIRST_PAGE_SURFACE_READER,
   STEP_DEADLINE_SURFACE_READER,
+  firstPageChoices,
   firstPageProblem,
   normalizeApplicationPackage,
   stepDeadlineProblem,
@@ -109,6 +110,25 @@ test('a page offers a role only what it has the right to', () => {
     ),
     'Late is offered although nothing can be late',
   );
+});
+
+test('a list its first view narrows is offered by its views alone', () => {
+  const offered = firstPageChoices(made()).map(({ label }) => label);
+  const plain = (list: string) => [
+    offered.includes(`Number of records: ${list}`),
+    offered.includes(`List: ${list}`),
+  ];
+  // Counter sales reads every sales order, and is one only through its view.
+  for (const list of ['Counter sales', 'Expected receipts', 'Buying worklist'])
+    assert.deepEqual(plain(list), [false, false], list);
+  for (const view of [
+    'Counter sales, All',
+    'Expected receipts, To receive',
+    'Buying worklist, To buy',
+    'Sales orders',
+    'Jobs',
+  ])
+    assert.deepEqual(plain(view), [true, true], view);
 });
 
 test('a report stands on a page of whoever may open its list', () => {

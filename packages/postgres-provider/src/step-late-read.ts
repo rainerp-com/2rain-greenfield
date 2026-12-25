@@ -217,9 +217,13 @@ export function createStepLateGateway(options: {
     if (!UUID.test(company)) return { kind: 'unavailable' };
     const end = now() + REPORT_READER_POLICY.deadlineMs;
     const remaining = () => Math.max(1, Math.floor(end - now()));
-    /** Asked before each statement: one bound for the whole read. */
-    const inTime = async (client: PoolClient) => {
+    /** One bound for the whole read, the questions about rights as well. */
+    const stillTime = () => {
       if (now() >= end) throw new TooMany();
+    };
+    /** Asked before each statement. */
+    const inTime = async (client: PoolClient) => {
+      stillTime();
       await client.query("SELECT set_config('statement_timeout',$1,true)", [
         String(Math.min(REPORT_READER_POLICY.statementMs, remaining())),
       ]);
@@ -230,7 +234,8 @@ export function createStepLateGateway(options: {
       legalEntityIdsFromIssuedReadScope(scope, view)[0] === company;
     /** The conditions that keep the person to their own records of a type, none
      * for the whole list, or null when they may not open the list at all. */
-    const ownOf = async (list: ListOf) => {
+    const askOwn = async (list: ListOf) => {
+      stillTime();
       // Asked first without recording a denial.
       if (
         (await queryGateway.previewEligibility(
@@ -247,6 +252,32 @@ export function createStepLateGateway(options: {
       );
       return allowed && inCompany(allowed.scope) ? allowed.own : null;
     };
+    // Many stages of one type: its list, and its fields, are asked once.
+    const lists = new Map<string, readonly OwnRecordsPlan[] | null>();
+    const ownOf = async (list: ListOf) => {
+      const known = lists.get(list.queryId);
+      if (known !== undefined) return known;
+      const own = await askOwn(list);
+      lists.set(list.queryId, own);
+      return own;
+    };
+    const fields = new Map<string, ReadonlySet<string>>();
+    const hiddenOf = async (entityId: string) => {
+      const known = fields.get(entityId);
+      if (known) return known;
+      stillTime();
+      const asked = declared
+        .filter((one) => one.entityId === entityId)
+        .flatMap(({ by, titleFieldIds }) => [
+          ...titleFieldIds,
+          ...(by.kind === 'field' ? [by.fieldId] : []),
+        ]);
+      const hidden = await fieldsWithheldFrom(policy, view, asked, undefined, [
+        company,
+      ]);
+      fields.set(entityId, hidden);
+      return hidden;
+    };
     const rules: {
       readonly rule: BoundStepDeadline;
       readonly own: readonly OwnRecordsPlan[];
@@ -259,13 +290,7 @@ export function createStepLateGateway(options: {
         entityId: rule.entityId,
       });
       if (!own) continue;
-      const asked = [
-        ...rule.titleFieldIds,
-        ...(by.kind === 'field' ? [by.fieldId] : []),
-      ];
-      const hidden = await fieldsWithheldFrom(policy, view, asked, undefined, [
-        company,
-      ]);
+      const hidden = await hiddenOf(rule.entityId);
       if (by.kind === 'field' && hidden.has(by.fieldId)) continue;
       if (by.kind === 'workingDays' && by.closed && closedListQueryId) {
         // Closed days of which the person sees none, or only their own, would
