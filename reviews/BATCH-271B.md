@@ -1,9 +1,9 @@
 Verdict: ACCEPT
-302de72508b3065bffd7cc73f4f4ab502d10b63b
+3be53e63a52945ccfb2e8e2a5f18c34a06e1ad9c
 
 # BATCH-271, join review part B: billing, prices, the books, papers
 
-Read: `081c3616abb28850d4ae8b5df964b835e747ce3f` ("all pieces joined") against its base `da6cd62e3` (BATCH-270). One commit came after it, `302de7250`: it has a message and no change (both trees are `9718f0a14`). That is the last SHA read. By reading only: no test and no control was run by me, and CI was not looked at. The record itself says its PostgreSQL files, unit list and architecture suite were still running.
+Read: `081c3616abb28850d4ae8b5df964b835e747ce3f` ("all pieces joined") against its base `da6cd62e3` (BATCH-270). Two commits came after it, `302de7250` and `3be53e63a`: each has a message and no change (all three trees are `9718f0a14`). The last SHA read is `3be53e63a`. Its message says that part A holds point 1 below for blocking; I had written and published this review before I saw that, and have not read part A. My reason for "smaller" stands in the point; the repair is the same. By reading only: no test and no control was run by me, and CI was not looked at. The record itself says its PostgreSQL files, unit list and architecture suite were still running.
 
 ## Blocking
 None.
