@@ -65,7 +65,8 @@ test('a limit is a whole number of cents, and only a supplier bill has one', () 
       /whole number/u,
       printedLimit,
     );
-  const invoice = { ...design.target, supplier: undefined };
+  const { supplier, ...invoice } = design.target;
+  assert.equal(supplier, true);
   assert.throws(
     () => draftSalesTax([invoice], { invoice: BILL, printedLimit: '2' }),
     /Only a supplier bill/u,
