@@ -1,4 +1,4 @@
-// postgres-suite: postgres-483 (estimate 250 s)
+// postgres-suite: postgres-467 (estimate 250 s)
 /**
  * NUMBER-OWN-1 on PostgreSQL, the edges of a series. Old numbers come in from
  * a file with white space around them and in small letters, and count; values

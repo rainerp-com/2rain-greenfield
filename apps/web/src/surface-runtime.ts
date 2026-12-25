@@ -6,6 +6,7 @@ import {
   type TaxAccountInput,
   type TaxSettingsScreens,
 } from './tax-settings.js';
+import { FIGURES_SEEN } from '../../../packages/canonical-model/src/credit-limit.js';
 import type { HasNowPanel } from '../../../packages/canonical-model/src/has-now-words.js';
 import type { OrderedForGateway } from './ordered-for.js';
 import type { RecordSupply } from '../../../packages/canonical-model/src/ordered-for.js';
@@ -10604,6 +10605,37 @@ async function submitSurfaceRuntimeIntentInContext(
     typeof submission.confirmationGrant !== 'string'
   ) {
     try {
+      // CREDIT-LIMIT-2: a yes that lets a record through is a yes to the
+      // figures it shows, so what stands on the page and what is confirmed are
+      // one reading.
+      let warned = operation.transition
+        ? await heldWarning(operation.operationId)
+        : undefined;
+      const figures = async () =>
+        operation.transition
+          ? await gateways.operationGateway.previewCreditFigures(
+              view,
+              operation.operationId,
+              submission.recordId ?? '',
+              legalEntitySelectionForSurface(
+                binding,
+                new URL(requestUrl, 'http://surface-runtime.local'),
+              )[0] ?? null,
+            )
+          : null;
+      let credit = await figures();
+      for (
+        let turn = 0;
+        turn < 3 && credit?.sentence && !warned?.includes(credit.sentence);
+        turn += 1
+      ) {
+        warned = await heldWarning(operation.operationId);
+        credit = await figures();
+      }
+      if (credit) {
+        submission = { ...submission, [FIGURES_SEEN]: credit.seen };
+        input = { ...input, [FIGURES_SEEN]: credit.seen };
+      }
       const grant = await gateways.operationMediation.renderConfirmationGrant(
         view,
         gateways.operationMediation.issueOrdinaryGrant(
@@ -10620,9 +10652,11 @@ async function submitSurfaceRuntimeIntentInContext(
         requestUrl,
         undefined,
         false,
-        operation.transition || operation.intent === 'archive'
-          ? await heldWarning(operation.operationId)
-          : await operationNotice(operation.operationId),
+        operation.transition
+          ? warned
+          : operation.intent === 'archive'
+            ? await heldWarning(operation.operationId)
+            : await operationNotice(operation.operationId),
       );
     } catch {
       // TASKS-SURVIVE-3 (review 2 item 6): the review could not be kept (a
@@ -12319,7 +12353,16 @@ function operationInput(
     return { expectedRevision, recordId, arguments: {} };
   return intent === 'update'
     ? { expectedRevision, patch: values, recordId }
-    : { expectedRevision, recordId };
+    : {
+        expectedRevision,
+        recordId,
+        // CREDIT-LIMIT-2: the figures the page showed go along with the yes.
+        ...(operation.transition &&
+        typeof submission[FIGURES_SEEN] === 'string' &&
+        submission[FIGURES_SEEN]
+          ? { [FIGURES_SEEN]: submission[FIGURES_SEEN] }
+          : {}),
+      };
 }
 
 function createSystemInput(

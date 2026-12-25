@@ -1,4 +1,4 @@
-// postgres-suite: postgres-495 (estimate 200 s)
+// postgres-suite: postgres-471 (estimate 200 s)
 /**
  * ROLE-CHOICES-1: "Reads figures in reports" on a role held in one company. A
  * report over invoices by customer, asked through the real gateway: with the

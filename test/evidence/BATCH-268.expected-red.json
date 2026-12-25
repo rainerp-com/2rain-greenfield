@@ -105,7 +105,7 @@
     {
       "name": "batch-268-prepared-closed-for-staff",
       "claim": "A signed-in owner cannot open invoices that prepare themselves before their own review (silent harm: a new right to something that runs with nobody watching).",
-      "file": "db/migrations/0293_booking_corrections.sql",
+      "file": "db/migrations/0302_credit_limit_closed.sql",
       "original": "      ('declarePreparedBills','$.**.prepare'),\n",
       "replacement": "",
       "test": {
@@ -197,7 +197,7 @@
     {
       "name": "batch-268-corrections-closed-for-staff",
       "claim": "A signed-in owner cannot open the correction of hand-overs before its own review (a wider right over stock and money).",
-      "file": "db/migrations/0293_booking_corrections.sql",
+      "file": "db/migrations/0302_credit_limit_closed.sql",
       "original": "      ('addBookingSlotTasks','$.**.corrections'),\n",
       "replacement": "",
       "test": {

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-493 (estimate 190 s)
+// postgres-suite: postgres-473 (estimate 190 s)
 /**
  * ROLE-CHOICES-1, by clicking: a clerk whose role sees customers, items and
  * locations writes a hire from beginning to end, which `proof-hire-staff`

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-473 (estimate 130 s)
+// postgres-suite: postgres-460 (estimate 130 s)
 /**
  * BUY-FROM-LIST-1 on PostgreSQL: two people who confirm at one moment, in a
  * forced order; a press of which one order is refused; and people who lack a

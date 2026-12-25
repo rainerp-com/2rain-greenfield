@@ -1,4 +1,4 @@
-// postgres-suite: postgres-485 (estimate 200 s)
+// postgres-suite: postgres-470 (estimate 200 s)
 /**
  * NUMBER-OWN-1 on PostgreSQL: a type with many records is numbered too. The
  * table holds 12,000 jobs of this company and as many of another customer

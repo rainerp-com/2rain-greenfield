@@ -3,6 +3,12 @@ import { readOpenCustomerLinks } from './open-customer-links.js';
 import { isCompanyRule } from '../../canonical-model/src/logic-block.js';
 import { engineTransitionMoves } from '../../canonical-model/src/engine-transition-moves.js';
 import {
+  atZeroSentence,
+  countedAtZero,
+  emptiedBy,
+  emptiedNote,
+} from './credit-limit-zero.js';
+import {
   leadWithVerificationSentence,
   ownLeftoverRecordIds,
   VERIFICATION_REFUSAL_SENTENCES,
@@ -800,6 +806,8 @@ export interface ActivationOutcome {
   readonly releaseId: MintedUuid;
   readonly releaseRoot: string;
   readonly status: 'activated' | 'rolledBack';
+  /** What going live did beside the change itself, in words. */
+  readonly notes?: readonly string[];
 }
 
 /**
@@ -3349,6 +3357,11 @@ export class PostgresCustomizationService {
         code: 'CUSTOMIZE_DRAFT_STALE',
         message: 'The application changed. Preview this change again.',
       };
+    // CREDIT-LIMIT-2: how many customers stand at 0, for whoever approves.
+    parsed = {
+      ...parsed,
+      patch: await this.#countedAtZero(context, active, parsed.patch),
+    };
     // SHARED-RECORD-TYPE-1: the owner's "use an existing record type"
     // choice is resolved against the active chain into ordinary members
     // before anything else sees the change; the draft records only those,
@@ -3859,7 +3872,10 @@ export class PostgresCustomizationService {
     });
     if (recorded.status === 'refused') return recorded;
     const rendered = withReuseReport(
-      withWorkflowReview(step.rendered.text, workflowReview).renderedText,
+      withZeroLimits(
+        withWorkflowReview(step.rendered.text, workflowReview).renderedText,
+        patch,
+      ),
       reuse,
     );
     return Object.freeze({
@@ -4162,6 +4178,7 @@ export class PostgresCustomizationService {
     const reuse = patch?.kind === 'changeSet' ? patch.reuseReport : undefined;
     const binding = withStoredSharingReport(
       releaseDiffBinding(parent, candidate),
+      patch && (await this.#countedAtZero(context, active, patch)),
       patch,
     );
     return {
@@ -5087,7 +5104,11 @@ export class PostgresCustomizationService {
       await assertExactSwapTriggerEnabled(admin);
       // The reviewers' text, bound exactly as an approval binds it.
       const binding = withAssistantNote(
-        withStoredSharingReport(releaseDiffBinding(parent, candidate), stored),
+        withStoredSharingReport(
+          releaseDiffBinding(parent, candidate),
+          stored && (await this.#countedAtZero(context, active, stored)),
+          stored,
+        ),
         record.assistantHelped === true,
       );
       const rows: Record<string, Readonly<Record<string, unknown>>> = {};
@@ -5749,9 +5770,17 @@ export class PostgresCustomizationService {
       let binding = releaseDiffBinding(parent, candidate);
       // SHARED-RECORD-TYPE-1 (owner ruling 3): the stored sharing report is
       // part of the reviewed text this approval is bound to.
-      if ('kind' in record && record.kind === 'changeSet') {
+      if (
+        'kind' in record &&
+        (record.kind === 'changeSet' || record.kind === 'guardMove')
+      ) {
         const [patch] = await this.#readPatches(context, [record]);
-        binding = withStoredSharingReport(binding, patch);
+        // CREDIT-LIMIT-2: counted again, so what is approved is what is true.
+        binding = withStoredSharingReport(
+          binding,
+          patch && (await this.#countedAtZero(context, active, patch)),
+          patch,
+        );
       }
       if ('kind' in record && record.kind === 'saveWorkflow') {
         const [patch] = await this.#readPatches(context, [record]);
@@ -6028,7 +6057,25 @@ export class PostgresCustomizationService {
    * and verification. A running server serves it from its next request.
    */
   async activate(patchId: string): Promise<ActivationOutcome> {
-    return this.#activate(patchId, null);
+    // CREDIT-LIMIT-2: how many customers this going live touched in the end;
+    // a later one, of the same release too, touches none.
+    const context = await this.#context();
+    const record = (await this.#patches(context)).find(
+      (one) => one.patchId === patchId && one.kind === 'guardMove',
+    );
+    const [patch] = record ? await this.#readPatches(context, [record]) : [];
+    const emptied = () =>
+      withTrustedRequestTransaction(
+        this.connection.runtimePool,
+        context,
+        (client) => emptiedBy(client, patch),
+      );
+    const before = patch ? await emptied() : null;
+    const outcome = await this.#activate(patchId, null);
+    // It is live by now: a count that cannot be read is left out, no error.
+    const many =
+      patch && before === null ? await emptied().catch(() => null) : null;
+    return many === null ? outcome : { ...outcome, notes: [emptiedNote(many)] };
   }
 
   /**
@@ -7417,6 +7464,24 @@ export class PostgresCustomizationService {
     };
   }
 
+  async #countedAtZero(
+    context: TrustedRequestContext,
+    active: ActiveState,
+    patch: CustomizationPatch,
+  ): Promise<CustomizationPatch> {
+    if (patch.kind !== 'guardMove' || patch.requires.kind !== 'creditLimit')
+      return patch;
+    const live = parseNormalizedApplicationPackageJson(
+      (await this.#reproduce(context, active)).candidate
+        .normalizedDefinitionBytes,
+    );
+    return withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      (client) => countedAtZero(client, context, live, patch),
+    );
+  }
+
   #assertAuthoredBase(): void {
     if (
       !Buffer.from(
@@ -8026,7 +8091,18 @@ export function staffReviewNotReproducible(
  */
 export function withStoredSharingReport<
   B extends { readonly renderedText: string; readonly renderedDigest: string },
->(binding: B, patch: CustomizationPatch | undefined): B {
+>(
+  binding: B,
+  patch: CustomizationPatch | undefined,
+  drafted: CustomizationPatch | undefined = patch,
+): B {
+  // CREDIT-LIMIT-2: the customers at 0 are part of the reviewed text too.
+  const atZero = atZeroSentence(patch, drafted);
+  if (atZero !== null)
+    return {
+      ...binding,
+      ...withReuseReport([binding.renderedText, atZero].join('\n\n')),
+    };
   return patch?.kind === 'changeSet' && patch.reuseReport?.length
     ? {
         ...binding,
@@ -8034,6 +8110,9 @@ export function withStoredSharingReport<
       }
     : binding;
 }
+
+const withZeroLimits = (text: string, patch: CustomizationPatch | undefined) =>
+  [text, atZeroSentence(patch)].filter(Boolean).join('\n\n');
 
 function withReuseReport(diff: string, report?: readonly ReuseReport[]) {
   const renderedText = report?.length

@@ -1,12 +1,7 @@
 # LINK-DAYS-1 — a link that asks for a yes or no may stay open up to 14 days
 
-<<<<<<< HEAD
-Status: BUILDING (code complete; gates running)
-CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51684533364
-=======
 Status: BUILT (round 2; gates green in lane; full CI rides the orchestrator batch)
-CI tier: pending full
->>>>>>> 89ec20463
+CI tier: full https://github.com/rainerp-com/2rain-greenfield/actions/runs/51684533364
 Branch `packet/LINK-DAYS-1` from `origin/main` `28e63b0b0`. Critical by content: access from outside. Design accepted with five rulings (D1 to D5, all built), code accepted at `f377adb47`; round 2 does the review's seven points (`claude/review-LINK-DAYS-1`).
 
 ## What a company gets

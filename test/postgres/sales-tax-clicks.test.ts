@@ -1,4 +1,4 @@
-// postgres-suite: postgres-457 (estimate 200 s)
+// postgres-suite: postgres-472 (estimate 200 s)
 /**
  * SALES-TAX-T2 clicked in a real browser on the shipped application: from a
  * company with nothing in it to one whose bills could be taxed, a rate typed

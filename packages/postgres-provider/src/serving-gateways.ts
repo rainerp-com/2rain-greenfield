@@ -1030,6 +1030,14 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     return withoutReadSnapshot(() => gateway.previewMoveWarnings(...args));
   }
 
+  // CREDIT-LIMIT-2: the figures of a yes over the limit, routed the same way.
+  override async previewCreditFigures(
+    ...args: Parameters<SemanticOperationGateway['previewCreditFigures']>
+  ): ReturnType<SemanticOperationGateway['previewCreditFigures']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.previewCreditFigures(...args));
+  }
+
   // JOB-RIGHT-1: what a move will be refused for, routed the same way.
   override async previewMoveStop(
     ...args: Parameters<SemanticOperationGateway['previewMoveStop']>

@@ -1,4 +1,5 @@
 import { workPlanChoices } from './work-plan-revision.js';
+import { offeredCreditLimit } from './credit-limit-draft.js';
 import { draftedRecordFact, offeredRecordFacts } from './record-fact-draft.js';
 import { draftCustomerLinkFromInput } from './customer-link.js';
 import { changeKindDescriptor } from './change-kinds/index.js';
@@ -534,10 +535,11 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               parts,
               clocks,
               partsBill,
+              creditLimit,
               signatures,
               ...facts
             }) =>
-              `- ${entityId} — ${label}${booked ? ' (booked by other records: notBooked is possible)' : ''}${parts ? ' (its lines are taken from stock: partsTaken and partsBack are possible)' : ''}${clocks ? ' (people clock in on it: clocksStopped is possible)' : ''}${partsBill ? ' (a button bills what was taken: partsBilled is possible)' : ''}${lineAnswers?.length ? `. Lines with answers ${lineAnswers.map((t) => `${t.relationId} "${t.label}"${t.stays ? ' (stays is possible)' : ''}: yes/no ${t.flags.map((f) => `${f.fieldId} "${f.label}"`).join(', ') || 'none'}; choices ${t.choices.map((c) => `${c.fieldId} "${c.label}" (${c.options.map((o) => o.label).join(', ')})`).join(', ')}`).join('; ')}` : ''}${offeredRecordFacts(facts)}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}${signatures?.length ? `. Signature slots ${signatures.map((s) => `${s.field} "${s.label}" (signed by ${s.signerLabel})`).join(', ')}` : ''}`,
+              `- ${entityId} — ${label}${booked ? ' (booked by other records: notBooked is possible)' : ''}${parts ? ' (its lines are taken from stock: partsTaken and partsBack are possible)' : ''}${clocks ? ' (people clock in on it: clocksStopped is possible)' : ''}${partsBill ? ' (a button bills what was taken: partsBilled is possible)' : ''}${lineAnswers?.length ? `. Lines with answers ${lineAnswers.map((t) => `${t.relationId} "${t.label}"${t.stays ? ' (stays is possible)' : ''}: yes/no ${t.flags.map((f) => `${f.fieldId} "${f.label}"`).join(', ') || 'none'}; choices ${t.choices.map((c) => `${c.fieldId} "${c.label}" (${c.options.map((o) => o.label).join(', ')})`).join(', ')}`).join('; ')}` : ''}${offeredRecordFacts(facts)}${offeredCreditLimit(creditLimit)}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}${signatures?.length ? `. Signature slots ${signatures.map((s) => `${s.field} "${s.label}" (signed by ${s.signerLabel})`).join(', ')}` : ''}`,
           ),
         ]
       : []),
@@ -2174,6 +2176,64 @@ function guardMoveMember(
     };
   }
   // GREEN-TAG-1: conditions on the record's own lines, parts and clocks.
+  if (req.creditLimit !== undefined) {
+    const wanted = req.creditLimit as {
+      customer: string;
+      limit: string;
+      amount: string;
+      lines?: string;
+      agreed: string[];
+      letThrough?: { action: string; reason: string };
+    };
+    const through = target?.moves.find(
+      (m) => m.operationId === wanted.letThrough?.action,
+    );
+    if (
+      !target?.creditLimit ||
+      !move ||
+      (wanted.letThrough && !through) ||
+      [
+        'link',
+        'states',
+        'whenEmpty',
+        'notBooked',
+        'linesIn',
+        'partsTaken',
+        'clocksStopped',
+        'partsBack',
+        'partsBilled',
+        'signature',
+        'message',
+      ].some((key) => req[key] !== undefined) ||
+      req.otherwise === 'warn'
+    )
+      throw new Error(
+        'Choose a listed record type with a credit limit, listed actions, and nothing else to wait for; it refuses, it never warns.',
+      );
+    return {
+      kind: 'guardMove',
+      entity: target.entityId,
+      action: move.label,
+      requires: {
+        kind: 'creditLimit',
+        customer: wanted.customer,
+        limit: wanted.limit,
+        amount: {
+          field: wanted.amount,
+          ...(wanted.lines ? { lines: wanted.lines } : {}),
+        },
+        agreed: wanted.agreed,
+        ...(wanted.letThrough && through
+          ? {
+              letThrough: {
+                action: through.label,
+                reason: wanted.letThrough.reason,
+              },
+            }
+          : {}),
+      },
+    };
+  }
   const own = [
     'linesIn',
     'partsTaken',

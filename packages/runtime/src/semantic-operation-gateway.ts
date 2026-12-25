@@ -1,6 +1,10 @@
 import { ownerDatesInput } from './booking-dates.js';
 import { sendsWhereLaterIsBooked } from '../../canonical-model/src/record-hold.js';
 import { CompiledKeptRecords } from '../../canonical-model/src/kept-records.js';
+import {
+  FIGURES_SEEN,
+  letsThroughCredit,
+} from '../../canonical-model/src/credit-limit.js';
 import { readBackWithoutGuardedFields } from './agreed-prices.js';
 import {
   CompiledMoveConditions,
@@ -744,6 +748,14 @@ export interface SemanticOperationExecutor {
   previewLinkedSteps?(
     request: LinkedStepPreviewRequest,
   ): Promise<LinkedStepPreview>;
+  /** CREDIT-LIMIT-2: the figures of a move that lets a record through. */
+  previewCreditFigures?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly definition: RegisteredTransitionOperationDefinition;
+    readonly recordId: string;
+    readonly company: string | null;
+  }): Promise<{ readonly sentence: string | null; readonly seen: string }>;
   /** BOOKING-EDGES-1: read-only; what the owner wants the person warned of
    * before this move, as sentences the person may read. */
   previewMoveWarnings?(request: {
@@ -2330,6 +2342,12 @@ export class SemanticOperationGateway {
       company,
     );
     if (denied) return { review, denied };
+    const credit = await this.previewCreditFigures(
+      view,
+      operationId,
+      recordId,
+      company,
+    );
     const inputOf = (
       told: LinkedStepPreview,
     ): Record<string, ImmutableJsonValue> => ({
@@ -2337,6 +2355,7 @@ export class SemanticOperationGateway {
       expectedRevision: told.expectedRevision,
       ...(moveArguments ? { arguments: moveArguments } : {}),
       ...(asked ? { ruleInputs: asked.inputs } : {}),
+      ...(credit ? { [FIGURES_SEEN]: credit.seen } : {}),
       linkedSteps: told.linkedSteps!.map(
         (step) => ({ ...step }) as Record<string, ImmutableJsonValue>,
       ),
@@ -2456,7 +2475,8 @@ export class SemanticOperationGateway {
 
   /**
    * JOB-RIGHT-1: a move its owner lets wait for parts to be back or billed says
-   * on its review that it will be refused, naming the parts and their value.
+   * on its review that it will be refused, naming the parts and their value;
+   * CREDIT-LIMIT-2: and one that the credit limit stops, with its figures.
    * Null for every other move: those say it when they are pressed.
    */
   async previewMoveStop(
@@ -2475,7 +2495,9 @@ export class SemanticOperationGateway {
       !definition.effect.conditions?.some(
         ({ kind, otherwise }) =>
           otherwise === 'refuse' &&
-          (kind === 'partsBack' || kind === 'partsBilled'),
+          (kind === 'partsBack' ||
+            kind === 'partsBilled' ||
+            kind === 'creditLimit'),
       ) ||
       !this.executor?.previewMoveRefusal ||
       (await this.previewTaskEligibility(view, [operationId], company)) !==
@@ -2483,6 +2505,44 @@ export class SemanticOperationGateway {
     )
       return null;
     return this.executor.previewMoveRefusal({
+      view,
+      context: trustedContextForRequestRuntimeView(view),
+      definition: definition as RegisteredTransitionOperationDefinition,
+      recordId,
+      company,
+    });
+  }
+
+  /**
+   * CREDIT-LIMIT-2: the figures a person reads before letting a record through
+   * although the credit limit is reached, and their one name. Null for every
+   * other action. The confirmed input carries the name back, and the writer
+   * compares it with the figures as they are then.
+   */
+  async previewCreditFigures(
+    view: IssuedRequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    company: string | null,
+  ): Promise<{
+    readonly sentence: string | null;
+    readonly seen: string;
+  } | null> {
+    assertRequestRuntimeView(view);
+    const definition = readPinnedOperationCatalog(view).find(
+      (op) => op.operationId === operationId,
+    );
+    if (
+      definition?.lifecycle !== 'active' ||
+      definition.effect.kind !== 'transitionStateEffect' ||
+      !letsThroughCredit(definition.effect) ||
+      !this.executor?.previewCreditFigures ||
+      ((await this.previewTaskEligibility(view, [operationId], company)) !==
+        'eligible' &&
+        !(await this.#mayDecideMove(view, definition, company)))
+    )
+      return null;
+    return this.executor.previewCreditFigures({
       view,
       context: trustedContextForRequestRuntimeView(view),
       definition: definition as RegisteredTransitionOperationDefinition,
@@ -5492,6 +5552,8 @@ function assertClosedOperationArguments(
     ruledSteps(definition.effect.linkedSteps).length
   )
     admitted.add('ruleInputs');
+  // CREDIT-LIMIT-2: the figures the yes to let a record through was given to.
+  if (letsThroughCredit(definition.effect)) admitted.add(FIGURES_SEEN);
   if (Object.keys(value).some((key) => !admitted.has(key))) {
     throw new MalformedSemanticOperationRequestError(
       'semantic operation input contains a key outside its compiled contract',

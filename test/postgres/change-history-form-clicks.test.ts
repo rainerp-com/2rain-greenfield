@@ -1,4 +1,4 @@
-// postgres-suite: postgres-467 (estimate 180 s)
+// postgres-suite: postgres-463 (estimate 180 s)
 /**
  * HISTORY-1, the Customize form clicked in a real browser: an owner asks for
  * the list on a type that has none, approves it and makes it live, and the

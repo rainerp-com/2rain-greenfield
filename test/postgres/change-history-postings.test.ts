@@ -1,4 +1,4 @@
-// postgres-suite: postgres-469 (estimate 220 s)
+// postgres-suite: postgres-466 (estimate 220 s)
 /**
  * HISTORY-1, review B2 on PostgreSQL: a stock posting is one row with what was
  * done, the person and the time, from the change document it left. It is never

@@ -29,6 +29,7 @@ import {
   OWN_WORK_CONDITION_OPERATION_READER,
   GIVEN_TEXT_OPERATION_READER,
   RECORD_FACT_OPERATION_READER,
+  CREDIT_LIMIT_OPERATION_READER,
   declaresPartsSettled,
   PARTS_SETTLED_OPERATION_READER,
 } from './move-condition.js';
@@ -36,6 +37,7 @@ import {
   declaresStays,
   STAYS_FINISHED_OPERATION_READER,
 } from './record-stays.js';
+import { declaresCreditLimit } from './credit-limit.js';
 import {
   declaresKeptRecords,
   KEPT_RECORDS_OPERATION_READER,
@@ -381,6 +383,9 @@ export function postingOperationReaderFloors(
   // or archive what was agreed.
   if (declaresPartsSettled(revision))
     declared.push(PARTS_SETTLED_OPERATION_READER);
+  // CREDIT-LIMIT-2: a lower runtime would agree a record over the limit.
+  if (declaresCreditLimit(revision))
+    declared.push(CREDIT_LIMIT_OPERATION_READER);
   if (declaresKeptRecords(revision))
     declared.push(KEPT_RECORDS_OPERATION_READER);
   if (declaresOpenedRecords(revision))

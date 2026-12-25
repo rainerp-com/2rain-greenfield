@@ -1,4 +1,4 @@
-// postgres-suite: postgres-466 (estimate 90 s)
+// postgres-suite: postgres-475 (estimate 90 s)
 /**
  * HISTORY-1, clicked in a real browser: a person corrects a price on its own
  * form, a second person puts it back, and the record's page says who, when,

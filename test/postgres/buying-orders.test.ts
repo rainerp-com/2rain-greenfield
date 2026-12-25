@@ -1,4 +1,4 @@
-// postgres-suite: postgres-474 (estimate 150 s)
+// postgres-suite: postgres-461 (estimate 150 s)
 /**
  * BUY-FROM-LIST-1 on PostgreSQL, through the pages: from the list of what must
  * be bought a person ticks rows, reads one draft order for each supplier,

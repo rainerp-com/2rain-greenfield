@@ -197,6 +197,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // PRICE-KIND-1: prices that differ by what is billed.
     addRatePlanVersion: ['prepared', 'pricedBy', 'gaps'],
     bindRatePlan: ['pricedBy', 'gaps'],
+    // CREDIT-LIMIT-2: who may agree work on credit, and who may pass the limit.
+    guardMove: ['kind=creditLimit'],
     // HIRE-CORRECT-1: booked hours that move, and use, stock and money that are
     // put right after the fact.
     addBookingSlotTasks: ['corrections', 'dates'],

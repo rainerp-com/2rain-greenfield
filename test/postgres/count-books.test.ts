@@ -1,4 +1,4 @@
-// postgres-suite: postgres-479 (estimate 130 s)
+// postgres-suite: postgres-474 (estimate 130 s)
 /**
  * COUNT-BOOKS-1: a counted difference in a company that keeps its stock in the
  * books, on real PostgreSQL through the released operations. The expected

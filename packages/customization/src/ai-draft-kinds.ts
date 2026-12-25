@@ -4,6 +4,10 @@ import {
   DRAFTER_RECORD_FACTS,
   RECORD_FACT_GUIDANCE,
 } from './record-fact-draft.js';
+import {
+  CREDIT_LIMIT_GUIDANCE,
+  DRAFTER_CREDIT_LIMIT,
+} from './credit-limit-draft.js';
 import { CustomerLinkDrafterInput } from './customer-link.js';
 import { LINE_TABLE_LIMIT } from './apply/shared.js';
 import { TemplateBindingChoicesSchema } from './record-template-binding.js';
@@ -297,6 +301,8 @@ export const DRAFTER_SELECTION_SCHEMAS = {
     /** Or: nothing taken and still out is missing from an issued invoice. */
     partsBilled: z.literal(true).optional(),
     ...DRAFTER_RECORD_FACTS,
+    /** Or: the customer stays within the credit limit. */
+    ...DRAFTER_CREDIT_LIMIT,
     otherwise: z.enum(['refuse', 'warn']).optional(),
     /** Instead of link and states: a listed signature slot of that type. */
     signature: id.optional(),
@@ -498,7 +504,9 @@ export const DRAFTER_KINDS = {
     guidance:
       'Make an action of a record type wait until the record it links to is in a stage ("Start on Assembly waits for the linked Fabrication to be Done"), from the Move rule targets: entity, one of its listed actions, one of its listed links, and stage IDs listed for that link. Every action into the same stage waits too (only textGiven, below, is for its own action alone). If no record is linked the action is refused, unless whenEmpty is allow: then a record that links to none is not affected (use it when the link is optional). For a listed record type marked booked, notBooked true (with no link or states) looks at its own bookings instead: "Send to repair on Fleet unit while a booking waits". otherwise refuse (the default) stops the action; otherwise warn shows the person what was found before they confirm, and lets them go ahead (with a link it needs whenEmpty allow). For a listed record type with lines that carry answers, linesIn (lines, field, answers by their labels, optional when: a listed yes/no field, so only lines marked yes count) makes the action wait until those lines have a good answer, and names the lines that do not; a record without lines is refused too unless whenNone is allow; stays true, where the list says it can stay so, also refuses to add or reopen an unfinished line once the record is finished. partsTaken true waits until everything the lines ask for was taken from stock, clocksStopped true until nobody is clocked in on the record, partsBack true until nothing taken from stock is still out ("Cancel a job only when its parts are back"), and partsBilled true until nothing taken and still out is missing from an issued invoice; each only where the target lists it. ' +
       RECORD_FACT_GUIDANCE +
-      ' With whenEmpty, notBooked, linesIn, partsTaken, clocksStopped, partsBack, partsBilled, linkedHereIn, countedInFull, textGiven or warn there is no own message. One condition per draft. Or make the action wait for a signature on the record itself ("Accept waits until the customer has signed"): give signature, one of the signature slots listed for that record type, and no link, states, whenEmpty, notBooked or otherwise warn; from the stage that action leads to, the record can then no longer be edited. Omit message unless the person gave their own sentence. Needs its own draft.',
+      ' ' +
+      CREDIT_LIMIT_GUIDANCE +
+      ' With whenEmpty, notBooked, linesIn, partsTaken, clocksStopped, partsBack, partsBilled, linkedHereIn, countedInFull, textGiven, creditLimit or warn there is no own message. One condition per draft. Or make the action wait for a signature on the record itself ("Accept waits until the customer has signed"): give signature, one of the signature slots listed for that record type, and no link, states, whenEmpty, notBooked or otherwise warn; from the stage that action leads to, the record can then no longer be edited. Omit message unless the person gave their own sentence. Needs its own draft.',
   },
   addCalculatedDisplayField: {
     input: DRAFTER_SELECTION_SCHEMAS.addCalculatedDisplayField,

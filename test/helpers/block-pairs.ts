@@ -2170,6 +2170,7 @@ export const CHOICES = {
     linkedHereIn: ['link+rule', 'stage+rule'],
     countedInFull: ['rule+count'],
     textGiven: ['record+rule', 'stage+rule'],
+    creditLimit: ['link+rule', 'line+rule', 'stage+rule', 'rule+books'],
   },
   /** What the owner can say about one action of a lifecycle. */
   'action carries': {
@@ -2190,6 +2191,7 @@ export const CHOICES = {
     linkedHereIn: ['link+rule', 'stage+rule'],
     countedInFull: ['rule+count'],
     textGiven: ['record+rule', 'stage+rule'],
+    creditLimit: ['link+rule', 'line+rule', 'stage+rule', 'rule+books'],
   },
   /** What a linked step does to the linked record or its booking. */
   'linked step does': {

@@ -47,6 +47,15 @@ import {
 } from '../../canonical-model/src/record-stays.js';
 import { directlyWrittenEntityIds } from '../../canonical-model/src/filtered-aggregates.js';
 import { guardableMachineIds } from '../../compiler/src/workflows.js';
+import {
+  creditLimitOffer,
+  type CreditLimitOffer,
+} from '../../canonical-model/src/credit-limit.js';
+import {
+  applyCreditLimit,
+  creditLimitSentence,
+  CreditLimitRequirement,
+} from './credit-limit-draft.js';
 import { settleEditLimits } from './apply/document.js';
 import {
   CountedRequirement,
@@ -125,6 +134,8 @@ export const GuardMovePatch = z.strictObject({
     CountedRequirement,
     /** FORM-GAPS-1: a text this one action asks for, such as a reason. */
     TextGivenRequirement,
+    /** CREDIT-LIMIT-2: the customer stays within the credit limit. */
+    CreditLimitRequirement,
     signedRequirement,
   ]),
   /** BOOKING-EDGES-1: what happens otherwise; absent, the move is refused. */
@@ -295,6 +306,10 @@ export interface GuardMoveTarget extends RecordFactOffers {
   readonly clocks?: true;
   /** JOB-RIGHT-1: a button bills what was taken. */
   readonly partsBill?: true;
+  /** CREDIT-LIMIT-2: its customer has a limit and it has an amount. */
+  readonly creditLimit?: CreditLimitOffer & {
+    readonly stages: readonly string[];
+  };
   readonly linkedLifecycles: readonly GuardMoveLink[];
   /** SIGNED-MOVE-1: the type's active signature slots; absent without one. */
   readonly signatures?: readonly GuardMoveSignature[];
@@ -434,6 +449,7 @@ export function guardMoveTargets(source: Source): GuardMoveTarget[] {
     const clocks = isClockedType(source, entityId);
     const partsBill = takenBillingOf(source, entityId).length > 0;
     const signatures = moves.length ? signaturesOf(source, entityId) : [];
+    const credit = moves.length ? creditLimitOffer(source, entityId) : null;
     const facts = moves.length
       ? recordFactOffers(source, entityId, (type) => canStay(source, type))
       : {};
@@ -444,6 +460,7 @@ export function guardMoveTargets(source: Source): GuardMoveTarget[] {
         parts ||
         clocks ||
         Object.keys(facts).length ||
+        credit ||
         signatures.length)
       ? [
           {
@@ -462,6 +479,16 @@ export function guardMoveTargets(source: Source): GuardMoveTarget[] {
             ...(parts ? { parts: true as const } : {}),
             ...(clocks ? { clocks: true as const } : {}),
             ...(partsBill ? { partsBill: true as const } : {}),
+            ...(credit
+              ? {
+                  creditLimit: {
+                    ...credit,
+                    stages: (
+                      (activeMachine(source, entityId)?.states ?? []) as Row[]
+                    ).map((state) => String(state.label)),
+                  },
+                }
+              : {}),
             linkedLifecycles: links,
             ...facts,
             ...(signatures.length ? { signatures } : {}),
@@ -551,6 +578,18 @@ export function applyGuardMove(
     });
   }
   const otherwise = patch.otherwise ?? 'refuse';
+  if (requires.kind === 'creditLimit') {
+    if (otherwise === 'warn')
+      return invalid(
+        `The credit limit stops “${String(transition.label)}”. Name another action that lets a ${typeLabel} through instead of a warning everybody can pass.`,
+      );
+    if (patch.message !== undefined)
+      return invalid(
+        'This rule says what it found by itself; leave your own sentence empty.',
+      );
+    const wrong = applyCreditLimit(source, machine, transition, requires);
+    return wrong ? invalid(wrong) : null;
+  }
   if (requires.kind !== 'linkedIn') {
     const condition = ownCondition(source, patch.entity, requires, otherwise, {
       action: String(transition.label),
@@ -815,7 +854,7 @@ function ownCondition(
   entityId: string,
   requires: Exclude<
     GuardMovePatch['requires'],
-    { kind: 'linkedIn' | 'signed' }
+    { kind: 'linkedIn' | 'signed' | 'creditLimit' }
   >,
   otherwise: 'refuse' | 'warn',
   move: Parameters<typeof recordFactCondition>[5],
@@ -966,6 +1005,8 @@ export function moveConditionSentence(
       ? (labels[0] ?? '')
       : `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)!}`;
   const moves = both(actions);
+  if (condition.kind === 'creditLimit')
+    return creditLimitSentence(source, entityId, actions, condition);
   const ends =
     condition.otherwise === 'warn'
       ? 'warns the person, who may still confirm,'
