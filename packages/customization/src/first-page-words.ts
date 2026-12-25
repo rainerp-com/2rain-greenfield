@@ -55,10 +55,12 @@ export function firstPageSentences(from: unknown, to: unknown): string[] {
   const was = new Map(stepDeadlinesOf(from).map((one) => [key(one), one]));
   const now = new Map(stepDeadlinesOf(to).map((one) => [key(one), one]));
   let said = false;
+  let counted = false;
   for (const [id, one] of now) {
     const old = was.get(id);
     if (old && deadlineWords(from, old) === deadlineWords(to, one)) continue;
     said = true;
+    counted ||= one.by.kind !== 'field';
     out.push(
       `${labelOf(to, 'entities', 'entityId', one.entityId)} is late when a stage is not done in time. ${deadlineWords(to, one)}.${old ? ` Before: ${deadlineWords(from, old)}.` : ''}`,
     );
@@ -66,6 +68,10 @@ export function firstPageSentences(from: unknown, to: unknown): string[] {
   if (said)
     out.push(
       'This holds for records already there too. What is late is worked out when somebody opens Late: nothing is sent, moved or stored. It shows a record only to who may open its list, and, where closed days count, may open theirs; a role that sees only its own records sees only those.',
+    );
+  if (counted)
+    out.push(
+      'A record that no action has moved yet counts from the day it was made, also when it is older than the stages of its type.',
     );
   for (const [id, one] of was)
     if (!now.has(id))

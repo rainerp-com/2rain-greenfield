@@ -217,3 +217,117 @@ export function pageManifest(...changes: readonly unknown[]): {
     floor: Number(projection.requiredRuntimeCapability.minimumVersion),
   };
 }
+
+/** Calls are found by their number; whose they are stands in a second name. */
+export const CALL = 'custom_calls';
+/** Work that goes through twelve stages, each with a day of its own. */
+export const CRATE = 'custom_crates';
+export const CRATE_STAGES = Array.from(
+  { length: 12 },
+  (_, at) => `Bench ${String(at + 1)}`,
+);
+const crateState = (at: number) => state(`${CRATE}_bench_${String(at + 1)}`);
+/** What the first page is tried with beside the two trades. */
+export const MORE: readonly unknown[] = [
+  {
+    kind: 'addField',
+    entity: entity(JOB),
+    field: {
+      label: 'Priority',
+      type: 'choice',
+      options: ['High', 'Low'],
+    },
+  },
+  {
+    kind: 'saveListView',
+    surface: surface(`${JOB}_list`),
+    label: 'Urgent',
+    columns: [`${N}list_column.${JOB}_list_name`],
+    sort: [],
+    filters: [
+      {
+        field: field(`${JOB}_priority`),
+        value: `${N}option.${JOB}_priority_high`,
+      },
+    ],
+  },
+  {
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addRecordType',
+        label: 'Calls',
+        companyOwnership: 'entityOwned',
+        fields: [
+          { label: 'Call number', type: 'text', required: true },
+          { label: 'Customer name', type: 'text', required: true },
+          { label: 'Answer by', type: 'date' },
+        ],
+      },
+      {
+        kind: 'declareLifecycle',
+        entity: entity(CALL),
+        initial: 'Open',
+        states: [{ label: 'Open' }, { label: 'Answered' }],
+        transitions: [{ label: 'Answer', from: 'Open', to: 'Answered' }],
+      },
+      {
+        kind: 'addRecordType',
+        label: 'Crates',
+        companyOwnership: 'entityOwned',
+        fields: [{ label: 'Name', type: 'text', required: true }],
+      },
+      {
+        kind: 'declareLifecycle',
+        entity: entity(CRATE),
+        initial: CRATE_STAGES[0],
+        states: CRATE_STAGES.map((label) => ({ label })),
+        transitions: CRATE_STAGES.slice(1).map((to, at) => ({
+          label: `To ${to}`,
+          from: CRATE_STAGES[at],
+          to,
+        })),
+      },
+    ],
+  },
+];
+export const MORE_DAYS: readonly unknown[] = [
+  deadline(CALL, 'open', { dayField: field(`${CALL}_answer_by`) }),
+  {
+    kind: 'changeSet',
+    patches: CRATE_STAGES.map((_, at) => ({
+      kind: 'declareStepDeadline',
+      entity: entity(CRATE),
+      state: crateState(at),
+      days: '1',
+    })),
+  },
+];
+/** The helper adds no calls, so that a required name can be kept from them. */
+export const callsHelper = (authored: Row) => {
+  const { role, ...patch } = helperRole(authored);
+  return {
+    ...patch,
+    role: {
+      ...role,
+      applicationPermissions: role.applicationPermissions.filter(
+        (id) => !id.endsWith(`${CALL}_create`),
+      ),
+    },
+  };
+};
+export const helperKeeps = [
+  { ...helperReads, hiddenFields: [PROMISED, field(`${JOB}_priority`)] },
+  {
+    kind: 'declareRoleReads',
+    roleKey: HELPER,
+    entity: entity(CALL),
+    hiddenFields: [field(`${CALL}_customer_name`)],
+  },
+];
+export const PRICES = `card ${surface('item_list')} sum=${field('item_price_cad')}`;
+/** One saved view, one sum and a list, on the page of the office as well. */
+export const urgentPart = (authored: Row): string =>
+  firstPageChoices(authored).find(
+    ({ label }) => label === 'Number of records: Jobs, Urgent',
+  )!.value;

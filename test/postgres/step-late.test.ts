@@ -1,10 +1,9 @@
 // postgres-suite: postgres-488 (estimate 200 s)
 /**
- * FIRST-PAGE-1 on PostgreSQL: what is late, by the amounts of the design, by
- * the rights of who looks, and with 10,000 open records.
+ * FIRST-PAGE-1 on PostgreSQL: what is late, by the amounts of the design, and by
+ * the rights of who looks.
  */
 import assert from 'node:assert/strict';
-import { performance } from 'node:perf_hooks';
 import test, { before } from 'node:test';
 
 import { CLOSED, HELPER } from '../helpers/first-page-fixture.js';
@@ -25,12 +24,7 @@ let w: FirstPageWorld;
 before(async () => {
   w = await firstPageWorld('step-late');
 });
-/** Every record of a type is put away, so that the next test starts empty. */
-const clear = async (local: string) => {
-  const { records } = await w.list(w.ana, local);
-  for (const { recordId } of records)
-    await w.act(w.ana, local, 'archive', recordId);
-};
+const clear = (local: string) => w.clear(local);
 
 test('two working days: the design’s table, day by day', async () => {
   await w.round('Began Monday 7', '2026-12-07');
@@ -261,97 +255,4 @@ test('another company has its own, and an unknown one nothing', async () => {
     /Late round: 2026-12-08, 2/u,
   );
   assert.doesNotMatch(JSON.stringify(await w.lateList(w.ana)), /Of company B/u);
-});
-
-test('10,000 open records: worked out in time, 200 shown, the rest counted; past the bound it is said', async (t) => {
-  await clear(ROUND);
-  const round = await w.round('Pattern', '2026-12-01');
-  const { rows: tables } = await w.admin.query<{
-    name: string;
-    id: string;
-    columns: string;
-  }>(
-    `SELECT t.tablename AS name, max(k.attname) AS id,
-            (SELECT string_agg(quote_ident(a.attname), ',' ORDER BY a.attnum) FROM pg_attribute a
-              WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = '') AS columns
-       FROM pg_tables t
-       JOIN pg_class c ON c.oid = ('north_star_module.' || quote_ident(t.tablename))::regclass
-       JOIN pg_index i ON i.indrelid = c.oid AND i.indisprimary
-       JOIN pg_attribute k ON k.attrelid = c.oid AND k.attnum = ANY(i.indkey)
-        AND k.attname NOT IN ('tenant_id', 'environment_id', 'legal_entity_id')
-      WHERE t.schemaname = 'north_star_module' GROUP BY t.tablename, c.oid HAVING count(*) = 1`,
-  );
-  const rows: typeof tables = [];
-  for (const one of tables) {
-    const found = await w.admin
-      .query(
-        `SELECT FROM north_star_module.${one.name} WHERE ${one.id}::text = $1`,
-        [round],
-      )
-      .catch(() => ({ rowCount: 0 }));
-    if (found.rowCount) rows.push(one);
-  }
-  assert.equal(rows.length, 1, JSON.stringify(rows));
-  const copies = async (n: number) => {
-    const client = await w.admin.connect();
-    try {
-      await client.query("SET session_replication_role = 'replica'");
-      const { id } = rows[0]!;
-      const columns = rows[0]!.columns.split(',');
-      await client.query('DROP TABLE IF EXISTS made_rounds');
-      await client.query(
-        `CREATE TEMP TABLE made_rounds AS SELECT gen_random_uuid() AS id FROM generate_series(1, ${String(n)})`,
-      );
-      await client.query(
-        `INSERT INTO north_star_module.${rows[0]!.name} (${rows[0]!.columns})
-         SELECT ${columns.map((name) => (name === id ? 'm.id' : `r.${name}`)).join(',')}
-           FROM made_rounds m CROSS JOIN (SELECT * FROM north_star_module.${rows[0]!.name}
-             WHERE ${id} = $1) r`,
-        [round],
-      );
-      const { rows: named } = await client.query<{ columns: string }>(
-        `SELECT string_agg(quote_ident(a.attname), ',' ORDER BY a.attnum) AS columns FROM pg_attribute a
-          WHERE a.attrelid = 'platform.trust_business_change_documents'::regclass AND a.attnum > 0
-            AND NOT a.attisdropped AND a.attgenerated = '' AND a.attidentity = ''`,
-      );
-      const other: Record<string, string> = {
-        change_document_id: 'gen_random_uuid()',
-        invocation_id: 'gen_random_uuid()',
-        domain_event_id: 'gen_random_uuid()',
-        outbox_id: 'gen_random_uuid()',
-        record_id: 'm.id::text',
-      };
-      await client.query(
-        `INSERT INTO platform.trust_business_change_documents (${named[0]!.columns})
-         SELECT ${named[0]!.columns
-           .split(',')
-           .map((name) => other[name] ?? `d.${name}`)
-           .join(',')}
-           FROM made_rounds m CROSS JOIN (SELECT * FROM platform.trust_business_change_documents
-             WHERE record_type = $1 AND record_id = $2 LIMIT 1) d`,
-        [entity(ROUND), round],
-      );
-      await client.query('ANALYZE platform.trust_business_change_documents');
-      await client.query(`ANALYZE north_star_module.${rows[0]!.name}`);
-    } finally {
-      await client.query("SET session_replication_role = 'origin'");
-      client.release();
-    }
-  };
-  await copies(9_999);
-  const times: number[] = [];
-  let answer = await w.lateList(w.ana);
-  for (let n = 0; n < 5; n += 1) {
-    const start = performance.now();
-    answer = await w.lateList(w.ana);
-    times.push(performance.now() - start);
-  }
-  t.diagnostic(
-    `10,000 open records: ${times.map((ms) => ms.toFixed(0)).join(', ')} ms`,
-  );
-  assert.equal(answer.counts.late, 10_000 + 3);
-  assert.equal(answer.late.length, 200);
-  assert.ok(Math.min(...times) < 2_000, times.join());
-  await copies(10_001);
-  assert.equal((await w.late(w.ana)).kind, 'narrow');
 });

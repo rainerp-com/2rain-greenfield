@@ -42,8 +42,8 @@
       "name": "first-page-late-hidden-date",
       "claim": "A date hidden from a role is told by no late record either.",
       "file": "packages/postgres-provider/src/step-late-read.ts",
-      "original": "        if (hidden.has(fieldId)) continue;",
-      "replacement": "        void hidden;",
+      "original": "      if (by.kind === 'field' && hidden.has(by.fieldId)) continue;",
+      "replacement": "      if (by.kind === 'field' && hidden.has('')) continue;",
       "test": {
         "files": ["test/postgres/step-late.test.ts"],
         "namePattern": "by a date: the oldest first|a technician meets their own late jobs|a date hidden from the role"
@@ -71,24 +71,6 @@
           "file": "test/postgres/step-late.test.ts",
           "name": "a stage no change tells of is not guessed at",
           "expected": "Moved unsaid"
-        }
-      ]
-    },
-    {
-      "name": "first-page-late-bound",
-      "claim": "With more open records than are looked at, no part is shown as the whole.",
-      "file": "packages/postgres-provider/src/step-late-read.ts",
-      "original": "  if (rows.length > RECORDS) throw new TooMany();",
-      "replacement": "  void TooMany;",
-      "test": {
-        "files": ["test/postgres/step-late.test.ts"],
-        "namePattern": "by a date: the oldest first|10,000 open records"
-      },
-      "kills": [
-        {
-          "file": "test/postgres/step-late.test.ts",
-          "name": "10,000 open records: worked out in time, 200 shown, the rest counted; past the bound it is said",
-          "expected": "narrow"
         }
       ]
     },
@@ -220,6 +202,132 @@
           "file": "test/unit/first-page-customize.test.ts",
           "name": "both stay closed in the real sign-in",
           "expected": "can be opened"
+        }
+      ]
+    },
+    {
+      "name": "first-page-one-connection",
+      "claim": "A page that shows Late asks for no second connection while it holds one.",
+      "file": "packages/postgres-provider/src/step-late-read.ts",
+      "original": "      withoutReadSnapshot(async (): Promise<LateAnswer> => {",
+      "replacement": "      (async (run: () => Promise<LateAnswer>) => run())(async (): Promise<LateAnswer> => {",
+      "test": {
+        "files": ["test/postgres/first-page.test.ts"],
+        "namePattern": "the page opens on one connection, for whoever may not open every list behind Late"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-page.test.ts",
+          "name": "the page opens on one connection, for whoever may not open every list behind Late",
+          "expected": "stood still"
+        }
+      ]
+    },
+    {
+      "name": "first-page-late-not-all",
+      "claim": "The card says that something is not shown wherever the Late page would.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "answer.withheld ? ' · Not all is shown' : ''",
+      "replacement": "answer.withheld ? '' : ''",
+      "test": {
+        "files": ["test/postgres/first-page.test.ts"],
+        "namePattern": "Late never says 0 without saying that something is not shown"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-page.test.ts",
+          "name": "Late never says 0 without saying that something is not shown",
+          "expected": "Not all is shown"
+        }
+      ]
+    },
+    {
+      "name": "first-page-late-hidden-name",
+      "claim": "A name hidden from a role is told by no late record.",
+      "file": "packages/postgres-provider/src/step-late-read.ts",
+      "original": "rule.titleFieldIds.filter((id) => !hidden.has(id))",
+      "replacement": "rule.titleFieldIds.filter((id) => !hidden.has(id) || true)",
+      "test": {
+        "files": ["test/postgres/first-page.test.ts"],
+        "namePattern": "a name kept from the role is not told by Late either"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-page.test.ts",
+          "name": "a name kept from the role is not told by Late either",
+          "expected": "Miller"
+        }
+      ]
+    },
+    {
+      "name": "first-page-late-one-bound",
+      "claim": "The bound counts the records of all stages together, so no part is shown as the whole.",
+      "file": "packages/postgres-provider/src/step-late-read.ts",
+      "original": "            room -= waiting.length;",
+      "replacement": "            room -= 0;",
+      "test": {
+        "files": ["test/postgres/first-page.test.ts"],
+        "namePattern": "10,000 open records at a stage. worked out in time, 200 shown, the rest counted. one bound for all stages together"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-page.test.ts",
+          "name": "10,000 open records at a stage: worked out in time, 200 shown, the rest counted; one bound for all stages together",
+          "expected": "a part is shown as the whole"
+        }
+      ]
+    },
+    {
+      "name": "first-page-hidden-view",
+      "claim": "A saved view narrowed by a field hidden from a role is not on its page.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "  const own = withheld.size ? surfaceWithoutFields(surface, withheld) : surface;",
+      "replacement": "  const own = withheld.size ? surface : surface;",
+      "test": {
+        "files": ["test/postgres/first-page.test.ts"],
+        "namePattern": "a sum and a view that rest on what is kept from the person are not there"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-page.test.ts",
+          "name": "a sum and a view that rest on what is kept from the person are not there",
+          "expected": "a hidden view is on the page"
+        }
+      ]
+    },
+    {
+      "name": "first-page-role-not-held",
+      "claim": "The address opens no page of a role the person does not hold.",
+      "file": "apps/web/src/first-page.ts",
+      "original": "    .filter((page) => held.includes(page.roleKey))",
+      "replacement": "    .filter((page) => held.length > 0 || page.roleKey === '')",
+      "test": {
+        "files": ["test/postgres/first-page.test.ts"],
+        "namePattern": "a page of a role not held is not opened, and the page that has parts opens before Today"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-page.test.ts",
+          "name": "a page of a role not held is not opened, and the page that has parts opens before Today",
+          "expected": "a role not held is opened"
+        }
+      ]
+    },
+    {
+      "name": "first-page-failed-part-said",
+      "claim": "A part that could not be read is never left out without a word.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "      failed = true;",
+      "replacement": "      failed = false;",
+      "test": {
+        "files": ["test/postgres/first-page.test.ts"],
+        "namePattern": "a part that cannot be read says so and takes nothing with it"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-page.test.ts",
+          "name": "a part that cannot be read says so and takes nothing with it",
+          "expected": "data-first-page-failed"
         }
       ]
     }

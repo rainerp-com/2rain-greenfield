@@ -6035,6 +6035,7 @@ export function firstPageBody(
     readonly current: boolean;
   }[],
   parts: readonly FirstPageShown[],
+  failed: boolean,
   view: SurfaceComponentContext['view'],
 ): string {
   const tile = (
@@ -6062,9 +6063,17 @@ export function firstPageBody(
                 'Late',
                 part.href,
                 String(answer.counts.late),
-                `Due today: ${String(answer.counts.today)}${answer.counts.unknown ? ` · Not known: ${String(answer.counts.unknown)}` : ''}`,
+                `Due today: ${String(answer.counts.today)}${answer.counts.unknown ? ` · Not known: ${String(answer.counts.unknown)}` : ''}${answer.withheld ? ' · Not all is shown' : ''}`,
               )
-            : tile(part.key, 'Late', part.href, 'Unavailable'),
+            : tile(
+                part.key,
+                'Late',
+                part.href,
+                'Unavailable',
+                answer.kind === 'narrow'
+                  ? 'Too much to count at once'
+                  : 'It could not be counted just now',
+              ),
         ];
       }
       case 'list':
@@ -6116,7 +6125,13 @@ export function firstPageBody(
             : html.join(''),
       ),
     )
-    .join('')}</section>`;
+    .join('')}${
+    failed
+      ? row(
+          '<p role="status" data-first-page-failed>A part of this page could not be read just now. Try again.</p>',
+        )
+      : ''
+  }</section>`;
 }
 
 /* SALES-TAX-T2: the Sales tax page. Its words are in `tax-settings.ts`. */

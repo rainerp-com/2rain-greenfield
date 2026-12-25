@@ -49,7 +49,10 @@ import {
 } from './module-runtime-interpreter.js';
 import { companyAccountHorizon } from './open-item-detail.js';
 import { withReportReadSnapshot } from './report-read-snapshot.js';
-import { withTrustedRequestTransaction } from './request-context.js';
+import {
+  withTrustedRequestTransaction,
+  withoutReadSnapshot,
+} from './request-context.js';
 
 export interface StepLateGateway {
   read(
@@ -59,8 +62,8 @@ export interface StepLateGateway {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
-/** Records of one stage, and closed days, read at most: with more nothing is
- * told, never a part shown as the whole. */
+/** Records looked at in one read, over all stages together, and closed days:
+ * with more nothing is told, never a part shown as the whole. */
 const RECORDS = 20_000;
 const CLOSED_DAYS = 5_000;
 
@@ -86,14 +89,21 @@ async function waitingIn(
   storage: StorageTargetPayloadV1,
   rule: BoundStepDeadline,
   own: readonly OwnRecordsPlan[],
+  /** What the person may see of the record's names. */
+  titles: readonly string[],
   company: string,
   today: string,
+  /** How many more records may be looked at. */
+  room: number,
 ): Promise<readonly Waiting[]> {
   const at = dueStorage(storage, rule.entityId);
   const day =
     rule.by.kind === 'field'
       ? `r.${at.column(rule.by.fieldId)}::date`
       : 'NULL::date';
+  const title = titles.length
+    ? `COALESCE(${titles.map((id) => `nullif(r.${at.column(id)}::text, '')`).join(', ')})`
+    : 'NULL::text';
   const values: unknown[] = [company, rule.stateId];
   const conditions = own.map(
     (plan) => ` AND ${ownRecordsCondition(storage, plan, values, 'r')}`,
@@ -105,14 +115,14 @@ async function waitingIn(
     );
   }
   const { rows } = await client.query<Waiting>(
-    `SELECT r.${at.id}::text AS id, r.${at.column(rule.titleFieldId)}::text AS title,
+    `SELECT r.${at.id}::text AS id, ${title} AS title,
             to_char(${day}, 'YYYY-MM-DD') AS day
        FROM ${at.table} r
       WHERE ${at.live('r')} AND r.${at.column(rule.stateFieldId)} = $2${conditions.join('')}
-      LIMIT ${String(RECORDS + 1)}`,
+      LIMIT ${String(room + 1)}`,
     values,
   );
-  if (rows.length > RECORDS) throw new TooMany();
+  if (rows.length > room) throw new TooMany();
   return rows;
 }
 
@@ -194,8 +204,10 @@ export function createStepLateGateway(options: {
   readonly storage: (
     releaseId: string,
   ) => Promise<StorageTargetPayloadV1 | null>;
+  /** The monotonic clock the read is held to. */
+  readonly now?: () => number;
 }): StepLateGateway {
-  const { pool, queryGateway } = options;
+  const { pool, queryGateway, now = () => performance.now() } = options;
   const read = async (
     view: RequestRuntimeView,
     { company }: { readonly company: string },
@@ -203,6 +215,15 @@ export function createStepLateGateway(options: {
     const declared = boundStepDeadlines(view.projections.surface.payload);
     if (declared.length === 0) return { kind: 'undeclared' };
     if (!UUID.test(company)) return { kind: 'unavailable' };
+    const end = now() + REPORT_READER_POLICY.deadlineMs;
+    const remaining = () => Math.max(1, Math.floor(end - now()));
+    /** Asked before each statement: one bound for the whole read. */
+    const inTime = async (client: PoolClient) => {
+      if (now() >= end) throw new TooMany();
+      await client.query("SELECT set_config('statement_timeout',$1,true)", [
+        String(Math.min(REPORT_READER_POLICY.statementMs, remaining())),
+      ]);
+    };
     const policy = await options.policy(view);
     const inCompany = (scope: LegalEntityReadScope) =>
       scope.policyVersion === view.entryPolicyVersion &&
@@ -229,6 +250,7 @@ export function createStepLateGateway(options: {
     const rules: {
       readonly rule: BoundStepDeadline;
       readonly own: readonly OwnRecordsPlan[];
+      readonly titles: readonly string[];
     }[] = [];
     for (const rule of declared) {
       const { by, closedListQueryId } = rule;
@@ -237,17 +259,14 @@ export function createStepLateGateway(options: {
         entityId: rule.entityId,
       });
       if (!own) continue;
-      if (by.kind === 'field') {
-        const { fieldId } = by;
-        const hidden = await fieldsWithheldFrom(
-          policy,
-          view,
-          [fieldId],
-          undefined,
-          [company],
-        );
-        if (hidden.has(fieldId)) continue;
-      }
+      const asked = [
+        ...rule.titleFieldIds,
+        ...(by.kind === 'field' ? [by.fieldId] : []),
+      ];
+      const hidden = await fieldsWithheldFrom(policy, view, asked, undefined, [
+        company,
+      ]);
+      if (by.kind === 'field' && hidden.has(by.fieldId)) continue;
       if (by.kind === 'workingDays' && by.closed && closedListQueryId) {
         // Closed days of which the person sees none, or only their own, would
         // give another day than the company's.
@@ -257,15 +276,17 @@ export function createStepLateGateway(options: {
         });
         if (days?.length !== 0) continue;
       }
-      rules.push({ rule, own });
+      rules.push({
+        rule,
+        own,
+        titles: rule.titleFieldIds.filter((id) => !hidden.has(id)),
+      });
     }
     const withheld = declared.length - rules.length;
     if (rules.length === 0) return { kind: 'unavailable' };
     const storage = await options.storage(view.release.releaseId);
     if (!storage) return { kind: 'failed' };
     const context = trustedContextForRequestRuntimeView(view);
-    const end = performance.now() + REPORT_READER_POLICY.deadlineMs;
-    const remaining = () => Math.max(1, Math.floor(end - performance.now()));
     const answer = await withReportReadSnapshot(
       pool,
       context,
@@ -274,9 +295,7 @@ export function createStepLateGateway(options: {
           currentPolicyVersionOf(held.policyVersion) !== view.entryPolicyVersion
         )
           return { kind: 'unavailable' };
-        await client.query("SELECT set_config('statement_timeout',$1,true)", [
-          String(REPORT_READER_POLICY.statementMs),
-        ]);
+        await inTime(client);
         const calendar = await companyAccountHorizon(client, company);
         const today = calendar.businessDate;
         const stored = await withModuleRuntimeRole(client, async () => {
@@ -291,28 +310,38 @@ export function createStepLateGateway(options: {
           )
             return null;
           const found = [];
-          for (const { rule, own } of rules)
+          let room = RECORDS;
+          for (const { rule, own, titles } of rules) {
+            await inTime(client);
+            const waiting = await waitingIn(
+              client,
+              storage,
+              rule,
+              own,
+              titles,
+              company,
+              today,
+              room,
+            );
+            room -= waiting.length;
+            const { by } = rule;
+            if (by.kind === 'workingDays' && by.closed) await inTime(client);
             found.push({
               rule,
-              waiting: await waitingIn(
-                client,
-                storage,
-                rule,
-                own,
-                company,
-                today,
-              ),
+              waiting,
               closed:
-                rule.by.kind === 'workingDays' && rule.by.closed
-                  ? await closedDays(client, storage, rule.by.closed, company)
+                by.kind === 'workingDays' && by.closed
+                  ? await closedDays(client, storage, by.closed, company)
                   : [],
             });
+          }
           return found;
         });
         if (!stored) return { kind: 'unavailable' };
         const all: LateRow[] = [];
         for (const { rule, waiting, closed } of stored) {
           const { by } = rule;
+          if (by.kind !== 'field') await inTime(client);
           const began =
             by.kind === 'field' || waiting.length === 0
               ? new Map<string, string>()
@@ -391,15 +420,19 @@ export function createStepLateGateway(options: {
     return answer;
   };
   return {
-    async read(view, request) {
-      try {
-        return await read(view, request);
-      } catch (error) {
-        if (tooLate(error) || error instanceof TooMany)
-          return { kind: 'narrow' };
-        if (error instanceof Withheld) return { kind: 'unavailable' };
-        return { kind: 'failed' };
-      }
-    },
+    // The page that shows this holds a connection of its own (its snapshot). It
+    // is given back first: whoever waits for a second one while holding the
+    // first stops everybody, once all are held.
+    read: (view, request) =>
+      withoutReadSnapshot(async (): Promise<LateAnswer> => {
+        try {
+          return await read(view, request);
+        } catch (error) {
+          if (tooLate(error) || error instanceof TooMany)
+            return { kind: 'narrow' };
+          if (error instanceof Withheld) return { kind: 'unavailable' };
+          return { kind: 'failed' };
+        }
+      }),
   };
 }

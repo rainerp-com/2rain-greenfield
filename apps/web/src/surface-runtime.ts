@@ -16773,24 +16773,28 @@ async function shownPart(
       href: surfaceHref(surface, undefined, false, links),
     };
   }
-  const { list } = surface;
-  if (!list) return null;
-  // A figure or a view that rests on a value this person may not see would say
-  // something of it, if only that it is there.
+  // As the list page does: without the fields kept from this person, and
+  // without a view that one of them narrows. What rests on such a value would
+  // say something of it, if only that it is there.
   const withheld = await queryGateway.previewWithheldFields(
     view,
     binding.query.queryId,
     company ? [company] : [],
   );
-  const shown = list.views.find((one) => one.viewId === part.view);
+  const own = withheld.size ? surfaceWithoutFields(surface, withheld) : surface;
+  const { list } = own;
+  const shown = list?.views.find((one) => one.viewId === part.view);
   if (
+    !list ||
+    (part.view !== undefined && !shown) ||
     (part.kind === 'card' &&
       part.sumField !== undefined &&
-      withheld.has(part.sumField)) ||
-    shown?.filters.some(({ field }) => withheld.has(field)) ||
-    (shown?.before && withheld.has(shown.before.field))
+      withheld.has(part.sumField))
   )
     return null;
+  const seen = surfaces.map((one) => (one === surface ? own : one));
+  // Without a view all records are meant; a list opens its first view.
+  const inView = part.view ?? (list.views.length ? 'all' : undefined);
   const name = shown ? `${surface.label}, ${shown.label}` : surface.label;
   if (part.kind === 'card') {
     const sum =
@@ -16805,11 +16809,11 @@ async function shownPart(
           metricId: key,
           label: sum === null ? name : `${sum}: ${name}`,
           surface: part.surface,
-          ...(part.view && { view: part.view }),
+          ...(inView && { view: inView }),
           ...(part.sumField && { sumField: part.sumField }),
         },
       ] as never,
-      surfaces,
+      seen,
       company,
       queryGateway,
       now,
@@ -16837,12 +16841,12 @@ async function shownPart(
           description: '',
           orderKey: 0,
           surface: part.surface,
-          ...(part.view && { view: part.view }),
+          ...(inView && { view: inView }),
           ...(page && { preview: { recordSurface: page.surfaceId } }),
         },
       ],
     } as never,
-    surfaces,
+    seen,
     company,
     queryGateway,
     now,
@@ -16851,25 +16855,8 @@ async function shownPart(
     true,
   );
   if (!tile) return null;
-  const { preview } = tile;
-  return {
-    kind: 'list',
-    key,
-    tile: preview
-      ? {
-          ...tile,
-          preview: {
-            ...preview,
-            list: {
-              ...preview.list,
-              columns: preview.list.columns.filter(
-                (column) => !withheld.has(column.field),
-              ),
-            },
-          },
-        }
-      : tile,
-  };
+  if (page && !tile.preview) throw new Error('First page list unavailable');
+  return { kind: 'list', key, tile };
 }
 
 /** The parts of a page, in the company's order, without those that are not
@@ -16881,21 +16868,29 @@ async function firstPageParts(
   company: string | null,
   gateways: FirstPageGateways,
   now: Date,
-): Promise<readonly FirstPageShown[]> {
-  const found: FirstPageShown[] = [];
-  for (const part of page.parts) {
-    // A part that fails is left out; it never takes the page with it.
-    const shown = await shownPart(
-      view,
-      part,
-      surfaces,
-      company,
-      gateways,
-      now,
-    ).catch(() => null);
-    if (shown) found.push(shown);
-  }
-  return found;
+): Promise<{
+  readonly parts: readonly FirstPageShown[];
+  /** A part could not be read; which one is not said. */
+  readonly failed: boolean;
+}> {
+  const parts: FirstPageShown[] = [];
+  let failed = false;
+  for (const part of page.parts)
+    try {
+      const shown = await shownPart(
+        view,
+        part,
+        surfaces,
+        company,
+        gateways,
+        now,
+      );
+      if (shown) parts.push(shown);
+    } catch {
+      // It never takes the page with it, and is never left out without a word.
+      failed = true;
+    }
+  return { parts, failed };
 }
 
 /**
@@ -16939,20 +16934,27 @@ async function renderFirstPage(
   const person = workspacePrincipalKey(view);
   if (asked && pages.some((one) => one.roleKey === asked))
     rememberFirstPage(person, asked);
-  const page =
+  const first =
     pages.find((one) => one.roleKey === asked) ??
-    pages.find((one) => one.roleKey === rememberedFirstPage(person)) ??
-    pages[0];
-  if (!page) return null;
-  const parts = await firstPageParts(
-    view,
-    page,
-    selection.surfaces,
-    company,
-    gateways,
-    gateways.clock?.() ?? new Date(),
-  );
-  if (parts.length === 0) return null;
+    pages.find((one) => one.roleKey === rememberedFirstPage(person));
+  // The page asked for, or chosen last; the next one when nothing on it is
+  // this person's to see.
+  let found;
+  for (const page of new Set([...(first ? [first] : []), ...pages])) {
+    const read = await firstPageParts(
+      view,
+      page,
+      selection.surfaces,
+      company,
+      gateways,
+      gateways.clock?.() ?? new Date(),
+    );
+    if (read.parts.length === 0 && !read.failed) continue;
+    found = { page, ...read };
+    break;
+  }
+  if (!found) return null;
+  const { page, parts, failed } = found;
   await loadShellMenu(view, gateways);
   await finishReads?.();
   const href = (roleKey: string) =>
@@ -16976,6 +16978,7 @@ async function renderFirstPage(
           current: roleKey === page.roleKey,
         })),
         parts,
+        failed,
         view,
       ),
       landing && company

@@ -10,7 +10,9 @@ export interface BoundStepDeadline extends StepDeadline {
   readonly stateFieldId: string;
   /** The design says that a new record starts in this stage. */
   readonly startsHere: boolean;
-  readonly titleFieldId: string;
+  /** What a record is called: the title of the type's own list, and beside it
+   * the name, for a record whose title is empty or kept from the reader. */
+  readonly titleFieldIds: readonly string[];
   readonly listQueryId: string;
   /** What the date it is due by is called. */
   readonly fieldLabel?: string;
@@ -70,6 +72,37 @@ export function companyListOf(
   return found && String(found.queryId);
 }
 
+/** The title of the type's own list, then the text it is known by. */
+function titlesOf(
+  def: unknown,
+  entityId: string,
+  listQueryId: string,
+): readonly string[] {
+  const fields = rows(def, 'fields');
+  const list = rows(def, 'surfaces').find(
+    (s) =>
+      active(s) &&
+      s.surfaceRole === 'list' &&
+      ref(s.dataSource) === listQueryId &&
+      s.list !== undefined,
+  )?.list;
+  const column = rows(list, 'columns').find((one) => one.role === 'title');
+  const text = fields.find(
+    (f) =>
+      f.fieldId === column?.field &&
+      active(f) &&
+      ref(f.entity) === entityId &&
+      (f.fieldType as Row | undefined)?.kind === 'textFieldType',
+  );
+  return [
+    ...new Set(
+      [text?.fieldId, sourceTitleFieldId(fields, entityId)].filter(
+        (id): id is string => typeof id === 'string',
+      ),
+    ),
+  ];
+}
+
 /** The stage the design names for a new record of the type. */
 const startStage = (def: unknown, entityId: string) =>
   ref(
@@ -104,8 +137,10 @@ export function bindStepDeadlines(def: unknown): readonly BoundStepDeadline[] {
         one.entityId,
     );
     const listQueryId = companyListOf(def, one.entityId);
-    const titleFieldId = sourceTitleFieldId(rows(def, 'fields'), one.entityId);
-    if (!listQueryId || !titleFieldId)
+    const titleFieldIds = listQueryId
+      ? titlesOf(def, one.entityId, listQueryId)
+      : [];
+    if (!listQueryId || titleFieldIds.length === 0)
       return no(
         'Choose a record type that belongs to a company, has a name and its own list, and is not a line.',
       );
@@ -120,7 +155,7 @@ export function bindStepDeadlines(def: unknown): readonly BoundStepDeadline[] {
       stateLabel: stage.label,
       stateFieldId: stages.stateFieldId,
       startsHere: startStage(def, one.entityId) === one.stateId,
-      titleFieldId,
+      titleFieldIds,
       listQueryId,
     };
     const { by } = one;
