@@ -27,6 +27,10 @@ import {
   pathOperandKey,
   termHeaderReads,
 } from '../../canonical-model/src/line-totals.js';
+import {
+  dueAnswerKey,
+  dueWhenWords,
+} from '../../canonical-model/src/due-terms.js';
 import type { DerivedTerm } from '../../canonical-model/src/line-totals-schema.js';
 import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
@@ -55,6 +59,12 @@ import {
   oneSentenceEach,
   sourceStateFieldId,
 } from './docgen-bill.js';
+import {
+  dueAnswers,
+  DueTermsRefusal,
+  type DueSaid,
+  typedDue,
+} from './due-terms.js';
 import {
   fulfillmentTable,
   quoteFulfillmentIdentifier as identifier,
@@ -157,6 +167,55 @@ const billedNumbers = ({ src, entity }: Candidate): readonly string[] => [
 type LineState = NonNullable<
   ReturnType<Awaited<ReturnType<typeof suppliedLineStates>>['get']>
 >;
+
+/**
+ * CUSTOMER-TERMS-1: what one more draft of the same press takes over from the
+ * one it was pressed on: its name, what its type requires, and `also`.
+ */
+async function headerLike(
+  client: PoolClient,
+  asked: {
+    readonly tenantId: string;
+    readonly environmentId: string;
+    readonly storage: StorageTargetPayloadV1;
+    readonly entity: Entity;
+    readonly documentId: string;
+    readonly except: readonly string[];
+    readonly also: readonly string[];
+  },
+): Promise<{ readonly key: string; readonly value: string | null }[]> {
+  const { entity, storage, except, also } = asked;
+  const name = `${entity.entityId.replace(':entity.', ':field.')}_name`;
+  const cells = [
+    ...entity.columns.flatMap((c) =>
+      c.canonicalFieldId !== undefined &&
+      !except.includes(c.canonicalFieldId) &&
+      (c.fieldContract.required ||
+        c.canonicalFieldId === name ||
+        also.includes(c.canonicalFieldId))
+        ? [[c.canonicalFieldId, c.physicalName] as const]
+        : [],
+    ),
+    ...storage.relations.flatMap((r) =>
+      r.sourceEntityId === entity.entityId &&
+      !r.relationColumn.nullable &&
+      !except.includes(r.relationId)
+        ? [[r.relationId, r.relationColumn.physicalName] as const]
+        : [],
+    ),
+  ];
+  const row = (
+    await withModuleRuntimeRole(client, () =>
+      client.query<Record<string, string | null>>(
+        `SELECT ${cells.map(([, column], at) => `${identifier(column)}::text AS "c${String(at)}"`).join(', ')}
+           FROM ${fulfillmentTable(entity)}
+          WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
+        [asked.tenantId, asked.environmentId, asked.documentId],
+      ),
+    )
+  ).rows[0]!;
+  return cells.map(([key], at) => ({ key, value: row[`c${String(at)}`]! }));
+}
 
 interface SuppliedRow {
   readonly line_id: string;
@@ -865,6 +924,8 @@ export async function executeCollect(
       const notes: PressSentence[] = [];
       /** Records released from an archived draft, by key. */
       const freed: Candidate[] = [];
+      /** The lines of this invoice that stand as they were drafted. */
+      const standing: { candidate: Candidate; row: SuppliedRow }[] = [];
       for (const row of supplied) {
         const source = row.sources[0];
         const key = `${source?.entityId ?? ''}\u0000${source?.recordId ?? ''}`;
@@ -940,7 +1001,62 @@ export async function executeCollect(
               'Removed a line whose record is no longer billable on this invoice.';
             notes.push({ text, plain: text, about: [] });
           }
-        } else covered.add(key);
+        } else {
+          covered.add(key);
+          standing.push({ candidate, row });
+        }
+      }
+
+      // CUSTOMER-TERMS-1: one draft for each number of days. This one keeps
+      // what is due with its first record; a date typed on it holds for all.
+      const due = issue.dueTerms;
+      const dueKeys = new Map<string, DueSaid>();
+      let dueHere: string | undefined;
+      const dueKeyOf = (c: Candidate) => {
+        const said = dueKeys.get(c.recordId);
+        return said && dueAnswerKey(said.answer);
+      };
+      if (
+        due &&
+        !(await typedDue(client, {
+          ...tenantScope,
+          storage,
+          due,
+          documentEntityId: item.entityId,
+          documentId: invoiceId,
+        }))
+      ) {
+        const asked = candidates.filter(
+          (c) =>
+            !covered.has(keyOf(c)) ||
+            standing.some(({ candidate }) => candidate === c),
+        );
+        if (asked.length)
+          for (const [id, said] of await dueAnswers(client, {
+            ...tenantScope,
+            storage,
+            terms: due.terms,
+            company,
+            counterpartyId: party,
+            orders: asked.map((c) => ({
+              entityId: c.entity.entityId,
+              recordId: c.recordId,
+            })),
+          }).catch((error: unknown) => {
+            if (error instanceof DueTermsRefusal) return refused(error.message);
+            throw error;
+          }))
+            dueKeys.set(id, said);
+        const first = standing[0]?.candidate;
+        if (first) dueHere = dueKeyOf(first);
+        // The days of a record changed since it was put here.
+        for (const { candidate, row } of standing)
+          if (dueKeyOf(candidate) !== dueHere) {
+            withdraw.push(row.line_id);
+            replaced.push(candidate);
+            replacedRow.set(candidate, row);
+            covered.delete(keyOf(candidate));
+          }
       }
 
       // 4. What to draft: every candidate with no live row.
@@ -1117,9 +1233,35 @@ export async function executeCollect(
       // lines of types that copy different fields go in separate calls.
       const groups = new Map<string, typeof lines>();
       for (const line of lines) {
-        const key = JSON.stringify(line.cells?.map((c) => c.fieldId) ?? []);
+        const key = JSON.stringify([
+          dueKeyOf(line.candidate) ?? null,
+          line.cells?.map((c) => c.fieldId) ?? [],
+        ]);
         groups.set(key, [...(groups.get(key) ?? []), line]);
       }
+      if (lines.length) dueHere ??= dueKeyOf(lines[0]!.candidate);
+      /** The draft of each other number of days, once it is made. */
+      const others = new Map<string, string>();
+      const like =
+        due && lines.some((l) => dueKeyOf(l.candidate) !== dueHere)
+          ? await headerLike(client, {
+              ...tenantScope,
+              storage,
+              entity: invoice,
+              documentId: invoiceId,
+              // Told by the core, or by whoever fills in the draft.
+              except: [
+                item.counterpartyRelationId,
+                item.currencyFieldId,
+                item.stateFieldId,
+              ],
+              also: [
+                collect.periodFromFieldId,
+                collect.periodToFieldId,
+                due.documentDateFieldId,
+              ],
+            })
+          : [];
       const batches = [...groups.values()];
       if (!batches.length) batches.push([]);
       let dropped = NOTHING_DROPPED;
@@ -1130,7 +1272,11 @@ export async function executeCollect(
         batch.flatMap((line) => line.replaces?.lineId ?? []),
       );
       const saidByButton = new Map<string, Readonly<Record<string, string>>>();
+      const documentOf = new Map<string, string>();
       for (const [k, batch] of batches.entries()) {
+        const days = batch[0] && dueKeyOf(batch[0].candidate);
+        const apart = days !== undefined && days !== dueHere;
+        const documentId = apart ? others.get(days) : invoiceId;
         const written = await writeSuppliedDraft(client, {
           storage,
           issue,
@@ -1138,7 +1284,8 @@ export async function executeCollect(
           company,
           counterpartyId: party,
           currency,
-          documentId: batch.length ? invoiceId : undefined,
+          documentId: batch.length ? documentId : undefined,
+          ...(apart && documentId === undefined && { header: like }),
           lines: batch,
           withdraw: withdraw.filter((id) =>
             k === 0
@@ -1150,6 +1297,38 @@ export async function executeCollect(
         dropped = alsoDropped(dropped, written.wordsDropped);
         for (const [lineId, words] of written.said)
           saidByButton.set(lineId, words);
+        if (apart) others.set(days, written.documentId!);
+        for (const { lineId } of batch)
+          documentOf.set(lineId, written.documentId!);
+      }
+      if (others.size) {
+        const on = (days: string | undefined) =>
+          [
+            ...lines.map((l) => l.candidate),
+            ...standing.map(({ candidate }) => candidate),
+          ].filter(
+            (c, at, all) => dueKeyOf(c) === days && all.indexOf(c) === at,
+          );
+        const listed = (all: readonly Candidate[]) =>
+          `${all.slice(0, 5).map(nameOf).join(', ')}${all.length > 5 ? ` and ${String(all.length - 5)} more` : ''}`;
+        const of = (c: Candidate) =>
+          dueWhenWords(dueKeys.get(c.recordId)!.answer);
+        const mine = on(dueHere);
+        notes.push(
+          {
+            text: `The days to pay differ, so there is a draft for each. This one is due ${of(mine[0]!)}: ${listed(mine)}.`,
+            plain: `The days to pay differ, so there is a draft for each: ${String(others.size + 1)} in all.`,
+            about: [...sourceTypes, due!.terms.counterparty.entityId],
+          },
+          ...[...others.keys()].map((days): PressSentence => {
+            const its = on(days);
+            return {
+              text: `Another draft with the same period is due ${of(its[0]!)}: ${listed(its)}.`,
+              plain: 'Another draft with the same period was made.',
+              about: [...sourceTypes, due!.terms.counterparty.entityId],
+            };
+          }),
+        );
       }
       notes.push(...droppedWordsNotes(dropped, lineType.entityId));
       // 5. Each collected record, then the invoice, FOR SHARE at what was read.
@@ -1211,7 +1390,7 @@ export async function executeCollect(
             };
             return {
               legalEntityId: company,
-              itemId: invoiceId,
+              itemId: documentOf.get(line.lineId)!,
               lineId: line.lineId,
               lineRevision: 1,
               earnedThrough: line.earned,

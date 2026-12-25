@@ -1582,6 +1582,8 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // MOVE-IN-1: the declarative descriptor form; parity is asserted in
   // opening-bills-customize.test.ts.
   'declareOpenItemCarryIn',
+  // CUSTOMER-TERMS-1: the same form; parity in declare-due-terms-customize.
+  'declareDueTerms',
   'saveWorkflow',
   // ROLE-PUBLISH-SIGNED-1: the staff role composer (staff-role-draft.ts) is
   // outside the enumerated builder option sets (batch 245).

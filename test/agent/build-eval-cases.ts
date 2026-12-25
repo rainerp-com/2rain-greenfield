@@ -4085,6 +4085,12 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       reason:
         'Its base is an invoice with its open-item role and a posting rule, which no case installs yet (as for declareOpenItem); parity of form and drafter is asserted in opening-bills-customize.test.ts.',
     },
+    declareDueTerms: {
+      since: '2026-12-25',
+      owner: 'CUSTOMER-TERMS-1',
+      reason:
+        'Its base is an invoice with its open-item role, which no case installs yet (as for declareOpenItem); parity of form and drafter is asserted in declare-due-terms-customize.test.ts.',
+    },
     declareOpenItemApplication: {
       since: '2026-11-29',
       owner: 'OPEN-ITEM-1 slice 4',

@@ -1590,6 +1590,13 @@ part(
   },
   { needs: ['posting'] },
 );
+part(
+  'owed.days',
+  'Bills are due after the days agreed',
+  'declareDueTerms',
+  { kind: 'declareDueTerms', entity: entity(BILL), companyDays: '30' },
+  { needs: ['posting'] },
+);
 const settles = (label: string, more: Row) => (authored: Row) => {
   const change = draftSettlement(authored, label, {
     target: entity(BILL),

@@ -26,6 +26,7 @@ import {
 } from './document-match-targets.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import type { BookingSetTarget } from './booking-set.js';
+import type { DueTermsOffer } from './due-terms-offers.js';
 import type { JournalTaxOffer } from './change-kinds/declare-journal-tax.js';
 import type { BudgetOffer } from './change-kinds/declare-budget.js';
 import type { OrderedCostOffer } from './change-kinds/declare-ordered-cost.js';
@@ -427,6 +428,7 @@ export interface CustomizationTargets {
   readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
+  readonly dueTermsOffers?: readonly DueTermsOffer[];
   readonly journalTaxOffers?: readonly JournalTaxOffer[];
   readonly budgetOffers?: readonly BudgetOffer[];
   readonly orderedCostOffers?: readonly OrderedCostOffer[];

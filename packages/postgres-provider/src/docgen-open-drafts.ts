@@ -535,6 +535,8 @@ export async function openShareDraft(
     readonly currency: string;
     /** What the pressed record belongs to (`recordsAbove`). */
     readonly above: string;
+    /** CUSTOMER-TERMS-1: a draft with other days to pay takes no more. */
+    readonly admits?: ((documentId: string) => Promise<boolean>) | undefined;
   },
 ): Promise<string | undefined> {
   const { storage, company } = asked;
@@ -565,11 +567,15 @@ export async function openShareDraft(
     drafts.map(({ id }) => id),
   );
   const together = await sharesTogether(client, asked, shares, asked.above);
-  return shares
-    .map((row) => row.item_id)
-    .find((id) =>
-      shares.every((row) => row.item_id !== id || together.has(row.record_id)),
-    );
+  for (const id of new Set(shares.map((row) => row.item_id)))
+    if (
+      shares.every(
+        (row) => row.item_id !== id || together.has(row.record_id),
+      ) &&
+      (asked.admits === undefined || (await asked.admits(id)))
+    )
+      return id;
+  return undefined;
 }
 
 /** Of the records of these shares, those that belong to `above` now. */

@@ -19,6 +19,7 @@ import {
   companyBudgetOf,
 } from './company-budget.js';
 import { DUE_AGAIN_OPERATION_READER, declaresDueAgain } from './due-again.js';
+import { DUE_TERMS_OPERATION_READER, declaresDueTerms } from './due-terms.js';
 import {
   OWN_NUMBERING_OPERATION_READER,
   declaresOwnNumbering,
@@ -585,6 +586,9 @@ export function postingOperationReaderFloors(
   // MARK-SENT-1: a runtime below this rung cannot read the declared choice.
   if (declaresDocumentSending(revision))
     declared.push(DOCUMENT_SENDING_OPERATION_READER);
+  // CUSTOMER-TERMS-1: a runtime below this rung would issue without the due
+  // date the release declares.
+  if (declaresDueTerms(revision)) declared.push(DUE_TERMS_OPERATION_READER);
   // SERVICE-DUE-1: a runtime below this rung would store a lower meter
   // reading without a word.
   if (declaresDueAgain(revision)) declared.push(DUE_AGAIN_OPERATION_READER);

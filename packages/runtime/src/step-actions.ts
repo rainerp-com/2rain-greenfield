@@ -252,6 +252,19 @@ export interface StepFigures {
 /** STEPS-2 (c): a date the person's own read withholds from them. */
 export const DATE_NOT_SHOWN = 'not shown to you';
 
+/** CUSTOMER-TERMS-1: the draft has no due date yet where Issue works it out:
+ * then the one it is about to store, as its own review has it. */
+export function withDueDate(
+  issued: IssuedInvoice,
+  input: unknown,
+): IssuedInvoice {
+  const given = (input as { arguments?: { dueDate?: unknown } } | undefined)
+    ?.arguments?.dueDate;
+  return typeof given === 'string' && issued.dueDate !== DATE_NOT_SHOWN
+    ? { ...issued, dueDate: given }
+    : issued;
+}
+
 /**
  * STEPS-2 (c): for whom, dated when and due when: the same words for the
  * person who confirms and the one who approves. A total alone does not say

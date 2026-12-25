@@ -7,6 +7,7 @@ import { inspectPredicateForExecution } from './predicate-kernel.js';
 import { predicateFieldIds } from './line-totals.js';
 import { postedDeliveryPath, receiptOrderFields } from './posted-delivery.js';
 import { postingCounterRole } from './open-item-schema.js';
+import { dueTermsProblem, dueTermsSchema } from './due-terms.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 import {
   BILLING_LINE_WORDS_LIMIT,
@@ -519,16 +520,26 @@ const ledger = z
   .max(128);
 export type OpenItemLedger = z.infer<typeof ledger>;
 
+/** CUSTOMER-TERMS-1: what Issue works the due date out from. */
+const dueTermsBinding = z.strictObject({
+  documentDateFieldId: id,
+  dueDateFieldId: id,
+  terms: dueTermsSchema(id),
+});
+export type OpenItemDueTerms = z.infer<typeof dueTermsBinding>;
+
 const issueV1 = z.strictObject({
   bindingVersion: z.literal('openItem.issue/v1'),
   item: itemBinding,
   // TAX-2: the document's tax block, read by operation reader 14.
   tax: DocumentTaxBinding.optional(),
+  dueTerms: dueTermsBinding.optional(),
 });
 const issueV2 = z.strictObject({
   bindingVersion: z.literal('openItem.issue/v2'),
   item: itemBinding,
   tax: DocumentTaxBinding.optional(),
+  dueTerms: dueTermsBinding.optional(),
 });
 const applyEnds = {
   application: applicationBinding,
@@ -2140,6 +2151,66 @@ export function bindOpenItems(
       entityId,
       new Set([...(protectedFields.get(entityId) ?? []), tax.taxTotalFieldId]),
     );
+  }
+  // CUSTOMER-TERMS-1: the issue of a type with days to pay carries them.
+  const filledIn = new Set([
+    ...computed,
+    ...(
+      (revision as { resolvedValues?: readonly { fieldId: string }[] })
+        .resolvedValues ?? []
+    ).map((rule) => rule.fieldId),
+  ]);
+  for (const item of items) {
+    if (item.dueTerms === undefined) continue;
+    const problem = dueTermsProblem(item.dueTerms, item, {
+      field: (fieldId) => {
+        const field = fields.get(fieldId);
+        return field?.lifecycle === 'active'
+          ? {
+              entityId: field.entity.targetId,
+              kind: field.fieldType.kind,
+              required: field.presence === 'required',
+            }
+          : undefined;
+      },
+      written: (fieldId) => filledIn.has(fieldId) || createOnly.has(fieldId),
+      link: (relationId) => {
+        const relation = relations.get(relationId);
+        return relation?.lifecycle === 'active' &&
+          relation.cardinality === 'manyToOne'
+          ? {
+              from: relation.sourceEntity.targetId,
+              to: relation.targetEntity.targetId,
+            }
+          : undefined;
+      },
+      activeEntity: (entityId) => activeEntity(entityId) !== undefined,
+    });
+    if (problem) return refuse('$.openItems', problem.subject, problem.message);
+    const roles = bound.get(item.entityId)?.posting?.counterRole.allowedRoleIds;
+    if (
+      roles?.every(
+        (role) => RECEIVED_MONEY_ROLES.has(role) || role === HELD_MONEY_ROLE,
+      )
+    )
+      return refuse(
+        '$.openItems',
+        item.entityId,
+        'A deposit or money paid back has no days to pay.',
+      );
+    for (const [operationId, operation] of operationBindings)
+      if (
+        isOpenItemIssue(operation) &&
+        operation.item.entityId === item.entityId
+      )
+        operationBindings.set(operationId, {
+          ...operation,
+          dueTerms: {
+            documentDateFieldId: item.documentDateFieldId!,
+            dueDateFieldId: item.dueDateFieldId!,
+            terms: item.dueTerms,
+          },
+        });
   }
   // ACCT-DOC-CORE: each leg is its capability's own binding, read after TAX-2
   // so the issue leg carries the source's tax block.

@@ -118,6 +118,7 @@ import {
 import { readRecordLabels } from './record-labels.js';
 import { serviceUseFence } from './service-use-fence.js';
 import { lockIssueNumbers } from './issue-locks.js';
+import { DueTermsRefusal, documentDue, type DocumentDue } from './due-terms.js';
 import { readIssuedInvoice } from './issued-invoice.js';
 import type { IssuedInvoice } from '../../runtime/src/step-actions.js';
 import {
@@ -450,6 +451,16 @@ function refusedInWords(key: string, sentence: string): never {
     sentence,
   });
 }
+
+/** CUSTOMER-TERMS-1: a type with days to pay is issued on the day the review
+ * said, and any other type names none. */
+const dueDateGiven = (
+  binding: OpenItemIssueBinding,
+  dueDate: unknown,
+): boolean =>
+  binding.dueTerms
+    ? typeof dueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/u.test(dueDate)
+    : dueDate === undefined;
 
 function quote(value: string): string {
   if (!/^[a-z][a-z0-9_]{0,62}$/u.test(value))
@@ -799,8 +810,10 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               'postingDigest',
               'cashAccount',
               ...(lines ? ['lineSetDigest'] : []),
+              ...(issue.dueTerms ? ['dueDate'] : []),
             ].includes(key),
         ) ||
+        !dueDateGiven(issue, args.dueDate) ||
         typeof args.total !== 'string' ||
         !AMOUNT.test(args.total) ||
         !cashAccountAdmitted(args.cashAccount) ||
@@ -850,8 +863,10 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               ...(binding.bindingVersion === 'openItem.issue/v2'
                 ? ['postingDigest', 'cashAccount']
                 : []),
+              ...(binding.dueTerms ? ['dueDate'] : []),
             ].includes(key),
         ) ||
+        !dueDateGiven(binding, args.dueDate) ||
         typeof args.total !== 'string' ||
         !AMOUNT.test(args.total) ||
         !cashAccountAdmitted(args.cashAccount) ||
@@ -1743,6 +1758,36 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       return refused('openItem.appliedDiverged');
   }
 
+  /**
+   * CUSTOMER-TERMS-1: the day this draft is due, from the days to pay as they
+   * stand now; absent where its type names none. The caller holds the header.
+   */
+  async #due(
+    client: PoolClient,
+    context: { readonly tenantId: string; readonly environmentId: string },
+    binding: OpenItemIssueBinding,
+    company: string,
+    recordId: string,
+  ): Promise<DocumentDue | undefined> {
+    if (!binding.dueTerms) return undefined;
+    try {
+      return await documentDue(client, {
+        tenantId: context.tenantId,
+        environmentId: context.environmentId,
+        storage: this.#storage.target,
+        due: binding.dueTerms,
+        documentEntityId: binding.item.entityId,
+        counterpartyRelationId: binding.item.counterpartyRelationId,
+        company,
+        documentId: recordId,
+      });
+    } catch (error) {
+      if (error instanceof DueTermsRefusal)
+        return refusedInWords('openItem.dueDateUnknown', error.message);
+      throw error;
+    }
+  }
+
   async #draftAmounts(
     client: PoolClient,
     { context, view }: Pick<IssueReviewRequest, 'context' | 'view'>,
@@ -2357,6 +2402,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     let creditedGoods:
       { goods: CreditedGoods; currency: string; minorUnit: number } | undefined;
     // STEPS-2 (c): inside a confirmed list, on what its steps before made.
+    const dueShown =
+      binding.dueTerms !== undefined &&
+      !authorized.withheldFieldIds?.includes(binding.dueTerms.dueDateFieldId);
     const review = withRecordWrite(
       this.context.pool,
       context,
@@ -2417,6 +2465,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           draft.row[unquote(item.column(binding.item.currencyFieldId))],
         );
         const scale = binding.item.scale;
+        const due = await this.#due(client, context, binding, owner, recordId);
         let total = decimal(draft.total, scale);
         let detail = '';
         let columns: string[] = [];
@@ -2709,12 +2758,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 ? { lineSetDigest: draft.lineSetDigest }
                 : {}),
               ...(postingDigest ? { postingDigest } : {}),
+              ...(due ? { dueDate: due.date } : {}),
               ...(postingDigest && request.cashAccount !== undefined
                 ? { cashAccount: request.cashAccount }
                 : {}),
             },
           },
-          summary: `Total ${currency} ${total}. ${detail}`.trim(),
+          summary:
+            `Total ${currency} ${total}. ${due && dueShown ? `${due.words} ` : ''}${detail}`.trim(),
           money: { currency, total },
           columns,
           rows,
@@ -3425,6 +3476,19 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       if (units(prepared.arguments.total, scale) !== grand)
         return refused('openItem.totalChanged');
     }
+    // CUSTOMER-TERMS-1: the due date the person read is the one stored.
+    const due = await this.#due(
+      client,
+      request.context,
+      binding,
+      prepared.company,
+      prepared.recordId,
+    );
+    if (due && due.date !== prepared.arguments.dueDate)
+      return refusedInWords(
+        'openItem.dueDateChanged',
+        `The days to pay changed since you read this: it is due ${due.date} now, not ${String(prepared.arguments.dueDate)}. Read it again, then issue it. Nothing was issued.`,
+      );
     // BILLING-1 s3b: a supplied line is issued only as it was supplied, from
     // sources that have not moved (the issue fence), and exactly the issued
     // set is marked issued.
@@ -3492,6 +3556,9 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       [binding.item.totalFieldId, total],
       [binding.item.appliedFieldId, zero],
       [binding.item.balanceFieldId, total],
+      ...(due && binding.dueTerms
+        ? [[binding.dueTerms.dueDateFieldId, due.date] as const]
+        : []),
       [binding.item.stateFieldId, state],
     ];
     const revision = await withModuleRuntimeRole(client, () =>
@@ -4723,6 +4790,11 @@ export interface SuppliedDraft {
   readonly claims: SuppliedClaims;
   /** REPEAT-BILL-1: the date of a new draft nobody is there to date. */
   readonly documentDate?: string | undefined;
+  /** CUSTOMER-TERMS-1: cells (a field or a link) a new draft takes over from
+   * the one the person pressed on. */
+  readonly header?:
+    | readonly { readonly key: string; readonly value: string | null }[]
+    | undefined;
 }
 
 /**
@@ -5178,11 +5250,16 @@ export async function writeSuppliedDraft(
   const currencyColumn = item.column(binding.currencyFieldId);
   const stateColumn = item.column(binding.stateFieldId);
   const dateField = binding.posting?.documentDateFieldId;
-  const extra = [
-    ...(supply.name ? [[supply.name.fieldId, supply.name.value] as const] : []),
-    ...(supply.documentDate !== undefined && dateField
-      ? [[dateField, supply.documentDate] as const]
+  const extra: readonly (readonly [string, string | null])[] = [
+    ...(supply.name
+      ? [[item.column(supply.name.fieldId), supply.name.value] as const]
       : []),
+    ...(supply.documentDate !== undefined && dateField
+      ? [[item.column(dateField), supply.documentDate] as const]
+      : []),
+    ...(supply.header ?? []).map(
+      ({ key, value }) => [storage.cell(item.entity, key), value] as const,
+    ),
   ];
   return withModuleRuntimeRole(client, async () => {
     if (!supply.lines.length) {
@@ -5204,7 +5281,7 @@ export async function writeSuppliedDraft(
       await client.query(
         `INSERT INTO ${item.table}
            (tenant_id,environment_id,${item.company},record_id,revision,archived_at,
-            ${item.counterparty},${currencyColumn},${stateColumn}${extra.map(([fieldId]) => `,${item.column(fieldId)}`).join('')})
+            ${item.counterparty},${currencyColumn},${stateColumn}${extra.map(([column]) => `,${column}`).join('')})
          VALUES ($1,$2,$3,$4,1,NULL,$5,$6,$7${extra.map((_, k) => `,$${String(k + 8)}`).join('')})`,
         [
           ...scope,

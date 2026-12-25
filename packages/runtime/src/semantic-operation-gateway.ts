@@ -217,6 +217,7 @@ import {
   type StepDraftLines,
   type StepFigures,
   StepOutcomeChanged,
+  withDueDate,
 } from './step-actions.js';
 import {
   otherHalves,
@@ -4658,12 +4659,15 @@ export class SemanticOperationGateway {
             day: maker.day ?? null,
             ...(step.tells
               ? {
-                  issued: await this.#describeIssued(
-                    own,
-                    operation,
-                    step.tells,
-                    recordId,
-                    company,
+                  issued: withDueDate(
+                    await this.#describeIssued(
+                      own,
+                      operation,
+                      step.tells,
+                      recordId,
+                      company,
+                    ),
+                    review.input,
                   ),
                 }
               : {}),

@@ -563,6 +563,13 @@ const taxableFeeNotes = openItemAuthored().authored as Base;
 )!.documentDateFieldId = id('field.custom_fee_note_document_date');
 // OO-2a: posted fee notes, and the same with the carry-in already declared.
 const postedFeeNotes = openItemAuthored({ posting: true }).authored as Base;
+const DUE_DAYS = { companyDays: '30' };
+const dueFeeNotes = openItemAuthored({
+  posting: true,
+  extraPatches: [
+    { kind: 'declareDueTerms', entity: openItemFixture.NOTE, ...DUE_DAYS },
+  ],
+}).authored as Base;
 const carriedFeeNotes = openItemAuthored({ posting: true, carryIn: true })
   .authored as Base;
 // POSTING-RULES-1: owner-built deposits, and the same with deposits retired.
@@ -2002,6 +2009,18 @@ const cases = {
     },
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
+  },
+  // CUSTOMER-TERMS-1: a destination where the days stand already refuses it.
+  declareDueTerms: {
+    source: postedFeeNotes,
+    conflict: dueFeeNotes,
+    change: patch({
+      kind: 'declareDueTerms',
+      entity: openItemFixture.NOTE,
+      ...DUE_DAYS,
+    }),
+    code: 'INCOMPATIBLE_TYPE',
+    subject: openItemFixture.NOTE,
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 
