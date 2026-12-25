@@ -65,7 +65,7 @@ Correct the record's sentence about the way out, and say there that an unmarked 
 # For the join
 - `docgen-time.ts`: BILLED-STANDS-1 and MONEY-ASKS-1. `surface-composition.ts`: BILLED-STANDS-1, SHOP-STOCK-1, SMALL-GAPS-271. `serving-gateways.ts`: SHOP-RESULT-1, SMALL-GAPS-271, FIRST-PAGE-1, DROP-SHIP-1, PAPERS-LINKED-1, SEVERAL-UNITS-1.
 - `line-host.test.ts`: SMALL-GAPS-271 also changes it; keep this lane's last lines (0.50, refused).
-- `company-rule-pins.json`: SECTIONS-ONE-BILL-1, BUDGET-CHARTS-1, BOOKS-MONTH-1, SALES-TAX-T4A: make it again, never pick a side. Count CLASSIFIED again. Migration 0304 is taken by eleven more lanes.
+- `company-rule-pins.json`: SECTIONS-ONE-BILL-1, BUDGET-CHARTS-1, BOOKS-MONTH-1, SALES-TAX-T4A: make it again, never pick a side. Count CLASSIFIED again. Migration number 0304 is also used by at least twelve other lanes.
 - MONEY-ASKS-1: a time line kept as "not billed again" still counts as standing in `time_still_due`, as in the button. One joined test: such a line, its time corrected upward, then the merge.
 - After the join run every test that starts a clock: a test of another lane that clocks on a Closed or Cancelled job turns red here.
 
