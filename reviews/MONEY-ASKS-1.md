@@ -1,5 +1,61 @@
-Verdict: REVISE
-7b6c3bcd428c585cb9a0080d1b4583fb6134245c
+Verdict: ACCEPT
+b811eac8e3436d100b51ac574b7704c895a77cd1
+
+# MONEY-ASKS-1, round 4 (Critical: money)
+
+Read only, 7b6c3bcd4..b811eac8e; nothing was run. The open point is done. No wrong amount of medium weight is left, no wider right, no fault under rule J. Two controls must be re-pointed at the join or their gate fails.
+
+## The open point (R1b): done
+
+- `packages/canonical-model/src/let-go.ts:69-76`: another bill is taken for its stored days only when they lie inside its printed period, else for the printed period. A bill that also corrects earlier ones is printed for its own week, so it no longer touches the waived week.
+- `packages/postgres-provider/src/billing-generate.ts:1439-1440`: where the printed days overlap in part, nothing is drafted and the page says why, with a way out ("Bill it again", or by hand).
+- `billing-generate.ts:1182-1185` and `billing-corrected.ts:426-459`: there the waived line counts as nothing, so only what is surely too much is said, and it can be credited (`unused-time-plan.ts` no longer refuses).
+
+Worked by hand, checked with a small sum of my own. Bill 1 is waived. "Down" = days of period 1 that were down; "later down" = days of period 2 entered after bill 2 was issued.
+
+| Price | Down entered | Waived counts | Bills 2, 3, 4 | Cost of all four |
+|---|---|---|---|---|
+| 30.00 a day, weekly; down 3-4, later 10 | after the waiver | 150.00 | 210.00, 180.00, 210.00 | 750.00 = 150.00 + 600.00 |
+| the same | before bill 2 and the waiver | 150.00 | 150.00, 240.00, 210.00 | 750.00 |
+| at most 180.00 a week; down 3-4, later 10-11 | after | 150.00 | 180.00, 150.00, 180.00 | 660.00 |
+| the same | before | 150.00 | 150.00, 180.00, 180.00 | 660.00 |
+| at most 600.00 for 28 days; 10 down, later 9 | after | 540.00 | 600.00, 570.00, 600.00 | 2,310.00 |
+| the same | before | 540.00 | 540.00, 630.00, 600.00 | 2,310.00 |
+
+- "Before": bill 2 took 60.00 (30.00 at the week price) off for bill 1, which then still stood. After the waiver bill 3 asks that back once. Without a later down day bill 3 is 270.00, 210.00 and 660.00. Right by the ruling.
+- If the hire ends right after bill 2, the 60.00 is a bill of its own, printed for week 2, so it does not block later reviews.
+- A 28-day bill made early because its price was reached, then waived: it now counts what the time costs so far (`let-go.ts:85-91`). It cannot be asked again: a bill is made only once the price is reached, and at that moment the waived line counts the whole 600.00 too.
+- Time billed ahead still counts in full while it runs, and after an early return what its time costs.
+
+## Tests and controls
+
+- Not weaker. The rent test goes two bills further (180.00, then 210.00), with and without down days in week 1. In "Goes on" the expected end is now 150.00 + 210.00 + 210.00 = 570.00 = 19 days, which is right. A bill with overlapping printed days drafts nothing, and 210.00 too much on standing bills is still said.
+- 680 control texts in files this branch touches were counted. The two new ones match exactly once. **Two older ones of this packet no longer match**, because round 4 changed those lines (`test/evidence/MONEY-ASKS-1.expected-red.json`):
+  1. `security-taken-for-a-payment`: must be `  if (now > possible && !plan.partOfPrice) {` with the replacement `  if (now > possible && !plan) {`.
+  2. `above-the-price-unsaid`: must be `        ...(above && { [HELD_ABOVE_WORTH]: above }),`.
+  Both corrected texts match exactly once. Run both again in the joined batch.
+
+## Smaller points, none blocking
+
+1. `let-go.ts:82`: not only a meter reading but also a one-time fee stays "as billed" when it is waived. Example: B-1 210.00 stands; B-2 of 210.00 rent and a 75.00 return fee is waived; the return is then taken back and the unit is out on day 16. Cost 480.00 less 210.00 less 285.00 reads as 15.00 too much; it is 60.00 still to bill. It lasts until the unit is back and the fee is due again. The record's known limit names only meters: add the one-time fee.
+2. Where nothing can be told, billing stays stopped for that record, its other charges too, and it stays on the list "a person does these" even after someone billed by hand; only "Bill it again" ends it. Rare (bills printed for parts of the same days). Say it in the record.
+3. Status line `docs/execution/packets/MONEY-ASKS-1.md:3` still says BUILDING.
+4. Closed from round 3: the figures stand on the hold's page (without amounts for whoever may not read them), the drafts-only answer and the meter are written as limits, the PostgreSQL rent test is named in its control.
+
+## Crossings for BATCH-273 (on 271 at 7e3792592 and 272 at 732a0d354)
+
+1. **"Bill it again" beside shares (BILLED-STANDS-1): needs a check, not only a test** (`db/migrations/0304_void_asks.sql:190-230` frees every waived line at once, in any order). 271 refuses to void a bill while a later share of the same price stands (`laterSharesStand`), because shares are taken back last first. "Bill it again" releases a share in the same way and does not ask that. Example: 40 % of 1,000.00 waived, 600.00 issued after it, then "Bill it again" on the 40 %. Ask `laterSharesStand` there too; joined test with these amounts.
+2. **Void itself:** both change `#void` in `open-item-capability-executor.ts`. The shares check must run for both answers, before anything is written. 271 already counts a void bill that keeps its claim as "nothing stands" (`billed-stands.ts:385`): test that a job with 182.00 waived can be cancelled, and that a waived later share does not stop the void of an earlier one.
+3. **SECTIONS-ONE-BILL-1:** `docgen-bill.ts` is changed by both. One bill of several sections, one of them waived: the next bill must leave it out, and the worth for a deposit too.
+4. **272 (sales tax):** `billing-generate.ts`, `docgen-bill.ts` and `open-item.ts` are changed by both. A rent bill with tax, voided "not billed again": the reversal and the tax report take the tax back once. A deposit where the tax comes from 272's new rules must still say "not compared". Income spread over months (`0307_income_over_months_waits.sql`) after such a void.
+5. **Migrations:** 0304 is taken in both batches (271 goes to 0316, 272 to 0309): renumber last. No migration of 271 or 272 restates `open_item_mark_supplied` or `open_item_supply_lines`, so this packet's texts are the ones to keep.
+6. **HIRE-FAULTS-2, MADE-PLAN-1, WAITING-STOCK-1:** no shared rent file; only shared lists, `surface-runtime.ts`, `component-registry.ts`, reader numbers and the Customize kinds. To be remade: schema snapshot, company-rule pins, reader 227, test shards. PROOF-2 rows MAKE 32 and REPAIR S38 are to be turned.
+
+---
+
+# Earlier rounds
+
+Round 3 was REVISE at 7b6c3bcd428c585cb9a0080d1b4583fb6134245c.
 
 # MONEY-ASKS-1, round 3 (Critical: money)
 
@@ -55,49 +111,4 @@ R1b is worked out from the code, not run. Rules billed by meter readings with a 
 
 ---
 
-# Round 2, at 4bd64944d (for reference; round 1 is commit 23715c378 of this branch)
-
-Read only, dcc805b93..4bd64944d; nothing was run. Paths are under `packages/postgres-provider/src` unless said otherwise.
-
-B1, B2, B4 and B5 are cured. B3's own example is cured, but a neighbour of it still gives waived rent back in real money (R1). Rule J, new since round 1, hits the refusal of a deposit (R2).
-
-## Round 1, point by point
-
-- **B1 time: gone.** Both the time button and the credit button ask `letGoLines`. 182.00 let go, 2 h to 1 h: nothing to credit. Up to 3 h: 91.00. Billed again: 91.00 / 182.00. With a live correction line beside the waived one, only the live 91.00 goes back.
-- **B2 parts: gone.** 10 at 20.00 let go, 3 back, 5 more: 100.00. Billed again: 140.00, once. Rule 3 in 0304 is 0280's text plus one condition (compared line by line). The same without the void is still refused, and a test says so. The stock pages use the same rule.
-- **B3 rent: the example is gone** (two months of 600.00, first waived: nothing by hand). Rent billed ahead and let go is no longer given back. What is left is R1.
-- **B4 deposit: gone.** The void bill asks for nothing, and 120.00 is named as free.
-- **B5 tests: there.** Time, parts, rent, rent billed ahead, shares and a collected charge, each with amounts and with "Bill it again".
-- **Smaller points 1, 2, 3, 5 and 6 (words) are done;** 4 now names the way out; 7 is said in the review of a hold and put to the owner; 9 is open (line 3 still says BUILDING); 8 stays, rare.
-- **Doors.** Page, assistant, API and spread run the same executors, so they get the same answer. No unchanged reader of billed lines was found that gives money back for goods, time, shares or charges. A lost unit was judged only as a collected charge; the LOST-UNIT branches were not read.
-- **Controls.** All 15 match their file exactly once. So do the 508 checked in all: this packet's own, and those of others that point at files it changed.
-
-## Blocking
-
-**R1. Rent: days taken off INSIDE the waived period are given back out of bills the customer does pay.**
-- `packages/canonical-model/src/let-go.ts:29-42` (`overOnLetGo`) lays what is too much on the newest line first. That is right when the hire ends sooner. It is wrong when the change lies in the waived days: down time entered later, or a later start. While the hire goes on it is not asked at all: `billing-generate.ts:1346-1358`, last branch, passes the sum on untouched.
-- Example A, hire goes on. 30.00 a day, days 1 to 7 = 210.00 on B-1, voided "not billed again". Down time for days 3 and 4 is entered afterwards. The page says "Billed 60.00 more than the time costs so far ... The next bills are smaller by it" (`packages/customization/src/pause-words.ts:89`). Days 8 to 14 are used in full, 210.00, but the bill is 12 x 30.00 - 210.00 = 150.00. The customer gets 60.00 off for days nobody charged him for.
-- Example B, hire is over. The same with days 8 to 14 already issued on B-2 = 210.00: 60.00 is too much, it is laid on B-2, and the person is told to credit 60.00 there.
-- Example C, 28-day bills. Period 1 = 600.00 waived, period 2 = 600.00 issued, start corrected so that period 1 costs 300.00: 300.00 is asked back from B-2. The record lists this result as a decision (`MONEY-ASKS-1.md`, "newest line first"). It is against its own claim 6: a waived line is 0.00 for whatever gives back. Goods already do it right: `stillBilled` counts such a line as at most what is still out.
-- Repair: the same rule for rent. A waived line counts as billed for at most what its OWN days cost now, both in what the engine takes off the next bill and in the ended sum. Where that cannot be told, name no amount: "look at it by hand", never "credit" or "the next bills are smaller".
-- Tests: A bills 210.00; B and C ask for no credit; a hire that ends sooner still credits the live bill (the existing 30.00 case). The control `waived-before-invoiced` then has to be aimed at that last case.
-
-**R2. Rule J: the refusal of a deposit rests on a guess.**
-- `held-worth.ts:184-196`, `:249-262` and `:510-524`. That money is part of the price, and no security, is concluded from the record type having no Return. The code says so itself ("a hold itself does not say which", file head), and so does the record ("so the type of record decides"). That the lines are complete is guessed too.
-- Example: a repair of 150.00 for which 300.00 is held as security for a unit lent by hand: refused, and "add the missing line first" would be a false line. A job whose first line of 500.00 is in and the rest is still being priced: 2,000.00 is refused.
-- Repair: where the design does not say that this kind of held money is part of the price, do not refuse. Show the same words before the yes ("comes to 150.00; this is 150.00 more") and let the person decide. Refuse only where the company's design says it plainly, as a mark on the kind of held money.
-- Note for the orchestrator: the lane's brief asked for the refusal (MAKE 32) before Rule J. If you rule that the brief stands here, R2 falls away; R1 does not.
-
-## Smaller points
-
-1. `charge-so-far.ts:230`: a sum that is too high with only drafts, none issued, now reads "nothing" where it read "credit". Probably harmless; one line in the record would do.
-2. The rent tests hold no down time and no later start, which is why R1 was not seen.
-3. The control for B3 is a unit test of the sum only. The PostgreSQL rent test would also turn red with it; name it there.
-
-## For the join
-
-As in round 1, and the record now carries it: BILLED-STANDS-1 must leave out lines on a VOID invoice and run its shares check for "not billed again" too; two migrations are called 0304; `open_item_supply_lines` and `open_item_mark_supplied` are both to be carried from here, and eleven older controls point at 0304.
-
-## Not verified
-
-No test was run; R1 comes from reading the engine (`packages/domain/src/billing/arrears.ts:547-598`), its words and the down-time function in 0282, which refuses invoiced time only when a stopped charge is started again.
+Rounds 1 and 2 in full: commits 23715c378 and c20eaf7e0 of this branch.
