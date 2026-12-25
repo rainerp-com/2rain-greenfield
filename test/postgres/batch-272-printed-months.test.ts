@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { withJobMonths } from '../helpers/job-months-world.js';
+import { atOnce } from '../helpers/sales-tax-world.js';
 import { supplierTaxes, TAX_A, TAX_B } from '../helpers/supplier-tax-world.js';
 
 test(
@@ -111,6 +112,28 @@ test(
               'a person reads a bare code',
             );
             assert.deepEqual(await w.books(owner, { J }), before);
+          },
+        );
+
+        await t.test(
+          'a new rate waits for the bill that is being issued with the old one, and is then refused',
+          async () => {
+            const bill = await billed('ONLY-A', 'ONLY-A', 'Tax A 130.01');
+            assert.deepEqual(
+              await atOnce(
+                w.pool,
+                [tenant, environment, owner],
+                () => bill.issue('1430.01'),
+                () =>
+                  taxes.code('ONLY-A', [TAX_A], '2025-01-01', {
+                    [TAX_A]: '20',
+                  }),
+              ),
+              ['done', 'tax.versionBeforeAssessed', 0],
+            );
+            assert.deepEqual(await taxes.evidence(bill.recordId), [
+              'tax-a 130.01 130.01 130.00',
+            ]);
           },
         );
       },

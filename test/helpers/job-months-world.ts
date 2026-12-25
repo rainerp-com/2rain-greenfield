@@ -61,7 +61,10 @@ function application(side: 'bill' | 'invoice', printedTax?: number) {
             printedTax,
           }),
         }
-      : { recognition: 'periods' as const }),
+      : {
+          recognition: 'periods' as const,
+          ...(printedTax !== undefined && { tax: 'receivable' as const }),
+        }),
     extraPatches: [
       {
         kind: 'addRecordType',
@@ -96,7 +99,8 @@ export async function withJobMonths(
   tenantSlug: string,
   side: 'bill' | 'invoice',
   body: (world: Awaited<ReturnType<typeof build>>['steps']) => Promise<void>,
-  /** BATCH-272: bills with tax, as the supplier prints it within so many cents. */
+  /** BATCH-272: bills with tax, as the supplier prints it within so many cents.
+   * An invoice prints none: 0 turns its tax on. */
   printedTax?: number,
 ) {
   await withEphemeralPostgres(tenantSlug, async ({ connection: c, pool }) => {
@@ -432,6 +436,7 @@ async function build(
       pool,
       scope,
       principal,
+      party,
       said,
       trusted,
       company,
