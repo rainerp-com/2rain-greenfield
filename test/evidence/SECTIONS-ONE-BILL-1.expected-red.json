@@ -154,7 +154,7 @@
         {
           "file": "test/postgres/sections-cancelled-again.test.ts",
           "name": "cancelled: another one, once; done or only shut: none",
-          "expected": "docgen.releaseRefused"
+          "expected": "a work order that was not cancelled made room for another"
         }
       ]
     },
