@@ -71,6 +71,7 @@ import {
   quoteFulfillmentIdentifier as identifier,
 } from './fulfillment.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import { requestDeadline } from '../../runtime/src/request-deadline.js';
 import { withTrustedRequestRead } from './request-context.js';
 import { PostgresSchedules } from './schedules.js';
 import {
@@ -161,6 +162,39 @@ const BY_HAND = 'To do by hand: ';
 const byHandOf = (charge: ChargeSoFar | undefined) =>
   charge?.status === 'charge' ? charge.due?.toDo : undefined;
 
+/** The most one page of the day's list may take, and then one look at a record
+ * by itself. A page begins in the first 20 seconds of a turn, so these fit into
+ * what is left of it (`DAILY_LIST_LIMIT_MS`). */
+const PAGE_LIMIT_MS = 10_000;
+const RECORD_LIMIT_MS = 14_000;
+class TooSlow extends Error {}
+const LATER: ChargeSoFar = {
+  status: 'refused',
+  kind: 'later',
+  reason: 'It is looked at with the next page.',
+};
+/** `read` with a time of its own inside the one of the run; what it asks the
+ * database ends with it. */
+async function withinLimit<T>(ms: number, read: () => Promise<T>): Promise<T> {
+  const outer = requestDeadline.getStore();
+  const until = performance.now() + ms;
+  let over = false;
+  try {
+    return await requestDeadline.run(() => {
+      const whole = outer?.() ?? Infinity;
+      const left = Math.ceil(until - performance.now());
+      if (left <= 0) {
+        over = true;
+        throw new TooSlow('This takes too long.');
+      }
+      return Math.min(whole, left);
+    }, read);
+  } catch (error) {
+    if (over || performance.now() >= until) throw new TooSlow('Too long.');
+    throw error;
+  }
+}
+
 export function preparedBillsWork(
   pool: Pool,
   charges: ChargesReader,
@@ -237,19 +271,49 @@ export function preparedBillsWork(
           { after },
           most,
         );
-        const cells = await chargesOf(view, companyId, quoteQueryId, records);
+        const tooSlow = (record: (typeof records)[number]): DueRecord => ({
+          recordId: record.recordId,
+          because: `revision ${String(record.revision)}, takes too long to work out, ${question.day}`,
+        });
+        let cells: Readonly<Record<string, ChargeSoFar>>;
+        try {
+          cells = await withinLimit(PAGE_LIMIT_MS, () =>
+            chargesOf(view, companyId, quoteQueryId, records),
+          );
+        } catch (error) {
+          if (!(error instanceof TooSlow)) throw error;
+          // SEVERAL-UNITS-1: one of them takes long. The first is looked at by
+          // itself, and the next page begins behind it.
+          const [first] = records;
+          try {
+            cells = await withinLimit(RECORD_LIMIT_MS, () =>
+              chargesOf(view, companyId, quoteQueryId, [first!]),
+            );
+          } catch (again) {
+            if (!(again instanceof TooSlow)) throw again;
+            // Listed by name: its own step has a time of its own, and the
+            // records behind it are not held up. The day is part of the
+            // cause, so it is looked at again tomorrow.
+            return { due: [tooSlow(first!)], next: first!.recordId };
+          }
+          for (const { recordId } of records.slice(1))
+            cells = { ...cells, [recordId]: LATER };
+        }
         // What a record in a stage that is not billed still has open.
         const stopped = records.filter(({ recordId }) => {
           const cell = cells[recordId];
           return cell?.status === 'refused' && cell.kind === 'stopped';
         });
-        const open = await chargesOf(
-          view,
-          companyId,
-          quoteQueryId,
-          stopped,
-          true,
-        );
+        let open: Readonly<Record<string, ChargeSoFar>> = {};
+        const unknown = new Set<string>();
+        try {
+          open = await withinLimit(RECORD_LIMIT_MS, () =>
+            chargesOf(view, companyId, quoteQueryId, stopped, true),
+          );
+        } catch (error) {
+          if (!(error instanceof TooSlow)) throw error;
+          for (const { recordId } of stopped) unknown.add(recordId);
+        }
         const due: DueRecord[] = [];
         let looked: string | null = null;
         for (const record of records) {
@@ -263,6 +327,10 @@ export function preparedBillsWork(
             ];
           }
           looked = record.recordId;
+          if (unknown.has(record.recordId)) {
+            due.push(tooSlow(record));
+            continue;
+          }
           const because = whyListed(
             record.revision,
             charge,

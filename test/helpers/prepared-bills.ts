@@ -47,7 +47,13 @@ const ROLE = 'local-demo-full-release';
 export const generateOf = (local: string) =>
   `northstar.app:operation.${local}_billing_generate`;
 
-export async function preparing({ app, pool }: Pick<Hires, 'app' | 'pool'>) {
+export async function preparing(
+  { app, pool }: Pick<Hires, 'app' | 'pool'>,
+  /** Another way to the charges, for a test of what the run does with them. */
+  through: (
+    charges: ReturnType<typeof chargesSoFar>,
+  ) => Pick<ReturnType<typeof chargesSoFar>, 'read'> = (charges) => charges,
+) {
   const { host, port, database } = pool.options;
   const connection = { host, port, database } as pg.PoolConfig;
   const login = (user: string) => new pg.Pool({ ...connection, user, max: 6 });
@@ -65,7 +71,7 @@ export async function preparing({ app, pool }: Pick<Hires, 'app' | 'pool'>) {
   };
   const work = preparedBillsWork(
     runtime,
-    chargesSoFar(runtime, app.runtime.queryGateway),
+    through(chargesSoFar(runtime, app.runtime.queryGateway)),
   );
   const items = {
     ...postgresDailyItemsPort(

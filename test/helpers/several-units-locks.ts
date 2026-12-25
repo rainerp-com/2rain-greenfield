@@ -6,7 +6,7 @@
  * locks taken in the wrong order or left out, which must go wrong.
  *
  * The one order: the order's coverage row, then each unit's (line, then plan);
- * the draft; the order FOR SHARE, then the lines by ID; every booking cursor in
+ * the draft; the lines by ID FOR SHARE, then the order; every booking cursor in
  * ONE call; the agreed-price locks by record, last.
  */
 import assert from 'node:assert/strict';
@@ -151,7 +151,7 @@ export async function unitLocks(t: TestContext, w: ProofWorld): Promise<void> {
     await g.step((c) => cover(c, ORDER, of.id));
     for (const line of of.lines) await g.step((c) => cover(c, UNIT, line));
   };
-  const holdsRecords = async (g: Writer, ids = [one.id, ...both]) => {
+  const holdsRecords = async (g: Writer, ids = [...both, one.id]) => {
     const revisions: (number | undefined)[] = [];
     for (const id of ids)
       revisions.push(
@@ -332,19 +332,19 @@ export async function unitLocks(t: TestContext, w: ProofWorld): Promise<void> {
     async () => {
       const g = await writer();
       await begins(g, draft);
-      const read = await holdsRecords(g, [draft.id, ...draft.lines]);
+      const read = await holdsRecords(g, [...draft.lines, draft.id]);
       const edits = [
         w.edit(ORDER, draft.id, { name: 'Order, renamed' }),
         w.edit(UNIT, draft.lines[0]!, { what: 'Unit 1, renamed' }),
       ];
       for (const edit of edits) await untilItWaits(waits, edit);
-      assert.deepEqual(await holdsRecords(g, [draft.id, ...draft.lines]), read);
+      assert.deepEqual(await holdsRecords(g, [...draft.lines, draft.id]), read);
       await g.commit();
       for (const edit of edits) assert.equal(await endOf(edit), 'done');
       const after = await writer();
-      const now = await holdsRecords(after, [draft.id, ...draft.lines]);
+      const now = await holdsRecords(after, [...draft.lines, draft.id]);
       await after.commit();
-      assert.ok(now[0]! > read[0]! && now[1]! > read[1]!, 'nothing moved');
+      assert.ok(now[0]! > read[0]! && now[2]! > read[2]!, 'nothing moved');
     },
   );
   await t.test(
@@ -352,7 +352,7 @@ export async function unitLocks(t: TestContext, w: ProofWorld): Promise<void> {
     async () => {
       const g = await writer();
       await begins(g, draft);
-      await holdsRecords(g, [draft.id, ...draft.lines]);
+      await holdsRecords(g, [...draft.lines, draft.id]);
       const added = randomUUID();
       const adding = w.press(`${UNIT}_create`, {
         recordId: added,
@@ -381,7 +381,7 @@ export async function unitLocks(t: TestContext, w: ProofWorld): Promise<void> {
       // The same line, taken off while a Generate holds the order's lines.
       const h = await writer();
       await begins(h, draft);
-      await holdsRecords(h, [draft.id, added]);
+      await holdsRecords(h, [added, draft.id]);
       const gone = (async () =>
         w.press(`${UNIT}_archive`, await w.onRecord(UNIT, added)))();
       await untilItWaits(waits, gone);
@@ -396,31 +396,34 @@ export async function unitLocks(t: TestContext, w: ProofWorld): Promise<void> {
     },
   );
   await t.test(
-    '5. copying lines in: the order is held first by both',
+    '5. copying lines in: the order alone is held, its lines are new',
     async () => {
       const [copy, g] = [await writer(), await writer()];
       await begins(g);
       await copy.step((c) => holdRecord(c, tables.order, one.id, 'FOR UPDATE'));
       const sources = holdsRecords(g);
       await untilItWaits(g.waits, sources);
-      await copy.step((c) => holdRecord(c, tables.unit, a.line, 'FOR UPDATE'));
       await copy.commit();
       assert.equal(await endOf(sources), 'done');
       await g.commit();
     },
   );
-  await t.test('5. a line before its order: they stop each other', async () => {
-    const [copy, g] = [await writer(), await writer()];
-    await copy.step((c) => holdRecord(c, tables.order, one.id, 'FOR UPDATE'));
-    const wrong = holdsRecords(g, [a.line, one.id]);
-    await untilItWaits(g.waits, wrong);
-    const lines = copy.step((c) =>
-      holdRecord(c, tables.unit, a.line, 'FOR UPDATE'),
-    );
-    assert.ok([await endOf(wrong), await endOf(lines)].includes('40P01'));
-    await copy.undo();
-    await g.undo();
-  });
+  await t.test(
+    '5. the order before a line that is there: they stop each other',
+    async () => {
+      // A return, or an edit of a line on an order with totals, holds the line.
+      const [back, g] = [await writer(), await writer()];
+      await back.step((c) => holdRecord(c, tables.unit, a.line, 'FOR UPDATE'));
+      const wrong = holdsRecords(g, [one.id, a.line]);
+      await untilItWaits(g.waits, wrong);
+      const order = back.step((c) =>
+        holdRecord(c, tables.order, one.id, 'FOR UPDATE'),
+      );
+      assert.ok([await endOf(wrong), await endOf(order)].includes('40P01'));
+      await back.undo();
+      await g.undo();
+    },
+  );
 
   await t.test('6. Void is seen whole when all is read at once', async () => {
     await w.pool.query('TRUNCATE public.proof_drafts');

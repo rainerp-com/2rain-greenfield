@@ -59,6 +59,9 @@ export async function severalUnits(
         );
     return `${String(at(depot))}/${String(at(out))}`;
   };
+  const amounts = (w.authored().fields as Json[]).some(
+    (f) => f.fieldId === field(`${UNIT}_amount`),
+  );
   const order = async (customer: string, name = 'Order') => {
     const id = await w.create(ORDER, { name, currency: 'CAD' }, { customer });
     let lines = 0;
@@ -73,6 +76,7 @@ export async function severalUnits(
           [field(`${UNIT}_what`)]: `Unit ${String(lines)}`,
           [field(`${UNIT}_starts_at`)]: when(starts),
           [field(`${UNIT}_ends_at`)]: when(ends),
+          ...(amounts && { [field(`${UNIT}_amount`)]: '5' }),
         },
         relations: { [relation(`${UNIT}_parent`)]: id },
       });

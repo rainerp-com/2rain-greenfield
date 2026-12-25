@@ -3303,14 +3303,14 @@ function generateExecutor(
             }
             // The sources, after the draft header (the document core's lock
             // order: header, sources, then service-use cursors).
-            // SEVERAL-UNITS-1: each once, what a line belongs to before the
-            // line, and lines by ID: a writer of the record and its lines
-            // takes them in that order too, so neither waits in a circle.
+            // SEVERAL-UNITS-1: each once, every line by ID and then what they
+            // belong to, as every writer of a line and its record does
+            // (ADR-0094 point 9), so none of them waits in a circle.
             const sources = new Map<
               string,
               (typeof supplies)[number]['sources'][number]
             >();
-            for (const parent of [true, false])
+            for (const parent of [false, true])
               for (const { sources: own, m } of supplies)
                 for (const source of own) {
                   if ((source.recordId !== m.recordId) !== parent) continue;
@@ -3319,12 +3319,16 @@ function generateExecutor(
                     refused('billing.sourceChanged');
                   sources.set(key, source);
                 }
-            if (together)
-              sources.set(`${entity.entityId} ${recordId}`, {
+            if (together) {
+              // The record itself last, also when a charge of its own is here.
+              const key = `${entity.entityId} ${recordId}`;
+              sources.delete(key);
+              sources.set(key, {
                 entityId: entity.entityId,
                 recordId,
                 revision: expectedRevision,
               });
+            }
             for (const source of sources.values()) {
               const owner = entityOf(source.entityId);
               const row = await withModuleRuntimeRole(client, () =>

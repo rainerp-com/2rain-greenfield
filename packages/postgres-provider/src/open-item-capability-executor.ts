@@ -3490,18 +3490,19 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     // Nothing is said before these, so nothing more is read or locked.
     if (said.first && LINE_REFUSAL_ORDER[said.first.why.kind] === 0)
       refuseChanged();
-    // SEVERAL-UNITS-1: each source once, what a line belongs to before the
-    // line, and records by ID: two Issues, or an Issue and a writer of the
-    // record with its lines, take them in one order.
+    // SEVERAL-UNITS-1: each source once, lines by ID before what they belong
+    // to, as every writer of a line and its record does (ADR-0094 point 9).
     const billing = rows.rows.filter((row) => live.has(row.line_id));
     const sources = new Map<string, { revision: string; archived: boolean }>();
     const keyOf = (source: { entityId: string; recordId: string }) =>
       `${source.entityId} ${source.recordId}`;
-    for (const own of [false, true])
+    const above = new Set(
+      billing.flatMap((row) => row.sources.slice(1).map(keyOf)),
+    );
+    for (const parent of [false, true])
       for (const source of billing
-        .flatMap((row) =>
-          own ? row.sources.slice(0, 1) : row.sources.slice(1),
-        )
+        .flatMap((row) => row.sources)
+        .filter((one) => above.has(keyOf(one)) === parent)
         .sort((a, b) => (a.recordId < b.recordId ? -1 : 1))) {
         if (sources.has(keyOf(source))) continue;
         const entity = this.#storage.entity(source.entityId);

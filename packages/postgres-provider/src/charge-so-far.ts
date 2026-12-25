@@ -1157,7 +1157,7 @@ export function chargesSoFar(
         const stopped = await part(group[0]!.b.quoteQueryId, [record], false);
         if (stopped) return stopped;
       }
-      for (const { table, lines } of own)
+      for (const { table, lines } of own) {
         for (let k = 0; k < lines.length; k += RUNNING_CHARGE_PAGE_LIMIT) {
           const stopped = await part(
             table.group[0]!.b.quoteQueryId,
@@ -1165,20 +1165,23 @@ export function chargesSoFar(
             true,
           );
           if (stopped) return stopped;
-          for (const { recordId } of lines)
-            if (
-              table.group.some(({ plan }) => billsUse(plan)) &&
-              !units.some((unit) => unit.record === recordId) &&
-              !left.some((one) => one.recordId === recordId)
-            )
-              left.push({
-                recordId,
-                why: NOT_HANDED_OVER,
-                issued: 0n,
-                drafted: 0n,
-                drafts: [],
-              });
         }
+        // Once every group was asked: of a line that stops the press the reason
+        // is said above, and none is named twice.
+        for (const { recordId } of lines)
+          if (
+            table.group.some(({ plan }) => billsUse(plan)) &&
+            !units.some((unit) => unit.record === recordId) &&
+            !left.some((one) => one.recordId === recordId)
+          )
+            left.push({
+              recordId,
+              why: NOT_HANDED_OVER,
+              issued: 0n,
+              drafted: 0n,
+              drafts: [],
+            });
+      }
       return chargeTogether(
         parts,
         left.map((one) => ({ ...one, name: names.get(one.recordId)! })),

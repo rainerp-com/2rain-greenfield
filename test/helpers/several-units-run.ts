@@ -7,16 +7,21 @@ import type { TestContext } from 'node:test';
 
 import pg from 'pg';
 
-import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import {
+  deadlockRetryNotice,
+  withTrustedRequestTransaction,
+} from '../../packages/postgres-provider/src/request-context.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { preparing } from './prepared-bills.js';
 import { later } from './proof-hire-price.js';
 import { when, type ProofWorld } from './proof-world.js';
+import { requestDeadline } from '../../packages/runtime/src/request-deadline.js';
 import {
   GENERATE,
   INVOICE,
   ORDER,
+  UNIT,
   deposit,
   type openOrders,
 } from './several-units.js';
@@ -26,6 +31,7 @@ import {
   holdRecord,
   openWriter,
   untilItWaits,
+  untilTheyWait,
 } from './two-connections.js';
 
 export async function unitRun(
@@ -135,6 +141,24 @@ export async function unitRun(
         release: view.release.releaseId,
       }),
   );
+  /** The table that holds a record. */
+  const tableOf = async (id: string): Promise<string> => {
+    const { rows } = await w.pool.query<{ name: string }>(
+      `SELECT DISTINCT table_name AS name FROM information_schema.columns
+        WHERE table_schema='north_star_module' AND column_name='record_id'`,
+    );
+    for (const { name } of rows)
+      if (
+        (
+          await w.pool.query(
+            `SELECT FROM north_star_module."${name}" WHERE record_id=$1`,
+            [id],
+          )
+        ).rowCount
+      )
+        return name;
+    throw new Error('no table holds the record');
+  };
   await t.test(
     'a unit that comes back while its order is billed: nothing is drafted from what was read before',
     async () => {
@@ -152,21 +176,7 @@ export async function unitRun(
       assert.equal(await generate(o.id), 'succeeded');
       const [draft] = await invoicesOf(...lines);
       await w.clock(later(start, 29));
-      const { rows } = await w.pool.query<{ name: string }>(
-        `SELECT DISTINCT table_name AS name FROM information_schema.columns
-          WHERE table_schema='north_star_module' AND column_name='record_id'`,
-      );
-      let table = '';
-      for (const { name } of rows)
-        if (
-          (
-            await w.pool.query(
-              `SELECT FROM north_star_module."${name}" WHERE record_id=$1`,
-              [draft],
-            )
-          ).rowCount
-        )
-          table = name;
+      const table = await tableOf(draft!);
       // Generate has read every use when it asks for the draft that stands.
       const holds = await openWriter(runtime, w.pool, context);
       try {
@@ -244,10 +254,108 @@ export async function unitRun(
     },
   );
 
+  await t.test(
+    'a return, or an edit of a line, beside Generate and beside Issue: each in its turn, none is ended',
+    async () => {
+      const start = '2027-12-14T09:00';
+      await w.clock('2027-12-13T09:00');
+      const cases = [];
+      for (const door of ['generate', 'issue'] as const)
+        for (const writes of ['return', 'edit'] as const)
+          cases.push({
+            door,
+            writes,
+            o: await ordered([start, later(start, 60)]),
+          });
+      await w.clock(start);
+      for (const { o } of cases) await o.units[0]!.out();
+      await w.clock(later(start, 29));
+      const table = await tableOf(cases[0]!.o.id);
+      for (const { door, writes, o } of cases) {
+        const unit = o.units[0]!;
+        if (door === 'issue') await generate(o.id);
+        const [invoice] = await invoicesOf(unit.line);
+        const ended: Error[] = [];
+        // Stopped at the order, whoever holds its line by then.
+        const third = await openWriter(runtime, w.pool, context);
+        try {
+          await third.step((c) => holdRecord(c, table, o.id, 'FOR UPDATE'));
+          await deadlockRetryNotice.run(
+            (error) => ended.push(error),
+            async () => {
+              const bills =
+                door === 'issue'
+                  ? w.issue(INVOICE, invoice!, later(start, 29).slice(0, 10))
+                  : generate(o.id);
+              await untilTheyWait(w.pool, 1);
+              const writing =
+                writes === 'return'
+                  ? unit.back()
+                  : w.edit(UNIT, unit.line, { amount: '10' });
+              await untilTheyWait(w.pool, 2);
+              await third.undo();
+              assert.equal(await bills, 'succeeded', `${door} ${writes}`);
+              await writing;
+            },
+          );
+        } finally {
+          await endWriters();
+        }
+        assert.deepEqual(ended, [], `${door} beside ${writes}`);
+        assert.deepEqual(await cents(unit.line), ['252000']);
+      }
+    },
+  );
+  await t.test(
+    'an order whose figure takes too long is listed by name, and those behind it are billed',
+    async () => {
+      const start = '2028-02-01T09:00';
+      await w.clock('2028-01-31T09:00');
+      const orders = [
+        await ordered([start, later(start, 60)]),
+        await ordered([start, later(start, 60)]),
+      ].sort((x, y) => (x.id < y.id ? -1 : 1));
+      await w.clock(start);
+      for (const o of orders) await o.units[0]!.out();
+      const [slow, next] = orders as [(typeof orders)[0], (typeof orders)[0]];
+      let listing = true;
+      const p = await preparing(w, (charges) => ({
+        read: async (view, input) => {
+          // Until its time is up, as a statement of the database would.
+          if (listing && input.records.some((r) => r.recordId === slow.id))
+            for (;;) {
+              requestDeadline.getStore()!();
+              await new Promise((done) => setTimeout(done, 50));
+            }
+          return charges.read(view, input);
+        },
+      }));
+      try {
+        const { scheduleId } = await p.setUp(await p.owner(), ORDER);
+        await w.clock(later(start, 29));
+        await p.list(scheduleId, '2028-03-01');
+        listing = false;
+        const { rows } = await w.pool.query<{ because: string }>(
+          'SELECT because FROM platform.daily_items WHERE schedule_id=$1 AND record_id=$2',
+          [scheduleId, slow.id],
+        );
+        assert.match(
+          rows[0]!.because,
+          /takes too long to work out, 2028-03-01$/u,
+        );
+        await p.drain();
+        for (const o of [slow, next])
+          assert.deepEqual(await cents(o.units[0]!.line), ['252000']);
+      } finally {
+        await p.close();
+      }
+    },
+  );
+
   await t.test('a deposit of the order stands on the same draft', async () => {
     await w.ship([deposit]);
-    const start = '2028-01-01T09:00';
-    await w.clock('2027-12-31T09:00');
+    const start = '2028-05-01T09:00';
+    await w.clock('2028-04-30T09:00');
     const o = await ordered([start, later(start, 3)], [start, later(start, 5)]);
     await w.edit(ORDER, o.id, {
       from: when(start),

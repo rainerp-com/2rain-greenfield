@@ -295,6 +295,34 @@ export const OPEN_STEPS: readonly Step[] = [
   exchange,
   corrections,
   {
+    name: 'Each unit has an amount',
+    draft: () => ({
+      kind: 'addField',
+      entity: entity(UNIT),
+      field: {
+        label: 'Amount',
+        type: 'money',
+        currency: { kind: 'fixed', code: 'CAD' },
+        required: true,
+      },
+    }),
+  },
+  {
+    name: 'The order adds them up, so whoever edits a unit locks both',
+    draft: () => ({
+      kind: 'addDerivedValue',
+      schemaVersion: 'v6',
+      entity: entity(ORDER),
+      value: {
+        kind: 'total',
+        label: 'Amounts',
+        relationId: relation(`${UNIT}_parent`),
+        operator: 'sum',
+        aggregandFieldId: field(`${UNIT}_amount`),
+      },
+    }),
+  },
+  {
     name: 'The price rule of a unit, every 28 days',
     draft: (authored) =>
       draftPriceRule(authored, priceOf({ schedule: 'days28', prepared: true })),

@@ -104,6 +104,22 @@ export const anyoneWaits = (observer: Pool) => async (): Promise<boolean> =>
     )
   ).rows[0]!.waits;
 
+/** Until so many sessions of this database wait for a lock at once. */
+export const untilTheyWait = async (
+  observer: Pool,
+  many: number,
+): Promise<void> => {
+  for (let k = 0; k < 800; k += 1) {
+    const { rows } = await observer.query<{ waiting: number }>(
+      `SELECT count(*)::int AS waiting FROM pg_stat_activity
+        WHERE datname=current_database() AND cardinality(pg_blocking_pids(pid)) > 0`,
+    );
+    if (rows[0]!.waiting >= many) return;
+    await pause(10);
+  }
+  assert.fail(`fewer than ${String(many)} sessions wait`);
+};
+
 /** 'done', or the code the database ended the step with ('40P01': a circle). */
 export const endOf = (step: Promise<unknown>): Promise<string> =>
   step.then(
