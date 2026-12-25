@@ -80,6 +80,11 @@
           "file": "test/postgres/taken-line.test.ts",
           "name": "S30: a line with 5 out is not lowered below 5 and not removed",
           "expected": "what a raised line still needs is not held beside what came back"
+        },
+        {
+          "file": "test/postgres/taken-line.test.ts",
+          "name": "lines copied from a kit into an open job are held as typed ones are",
+          "expected": "a line copied into an open job is not held"
         }
       ]
     },
