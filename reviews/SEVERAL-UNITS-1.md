@@ -1,5 +1,30 @@
 Verdict: ACCEPT
-4389400679f093ed2f3fbe58ac1a31ae2f104cd6
+6db97bf02801e2f486587c15a37093b0386a76d3
+
+REREAD of SEVERAL-UNITS-1 after 4389400679: the lane's own commits and the crossings in its merges of BATCH-273 (cc216395a0, then d977a47d0). After code 88eea45b4 only the record changed. Read only: no test or database was run here; test results are the lane's claims. BATCH-273 itself was not read again.
+
+1. **Locks: right.** Generate takes every line by ID, then the order last, also when the order has a charge of its own (`billing-generate.ts`, `for (const parent of [false, true])`, `sources.delete(key)`). Issue takes everything that is above nothing first, by ID, then what lies above it, over all its rows (`open-item-capability-executor.ts`, `above`). That is the order of Hold, Return, line edits with totals, steps and direct delivery. Proof 5 is turned round. A new test runs the real Return and the real line edit beside the real Generate and Issue, and asserts that PostgreSQL ended none of them. It also stops a third connection at the order, so both doors are truly waiting.
+2. **Daily run: right.** A page may take 10 s; then its orders are looked at one by one, 12 s each. One that is too slow is listed by name ("takes too long to work out", with the day) and the list goes on behind it. Its own step has its own 60 s. The items are unique for each day, so it is looked at again the next day. The longest path (20 + 14 + 12 + 12 s) stays inside the 60 s. Tested with a slow order before a normal one; both were billed.
+3. **More than 25 lines: right.** The "not handed over" pass runs once, after all groups were read. A line that stops the press therefore says its reason first, and no unit is named twice. No test has over 25 lines with a unit that is not out; the code is plain enough.
+4. **The ten join points.**
+   - 1 Migration: 0325. Compared as text: `staff_member_closed_part` is 0324's and `staff_part_waits` is 0320's, their last ones, each plus only this lane's `within` lines. Nothing closed in 271 to 273 opens again. The lists in TypeScript agree.
+   - 2 Reader 227: another catalog, listed in its rung table.
+   - 3 and 4 "Do not bill it again": kept for each unit, on the page and in Generate. Tested: 720.00 voided and let go, then only the third unit at 180.00, page and draft equal; billed again later, once each. A let-go unit whose hand-over is then taken back stops no other.
+   - 5 Refusals name the voided invoice and "Bill it again", never "void it first". Tested.
+   - 6 Closing asks once. Tested on the page.
+   - 7 Steps: no step can remove a line, agree a price or generate charges; a unit test holds the list of steps, so a new one must be decided.
+   - 8 Shares beside units: 400.00 and 920.00 on two drafts, neither takes the other's lines, through issue, both ways of voiding and billing again. Tested.
+   - 9 Tax kind and "goes on from": given the lines of one unit only. Tested.
+   - 10 Income over months: neither answered in the record nor tested. By reading, each line carries its own period; see Filed.
+
+## Filed (no round)
+- Point 10: one test of an order with two units whose income is booked over months, in the batch that joins this.
+- `withinLimit` in `prepared-bills.ts` looks at its time only when the read throws. The one-record read turns a timeout into "cannot be worked out", so on a very slow database such orders are listed too many, never too few; their own step decides.
+- `packet/BATCH-273` has moved past d977a47d0 (d42f5db7b6 now); the joiner merges the rest.
+
+---
+
+# Earlier: the CODE review at 4389400679f093ed2f3fbe58ac1a31ae2f104cd6 (ACCEPT)
 
 CODE review of SEVERAL-UNITS-1, slices 1, 2a and 2b (merge base 7d5a73a14). Read only: no test, database or build was run, so every "holds" below is from reading. Not read in full: `packages/customization/src/render.ts`. Invented numbers.
 Short names: BG = `packages/postgres-provider/src/billing-generate.ts`, EX = `packages/postgres-provider/src/open-item-capability-executor.ts`, SF = `packages/postgres-provider/src/charge-so-far.ts`, MR = `packages/postgres-provider/src/module-runtime-interpreter.ts`.
