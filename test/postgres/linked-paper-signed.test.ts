@@ -238,7 +238,7 @@ test(
 
       await t.test(
         'the total has its own permission, then the customer reads and signs it',
-        async () => {
+        async (one) => {
           const job = await arrange(JOB);
           const version = await publish(
             job.local,
@@ -319,13 +319,22 @@ test(
               `UPDATE platform.current_policy_permission_grants SET revoked_at=${at} WHERE permission_id=$1`,
               [id(`permission.${job.part}_read`)],
             );
+          // Without the list itself the database does not give the signature.
           await read('clock_timestamp()');
+          await assert.rejects(bundle(), /record is unavailable/u);
+          await read('NULL');
+          // Who may read the list, and whose role hides the total from them.
+          const hides = one.mock.method(
+            f.app.runtime.queryGateway,
+            'previewWithheldFields',
+            () => Promise.resolve(new Set([JOB.agreed])),
+          );
           await assert.rejects(
             bundle(),
             /shows something you may not see/u,
             'the signed copy tells a figure',
           );
-          await read('NULL');
+          hides.mock.restore();
           const again = await arrange(JOB);
           const next = await request(
             signLink.definitionId,
