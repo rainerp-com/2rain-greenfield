@@ -304,7 +304,7 @@
         {
           "file": "test/postgres/role-reads-approvals.test.ts",
           "name": "a request tells no hidden value, and who does not see it cannot say yes",
-          "expected": "valueHidden"
+          "expected": "current policy denied operation"
         }
       ]
     },
