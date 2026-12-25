@@ -270,6 +270,8 @@ export function mergeReason(
               overBilled:
                 'the customer was billed more than its time costs, and has to be credited',
               time: 'time clocked on it is not on an issued invoice yet',
+              timeUnapproved:
+                'its history does not show when it was approved, so its button may never bill the time clocked on it: press that button once, bill by hand what it leaves, then archive this record',
               credit: 'the supplier still has to credit goods that went back',
               out: 'what it booked is still out',
               booked: 'it has a booking that is held or confirmed',

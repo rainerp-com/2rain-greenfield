@@ -9,12 +9,12 @@ import { guardedFieldIds } from '../../../packages/runtime/src/agreed-prices.js'
 import { resolveTypedEntry } from '../../../packages/canonical-model/src/date-time-field.js';
 import { givesTimeBack } from '../../../packages/canonical-model/src/document-generation-schema.js';
 import { billStopSentences } from './bill-stage-words.js';
-import { overStagesOf } from '../../../packages/canonical-model/src/clock-stages.js';
 import {
   approvableAgain,
-  endedAs,
+  overStagesOf,
   stageMovesOf,
-} from '../../../packages/canonical-model/src/record-fact.js';
+} from '../../../packages/canonical-model/src/clock-stages.js';
+import { endedAs } from '../../../packages/canonical-model/src/record-fact.js';
 import {
   correctionNotes,
   correctionWords,

@@ -267,6 +267,40 @@ test('CLOCK-CLOSED-1: time corrected or added after the last stage is settled by
   await drop();
 });
 
+test('a history that does not show the approval stops the merge with a way out', async () => {
+  const { s, w, jobs, workOnly, close } = await shop();
+  const job = await workOnly('Job 6');
+  await w.clock('2025-03-05T16:00:00Z');
+  await s.clocked(w.ben, JOB, job, '2025-03-05T16:00:00Z', 60);
+  await close(job);
+  // A record taken over from elsewhere has no history of its approval; here
+  // it is put away, with the guard of the history off for that.
+  const client = await w.admin.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query("SET LOCAL session_replication_role='replica'");
+    const { rowCount } = await client.query(
+      'DELETE FROM platform.trust_business_change_documents WHERE record_id=$1',
+      [job],
+    );
+    assert.ok(rowCount);
+    await client.query('COMMIT');
+  } finally {
+    client.release();
+  }
+  const why = (await jobs()).get(job);
+  assert.deepEqual(why, [{ kind: 'timeUnapproved' }]);
+  assert.match(
+    mergeReason(why),
+    /history does not show when it was approved.*bill by hand what it leaves, then archive this record/u,
+  );
+  await s.invoke(`${JOB}_archive`, {
+    recordId: job,
+    expectedRevision: await s.revisionOf(JOB, job),
+  });
+  assert.equal((await jobs()).get(job), undefined, 'the way out leads nowhere');
+});
+
 test('time after the approval is never billed, and does not stand in the way', async () => {
   const { s, w, time, workOnly, close } = await shop();
   const late = await workOnly('Job 2');

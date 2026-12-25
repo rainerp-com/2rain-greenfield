@@ -80,8 +80,8 @@ DECLARE names jsonb:=nullif(current_setting('north_star.merging_names',true),'')
       -- `t`: a button of this release bills the time of the record at its present stage. An ended entry
       -- stays open until an issued line holds it. Where only approved time is billed, one that ended, was
       -- corrected or was added after the record's present approval never is; an approval its history
-      -- does not show is unknown.
-      UNION ALL SELECT n.e,n.r,5 FROM n
+      -- does not show is unknown, and said as such (8): the button may never bill that time.
+      UNION ALL SELECT n.e,n.r,CASE WHEN n.t ? 'approved' AND entered.since IS NULL THEN 8 ELSE 5 END FROM n
         LEFT JOIN LATERAL (SELECT min(a.at) FILTER (WHERE a.rev>coalesce(a.before,0)) AS since
           FROM (SELECT d.recorded_at AS at,d.revision AS rev,
               max(d.revision) FILTER (WHERE NOT n.t->'approved' ? (c#>>'{newState,value}')) OVER () AS before
@@ -113,7 +113,7 @@ DECLARE names jsonb:=nullif(current_setting('north_star.merging_names',true),'')
             WHERE (u.tenant_id,u.environment_id,u.company_id,u.movement_id)=(d.tenant_id,d.environment_id,d.company_id,d.movement_id)),0)
       -- BOOKING-EDGES-1: a record that has another one, or that another one has.
       UNION ALL SELECT n.e,n.r,7 FROM n JOIN north_star_internal.record_holds_among((SELECT array_agg(n.r) FROM n)) h ON (h.entity_id,h.record_id)=(n.e,n.r)
-    ) SELECT jsonb_agg(jsonb_build_object('r',h.r,'why',(ARRAY['out','booked','clock','link','time','credit','held'])[h.rank]))
+    ) SELECT jsonb_agg(jsonb_build_object('r',h.r,'why',(ARRAY['out','booked','clock','link','time','credit','held','timeUnapproved'])[h.rank]))
       INTO busy FROM (SELECT DISTINCT hits.r,hits.rank FROM hits) h;
     IF busy IS NOT NULL THEN RAISE EXCEPTION 'merge.namedLive' USING DETAIL=busy::text; END IF; END IF;
   IF EXISTS (SELECT FROM platform.booking_commitments f JOIN platform.booking_resources d USING (tenant_id,environment_id,resource_key)

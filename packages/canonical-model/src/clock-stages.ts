@@ -5,7 +5,7 @@ import {
   type StageMove,
 } from './bill-stages.js';
 import { engineTransitionMoves } from './engine-transition-moves.js';
-import { stageMovesOf } from './record-fact.js';
+import { movesOfType } from './record-fact.js';
 import {
   TimeClockOperationBinding,
   type ClockStageRule,
@@ -40,8 +40,8 @@ const target = (value: unknown) =>
 export interface ClockStage {
   readonly id: string;
   readonly label: string;
-  /** Nothing goes on from here and the owner did not mark it as work in
-   * progress, or only a cancelling action leads here. */
+  /** `stageIsOver`: marked as Success with nothing leading on, or only a
+   * cancelling action leads here. */
   readonly over: boolean;
 }
 export interface ClockStageOwner {
@@ -51,68 +51,102 @@ export interface ClockStageOwner {
   readonly stages: readonly ClockStage[];
 }
 
-/** The one meaning of "the work is over" here: only cancelling actions lead to
- * the stage, or nothing leads on from it and it is not marked in progress. */
+/** Every move of a record type that a release makes, its engines' included, as
+ * stages, with the field they are written to. */
+export const stageMovesOf = (
+  operations: readonly unknown[],
+  entityId: string,
+): readonly (StageMove & { readonly stateFieldId: string })[] => [
+  ...movesOfType(operations, entityId).map((move) => ({
+    from: String(move.fromStateId),
+    to: String(move.toStateId),
+    cancels: move.cancels === true,
+    stateFieldId: String(move.stateFieldId),
+  })),
+  ...engineTransitionMoves({ operations })
+    .filter((move) => move.recordTypeId === entityId)
+    .map(({ from, to, fieldId }) => ({
+      from,
+      to,
+      cancels: false,
+      stateFieldId: fieldId,
+    })),
+];
+
+/**
+ * CLOCK-CLOSED-1: whether a record at this stage can still be approved anew:
+ * some actions lead out of the approved stages, or it is in none, and one
+ * leads into them. Where not, what waits for an approval waits for ever. A
+ * stage that is not known (null) is no reason to say so.
+ */
+export function approvableAgain(
+  operations: readonly unknown[],
+  entityId: string,
+  stage: string | null,
+  approved: readonly string[],
+): boolean {
+  if (stage === null) return true;
+  const moves = stageMovesOf(operations, entityId);
+  const seen = new Set([stage]);
+  for (const at of seen)
+    for (const move of moves) {
+      if (move.from !== at) continue;
+      if (!approved.includes(at) && approved.includes(move.to)) return true;
+      seen.add(move.to);
+    }
+  return false;
+}
+
+/**
+ * The one meaning of "the work is over", read from what the owner said and
+ * never guessed from the shape: only cancelling actions lead to the stage, or
+ * nothing leads on from it and it is marked as Success. An end with another
+ * mark or none ("Ready for pick-up") cannot be told from work that goes on
+ * and is not over. The first stage never is, though an action may cancel a
+ * record by taking it back there. `first`: undefined where it is not known;
+ * then a stage that leads on needs the mark Blocked as well.
+ */
 function stageIsOver(
   id: string,
   moves: readonly StageMove[],
-  goesOn: boolean,
   surfaces: unknown,
+  first: string | undefined,
 ): boolean {
-  return (
-    stageCancels(id, moves, surfaces) ||
-    (!goesOn && !hasStageMeaning(surfaces, id, 'inProgress'))
-  );
-}
-function stageCancels(
-  id: string,
-  moves: readonly StageMove[],
-  surfaces: unknown,
-): boolean {
-  const into = moves.filter((move) => move.to === id);
-  return (
-    (into.length > 0 && into.every((move) => move.cancels)) ||
-    isCancelledEnd(id, moves, hasStageMeaning(surfaces, id, 'blocked'))
-  );
+  const real = moves.filter((move) => move.from !== move.to);
+  const into = real.filter((move) => move.to === id);
+  const leadsOn = real.some((move) => move.from === id);
+  const blocked = hasStageMeaning(surfaces, id, 'blocked');
+  return leadsOn
+    ? id !== first &&
+        into.length > 0 &&
+        into.every((move) => move.cancels) &&
+        (first !== undefined || blocked)
+    : isCancelledEnd(id, real, blocked) ||
+        hasStageMeaning(surfaces, id, 'success');
 }
 
 /**
  * LOOSE-ENDS-271 (REPAIR S21): the stages of a record type at which its work
- * is over, read from a release. No clock starts there, whether or not the
- * owner chose stages. Null when there is none.
- *
- * An end is told from work that goes on by the marks of the stages. A type
- * whose stages carry no mark at all (a line table keeps none) may end in
- * "Doing": there only a cancelling action says that the work is over.
+ * is over, read from a release: the same that Customize does not offer for a
+ * clock. No clock starts there, whether or not the owner chose stages. Null
+ * when there is none.
  */
 export function overStagesOf(
   operations: readonly unknown[],
   surfaces: unknown,
   entityId: string,
+  /** The stage a record starts in, by the field that keeps it. */
+  firstOf?: (stateFieldId: string) => string | undefined,
 ): ClockStageRule | null {
-  const moves = stageMovesOf(operations, entityId).filter(
-    (move) => move.from !== move.to,
-  );
-  const [first] = moves;
-  if (!first) return null;
-  const stages = [...new Set(moves.flatMap(({ from, to }) => [from, to]))];
-  const marked = stages.some((id) =>
-    (['success', 'blocked', 'inProgress'] as const).some((meaning) =>
-      hasStageMeaning(surfaces, id, meaning),
-    ),
-  );
-  const stateIds = stages.filter((id) =>
-    marked
-      ? stageIsOver(
-          id,
-          moves,
-          moves.some((move) => move.from === id),
-          surfaces,
-        )
-      : stageCancels(id, moves, surfaces),
-  );
+  const moves = stageMovesOf(operations, entityId);
+  const [any] = moves;
+  if (!any) return null;
+  const first = firstOf?.(any.stateFieldId);
+  const stateIds = [
+    ...new Set(moves.flatMap(({ from, to }) => [from, to])),
+  ].filter((id) => stageIsOver(id, moves, surfaces, first));
   return stateIds.length
-    ? { entityId, stateFieldId: first.stateFieldId, stateIds }
+    ? { entityId, stateFieldId: any.stateFieldId, stateIds }
     : null;
 }
 
@@ -127,21 +161,24 @@ function stagesOf(
   if (machines.length !== 1) return null;
   const machine = machines[0]!;
   const [space, local] = String(machine.machineId).split(':');
-  const moves = rows(machine, 'transitions')
-    .filter(active)
-    .map((t) => ({
-      from: target(t.fromState),
-      to: target(t.toState),
-      cancels: t.meaning === 'cancels',
-    }))
-    .filter((move) => move.from !== move.to);
-  // An authored operation names its lifecycle only once it is retired.
-  const engine = engineTransitionMoves({
-    operations: rows(definition, 'operations').map((operation) => ({
-      lifecycle: 'active',
-      ...operation,
-    })),
-  }).filter((move) => move.recordTypeId === entityId);
+  const moves: readonly StageMove[] = [
+    ...rows(machine, 'transitions')
+      .filter(active)
+      .map((t) => ({
+        from: target(t.fromState),
+        to: target(t.toState),
+        cancels: t.meaning === 'cancels',
+      })),
+    // An authored operation names its lifecycle only once it is retired.
+    ...engineTransitionMoves({
+      operations: rows(definition, 'operations').map((operation) => ({
+        lifecycle: 'active',
+        ...operation,
+      })),
+    })
+      .filter((move) => move.recordTypeId === entityId)
+      .map(({ from, to }) => ({ from, to, cancels: false })),
+  ];
   return {
     entityId,
     stateFieldId: String(
@@ -150,13 +187,15 @@ function stagesOf(
     ),
     stages: rows(machine, 'states').map((state) => {
       const id = String(state.stateId);
-      const goesOn =
-        moves.some((move) => move.from === id) ||
-        engine.some((move) => move.from === id);
       return {
         id,
         label: String(state.label ?? id),
-        over: stageIsOver(id, moves, goesOn, definition.surfaces),
+        over: stageIsOver(
+          id,
+          moves,
+          definition.surfaces,
+          target(machine.initialState),
+        ),
       };
     }),
   };
@@ -222,7 +261,7 @@ export const CLOCK_STAGE_SENTENCES = {
       ? `People can clock in on ${label} only while it is ${either(stages)}.`
       : `People can clock in on ${line} only while its ${label} is ${either(stages)}.`,
   over: (label: string, stage: string) =>
-    `At ${stage} the work on ${label} is over: no action leads on from it, or only a cancelling action leads to it. A clock cannot start there. Leave ${stage} out of the stages at which people may clock in.`,
+    `At ${stage} the work on ${label} is over: it is marked as finished and no action leads on from it, or only a cancelling action leads to it. A clock cannot start there. Leave ${stage} out of the stages at which people may clock in.`,
   shape:
     'The stages at which a clock may start belong to Clock in alone, and are stages of the record people clock on or of the record it is a line of.',
 } as const;

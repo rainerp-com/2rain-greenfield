@@ -144,6 +144,16 @@ function labourRateDecision(
   return { lineId: result.lineId, effectiveFrom: result.effectiveFrom };
 }
 
+/** The stage a record starts in, as its storage fills the field. */
+const firstStage =
+  (entity: StorageTargetPayloadV1['entities'][number] | undefined) =>
+  (stateFieldId: string): string | undefined => {
+    const filled = entity?.columns.find(
+      ({ canonicalFieldId }) => canonicalFieldId === stateFieldId,
+    )?.defaultValue as { readonly value?: unknown } | null | undefined;
+    return typeof filled?.value === 'string' ? filled.value : undefined;
+  };
+
 class TimeCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
   readonly capabilityId = TIME_CAPABILITY;
   private readonly prepared = new WeakMap<Authorization, Preparation>();
@@ -219,7 +229,7 @@ class TimeCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
   /** LOOSE-ENDS-271: the stages of the record, and of the one it is a line of,
    * at which the work is over; the writer asks them under its locks. */
   #over(view: RequestRuntimeView, entityId: string): readonly ClockStageRule[] {
-    const { relations } = this.service.projection(
+    const { entities, relations } = this.service.projection(
       PROJECTION_FAMILY_IDS.storageTarget,
     ).payload as StorageTargetPayloadV1;
     const parent = relations.find(
@@ -234,7 +244,13 @@ class TimeCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
       readonly surfaces?: unknown;
     };
     return [entityId, ...(parent ? [parent] : [])].flatMap(
-      (type) => overStagesOf(operations, surfaces, type) ?? [],
+      (type) =>
+        overStagesOf(
+          operations,
+          surfaces,
+          type,
+          firstStage(entities.find(({ entityId: id }) => id === type)),
+        ) ?? [],
     );
   }
 

@@ -26,6 +26,7 @@ import {
   patch,
   TASK,
   TASK_PARENT,
+  withClocks,
 } from '../helpers/line-host-fixture.js';
 import {
   headers,
@@ -37,23 +38,50 @@ import { GET, GET_SCOPE, readApp } from '../helpers/time-totals-fixture.js';
 
 const { escapeIdentifier } = pg;
 const OVER = 'timeClock.recordOver';
+const CALL = 'custom_call';
 
 /** Jobs with tasks, both with a clock and neither with chosen stages. */
 function release() {
   const base = readApp() as Record<string, unknown>;
-  const authored = applied(base, [
+  const chain = [
     ...lineHostChain(base),
     TASK_DONE,
     patch({
       kind: 'extendLifecycle',
       entity: JOB_ID,
-      states: [{ label: 'Cancelled', role: 'blocked' }],
+      states: [
+        { label: 'Cancelled', role: 'blocked' },
+        // The last stage of the work itself: its owner gave it no mark.
+        { label: 'Ready for pick-up' },
+      ],
       transitions: [
         { label: 'Cancel', from: 'Open', to: 'Cancelled', cancels: true },
         { label: 'Bring back', from: 'Cancelled', to: 'Open' },
+        { label: 'Make ready', from: 'Open', to: 'Ready for pick-up' },
       ],
     }),
-  ]);
+    patch({
+      kind: 'addRecordType',
+      label: 'Call',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    }),
+    // Called off, it is a new one again.
+    patch({
+      kind: 'declareLifecycle',
+      entity: `${NS}:entity.${CALL}`,
+      initial: 'New',
+      states: [{ label: 'New' }, { label: 'Planned' }],
+      transitions: [
+        { label: 'Plan', from: 'New', to: 'Planned' },
+        { label: 'Call off', from: 'Planned', to: 'New', cancels: true },
+      ],
+    }),
+  ];
+  const authored = applied(
+    base,
+    withClocks(base, chain, [`${NS}:entity.${CALL}`]),
+  );
   authored.package = base.package;
   assert.doesNotMatch(JSON.stringify(authored), /"stages":\[\{"entityId"/u);
   return nextPlatformRelease(
@@ -175,6 +203,21 @@ test('nor on a line whose record is closed; a line’s own last stage carries no
   );
 });
 
+test('a last stage without the mark of finished work takes time, and so does the first one', async () => {
+  const { w, at } = await world();
+  const job = await w.record(JOB, 'O-READY');
+  await press(w, JOB, job, 'make_ready');
+  const entry = await w.clockIn(w.ana, JOB, job);
+  await at(30);
+  const out = await w.clockOut(w.ana, JOB, job, String(entry.entryId), 1);
+  assert.equal(out.seconds, 1800, 'the last test of a job is not recorded');
+  // An action that cancels by going back to New closes no new call.
+  const call = await w.record(CALL, 'O-NEW');
+  assert.equal((await w.clockIn(w.ana, CALL, call)).state, 'open');
+  await at(5);
+  await w.settle();
+});
+
 test('a clock that runs is stopped on a closed record, and the first press keeps its answer', async () => {
   const { w, at } = await world();
   const job = await w.record(JOB, 'O-RUNS');
@@ -267,7 +310,7 @@ test('the page says why no clock starts, and the way on', async () => {
     for (const [html, says] of [
       [
         await page(JOB, closed),
-        /data-clock-stop>This Job is Closed: the work on it is over, so no clock can start here\. No action leads on from Closed, so record the work on another Job\. Clocking out is always possible\./u,
+        /data-clock-stop>This Job is Closed: the work on it is over, so no clock can start here\. No action leads on from Closed, so make a new Job for more work\. Clocking out is always possible\./u,
       ],
       [
         await page(JOB, gone),

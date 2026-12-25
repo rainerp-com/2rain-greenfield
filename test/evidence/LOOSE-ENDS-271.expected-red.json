@@ -172,6 +172,24 @@
           "expected": "a task of somebody else’s job is told"
         }
       ]
+    },
+    {
+      "name": "le271-over-is-guessed",
+      "claim": "Only a last stage marked as Success, or a cancelled one, is over: a neutral last stage still takes time (silent harm: 0:30 at 64.00 is 32.00 nobody bills).",
+      "file": "packages/canonical-model/src/clock-stages.ts",
+      "original": "        hasStageMeaning(surfaces, id, 'success');",
+      "replacement": "        !hasStageMeaning(surfaces, id, 'inProgress');",
+      "test": {
+        "files": ["test/unit/time-correction-words.test.ts"],
+        "namePattern": "^a type marked in part"
+      },
+      "kills": [
+        {
+          "file": "test/unit/time-correction-words.test.ts",
+          "name": "a type marked in part: a neutral last stage and one that needs attention take time",
+          "expected": "over is guessed from the shape of the design"
+        }
+      ]
     }
   ]
 }

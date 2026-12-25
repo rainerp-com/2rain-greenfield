@@ -71,7 +71,7 @@ export const clockStagesKind = defineChangeKind({
     code: 'CUSTOMIZE_CLOCK_STAGES_INVALID',
     repairable: true,
     rules: [
-      'declareClockStages names a listed record type people clock in on, one of the listed `of` for it (the type itself, or the record whose line it is), and listed stages of that `of`. A stage in which that record is over is not listed: no action leads on from it and it is not marked as in progress, or only a cancelling action leads to it. No stages at all takes the rule off again. It is refused when it changes nothing.',
+      'declareClockStages names a listed record type people clock in on, one of the listed `of` for it (the type itself, or the record whose line it is), and listed stages of that `of`. A stage in which that record is over is not listed: it is marked as finished and no action leads on from it, or only a cancelling action leads to it. No stages at all takes the rule off again. It is refused when it changes nothing.',
     ],
   },
   replayEntity: (patch) => patch.entity,

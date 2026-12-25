@@ -307,7 +307,7 @@ export function clockOverSentence(words: {
   return `${recordLabel === null ? `This ${typeLabel}` : `The ${recordLabel} of this ${typeLabel}`} is ${stage}: the work on it is over, so no clock can start here. ${
     leadsOn
       ? `Take the ${over} back to a stage where work goes on first`
-      : `No action leads on from ${stage}, so record the work on another ${over}`
+      : `No action leads on from ${stage}, so make a new ${over} for more work`
   }. Clocking out is always possible.`;
 }
 

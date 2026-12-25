@@ -15,7 +15,7 @@ import {
   type DocumentGenerationDeclaration,
   type DocumentGenerationTimeLines,
 } from '../../canonical-model/src/document-generation.js';
-import { approvableAgain } from '../../canonical-model/src/record-fact.js';
+import { approvableAgain } from '../../canonical-model/src/clock-stages.js';
 import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import {
