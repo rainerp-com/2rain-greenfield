@@ -1,6 +1,46 @@
-Verdict: REVISE
-d7467a87172c31bd630659b2b8a21caeabd1489b
+Verdict: ACCEPT
+78b9c0958901fee1bd5a8f45a44e59027a6acc8d
 
+# Round 3, at 78b9c0958 (difference since d7467a871 only; by reading, no test was run)
+
+Both blocking points of round 2 are done, and nothing new blocks. What is left is words, controls, gates and the record; they ride the joined batch.
+
+## The two open points
+- **R2-1, a list with one field kept from the person: done.** `apps/web/src/surface-runtime.ts:16787`, `? shownInsteadOf(surface, surfaceWithoutFields(surface, withheld))`. The trimmed list keeps its own query. Example: the helper, from whom Promised and Priority are kept, now has "Jobs 1" and the list Jobs without those two columns, and the page does not say that something failed. Test and control `first-page-list-keeps-its-query`.
+- **R2-2, from my own round 1 advice, a list narrowed by its first view: done.** `packages/canonical-model/src/first-page.ts`, `firstViewNarrows`, used in `firstPageChoices`. Counter sales, Expected receipts and Buying worklist are offered by their views alone; "Counter sales, All" counts 3 of the 40 sales orders. It rests on what the view says, not on a guess: anything a view says beyond its name, order, (empty) filters and layout counts as narrowing, so a new way to narrow is on the safe side. A company's own list is not touched: the first saved view puts an "All" without filters in front (`apply/list-view.ts:350`). Of the shipped lists exactly those three are narrowed. Control `first-page-narrowed-list`.
+
+## The smaller points of round 2
+- Nobody's company: done. The page says "No company is open to you, so what belongs to a company is not shown here."
+- A page with only failed parts gives way to the second role's page: done, control `first-page-gives-way`.
+- Rights asked inside the 5 seconds, each list and each type's fields once: done in `step-late-read.ts`, control `first-page-late-clock`. The one answer about hidden fields covers every date and name field of all stages of that type, so no stage gets less asking.
+- The sum of a hidden field: no control, and the record says why (no design can make one today). Accepted.
+- The record: the placeholders are gone; the measured times, the bound and 22 controls stand in it.
+
+## Who sees what, looked at again
+- A closed list, view, report, button or company: the part is left out, without its name. Nothing left: Today opens, tested, without a word that something failed.
+- A hidden field: its column, a view narrowed by it and an order by it are gone; the row, the number and Late stay without it.
+- Own records only: number, rows and Late are still asked with the person's own right.
+- Two pages, or a page chosen before the role was taken away: only pages of roles held now are looked at; a remembered or typed role that is not held is ignored. The same for a remembered company.
+- RULE J: no new fault.
+
+## Tests and controls
+- None made weaker. Late's count of 10,001 became 10,002 because a second late job is made before it. 22 controls: every original text stands exactly once and every named test exists.
+- `g16-linked-reads-s2.test.ts` lets `step-late-read.ts` read change documents. That is right: the read compares the stage and answers with a day only, and the added assertions hold it to that.
+
+## Left over, words only (none holds the lane up)
+1. `openAccountsCompanies` answers an empty list also when the companies could not be read, so the new sentence can then say "No company is open to you" where the truth is "could not be read just now". Rare; for a later piece.
+2. Whoever presses the name of the page of which nothing could be read meets the other page without a word why.
+3. The record: some gates and 17 of the 22 controls were still running; write the results in at the join.
+
+## For the join of batch 271 (numbers read against packet/BATCH-271 at 81aaeb44a, conflicts at ba1d39b48)
+- **The numbers of round 2 and of the lane's record are out of date.** Surface reader 232 went to MADE-PLAN-1 and shard 500 to the batch's joined tests. Free there now: surface readers 233 and 234 for this lane's 227 and 228, shards 501 to 503 for its 488, 489 and 490. No migration. Look again at the moment of joining.
+- The batch's own note says that batch 271 closes with twelve accepted pieces; whether this lane still goes with it is the coordinator's to say.
+- `firstViewNarrows` already treats the join's `linked` view as narrowed, and the join's `withheld-fields.ts` already looks at `linked`. But the fields kept from a person are asked for the list's own type, not for the linked one. Add the joined test: a view narrowed by a stage or choice of the linked record that is hidden from the role, on a first page; expect the part left out, not a number and not its name with "Unavailable".
+- Text conflicts as in round 2, and in tests: `build-eval-cases.ts`, `company-rule-pins.json`, `part-pairs.json`, `reachability-producers.ts`, `customization-ai-draft-gates.test.ts`, `customization-upgrade.test.ts`. Keep both sides; work out company B's digests once, at the end.
+
+---
+
+# Round 2, at d7467a87172c31bd630659b2b8a21caeabd1489b: REVISE
 # Round 2, at d7467a871 (difference since 511ec19eb only; by reading, no test was run)
 
 All four blocking points of round 1 are done. Two new faults block, both in the lines round 2 added to `shownPart` (`apps/web/src/surface-runtime.ts`). The second one comes from my own advice in round 1, which was wrong for some lists.
