@@ -4,7 +4,7 @@ Status: BUILDING
 CI tier: pending full
 Branch `packet/SHOP-RESULT-1B` from `packet/SHOP-RESULT-1A` 4305e5548. Critical: money, company separation, permissions; one migration (0326, provisional), reads only. Design: SHOP-RESULT-1, slice 1b, whole. "Shop" is only an example: the company names its own kind. No question is open here, and no role, permission, account, ledger role, table or tax rule is new.
 
-**For the orchestrator: `test/performance/page-budget.test.ts` is red on this base, and not by this packet.** @@BUDGET@@
+**For the orchestrator: `test/performance/page-budget.test.ts` is red on this base, and not by this packet.** Nine pages read 2 to 4 statements more than their ceiling (home 45 of 43, purchase order detail 40 of 38, sales order detail 60 of 56). The list is the same with and without this packet. It is green on main 96d3ec037 and red at c0bfd889f (BATCH-273), so it came with batches 271 to 273, whose records do not name it. No ceiling was moved here; the full run will stop on it.
 
 ## What a person gets
 1. On the **income statement** a link "By Shop", one for each kind the company named, and only where it named one. It opens the same period with a column for each shop, "Not marked" and "Whole company". One kind at a time. More than 12: the 11 largest and "Others (n)".
@@ -32,16 +32,31 @@ Branch `packet/SHOP-RESULT-1B` from `packet/SHOP-RESULT-1A` 4305e5548. Critical:
 - Only the 30 largest shops are asked for by name. One beyond them that a person may not see stands in "Others", without a name.
 
 ## Speed (the gate: under 1,000 ms)
-200,000 lines, 100,000 entries, two years, 20,000 sets, real tables and row rules, read through the gateway as a person, middle of five, on this 4-core machine: 4 shops 355 ms (the income statement itself 747), 60 shops 487 ms (1,173); one month of those books 273 and 639 ms; the entries of one column about 140 ms. The first plan took 1,150 ms and in one case ran into the limit of two seconds; the joins are now written so that a wrong guess of the planner cannot bring that back.
+200,000 lines, 100,000 entries, two years, 20,000 sets, real tables and row rules, read through the gateway as a person, middle of five, on this 4-core machine:
+
+| | Income statement | By shop | One month of it | Entries of a column |
+|---|---|---|---|---|
+| 4 shops, marked from the first day | 520 ms | 272 ms | 193 ms | 117 ms |
+| 60 shops, marked in the last tenth only | 844 ms | 333 ms | 448 ms | 104 ms |
+
+The first text took 1,149 ms, and once ran into the limit of two seconds; the joins are now written so that a wrong guess of the planner cannot bring that back. The lines are put into the tables directly, because writing them one by one would take an hour.
 
 ## Controls
 `test/evidence/SHOP-RESULT-1B.expected-red.json`, seven, each run red for its declared reason and restored with the project's runner: `result-unmarked-stays`, `result-of-this-company`, `result-list-right`, `result-books-right`, `result-entries-of-their-column`, `result-own-records-only`, `result-adds-up-or-not-shown`. No older control names a changed text; the static check of all is green.
 
 ## Join
-Migration 0326 and the PostgreSQL shards are provisional; no reader number is taken. Make `db/schema.snapshot.json` again after the join. Slices 2 and 3: when a door gets marks, its amounts leave the sentence by themselves; "Marked so far" becomes "Result" in `ledger-result-read.ts`.
+Migration 0326 and the PostgreSQL shards are provisional; no reader number is taken. Make `db/schema.snapshot.json` and the fresh-tenant picture again after the join (the second was not made here, as in 1A). Slices 2 and 3: when a door gets marks, its amounts leave the sentence by themselves; "Marked so far" becomes "Result" in `ledger-result-read.ts`.
 
 ## Gates
-@@GATES@@
+Sandbox, Node 22.22.2, PostgreSQL 16, en_US.UTF-8.
+- New: `result-report` 12, `-bill` 4, `-clicks` 2 (a real browser, 1280 and 390 wide, and a company without a kind), `-speed` 3, unit `ledger-result-read` 5 (with the tests that hold them); `result-marks-goods` 1 now asks the report for a real price difference of 2.00. In the mixed run the whole equals the income statement after every step.
+- In the brief's table a delivery and the bank fee are booked by calling the one writer with the provenance their own functions give it; invoices, credits, bills, months and journals are confirmed as a person does it.
+- Around it, all green: `ledger-statements`, `ledger-report-reads`, `ledger-dimensions`, `company-budget` (3 files), `open-accounts`, `migrations`, `result-marks-*` (4), `job-months-*` (2).
+- Unit, compiler, web and integration files, run in parts because the first run met my limit of an hour. Red, and red on the base too: `surface-runtime-contract` 1, `customization-two-stage-draft` 1, `declare-held-money-customize` 1, `link-set-later` 1, `new-change-kind` 1, `part-pairs` 1. The two compile time tests failed on the busy machine and are green alone (12 of 12).
+- Architecture: 447 of 455; the 8 are the same on the base and need a real Docker or a user who is not root (`dependency-boundaries`, `repository-hygiene`, `test-lock-observability`).
+- Typecheck, eslint, prettier, boundaries, app release, schema check, `regen-shared --check`, static check of all 7,742 controls: green.
+
+**Not verified:** full CI; `check:language-coverage` (it needs a CI run); the fresh-tenant picture; speed on GitHub's machines.
 
 ## Test it yourself
 1. `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/result-report.test.ts` (90 seconds): every amount of the brief, 1,000.00 / 600.00 / 50.00 / 1,650.00, and the mixed run.
