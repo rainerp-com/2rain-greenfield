@@ -259,17 +259,24 @@ test('work that is billed stands', { timeout: 1_200_000 }, (t) =>
           'done',
           'a draft was issued without the work behind it',
         );
-        const said = await refused(o.billUpTo(one.section, '50'));
-        assert.notEqual(said, 'done', 'a section without live work was billed');
-        assert.match(said, /cancelled/u);
+        // The press takes the line off that draft, and bills nothing.
+        const said = await o.billUpTo(one.section, '50');
+        assert.equal(
+          (said as { drafted?: number }).drafted,
+          0,
+          'a section without live work was billed',
+        );
+        assert.match(String(said.notes), /cancelled/u);
+        const again = await refused(o.billUpTo(one.section, '50'));
+        assert.match(again, /every work orders record .* is cancelled/u);
         // Undo: a new work order, and it is billed.
         await o.create(
           WORK,
           { name: 'New one' },
           { section: one.section.id, project: one.deal },
         );
-        await o.issue(draft);
-        assert.equal(await o.total(draft), '3200.00');
+        const bill = await billed(one.section, '40');
+        assert.equal(await o.total(bill), '3200.00');
       },
     );
 

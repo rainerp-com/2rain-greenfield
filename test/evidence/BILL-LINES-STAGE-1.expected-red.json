@@ -105,7 +105,7 @@
       "kills": [
         {
           "file": "test/postgres/bill-stages.test.ts",
-          "name": "a draft made before the cancellation stays, Issue names the record, and what was issued stays billed",
+          "name": "a draft made before the cancellation is not issued, Issue names the record, its button takes the lines off, and what was issued stays billed",
           "expected": "Issue does not name the cancelled record"
         }
       ]
@@ -114,8 +114,8 @@
       "name": "bls-cancelled-guessed",
       "claim": "A stage is taken for a cancelled one by its marks only. The mutant takes every end somebody can reach.",
       "file": "packages/canonical-model/src/bill-stages.ts",
-      "original": "into.every((move) => move.cancels)",
-      "replacement": "into.some(Boolean)",
+      "original": "  return blocked || (into.length > 0 && into.every((move) => move.cancels));\n",
+      "replacement": "  return blocked || into.length > 0;\n",
       "test": {
         "files": ["test/unit/bill-stages.test.ts"],
         "namePattern": "told by its marks"
@@ -261,27 +261,27 @@
     },
     {
       "name": "bls-changed-line-stays",
-      "claim": "A line of a cancelled record that changed after it was drafted leaves its draft. The mutant leaves it there.",
+      "claim": "A line of a cancelled record leaves its draft at the next press, changed or not: Issue refuses it. The mutant leaves it there.",
       "file": "packages/postgres-provider/src/docgen-bill.ts",
-      "original": "          if (changed || !shown) {\n",
-      "replacement": "          if (!shown) {\n",
+      "original": "holdStates.includes(state ?? '') : !stop);\n",
+      "replacement": "holdStates.includes(state ?? '') : true);\n",
       "test": {
         "files": [
           "test/postgres/bill-stages.test.ts",
           "test/postgres/taken-stages.test.ts"
         ],
-        "namePattern": "a line changed after it was drafted|^a cancelled order bills no slip"
+        "namePattern": "its lines go from the draft|^a cancelled order bills no slip"
       },
       "kills": [
         {
           "file": "test/postgres/bill-stages.test.ts",
-          "name": "a cancelled record: a line changed after it was drafted goes from the draft, a true one stays",
-          "expected": "a changed line stays on a draft that Issue refuses"
+          "name": "a cancelled record: its lines go from the draft at the next press, changed or not",
+          "expected": "a line of a cancelled record stays on a draft that Issue refuses"
         },
         {
           "file": "test/postgres/taken-stages.test.ts",
           "name": "a cancelled order bills no slip, and every place says what is lost",
-          "expected": "goods that came back stay on a draft that Issue refuses"
+          "expected": "0 !== 1"
         }
       ]
     },

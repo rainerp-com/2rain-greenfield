@@ -17,7 +17,6 @@ const work = {
   relationId: 'link',
   entityId: 'work',
   stateFieldId: 'stage',
-  stateIds: ['new', 'busy'],
 };
 const book = (
   moves: readonly (readonly [string, string, ('cancels' | 'waits')?])[],
@@ -93,6 +92,141 @@ test('finished work is reopened, also where nobody marked the stage', () => {
   assert.equal(go(two, 'open', 'done'), null, 'its button bills it there too');
 });
 
+/** Review round 1: ordinary designs, each with the marks an owner may give and
+ * with none. Nothing in them says that the move takes work back. */
+test('ordinary designs move as freely as before, with and without marks', () => {
+  type Moves = Parameters<typeof book>[0];
+  const LINE: Moves = [
+    ['new', 'work'],
+    ['work', 'ready'],
+    ['ready', 'closed'],
+  ];
+  const marked: Marks = {
+    work: 'inProgress',
+    ready: 'success',
+    closed: 'success',
+    done: 'success',
+  };
+  const cases: readonly (readonly [
+    what: string,
+    moves: Moves,
+    buttons: StageBook['buttons'],
+    from: string,
+    to: string,
+    withMarks: ReturnType<typeof go>,
+    without: ReturnType<typeof go>,
+  ])[] = [
+    [
+      'reopened, billed once done',
+      [
+        ['new', 'work'],
+        ['work', 'done'],
+        ['done', 'work'],
+      ],
+      [['done']],
+      'done',
+      'work',
+      null,
+      null,
+    ],
+    [
+      'two stages, billed in every one',
+      [
+        ['work', 'done'],
+        ['done', 'work'],
+      ],
+      [undefined],
+      'done',
+      'work',
+      null,
+      null,
+    ],
+    [
+      'two stages, billed once done',
+      [
+        ['open', 'done'],
+        ['done', 'open'],
+      ],
+      [['done']],
+      'done',
+      'open',
+      null,
+      null,
+    ],
+    [
+      'a shortcut to the end is no way back',
+      [...LINE, ['new', 'closed']],
+      [['ready']],
+      'ready',
+      'closed',
+      'closes',
+      'closes',
+    ],
+    [
+      'a pause some way goes round',
+      [...LINE, ['new', 'hold'], ['ready', 'hold'], ['hold', 'work']],
+      [['ready']],
+      'ready',
+      'hold',
+      null,
+      null,
+    ],
+    [
+      'closed from work, with a shortcut: the rest is asked for',
+      [
+        ['new', 'work'],
+        ['work', 'closed'],
+        ['new', 'closed'],
+      ],
+      [['work']],
+      'work',
+      'closed',
+      'closes',
+      'closes',
+    ],
+    [
+      'a pause every way back leads from',
+      [
+        ['new', 'work'],
+        ['work', 'hold'],
+        ['hold', 'work'],
+        ['work', 'closed'],
+      ],
+      [['work']],
+      'work',
+      'hold',
+      null,
+      null,
+    ],
+    [
+      'closed, and opened again: only a mark tells it from a pause',
+      [...LINE, ['closed', 'ready']],
+      [['ready']],
+      'ready',
+      'closed',
+      'closes',
+      null,
+    ],
+    [
+      'unfinished work back to the start',
+      [...LINE, ['work', 'new']],
+      [['work', 'ready']],
+      'work',
+      'new',
+      'turnsBack',
+      'turnsBack',
+    ],
+  ];
+  for (const [what, moves, buttons, from, to, withMarks, without] of cases) {
+    assert.equal(go(book(moves, marked, buttons), from, to), withMarks, what);
+    assert.equal(
+      go(book(moves, {}, buttons), from, to),
+      without,
+      `${what}, without marks`,
+    );
+  }
+});
+
 test('closing asks only of the button that bills the agreed price', () => {
   const job = {
     ...book(JOB, MARKS, [['open', 'done'], undefined]),
@@ -154,8 +288,8 @@ test('a stage rests on what every way there waits for', () => {
 
 test('the words name the bill and the way out', () => {
   assert.equal(
-    BILLED_STANDS.refused('Cancel', 'stands', ['issued bill B-1']),
-    '“Cancel” cannot go ahead: issued bill B-1 stands on this record or on what belongs to it. To go on, void it first, or credit it in full. Nothing was changed.',
+    BILLED_STANDS.refused('Cancel', 'stands', ['issued bill B-1'], true),
+    '“Cancel” cannot go ahead: issued bill B-1 stands on this record or on what belongs to it. To go on, void it, or credit each of its lines in full first. Nothing was changed.',
   );
   const rest = [
     { name: 'North', percent: '40', left: 'CAD 1,200.00' },
@@ -166,12 +300,19 @@ test('the words name the bill and the way out', () => {
     'Not billed yet: CAD 1,200.00 of North (40 % is billed) and CAD 90.00 of South (10 % is billed).',
   );
   assert.match(
-    BILLED_STANDS.laterShares(['House', 'Barn'], ['issued bill B-2']),
+    BILLED_STANDS.laterShares(['House', 'Barn'], ['issued bill B-2'], false),
     /agreed price of House and Barn is billed on issued bill B-2.*void that one/u,
   );
-  const hidden = BILLED_STANDS.refused('Cancel', { behind: 'sections' }, null);
+  const hidden = BILLED_STANDS.refused(
+    'Cancel',
+    { behind: 'sections', work: 'work orders' },
+    null,
+    false,
+  );
   assert.doesNotMatch(hidden, /B-/u);
-  assert.match(hidden, /Ask|ask someone who may open bills/u);
+  assert.match(hidden, /ask someone who may open bills/u);
+  assert.match(hidden, /Make the new work orders for it first/u);
+  assert.doesNotMatch(hidden, /credit/u, 'a credit this app does not have');
 });
 
 test('a yes to the rest needs its figures and a reason', () => {

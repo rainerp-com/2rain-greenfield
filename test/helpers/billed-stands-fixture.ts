@@ -18,6 +18,7 @@ import {
   timeBillingTargets,
   timeEntriesChange,
 } from '../../packages/customization/src/index.js';
+import { openDocument } from '../../packages/customization/src/linked-document-draft.js';
 import { CREDIT_INVOICE_LINES } from '../../packages/canonical-model/src/record-members.js';
 import { N, entity, field, relation } from './proof-names.js';
 import { BILL, CONTRACT_STEPS } from './proof2-make-contract.js';
@@ -76,10 +77,15 @@ export const REPAIR_STEPS: readonly Step[] = [
           kind: 'declareLifecycle',
           entity: entity(LOANER),
           initial: 'Out',
-          states: [{ label: 'Out' }, { label: 'Back', role: 'success' }],
+          states: [
+            { label: 'Out' },
+            { label: 'Back', role: 'success' },
+            { label: 'Retired', role: 'blocked' },
+          ],
           transitions: [
             { label: 'Give back', from: 'Out', to: 'Back' },
             { label: 'Lend', from: 'Back', to: 'Out' },
+            { label: 'Retire', from: 'Back', to: 'Retired', cancels: true },
           ],
         },
         list('Costs', 'Sold at'),
@@ -204,6 +210,137 @@ export const REPAIR_STEPS: readonly Step[] = [
         prefix: 'CN',
         creditRole: CREDIT_INVOICE_LINES,
       }),
+  },
+];
+const guard = (type: string, action: string, requires: object): Step => ({
+  name: `${type} ${action} waits`,
+  draft: () => ({ kind: 'guardMove', entity: entity(type), action, requires }),
+});
+export const FITTING = 'custom_fittings';
+export const FITTED = `${FITTING}_lines`;
+export const PERMIT = 'custom_permits';
+export const OUTSIDE = 'custom_outside_bill';
+/**
+ * Review round 1: what ordinary designs share. A loaner is lent again, or
+ * retired, once every repair it was lent for is closed, or there is none. A
+ * fitting begins once its permits are Released, the one stage its rule names;
+ * its button names no stages.
+ */
+export const FREE_STEPS: readonly Step[] = [
+  ...CONTRACT_STEPS.filter(({ name }) => name === 'Bills'),
+  ...REPAIR_STEPS,
+  ...['Lend', 'Retire'].map((action) =>
+    guard(LOANER, action, {
+      kind: 'linkedHereIn',
+      link: relation(`${REPAIR}_loaner`),
+      states: ['Closed'],
+      whenNone: 'allow',
+    }),
+  ),
+  {
+    name: 'Fittings and their permits',
+    draft: () =>
+      set([
+        recordType('Fittings', [
+          { label: 'Name', type: 'text', required: true },
+          { label: 'Currency', type: 'currency', required: true },
+        ]),
+        link(entity(FITTING), 'Customer', entity('party')),
+        {
+          kind: 'addLineTable',
+          entity: entity(FITTING),
+          label: 'Parts',
+          fields: [
+            { label: 'Work', type: 'text', required: true },
+            {
+              label: 'Sold at',
+              type: 'money',
+              currency: stored,
+              required: true,
+            },
+          ],
+        },
+        {
+          kind: 'declareLifecycle',
+          entity: entity(FITTING),
+          initial: 'New',
+          states: [
+            { label: 'New' },
+            { label: 'In work', role: 'inProgress' },
+            { label: 'Cancelled', role: 'blocked' },
+          ],
+          transitions: [
+            { label: 'Begin', from: 'New', to: 'In work' },
+            {
+              label: 'Cancel',
+              from: 'In work',
+              to: 'Cancelled',
+              cancels: true,
+            },
+          ],
+        },
+        recordType('Permits', [
+          { label: 'Name', type: 'text', required: true },
+        ]),
+        link(entity(PERMIT), 'Fitting', entity(FITTING), false),
+        {
+          kind: 'declareLifecycle',
+          entity: entity(PERMIT),
+          initial: 'New',
+          states: [
+            { label: 'New' },
+            { label: 'Released', role: 'inProgress' },
+            { label: 'Done', role: 'success' },
+            { label: 'Cancelled', role: 'blocked' },
+          ],
+          transitions: [
+            { label: 'Release', from: 'New', to: 'Released' },
+            { label: 'Finish', from: 'Released', to: 'Done' },
+            {
+              label: 'Call off',
+              from: 'Released',
+              to: 'Cancelled',
+              cancels: true,
+            },
+            { label: 'Annul', from: 'Done', to: 'Cancelled', cancels: true },
+          ],
+        },
+      ]),
+  },
+  guard(FITTING, 'Begin', {
+    kind: 'linkedHereIn',
+    link: relation(`${PERMIT}_fitting`),
+    states: ['Released'],
+  }),
+  {
+    name: 'A fitting is billed by a button that names no stages',
+    draft: (authored) => {
+      const offers = lineBillingTargets(authored).filter(
+        (one) =>
+          one.source === entity(FITTING) && one.document === entity(BILL),
+      );
+      assert.equal(offers.length, 1, 'one way to bill a fitting');
+      return draftLineBilling(
+        offers,
+        lineBillingKey(offers[0]!),
+        'Bill parts',
+        {},
+      ).member;
+    },
+  },
+  {
+    name: 'Bills of suppliers',
+    draft: () =>
+      set(
+        openDocument(
+          entity(OUTSIDE),
+          'Outside bill',
+          entity('party'),
+          'OB',
+          'debit',
+          'payable',
+        ) as unknown as unknown[],
+      ),
   },
 ];
 /** Without deposits, papers and tasks, which nothing here asks for. */

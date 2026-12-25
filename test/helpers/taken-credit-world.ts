@@ -28,7 +28,7 @@ type Company = Parameters<Parameters<typeof withTakenBilling>[2]>[0];
 export async function withCreditedBills(
   name: string,
   run: (company: ReturnType<typeof credited>) => Promise<void>,
-  /** Rules the owner adds afterwards. */
+  /** Rules the owner adds afterwards, or how one is drafted. */
   rules: readonly unknown[] = [],
 ): Promise<void> {
   const { authored: billed } = recorded([], takenOrderChange());
@@ -41,7 +41,13 @@ export async function withCreditedBills(
       creditRole: CREDIT_INVOICE_LINES,
     }),
   );
-  for (const rule of rules) at = recorded(at.patches, rule);
+  for (const rule of rules)
+    at = recorded(
+      at.patches,
+      typeof rule === 'function'
+        ? (rule as (authored: unknown) => unknown)(at.authored)
+        : rule,
+    );
   const design = withPartReturns(
     at.authored as Record<string, unknown>,
     `${NS}entity.${ORDER}_lines`,

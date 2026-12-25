@@ -268,6 +268,8 @@ async function arranged(
     buyer = customer,
     kind = ORDER,
     currency = 'CAD',
+    /** What else is written while it is a draft. */
+    asDraft?: (recordId: string) => Promise<unknown>,
   ) => {
     const { recordId } = await world.create(
       kind,
@@ -299,6 +301,7 @@ async function arranged(
           )
         ).recordId,
       );
+    await asDraft?.(recordId);
     await invoke(`${kind}_action_open`, {
       recordId,
       expectedRevision: 1,

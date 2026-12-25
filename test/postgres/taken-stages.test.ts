@@ -70,11 +70,15 @@ test('a cancelled order bills no slip, and every place says what is lost', async
     );
     const drafted = await sold('Order 2');
     const kept = (await press(drafted.id)).documentId!;
-    assert.equal(
-      await cancelling(drafted.id),
-      undefined,
+    // BILLED-STANDS-1: it is billed, and has to be issued before the Cancel.
+    const waits = String(await cancelling(drafted.id));
+    assert.doesNotMatch(
+      waits,
+      /Not billed yet/u,
       'goods on a draft are called not billed',
     );
+    assert.match(waits, /^CAD 35\.00 before tax is on a draft invoice/u);
+    assert.match(waits, /Issue it first: after this it can never be issued\./u);
     const returned = await sold('Order 3');
     const stale = (await press(returned.id)).documentId!;
     await partBack(returned.id, returned.slip, '2');
@@ -86,8 +90,8 @@ test('a cancelled order bills no slip, and every place says what is lost', async
     const issued = await billedSeven('Order 4');
     assert.equal(await cancelling(issued.id), undefined);
 
-    // After Cancel: nothing is drafted, a true line stays on its draft and
-    // one that Issue would refuse goes, by its slip.
+    // After Cancel: nothing is drafted, and no line stays on a draft, by its
+    // slip: Issue refuses each one.
     for (const one of [open, drafted, returned]) await move(one.id, 'cancel');
     const stop =
       'is Cancelled: nothing more is billed. To bill what is still owed, type an invoice for its customer by hand.';
@@ -95,12 +99,6 @@ test('a cancelled order bills no slip, and every place says what is lost', async
       await refusal(press(open.id)),
       `Order 1 ${stop}`,
       'a cancelled order was billed for its slips',
-    );
-    await refusal(press(drafted.id));
-    assert.deepEqual(
-      (await shown(kept)).map(([, amount]) => Number(amount)),
-      [35],
-      'a line that is still true was taken off its draft',
     );
     const pressed = await press(returned.id).catch((error: unknown) =>
       assert.fail(
@@ -112,13 +110,9 @@ test('a cancelled order bills no slip, and every place says what is lost', async
       [0, 1, []],
       'goods that came back stay on a draft that Issue refuses',
     );
-    assert.ok(
-      pressed.notes
-        .join(' ')
-        .includes(
-          'Removed Seal kit taken on Order 3/1 from its open invoice: it changed after it was drafted.',
-        ),
+    assert.match(
       pressed.notes.join(' '),
+      /Removed Seal kit on Order 3 from its open invoice\./u,
     );
 
     // Issue names the press that belongs to the draft, not clocked time.
@@ -135,6 +129,12 @@ test('a cancelled order bills no slip, and every place says what is lost', async
       content.records.map((r) => r.parts.map((p) => p.operationId)),
       [own],
       'the lines on a draft were not traced to the button that made them',
+    );
+    assert.equal((await press(drafted.id)).withdrawn, 1);
+    assert.deepEqual(
+      (await shown(kept)).map(([, amount]) => Number(amount)),
+      [],
+      'a line of a cancelled order stays on a draft that Issue refuses',
     );
 
     // No button bills a cancelled order, so it does not keep its customer.

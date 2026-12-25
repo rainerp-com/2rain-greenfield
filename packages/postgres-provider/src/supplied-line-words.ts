@@ -659,6 +659,15 @@ export type SuppliedLineProblem =
       readonly state: string | null;
       readonly states: readonly string[];
     }
+  /** BILLED-STANDS-1: all the work its record was started for is cancelled. */
+  | {
+      readonly kind: 'work';
+      readonly entityId: string;
+      /** What that record is called. */
+      readonly record: string | null;
+      readonly workEntityId: string;
+      readonly work: string;
+    }
   /** Another, issued bill holds the same line whole (0275). */
   | {
       readonly kind: 'twice';
@@ -672,7 +681,15 @@ export type SuppliedLineProblem =
 /** Which reason speaks when an invoice has several: the lowest. */
 export const LINE_REFUSAL_ORDER: Readonly<
   Record<SuppliedLineProblem['kind'], number>
-> = { edited: 0, removed: 0, header: 0, stage: 1, twice: 2, source: 3 };
+> = {
+  edited: 0,
+  removed: 0,
+  header: 0,
+  stage: 1,
+  work: 1,
+  twice: 2,
+  source: 3,
+};
 
 const REFUSED = 'openItem.lineSourceChanged';
 const NAME_CHARACTERS = 60;
@@ -822,6 +839,8 @@ export function suppliedLineRefusal(asked: {
         return `The customer or the currency of this invoice is not the one ${name === undefined ? 'its lines were' : `${line} was`} billed for. Put the earlier customer and currency back, then issue it.`;
       case 'stage':
         return `What ${name === undefined ? 'a line of this invoice' : line} was billed from is ${stage!.is}: the invoice can be issued once it is ${stage!.names}. ${stage!.way ? `Press ${stage!.way.join(', then ')} first.` : `No action takes it there. Use ${button} again to take the line off this invoice.`}`;
+      case 'work':
+        return `${name === undefined ? 'A line of this invoice' : line} bills ${why.record ? `“${why.record}”` : 'a record'}, and every ${why.work} record it was started for is cancelled. Make a new one for it, or use ${button} again to take the line off this invoice.`;
       case 'twice':
         return `${line} is already billed on ${name === undefined ? 'another bill' : why.bill}. Void that bill first, or remove this draft and use ${button} again: it bills the rest.`;
       case 'source':
@@ -835,10 +854,13 @@ export function suppliedLineRefusal(asked: {
       // The stage of a record is told only to who may read such records.
       plain: stage
         ? 'What a line of this invoice was billed from is in a stage in which the invoice cannot be issued. Ask someone who may open that record.'
-        : say(undefined),
+        : why.kind === 'work'
+          ? 'The work a line of this invoice is for was cancelled. Ask someone who may open that record.'
+          : say(undefined),
       about: [
         asked.line.entityId,
         ...(why.kind === 'stage' ? [why.entityId] : []),
+        ...(why.kind === 'work' ? [why.entityId, why.workEntityId] : []),
         ...(why.kind === 'twice' && why.billType ? [why.billType] : []),
       ],
       stage: stage !== undefined,
