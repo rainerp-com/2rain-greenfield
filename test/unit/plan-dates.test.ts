@@ -502,6 +502,19 @@ test('a quote never holds or lifts agreed work; it takes the moment if there is 
   for (const id of ['d', 'c'])
     assert.match(words(half, id), /Starts together with [CD] , at 11:00/u);
   assert.deepEqual(hoursOf(half, 'd'), ['06-08 5', '06-09 3']);
+  // Agreed work that is booked is decided by its booking, and the quote comes to it.
+  const promised = await read(
+    [job('d', 'bench', 4), { ...c, resourceId: 'booth' }],
+    { bench: [{ on: '2026-06-04', hours: [10, 14], work: 'd' }] },
+  );
+  assert.match(
+    words(promised, 'd'),
+    /Starts together with C , at 10:00 Decided by its own booking \(2026-06-04\)/u,
+  );
+  assert.match(
+    words(promised, 'c'),
+    /Starts together with D , at 10:00 Decided by D \(2026-06-04\)/u,
+  );
   // A quote that cannot be planned, or is named by the agreed work, is no hold.
   const lost = await read([
     { ...d, withId: 'c' },

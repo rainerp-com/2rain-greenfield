@@ -453,6 +453,8 @@ export function planWork(input: {
   const endsAt = new Map<string, number>();
   /** The moment work begins, for the quotes that are to start with it. */
   const beginsAt = new Map<string, Moment>();
+  /** What decided each start; the plan says it only where it was asked for. */
+  const starts = new Map<string, WorkStart>();
   const dayKey = (resource: string, at: number) => `${resource} ${String(at)}`;
   const gapsOf = (resource: WorkResource, at: number): readonly WorkGap[] => {
     const day = resource.days[at]!;
@@ -521,6 +523,20 @@ export function planWork(input: {
     }
     const together =
       groupOf.get(w.id)!.length > 1 || begun.length > 0 || group !== undefined;
+    const begins: WorkStart = {
+      by: group?.by ?? (promised !== null ? 'booked' : startsBy(b)),
+      on: group?.on ?? workDayAfter(today, promised !== null ? start : b.first),
+      waited: group
+        ? group.room.length > 0
+        : promised === null && start > b.first,
+      asked: b.asked,
+      fixed: w.fixed !== null && gaveWay === null,
+      late:
+        b.asked === null ? 0 : Math.max(0, workDaysBetween(b.asked, startDay)),
+      gaveWay,
+      early,
+    };
+    starts.set(w.id, begins);
     lastDay.set(w.id, last);
     planned.set(w.id, {
       id: w.id,
@@ -538,25 +554,7 @@ export function planWork(input: {
       ...((together ||
         gaveWay !== null ||
         early > 0 ||
-        (b.via !== null && b.asked !== null)) && {
-        begins: {
-          by: group?.by ?? (promised !== null ? 'booked' : startsBy(b)),
-          on:
-            group?.on ??
-            workDayAfter(today, promised !== null ? start : b.first),
-          waited: group
-            ? group.room.length > 0
-            : promised === null && start > b.first,
-          asked: b.asked,
-          fixed: w.fixed !== null && gaveWay === null,
-          late:
-            b.asked === null
-              ? 0
-              : Math.max(0, workDaysBetween(b.asked, startDay)),
-          gaveWay,
-          early,
-        },
-      }),
+        (b.via !== null && b.asked !== null)) && { begins }),
       ...(together && {
         together: {
           // Filled in at the end, once it is known who starts with whom.
@@ -973,20 +971,9 @@ export function planWork(input: {
       const theirs = beginsAt.get(other);
       return !mine || !theirs || later(mine, theirs) !== 0;
     });
-    const b = beginning(items.get(id)!);
     planned.set(id, {
       ...p,
-      begins: p.begins ?? {
-        by: startsBy(b),
-        on: workDayAfter(today, b.first),
-        waited: p.start > workDayAfter(today, b.first),
-        asked: b.asked,
-        fixed: items.get(id)!.fixed !== null,
-        late:
-          b.asked === null ? 0 : Math.max(0, workDaysBetween(b.asked, p.start)),
-        gaveWay: null,
-        early: 0,
-      },
+      begins: starts.get(id)!,
       together: {
         ...(p.together ?? {
           begun: [],
