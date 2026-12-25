@@ -21,6 +21,11 @@
           "file": "test/unit/company-budget.test.ts",
           "name": "a period with a budget and nothing posted at all still has its result",
           "expected": "over budget"
+        },
+        {
+          "file": "test/unit/company-budget.test.ts",
+          "name": "every direction has its own words, and none says over for income",
+          "expected": "over budget"
         }
       ]
     },
