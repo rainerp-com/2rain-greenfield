@@ -271,7 +271,8 @@ async function withWhatBelongs(
   return found;
 }
 
-/** Every issued, not voided invoice line made from these records. */
+/** Every invoice line made from these records that was issued and keeps its
+ * claim, and whether anything of it stands. */
 export async function billedLines(
   { client, storage, view, company }: StandsScope,
   records: readonly Records[],
@@ -338,18 +339,29 @@ export async function billedLines(
   /** Lines of a credit note or of what is paid out bill nobody. */
   const others = new Set<string>();
   for (const { item } of types) {
+    const header = entityOf(storage, item.entityId);
     const lines = entityOf(storage, item.lines!.entityId);
     const { rows: found } = await client.query<{
       id: string;
       amount: string | null;
+      void: boolean;
     }>(
-      `SELECT record_id::text AS id, ${columnOf(storage, lines, item.lines!.amountFieldId)}::text AS amount
-         FROM ${fulfillmentTable(lines)} WHERE ${HERE} AND record_id = ANY($1::uuid[])`,
-      [lineIds],
+      `SELECT l.record_id::text AS id, l.${columnOf(storage, lines, item.lines!.amountFieldId)}::text AS amount,
+              h.${columnOf(storage, header, item.stateFieldId)}::text IS NOT DISTINCT FROM $2 AS void
+         FROM ${fulfillmentTable(lines)} l
+         JOIN ${fulfillmentTable(header)} h
+           ON (h.tenant_id, h.environment_id, h.record_id)
+            = (l.tenant_id, l.environment_id, l.${columnOf(storage, lines, item.lines!.relationId)})
+        WHERE l.tenant_id = north_star_internal.trusted_tenant_id()
+          AND l.environment_id = north_star_internal.trusted_environment_id()
+          AND l.record_id = ANY($1::uuid[])`,
+      [lineIds, item.states.void],
     );
-    for (const { id, amount } of found)
+    for (const { id, amount, void: isVoid } of found)
       if (item.side === 'debit' && !item.credits)
-        left.set(id, decimalUnits(amount ?? '0'));
+        // A line of a void bill may keep its claim, when it is never to be
+        // billed again: it is settled, and nothing of it stands.
+        left.set(id, isVoid ? 0n : decimalUnits(amount ?? '0'));
       else others.add(id);
   }
   for (const { item } of creditTypesOf(catalog)) {

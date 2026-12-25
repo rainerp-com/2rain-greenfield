@@ -3,6 +3,8 @@
  * `billed-stands-fixture.ts`, by the operations their pages press.
  */
 import { AGREED, COSTS, CREDIT, REPAIR } from './billed-stands-fixture.js';
+import assert from 'node:assert/strict';
+
 import { escapeIdentifier } from 'pg';
 
 import { COMPANY } from '../agent/agent-world.js';
@@ -143,6 +145,25 @@ export async function standsWorld(w: MakeWorld) {
         [id],
       )
     ).rows.map(({ kept }) => JSON.parse(kept) as unknown);
+  /** Issued and void, its lines never to be billed again: their claims are not
+   * released (MONEY-ASKS-1 leaves them so). Written as it stands then: the
+   * trigger lets no claim come back, so it is set aside for this. */
+  const voidedForGood = async (bill: string) => {
+    await o.issue(bill);
+    assert.equal(await voidSaid(bill), 'done');
+    const client = await w.pool.connect();
+    try {
+      await client.query('SET session_replication_role = replica');
+      const kept = await client.query(
+        'UPDATE platform.open_item_supplied_lines SET released_at=NULL WHERE item_id=$1',
+        [bill],
+      );
+      assert.ok(kept.rowCount, 'no claim was kept');
+    } finally {
+      await client.query('SET session_replication_role = origin');
+      client.release();
+    }
+  };
   /** Takes the right to read a type away from everybody; gives it back. */
   const withoutRead = async (type: string, run: () => Promise<void>) => {
     const { rows } = await w.pool.query<Record<string, unknown>>(
@@ -202,6 +223,7 @@ export async function standsWorld(w: MakeWorld) {
     credit,
     voidSaid,
     tableOf,
+    voidedForGood,
     withoutRead,
     rest,
     closed,

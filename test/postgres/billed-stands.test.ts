@@ -401,5 +401,34 @@ test('work that is billed stands', { timeout: 1_200_000 }, (t) =>
         });
       },
     );
+
+    await t.test(
+      'a void bill whose lines are never billed again holds nothing',
+      async () => {
+        const job = await o.repair('Let go', ['50']);
+        await o.move(REPAIR, job.id, 'open');
+        await o.voidedForGood((await o.billCosts(job.id)).documentId);
+        assert.equal(
+          await o.go(job.id, 'cancel'),
+          'done',
+          'a void bill holds a job back',
+        );
+        // Shares: 40 % stands, 60 % is void and settled.
+        const one = await o.repair('Settled', [], '2000');
+        await o.move(REPAIR, one.id, 'open');
+        const first = await o.issue((await o.billAgreed(one, '40')).documentId);
+        await o.voidedForGood((await o.billAgreed(one, '100')).documentId);
+        await o.move(REPAIR, one.id, 'complete');
+        assert.deepEqual(await o.rest(REPAIR, one.id, 'close'), {
+          status: 'none',
+        });
+        assert.equal(
+          await o.voidSaid(first),
+          'done',
+          'a later share on a void bill holds the earlier one',
+        );
+        assert.equal(await o.go(one.id, 'close'), 'done');
+      },
+    );
   }),
 );
