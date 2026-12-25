@@ -1,6 +1,6 @@
 # HIRE-FAULTS-2 — a hand-over taken back goes out again after the agreed end; how a month is counted
 
-Status: BUILDING (code final; gates running)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 
 ## Question to the owner: what is one month, for a price per month for the time used?
@@ -27,7 +27,7 @@ Why July is 940.00: 11 June to 11 July is one month (30 days, 930.00); June took
 - `booking-capability-executor.ts`: `#bookedUnit` asks `withLapsedBooking`, as a job's step does, so the number is the one after the clock's step; a page one step behind is the same press. A unit that has moved nothing on this booking goes out on a number of its own (4).
 - Migration 0304 (provisional) restates `booking_owner_stock` from its last text, 0293, with the marked booking. Read only, no new right, only where a role's release lets hand-overs be put right. It could not be avoided: without what stock already says, a real time before the one taken back would have the unit out twice.
 - Doors: the button and its page before, during and after the clock's step; the API and the assistant use the same executor (not run by themselves); a job's Delivered.
-- **One new refusal**, in place of a bare database error at the yes: a job's Delivered with a time before the one taken back is refused before the yes and points to Hand over on the record itself, which takes that time. After an exchange the first unit's time is asked too, so it can refuse more than it must; the button works.
+- **One new refusal, `booking.outBeforeTakenBack`**, where a bare database error came until now, after the yes: a job's Delivered with a time before the one taken back of the same unit is refused before the yes and points to Hand over on the record itself, which takes that time. It stops nothing that went through. A unit that took the other's place goes out as before. Who may not see the bookings still meets the bare error.
 - The words of `booking.stockTransferRequired` and `booking.handedOverBefore` now say what is possible.
 
 ## Stays as it is
@@ -42,4 +42,27 @@ Why July is 940.00: 11 June to 11 July is one month (30 days, 930.00); June took
 | day 1, after day 2 was taken back | 2/1, 3/0 | 270.00 |
 
 ## How a month is counted, in the preview
-`MONTH_COUNT_WORDS` in `pricing-window-words.ts`, read by the form's preview and by the approver: a month runs from its own day, not by the calendar. Where a price per month alone is charged by its share and billed by calendar month, the 620.00 and 940.00 above are the example; a test bills them with the engine.
+`MONTH_COUNT_WORDS` in `pricing-window-words.ts`, read by the form's preview and by the approver, once: a month runs from its own day to the same date of the next month, or to the last day of a shorter one, not by the calendar. For one stretch it adds that days not charged are not counted: from 11 June, stopped from 1 to 6 July, the month ends on 16 July (930.00; a day more at 50.00 is 980.00, tested). Where a price per month alone is charged by its share and billed by calendar month, the 620.00 and 940.00 above are the example. The engine bills every figure in the tests. `PRICE_LENGTH_WORDS` got the short month too.
+
+## Review (ACCEPT at b0bc1da5c, six smaller points, all taken)
+1 the step asks only the unit that leaves; 2 and 3 the month's words; 4 "Otherwise book it again; if its hours are not over, cancel this booking first"; 5 this record; 6 tests: the same press twice, also for the exchanged unit (one transfer), and a hire that was down before the take-back (270.00).
+
+## Controls (`test/evidence/HIRE-FAULTS-2.expected-red.json`), 7
+`hf2-numbered-after-the-clock`, `hf2-page-before-the-clock`, `hf2-marked-stock-said`, `hf2-other-unit-way-out` (red with the stock kernel's own conflict, as the review expected), `hf2-step-earlier-refused`, `hf2-not-without-the-choice`, `hf2-month-said`. Each run red and restored in the sandbox by the runner. The older controls on the changed files still name their text once.
+
+## Gates (sandbox PostgreSQL 16, Node 22.22.2)
+- PostgreSQL, final code: `hire-faults` 13/0. Before the last three-line change to how `movedAfter` releases its savepoint: `hire-corrections` 7/0, `-edges` 7/0, `-linked` 1/0, `-delivered` 1/0, `-rollback` 1/0, `hire-right` 8/0, `hire-right-delivery` 4/0, `hire-dates` 6/0, `unit-exchange` 20/0, `delivered-unit` 24/0, `unit-stock-custody` 17/0, `proof-hire-plans` 10/0.
+- Clicked in Chromium: `owner-clicks-hire-late` 1/0 (the owner alone, handed over, taken back, hours over, recorded with its time, returned), `owner-clicks-calendar-month` 1/0.
+- Unit: 87 files that read the changed words, 1177/0 before the review; 45 files after it, 643/1. The one, `steps-that-stay` (`MODULE_STARTING_VALUE_REFUSED`), fails the same way on the untouched base. Architecture: 390/6; the six want a real Docker or its lock and fail the same way on the base.
+- Typecheck, eslint, prettier and `regen-shared --check`: green. Two new PostgreSQL files, shards 487 and 488 (provisional).
+- Not run: full CI, the other `hire-corrections-*`, `pause-rent*` and `owner-clicks-*` files; the assistant and the API by themselves; the hours ending in the moment between the program's read and the write (by reading: refused whole, the next press works).
+
+## For the join
+- Migration 0304 is a number other lanes took too; the control `hf2-marked-stock-said` names the file. No other lane restates `booking_owner_stock`, says the review.
+- `db/schema.snapshot.json` was already behind at the base (0297 to 0303). Only this packet's one function is changed in it, so `check:schema` stays red until the join regenerates it.
+- PROOF-2 is not on this base. Its test "TODAY WRONG S23" (`proof2-hire-stock`, `neverLeftThenOver`) turns red with this cure: the press now succeeds and the count is 2/1. Its "TODAY WRONG S11" stays until the owner has answered.
+
+## Test it yourself
+1. Hire a pump that is stock from yesterday to today, hand it over, press "It never happened": stock is 3/0.
+2. Wait until the hire's end has passed, press Hand over, type yesterday's time and a note, confirm: stock is 2/1 and the rent counts from the time you typed.
+3. In Customize, add a price per month to a record that is booked and read the preview: it says from which day to which day a month runs.
