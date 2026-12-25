@@ -1,6 +1,6 @@
 # COUNT-BOOKS-1 — a count, scrap or damage posts its difference in a company that keeps stock in its books
 
-Status: BUILDING (round 2 of the full review built; gates and controls running)
+Status: BUILDING (accepted at dc8519e39, its one condition met; the last controls running)
 CI tier: pending full
 From `origin/main` 28e63b0b0. Critical: money and stock. Design accepted in `claude/review-COUNT-BOOKS-1`; its rulings D1-D7 are built. Migration `0294_stock_differences.sql`: the runner refuses a gap, so the join renumbers it to the reserved 0304. No new permission, no Customize change kind, no reader rung, no change to the built-in release.
 
@@ -21,6 +21,12 @@ From `origin/main` 28e63b0b0. Critical: money and stock. Design accepted in `cla
 1. Closed in the database too (above). 2. No yes without its figures; the assistant sends the person to the document. 3. Late costs on goods that only changed place.
 Smaller, done: a found cost only in the currency the product already has; who reads costs also where stock comes in by the built-in receipt alone; an entry of nothing, and an empty set of facts, only for counts, corrections and adjustments; the scrap dialog names its day; `stock_units_gone` forgets what was reversed; the stored yes names the confirmation it was (`confirmation`; its own key stays new for each try, because a count is booked at the instant of the try).
 Found while repairing: in a design that reviews its transfers an adjustment is reviewed the same way; that review now shows what it books and carries it.
+
+## Round 2 (ACCEPT at dc8519e39) and what came after
+- **The condition is met:** the eleven older controls whose text this migration states again (7 of FREIGHT-COST-1, 4 of MAKE-STOCK-1) name it now.
+- A refused adjustment is still reviewed: the review gives the reason in place of figures, and Post refuses it again. Found without a known cost, it says that this review has no place to type one and that a stock count asks for it.
+- The assistant asks about figures only for a posting that can book a difference.
+- New tests: another company is never asked what a count would book; a find that such a review cannot value.
 
 ## Functions that name `mergeOut` (the reader's question 2)
 Stated again with the differences: `stock_movement_complete` (fact, outcome and cost must agree), `inventory_book_history_movements` (what the value page may trust), `inventory_value_costs_movements` (who reads a cost), `stock_books_reconcile_movements` (each difference against its two ledger lines), `stock_cost_movements` (their order for late costs, one movement per item and document), `stock_require_append` (nothing before a later valued movement), `stock_require_receipt_returnable` (units used since), `stock_ship_relief` (order, and the average out).
@@ -44,6 +50,7 @@ Stated again for one clause, not for `mergeOut`: `stock_cost_undo_plan`, `stock_
 - Where only the built-in receipt brings stock in, who reads costs is judged without the costs of an action that an earlier design had: rare, such a person sees the average in the dialog while the value page shows none.
 - Scrap dated before a freight cost takes an average that holds it, or is refused, as a shipment does today.
 - A design that reviews its stock documents has no place to type a found cost; it says to use a stock count.
+- The assistant can no longer plan "make a transfer and post it" in one plan in a company with stock in its books.
 
 ## Test it yourself
 0. As the installer: `staff open-kinds --ruling "my yes, today" stockDifferences`.
