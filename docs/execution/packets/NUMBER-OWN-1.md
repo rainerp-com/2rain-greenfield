@@ -16,7 +16,7 @@ Branch `packet/NUMBER-OWN-1` from `origin/main` 28e63b0b0. Critical: identity of
 2. Two companies never share a series, unless the field is unique over all of them; the press then still lists and numbers one company's records only.
 3. A number is given once: the same press twice makes one record, an archived record's number is not given again, and a number that is there is never written over.
 4. Every way a record is made numbers it once (list below).
-5. "Give numbers": one yes, then only records without one, oldest first, a history line for each. What a stage locks is left out and counted; a fault keeps what was given. The last page says how many got a number in all, how many have none and why. A release that goes live meanwhile stops it and asks for a new yes. The right to edit is asked before anything is counted.
+5. "Give numbers": one yes, then only records without one, oldest first, a history line for each. What a stage locks is left out and counted: only the type's own Edit says so, by what its owner declared, and nothing here reads a meaning into a stage (Rule J); a fault keeps what was given. The last page says how many got a number in all, how many have none and why. A release that goes live meanwhile stops it and asks for a new yes. The right to edit is asked before anything is counted.
 6. A first number at or below one that is there is refused with the next free one; with several companies without telling the number.
 7. An older server refuses a release with such numbers instead of counting all companies as one.
 8. An app without it keeps its bytes: the shipped app and two more designs have the same release digests as untouched main.
