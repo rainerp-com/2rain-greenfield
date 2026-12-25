@@ -1,5 +1,7 @@
 /** PROOF-1: the pumps of `proof-hire-stock-steps.ts` in stock, on a database. */
 import { COMPANY } from '../agent/agent-world.js';
+import { randomUUID } from 'node:crypto';
+
 import { openingStock } from '../agent/arrange.js';
 import { HIRE, PUMP } from './proof-hire-stock-steps.js';
 import {
@@ -61,6 +63,45 @@ export async function stocked(
           0,
         );
     return `${String(at(depot))}/${String(at(out))}`;
+  };
+
+  /** So many pieces taken out of stock where the customers have them, or at
+   * another place, by the stock's own adjustment. */
+  const writtenOff = async (quantity: string, from = out) => {
+    const id = randomUUID();
+    const now = new Date().toISOString();
+    await w.world.create(
+      'inventory_transaction',
+      {
+        actor_id: 'office',
+        recorded_at: now,
+        source_id: id,
+        source_type: 'inventoryTransaction',
+        state: `${N}option.inventory_transaction_state_draft`,
+        effective_at: now,
+        reason_code: 'LOST',
+        reason_narrative: 'Lost at the customer',
+        type: `${N}option.inventory_transaction_type_adjustment`,
+      },
+      {},
+      id,
+    );
+    await w.create(
+      'inventory_transaction_line',
+      {
+        from_location_id: from,
+        to_location_id: null,
+        item_id: item,
+        line_number: '1',
+        quantity: `-${quantity}`,
+        unit_id: 'EA',
+      },
+      { transaction: id },
+    );
+    return w.press(
+      'inventory_transaction_post',
+      await w.onRecord('inventory_transaction', id),
+    );
   };
 
   const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };
@@ -150,7 +191,19 @@ export async function stocked(
     await one.confirm();
     return one;
   };
-  return { item, depot, out, pump, p1, p2, p3, pieces, hire, booked };
+  return {
+    item,
+    depot,
+    out,
+    pump,
+    p1,
+    p2,
+    p3,
+    pieces,
+    writtenOff,
+    hire,
+    booked,
+  };
 }
 /** The code and sentence a press is refused with, or 'done'. */
 export const refusal = (run: Promise<unknown>) =>
