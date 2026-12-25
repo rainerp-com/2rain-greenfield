@@ -1,8 +1,8 @@
 # PAPERS-LINKED-1 — a paper shows what stands on linked records
 
-Status: BUILDING, round 2 (gates running)
+Status: BUILT (finished by the joining lane of BATCH-273; full CI rides the orchestrator batch)
 CI tier: pending full
-Lane 2026-12-24, `packet/PAPERS-LINKED-1` from `packet/BATCH-270` b07ff7aaa. Critical: migration `0324_papers_linked` (rights and freshness of a printed file). Reader rung `LINKED_PAPER_SURFACE_READER` 223, shards 451, 452, 456: provisional. PROOF-2 list, MAKE 10 and 17.
+Lane 2026-12-24, `packet/PAPERS-LINKED-1` from `packet/BATCH-270` b07ff7aaa. Critical: migration `0324_papers_linked` (rights and freshness of a printed file). Reader rung `LINKED_PAPER_SURFACE_READER` 235. Review: ACCEPT, round 3, at `4b9bcf4d1`. PROOF-2 list, MAKE 10 and 17.
 
 ## Start
 - **Existed:** a paper printed the record's own fields and its own lines (`document-templates.ts`), kept the rows and revisions it was made from (0060), and every door asked one SQL check. The record's read already worked out its totals and named those it withheld.
@@ -18,7 +18,7 @@ Lane 2026-12-24, `packet/PAPERS-LINKED-1` from `packet/BATCH-270` b07ff7aaa. Cri
 6. **(B4, rule J)** The company names the stages of the linked record that are left out, and the approver reads them. None named: all are printed, each with its stage beside it. No stage is guessed from its shape or its mark. **(B5)** A printed stage is a printed field: a customer link must name it ("Stage of Delivery"), and it needs its own disclosure right. Without a name of its own that right was the field's ID, already the right to report on it, and a release with such a link could not be served: `customer_disclose_permission` names it, for the owner's seat (0233) too.
 7. A customer signs or answers only while what is printed or counted of the linked records is as it was: stored values are compared, not revisions. A remark, a stage that counts the same, or a new record in a stage the total never counts stops nothing; a price put back signs again with the same invitation.
 8. A customer link names every printed column and figure to the approver; a figure has its own disclosure right, as a field has.
-9. A paper without the new blocks has the same bytes (digest taken from the base), sources and reader floor as before. Both blocks stay closed in the real sign-in, in the worker and in the database. No new right, role, change kind or account.
+9. A paper without the new blocks has the same bytes (digest taken from the base), sources and reader floor as before. Both blocks stay closed in the real sign-in, in the worker and in the database. No role, change kind or account is new. One right has a name of its own: to show a stage to a customer. Only the owner's seat gets it, and only through a live link the owner approved that names that stage.
 
 ## Decisions
 - **After the signature:** the record's own lines cannot change under a signed paper today; linked records can, unless the company sets "What was agreed stays" for them. A move that waits for the signature then refuses while a printed or counted value differs. The approver reads this.
@@ -37,11 +37,15 @@ Lane 2026-12-24, `packet/PAPERS-LINKED-1` from `packet/BATCH-270` b07ff7aaa. Cri
 - The staff page of OWNER-PRINT-1; opening the blocks in the real sign-in.
 - A maker who sees a shared list only by a tick of the role gets "unavailable", not the question.
 
+- Under a total of totals, a new record that is not counted but has lines of its own still stops the signature: the safe side.
+- A link that already prints the record's OWN stage as an ordinary field shows the customer nothing until the owner next makes a design live, which gives the right. The shipped application has no such link.
+- What a button made or billed (MADE-PLAN-1) cannot be printed yet; refused in words at the draft (BATCH-273).
+
 ## Controls
-@@CONTROLS@@
+19, listed in `test/evidence/PAPERS-LINKED-1.expected-red.json`; each names live text on the joined tree. The lane ended before it wrote which of them it had run red: all 19 are for GitHub, on the joined batch.
 
 ## Gates
-@@GATES@@
+The lane wrote no results. On the joined tree of BATCH-273 its three PostgreSQL files and `test/unit/linked-paper.test.ts` were run; the counts stand in that record.
 
 ## Test it yourself
 1. `node --import tsx --test test/unit/linked-paper.test.ts` (ten seconds): form, drafter, refusals, exact sums, old bytes.

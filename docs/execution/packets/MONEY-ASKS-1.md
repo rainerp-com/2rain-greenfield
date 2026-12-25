@@ -1,8 +1,8 @@
 # MONEY-ASKS-1 — a deposit is held only up to what the work is worth, and Void asks why and what becomes due again
 
-Status: BUILDING (code final comes next)
+Status: BUILT (finished by the joining lane of BATCH-273; full CI rides the orchestrator batch)
 CI tier: pending full
-Branch `packet/MONEY-ASKS-1` from `50bda0f31` (batch 270 before its merge). PROOF-2 rows MAKE 32 and REPAIR S38. Critical by content: one migration, money.
+Branch `packet/MONEY-ASKS-1` from `50bda0f31` (batch 270 before its merge). PROOF-2 rows MAKE 32 and REPAIR S38. Review: ACCEPT, round 4, at `b811eac8e`. Critical by content: one migration, money.
 
 ## Claims
 
@@ -45,10 +45,9 @@ Branch `packet/MONEY-ASKS-1` from `50bda0f31` (batch 270 before its merge). PROO
 - **Migration 0323** (0304 in the lane). `open_item_mark_supplied` is 0262's text and one branch more; `open_item_supply_lines` is 0280's text and one condition more in rule 3. Eleven controls (BILL-TAKEN-1, EVERY-LINKED-1, MANY-MAKERS-1) point at 0323 now, because it holds the live text. Two append-only tables, six functions of its own. EXECUTE for the application's login (one of them also for the module's); no role, permission, account or table grant.
 - `db/schema.snapshot.json` was made here with `en_US.UTF-8`. It also takes up 12 functions and 6 checks that the base's own migrations changed and its picture did not hold yet. Make it again at the join.
 - **BILLED-STANDS-1** asks what is issued and not credited. The kept lines stand on a VOID invoice; ask the invoice's stage, not the line's `issued_at`, so such a job can be cancelled, and a later share does not keep an earlier one from being voided. Its shares check has to run for "do not bill it again" too.
-- `HELD_PRICE_OPERATION_READER` is 227, provisional: the next free number at the join.
+- `HELD_PRICE_OPERATION_READER` is 234 after the join.
 - **SECTIONS-ONE-BILL-1** has a migration 0304 as well: renumber one, and re-point the controls with it.
 - PROOF-2 is not on this base, so its two tests were not turned here: `proof2-make-contract` TODAY WRONG 32 becomes a refusal for 10,000.01 and "done" for the second of 100.00 (1,900.00 in all; the brief limits the sum, the scenario refuses any second one). In `proof2-repair-hours` S38 `voided` sends `{}`, which still bills again: send `{ reason, again: 'notBilled' }` for the new half.
-- Shards 451, 452, 456 and 486, provisional.
 
 ## A refusal that could stop work that is live today
 None for a deposit: the limit works only where a company switches it on. The page's Void needs one more screen.
@@ -66,3 +65,5 @@ The built-in sales invoice's own Void. The reason in the change list of HISTORY-
 
 Known limits. A meter reading or a one-time fee that was let go counts as it was billed; if the reading is corrected down, or the return the fee was for is taken back, the difference reads as too much until it is due again. Where nobody can tell what is left, billing of that record stays stopped, its other charges too, until "Bill it again", also when somebody billed the rest by hand. A record with drafts only and none issued, whose sum is too high, now leaves "nothing" open for a merge where it said "credit" (`charge-so-far.ts`): no invoice stands that could be credited. Two old refusals of the rent engine after a rule was changed still say "void" for an invoice that is void already. Lists of holds that cross may deadlock; one is rolled back.
 
+## Controls and gates
+18 controls, in `test/evidence/MONEY-ASKS-1.expected-red.json`; each names live text on the joined tree. The lane ended before it wrote its results: all 18 are for GitHub, on the joined batch. Its PostgreSQL files were run on the joined tree of BATCH-273; the counts stand in that record. "Bill it again" now asks for later shares first, as Void does (BATCH-273).
