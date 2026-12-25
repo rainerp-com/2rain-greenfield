@@ -216,11 +216,6 @@
           "file": "test/postgres/tax-rules-entry.test.ts",
           "name": "somebody else changed the same rule in between: the second yes is told; another kind is not in the way",
           "expected": "the rules of this company are not listed as they were entered"
-        },
-        {
-          "file": "test/postgres/tax-rules-entry.test.ts",
-          "name": "SALES-TAX-T4A: who enters a tax rule, and for which company",
-          "expected": "2 subtests failed"
         }
       ]
     },
@@ -238,11 +233,6 @@
           "file": "test/postgres/tax-rules-entry.test.ts",
           "name": "somebody else changed the same rule in between: the second yes is told; another kind is not in the way",
           "expected": "a rule replaced one that nobody had seen"
-        },
-        {
-          "file": "test/postgres/tax-rules-entry.test.ts",
-          "name": "SALES-TAX-T4A: who enters a tax rule, and for which company",
-          "expected": "1 subtest failed"
         }
       ]
     },
@@ -260,11 +250,6 @@
           "file": "test/postgres/tax-rules-entry.test.ts",
           "name": "what cannot be a rule is refused in words",
           "expected": "a rule names a code nobody can use"
-        },
-        {
-          "file": "test/postgres/tax-rules-entry.test.ts",
-          "name": "SALES-TAX-T4A: who enters a tax rule, and for which company",
-          "expected": "1 subtest failed"
         }
       ]
     },
@@ -316,11 +301,6 @@
           "file": "test/postgres/sales-tax-rules.test.ts",
           "name": "a rule entered while an invoice is being issued waits for it",
           "expected": "2 writers never waited"
-        },
-        {
-          "file": "test/postgres/sales-tax-rules.test.ts",
-          "name": "SALES-TAX-T4A: the tax code of each line by the rules of the company, and why",
-          "expected": "1 subtest failed"
         }
       ]
     },
@@ -440,11 +420,6 @@
           "file": "test/postgres/sales-tax-rules.test.ts",
           "name": "a charge that names a fixed code leaves a chosen one alone, however often it is pressed",
           "expected": "a line nobody changed was drafted again"
-        },
-        {
-          "file": "test/postgres/sales-tax-rules.test.ts",
-          "name": "SALES-TAX-T4A: the tax code of each line by the rules of the company, and why",
-          "expected": "1 subtest failed"
         }
       ]
     },
@@ -462,11 +437,6 @@
           "file": "test/postgres/sales-tax-rules.test.ts",
           "name": "a code without a rate yet, or one no longer used, is not shown as \"no tax\"",
           "expected": "a code without a rate is shown as no tax"
-        },
-        {
-          "file": "test/postgres/sales-tax-rules.test.ts",
-          "name": "SALES-TAX-T4A: the tax code of each line by the rules of the company, and why",
-          "expected": "1 subtest failed"
         }
       ]
     },
@@ -484,11 +454,6 @@
           "file": "test/postgres/sales-tax-rules.test.ts",
           "name": "a chosen code that cannot stay is named on the page of Generate charges: 140.00 instead of 100.00 is never silent",
           "expected": "Generate charges dropped a chosen code without a word"
-        },
-        {
-          "file": "test/postgres/sales-tax-rules.test.ts",
-          "name": "SALES-TAX-T4A: the tax code of each line by the rules of the company, and why",
-          "expected": "1 subtest failed"
         }
       ]
     },
@@ -511,11 +476,6 @@
           "file": "test/postgres/sales-tax-rules.test.ts",
           "name": "a fixed code that a person cleared, with a reason, is not put back when the line is drafted again: 84.00, not 0.00",
           "expected": "it does not say what kind of line it is"
-        },
-        {
-          "file": "test/postgres/sales-tax-rules.test.ts",
-          "name": "SALES-TAX-T4A: the tax code of each line by the rules of the company, and why",
-          "expected": "2 subtests failed"
         }
       ]
     },
