@@ -1,0 +1,9 @@
+# Owner's ruling of 25 December 2026: less upkeep around the tests (BINDING; where an older brief says otherwise, this counts)
+1. EXPECTED-RED CONTROLS are written only for five areas: money, stock and bookings, permissions, company separation, signing. There, one per claim that a silent harm cannot happen. Everywhere else a normal test is enough: write no control. Reviewers ask for no control outside these five areas.
+2. AN OLDER CONTROL THAT NO LONGER FITS THE CODE: outside the five areas delete the entry and name it in the packet record; inside them repair it. The test itself always stays.
+3. WORDING, NAMING AND EVIDENCE REMARKS never cost a review round: one line each under "Filed" in the record. Only a real product defect earns another round.
+4. No rows in ledger.md or review-log.md. The reviewer's verdict and the SHA it was given at stand in the packet record.
+5. Unchanged: independent review before risky work is merged, the database and click-through tests, the full run in the merge queue. Never weaken a test to get to green.
+Until packet/CONTROLS-TRIM-1 is on main the old runner still refuses a failure that a control did not declare: inside the five areas declare the extra test; outside them the entry goes. Once it is on main: merge main and follow the new AGENTS.md.
+QUICK CHECKS BEFORE ANY FULL RUN (joining lanes): types, lint, `regen-shared --check`, architecture, unit, compiler and integration tests, and the database snapshot check. All green on the last tree, with counts, before you write that a batch is ready; no full run starts with one of them red. What the sandbox cannot run (architecture tests that need a real Docker or a user who is not root) you name one by one: the orchestrator runs exactly those before the full run.
+Do not restart or rework what is already built in batches 270 to 273 for this.
