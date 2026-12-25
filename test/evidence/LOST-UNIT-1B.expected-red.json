@@ -106,7 +106,7 @@
         {
           "file": "test/postgres/lost-unit.test.ts",
           "name": "a price in another currency than the hire is refused in words",
-          "expected": "Total USD"
+          "expected": "is in CAD and this record is in USD"
         }
       ]
     },
