@@ -1089,6 +1089,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/supplied-line-words.ts',
     'packages/postgres-provider/src/trust/postgres-trust-service.ts',
     'packages/postgres-provider/src/verification-leftovers.ts',
+    // WAITING-STOCK-1: when a line was made, for “the one that waits longest”.
+    'packages/postgres-provider/src/waiting-stock.ts',
     'packages/postgres-provider/src/workflow-consumer.ts',
     'packages/postgres-provider/src/workflow-execution.ts',
   ]);
@@ -1123,6 +1125,22 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     late,
     /`SELECT asked\.id,\n\s+to_char\(\(\(CASE WHEN moved\.state = \$5 THEN moved\.at\n[\s\S]{0,160}'YYYY-MM-DD'\) AS day\n\s+FROM unnest/u,
     'Late returns something of a change document but a day',
+  );
+  // WAITING-STOCK-1: the day and hour a line or its record was made, no more.
+  const waiting = source('waiting-stock');
+  assert.deepEqual(
+    [
+      waiting.match(/\bd\.changes\b|\b(?:oldState|newState)\b/gu),
+      waiting.match(/SELECT (?:min\()?d\.[^\n]*/gu),
+    ],
+    [
+      null,
+      [
+        'SELECT min(d.recorded_at) AS made',
+        'SELECT min(d.recorded_at) AS made',
+      ],
+    ],
+    'the order of waiting lines reads more of a change document than its time',
   );
   // HISTORY-1: the one reader that shows values. It takes them out in one
   // place, and only after asking whether this person's own read of the record,

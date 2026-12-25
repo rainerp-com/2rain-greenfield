@@ -8,7 +8,7 @@ Branch `packet/BOOKS-MONTH-1` from `packet/BATCH-270` 50bda0f31. Critical by con
 **May a journal draft be made with nobody pressing?** ADR-0073 lets a daily run carry out only Generate charges, so no run makes a journal. Until a yes, a month whose day has come stands ready on the page with every line, and one press makes the draft. The database refuses a robot as the maker.
 
 ## What a person gets
-One change kind, `declareMonthlyBooks`: a part, beside a record type, added or taken off. Reader 227. Without it no byte of a release moves and every address of it answers 404.
+One change kind, `declareMonthlyBooks`: a part, beside a record type, added or taken off. Reader 228 (227 on its branch). Without it no byte of a release moves and every address of it answers 404.
 1. **A journal that repeats.** On a journal: "Repeat this journal", first and last month, day, amounts. "Journals that repeat" (with how many are ready) stands beside the journal drafts. "Make these drafts" makes one draft for each month; a person marks it ready and posts it as ever. "Change or stop" counts from a month on; what a change undoes is read month by month and needs a second yes.
 2. **Pay several bills.** Beside a supplier payment type an owner built: open bills, those due first; tick; one page with the total of each supplier and what the books take; one yes. One payment for each supplier and currency, issued and used on its bills. No bank file, nothing is sent.
 3. **Cash flow statement.** On the company's page: money in and out by kind, the accounts at the start and the end, and a check that ties the two.
@@ -33,7 +33,7 @@ One change kind, `declareMonthlyBooks`: a part, beside a record type, added or t
 | A bill of another company is sent with a run, or a payment day after today | refused in words; that bill stays open |
 
 ## How
-- **Migration 0304** (the join renumbers it). Two tables: what was set up, in versions never changed, and one row for each (journal, month). The row and its draft are one transaction. Five functions for the runtime login; each asks the rights of the journal draft, or the gate of the other statements, again. `ledger_entry_planned` is 0273's text plus one kind of entry: a supplier payment, payable against cash and no other line. ADR-0093 and the kernel note say so.
+- **Migration 0310** (0304 on its branch). Two tables: what was set up, in versions never changed, and one row for each (journal, month). The row and its draft are one transaction. Five functions for the runtime login; each asks the rights of the journal draft, or the gate of the other statements, again. `ledger_entry_planned` is 0273's text plus one kind of entry: a supplier payment, payable against cash and no other line. ADR-0093 and the kernel note say so.
 - **The payment run is every step's own operation**, with the person's rights, its own review and its own confirmation, in `commitConfirmedSteps`. What the person reads is that very press in a rehearsal that is undone; the press compares a digest of every figure. Locks: suppliers' keys, bills and suppliers, a second read, the drafts, then the plan.
 - **Cash flow:** money is accounts of kind cash and undeposited funds. An entry's net on them goes to the kind of its other lines when all stand on one side or are of one kind.
 - **Reused:** the rule "a month is made once, by looking at what is stored" of repeating bills and its press; not its daily run. `calendar-recurrence.ts` was not needed: a month and a day are two lines, and the database works out the same day itself.
@@ -50,7 +50,7 @@ Repeats: read the drafts and lines, and create both to set up or make. Payment r
 Its release, the prompt and the approver's text are the same bytes. New, additions only: two offers, one kind in the schemas, one line of words and the kind's name in the list of `changeSet`. Nothing went or changed.
 
 ## Controls (`test/evidence/BOOKS-MONTH-1.expected-red.json`)
-22 of its own and the five `planned-*` of LEDGER-ENTRIES-1 (now on 0304): each red for the declared reason and green again. An earlier pass had shown four survivors: that worktree had loaded the code of another one.
+22 of its own and the five `planned-*` of LEDGER-ENTRIES-1 (now on 0310): each red for the declared reason and green again. An earlier pass had shown four survivors: that worktree had loaded the code of another one.
 
 ## Gates (Node 22.22.2, PostgreSQL 16 in the sandbox)
 Green: 28 PostgreSQL files (this packet's four, one of them clicked in Chromium, and its neighbours), typecheck, build, boundaries, schema, app release, lint of the changed files, manifests of all controls. All 493 unit and architecture files were run, most of them on the code of round 2 or 3; what the last changes touch was run again. Red, and red on the base too: `customization-ai-draft-slice2` 3, `fixed-asset-depreciation` 8, `learn-tour` 6 (`taxStep`), `part-pairs` 95, `steps-that-stay` 3. Red here for want of Docker or of a user who is not root: `dependency-boundaries` 17 to 19, `repository-hygiene` 9, `test-lock-observability` 8 and 20. `compile-perf-combined` ran out of its 90 s beside other runs and is green alone. `link-set-later` lists the payment run as a new door that gives a confirmation (one yes for the whole run).

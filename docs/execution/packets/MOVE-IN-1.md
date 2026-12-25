@@ -2,7 +2,7 @@
 
 Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
-From `origin/packet/BATCH-270` 50bda0f31. Critical: money and stock. Migration `0304_opening_stock.sql` (the join renumbers). No new role, permission, ledger role, account or tax rule; no reader rung. No STOP.
+From `origin/packet/BATCH-270` 50bda0f31. Critical: money and stock. Migration `0309_opening_stock.sql` (0304 on its branch). No new role, permission, ledger role, account or tax rule; no reader rung. No STOP.
 
 ## What a person sees
 - **Open bills.** The owner adds "Bring in open bills" to an invoice or bill type in Customize, and says which date is the due date (or a new field "Due date" is added). Its list then has "Open bills at the start day". Rows are typed or pasted from a spreadsheet: name, number, date, due date, amount left; one currency; the total of the old system if known. "Read the bills" checks every row and names what is wrong; nothing is entered unless the rows add up to that total. After Confirm each bill is an ordinary open record that ages, is paid and is credited like any other. The page then shows all that came in, and says whether receivables or payables hold the same on that day.
@@ -34,7 +34,7 @@ The company-rule pins moved by additions only: an empty list `openingBillsOffers
 
 ## Controls (`test/evidence/MOVE-IN-1.expected-red.json`), each red and restored here
 Stock: `mi1-opening-after-movement`, `mi1-opening-undone-late`, `mi1-opening-other-place`, `mi1-opening-closed`, `mi1-opening-cost-right`, `mi1-opening-closed-books`. Bills: `mi1-bill-twice`, `mi1-bill-old-total`, `mi1-bill-unread-yes`, `mi1-bill-other-company`, `mi1-bill-heading-guess`, `mi1-bill-spaces`, `mi1-bill-spaces-action`, `mi1-bill-void-day`, `mi1-bill-no-start`, `mi1-bill-second-page`.
-For the orchestrator to run: 24 older controls now point to 0304, where their function was stated again (COUNT-BOOKS-1, BUILDER-ISSUE-BOOKS-1, INV-BOOKS-RECEIVE, MERGE-RECORDS-1, ORDER-SHIPMENT-BOOKS-1, X22-S1B-RAILS, X9-RECEIVE-BOOKS-1).
+For the orchestrator to run: 24 older controls now point to 0309, where their function was stated again (COUNT-BOOKS-1, BUILDER-ISSUE-BOOKS-1, INV-BOOKS-RECEIVE, MERGE-RECORDS-1, ORDER-SHIPMENT-BOOKS-1, X22-S1B-RAILS, X9-RECEIVE-BOOKS-1).
 
 ## Gates (Node 22.22.2, PostgreSQL in the sandbox)
 - Typecheck, eslint and prettier on touched files, regen-shared `--check`, shard packing, boundaries, app release, expected-red validate (7,213 entries): clean. All 16 own controls red and restored.
@@ -44,7 +44,7 @@ For the orchestrator to run: 24 older controls now point to 0304, where their fu
 - NOT run: the other unit files, the 24 older controls, browser specs, GitHub CI, `check:language-coverage` (needs the run token of a full run).
 
 ## For the join
-0304 states again, from 0299: `stock_check_fresh`, `stock_books_reconcile_movements`, `stock_book_difference`, `stock_finish_difference`, `stock_difference_read`. The writer is not restated: the undo of opening stock hands it the reversed lines. The schema snapshot on the base was stale, so ours also gains functions and columns of other packets.
+0309 states again, from 0299: `stock_check_fresh`, `stock_books_reconcile_movements`, `stock_book_difference`, `stock_finish_difference`, `stock_difference_read`. The writer is not restated: the undo of opening stock hands it the reversed lines. The schema snapshot on the base was stale, so ours also gains functions and columns of other packets.
 
 ## Left out
 Tax inside an opening bill; foreign rates; closing the start day; other opening balances (bank, loans); credits and prepayments; adopting an existing record as carried. A credit note by lines cannot take a carried bill (it has no lines); one with a typed amount can.

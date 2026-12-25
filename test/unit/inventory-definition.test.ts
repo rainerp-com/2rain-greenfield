@@ -641,9 +641,9 @@ test('X9 takes precedence over every legacy command before preparation or execut
       };
     },
   } as never);
-  // Opening stock asks who waits for it, so the posting service gets the
-  // release's operations and pages too (BATCH-271). All of it is read once,
-  // when the executor is made; no press reads again before it is refused.
+  // Made once: the storage plan and the operations; and for the posting kernel
+  // the operations and the pages again, which name who holds stock
+  // (WAITING-STOCK-1). No command below reads any of them.
   assert.equal(reads, 4);
   const routes = [];
   for (const op of catalogs.operations.filter(
@@ -679,7 +679,7 @@ test('X9 takes precedence over every legacy command before preparation or execut
     'review',
     'start',
   ]);
-  assert.equal(reads, 4);
+  assert.equal(reads, 4, 'a command read the release before it was refused');
   const legacy = catalogs.operations.find((o) =>
     o.operationId.endsWith(':operation.inventory_transaction_post'),
   )!;

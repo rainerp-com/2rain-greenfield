@@ -1,6 +1,6 @@
 # LOOSE-ENDS-271 — four loose ends: time corrected on a closed job, an unseen mark-up, a clock on a finished job, shorter controls
 
-Status: BUILT (code accepted; the record finished by the joining lane of BATCH-271; full CI rides the orchestrator batch)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/LOOSE-ENDS-271` from `packet/BATCH-270` `50bda0f31`. Critical: migration 0307 (0304 on its branch; the merge guard, the clock's stage check). No new permission, role, ledger role, account, tax rule, setting or reader. Nothing posts or sends by itself.
 
@@ -26,14 +26,25 @@ Whoever clocks late work on a job at a last stage marked as finished is refused.
 - Three older tests held yesterday's answer (a clock started on a closed job): `merge-clocked-time`, `line-host`, `record-facts-linked`. They now start the clock before the closing, or expect the refusal.
 
 ## Controls (`LOOSE-ENDS-271.expected-red.json`, ten; `WHOLE-SHOPS-1`, five)
-On the joined batch, on GitHub. This lane ended before it had written down which were red here.
+Each was applied in a copy of the tree, its test run once, and the set of red tests and their words compared with what is declared; the green half is the plain run below. The repository's own runner was used only to validate all 7,207 entries, not to run them.
+- **Ten of this packet, all red as declared:** `le271-clock-on-a-finished-job`, `-clock-on-a-line-of-a-closed-job`, `-over-is-guessed`, `-first-stage-not-told`, `-merge-waits-for-ever`, `-merge-loses-billable-time`, `-review-names-no-way-out`, `-old-mark-up-read`, `-new-record-of-somebody-else`, `-new-line-of-somebody-else`. Two were first declared wrongly and corrected. `-first-stage-not-told` got a name pattern after its run.
+- **The five `ws1-`:** red as declared. Two take half a minute, three under 5 minutes here for one run (before: 33 to 41 for both halves on GitHub).
+- **The twelve that follow:** red as declared. `merge-clocked-time-lost` now names its own test, as the new tests beside it turn red with it too.
 
 ## Gates
-Run by the joining lane on trees of BATCH-271 (sandbox PostgreSQL 16, Node 22.22.2, Chromium): `clock-over` 6, `loose-ends-clicks` 1, `mark-up-unseen` 5, `merge-clocked-time` 5, `time-billing` 12, `line-host` 11, `record-facts-linked` 6, `whole-shops-bills` 2, `whole-shops-exchange` 1. None red.
+PostgreSQL 16 (en_US.UTF-8), Node 22.22.2, the machine's Chromium; on the code of round 2, passed/failed.
+- **New or changed files:** `clock-over` 7/0, `merge-clocked-time` 5/0, `role-reads-approvals` 8/0, `mark-up-unseen` 5/0, `loose-ends-clicks` 1/0 (the clicked journey), `whole-shops-bills` 2/0, `whole-shops-exchange` 1/0, `line-host` 11/0, `record-facts-linked` 6/0.
+- **Every other file that starts a clock, merges or shows such a price:** `line-host-clicks`, `-automation`, `clock-stages`, `clock-fix-clicks`, `clock-corrections`, `time-clock`, `time-billing`, `-invoice-type`, `has-now`, `-finish`, `workflow-happened-clock`, `record-facts`, `three-in-one-line-hours`, `agent-tasks`, `pairs-fix`, `role-shown-prices`, `bill-taken-drafts`, `merge-running-time`, `merge-records`, `booking-edges-holds`: 0 failed. On round 1's code only: `labour-cost`, `has-now-lists`, `bill-stages`, `time-totals`, `work-plan`, `customer-own-rate`, `role-reads`: 0 failed.
+- **Long clicked journeys:** `owner-clicks-repair`, `owner-clicks-add-boxes`, `returned-unit-repair`, `three-in-one-together`: 1/0 each. A first try beside other suites failed on this machine's memory and time limits.
+- **On the joined trees of BATCH-271:** `clock-over` 6, `loose-ends-clicks` 1, `mark-up-unseen` 5, `merge-clocked-time` 5, `time-billing` 12, `line-host` 11, `record-facts-linked` 6, `whole-shops-bills` 2, `whole-shops-exchange` 1. None red.
+- **Unit parts 1 to 5** 5,862/8, compiler 239/0, integration 477/1, walkthroughs 499/0, agent 110/0. The nine red are the base's (see "For the join"). **Architecture** 430/6: they need a real Docker or a user other than root, as in CLOCK-FIX-1.
+- `tsc`, eslint and prettier on touched files, `regen-shared --check`, shards `--check`, schema snapshot, expected-red `validate`: green.
+- **Not verified:** full CI; the two whole shops themselves; every other PostgreSQL file.
 
 ## For the join
 - PROOF-2's test "TODAY WRONG S21" (`clockAnywhere` in `proof2-repair-hours-days.ts`) turns red with this cure: expected is then done on the Draft, `timeClock.recordOver` on the Cancelled and the Closed job.
-- Red on the base already, not touched here: `merge-points-at` (`changeHistories` has no answer yet) and `part-pairs` (the pair list must be generated again).
+- Red on the base already, same words there: `merge-points-at` (`changeHistories`), `learn-tour`, `steps-that-stay` (`MODULE_STARTING_VALUE_REFUSED`), `fixed-asset-depreciation`, `customization-ai-draft-slice2`, `surface-data-binding` (goldens), and `part-pairs`: "every two parts" compared on the base too; "role.own, then step.agree" and its parent were not run there, but no line of that refusal is changed here.
+- `require_record_archivable` has an eighth reason (`timeUnapproved`): a lane that adds one takes the next place in the list.
 
 ## Limits
 - Whether a stage lets a record be approved again is read from the actions alone, not from who may press them or what guards them.
