@@ -331,7 +331,7 @@ export const BILLED_STANDS = Object.freeze({
               : bills,
           );
     const many = bills !== null && bills.length > 1;
-    return `${which.charAt(0).toUpperCase()}${which.slice(1)} ${many ? 'stand' : 'stands'} on ${linked ? 'records that link to this one' : 'this record or on what belongs to it'}, and ${many ? 'stay' : 'stays'} owed.`;
+    return `${which.charAt(0).toUpperCase()}${which.slice(1)} ${many ? 'stand' : 'stands'} on ${linked ? 'records that link to this one' : 'this record or on what belongs to it'}, and ${many ? 'stay' : 'stays'} billed.`;
   },
   restAsk: 'Why will this never be billed?',
   restWithheld: (move: string): string =>

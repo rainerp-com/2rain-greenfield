@@ -84,7 +84,7 @@ test('ordinary work goes on', { timeout: 1_200_000 }, (t) =>
           );
         assert.match(
           named ?? '',
-          /^Issued bill B-\S+ stands on records that link to this one, and stays owed\.$/u,
+          /^Issued bill B-\S+ stands on records that link to this one, and stays billed\.$/u,
         );
       },
     );
@@ -273,7 +273,7 @@ test('ordinary work goes on', { timeout: 1_200_000 }, (t) =>
         assert.deepEqual(
           await o.warned(PHASE, one.id, 'back_to_quote'),
           [
-            `Issued bill ${number} stands on this record or on what belongs to it, and stays owed.`,
+            `Issued bill ${number} stands on this record or on what belongs to it, and stays billed.`,
           ],
           'a quote again with a bill, without a word',
         );
