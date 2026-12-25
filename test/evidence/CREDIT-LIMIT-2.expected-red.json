@@ -275,7 +275,7 @@
         {
           "file": "test/postgres/credit-limit-together.test.ts",
           "name": "two at once never use the same room",
-          "expected": "nobody is let past: .*Pair 0 . goes over the credit limit"
+          "expected": "nobody is let past: .*Pair 1 . goes over the credit limit"
         },
         {
           "file": "test/postgres/credit-limit-together.test.ts",
