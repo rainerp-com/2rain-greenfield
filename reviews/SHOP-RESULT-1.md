@@ -1,6 +1,34 @@
 Verdict: REVISE
-e50c0729d41e2f52279999ec34c1e255df66c905
+462cd0959c1f235ec63834f11eceae0cda8c275b
 
+# Round 2 (design at 462cd0959, by reading only)
+All thirteen holes have an answer with an amount or a named refusal. **H1, H2, H4, H5, H9, H10, H11 and the report are closed.** I worked the sums again: the January table (688.00), the rent with tax, two to one over 12 months, and 6:6:2 over 14 months all come out as written. **Four answers are not right yet (R1 to R4), three are not finished (R5 to R7).** Each needs a sentence or two, no new design. After that no third full read is needed: check these seven lines.
+
+**Money**
+- **R1 (H3, H8). A change can be undone after its cost has moved on.** Freight 100.00 on South, changed to North, spread over the goods: North 0.00, South 0.00. Now the change is undone: North −100.00, South +100.00. The design stops a new change there, but not the undo of the old one. *Answer:* the undo of a change is refused while a later cost, a finish or a part return stands on it; that one is undone first. Test both orders.
+- **R2 (H8). Part returns are told in two ways.** "Changed later" says goods that come back in part keep the first shop; H8 says "a part return asks for itself", as one of the undos that stop. With the first, 400.00 changed from South to North and 4 of 10 back gives North 400.00, South −160.00. *Answer:* the part return reads the mark now in force, as H3 does: North 240.00, South 0.00. No refusal at the counter, no second change to offer. R1 then covers the undo.
+- **R3 (H8). "One check in the writer where an entry names its original" misses three undos.** The bank line (0199:703), between two companies (0185:156, called by 0189:189) and the deposit write kind `manual` with *no* original, and the writer refuses an original for that kind (0272:146). Example: a bank fee of 12.00, North changed to South, then undone: North −12.00, South +12.00. *Answer:* the bank undo and the undo between companies ask by themselves, like the part return; the deposit has no such line. Name them in H8, one test each.
+
+**The lock**
+- **R4 (H7). "Editing or archiving refuses nobody" is not true for every edit.** `FOR KEY SHARE` goes together with an archive and a plain edit (`FOR NO KEY UPDATE`), but `loadRawRecord` locks with `FOR UPDATE` (`module-runtime-interpreter.ts:20669`), and an edit uses it when it changes an address (:3318) or when a rule or starting value runs on the record (:5919, :6571, :7025). A shop has an address. Example: somebody saves North's new address and a posting of 50.00 is refused in that moment. My first answer had the same gap. *Answer:* a derived or copied mark takes no lock at all. Records are never removed (the application holds no right to delete, `module-storage-materializer.ts:2443`) and a stored set cannot change. Only a chosen mark keeps `FOR KEY SHARE NOWAIT`. Test with an open edit of the *address*, not the name.
+
+**To finish**
+- **R5 (join). `JOB-MARK-1` is missing from the start line.** It restates `ledger_write_entry`, `open_item_post_scheduled_plan`, `ledger_recognition_plan`, the run and `platform.open_item_post`, adds the job to the schedule, and lets the database prove a *copied* mark. That is the ground of H5 and H6. *Answer:* wait for it as for T4A, T5 and T7A, and widen its column and its proof to all marks, no second one beside them.
+- **R6 (H6). How does the writer know a mark is derived?** The writer refuses unknown keys, and a flag from the application would be a way round the reading right. *Answer:* the database works it out, as JOB-MARK-1 does for a copy: derived means that the saved record or line names it. Also say that a shop saved in a field of the bill is *derived*; *chosen* is only what is typed at the press itself (a bank fee, a part of a shared line) or in a journal.
+- **R7 (H12). The old version of the rule is not at hand.** The step reads the rule from the active release (`posting_rule_step`, 0210:339) and the entry keeps only a version number. *Answer:* where the versions differ, compare without the kinds that no line of the posted entry bears. The record posted at 90.00 can be edited; a changed amount is still refused.
+
+**Small**
+- H13: the compiler cannot see ledger lines, so "it counts while a line bears it" is asked where the change is approved, or a kind taken off simply always counts. The second is smaller.
+- Until slice 3 a credit on a spread invoice stands on South with −600.00 while its months give +500.00 back under "Not marked". The line "months … not divided yet" must hold that +500.00 too.
+- H10 matters only with a shared line: build it with slice 4, or build 4 before 3.
+
+**Does it need the owner?** Only question 1, and it is shut: slice 6 waits, and nothing of it is in slices 1 to 5. Say once that no tick and no text of it appears before the answer. The rest needs no new right or account: the change uses the right to post journals and to read both shops. Questions 2 to 5 are honestly marked as the orchestrator's. The new sentence in the kernel note is a matter for the full review.
+**RULE J:** kept. No refusal rests on a guess; a record that names no shop goes to "Not marked" and stops nobody.
+
+**Is slice 1 small enough?** As 1a and 1b, yes, two lanes one after the other. 1a restates about six functions, once each, after JOB-MARK-1 has done the copy proof. Keep it so: the link "a place gives the mark" goes to slice 2, where it is first used; H4 is only the walking test for void and credit there, since its two writers come in slices 2 and 3. If 1a still grows, cut off the journals first: they touch `ledger_manual_plan` alone.
+Not verified: locks under load, times, the 20,000 schedules of H10 (I ran only the two in the text).
+
+# Round 1 (REVISE at e50c0729d)
 Design read of `docs/execution/packets/SHOP-RESULT-1.md`, base `packet/BATCH-270` b07ff7aaa. By reading only: no test, no timing, no database was run. Migrations are named by number and line at that base. Amounts are invented.
 Way 1 (a second mark beside the job, on the same set) is the right way. The design is not ready: three holes give wrong money per shop or in stock (H1, H2, H3), two more writers have the undo trap (H4), and three rules contradict the kernel (H5, H6, H8).
 
