@@ -10,6 +10,21 @@ const id = z
   );
 const label = z.string().trim().min(1).max(80);
 const field = z.strictObject({ fieldId: id, label });
+// PAPERS-LINKED-1: a table of records that link here, or stand under one.
+const linkedRows = {
+  queryId: id,
+  relationId: id,
+  columns: z.array(field).min(1).max(6),
+  order: z
+    .strictObject({
+      fieldId: id,
+      direction: z.enum(['ascending', 'descending']),
+    })
+    .optional(),
+  // The stages, by state ID, whose records the company leaves out. None named:
+  // every record is printed, with its stage beside it.
+  leaveOut: z.array(id).min(1).max(24).optional(),
+};
 export const DocumentTemplateRevisionSchema = z.strictObject({
   schemaVersion: z.literal('v6'),
   templateId: id,
@@ -81,6 +96,15 @@ export const DocumentTemplateRevisionSchema = z.strictObject({
           parentRelationId: id,
           currencyFieldId: id.nullable(),
           columns: z.array(field).min(1).max(6),
+        }),
+        // PAPERS-LINKED-1: a figure the record's own read works out.
+        field.extend({ kind: z.literal('worked') }),
+        z.strictObject({
+          kind: z.literal('linkedTable'),
+          label,
+          ...linkedRows,
+          sum: field.optional(),
+          lines: z.strictObject(linkedRows).optional(),
         }),
       ]),
     )
@@ -163,6 +187,18 @@ export type CustomerLinkDefinition = z.infer<
   typeof CustomerLinkDefinitionSchema
 >;
 
+/**
+ * The right to show one field to a customer; `customer_disclose_permission`
+ * (0318) says the same. A record's stage has an ID of its own kind.
+ */
+export const customerDisclosePermission = (fieldId: string): string =>
+  fieldId
+    .replace(
+      ':derived_state_field.',
+      ':permission.customer_disclose_derived_state_field.',
+    )
+    .replace(':field.', ':permission.customer_disclose_');
+
 export function templateFieldIds(revision: DocumentTemplateRevision): string[] {
   return [
     ...new Set(
@@ -170,14 +206,18 @@ export function templateFieldIds(revision: DocumentTemplateRevision): string[] {
         revision.identityFieldId,
         revision.currencyFieldId,
         ...revision.layout.flatMap((block) =>
-          block.kind === 'field'
+          block.kind === 'field' || block.kind === 'worked'
             ? [block.fieldId]
-            : block.kind === 'table'
-              ? [
-                  block.currencyFieldId,
-                  ...block.columns.map((column) => column.fieldId),
-                ]
-              : [],
+            : block.kind === 'linkedTable'
+              ? [...block.columns, ...(block.lines?.columns ?? [])].map(
+                  (column) => column.fieldId,
+                )
+              : block.kind === 'table'
+                ? [
+                    block.currencyFieldId,
+                    ...block.columns.map((column) => column.fieldId),
+                  ]
+                : [],
         ),
       ].filter((fieldId): fieldId is string => fieldId !== null),
     ),

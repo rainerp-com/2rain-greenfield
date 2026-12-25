@@ -140,6 +140,7 @@ export const reachabilityProducers = [
     'test/unit/declare-ordered-cost-customize.test.ts',
     'test/unit/declare-cost-plan-customize.test.ts',
     'test/unit/first-page-customize.test.ts',
+    'test/unit/linked-paper.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-1.test.ts',

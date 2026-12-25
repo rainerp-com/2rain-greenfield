@@ -1,3 +1,9 @@
+import {
+  printsLinkedRecords,
+  stagesOf,
+  type PaperDefinition,
+} from '../../canonical-model/src/linked-paper.js';
+import { partlySeenFigures } from './linked-paper-words.js';
 import { staysOpenForDays } from '../../canonical-model/src/documents.js';
 import { documentTaxLineMakers } from './apply/document-tax.js';
 import { compiledApprovalAmount } from '../../canonical-model/src/approval-amount.js';
@@ -473,6 +479,14 @@ function taxLineCodes(within: DiffDefinition, to: DiffDefinition) {
   );
 }
 
+const paperStages = (definition: DiffDefinition, entityId: string) =>
+  stagesOf(
+    {
+      stateMachines: definition.stateMachines ?? [],
+    } as unknown as PaperDefinition,
+    entityId,
+  );
+
 export function renderReleaseDiff(input: {
   readonly diff: ReleaseDiffEnvelope;
   readonly from: DiffDefinition;
@@ -942,11 +956,29 @@ export function renderReleaseDiff(input: {
   const fieldLabel = (definition: DiffDefinition, fieldId: string) =>
     String(
       definition.fields.find((field) => field.fieldId === fieldId)?.label ??
+        // PAPERS-LINKED-1: a paper and its link may show a figure.
+        [
+          definition.rollups,
+          definition.derivedTotals,
+          definition.calculatedDisplayFields as readonly Json[] | undefined,
+        ]
+          .flatMap((all) => all ?? [])
+          .find((figure) => figure.fieldId === fieldId)?.label ??
         fieldId,
     );
   // BATCH-254: two printed fields with one name are told apart by the record
   // type they are on, so "exactly these fields" says which.
   // Two on one record type are told apart by the end of the field's own ID.
+  // PAPERS-LINKED-1: the stage a paper prints beside a linked record is a field
+  // nobody named, so a link says of which records it is.
+  const stageLabel = (definition: DiffDefinition, fieldId: string) => {
+    const machine = definition.stateMachines?.find(
+      (one) => (one.stateField as Json | undefined)?.fieldId === fieldId,
+    );
+    return machine
+      ? `Stage of ${entityLabel(definition, String((machine.entity as Json).targetId))}`
+      : undefined;
+  };
   const printedLabels = (
     definition: DiffDefinition,
     ids: readonly string[],
@@ -958,7 +990,7 @@ export function renderReleaseDiff(input: {
           : name,
       );
     const typed = apart(
-      ids.map((id) => fieldLabel(definition, id)),
+      ids.map((id) => stageLabel(definition, id) ?? fieldLabel(definition, id)),
       (id) => {
         const owner = definition.fields.find((field) => field.fieldId === id)
           ?.entity as Json | undefined;
@@ -1514,6 +1546,10 @@ export function renderReleaseDiff(input: {
           ? ` Checks currency using ${revision.currencyFieldId}.`
           : ''),
     );
+    if (printsLinkedRecords(revision))
+      lines.push(
+        'Reads linked records with the rights of the person who makes the paper. What that person may not see is named to them first and left out only when they agree. A paper already made does not change when those records do. A customer can no longer sign or answer it once something printed or added up on it has changed. After the signature the linked records can still be changed, unless “What was agreed stays” is set for them. A paper with parts left out is for use inside the company: it cannot be sent or signed.',
+      );
     for (const block of revision.layout) {
       if (block.kind === 'table') {
         lines.push(
@@ -1526,11 +1562,67 @@ export function renderReleaseDiff(input: {
         lines.push(
           `Shows “${block.label}” from ${block.fieldId} through ${revision.headerQueryId}.`,
         );
+      } else if (block.kind === 'worked') {
+        lines.push(
+          `Shows “${block.label}”, the figure “${fieldLabel(to, block.fieldId)}” (${block.fieldId}) that ${entityLabel(to, revision.entityId)} works out when it is read.`,
+        );
+      } else if (block.kind === 'linkedTable') {
+        const typeOf = (queryId: string) =>
+          entityLabel(
+            to,
+            String(
+              (
+                to.queries?.find((query) => query.queryId === queryId)
+                  ?.sourceEntity as Json | undefined
+              )?.targetId ?? queryId,
+            ),
+          );
+        const stagesOfList = (queryId: string) =>
+          paperStages(
+            to,
+            String(
+              (
+                to.queries?.find((query) => query.queryId === queryId)
+                  ?.sourceEntity as Json | undefined
+              )?.targetId ?? '',
+            ),
+          );
+        const shown = ({
+          queryId,
+          columns,
+          order,
+          leaveOut,
+        }: Pick<
+          typeof block,
+          'queryId' | 'columns' | 'order' | 'leaveOut'
+        >) => {
+          const stages = stagesOfList(queryId);
+          const names = (leaveOut ?? []).map(
+            (id) =>
+              `“${stages?.states.find(({ stateId }) => stateId === id)?.label ?? id}”`,
+          );
+          return `${columns.map(({ label, fieldId }) => `“${label}” (${fieldId})`).join(', ')}${order ? `, in order of “${fieldLabel(to, order.fieldId)}”${order.direction === 'descending' ? ', highest or latest first' : ''}` : ''}${
+            names.length
+              ? `, without those in stage ${names.join(' or ')}`
+              : stages
+                ? `, in every stage${stages.cancels ? ', cancelled ones too' : ''}, each with its stage beside it`
+                : ''
+          }`;
+        };
+        lines.push(
+          `Shows table “${block.label}”: every record of ${typeOf(block.queryId)} that links here through ${block.relationId}, with ${shown(block)}.${block.sum ? ` Its last row adds up “${fieldLabel(to, block.sum.fieldId)}” as “${block.sum.label}”.` : ''}`,
+          ...(block.lines
+            ? [
+                `Under each of them it shows ${typeOf(block.lines.queryId)} through ${block.lines.relationId}, with ${shown(block.lines)}.`,
+              ]
+            : []),
+        );
       } else {
         lines.push(`Shows ${block.kind} “${block.text}”.`);
       }
     }
   }
+  lines.push(...partlySeenFigures(from, to));
   for (const [templateId, revision] of beforeTemplates) {
     if (!afterTemplates.has(templateId))
       lines.push(

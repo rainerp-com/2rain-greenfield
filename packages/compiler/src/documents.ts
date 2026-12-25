@@ -1,3 +1,4 @@
+import { paperFieldIds } from '../../canonical-model/src/linked-paper.js';
 import {
   mergedSteps,
   stepsOfMove,
@@ -112,6 +113,7 @@ export function compileDocuments(
         r.templateId === purpose.templateId,
     );
     const selected = [...purpose.disclosedFieldIds].sort();
+    const printed = template ? paperFieldIds(definition, template) : [];
     if (
       recipientInvalid ||
       !template ||
@@ -123,12 +125,20 @@ export function compileDocuments(
       !definition.queries.some(
         (q) => q.queryId === template.headerQueryId && q.legalEntityScope,
       ) ||
-      JSON.stringify(templateFieldIds(template)) !== JSON.stringify(selected)
+      templateFieldIds(template).some((id) => !selected.includes(id)) ||
+      selected.some((id) => !printed.includes(id)) ||
+      new Set(selected).size !== selected.length
     )
       return {
         subjectId: link.definitionId,
         message:
           'A customer link needs a unique ID, a company record, a stored relation explicitly designated for a contact and every field of its active publication.',
+      };
+    // PAPERS-LINKED-1: a stage was never chosen as a column, so say where it is.
+    if (printed.length !== selected.length)
+      return {
+        subjectId: link.definitionId,
+        message: `The paper “${template.label}” prints the stage beside each record of a linked table, and “${link.label}” does not say so. Take the link off and add it again, or choose in the paper which stages are left out.`,
       };
     if (link.purpose.kind === 'sign') {
       const refusal = signLinkRefusal(fields, link);

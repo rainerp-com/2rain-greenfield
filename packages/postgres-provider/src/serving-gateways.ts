@@ -1,3 +1,4 @@
+import { customerDisclosePermission } from '../../canonical-model/src/document-template-schema.js';
 import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import {
   fieldsHiddenFromRoles,
@@ -1637,10 +1638,7 @@ export function releasePolicyBindings(
             (resourceId) => ({
               action: 'disclose',
               resourceId,
-              permissionId: resourceId.replace(
-                ':field.',
-                ':permission.customer_disclose_',
-              ),
+              permissionId: customerDisclosePermission(resourceId),
             }),
           ),
         ]
