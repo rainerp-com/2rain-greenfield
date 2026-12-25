@@ -5,10 +5,11 @@ import type { RequestRuntimeView } from '../../../packages/runtime/src/request-r
 import {
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_REQUEST_VERSION,
+  type SemanticOperationGateway,
+  type SemanticOperationMediationAuthority,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
-import { escapeHtml } from './html.js';
 import { plainRefusalSentence } from './plain-refusals.js';
-import type { SurfaceRuntimeGateways } from './surface-runtime.js';
+import type { OrderedForGateway } from './ordered-for.js';
 
 /**
  * TAKEN-LINE-1 (d): what is still on order for a record that a move is about to
@@ -22,10 +23,17 @@ export const STILL_TO_COME = 'stillToCome';
 /** What the page showed, so a yes is to that and to nothing newer. */
 export const STILL_TO_COME_SEEN = 'stillToComeSeen';
 
-type Gateways = Pick<
-  SurfaceRuntimeGateways,
-  'operationGateway' | 'operationMediation' | 'orderedFor'
->;
+interface Gateways {
+  readonly operationGateway: Pick<
+    SemanticOperationGateway,
+    'invoke' | 'previewTaskEligibility'
+  >;
+  readonly operationMediation: Pick<
+    SemanticOperationMediationAuthority,
+    'issueInvocation' | 'issueOrdinaryGrant'
+  >;
+  readonly orderedFor?: Pick<OrderedForGateway, 'endsWith'> | undefined;
+}
 type Line = OrderedAtEnd['lines'][number];
 interface Way {
   readonly line: Line;
@@ -101,36 +109,52 @@ const read = async (
         .catch(() => null)) ?? null)
     : null;
 
-/** The question on the confirmation; empty when nothing is still to come. */
-export async function stillToComeFields(
+/** The question on the confirmation, in words; the registry draws it. */
+export interface StillToComeQuestion {
+  readonly choice: {
+    readonly keep: string;
+    readonly off: string;
+    /** What stays as it was typed on the order line; null when nothing does. */
+    readonly typed: string | null;
+    readonly seen: string;
+  } | null;
+  /** What stays on its order whatever is chosen, and why. */
+  readonly stays: readonly string[];
+}
+
+/** Null when nothing is still to come. */
+export async function stillToComeQuestion(
   view: RequestRuntimeView,
   gateways: Gateways,
   move: Parameters<typeof read>[2],
-): Promise<string> {
+): Promise<StillToComeQuestion | null> {
   const atEnd = await read(view, gateways, move);
-  if (!atEnd) return '';
+  if (!atEnd) return null;
   const ways = await waysOf(view, gateways, move.company!, atEnd);
-  const can = ways.filter(({ why }) => why === null);
-  const stays = ways
-    .filter(({ why }) => why !== null)
-    .map(
-      ({ line, why }) =>
-        `<p>${escapeHtml(`${place(line)} stays on the order: ${why!}`)}</p>`,
-    )
-    .join('');
-  if (!can.length) return `<section data-still-to-come>${stays}</section>`;
+  const can = ways.filter(({ why }) => why === null).map(({ line }) => line);
   const off = can
-    .map(({ line }) =>
+    .map((line) =>
       line.received === '0'
         ? `${place(line)} is removed`
         : `${place(line)} goes from ${count(line, line.ordered)} to ${count(line, line.received)}`,
     )
     .join('; ');
-  return `<fieldset data-still-to-come><legend>What is still on order</legend><label><input type="radio" name="${STILL_TO_COME}" value="keep" checked> Keep it on the order. What arrives is free stock.</label><label><input type="radio" name="${STILL_TO_COME}" value="off"> ${escapeHtml(`Take it off the order: ${off}.`)}</label>${
-    atEnd.typedMoney && can.some(({ line }) => line.received !== '0')
-      ? '<p>A price or an amount typed on that order line stays as it is. Check it on the order.</p>'
-      : ''
-  }${stays}<input type="hidden" name="${STILL_TO_COME_SEEN}" value="${escapeHtml(can.map(({ line }) => seenOf(line)).join(' '))}"></fieldset>`;
+  return {
+    choice: can.length
+      ? {
+          keep: 'Keep it on the order. What arrives is free stock.',
+          off: `Take it off the order: ${off}.`,
+          typed:
+            atEnd.typedMoney && can.some((line) => line.received !== '0')
+              ? 'A price or an amount typed on that order line stays as it is. Check it on the order.'
+              : null,
+          seen: can.map(seenOf).join(' '),
+        }
+      : null,
+    stays: ways.flatMap(({ line, why }) =>
+      why === null ? [] : [`${place(line)} stays on the order: ${why}`],
+    ),
+  };
 }
 
 /** After the move: the lines the person chose to take off, and what became of

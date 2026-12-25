@@ -115,6 +115,11 @@ import {
   supplyWords,
 } from './ordered-for.js';
 import {
+  STILL_TO_COME,
+  STILL_TO_COME_SEEN,
+  type StillToComeQuestion,
+} from './still-to-come.js';
+import {
   linePositionWords,
   returnCreditWords,
   slipPositionWords,
@@ -549,6 +554,19 @@ export interface StaffChargeTarget extends StaffLineReference {
 }
 
 // A choice must identify one readable type in both the picker and the decision.
+/** TAKEN-LINE-1: what is still on order, asked beside Confirm of a move that
+ * ends the record. Keeping it is chosen beforehand. */
+export function renderStillToCome(
+  question: StillToComeQuestion | null,
+): string {
+  if (!question) return '';
+  const { choice, stays } = question;
+  const kept = stays.map((line) => `<p>${escapeHtml(line)}</p>`).join('');
+  return choice
+    ? `<fieldset data-still-to-come><legend>What is still on order</legend><label><input type="radio" name="${STILL_TO_COME}" value="keep" checked> ${escapeHtml(choice.keep)}</label><label><input type="radio" name="${STILL_TO_COME}" value="off"> ${escapeHtml(choice.off)}</label>${choice.typed ? `<p>${escapeHtml(choice.typed)}</p>` : ''}${kept}<input type="hidden" name="${STILL_TO_COME_SEEN}" value="${escapeHtml(choice.seen)}"></fieldset>`
+    : `<section data-still-to-come>${kept}</section>`;
+}
+
 export function staffChargeOptions(
   deliveries: readonly StaffChargeTarget[] = [],
   accounts: readonly StaffLineReference[] = [],

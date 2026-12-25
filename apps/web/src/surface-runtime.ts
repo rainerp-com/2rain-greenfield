@@ -85,7 +85,7 @@ import { moveUnbilledWarning } from './move-unbilled-warning.js';
 import {
   STILL_TO_COME,
   STILL_TO_COME_SEEN,
-  stillToComeFields,
+  stillToComeQuestion,
   takeOffOrders,
 } from './still-to-come.js';
 import { isDeepStrictEqual } from 'node:util';
@@ -550,6 +550,7 @@ import {
   type SurfaceRelationPickerOption,
   type SurfaceRelationPickerState,
   formFieldLabels,
+  renderStillToCome,
   type ListTotals,
 } from './component-registry.js';
 import type { FormFillTargetResolver } from './form-fill.js';
@@ -9469,6 +9470,10 @@ async function submitSurfaceRuntimeIntentInContext(
       new URL(requestUrl, 'http://surface-runtime.local'),
     )[0],
   });
+  const stillToComeFields = async (operationId: string) =>
+    renderStillToCome(
+      await stillToComeQuestion(view, gateways, ending(operationId)),
+    );
   // SUPPLIER-RETURN-1: what a step's own review has to say before it is
   // confirmed from the record's page.
   const operationNotice = async (operationId: string) => {
@@ -9503,7 +9508,7 @@ async function submitSurfaceRuntimeIntentInContext(
         context,
         submission,
         heldWarning,
-        (operationId) => stillToComeFields(view, gateways, ending(operationId)),
+        stillToComeFields,
       );
       if ('html' in task)
         return {
@@ -10515,11 +10520,7 @@ async function submitSurfaceRuntimeIntentInContext(
           drafts.html() +
           stepFiguresHtml(actionLines, stepNameOf, reviewPairs),
         (asked ? statedTimeFields(asked) : '') +
-          (await stillToComeFields(
-            view,
-            gateways,
-            ending(operation.operationId),
-          )),
+          (await stillToComeFields(operation.operationId)),
       );
     } catch {
       return operationDiagnostic('OPERATION_PERMISSION_DENIED', 403);
@@ -10715,11 +10716,7 @@ async function submitSurfaceRuntimeIntentInContext(
             : await operationNotice(operation.operationId),
         '',
         operation.transition
-          ? await stillToComeFields(
-              view,
-              gateways,
-              ending(operation.operationId),
-            )
+          ? await stillToComeFields(operation.operationId)
           : '',
       );
     } catch {
