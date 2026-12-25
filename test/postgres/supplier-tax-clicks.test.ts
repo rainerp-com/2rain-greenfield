@@ -1,4 +1,4 @@
-// postgres-suite: postgres-497 (estimate 200 s)
+// postgres-suite: postgres-497 (estimate 600 s)
 /**
  * SALES-TAX-T7A clicked in a real browser: the owner of a business that buys
  * goods turns sales tax on for supplier bills and gives the journal its tax
