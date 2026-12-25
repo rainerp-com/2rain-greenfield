@@ -1,6 +1,6 @@
 # BILLED-STANDS-1: work that is billed is not cancelled, turned back or billed past its price
 
-Status: BUILDING (code final, round 4; controls and gates running)
+Status: BUILDING (code final, round 5; controls and gates running)
 CI tier: pending full
 Branch `packet/BILLED-STANDS-1` from `packet/BATCH-270` at 50bda0f31. Money: Critical. No migration, permission, role, grant, ledger account, tax rule, option, change kind or dependency.
 
@@ -24,6 +24,7 @@ Page, list, board, assistant, workflow, import and a step pass `prepareMutationO
 
 ## Work that is live today and can now be stopped
 - Cancel, or back to the first stage out of unfinished work, with an issued bill: void it, or credit each of its lines in full. **A credit that names no line lets nothing go**; the words offer credit only where the application credits by line. Such a credit has to be taken off before the void.
+- Closing a job with one agreed line billed and another at nothing (150.00 and 32.00) asks on the page, and is refused on a board, by a step and by an automation. Of a record that belongs to it, such a line counts only in a stage that a button of the agreed price names or that is marked Success: an extra that waits or was declined is not asked for.
 - **A deposit or cancellation fee the shop keeps:** credit the bill, cancel, then bill the fee by hand; or bill the fee on a record of its own.
 - A draft of a job that was cancelled is no longer issued. Before, Issue said "only if the customer still owes it". Issue it first, or bill by hand. Four subtests of `bill-stages` and one of `taken-stages` say the new rule.
 - Cancelling the last work order of a billed section: make the new one first.

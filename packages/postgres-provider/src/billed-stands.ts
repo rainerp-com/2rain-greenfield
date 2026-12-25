@@ -458,7 +458,8 @@ const creditsLines = (view: View, lines: readonly BilledLine[]): boolean => {
  * What of the agreed prices of these records is not billed, line by line: of
  * each that is billed in part and stands, and each of which nothing is issued.
  * The latter count on `whole`, the record that is moved, and on one whose stage
- * is billed or finished: an offer that nobody took up is owed by nobody.
+ * the design says was taken up: a button of the agreed price names it, or it is
+ * marked Success. An offer that waits or was declined is owed by nobody.
  */
 async function restOf(
   scope: StandsScope,
@@ -542,8 +543,9 @@ async function restOf(
             (!!book &&
               state !== null &&
               !isCancelled(book, state) &&
-              (book.agreed.some((at) => !at || at.includes(state)) ||
-                isFinished(book, state)))),
+              !book.means(state, 'blocked') &&
+              (book.agreed.some((at) => at?.includes(state)) ||
+                book.means(state, 'success')))),
       );
       if (!open.length) continue;
       // One billed whole, from before it was billed in shares, is billed.

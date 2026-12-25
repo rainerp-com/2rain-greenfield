@@ -444,6 +444,23 @@
       ]
     },
     {
+      "name": "bst-declined-asked-for",
+      "claim": "Work that is live today goes on: an extra that waits or was declined is owed by nobody, so a project billed in full, 10,000.00, closes without a question about 700.00.",
+      "file": "packages/postgres-provider/src/billed-stands.ts",
+      "original": "              !book.means(state, 'blocked') &&\n              (book.agreed.some((at) => at?.includes(state)) ||\n                book.means(state, 'success')))),\n",
+      "replacement": "              book.stateFieldId !== '')),\n",
+      "test": {
+        "files": ["test/postgres/billed-stands.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/billed-stands.test.ts",
+          "name": "an extra the customer declined is not asked for at the end",
+          "expected": "a waiting offer is asked for"
+        }
+      ]
+    },
+    {
       "name": "bst-other-bills-asked-for",
       "claim": "Rights: closing at 40 % asks only for the bills that hold these shares, not for those of suppliers.",
       "file": "packages/postgres-provider/src/billed-stands.ts",

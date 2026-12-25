@@ -154,6 +154,45 @@ test('work that is billed stands', { timeout: 1_200_000 }, (t) =>
     );
 
     await t.test(
+      'an extra the customer declined is not asked for at the end',
+      async () => {
+        const deal = await o.deal('Whole', [
+          { name: 'North', agreed: '8000' },
+          { name: 'South', agreed: '2000' },
+        ]);
+        await o.move(DEAL, deal.id, 'agree');
+        const extra = await o.section(deal.id, {
+          name: 'Whole Extra',
+          agreed: '700',
+        });
+        await o.move(SECTION, extra.id, 'ask');
+        const openAt = async () => {
+          const asked = await o.rest(DEAL, deal.id, 'close');
+          return asked.status === 'open'
+            ? asked.lines.map((one) => `${one.left} of ${one.name}`)
+            : asked.status;
+        };
+        for (const one of deal.sections) {
+          await o.startByHand(deal.id, one.id);
+          await billed(one, '100');
+          await o.move(SECTION, one.id, 'finish');
+          await o.move(SECTION, one.id, 'all_billed');
+        }
+        assert.equal(await openAt(), 'none', 'a waiting offer is asked for');
+        await o.edit(SECTION, extra.id, { answer: 'Yes, by phone' });
+        await o.move(SECTION, extra.id, 'approve');
+        assert.deepEqual(
+          await openAt(),
+          ['CAD 700.00 of Whole Extra'],
+          'an approved extra that was never billed is not named',
+        );
+        await o.move(SECTION, extra.id, 'drop');
+        assert.equal(await openAt(), 'none', 'a declined extra is asked for');
+        assert.equal(await refused(o.move(DEAL, deal.id, 'close')), 'done');
+      },
+    );
+
+    await t.test(
       'and not even when no rule of the owner stops it',
       async () => {
         const deal = await o.deal('Bare', ONE);
