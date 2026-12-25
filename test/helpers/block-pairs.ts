@@ -185,6 +185,7 @@ export const BLOCKS = {
       'addMetricCard',
       'declareChangeHistory',
       'declareBudget',
+      'declareMonthlyBooks',
     ],
     engines: [],
   },
