@@ -12,32 +12,55 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { COMPANY } from '../agent/agent-world.js';
-import { STANDS_STEPS } from '../helpers/billed-stands-fixture.js';
+import { CREDIT, STANDS_STEPS } from '../helpers/billed-stands-fixture.js';
 import { standsWorld } from '../helpers/billed-stands-world.js';
 import { billAgain, letGo } from '../helpers/let-go.js';
-import { N, entity } from '../helpers/proof-names.js';
+import { N, entity, field } from '../helpers/proof-names.js';
 import { withJobMonths } from '../helpers/job-months-world.js';
-import { BILL, DEAL, HELD } from '../helpers/proof2-make-contract.js';
+import { BILL, DEAL, HELD, SECTION } from '../helpers/proof2-make-contract.js';
 import { day, refused } from '../helpers/proof2-make-deal.js';
 import { withMakeWorld } from '../helpers/proof2-make-open.js';
 import { taxCatalog } from '../helpers/sales-tax-world.js';
+import { supplierTaxes, TAX_A, TAX_B } from '../helpers/supplier-tax-world.js';
 import { taxRules } from '../helpers/tax-rules-world.js';
+import { set } from '../helpers/three-in-one-setup.js';
 
 const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
 const TAXED_STEPS = [
   ...STANDS_STEPS,
   {
-    name: 'Tax on bills, its code named by the rules',
+    name: 'A section says where it is made',
+    draft: () => ({
+      kind: 'addField',
+      entity: entity(SECTION),
+      field: { label: 'Made at', type: 'text' },
+    }),
+  },
+  {
+    name: 'Tax on bills and their credits',
+    draft: () =>
+      set(
+        [BILL, CREDIT].map((type) => ({
+          kind: 'declareDocumentTax',
+          schemaVersion: 'v6',
+          entity: entity(type),
+        })),
+      ),
+  },
+  {
+    name: 'The rules name the code of a section',
     draft: () => ({
       kind: 'declareDocumentTax',
       schemaVersion: 'v6',
       entity: entity(BILL),
-      rules: { places: [] },
+      rules: {
+        places: [
+          { entity: entity(SECTION), field: field(`${SECTION}_made_at`) },
+        ],
+      },
       lineCodes: [
         {
-          maker: JSON.stringify([
-            `${N}operation.custom_sections_bill_generate`,
-          ]),
+          maker: JSON.stringify([`${N}operation.${SECTION}_bill_generate`]),
           kind: 'Work',
         },
       ],
@@ -77,8 +100,9 @@ test(
         ['1000.00', '40.00'],
       ];
       const deal = await o.deal('Taxed', [{ name: 'All', agreed: '1000' }]);
-      await o.move(DEAL, deal.id, 'agree');
       const [one] = deal.sections;
+      await o.edit(SECTION, one!.id, { made_at: 'Place 1' });
+      await o.move(DEAL, deal.id, 'agree');
       await o.startByHand(deal.id, one!.id);
 
       await t.test(
@@ -156,11 +180,22 @@ test(
       'invoice',
       async (w) => {
         const owner = await w.company();
+        const [tenant, environment] = w.scope as [string, string];
+        const taxes = await supplierTaxes(w.pool, [tenant, environment, owner]);
+        await taxes.account('2100', [TAX_A], 'tax_payable');
+        await taxes.account('2110', [TAX_B], 'tax_payable');
         const J = await w.job(owner, 'Hire 12');
         const invoice = await w.document('fee_note', owner, '2025-01-01', [
-          { amount: '900', from: '2025-01-01', months: 3, job: J },
+          {
+            amount: '900',
+            from: '2025-01-01',
+            months: 3,
+            job: J,
+            code: 'BOTH',
+          },
         ]);
-        await invoice.issue('900');
+        // 900.00, tax A 90.00 and tax B 36.00.
+        await invoice.issue('1026');
         await w.runAll(owner, 1);
         // Typed by hand: no button would bring this line back.
         assert.match(
