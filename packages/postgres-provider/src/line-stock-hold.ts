@@ -2098,6 +2098,9 @@ export async function freeOnShelves(
   );
 }
 
+/** The reason of a hold that a person let go on its own page. */
+export const LET_GO = 'Let go before it was taken';
+
 /** What the reservation's own Release may do with a record's hold. */
 export type LetGo =
   /** A hold no move of its record places: a person may let it go. */
@@ -2124,8 +2127,7 @@ export async function lineStockHoldLetGo(
         WHERE ${storage.id(host)}::text = $1 AND ${storage.company(host)} = $2::uuid`,
       [hostId, company],
     );
-    if (rowCount === 1)
-      return { allowed: true, reason: 'Let go before it was taken' };
+    if (rowCount === 1) return { allowed: true, reason: LET_GO };
   }
   return { allowed: false };
 }

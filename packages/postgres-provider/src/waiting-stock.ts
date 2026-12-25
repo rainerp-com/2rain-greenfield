@@ -31,6 +31,7 @@ import {
   givenFrom,
   holdColumns,
   insertHold,
+  LET_GO,
   lineStockHoldIdentityKey,
   linesWait,
   lockWaitingHosts,
@@ -161,11 +162,35 @@ async function waitingSince(
   return new Map(rows.map(({ line, since }) => [line, since]));
 }
 
+/** Of these lines, those a hold of which a person let go once. */
+async function letGoByHand(
+  { client, target, scope, company }: FreeingAt,
+  facts: readonly SupplyFact[],
+): Promise<ReadonlySet<string>> {
+  const cols = holdColumns(target)!;
+  const { rows } = await client.query<{ line: string }>(
+    `SELECT DISTINCT ${cols.line} AS line FROM ${cols.table}
+      WHERE tenant_id = $1 AND environment_id = $2 AND ${cols.company} = $3
+        AND ${cols.line} = ANY($4::text[]) ${cols.own}
+        AND ${cols.state} = $5 AND ${cols.reason} = $6`,
+    [
+      scope.tenantId,
+      scope.environmentId,
+      company,
+      facts.map((fact) => fact.id),
+      cols.released,
+      LET_GO,
+    ],
+  );
+  return new Set(rows.map(({ line }) => line));
+}
+
 /** The lines that wait at these places, the longest wait first. */
 async function waitingLines(
   at: FreeingAt,
   freed: ReadonlyMap<string, FreedStock>,
-  by: LetGoStock['by'] = {},
+  /** Who let it go; absent when it came in. */
+  by?: LetGoStock['by'],
 ): Promise<WaitingLine[]> {
   const { client, target, view, scope, company } = at;
   const catalog = view.projections.operation.payload;
@@ -208,8 +233,8 @@ async function waitingLines(
         shelves.map((shelf) => shelf.item),
         shelves.map((shelf) => shelf.location),
         bound.on.arrivalStates,
-        by.lineId ?? null,
-        by.recordId ?? null,
+        by?.lineId ?? null,
+        by?.recordId ?? null,
       ],
     );
     if (!rows.length) continue;
@@ -224,7 +249,7 @@ async function waitingLines(
       { lineIds: rows.map(({ id }) => id) },
       true,
     );
-    const short = facts.flatMap((fact) => {
+    let short = facts.flatMap((fact) => {
       const coming = fact.orders.reduce(
         (sum, order) => (order.status === 'open' ? sum + comingOn(order) : sum),
         0n,
@@ -241,6 +266,18 @@ async function waitingLines(
         ? [{ fact, needs }]
         : [];
     });
+    // What a person took from a line, another let-go does not bring back: two
+    // waiting lines would pass it to and fro and it could never lie free. The
+    // next arrival serves the line again.
+    if (by && short.length) {
+      const refused = await letGoByHand(
+        at,
+        short.map(({ fact }) => fact),
+      );
+      short = short.filter(
+        ({ fact }) => fact.held !== '0' || !refused.has(fact.id),
+      );
+    }
     if (!short.length) continue;
     const since = await waitingSince(
       at,

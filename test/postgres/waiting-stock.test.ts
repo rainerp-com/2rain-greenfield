@@ -5,12 +5,14 @@
  * then the next, until nothing of what came free is left.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 import {
+  field,
   JOB,
   ORDER,
   withGoodsBack,
@@ -52,9 +54,20 @@ test(
               [0, 4],
               'what was let go did not go to the next line, or came back at once',
             );
-            // Nobody else waits, so the last 2 lie free until more comes.
+            // L's go as well: they do not go back to K, they lie free now.
+            assert.equal(await w.letGo(l.lines[0]!), 2);
+            assert.deepEqual(
+              await held(k, l),
+              [0, 0],
+              'two lines pass on to each other what a person wants free',
+            );
+            // The next arrival serves the oldest again, with what it brings.
             await bring(seal, '1');
-            assert.deepEqual(await held(k, l), [1, 4]);
+            assert.deepEqual(
+              await held(k, l),
+              [1, 0],
+              'a line got other than what came just now',
+            );
           });
 
           await t.test('REPAIR S32: 3 come for nobody, 2 and 1', async () => {
@@ -62,7 +75,11 @@ test(
             const a = await w.job('Older', [[belt, '2']]);
             const b = await w.job('Later', [[belt, '2']]);
             await bring(belt, '3');
-            assert.deepEqual(await held(a, b), [2, 1]);
+            assert.deepEqual(
+              await held(a, b),
+              [2, 1],
+              '3 of 4 did not go 2 to the older and 1 to the later',
+            );
             // Older takes its own; what is held for Later stays Later's.
             await s.take(a.recordId);
             assert.deepEqual(await held(a, b), [0, 1]);
@@ -132,6 +149,8 @@ test(
 
           await t.test('what is bought for a line is its own', async () => {
             const pump = await w.item('PUMP');
+            // 3 lie free since before anybody waited: they are not swept up.
+            await bring(pump, '3');
             const old = await w.job('Oldest', [[pump, '4']]);
             const bought = await w.job('Bought for', [[pump, '3']]);
             const o = await w.order('For one', [
@@ -191,6 +210,94 @@ test(
               await held(j),
               [2],
               'goods that went back took the hold of other goods with them',
+            );
+          });
+
+          await t.test('a sales order lets its reservation go', async () => {
+            const fan = await w.item('FAN', { price_cad: '5' });
+            await bring(fan, '3');
+            const option = (name: string) => `northstar.app:option.${name}`;
+            w.succeeded(
+              await w.world.invoke('party_role_create', {
+                recordId: randomUUID(),
+                relations: {
+                  'northstar.app:relation.party_role_party': w.customer,
+                },
+                values: {
+                  [field('party_role_kind')]: option(
+                    'party_role_kind_customer',
+                  ),
+                  [field('party_role_status')]: option(
+                    'party_role_status_active',
+                  ),
+                },
+              }),
+            );
+            const order = await w.world.create(
+              'sales_order',
+              {
+                customer_party_id: w.customer,
+                order_date: new Date().toISOString(),
+                currency: 'CAD',
+                payment_terms: option('sales_order_payment_terms_net_30'),
+                freight_amount: '0',
+                other_fee_amount: '0',
+                ship_to_name: 'Dock',
+                ship_to_street: '100 Sample Way',
+                ship_to_city: 'Calgary',
+                ship_to_region: 'AB',
+                ship_to_postal_code: 'T2P 0A1',
+                ship_to_country: 'Canada',
+              },
+              {},
+            );
+            const line = await w.world.create(
+              'sales_order_line',
+              {
+                line_number: '1',
+                item_id: fan,
+                unit_id: 'EA',
+                ordered_quantity: '3',
+                unit_price: '5',
+                list_price: '5',
+              },
+              { order: order.recordId },
+            );
+            const press = async (type: string, id: string, verb: string) =>
+              w.succeeded(
+                await w.world.invoke(`${type}_${verb}`, {
+                  recordId: id,
+                  expectedRevision: (await w.world.read(type, id)).revision,
+                }),
+              );
+            await press('sales_order', order.recordId, 'release');
+            const { recordId } = await w.world.create(
+              'reservation',
+              {
+                number: 'Sale 1',
+                state: option('reservation_state_draft'),
+                item_id: fan,
+                location_id: w.main,
+                quantity: '3',
+                unit_id: 'EA',
+                reason: 'Wanted',
+              },
+              { order_line: line.recordId },
+            );
+            await press('reservation', recordId, 'reserve');
+            const j = await w.job('Waits for a fan', [[fan, '2']]);
+            // What the sale has reserved is not free: 1 comes, 1 is held.
+            await bring(fan, '1');
+            assert.deepEqual(
+              await held(j),
+              [1],
+              'a line got what is reserved for a sales order',
+            );
+            await press('reservation', recordId, 'release');
+            assert.deepEqual(
+              await held(j),
+              [2],
+              'what a sales order let go did not go to the line that waits',
             );
           });
         } finally {

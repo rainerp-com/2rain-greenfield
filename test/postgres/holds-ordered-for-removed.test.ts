@@ -134,9 +134,17 @@ test(
           );
           assert.equal(await w.letGo(j.lines[1]!), 1);
           assert.equal(await w.heldFor(j.lines[1]!), 0);
-          assert.match(await rollback(), /1 reservation holds/u);
+          // WAITING-STOCK-1: the other job waited for it, and then for the rest.
+          assert.equal(await w.heldFor(other.lines[0]!), 1);
+          assert.match(
+            await rollback(),
+            /2 reservations hold what arrived for the lines of 2 records/u,
+          );
           await w.move(JOB, j.recordId, 'cancel');
           assert.equal(await w.heldFor(j.lines[0]!), 0);
+          assert.equal(await w.heldFor(other.lines[0]!), 2);
+          assert.match(await rollback(), /2 reservations hold .* 1 record,/u);
+          assert.equal(await w.letGo(other.lines[0]!), 2);
           assert.equal(await rollback(), 'rolledBack');
         } finally {
           await w.close();
