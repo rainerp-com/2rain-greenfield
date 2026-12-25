@@ -120,7 +120,11 @@ test('the end of a booking is followed', { timeout: 900_000 }, async (t) => {
           'the same two rides',
         );
         // Another hour of the same day moves the booking and no ride.
-        const hour = await page.post(DATES, typed(at(10), at(14, '15:00')));
+        const hour = await pageOf(w.world, RENTAL, rental).post(
+          DATES,
+          typed(at(10), at(14, '15:00')),
+        );
+        assert.match(hour, /data-task-prepared/u, hour);
         assert.doesNotMatch(hour, /data-follows/u, hour);
       },
     );

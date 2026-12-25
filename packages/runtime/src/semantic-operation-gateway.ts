@@ -3941,15 +3941,13 @@ export class SemanticOperationGateway {
       const target = generationTarget(view, operationId);
       return target ? [target] : [];
     };
+    const dated = datedOwner(view, definition);
     return entriesReached(entries, [
       ...('entity' in definition.effect
         ? [definition.effect.entity.targetId]
         : 'lineFill' in definition && definition.lineFill
           ? [definition.lineFill.targetEntity]
-          : [
-              ...made(definition.operationId),
-              ...[datedOwner(view, definition) ?? []].flat(),
-            ]),
+          : [...made(definition.operationId), ...(dated ? [dated] : [])]),
       ...(definition.opens ? [definition.opens.entityId] : []),
       ...this.#linkedOpenings(view, definition).map(
         ({ opens }) => opens.entityId,

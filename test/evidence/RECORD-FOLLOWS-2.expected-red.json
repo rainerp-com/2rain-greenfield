@@ -8,12 +8,29 @@
       "file": "packages/runtime/src/semantic-operation-gateway.ts",
       "original": "            postedType(definition) ??\n            datedOwner(view, definition));",
       "replacement": "            postedType(definition));",
-      "test": { "files": ["test/postgres/record-pairs-booked.test.ts"] },
+      "test": {
+        "files": ["test/postgres/record-pairs-booked.test.ts"]
+      },
       "kills": [
+        {
+          "file": "test/postgres/record-pairs-booked.test.ts",
+          "name": "the page says the ride moves, before one yes; booking, order and ride move together, once",
+          "expected": "Change dates of"
+        },
         {
           "file": "test/postgres/record-pairs-booked.test.ts",
           "name": "without the yes, or by an assistant, neither the booking nor anything else moves",
           "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/record-pairs-booked.test.ts",
+          "name": "the ride has begun: the dates change all the same, and it is named",
+          "expected": "Change dates of"
+        },
+        {
+          "file": "test/postgres/record-pairs-booked.test.ts",
+          "name": "two people at once: one change, and the ride stands where the booking ends",
+          "expected": "strictly deep-equal"
         }
       ]
     }
