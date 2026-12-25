@@ -23,7 +23,7 @@ import {
 } from '../../packages/customization/src/apply/opening-bills.js';
 import { openingBillsKind } from '../../packages/customization/src/change-kinds/index.js';
 import { STAFF_KINDS_AFTER_OWN_REVIEW } from '../../packages/postgres-provider/src/staff-review-kinds.js';
-import { BILL, INVOICE, MOVE_IN_STEPS } from '../helpers/move-in-world.js';
+import { BILL, INVOICE, MOVE_IN_STEPS } from '../helpers/move-in-design.js';
 import {
   composeSteps,
   entity,
