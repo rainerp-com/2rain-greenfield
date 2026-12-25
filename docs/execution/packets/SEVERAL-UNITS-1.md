@@ -2,7 +2,7 @@
 
 Status: BUILDING (code complete; last suites running)
 CI tier: pending full
-Branch `packet/SEVERAL-UNITS-1`, with `packet/BATCH-270` 7d5a73a14 and `packet/BATCH-273` cc216395a (it holds 271 and 272) merged. Critical: money. Code review: ACCEPT at 438940067. Built: slices 1, 2a and 2b, which go live together. Not built: 3 (kind beside name for stock, waits for the lost-unit lanes) and 4 (the rhythm follows the customer). Trades: rental yards, tool cribs, loan units of repair shops, events. No trade word stands in the code.
+Branch `packet/SEVERAL-UNITS-1`, with `packet/BATCH-270` 7d5a73a14 and `packet/BATCH-273` d977a47d0 (it holds 271 and 272) merged. Critical: money. Code review: ACCEPT at 438940067. Built: slices 1, 2a and 2b, which go live together. Not built: 3 (kind beside name for stock, waits for the lost-unit lanes) and 4 (the rhythm follows the customer). Trades: rental yards, tool cribs, loan units of repair shops, events. No trade word stands in the code.
 
 ## What it is
 1. **A price on a line.** The price form and the rate plan form take a line. Dates, booking and stage are the line's; customer and currency are its record's (`bindings.drafts.within`, reader 227). A rule without it keeps its bytes.
@@ -35,7 +35,7 @@ Coverage of the ORDER, then of each unit by ID; the draft; the lines by ID, then
 | 720.00 issued, voided and not billed again, then a third unit for 2 days | 180.00, and the page says 180.00 |
 | 40 % of an agreed 1,000.00 beside a deposit and two units | 400.00 and 920.00 on two drafts; issued, voided both ways, billed again: once each |
 
-**60 units on one order**, on this sandbox with other suites beside it: page 11 s, list 10 s, preview 15 s, press 17 s, Issue 3 s, daily run 66 s for its list and its item, each of which has a limit of 60 s. Before the reads were shared the preview took 65 s and the run hit its limit. An order whose figure takes longer than 12 s is listed by name and billed by its own step; those behind it go on. 120 lines and 600 periods in one press are the most; beyond that it is refused in words, never cut.
+**60 units on one order**, on this sandbox with other suites beside it: page 12 s, list 12 s, preview 15 s, press 21 s, Issue 4 s, daily run 74 s for its list and its item, each of which has a limit of 60 s. Before the reads were shared the preview took 65 s and the run hit its limit. An order whose figure takes longer than 12 s is listed by name and billed by its own step; those behind it go on. 120 lines and 600 periods in one press are the most; beyond that it is refused in words, never cut.
 
 ## Test it yourself
 1. Customize: a record type "Orders" with a lines table "Units", dates on the lines, "Units" books a thing you own. Add a price rule and choose "Units" as what is billed; the form says who pays is of the Orders.
