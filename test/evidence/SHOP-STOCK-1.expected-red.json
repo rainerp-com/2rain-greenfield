@@ -89,6 +89,11 @@
           "file": "test/postgres/shop-stock-ship.test.ts",
           "name": "only the owner turns it on, only who may bring stock in gives a date, and no row is rewritten",
           "expected": "The input did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/shop-stock-ship.test.ts",
+          "name": "who may cancel orders but not receive changes no date, and a plain edit is no right to",
+          "expected": "The input did not match the regular expression"
         }
       ]
     },
