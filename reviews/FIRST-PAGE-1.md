@@ -1,5 +1,63 @@
 Verdict: REVISE
-511ec19eb30e14abde02cbc1e855c1f33a401480
+d7467a87172c31bd630659b2b8a21caeabd1489b
+
+# Round 2, at d7467a871 (difference since 511ec19eb only; by reading, no test was run)
+
+All four blocking points of round 1 are done. Two new faults block, both in the lines round 2 added to `shownPart` (`apps/web/src/surface-runtime.ts`). The second one comes from my own advice in round 1, which was wrong for some lists.
+
+## Blocking
+
+**R2-1. A list with one field kept from the person falls off their first page, and the page says "Try again" for ever.** `surface-runtime.ts:16784`: `const own = withheld.size ? surfaceWithoutFields(surface, withheld) : surface;` is then given to `launcherMetrics` and `launcherTiles`. Both call `readCompiledSurfaceDataBinding(view, own)`. `surfaceWithoutFields` also takes the hidden field out of `fieldIds`, and `bindSurfaceData` (`surface-contract.ts`, "surface fields do not match the pinned data-source query selections") refuses a page whose fields are not exactly those of its query. The list page avoids this with `shownInsteadOf(selected, ...)` (lines 11594 and 11666); the first page does not call it.
+- Example 1, the shipped design: the list Items reads the three standard costs. A helper who may see items but not costs has "Number of records: Items" on the page. Items has 40 records. Round 1 showed 40. Now the card is gone and the page says "A part of this page could not be read just now. Try again."; trying again never helps.
+- Example 2, the lane's own test design: the helper does not see Promised of a job. The parts "Number of records: Jobs" and "List: Jobs" both fail for the helper.
+- With two roles it is worse: a page with only such parts counts as failed, so the loop at `renderFirstPage` stops there and the second role's good page is not opened.
+- Why the tests are green: the only part of the helper's page that stands on a list with a hidden field is the view "Urgent", and that one is left out before the list is read.
+- Smallest repair: `const own = withheld.size ? shownInsteadOf(surface, surfaceWithoutFields(surface, withheld)) : surface;`. Test: put `PART.jobs` and `PART.jobsList` on the helper's page; one job of theirs; expect 1, the row, no "Promised" in the page and no `data-first-page-failed`. Control: take `shownInsteadOf` away.
+
+**R2-2. "Number of records" of a list that is narrowed by its first view now counts records that do not belong to that list.** `surface-runtime.ts`, `const inView = part.view ?? (list.views.length ? 'all' : undefined);`. `view=all` means no view and no filter (`list-declaration.ts:100`). Three shipped lists get their meaning only from their first view, and `firstPageChoices` (`first-page.ts:170`) offers all three without a view:
+- Counter sales (reads all sales orders; its one view "All" is narrowed to `sales_order_counter_sale = true`). 40 sales orders, 3 sold over the counter: the card "Counter sales" says 40, the part "List: Counter sales" shows ordinary orders, and the link opens them under that name. Round 1 showed 3.
+- Expected receipts (reads all purchase orders; first view "To receive"): drafts and closed orders are counted as expected.
+- Buying worklist (reads all items; first view "To buy"): 300 items, 12 to buy: 300.
+- For a list whose first view is not narrowed (Sales orders, Jobs) `all` is right, and stays.
+- Smallest repair: in `firstPageChoices`, leave the choice without a view out when the list's first view (by `orderKey`) has a filter, a band, `before` or another narrowing; the named views stay ("Counter sales, All"; "Buying worklist, To buy"). That needs no guess: it is what the list declares. A second way is to keep the first view for those lists and put its name in the label. Test: Counter sales with one counter sale and one ordinary order says 1. The digests of what Customize can offer move once more.
+
+## The points of round 1
+- **B1, one connection: done.** `step-late-read.ts`, the whole read stands in `withoutReadSnapshot(...)`. Test: a technician's `/` with one connection (`first-page.test.ts`, "the page opens on one connection ..."), control `first-page-one-connection`.
+- **B2, a hidden name: done.** `step-deadline.ts` gives every name field (`titleFieldIds`), all are asked, hidden ones are left out, and without a name it says "Open". Example C-2 of Miller Ltd: the office reads "Miller Ltd", the helper reads "Open", and Miller is nowhere in the page. Control `first-page-late-hidden-name`.
+- **B3, "Not all is shown": done.** "Late 0, Due today: 0 · Not all is shown"; past the bound "Too much to count at once"; otherwise "It could not be counted just now". Control `first-page-late-not-all`.
+- **B4, one bound: done.** One amount of 20,000 for all stages and 5 seconds for the whole read, asked before each statement. Twelve stages of 10,000 give "narrow". Control `first-page-late-one-bound`.
+- **Smaller 1 (a part that failed is said): done.** Control `first-page-failed-part-said`.
+- **Smaller 2 (the second role's page opens before Today): done.** See R2-1 for the page that has only failed parts.
+- **Smaller 3 (a view or column that rests on a hidden field): done wrongly,** R2-1. Leaving the view "Urgent" out is right.
+- **Smaller 4 (the plain count is all records): done wrongly for narrowed lists,** R2-2.
+- **Smaller 5 (the approver reads from when a record counts): done.**
+- **Smaller 6 (controls): done** but for one line, see below.
+- **Smaller 7 (the record): not done.** `docs/execution/packets/FIRST-PAGE-1.md` still has `@@MS@@`, `@@CONTROLS@@` and `@@GATES@@`, says 12 controls (there are 18), shards 488 and 489 (490 is new) and "20,000 open records of a stage" (now: of all stages together).
+- **Smaller 8 (older saved views turn at midnight UTC): not this lane's,** stays a note.
+- Working days, closed days and the company's own midnight: unchanged since round 1, still good. RULE J: no new guess; what is finished is still not guessed, only a stage with a day can be late. Another company: no new way in.
+
+## New smaller points
+1. `surface-runtime.ts`, `if (page && !tile.preview) throw ...`: a person whose role may not read the companies has no company, so a list of a company's records has no rows to show and the page says "Try again" for ever. A card returns nothing there. Repair: return null when the list needs a company and there is none.
+2. A page with only failed parts should not stop the search for the next page: keep it aside and use it only when no other page has a part.
+3. `step-late-read.ts`, the loop that asks the rights has no look at the clock, and asks the same list again for each stage (twelve stages of one type: twelve times the same questions). Ask each list once, and look at the clock in that loop.
+4. The 5 seconds have no test and no control, though `now` can be given from outside. The line `withheld.has(part.sumField)` has none either: the test with the sum takes the right to the list away, not the field.
+
+## Tests and controls
+- No test was made weaker. The 10,000 records moved from `step-late.test.ts` to `first-page.test.ts` with the same limits (200 rows, 2 seconds); the bound is now tried over twelve stages. "A right taken away" first checks that the part was there: stronger.
+- 18 controls: every original text stands exactly once, every named test exists. By reading, the seven new ones go red for their own reason. `first-page-late-one-bound` proves something only while twelve reads take less than 5 seconds together; past that the clock answers "narrow" too.
+- Gates and controls were still running at this commit.
+
+## For the join of batch 271 (read against packet/BATCH-271 at 1009dd9d4)
+- Readers: 227 to 231 are taken. `FIRST_PAGE_SURFACE_READER` 227 becomes 232 and `STEP_DEADLINE_SURFACE_READER` 228 becomes 233, also in `reader-rungs.ts`, the schemas, the pins and the control `first-page-older-reader`.
+- Shards: 488 to 499 are taken. 488, 489, 490 become 500, 501, 502 (first line of each test file, `package.json`, `ci.yml`, `run-matrix.sh`). No migration in this lane, so nothing after 0313.
+- Text conflicts in code: `app-server.ts`, `surface-runtime.ts`, `normalize.ts`, `reader-rungs.ts`, `schemas.ts`, `projections.ts`, `apply/shared.ts`, `change-kinds/index.ts`, `patch.ts`, `render.ts`, `targets.ts`, `new-change-kind.mjs`, `ci.yml`, `package.json`, `run-matrix.sh`. Keep both sides everywhere.
+- A view narrowed through a linked record (reader 230) is a new way to narrow: R2-2's repair and `surfaceWithoutFields` must know it. Add one joined test: such a view on a first page, for a person from whom the linked field is kept.
+- The three digests of company B move again after the join and after R2-2. Work them out once, at the end.
+- The join notes of round 1 below still hold.
+
+---
+
+# Round 1, at 511ec19eb30e14abde02cbc1e855c1f33a401480: REVISE
 
 # FIRST-PAGE-1, full review at 511ec19eb (base b07ff7aaa)
 By reading only; nothing was run. Four blocking points, each a small repair. The build is sound otherwise: the parts, the closed days, the company's own day and RULE J are right.
