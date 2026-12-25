@@ -1,0 +1,7 @@
+{
+  "packet": "BUDGET-CHARTS-1",
+  "rationale": {
+    "unobserved": "BUDGET-CHARTS-1 adds companyBudget, the owner-built record type a company calls its budget. No first-party package declares it, so the coverage packages do not observe it. companyBudgetProblem is its one check, called by Customize apply and the compiler; test/unit/declare-budget-customize.test.ts observes the block present, absent and refused, and test/postgres/company-budget.test.ts what it shows on PostgreSQL."
+  },
+  "obligationKinds": ["authoredLanguage:$.companyBudget.$presence"]
+}

@@ -56,6 +56,8 @@ const WITHHELD: readonly RegExp[] = [
   /^surfaces\[\]\.composition\.children\[\]\.columns\[\]\.field$/u,
   /^surfaces\[\]\.composition\.children\[\]\.sort\[\]\.fieldId$/u,
   /^surfaces\[\]\.documentEditor\.(?:header|line)Fields\[\]\.fieldId$/u,
+  // BUDGET-CHARTS-1: the statement then shows this reader no budget at all.
+  /^companyBudget\.(?:account|month|amount)FieldId$/u,
   // A report that reads it is withheld whole; this is what a report may use.
   /^entities\[\]\.reportSource\.amounts\[\]\.(?:fieldId|currency\.fieldId)$/u,
   /^surfaces\[\]\.report\.body\.(?:dimensions|operands|filters)\[\]\.fieldId$/u,

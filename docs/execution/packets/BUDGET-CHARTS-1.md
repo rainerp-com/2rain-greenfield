@@ -9,7 +9,7 @@ Branch `packet/BUDGET-CHARTS-1` from `origin/packet/BATCH-270` 50bda0f31. Reads 
 **Stopped branch BUDGET-1.** It put budget records into every company's release and stopped on the Books screen count. Company B would read something new, so its code is not taken. Its rules kept: exact cents, never posted, one company.
 
 ### 1. Budget
-- A company builds its own record type (account code, month, amount) and says in Customize "this is our budget" (new kind `declareBudget`: entity, account, month, amount; or taken off again). Own type, company-owned, not a line; no other field may be required.
+- A company builds its own record type (account code, month, amount) and says in Customize "this is our budget" (new kind `declareBudget`: entity, account, month, amount; or taken off again). Own type, company-owned, not a line, without stages (whether a draft counts would be a guess); no other field may be required.
 - **Entered** with the type's ordinary form. **Pasted** on its list page: rows copied from a spreadsheet, either account, month, amount, or one column for each month. A check page shows every row first; "Add" uses the type's ordinary create right. A row that cannot be read for certain, or whose account and month already has a budget, is named and nothing is added.
 - **Shown** on the income statement, after the actual figure: Budget and Difference, for each account and for Revenue, Expenses and Net result.
 
@@ -32,4 +32,4 @@ Branch `packet/BUDGET-CHARTS-1` from `origin/packet/BATCH-270` 50bda0f31. Reads 
 - One chart for each currency. Every bar and point has its name and value as text, so colour carries nothing. The table stays; on a phone the chart stands above it.
 - **Undo.** Choose "No chart". A report without one keeps its bytes.
 
-**Out.** Budgets by record, department or quarter; copying last year; an approval step (the company can add its own); a budget on the balance sheet; charts on built-in statements, stacked bars, export of a chart. No migration, permission, role, ledger role or account. Both kinds stay closed in the real sign-in.
+**Out.** Budgets by record, department or quarter; copying last year; an approval step on a budget; a budget on the balance sheet; charts on built-in statements, stacked bars, export of a chart. No migration, permission, role, ledger role or account. Both kinds stay closed in the real sign-in.

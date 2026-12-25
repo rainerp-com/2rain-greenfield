@@ -6,6 +6,7 @@ import {
   pricedValues,
   startingValues,
 } from '../../canonical-model/src/starting-value-schema.js';
+import { bindCompanyBudget } from '../../canonical-model/src/company-budget.js';
 import { mergedSteps } from '../../canonical-model/src/merged-steps.js';
 import {
   bindDocumentEmails,
@@ -1221,6 +1222,15 @@ export function lowerBaseProjectionPayloads(
       ...(surface.payload as object),
       dueAgain: bindDueAgain(verificationPackageRevision),
     };
+  }
+  // BUDGET-CHARTS-1: the type a company calls its budget rides the surface
+  // manifest; the operation catalog's floor asks for a runtime that reads it.
+  const companyBudget = bindCompanyBudget(verificationPackageRevision);
+  if (companyBudget) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = { ...(surface.payload as object), companyBudget };
   }
   // HISTORY-1: the types whose page lists its changes, with every name the
   // list can need; the operation catalog's floor asks for a runtime that reads it.

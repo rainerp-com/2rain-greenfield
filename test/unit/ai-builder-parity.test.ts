@@ -1614,6 +1614,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // HISTORY-1: the same form, linked from the Customize page; parity is
   // asserted in declare-change-history-customize.test.ts.
   'declareChangeHistory',
+  // BUDGET-CHARTS-1: the same form, linked from the Customize page; parity is
+  // asserted in declare-budget-customize.test.ts.
+  'declareBudget',
   // NUMBER-OWN-1: the same form, linked from the Customize page; parity is
   // asserted in declare-numbering-customize.test.ts and case NB01.
   'declareNumbering',

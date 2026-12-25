@@ -127,6 +127,8 @@ const KIND_EFFECTS: Readonly<
   declareDue: NONE,
   // HISTORY-1: what a record's page shows of its own changes.
   declareChangeHistory: NONE,
+  // BUDGET-CHARTS-1: what the income statement compares with.
+  declareBudget: NONE,
   // NUMBER-OWN-1: who fills one text field, and what records are called by.
   declareNumbering: NONE,
   // SEND-MAIL-1: a document may leave the company, as with a customer link.
@@ -238,6 +240,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareDayClock: 'Adds a clock for the whole day',
   declareKeptLinks: 'Lets a record end while old ones keep it',
   declareChangeHistory: 'Lists the changes on a record’s page',
+  declareBudget: 'Compares the income statement with a budget',
   declareRoleReads: 'Says what a role does not see',
 };
 

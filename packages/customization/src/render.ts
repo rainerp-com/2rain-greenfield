@@ -168,6 +168,7 @@ import { stockCostChangeSentences } from './stock-cost-words.js';
 import { lineFillSentences } from './line-fill.js';
 import { documentEmailChangeSentences } from './document-email-offers.js';
 import { changeHistorySentences } from './change-kinds/declare-change-history.js';
+import { budgetSentences } from './change-kinds/declare-budget.js';
 import { dueAgainChangeSentences } from './due-again-offers.js';
 import { numberingChangeSentences } from './own-numbering.js';
 import { lineStockChangeSentences } from './line-stock-edit-draft.js';
@@ -862,6 +863,12 @@ export function renderReleaseDiff(input: {
     lines.push(sentence);
   // SERVICE-DUE-1: meter readings and what is due again.
   for (const sentence of dueAgainChangeSentences(
+    from as unknown as Json,
+    to as unknown as Json,
+  ))
+    lines.push(sentence);
+  // BUDGET-CHARTS-1: the type a company calls its budget, named or taken off.
+  for (const sentence of budgetSentences(
     from as unknown as Json,
     to as unknown as Json,
   ))

@@ -38,6 +38,7 @@
   "declareBookingClass": "choices classEntity declarationRevision entityId holdSeconds member operationIds operationIds{} owner queryId readPermission resource writePermission",
   "declareBookingSet": "cancel choices confirm hold operationIds ownerEntity permissionId permissions predecessor queryId setId setKey setLabel setRevision slotId slotRevision slots usage",
   "declareBookingSlot": "book bookings cancel changeInterval choices confirm declarationRevision entityId fulfilment fulfilment=scheduled fulfilment=tracked hold maxBackdateDays maxCorrectionAgeDays operationIds operationIds{} owner permissionId queryId readPermission resource return role roleLabel slotId slotRevision start steward taskIds writePermission",
+  "declareBudget": "account amount entity month remove remove=yes",
   "declareChangeHistory": "entity show",
   "declareClockStages": "entity of states",
   "declareDayClock": "entity",

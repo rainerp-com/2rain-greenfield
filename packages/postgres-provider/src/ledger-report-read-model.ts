@@ -34,6 +34,7 @@ import {
 } from './request-context.js';
 import { LEDGER_JOURNAL_READ_GRANT } from './ledger-capability-executor.js';
 import { statementPage, statementTables } from './ledger-statement-read.js';
+import { budgetBeside } from './ledger-budget-read.js';
 
 const inquiryArgs = z.strictObject({
   asOf: z.iso.date().optional(),
@@ -429,10 +430,47 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
             q.readModel?.binding === model.binding &&
             q.readModel.resultFields.generalLedger,
         );
-        const laid = statementTables(parsed.data, target?.queryId);
-        output.notes.push(...laid.notes);
+        // BUDGET-CHARTS-1: the company's own budget, where it named one and
+        // this person may read it; otherwise the statement is as it was.
+        const beside = await budgetBeside(
+          req,
+          parsed.data,
+          ask.currency,
+          (currency, seek, pageSize) =>
+            withTrustedRequestRead(pool, ctx, async (client) => {
+              await setTransactionDeadline(client, remaining);
+              return (
+                await client.query<{ answer: unknown }>(
+                  "SELECT platform.ledger_report_page($1,$2,$3,$4,false,$5,NULL,NULL,$6,true,'ordinary',$7,$8) AS answer",
+                  [
+                    ...access,
+                    parsed.data.meta.through,
+                    currency,
+                    seek ? JSON.stringify(seek) : null,
+                    pageSize,
+                  ],
+                )
+              ).rows[0]?.answer;
+            }),
+          () => void remaining(),
+        );
+        const budget = beside && !('notShown' in beside) ? beside : undefined;
+        const laid = statementTables(parsed.data, target?.queryId, budget);
+        output.notes.push(
+          ...laid.notes,
+          ...(beside && 'notShown' in beside ? [beside.notShown] : []),
+        );
         output.tables.push(...laid.tables);
-        facts = parsed.data as unknown as ImmutableJsonValue;
+        facts = {
+          ...parsed.data,
+          ...(budget && {
+            budget: {
+              currency: budget.currency,
+              byAccountCode: Object.fromEntries(budget.byCode),
+              totals: budget.totals,
+            },
+          }),
+        } as unknown as ImmutableJsonValue;
         if (
           Buffer.byteLength(JSON.stringify({ output, facts })) >
           REPORT_READER_POLICY.bytes

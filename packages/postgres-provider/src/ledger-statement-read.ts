@@ -1,5 +1,10 @@
 import { z } from 'zod';
 import type { RecordInquiry } from '../../runtime/src/record-inquiry.js';
+import {
+  differenceWords,
+  formatMinor,
+  type BudgetComparison,
+} from './ledger-budget.js';
 
 /**
  * JOB-PROFITABILITY-2 (FIN-STATEMENTS): the income statement and the balance
@@ -60,16 +65,7 @@ export const statementPage = z.object({
 });
 export type StatementPage = z.infer<typeof statementPage>;
 
-export function formatMinor(value: string, exponent: number): string {
-  const n = BigInt(amount.parse(value));
-  const digits = (n < 0n ? -n : n).toString().padStart(exponent + 1, '0');
-  return (
-    (n < 0n ? '-' : '') +
-    (exponent
-      ? digits.slice(0, -exponent) + '.' + digits.slice(-exponent)
-      : digits)
-  );
-}
+export { formatMinor };
 
 const change = (now: string, before: string) =>
   (BigInt(now) - BigInt(before)).toString();
@@ -82,6 +78,46 @@ const CLASS_LABEL: Record<StatementPage['rows'][number]['class'], string> = {
   equity: 'Equity',
 };
 
+const CLASS_ORDER = ['income', 'expense'];
+/** The statement's own order, with the accounts that only have a budget. */
+const withBudgeted = (
+  rows: StatementPage['rows'],
+  budget: BudgetComparison,
+): StatementPage['rows'] =>
+  budget.added.length
+    ? [...rows, ...budget.added].sort((a, b) => {
+        const key = (r: StatementPage['rows'][number]) => [
+          r.currency_code,
+          String(CLASS_ORDER.indexOf(r.class)),
+          r.code,
+        ];
+        const [left, right] = [key(a), key(b)];
+        const at = left.findIndex((part, i) => part !== right[i]);
+        return at < 0 ? 0 : left[at]! < right[at]! ? -1 : 1;
+      })
+    : rows;
+/** A period with a budget and nothing posted still has its result lines. */
+const withBudgetTotals = (
+  totals: StatementPage['totals'],
+  budget: BudgetComparison,
+): StatementPage['totals'] => {
+  if (totals.some((t) => t.currency_code === budget.currency)) return totals;
+  const zero: [string, string] = ['0', '0'];
+  return [
+    ...totals,
+    {
+      currency_code: budget.currency,
+      minor_unit: budget.minorUnit,
+      income: zero,
+      expense: zero,
+      net: zero,
+      assets: zero,
+      claims: zero,
+      difference: zero,
+    },
+  ].sort((a, b) => (a.currency_code < b.currency_code ? -1 : 1));
+};
+
 /**
  * Lay out one statement page. `detailQueryId` is the general-ledger detail
  * query beside it, when the release declares one: each account's current
@@ -90,9 +126,28 @@ const CLASS_LABEL: Record<StatementPage['rows'][number]['class'], string> = {
 export function statementTables(
   page: StatementPage,
   detailQueryId?: string,
+  /** BUDGET-CHARTS-1: the company's budget of this period, when it has one. */
+  budget?: BudgetComparison,
 ): Pick<RecordInquiry, 'tables' | 'notes'> {
-  const { meta, rows, totals } = page;
+  const { meta, totals } = page;
+  const rows = budget ? withBudgeted(page.rows, budget) : page.rows;
   const income = meta.statement === 'income';
+  const compared = budget ? ['Budget', 'Difference'] : [];
+  /** The two cells of a line, empty in a currency the budget is not in. */
+  const beside = (
+    currency: string,
+    kind: 'income' | 'expense' | 'net',
+    posted: string,
+    planned: string | undefined,
+  ): string[] =>
+    !budget
+      ? []
+      : currency !== budget.currency || planned === undefined
+        ? ['No budget', '']
+        : [
+            formatMinor(planned, budget.minorUnit),
+            differenceWords(kind, posted, planned, budget.minorUnit),
+          ];
   const nowLabel = income
     ? meta.from + ' to ' + meta.through
     : 'As at ' + meta.through;
@@ -117,6 +172,7 @@ export function statementTables(
             ' are counted',
         ]
       : []),
+    ...(budget?.notes ?? []),
     'Read ' +
       meta.readInstant +
       ' · ' +
@@ -133,6 +189,7 @@ export function statementTables(
       'Account code',
       'Account name',
       nowLabel,
+      ...compared,
       beforeLabel,
       'Change',
     ],
@@ -143,6 +200,12 @@ export function statementTables(
         r.code,
         r.label,
         money(r.current, r.minor_unit),
+        ...beside(
+          r.currency_code,
+          r.class === 'income' ? 'income' : 'expense',
+          r.current,
+          budget?.byCode.get(r.code),
+        ),
         money(r.prior, r.minor_unit),
         money(change(r.current, r.prior), r.minor_unit),
       ],
@@ -179,15 +242,40 @@ export function statementTables(
   const summary: RecordInquiry['tables'][number] = income
     ? {
         label: 'Result',
-        columns: ['Currency', 'Line', nowLabel, beforeLabel, 'Change'],
-        rows: totals.flatMap((t) =>
-          [
-            line('Revenue', t.minor_unit, t.income),
-            line('Expenses', t.minor_unit, t.expense),
-            line('Net result', t.minor_unit, t.net),
-          ].map((l) => ({
-            cells: [t.currency_code, l.label, l.now, l.before, l.change],
-          })),
+        columns: [
+          'Currency',
+          'Line',
+          nowLabel,
+          ...compared,
+          beforeLabel,
+          'Change',
+        ],
+        rows: (budget ? withBudgetTotals(totals, budget) : totals).flatMap(
+          (t) =>
+            (
+              [
+                ['Revenue', 'income'],
+                ['Expenses', 'expense'],
+                ['Net result', 'net'],
+              ] as const
+            ).map(([label, kind]) => {
+              const l = line(label, t.minor_unit, t[kind]);
+              return {
+                cells: [
+                  t.currency_code,
+                  l.label,
+                  l.now,
+                  ...beside(
+                    t.currency_code,
+                    kind,
+                    t[kind][0],
+                    budget?.totals[kind],
+                  ),
+                  l.before,
+                  l.change,
+                ],
+              };
+            }),
         ),
       }
     : {
