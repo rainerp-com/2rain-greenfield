@@ -67,14 +67,17 @@ export async function withSupplierCredit(
   slug: string,
   run: (world: CreditWorld) => Promise<void>,
   books = true,
+  /** SALES-TAX-T7A: the same design with more changes on top of it. */
+  { compiled }: { compiled: unknown } = supplierCreditApplication(),
 ) {
-  const { compiled } = supplierCreditApplication();
   await withEphemeralPostgres(
     slug,
     async ({ connection, pool }) => {
       const databaseUrl = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
       const runtime = await createComposedApplicationRuntime({
-        compiledApplication: compiled,
+        compiledApplication: compiled as ReturnType<
+          typeof supplierCreditApplication
+        >['compiled'],
         databaseUrl,
         tenantSlug: slug,
         migrationsDirectory: resolve('db/migrations'),
@@ -358,11 +361,19 @@ async function prepare(
   type Bought = Awaited<ReturnType<typeof buy>>;
   const draftBill = async (
     bought: Bought,
-    lines: readonly { quantity: string; price: string; amount: string }[],
+    lines: readonly {
+      quantity: string;
+      price: string;
+      amount: string;
+      /** SALES-TAX-T7A: its tax code, and the arrival line it bills. */
+      code?: string;
+      of?: number;
+    }[],
+    header: Values = {},
   ) => {
     const bill = await create(
       T.bill,
-      { name: 'Bill', currency: 'CAD', document_date: dayOf() },
+      { name: 'Bill', currency: 'CAD', document_date: dayOf(), ...header },
       { supplier: bought.supplierId },
     );
     for (const [i, line] of lines.entries())
@@ -374,11 +385,12 @@ async function prepare(
           unit: 'EA',
           price: line.price,
           amount: line.amount,
+          ...(line.code && { tax_code: line.code }),
         },
         {
           parent: bill,
-          request: bought.orderLines[i]!,
-          delivery: bought.lines[i]!,
+          request: bought.orderLines[line.of ?? i]!,
+          delivery: bought.lines[line.of ?? i]!,
           product: bought.itemId,
         },
       );

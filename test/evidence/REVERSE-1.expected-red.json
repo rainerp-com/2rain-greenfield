@@ -90,7 +90,7 @@
     {
       "name": "reverse-on-after-date",
       "claim": "A reverse-on date on or before the journal date is refused at post on the carded (reviewed) path, the only path that can schedule a reversal.",
-      "file": "db/migrations/0154_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0304_supplier_tax.sql",
       "original": "  IF doc.reverse_on IS NOT NULL AND north_star_internal.ledger_civil_date(doc.reverse_on) <= north_star_internal.ledger_civil_date(doc.civil) THEN",
       "replacement": "  IF false THEN",
       "test": {
@@ -107,7 +107,7 @@
     {
       "name": "reverse-obligation-written",
       "claim": "The confirmed (reviewed) post writes the obligation in its own transaction; a reverse-on date is never lost.",
-      "file": "db/migrations/0154_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0304_supplier_tax.sql",
       "original": "  IF doc.reverse_on IS NOT NULL THEN\n    INSERT INTO platform.ledger_scheduled_reversals",
       "replacement": "  IF false THEN\n    INSERT INTO platform.ledger_scheduled_reversals",
       "test": {
@@ -287,7 +287,7 @@
     {
       "name": "reverse-needs-review",
       "claim": "A reverse-on date never posts without a review card that names it (ruling 5).",
-      "file": "db/migrations/0154_ledger_scheduled_reversals.sql",
+      "file": "db/migrations/0304_supplier_tax.sql",
       "original": "  IF doc.reverse_on IS NOT NULL AND cost_link IS NULL THEN RAISE EXCEPTION 'ledger.reverseOnNeedsReview'; END IF;",
       "replacement": "  IF false THEN RAISE EXCEPTION 'ledger.reverseOnNeedsReview'; END IF;",
       "test": {

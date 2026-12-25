@@ -306,8 +306,8 @@ DECLARE
     SELECT coalesce(jsonb_agg(jsonb_build_object('lineId', l->>'lineId', 'componentId', p.component_id,
         'rate', p.rate_percent::text, 'recoverable', p.recoverable_percent::text, 'base', l->>'base',
         'scope', p.exemption_scope, 'reason', p.exemption_reason,
+        'nonRecoverable', CASE own_direction WHEN 'input' THEN round(0::numeric, doc_scale)::text END,
         'unrounded', (CASE WHEN p.exemption_scope IS NULL THEN (l->>'base')::numeric * p.rate_percent * 0.01 ELSE 0 END)::text)
-        || CASE own_direction WHEN 'input' THEN jsonb_build_object('nonRecoverable', round(0::numeric, doc_scale)::text) ELSE '{}' END
         ORDER BY l->>'lineId', p.component_id), '[]') INTO parts
       FROM jsonb_array_elements(line_rows) l
       JOIN platform.document_tax_line_components p ON (p.tenant_id, p.environment_id, p.assessment_id, p.line_id)
@@ -333,9 +333,10 @@ DECLARE
             WHERE (w.tenant_id, w.environment_id, w.assessment_id) = (t, e, a.assessment_id))) before
       -- A supplier's credit that takes back the last of what was taxed takes
       -- exactly the rest, so a figure the bill printed goes back to the cent.
-      CROSS JOIN LATERAL (SELECT greatest((CASE WHEN own_direction = 'output' THEN round(before.unrounded + g.unrounded, doc_scale)
-          WHEN before.unrounded + g.unrounded >= k.unrounded THEN k.tax
-          ELSE least(round(before.unrounded + g.unrounded, doc_scale), k.tax) END) - before.tax, round(0::numeric, doc_scale)) AS tax) given;
+      CROSS JOIN LATERAL (SELECT CASE
+          WHEN own_direction = 'input' AND before.unrounded + g.unrounded >= k.unrounded THEN k.tax - before.tax
+          WHEN own_direction = 'input' AND round(before.unrounded + g.unrounded, doc_scale) > k.tax THEN k.tax - before.tax
+          ELSE greatest(round(before.unrounded + g.unrounded, doc_scale) - before.tax, round(0::numeric, doc_scale)) END AS tax) given;
     SELECT CASE WHEN (c->>'claimed')::boolean THEN 'taxOverBill: ' ELSE 'taxNotClaimed: ' END || n.label INTO over FROM jsonb_array_elements(totals) c
       JOIN platform.tax_components n ON (n.tenant_id, n.environment_id, n.component_id) = (t, e, c->>'componentId')
       WHERE NOT (c->>'claimed')::boolean OR (c->>'overBill')::boolean ORDER BY n.label LIMIT 1;
@@ -794,10 +795,11 @@ DECLARE
      OR (control->>'amount')::bigint IS DISTINCT FROM (SELECT sum((l->>'amount')::bigint) FROM jsonb_array_elements(plan->'legs') l
           WHERE l->>'side'='D') THEN
     RAISE EXCEPTION 'billClaim.exactCostRequired'; END IF;
+  clearing:=clearing || taxes;
   -- The approver confirms the claims through the digest only. The runtime's
   -- review shows the ledger legs, never the receipts, splits or balances; the
   -- post settles from its own locked facts.
-  plan:=(plan-'postingDigest') || jsonb_build_object('legs',clearing || taxes || jsonb_build_array(control));
+  plan:=(plan-'postingDigest') || jsonb_build_object('legs',clearing || jsonb_build_array(control));
   RETURN plan || jsonb_build_object('postingDigest',
     encode(sha256(convert_to((plan || jsonb_build_object('claims',claims))::text,'UTF8')),'hex')); END $$;
 
@@ -971,7 +973,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     ARRAY(SELECT DISTINCT (l->>'receiptMovement')::uuid FROM jsonb_array_elements(facts#>'{returnedGoods,lines}') l));
   facts:=north_star_internal.open_item_post_facts(binding,storage,item_id,company);
   plan:=north_star_internal.open_item_post_plan(binding,company,item_id,facts||taxed-'components',taxed->'components');
-  IF g.input#>>'{arguments,postingDigest}' IS DISTINCT FROM plan->>'postingDigest' THEN RAISE EXCEPTION 'openItemPost.previewChanged'; END IF;
+  IF plan->>'postingDigest' IS DISTINCT FROM g.input#>>'{arguments,postingDigest}' THEN RAISE EXCEPTION 'openItemPost.previewChanged'; END IF;
   INSERT INTO platform.supplier_credit_claims(tenant_id,environment_id,company_id,entity_id,record_id,reason_code,grant_id,release_id,inputs_digest)
     VALUES (t,e,company,item->>'entityId',item_id,'credit.issue',grant_key,released,
       north_star_internal.ledger_entry_digest(company,'posting',facts->>'currency',north_star_internal.ledger_civil_date(facts->>'day'),plan->'legs',

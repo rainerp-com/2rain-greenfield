@@ -4,7 +4,7 @@
   "entries": [
     {
       "name": "void-route",
-      "file": "db/migrations/0182_bill_void_exact.sql",
+      "file": "db/migrations/0304_supplier_tax.sql",
       "claim": "An approved void of a claimed bill takes the exact void path instead of refusing.",
       "original": "    PERFORM north_star_internal.bill_void_exact(grant_key,released,operation,item_id,binding);",
       "replacement": "    RAISE EXCEPTION 'billClaim.voidUnavailable';",

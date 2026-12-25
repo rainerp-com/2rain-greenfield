@@ -91,7 +91,7 @@
     {
       "name": "supplier-credit-difference-elsewhere",
       "claim": "What lies between the credit and the cost is booked on Price difference and nowhere else: the credit does not commit otherwise.",
-      "file": "db/migrations/0251_supplier_credit_goods.sql",
+      "file": "db/migrations/0304_supplier_tax.sql",
       "original": "SELECT jsonb_build_array(l||jsonb_build_object('amount',",
       "replacement": "SELECT jsonb_build_array(l||jsonb_build_object('accountId',clearing#>'{0,accountId}','roleId',clearing#>'{0,roleId}','amount',",
       "test": {
@@ -123,7 +123,7 @@
     {
       "name": "supplier-credit-more-than-went-back",
       "claim": "No credit takes more of a return line than still waits.",
-      "file": "db/migrations/0251_supplier_credit_goods.sql",
+      "file": "db/migrations/0304_supplier_tax.sql",
       "original": "    WHERE (l->>'quantity')::numeric>(l->>'sentBack')::numeric-(l->>'usedUnits')::numeric ORDER BY",
       "replacement": "    WHERE false ORDER BY",
       "test": {
@@ -140,7 +140,7 @@
     {
       "name": "supplier-credit-line-twice",
       "claim": "One return line stands on a credit once.",
-      "file": "db/migrations/0251_supplier_credit_goods.sql",
+      "file": "db/migrations/0304_supplier_tax.sql",
       "original": "GROUP BY l->>'movementId' HAVING count(*)>1) THEN",
       "replacement": "GROUP BY l->>'movementId' HAVING false) THEN",
       "test": {

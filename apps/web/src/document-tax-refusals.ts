@@ -35,10 +35,6 @@ const NAMED: Readonly<Record<string, (detail: string) => string>> =
       `No line of this document bears “${name}”, but “Tax as printed” has an amount for it. Correct the tax code of a line, or the figure. ${NOTHING}`,
     'billClaim.taxNotClaimed': (name) =>
       `“${name}” is not claimed back in full, and this bill is for goods that were received. What such tax does to the cost of the goods is a question for your accountant, so this bill waits. ${NOTHING}`,
-    'supplierCredit.taxNotClaimed': (name) =>
-      `“${name}” on the bill of these goods was not claimed back in full, so it cannot be given back here. ${NOTHING}`,
-    'supplierCredit.taxOverBill': (name) =>
-      `This credit would give back more “${name}” than the bill of these goods has left. Lower the amounts, or look at the other credits for them. ${NOTHING}`,
   });
 
 const overLimit = (detail: string) => {

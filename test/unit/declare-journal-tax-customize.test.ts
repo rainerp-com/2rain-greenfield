@@ -1,9 +1,8 @@
 /**
- * declareJournalTax (scaffolded by scripts/new-change-kind.mjs): the member parses,
- * applies to a record type the owner built, is refused on a first-party
- * record type, and the builder form and the scripted AI drafter propose the
- * same member. The descriptor parity rows (change-kind-descriptors.test.ts)
- * cover its registries.
+ * SALES-TAX-T7A, declareJournalTax: the journal posted by hand gets two
+ * optional line fields, in its editor and its reads; a record type that is no
+ * journal is refused; and the builder form and the scripted AI drafter propose
+ * the same member.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -18,14 +17,9 @@ type Request = Parameters<customization.DraftingModel['next']>[0];
 const base = JSON.parse(
   readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
 ) as Json;
-const EXAMPLE = 'northstar.app:entity.custom_example';
-const recordType = {
-  kind: 'addRecordType',
-  label: 'Example',
-  companyOwnership: 'entityOwned',
-  fields: [{ label: 'Name', type: 'text', required: true }],
-};
-const member = { kind: 'declareJournalTax', entity: EXAMPLE, label: 'Example' };
+const JOURNAL = 'northstar.app:entity.bookkeeping_draft';
+const TAX = 'northstar.app:field.custom_bookkeeping_draft_line_tax';
+const member = { kind: 'declareJournalTax', entity: JOURNAL };
 const parse = (input: unknown) => {
   const parsed = customization.parseCustomizationPatch(input);
   assert.equal(parsed.status, 'parsed', JSON.stringify(parsed));
@@ -33,46 +27,69 @@ const parse = (input: unknown) => {
 };
 const apply = (chain: unknown[]) =>
   customization.applyCustomizationPatches(base, chain.map(parse));
-function withExample() {
-  const applied = apply([recordType]);
-  assert.equal(applied.status, 'applied');
-  return (applied as { authored: Json }).authored;
-}
 
-test('declareJournalTax applies to a record type the owner built', () => {
-  assert.equal(apply([recordType, member]).status, 'applied');
+test('the journal gets two optional line fields a person sees and the books read', () => {
+  const applied = apply([member]);
+  assert.ok(applied.status === 'applied', JSON.stringify(applied));
+  const authored = applied.authored as Json;
+  const added = (authored.fields as Json[]).slice(
+    (base.fields as Json[]).length,
+  );
+  assert.deepEqual(
+    added.map((f) => [f.fieldId, f.label, f.presence]),
+    [
+      [TAX, 'Tax', 'optional'],
+      [`${TAX}_use`, 'Tax is', 'optional'],
+    ],
+  );
+  const editors = (authored.surfaces as Json[]).flatMap((surface) => {
+    const editor = surface.documentEditor as Json | undefined;
+    return editor?.headerLabel === 'Journal draft'
+      ? [(editor.lineFields as Json[]).map((f) => f.label)]
+      : [];
+  });
+  assert.ok(editors.length > 0);
+  for (const labels of editors)
+    assert.deepEqual(labels, [
+      'Account code',
+      'Side',
+      'Amount',
+      'Tax',
+      'Tax is',
+    ]);
+  for (const query of (authored.queries as Json[]).filter((q) =>
+    String(q.queryId).includes('bookkeeping_draft_line_'),
+  ))
+    assert.equal((query.selections as Json[]).length, 6, String(query.queryId));
+  normalizeApplicationPackage(structuredClone(authored));
 });
 
-test('declareJournalTax refuses a record type the owner did not build', () => {
-  const firstParty = String(
-    (base.entities as Json[]).find(
-      (e) => !customization.isTenantId(String(e.entityId)),
-    )!.entityId,
-  );
-  const refused = apply([{ ...member, entity: firstParty }]);
-  assert.equal(refused.status, 'refused');
-  assert.equal(
-    (refused as { code: string }).code,
-    'CUSTOMIZE_JOURNAL_TAX_INVALID',
-  );
+test('declareJournalTax refuses what is no journal, and a second time', () => {
+  for (const chain of [
+    [{ ...member, entity: 'northstar.app:entity.item' }],
+    [member, member],
+  ]) {
+    const refused = apply(chain);
+    assert.equal(refused.status, 'refused');
+    assert.equal(
+      (refused as { code: string }).code,
+      'CUSTOMIZE_JOURNAL_TAX_INVALID',
+    );
+  }
 });
 
 test('declareJournalTax: the builder form and the AI drafter propose the same member', async () => {
-  const definition = normalizeApplicationPackage(withExample());
   const targets = customization.customizationTargets(
-    definition as unknown as Parameters<
+    normalizeApplicationPackage(structuredClone(base)) as unknown as Parameters<
       typeof customization.customizationTargets
     >[0],
   );
   const offers = customization.changeKindOffers(journalTaxKind, targets);
-  const index = offers.findIndex(
-    (o) => (o as { entityId: string }).entityId === EXAMPLE,
-  );
-  assert.ok(index >= 0, 'the builder offers the record type');
+  assert.deepEqual(offers, [{ entityId: JOURNAL, label: 'Journal draft' }]);
   const input = customization.changeKindFormInput(
     journalTaxKind,
-    offers[index],
-    { label: 'Example' },
+    offers[0],
+    {},
   );
   assert.deepEqual(input, member);
   const [built] = customization.changeKindMembers(
@@ -102,7 +119,7 @@ test('declareJournalTax: the builder form and the AI drafter propose the same me
   };
   const result = await customization.draftPatchFromRequest(
     model,
-    'Add an example tax on journal lines',
+    'Let me post a payment of sales tax by hand and say which tax it is',
     targets,
     { maximumRepairs: 0 },
   );

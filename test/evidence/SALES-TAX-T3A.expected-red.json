@@ -5,7 +5,7 @@
     {
       "name": "t3a-credit-rounded-alone",
       "claim": "The parts of a credited invoice give back exactly its tax: each is what is owed for all of them so far, less what was given back.",
-      "file": "db/migrations/0297_document_tax_credits.sql",
+      "file": "db/migrations/0304_supplier_tax.sql",
       "original": "round(before.unrounded + g.unrounded, doc_scale) - before.tax",
       "replacement": "round(g.unrounded, doc_scale)",
       "test": {
@@ -32,7 +32,7 @@
     {
       "name": "t3a-credit-below-zero",
       "claim": "A credit never takes back tax that an earlier one gave: the least it gives is nothing.",
-      "file": "db/migrations/0297_document_tax_credits.sql",
+      "file": "db/migrations/0304_supplier_tax.sql",
       "original": "greatest(round(before.unrounded + g.unrounded, doc_scale) - before.tax, round(0::numeric, doc_scale))",
       "replacement": "(round(before.unrounded + g.unrounded, doc_scale) - before.tax)",
       "test": {
@@ -49,7 +49,7 @@
     {
       "name": "t3a-credit-at-todays-rate",
       "claim": "A credit is reckoned at the rate the invoice was issued with, never at the newest one.",
-      "file": "db/migrations/0297_document_tax_credits.sql",
+      "file": "db/migrations/0304_supplier_tax.sql",
       "original": "THEN (l->>'base')::numeric * p.rate_percent * 0.01 ELSE 0 END)::text)\n        ORDER BY l->>'lineId', p.component_id), '[]') INTO parts",
       "replacement": "THEN (l->>'base')::numeric * (SELECT v.rate_percent FROM platform.tax_catalog_version_components v\n          WHERE (v.tenant_id, v.environment_id, v.code_id, v.component_id) = (t, e, (l->>'codeId')::uuid, p.component_id)\n          ORDER BY v.version DESC LIMIT 1) * 0.01 ELSE 0 END)::text)\n        ORDER BY l->>'lineId', p.component_id), '[]') INTO parts",
       "test": {
@@ -76,7 +76,7 @@
     {
       "name": "t3a-credit-of-an-exempt-line",
       "claim": "What an invoice did not tax, its credit does not give back.",
-      "file": "db/migrations/0297_document_tax_credits.sql",
+      "file": "db/migrations/0304_supplier_tax.sql",
       "original": "(CASE WHEN p.exemption_scope IS NULL THEN (l->>'base')::numeric * p.rate_percent * 0.01 ELSE 0 END)",
       "replacement": "((l->>'base')::numeric * p.rate_percent * 0.01)",
       "test": {
@@ -93,7 +93,7 @@
     {
       "name": "t3a-credit-counts-a-voided-one",
       "claim": "A voided credit gives nothing back any more, so its share can be given again.",
-      "file": "db/migrations/0297_document_tax_credits.sql",
+      "file": "db/migrations/0304_supplier_tax.sql",
       "original": "          AND a.record_id <> own AND NOT EXISTS (SELECT FROM platform.document_tax_withdrawals w\n            WHERE (w.tenant_id, w.environment_id, w.assessment_id) = (t, e, a.assessment_id))) before",
       "replacement": "          AND a.record_id <> own) before",
       "test": {
@@ -344,7 +344,7 @@
     {
       "name": "t3a-credit-currency",
       "claim": "A taxed invoice in another currency gives back its tax in that currency.",
-      "file": "db/migrations/0297_document_tax_credits.sql",
+      "file": "db/migrations/0304_supplier_tax.sql",
       "original": "(invoice.currency_code, invoice.scale, invoice.direction",
       "replacement": "('CAD'::text, invoice.scale, invoice.direction",
       "test": {

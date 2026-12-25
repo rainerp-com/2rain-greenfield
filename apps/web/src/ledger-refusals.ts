@@ -29,6 +29,17 @@ export const LEDGER_REFUSAL_SENTENCES: Readonly<Record<string, string>> =
       'The account for a tax must be active. Switch it on, or choose another.',
     'ledger.taxUnknown':
       'This tax is not in the list. Enter it with its rate first.',
+    // SALES-TAX-T7A: a journal by hand on the account of a tax (0304).
+    'ledger.handTaxNoPlace':
+      'One of these accounts is the account of a sales tax, and the lines of this journal have no place to say which tax. Add “Tax on journal lines” in Customize first.',
+    'ledger.handTaxMissing':
+      'One of these accounts is the account of a sales tax. On that line fill in Tax and Tax is: the name of the tax, and whether it was claimed back or is a payment.',
+    'ledger.handTaxUnknown':
+      'One of these accounts is not chosen for the tax this line names. Write the tax by its name on the list of taxes, or use the account of that tax.',
+    'ledger.handTaxAmbiguous':
+      'Two taxes with this name use the same account, so the line cannot say which one it means. Give one of them an account of its own first.',
+    'ledger.handTaxElsewhere':
+      'A line names a sales tax, but its account is no tax account of this company. Clear Tax and Tax is on that line, or use the account of that tax.',
   });
 
 /** The sentence for the ledger refusal an operation failed with, if listed. */

@@ -18,6 +18,11 @@ export function supplierCreditRefusal(error: unknown): string | undefined {
       ? 'Everything on one of these return lines is credited or back in stock already. Remove the line, or void an earlier credit first.'
       : `Only ${left} of one return line still waits for a credit, and this credit takes ${typed} of it. Lower the quantity, or void an earlier credit first.`;
   }
+  // SALES-TAX-T7A: the detail is the tax, as the list of taxes names it.
+  if (key === 'taxOverBill')
+    return `This credit would give back more “${detail}” than the bill of these goods has left. Lower the amounts, or look at the other credits for them. Nothing was issued.`;
+  if (key === 'taxNotClaimed')
+    return `“${detail}” on the bill of these goods was not claimed back in full, so it cannot be given back here. Nothing was issued.`;
   return key === undefined ? undefined : (REFUSALS[key] ?? REFUSALS.fallback);
 }
 const REFUSALS: Readonly<Record<string, string>> = {
