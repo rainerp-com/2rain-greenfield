@@ -178,9 +178,7 @@ export function planStart(
   if (b.asked && b.late > 0)
     said.push(
       `<strong>${count(b.late, 'later than asked')}</strong> (${day} ${h(b.asked)})` +
-        (line.phase === 'quoted' && b.waited
-          ? ': agreed work goes before a quote'
-          : ''),
+        (b.behind.length ? ': agreed work goes before a quote' : ''),
     );
   if (b.asked && b.early > 0)
     said.push(

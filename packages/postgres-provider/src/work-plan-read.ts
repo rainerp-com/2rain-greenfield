@@ -401,6 +401,10 @@ export function workPlanPage(
     p: PlannedWork,
   ): Pick<WorkPlanLine, 'begins' | 'together'> => {
     if (!p.begins) return {};
+    const own = {
+      ...p.begins,
+      behind: p.begins.behind.filter((id) => rows.get(id)!.visible),
+    };
     const t = p.together;
     // Of work before it that may not be read, its end would be told by the day.
     const mayTell = (id: string) => {
@@ -410,10 +414,15 @@ export function workPlanPage(
         (w.visible && rows.get(w.afterId!)?.visible === true)
       );
     };
-    const elsewhere = { by: 'partner', on: null, waited: false } as const;
+    const elsewhere = {
+      by: 'partner',
+      on: null,
+      waited: false,
+      behind: [],
+    } as const;
     if (!t)
       return {
-        begins: mayTell(p.id) ? p.begins : { ...p.begins, ...elsewhere },
+        begins: mayTell(p.id) ? own : { ...own, ...elsewhere },
       };
     const told = t.of.filter(mayTell);
     const of = told.length ? namesOf(told) : { work: [], other: true };
@@ -425,7 +434,7 @@ export function workPlanPage(
       (of.other && !of.work.length) || (room.other && !room.work.length);
     const nobody: WorkPlanNames = { work: [], other: false };
     return {
-      begins: unknown ? { ...p.begins, ...elsewhere } : p.begins,
+      begins: unknown ? { ...own, ...elsewhere } : own,
       together: {
         names: { work: namesOf(t.ids).work, other: others.other },
         begun: { ...begun, other: false },

@@ -157,6 +157,7 @@ test('cutting ends on 2 June, welding not before the 8th: the 8th, decided by th
     late: 0,
     gaveWay: null,
     early: 0,
+    behind: [],
   });
   assert.match(
     words(page, 'welding'),
@@ -571,6 +572,34 @@ test('one rule: agreed work first, then quotes, also with a day of their own or 
       words(booked, id),
       /start together with (D|Q2) , for a booking is not moved/u,
     );
+});
+
+test('a quote that misses its fixed day blames agreed work only where that took the hours', async () => {
+  const quote = job('q', 'saw', 8, { phase: 'quoted', fixed: '2026-06-06' });
+  const said = /agreed work goes before a quote/u;
+  // 6 June is a Saturday: the day is closed, and nobody is in the way.
+  const closed = await read([quote, job('a', 'saw', 8)]);
+  assert.equal(line(closed, 'q').start, '2026-06-08');
+  assert.match(
+    words(closed, 'q'),
+    /then no free hours until 2026-06-08 2 calendar days later than asked/u,
+  );
+  assert.doesNotMatch(words(closed, 'q'), said);
+  // Agreed work has the Monday behind it: now it is.
+  const monday = job('a', 'saw', 8, { earliest: '2026-06-08' });
+  const taken = await read([quote, monday]);
+  assert.equal(line(taken, 'q').start, '2026-06-09');
+  assert.match(words(taken, 'q'), said);
+  // Another quote, a booking, or work the reader may not read: not said.
+  const other = { phase: 'quoted' as const, priority: 1, fixed: '2026-06-06' };
+  for (const page of [
+    await read([quote, { ...monday, ...other }]),
+    await read([quote], { saw: [{ on: '2026-06-08', hours: [8, 16] }] }),
+    await read([quote, { ...monday, visible: false }]),
+  ]) {
+    assert.equal(line(page, 'q').start, '2026-06-09');
+    assert.doesNotMatch(words(page, 'q'), said);
+  }
 });
 
 test('the day on which hidden work ends is not told, for work alone and in a pair', async () => {

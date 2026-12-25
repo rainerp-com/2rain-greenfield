@@ -132,6 +132,8 @@ export interface WorkStart {
   readonly gaveWay: string | null;
   /** How many calendar days before `asked` its own booking stands. */
   readonly early: number;
+  /** For a late quote: the agreed work that took the hours it would have had. */
+  readonly behind: readonly string[];
 }
 export interface WorkTogether {
   /** The others it is to start with. */
@@ -524,6 +526,25 @@ export function planWork(input: {
     }
     const together =
       groupOf.get(w.id)!.length > 1 || begun.length > 0 || group !== undefined;
+    const floor = group?.on ?? workDayAfter(today, b.first);
+    /** Agreed work on days that are full, between that day and the start. */
+    const behind = () => {
+      const places = new Set(
+        (group ? group.room : [w.id]).map((id) => items.get(id)!.resourceId!),
+      );
+      return [...planned.values()].flatMap((p) =>
+        items.get(p.id)!.phase !== 'quoted' &&
+        places.has(p.resourceId) &&
+        p.days.some(
+          ({ day }) =>
+            day >= floor &&
+            day < startDay &&
+            left.get(p.resourceId)![workDaysBetween(today, day)]! <= 0,
+        )
+          ? [p.id]
+          : [],
+      );
+    };
     const begins: WorkStart = {
       by: group?.by ?? (promised !== null ? 'booked' : startsBy(b)),
       on: group?.on ?? workDayAfter(today, promised !== null ? start : b.first),
@@ -536,6 +557,10 @@ export function planWork(input: {
         b.asked === null ? 0 : Math.max(0, workDaysBetween(b.asked, startDay)),
       gaveWay,
       early,
+      behind:
+        w.phase === 'quoted' && promised === null && startDay > floor
+          ? behind()
+          : [],
     };
     starts.set(w.id, begins);
     lastDay.set(w.id, last);
