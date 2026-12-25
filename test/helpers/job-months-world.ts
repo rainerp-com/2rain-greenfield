@@ -356,12 +356,13 @@ async function build(
             },
           }),
         ),
-      void: () =>
+      /** MONEY-ASKS-1: `said` is the reason and the answer; none by a step. */
+      void: (said: Readonly<Record<string, string>> = {}) =>
         ok(
           world.invoke(`custom_${type}_action_void`, {
             recordId,
             expectedRevision: 2,
-            arguments: {},
+            arguments: said,
           }),
         ),
     };
