@@ -1,6 +1,7 @@
 /**
- * MONEY-ASKS-1: the design of the company of `money-asks-world.ts`, drafted by
- * Customize's own forms. It starts no database, so unit tests read it too.
+ * MONEY-ASKS-1: the design of `money-asks-world.ts`, drafted by Customize's own
+ * forms. It starts nothing, so a unit test can read it. Jobs and extras are
+ * words of these tests only (rule 17).
  */
 import assert from 'node:assert/strict';
 

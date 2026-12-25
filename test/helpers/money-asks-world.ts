@@ -20,7 +20,6 @@ import { N, ZONE, field, relation, type Json } from './proof-names.js';
 import { composeSteps, initialOf, type Step } from './three-in-one-setup.js';
 import { visibleText } from './visible-text.js';
 
-export * from './money-asks-design.js';
 export const MANAGER = {
   headers: { cookie: 'northstar-demo-actor=manager' },
 } as const;

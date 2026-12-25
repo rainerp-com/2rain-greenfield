@@ -7,13 +7,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {
-  EXTRA,
-  HELD,
-  HIRE_STEPS,
-  JOB,
-  withMoneyWorld,
-} from '../helpers/money-asks-world.js';
+import { EXTRA, HELD, HIRE_STEPS, JOB } from '../helpers/money-asks-design.js';
+import { withMoneyWorld } from '../helpers/money-asks-world.js';
 import { N } from '../helpers/proof-names.js';
 
 test(

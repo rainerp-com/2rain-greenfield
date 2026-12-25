@@ -219,8 +219,8 @@
       "name": "void-words-to-another-company",
       "claim": "Why a document was voided is not told to a reader of another company.",
       "file": "db/migrations/0323_void_asks.sql",
-      "original": "      AND x.company_id = ANY(companies) AND x.record_id = ANY(records) $$;",
-      "replacement": "      AND x.record_id = ANY(records) $$;",
+      "original": "      AND x.company_id = ANY(companies) AND x.record_id = ANY(records)",
+      "replacement": "      AND x.record_id = ANY(records)",
       "test": {
         "files": ["test/postgres/money-asks-void.test.ts"]
       },
