@@ -21,9 +21,10 @@ the total it ends at is the rent up to the loss, so I do not block on it. It is 
 forgotten once it is over.** db/migrations/0294_lost_unit.sql:715-724, `booking_others_until`.
 - The function means to count such a booking until its end (line 720), but only in the state 'confirmed'. When its hours
   are over the engine sets it to 'completed' (0059, `booking_finalize_due`), and that state is not in the list (line 724).
-- Example: 100.00 a day by the order's dates, agreed for 10 days, operator booked for days 1 to 8, loader lost on day 5
-  and reported on day 6. The page says the price goes on, and 600.00 is billed. After day 8 the end jumps back to day 5:
-  500.00 is owed, and the page calls 100.00 too much. By the record's own rule ("ends with the last of them") it is 800.00.
+- Example: 100.00 a day by the order's dates, billed every seven days, agreed for 10 days, operator booked for days 1 to
+  8, loader lost on day 5 and reported during day 8. The page says the price goes on, and week one is billed: 700.00.
+  Once day 8 is over the end jumps back to day 5: 500.00 is owed, and the page calls 200.00 too much. By the record's own
+  rule ("ends with the last of them") it is 800.00.
 - Fix: treat 'completed' like a past 'confirmed' one, in both lines.
 - Test: the example, asked before and after the operator's hours are over: the same end both times.
 
