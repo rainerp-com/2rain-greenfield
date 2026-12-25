@@ -1,7 +1,7 @@
 /** PROOF-1: the pumps of `proof-hire-stock-steps.ts` in stock, on a database. */
-import { COMPANY } from '../agent/agent-world.js';
 import { randomUUID } from 'node:crypto';
 
+import { COMPANY } from '../agent/agent-world.js';
 import { openingStock } from '../agent/arrange.js';
 import { HIRE, PUMP } from './proof-hire-stock-steps.js';
 import {

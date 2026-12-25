@@ -523,10 +523,10 @@ export async function deliveryJob(s: Stock) {
   await two.out();
   assert.equal(await y.pieces(), '1/2');
   await y.go(2, '10:20');
-  const again = await jobDone(late, 'delivered').catch((e: Error) => ({
-    done: false,
-    review: e.message,
-  }));
+  assert.notEqual(await w.state(JOB, late), 'done');
+  const again = await jobDone(late, 'delivered');
+  assert.ok(again.done, again.review);
+  assert.equal(await w.state(JOB, late), 'done');
   assert.match(again.review, /"outcome":"alreadyOut"/u);
   assert.match(again.review, /"handedOverAt":"[^"]+T1[67]:00:00\+00:00"/u);
   assert.equal(await y.pieces(), '1/2');
