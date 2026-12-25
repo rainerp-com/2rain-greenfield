@@ -85,6 +85,7 @@ test('ordinary work goes on', { timeout: 1_200_000 }, (t) =>
         assert.match(
           named ?? '',
           /^Issued bill B-\S+ stands on records that link to this one, and stays billed\.$/u,
+          'a machine is retired without a word of its bill',
         );
       },
     );
@@ -245,9 +246,11 @@ test('ordinary work goes on', { timeout: 1_200_000 }, (t) =>
         // Nothing billed at all: told, and it closes as it always did.
         const none = await job('None', [['All', '2000', null]]);
         assert.equal(await openOf(none), 'none');
-        assert.deepEqual(await o.warned(REPAIR, none, 'close'), [
-          'Not billed yet: CAD 2,000.00 of All (0 % is billed).',
-        ]);
+        assert.deepEqual(
+          await o.warned(REPAIR, none, 'close'),
+          ['Not billed yet: CAD 2,000.00 of All (0 % is billed).'],
+          'closed at nothing of 2,000.00 without a word',
+        );
         assert.equal(await refused(o.move(REPAIR, none, 'close')), 'done');
       },
     );
