@@ -1,4 +1,4 @@
-// postgres-suite: postgres-451 (estimate 191 s)
+// postgres-suite: postgres-497 (estimate 191 s)
 /**
  * SEVERAL-UNITS-1 on PostgreSQL: what one order with a line for each unit can
  * do today. The money is in `test/unit/several-units.test.ts`: refused.

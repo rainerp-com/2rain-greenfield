@@ -22,7 +22,7 @@ export const BUYING = Object.freeze({
   ordering: 'fromList' as const,
   supplier: relation(`${ORDER}_supplier`),
   price: field(`${ORDER}_lines_unit_rate`),
-  amount: field(`${ORDER}_lines_amount`),
+  lineAmount: field(`${ORDER}_lines_amount`),
 });
 /** A day the order is expected on, which its form does not start with. */
 export const EXPECTED_FIELD = {

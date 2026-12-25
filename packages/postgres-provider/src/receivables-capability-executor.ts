@@ -102,8 +102,10 @@ export const RECEIVABLES_SETTLEMENT_SPEC: SettlementSpec = Object.freeze({
       'Confirm needs a complete ship-to: street, city, postal code and country',
     customerOnHold:
       'This customer is on credit hold; release the hold before confirming its orders',
-    creditLimitExceeded: (overBy: string, currency: string) =>
-      `Confirming this order would exceed the customer's credit limit by ${overBy} ${currency}`,
+    creditLimitExceeded: (overBy: string | null, currency: string) =>
+      overBy === null
+        ? "Confirming this order would exceed the customer's credit limit. You cannot see by how much. Ask somebody who may."
+        : `Confirming this order would exceed the customer's credit limit by ${overBy} ${currency}`,
     creditCurrencyMismatch: (limitCurrency: string | null) =>
       limitCurrency
         ? `This customer's credit limit is in ${limitCurrency}; confirm its orders in that currency`

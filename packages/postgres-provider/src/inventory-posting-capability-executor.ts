@@ -650,7 +650,26 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
         request.company,
       );
       if (draft.kind !== 'adjustment') return null;
-      assertDocumentLines(draft);
+      // Asked before the lines are judged: outside the books the refusal of
+      // Post itself names the mistake, as it always did.
+      if (
+        !(await companyKeepsStockInBooks(
+          this.context,
+          request,
+          draft.legalEntityId,
+        ))
+      )
+        return null;
+      try {
+        assertDocumentLines(draft);
+      } catch (error) {
+        if (!(error instanceof InventoryPostingError)) throw error;
+        const said = error.message.slice(error.code.length + 2);
+        return {
+          kind: 'refused',
+          message: `${said.charAt(0).toUpperCase()}${said.slice(1)}. Nothing was posted and stock did not change.`,
+        };
+      }
       revision = draft.currentRevision;
       document = this.#adjusted(draft);
     } else return null;

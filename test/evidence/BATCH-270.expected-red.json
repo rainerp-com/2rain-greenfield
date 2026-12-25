@@ -137,6 +137,62 @@
           "expected": "automatic"
         }
       ]
+    },
+    {
+      "name": "b270-built-in-order-tells-how-much",
+      "claim": "Confirm of the built-in sales order tells who sees only their own records of a type that counts that the limit is passed, never by how much.",
+      "file": "packages/postgres-provider/src/settlement-capability-executor.ts",
+      "original": "              tellsOver ? formatCents(exposure + total - limit) : null,",
+      "replacement": "              formatCents(exposure + total - limit),",
+      "test": {
+        "files": ["test/postgres/batch-270-joined.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-270-joined.test.ts",
+          "name": "a credit limit counts everybody’s deals and tells who sees only their own no amount and no name",
+          "expected": "the built-in order"
+        }
+      ]
+    },
+    {
+      "name": "b270-post-refusal-lost",
+      "claim": "A company without stock in its books gets no review of Post, so Post itself names what is wrong with a stock document.",
+      "file": "packages/postgres-provider/src/inventory-posting-capability-executor.ts",
+      "original": "          draft.legalEntityId,\n        ))\n      )\n        return null;",
+      "replacement": "          draft.legalEntityId,\n        )) &&\n        draft.lines.length === 0\n      )\n        return null;",
+      "test": {
+        "files": ["test/postgres/inventory-documents.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-documents.test.ts",
+          "name": "INVENTORY-PARITY: a stock document is numbered by the server and posts as itself: an adjustment, a transfer and opening stock, each refused by name when wrong",
+          "expected": "kind: 'refused'"
+        }
+      ]
+    },
+    {
+      "name": "b270-taken-title-unseen",
+      "claim": "A part that chooses the name it shows by itself counts as one that shows it, so that name cannot be hidden beside it.",
+      "file": "packages/canonical-model/src/role-reads.ts",
+      "original": "        .filter((one) => one.fieldId === id)",
+      "replacement": "        .filter((one) => one.fieldId === id && one.row === undefined)",
+      "test": {
+        "files": ["test/unit/taken-titles.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/taken-titles.test.ts",
+          "name": "a name that what is due again takes by itself cannot be hidden, whichever came last",
+          "expected": "nothing was refused"
+        },
+        {
+          "file": "test/unit/taken-titles.test.ts",
+          "name": "a line that a stage waits for is told by its text, so that text is not hidden beside it",
+          "expected": "nothing was refused"
+        }
+      ]
     }
   ]
 }

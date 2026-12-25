@@ -77,6 +77,7 @@ function composedAsDrafted(steps: readonly Step[]) {
 const CLOCKED = [
   'billing_quote_terms',
   'billing_quote_terms_page',
+  'billing_quote_terms_for',
   'booking_owner_live',
   'booking_owner_usage',
 ];

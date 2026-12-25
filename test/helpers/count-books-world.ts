@@ -184,6 +184,8 @@ export async function countBooks(
       quantity: string;
       number?: string;
       location?: string;
+      /** What a person got wrong: the place stands on the other side. */
+      otherSide?: true;
       /** The line's own id: what orders the lines of one document. */
       id?: string;
     }[],
@@ -212,7 +214,7 @@ export async function countBooks(
         'inventory_transaction_line',
         {
           item_id: line.item,
-          [line.quantity.startsWith('-')
+          [line.quantity.startsWith('-') !== (line.otherSide ?? false)
             ? 'from_location_id'
             : 'to_location_id']: line.location ?? w.location,
           line_number: String(index + 1),

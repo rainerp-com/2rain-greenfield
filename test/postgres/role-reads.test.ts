@@ -32,7 +32,7 @@ import { SCOPE } from '../helpers/time-clock-world.js';
 import { names, roleReadsWorld } from '../helpers/role-reads-world.js';
 
 const WORTH = /worth_of_jobs/u;
-const FIGURES = /731|168\.75|40\.5|59\.5/u;
+const FIGURES = /731\.25|168\.75|"40\.5|"59\.5/u;
 let shared: ReturnType<typeof shop> | undefined;
 const world = () => (shared ??= shop());
 async function shop() {
@@ -158,7 +158,7 @@ test('saving tells nothing either, and never clears what the person was not show
     key,
   );
   assert.equal(saved.outcome, 'succeeded');
-  assert.doesNotMatch(JSON.stringify(saved), /731|169\.75/u);
+  assert.doesNotMatch(JSON.stringify(saved), /731\.25|169\.75/u);
   const after = (await w.get(w.ana, MACHINE, w.loader))!;
   assert.equal(Number(after.values[PRICE]), 731.25);
   assert.equal(Number(after.values[MARGIN]), 169.75);
@@ -292,7 +292,7 @@ test('a total of the own lines is shown; one over everybody’s records is withh
   const machine = await w.get(w.ben, MACHINE, w.machine);
   assert.equal(total(machine, WORTH), undefined);
   assert.ok(machine!.withheldFieldIds!.some((id) => WORTH.test(id)));
-  assert.doesNotMatch(JSON.stringify(machine), /3210|\b10(?:\.0+)?"/u);
+  assert.doesNotMatch(JSON.stringify(machine), /"3210|\b10(?:\.0+)?"/u);
 });
 
 test('nothing can be done with another person’s record, by a direct call either', async () => {

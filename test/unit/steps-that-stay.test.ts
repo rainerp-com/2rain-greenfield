@@ -226,6 +226,10 @@ const NEVER_A_STEP = {
   MODULE_MERGE_STOCK_MOVED: 'a step restores nothing',
   ORDERED_FOR_EXTRA: 'a step writes no line',
   MODULE_ARCHIVE_BOOKED: 'a step archives nothing',
+  MODULE_MOVE_APPROVAL_NOT_NEEDED:
+    'only whoever asks for an approval is told it, and a step asks for none',
+  MODULE_STARTING_VALUE_REFUSED:
+    'a step changes no field and no link, so nothing is looked up for it',
 } as const;
 /** Known to the page by a sentence of its catalogue, not by the message. */
 const BY_CATALOGUE = [

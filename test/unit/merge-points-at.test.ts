@@ -344,6 +344,8 @@ const DESIGN: Readonly<Record<string, string>> = {
   mapPlacements: 'an address stays with the record it is of',
   meterReadings:
     'asked: readings newer than those of the one that stays, `dueLeftBehind`',
+  changeHistories:
+    'history: names a record type; the changes stay with the record they were made on',
   dueRules:
     'asked: finished follow-ups and first figures newer than those of the one that stays, `dueLeftBehind`',
   workflows: 'gap: a workflow that waits for the record is not asked',

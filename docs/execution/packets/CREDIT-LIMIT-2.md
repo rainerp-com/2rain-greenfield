@@ -25,6 +25,7 @@ Branch `packet/CREDIT-LIMIT-2` from `origin/main` 28e63b0b0. Critical: money and
 - **B2. A 0 is emptied one time for each limit.** `platform.credit_limit_starts` (append only, one row per tenant and limit) keeps when, by which release and which customers. It runs after the switch in its transaction; a going live that fails at its very end leaves every 0. A later going live empties nothing, and the approver reads that a 0 now means nothing on credit. The customers at 0 are counted again at the review and at the approval ("3 now, and 2 when this was drafted"); the page after going live says how many it was in the end. Each changed customer's revision goes up.
 - **B3. Every record and invoice is read with its legal company.** A dollar invoice of a company the reader may not read is not named: only that the limit is reached.
 - A draft that is brought back is not asked, agreed work is. An amount or limit worked out from an agreed rate (EXT-FIELDS-1) is not told to who may not read the price lists. The reason is typed by clicking. Tests for: another customer, an action added later, the let-through as a step (refused), the built-in customer's page.
+- **After the ACCEPT of round 2 (45797cb04), N1:** a going live tries the shared migration lock once before it empties a limit. Another company's storage change makes it stop and try again; nobody's save waits behind it (without the cure one waited 5.3 seconds). N2: all controls measured. The change of customer is now a pressed action, on a test operation set up by hand, because no form writes one yet.
 
 ## Decided
 - With the rule on the built-in customer, "Set credit limit" says "0 for nothing on credit, empty for no limit" and may be left empty. The built-in customer's page then shows the limit and no open, agreed or available figure: it cannot read the own types, and too much room would be wrong.
@@ -49,14 +50,14 @@ Copy the closed list again from the last text on `main`; 0294 becomes 0306. Thes
 - More than 5,000 open agreed lines of one customer are not added up: the action stops and says so.
 
 ## Not verified
-- Joining two customers with agreed work by running it; a let-through that also needs an approval; a real model; hosted CI.
+- Board, assistant and automation each on their own (one test of a press without figures stands for all three; they share one writer); a customer type that belongs to one legal company. Joining two customers with agreed work by running it; a let-through that also needs an approval; a real model; hosted CI.
 - In this machine without Docker, seven older tests of the test lock and the container guard (`dependency-boundaries` 3, `test-lock-observability` 2, `repository-hygiene` 1, `release-activation` 1, which pauses a container) fail: `docker` is missing, or a file is meant to be unwritable and the lane runs as root. The three of the lock and hygiene files fail here on untouched `main` too. Hosted CI has to show all seven.
 
 ## Gates (own runs, 24 and 25 December)
 - PostgreSQL, own files: `credit-limit` 6, `credit-limit-together` 11, `credit-limit-agreed` 8, `credit-limit-again` 10, `credit-limit-clicks` 5 (a real browser), all passed.
-- PostgreSQL, older files, all passed: `customer-credit`, `payables`, `guard-move`, `parts-settled`, `kept-records`, `booking-edges-moves`, `x3-guarded-moves`, `staff-open-kinds`, `staff-open-sets`, `booking-set-customize`, `customize-release-switch`, `tenant-isolation`, `migrations`; `release-activation` but for the one above.
+- PostgreSQL, older files, all passed: `customer-credit`, `payables`, `guard-move`, `parts-settled`, `kept-records`, `booking-edges-moves`, `x3-guarded-moves`, `staff-open-kinds`, `staff-open-sets`, `booking-set-customize`, `customize-release-switch`, `tenant-isolation`, `migrations`, `link-set-later`, `write-fence`, `staff-settle-failed-go-live`; `release-activation` but for the one above.
 - Unit: the 189 files that touch the changed modules, 3,265 tests; three lists had to learn the new names and pass now, and the 69 files that touch the form ran again at the end (988 tests). Architecture: all files, but for the ones above.
-- 48 controls in `test/evidence/CREDIT-LIMIT-2.expected-red.json`: each was broken in a separate copy, went red for its own reason and was restored. Three controls of the closed list (BATCH-266, BATCH-268) point at 0294 now, because it holds the live text.
+- 49 controls with 136 expected reds in `test/evidence/CREDIT-LIMIT-2.expected-red.json`: each was broken in a separate copy, went red for its own reason and was restored. Three controls of the closed list (BATCH-266, BATCH-268) point at 0294 now, because it holds the live text.
 - `check:app-release`, `check:demo-release`, `check:boundaries`, expected-red (6,858 entries), the schema picture, `regen-shared`, typecheck, eslint and prettier on the changed files: passed.
 
 ## Test it yourself

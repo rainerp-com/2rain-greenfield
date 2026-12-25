@@ -655,6 +655,23 @@ test(
         ),
       );
       await unchanged(addedInFrom);
+      // BATCH-270: this company keeps no stock in its books, so the review
+      // shows no figures and Post itself names the mistake.
+      const { runtime } = fixture.app;
+      const reviewed = await runtime.entry.run(
+        { headers: { cookie: 'northstar-demo-actor=buyer' } },
+        (view) =>
+          runtime.operationGateway.previewTaskStep(
+            view,
+            `${ns}:operation.inventory_transaction_post`,
+            {
+              recordId: addedInFrom.recordId,
+              expectedRevision: addedInFrom.revision,
+              company: fixture.scope,
+            },
+          ),
+      );
+      assert.equal(reviewed, null);
       const takenFromTo = await document('adjustment', 'LOST', [
         [null, main, '-3'],
       ]);

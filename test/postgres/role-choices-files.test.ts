@@ -1,4 +1,4 @@
-// postgres-suite: postgres-478 (estimate 200 s)
+// postgres-suite: postgres-478 (estimate 300 s)
 /**
  * ROLE-CHOICES-1: "Opens and downloads files" and "Adds files" on a role held
  * in one company: only on records the same role may read, in that company, and
@@ -305,7 +305,7 @@ test(
               roleKey: 'technician',
               label: 'Technician',
               applicationPermissions: [`${NS}permission.${ERRAND}_read`],
-              choices: ['openFiles', 'addFiles'],
+              choices: ['addFiles', 'openFiles'],
             },
           });
           await f.live({
@@ -316,14 +316,28 @@ test(
             ownBy: `${NS}relation.${ERRAND}_technician`,
           });
           live = await design();
-          const party = async (name: string) =>
-            (
-              await f.world.create('party', {
-                name,
-                number: `P-${name.split(' ')[0]!}`,
-                contact_summary: 'In person',
-              })
-            ).recordId;
+          const party = async (name: string) => {
+            const recordId = randomUUID();
+            const done = await f.world.invoke('party_create', {
+              recordId,
+              values: {
+                [`${NS}field.party_name`]: name,
+                [`${NS}field.party_number`]: `P-${name.split(' ')[0]!}`,
+                [`${NS}field.party_contact_summary`]: 'In person',
+              },
+            });
+            assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+            const worker = await f.world.invoke('party_role_create', {
+              recordId: randomUUID(),
+              values: {
+                [`${NS}field.party_role_kind`]: `${NS}option.worker`,
+                [`${NS}field.party_role_status`]: `${NS}option.active`,
+              },
+              relations: { [`${NS}relation.party_role_party`]: recordId },
+            });
+            assert.equal(worker.outcome, 'succeeded', JSON.stringify(worker));
+            return recordId;
+          };
           const [me, colleague] = [
             await party('Sam Own'),
             await party('Robin Other'),

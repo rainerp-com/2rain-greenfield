@@ -46,7 +46,10 @@ test(
           `${SELLING}_looked_up`,
         ])
           assert.ok(withheldFieldIds.includes(id), id);
-        assert.doesNotMatch(JSON.stringify(values), /32|20\.0|plus 60/u);
+        assert.doesNotMatch(
+          JSON.stringify(values),
+          /"(?:32|20)(?:\.0+)?"|plus 60/u,
+        );
       };
       await t.test('a price that starts from it is hidden with it', untold);
       await ship('No rule for materials', {

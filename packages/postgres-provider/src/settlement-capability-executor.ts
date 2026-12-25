@@ -31,6 +31,7 @@ import {
 import {
   centsUp,
   companyCreditLimit,
+  countsOthersRecords,
   CREDIT_BUSY,
   ownCredit,
   ownLimitCents,
@@ -180,7 +181,7 @@ export interface SettlementSpec {
     confirmState?: string;
     confirmRequired?: string;
     customerOnHold?: string;
-    creditLimitExceeded?: (overBy: string, currency: string) => string;
+    creditLimitExceeded?: (overBy: string | null, currency: string) => string;
     creditCurrencyMismatch?: (limitCurrency: string | null) => string;
     creditUnstated?: string;
   }>;
@@ -780,6 +781,10 @@ class SettlementCapabilityExecutor implements RegisteredCapabilityOperationExecu
         'INVENTORY_POSTING_INPUT_INVALID',
         spec.messages.authorizationUnbound,
       );
+    // Asked before the change opens its transaction, where rights are not read.
+    const tellsOver =
+      prepared.action !== 'confirm' ||
+      (await this.#tellsOver(request, prepared.legalEntityId));
     const trust = await new PostgresTrustService(
       this.context.pool,
     ).executeIdempotentAcceptedMutation<{
@@ -800,7 +805,12 @@ class SettlementCapabilityExecutor implements RegisteredCapabilityOperationExecu
       },
       (client) =>
         withModuleRuntimeRole(client, async () => {
-          const changed = await this.#apply(client, request, prepared);
+          const changed = await this.#apply(
+            client,
+            request,
+            prepared,
+            tellsOver,
+          );
           const metadata = {
             legalEntityId: {
               classification: 'INTERNAL' as const,
@@ -994,10 +1004,27 @@ class SettlementCapabilityExecutor implements RegisteredCapabilityOperationExecu
     return Number(updated.rows[0]!.revision);
   }
 
+  /** CREDIT-LIMIT-2 with READ-SCOPE-1: by how much a limit is passed tells the
+   * agreed work of colleagues to who sees only their own of it. */
+  async #tellsOver(
+    request: RegisteredCapabilityOperationExecutionRequest,
+    company: string,
+  ): Promise<boolean> {
+    const party = this.#binding.party;
+    const own = party && companyCreditLimit(request.view, party.entityId);
+    if (!own) return true;
+    const { policy } = this.context;
+    return (
+      policy !== undefined &&
+      !(await countsOthersRecords(policy, request.view, [own], company))
+    );
+  }
+
   async #apply(
     client: PoolClient,
     request: RegisteredCapabilityOperationExecutionRequest,
     prepared: Prepared,
+    tellsOver: boolean,
   ): Promise<Changed> {
     switch (prepared.action) {
       case 'post':
@@ -1010,7 +1037,7 @@ class SettlementCapabilityExecutor implements RegisteredCapabilityOperationExecu
       case 'reopen':
         return this.#reopen(client, request, prepared);
       case 'confirm':
-        return this.#confirm(client, request, prepared);
+        return this.#confirm(client, request, prepared, tellsOver);
     }
   }
 
@@ -1628,6 +1655,7 @@ class SettlementCapabilityExecutor implements RegisteredCapabilityOperationExecu
     client: PoolClient,
     request: RegisteredCapabilityOperationExecutionRequest,
     prepared: Prepared,
+    tellsOver: boolean,
   ): Promise<Changed> {
     const spec = this.#spec;
     const b = this.#binding;
@@ -1748,7 +1776,7 @@ class SettlementCapabilityExecutor implements RegisteredCapabilityOperationExecu
           throw refused(
             codes.creditLimitExceeded,
             messages.creditLimitExceeded(
-              formatCents(exposure + total - limit),
+              tellsOver ? formatCents(exposure + total - limit) : null,
               currency,
             ),
           );
