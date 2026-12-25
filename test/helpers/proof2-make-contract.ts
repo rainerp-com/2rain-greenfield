@@ -536,3 +536,55 @@ export const WORKED_OUT = {
     columns: [{ fieldId: field(`${SECTION}_name`), label: 'Section' }],
   },
 };
+
+/** 35: a section joins its job only within the customer's credit limit, or by a
+ * second move with a reason. */
+const LIMIT_STEPS: readonly Step[] = [
+  {
+    name: 'Why a section goes over the limit',
+    draft: () => ({
+      kind: 'addField',
+      entity: entity(SECTION),
+      field: { label: 'Why over the limit', type: 'text' },
+    }),
+  },
+  {
+    name: 'A section let through over the limit',
+    draft: () => ({
+      kind: 'extendLifecycle',
+      entity: entity(SECTION),
+      states: [],
+      transitions: [
+        {
+          label: 'Include over the limit',
+          from: 'New',
+          to: 'Part of the job',
+        },
+      ],
+    }),
+  },
+];
+const WITHIN_LIMIT = waits(SECTION, 'Include', {
+  kind: 'creditLimit',
+  customer: relation(`${SECTION}_customer`),
+  limit: field('party_credit_limit'),
+  amount: {
+    field: field(`${PRICE}_agreed`),
+    lines: relation(`${PRICE}_parent`),
+  },
+  agreed: COUNTED,
+  letThrough: {
+    action: 'Include over the limit',
+    reason: field(`${SECTION}_why_over_the_limit`),
+  },
+});
+/** The second move stands before the older rules of "Include", which then hold
+ * for both. */
+export const LIMITED_STEPS: readonly Step[] = [
+  ...CONTRACT_STEPS.flatMap((step) =>
+    step.name === 'Sections with their price and their tasks'
+      ? [step, ...LIMIT_STEPS]
+      : [step],
+  ),
+  WITHIN_LIMIT,
+];

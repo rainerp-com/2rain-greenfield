@@ -5,7 +5,17 @@
  */
 import assert from 'node:assert/strict';
 
-import { BILL, DEAL, PAYMENT, SECTION, WORK } from './proof2-make-contract.js';
+import { FIGURES_SEEN } from '../../packages/canonical-model/src/credit-limit.js';
+import { N } from './proof-names.js';
+
+import {
+  BILL,
+  DEAL,
+  PAYMENT,
+  PRICE,
+  SECTION,
+  WORK,
+} from './proof2-make-contract.js';
 import { refused, type office } from './proof2-make-deal.js';
 
 type Office = ReturnType<typeof office>;
@@ -608,16 +618,62 @@ export async function depositSize(o: Office) {
 }
 
 /**
- * 35: a customer with a limit of 12,000.00 and 1,500.00 unpaid. What the
- * program says when a job of 10,700.00 is agreed.
+ * 35: a customer with a limit of 12,000.00 and 1,500.00 unpaid. A job of
+ * 10,700.00 is not agreed, but for a reason; a deposit makes room again.
  */
 export async function overTheLimit(o: Office, customer: string) {
-  await o.edit('party', customer, { credit_limit: '12000' });
+  await o.edit('party', customer, {
+    credit_limit: '12000',
+    default_currency: `${N}option.party_default_currency_cad`,
+  });
   const first = await working(o, 'Unpaid', [{ name: 'A', agreed: '1500' }]);
   const bill = await issued(o, first.sections[0]!, '100');
   assert.equal(await o.balance(bill), '1500.00');
-  const deal = await o.deal('Over', [{ name: 'A', agreed: '10700' }]);
-  const said = await refused(o.move(DEAL, deal.id, 'agree'));
-  assert.equal(await o.price(deal.id), '10700.00');
-  return said;
+  const project = await o.create(
+    DEAL,
+    { name: 'Over', currency: 'CAD' },
+    { customer },
+  );
+  const include = async (name: string, agreed: string) => {
+    const { id, line } = await o.section(project, { name, agreed });
+    return { id, line, said: await refused(o.move(SECTION, id, 'include')) };
+  };
+  const large = await include('Gate', '10700');
+  assert.match(
+    large.said,
+    /together CAD 12,200\.00\. The limit is CAD 12,000\.00, so CAD 200\.00 is over\. Nothing was changed\./u,
+  );
+  assert.equal(await o.price(project), '0.00');
+  // The owner lets it through with a reason, seeing the figures.
+  const through = 'include_over_the_limit';
+  await o.edit(SECTION, large.id, { why_over_the_limit: 'Agreed by phone' });
+  const { runtime } = o.app;
+  const figures = await runtime.entry.run(
+    { headers: { cookie: 'northstar-demo-actor=manager' } },
+    (view) =>
+      runtime.operationGateway.previewCreditFigures(
+        view,
+        `${N}operation.${SECTION}_action_${through}`,
+        large.id,
+        o.company,
+      ),
+  );
+  await o.press(`${SECTION}_action_${through}`, {
+    ...(await o.onRecord(SECTION, large.id)),
+    [FIGURES_SEEN]: figures!.seen,
+  });
+  assert.equal(await o.price(project), '10700.00');
+  // 2,500.00 received: 9,700.00 is used, and 2,300.00 more fits.
+  const deposit = await o.receive('2500');
+  assert.match((await include('Cent', '2300.01')).said, /CAD 0\.01 is over/u);
+  const fits = await include('Fits', '2300');
+  assert.equal(fits.said, 'done');
+  // Undo: the work called off and the deposit taken back: 1,500.00 is used.
+  for (const { id, line } of [large, fits]) {
+    assert.equal(await o.archive(PRICE, line), 'succeeded');
+    assert.equal(await o.archive(SECTION, id), 'succeeded');
+  }
+  assert.equal(await o.voided(PAYMENT, deposit), 'succeeded');
+  assert.match((await include('Cent', '10500.01')).said, /CAD 0\.01 is over/u);
+  assert.equal((await include('Again', '10500')).said, 'done');
 }

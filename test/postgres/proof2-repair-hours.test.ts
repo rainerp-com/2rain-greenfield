@@ -1,14 +1,17 @@
 // postgres-suite: postgres-488 (estimate 745 s)
 /**
- * PROOF-2, SCENARIOS-REPAIR.md S1 f and h, S2 c to e, S7, S9, S12, S13, S15, S21
+ * PROOF-2, SCENARIOS-REPAIR.md S1 f and h, S7, S9, S12, S13, S15, S21
  * to S24, S28, S30, S31, S37 and S38: hours and their price, what is found out
  * after the bill, parts by number and at cost, on PostgreSQL. Every expected
  * figure is the scenario's own. "TODAY WRONG" says what the program does now
  * and what is expected; it turns red when the cure is in.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { CREDIT, JOB } from '../helpers/proof-jobs.js';
+import { entity } from '../helpers/proof-names.js';
 import * as days from '../helpers/proof2-repair-hours-days.js';
 import { HOURS_STEPS } from '../helpers/proof2-repair-hours-steps.js';
 import {
@@ -18,6 +21,7 @@ import {
 } from '../helpers/proof2-repair-own-days.js';
 import { workshop, type Workshop } from '../helpers/proof2-repair-shop.js';
 import { withRepairWorld } from '../helpers/proof2-repair-world.js';
+import { tryStepsOn, type Step } from '../helpers/three-in-one-setup.js';
 
 test('repair jobs, hours and corrections', { timeout: 1_500_000 }, (t) =>
   withRepairWorld('proof2-repair-hours', HOURS_STEPS, async (world) => {
@@ -32,10 +36,6 @@ test('repair jobs, hours and corrections', { timeout: 1_500_000 }, (t) =>
     await say(
       'S1 h an invoice typed by hand for the same customer is named by its number',
       days.typedFirst,
-    );
-    await say(
-      'TODAY WRONG S2 c, S2 d, S24: no press adds or changes a clocked entry; expected 3.50 or 2.50 hours and 105.00 or 75.00, got 3.00 and 90.00 while 32.00 is billed or credited by hand',
-      days.lateHours,
     );
     await say('S9 the hourly price of a job', days.hourlyPrice);
     await say(
@@ -65,14 +65,10 @@ test('repair jobs, hours and corrections', { timeout: 1_500_000 }, (t) =>
       },
     );
     await say(
-      'S15 tax once for the document, 1.01; its catalog, registration and account have no page',
+      'S15 tax once for the document, 1.01; the test writes its catalog, registration and account',
       days.tax,
     );
     await say('S21 one clock at a time', days.oneClock);
-    await say(
-      'TODAY WRONG S21: a clock on a Draft, Cancelled or Closed job is accepted, expected refused',
-      days.clockAnywhere,
-    );
     await say('S23 typed and clocked hours together', days.typedAndClocked);
     await say('S28 lots and serial numbers', days.lots);
     await say('S30 parts come back at the cost they left at', days.broken);
@@ -97,3 +93,26 @@ test('repair jobs, hours and corrections', { timeout: 1_500_000 }, (t) =>
     );
   }),
 );
+
+test('CANNOT BE SET UP S2 d: a credit for corrected time beside a price of the hour that follows a link', () => {
+  const add = (more: object): Step => ({
+    name: 'Correct time',
+    draft: () => ({
+      kind: 'declareTimeCorrections',
+      entity: entity(JOB),
+      ...more,
+    }),
+  });
+  const failed = (step: Step) =>
+    tryStepsOn(
+      JSON.parse(
+        readFileSync('apps/web/release/app.authored.json', 'utf8'),
+      ) as Record<string, unknown>,
+      [...HOURS_STEPS, step],
+    ).failed;
+  assert.deepEqual(failed(add({})), [], 'time is corrected all the same');
+  assert.match(
+    failed(add({ credit: entity(CREDIT) }))[0]!.why,
+    /A stored value cannot read a linked record when the server writes this record itself/u,
+  );
+});

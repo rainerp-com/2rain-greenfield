@@ -118,20 +118,6 @@ export function twoLinks() {
     /Compare a supported field on this record with a typed value\./u,
   );
 }
-/** S8: a field of an own record type counts in no series. */
-export function noSeries() {
-  const parsed = parseCustomizationPatch({
-    kind: 'addField',
-    entity: entity(MACHINE),
-    field: {
-      label: 'Estimate number',
-      type: 'text',
-      numbering: { prefix: 'E' },
-    },
-  });
-  assert.notEqual(parsed.status, 'parsed');
-  assert.match(JSON.stringify(parsed), /numbering/u);
-}
 /** S19: a link to a customer ends within a day. */
 export function aDayAtMost() {
   const parsed = parseCustomizationPatch({
@@ -219,7 +205,8 @@ export function noLineCredit() {
     },
   };
   assert.ok(offer([taxed]), 'one account and no tax: it is offered');
-  assert.equal(offer([taxed, withTax]), null);
+  // S2 g is cured (`proof2-cured`): with tax it is offered as well.
+  assert.ok(offer([taxed, withTax]), 'one account and tax: it is offered');
   assert.equal(offer([accounts]), null);
   assert.match(
     LINE_CREDIT_LEFT_OUT,

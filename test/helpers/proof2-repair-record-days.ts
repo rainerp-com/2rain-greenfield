@@ -515,3 +515,34 @@ export async function personTasks(w: World) {
   );
   assert.deepEqual(await list(), ['Early', 'Drain', 'Weld', "Draft job's"]);
 }
+
+/** S8: two estimates at one moment, the job a yes makes, and an archived one. */
+export async function numbers(w: World) {
+  const birch = await account(w, 'Birch S8', 8);
+  const estimate = (name: string) =>
+    w.create(ESTIMATE, { name, account: '8' }, { customer: birch });
+  const number = async (id: string) =>
+    String(await w.value(ESTIMATE, id, 'estimate_number'));
+  const first = await Promise.all([estimate('S8 a'), estimate('S8 b')]);
+  const given = (await Promise.all(first.map(number))).sort();
+  assert.ok(given.every((one) => /^E-\d{4}$/u.test(one)));
+  const [low, high] = given.map((one) => Number(one.slice(2)));
+  assert.equal(high, low! + 1, 'two at once: one number after the other');
+  // The yes to the second makes a job with a number of its own.
+  await w.move(ESTIMATE, first[1]!, 'accept');
+  const jobs = (await w.all(JOB)).filter(
+    (one) => one.values[field(`${JOB}_name`)] === 'S8 b',
+  );
+  assert.equal(jobs.length, 1);
+  assert.match(
+    String(jobs[0]!.values[field(`${JOB}_job_number`)]),
+    /^J-\d{4}$/u,
+  );
+  // An archived one keeps its number: it is not used again.
+  const last = await estimate('S8 c');
+  assert.equal(await w.archive(ESTIMATE, last), 'succeeded');
+  assert.equal(
+    Number((await number(await estimate('S8 d'))).slice(2)),
+    high! + 2,
+  );
+}

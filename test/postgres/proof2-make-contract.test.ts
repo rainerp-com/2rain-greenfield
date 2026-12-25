@@ -10,14 +10,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {
-  parseCustomizationPatch,
-  shareBillingTargets,
-} from '../../packages/customization/src/index.js';
+import { shareBillingTargets } from '../../packages/customization/src/index.js';
 import {
   BILL,
   CONTRACT_STEPS,
-  DEAL,
+  HELD,
+  LIMITED_STEPS,
+  PAYMENT,
   WORKED_OUT,
   paper,
   workHours,
@@ -33,7 +32,7 @@ import {
 } from '../helpers/three-in-one-setup.js';
 
 test('work agreed in sections', { timeout: 1_200_000 }, (t) =>
-  withMakeWorld('proof2-make-contract', CONTRACT_STEPS, async (w) => {
+  withMakeWorld('proof2-make-contract', LIMITED_STEPS, async (w) => {
     await w.books();
     const o = office(w, await w.party('Customer A'));
     await t.test('1 a deposit used in step with each section, and back', () =>
@@ -97,13 +96,10 @@ test('work agreed in sections', { timeout: 1_200_000 }, (t) =>
       },
     );
     await t.test(
-      'TODAY WRONG 35: a job of 10,700.00 over a limit of 12,000.00 with 1,500.00 unpaid is agreed, expected refused',
+      '35 a job over the limit of 12,000.00 is refused at 12,200.00, let through with a reason, and a deposit makes room for 2,300.00',
       async () => {
         const limited = await w.party('Customer L');
-        assert.equal(
-          await days.overTheLimit(office(w, limited), limited),
-          'done',
-        );
+        await days.overTheLimit(office(w, limited), limited);
       },
     );
     await t.test('11 each section makes its work order with its tasks', () =>
@@ -147,6 +143,14 @@ const refusedWith = (more: Step) => {
   }
   return 'compiles';
 };
+const taxOn = (type: string): Step => ({
+  name: `Tax on ${type}`,
+  draft: () => ({
+    kind: 'declareDocumentTax',
+    schemaVersion: 'v6',
+    entity: entity(type),
+  }),
+});
 test('CANNOT BE SET UP 22: hours of a work order whose tasks a button makes', () => {
   assert.match(
     refusedWith(workHours),
@@ -172,40 +176,21 @@ test('CANNOT BE SET UP 10: a paper that prints the worked-out total, or the sect
       words,
     );
 });
-test('CANNOT BE SET UP 34: a bill with tax is not billed in shares, and a deposit has no tax', () => {
+test('34 sections are billed in shares onto a bill with tax', () => {
+  const offers = (steps: readonly Step[]) =>
+    shareBillingTargets(composeSteps(steps).authored).length;
   const some = CONTRACT_STEPS.filter(({ name }) =>
     ['Projects', 'Sections with their price and their tasks', 'Bills'].includes(
       name,
     ),
   );
-  const offers = (steps: readonly Step[]) =>
-    shareBillingTargets(composeSteps(steps).authored).length;
   assert.ok(offers(some) > 0);
-  assert.equal(
-    offers([
-      ...some,
-      {
-        name: 'Tax on a bill',
-        draft: () => ({
-          kind: 'declareDocumentTax',
-          schemaVersion: 'v6',
-          entity: entity(BILL),
-        }),
-      },
-    ]),
-    0,
-  );
+  assert.equal(offers([...some, taxOn(BILL)]), offers(some));
 });
-test('CANNOT BE SET UP 35: no rule of an action reads what a customer owes', () => {
-  assert.match(
-    JSON.stringify(
-      parseCustomizationPatch({
-        kind: 'guardMove',
-        entity: entity(DEAL),
-        action: 'Agree',
-        requires: { kind: 'withinCreditLimit' },
-      }),
-    ),
-    /Expected 'linkedIn' \| 'notBooked' \| 'linesIn' \| 'partsTaken' \| 'clocksStopped' \| 'partsBack' \| 'partsBilled' \| 'linkedHereIn' \| 'countedInFull' \| 'textGiven' \| 'signed'/u,
-  );
+test('CANNOT BE SET UP 34: a deposit has no tax', () => {
+  for (const type of [PAYMENT, HELD])
+    assert.match(
+      refusedWith(taxOn(type)),
+      /is not an issued document with lines; tax is declared on one\./u,
+    );
 });

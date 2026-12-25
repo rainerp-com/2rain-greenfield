@@ -327,6 +327,15 @@ test(
               },
             });
             assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+            const worker = await f.world.invoke('party_role_create', {
+              recordId: randomUUID(),
+              values: {
+                [`${NS}field.party_role_kind`]: `${NS}option.worker`,
+                [`${NS}field.party_role_status`]: `${NS}option.active`,
+              },
+              relations: { [`${NS}relation.party_role_party`]: recordId },
+            });
+            assert.equal(worker.outcome, 'succeeded', JSON.stringify(worker));
             return recordId;
           };
           const [me, colleague] = [

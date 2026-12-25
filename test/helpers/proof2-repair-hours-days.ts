@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { LIST } from './proof2-repair-hours-steps.js';
 import { day, type Workshop } from './proof2-repair-shop.js';
 import { COST, ORDER, TAXED } from './proof2-repair-stock-steps.js';
-import { BILL, CREDIT, JOB, PART_LINE } from './proof-jobs.js';
+import { BILL, JOB, PART_LINE } from './proof-jobs.js';
 import { N, field } from './proof-names.js';
 
 type W = Workshop;
@@ -155,63 +155,6 @@ export async function agreedPrice(w: W) {
   return { more, owed };
 }
 
-/** S2 c, d, e and S24: today nobody can add, change or remove an entry. */
-export async function lateHours(w: W) {
-  const presses = (w.authored.operations as { operationId: string }[])
-    .map(({ operationId }) => operationId.split('operation.')[1]!)
-    .filter((one) => /^custom_jobs_.*(?:clock|time|entr|hour)/u.test(one));
-  assert.deepEqual(presses.sort(), [
-    `${JOB}_clock_in`,
-    `${JOB}_clock_out`,
-    `${JOB}_job_invoice_time_generate`,
-  ]);
-  const hose = await w.item('Hose S2');
-  await w.buy(hose, '10', '4');
-  const { id } = await w.job(
-    'Tractor',
-    [{ item: hose, needed: '5', price: '11' }],
-    { values: { typed_rate: '64' } },
-  );
-  await w.take(id);
-  await w.clocked(id, 180);
-  await complete(w, id);
-  const gained = await since(w);
-  const { draft, total } = await billed(w, id);
-  assert.equal(total, '247.00');
-  await w.issue(BILL, draft);
-  const HOURS = { parts: '20.00', labour: '90.00' };
-  // c: the forgotten half hour is a typed line; the hours stay 3.00.
-  await w.move(JOB, id, 'reopen');
-  await w.create(
-    COST,
-    { line_number: '1', cost: 'Half an hour', paid: '0', sold_at: '32' },
-    { parent: id },
-  );
-  await complete(w, id);
-  const second = (await w.button(id, COSTS)).documentId!;
-  assert.equal(await w.issue(BILL, second), '32.00');
-  assert.equal((await gained())['1100'], '279.00');
-  assert.deepEqual(await costs(w, id), HOURS);
-  assert.equal(await w.voided(BILL, second), 'done');
-  // d: half an hour too much is a credit on the time line; the hours stay.
-  const time = (await w.linesOf(`${BILL}_lines`, draft)).find(
-    ({ values }) => values[field(`${BILL}_lines_amount`)] === '192.00',
-  );
-  const credit = await w.create(
-    CREDIT,
-    { name: 'Half an hour', currency: 'CAD' },
-    { customer: w.customer, invoice: draft },
-  );
-  await w.create(
-    `${CREDIT}_lines`,
-    { line_number: '1', item: 'Half an hour', amount: '32' },
-    { parent: credit, invoice_line: time!.recordId },
-  );
-  assert.equal(await w.issue(CREDIT, credit), '32.00');
-  assert.equal((await gained())['1100'], '215.00');
-  assert.deepEqual(await costs(w, id), HOURS);
-}
-
 /** S21 */
 export async function oneClock(w: W) {
   const one = await w.job('S21 one', []);
@@ -225,20 +168,6 @@ export async function oneClock(w: W) {
   ]);
   assert.deepEqual(both.map((said) => said === 'done').sort(), [false, true]);
   assert.equal(await w.stopClock(two.id), 1);
-}
-/** S21, target: a clock on a job nobody works on. */
-export async function clockAnywhere(w: W) {
-  const draft = await w.job('S21 draft', [], { open: false });
-  const gone = await w.job('S21 gone', []);
-  await w.move(JOB, gone.id, 'cancel');
-  const closed = await w.job('S21 closed', []);
-  await w.move(JOB, closed.id, 'close');
-  const said: string[] = [];
-  for (const { id } of [draft, gone, closed]) {
-    said.push(await w.said(w.clockIn(id)));
-    await w.stopClock(id);
-  }
-  assert.deepEqual(said, ['done', 'done', 'done']);
 }
 /** S23 */
 export async function typedAndClocked(w: W) {

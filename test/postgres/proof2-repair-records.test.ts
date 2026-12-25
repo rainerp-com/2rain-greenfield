@@ -12,48 +12,57 @@ import {
   aDayAtMost,
   clockRules,
   noLineCredit,
-  noSeries,
   noStep,
   oneOfSeveral,
   twoLinks,
 } from '../helpers/proof2-repair-refused.js';
-import { RECORD_STEPS } from '../helpers/proof2-repair-records.js';
+import { NUMBERED, RECORD_STEPS } from '../helpers/proof2-repair-records.js';
 import {
   withRepairWorld,
   type RepairWorld,
 } from '../helpers/proof2-repair-world.js';
 
 for (const [name, run] of [
-  ['S2 g, h: no credit line by line with tax or two accounts', noLineCredit],
-  ['S2 e, S22, S24: one clock a person, nobody corrects it', clockRules],
+  ['S2 h: no credit line by line with two accounts', noLineCredit],
+  [
+    'S22, S24: not by the rules of the time clock itself, but by changes of their own',
+    clockRules,
+  ],
   ['S3: one of several texts', oneOfSeveral],
   ['S5: two links are not compared', twoLinks],
-  ['S8: a number by itself', noSeries],
   ['S19: a link for 21 days', aDayAtMost],
   ['S37, S38: Complete does not bill, Void does not wait', noStep],
 ] as const)
   test(`CANNOT BE SET UP ${name}`, run);
 
 test('repair records', { timeout: 1_500_000 }, (t) =>
-  withRepairWorld('proof2-repair-records', RECORD_STEPS, async (w) => {
-    const say = (name: string, run: (world: RepairWorld) => Promise<void>) =>
-      t.test(name, () => run(w));
-    await say('S3 a machine archived and restored', days.oneThing);
-    await say('S4 one serial, one machine', days.oneSerial);
-    await say(
-      'S5 only the owner’s machine, by a number typed on both',
-      days.theirMachine,
-    );
-    await say('S6 a meter does not go backwards in silence', days.meter);
-    await say('S7 a job for a customer names one', days.whose);
-    await say('S10 the price of a part from its cost', days.bands);
-    await say('S16, S17 an estimate, and the job a yes makes', days.estimates);
-    await say('S18 no is written down', days.declined);
-    await say(
-      'TODAY WRONG S20: a task of a Draft job is on the list, expected left out; the rest of tasks per person and day passes',
-      days.personTasks,
-    );
-    await say('S39 due by hours or by date', days.dueFirst);
-    await say('S40 the closest rule counts', days.closestRule);
-  }),
+  withRepairWorld(
+    'proof2-repair-records',
+    [...RECORD_STEPS, ...NUMBERED],
+    async (w) => {
+      const say = (name: string, run: (world: RepairWorld) => Promise<void>) =>
+        t.test(name, () => run(w));
+      await say('S3 a machine archived and restored', days.oneThing);
+      await say('S4 one serial, one machine', days.oneSerial);
+      await say(
+        'S5 only the owner’s machine, by a number typed on both',
+        days.theirMachine,
+      );
+      await say('S6 a meter does not go backwards in silence', days.meter);
+      await say('S7 a job for a customer names one', days.whose);
+      await say('S8 estimates and jobs number themselves', days.numbers);
+      await say('S10 the price of a part from its cost', days.bands);
+      await say(
+        'S16, S17 an estimate, and the job a yes makes',
+        days.estimates,
+      );
+      await say('S18 no is written down', days.declined);
+      await say(
+        'TODAY WRONG S20: a task of a Draft job is on the list, expected left out; the rest of tasks per person and day passes',
+        days.personTasks,
+      );
+      await say('S39 due by hours or by date', days.dueFirst);
+      await say('S40 the closest rule counts', days.closestRule);
+    },
+  ),
 );

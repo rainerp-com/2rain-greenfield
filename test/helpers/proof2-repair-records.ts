@@ -567,3 +567,19 @@ export const RECORD_STEPS: readonly Step[] = [
   bands,
   ...rules,
 ];
+
+/** S8: estimates and jobs give themselves a number. */
+export const NUMBERED: readonly Step[] = [
+  [ESTIMATE, 'Estimate number', 'E'] as const,
+  [JOB, 'Job number', 'J'] as const,
+].map(([type, label, prefix]) => ({
+  name: `${label}s`,
+  draft: () => ({
+    kind: 'declareNumbering',
+    entity: entity(type),
+    label,
+    prefix,
+    start: '0001',
+    earlier: 'inOrder',
+  }),
+}));
