@@ -3,11 +3,17 @@
  * BATCH-271, joined tests on PostgreSQL: what one piece calls "belongs to" is
  * what the other one calls so. SECTIONS-ONE-BILL-1 puts the shares of records
  * that belong together on one draft; BILLED-STANDS-1 holds a record by the
- * bills of what belongs to it.
+ * bills of what belongs to it. And the total "billed so far" of a section
+ * (MADE-PLAN-1) says what the panel of its own page says.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import {
+  draftMadeTotal,
+  madeTotalOffers,
+} from '../../packages/customization/src/index.js';
 import {
   FREE_STEPS,
   LOANER,
@@ -15,13 +21,31 @@ import {
   STANDS_STEPS,
 } from '../helpers/billed-stands-fixture.js';
 import { standsWorld } from '../helpers/billed-stands-world.js';
-import { DEAL, SECTION, WORK } from '../helpers/proof2-make-contract.js';
+import { BILL, DEAL, SECTION, WORK } from '../helpers/proof2-make-contract.js';
 import { refused } from '../helpers/proof2-make-deal.js';
 import { withMakeWorld } from '../helpers/proof2-make-open.js';
 import { recordTables } from '../helpers/sections-tables.js';
+import { entity, type Step } from '../helpers/three-in-one-setup.js';
+
+const totals: Step = {
+  name: 'Sections show what was billed so far',
+  draft: (authored) => {
+    const change = draftMadeTotal(
+      madeTotalOffers(normalizeApplicationPackage(authored as never)),
+      {
+        entityId: entity(SECTION),
+        madeEntityId: entity(BILL),
+        measure: 'amount',
+        label: 'Invoiced up to now',
+      },
+    );
+    assert.ok(change, 'the total of what its button billed is not offered');
+    return change as ReturnType<Step['draft']>;
+  },
+};
 
 test('a section moved to another job', { timeout: 1_200_000 }, (t) =>
-  withMakeWorld('batch-271-sections', STANDS_STEPS, async (w) => {
+  withMakeWorld('batch-271-sections', [...STANDS_STEPS, totals], async (w) => {
     const o = await standsWorld(w);
     /** Agreed, each section in work by a work order of the section alone. */
     const working = async (
@@ -46,6 +70,16 @@ test('a section moved to another job', { timeout: 1_200_000 }, (t) =>
         const b = await working('Job B', [{ name: 'East', agreed: '500' }]);
         const [north, south] = a.sections;
         const bill = await o.issue((await o.billUpTo(south!, '40')).documentId);
+        /** The total on the section's page, and what the panel there says. */
+        const billed = async (id: string) => {
+          const page = await w.page(SECTION, id);
+          return [
+            /Invoiced up to now (?:CAD )?([\d,]+\.\d\d)/u.exec(page)?.[1],
+            /Billed so far (?:(?!Agreed).)*?([\d,]+\.\d\d)/u.exec(page)?.[1],
+            page,
+          ];
+        };
+        console.log(await billed(south!.id), await billed(north!.id));
         const sections = (await recordTables(w.pool))(SECTION);
         await w.pool.query(
           `UPDATE ${sections.name} SET ${sections.link('project')}=$1 WHERE record_id=$2`,
@@ -63,10 +97,38 @@ test('a section moved to another job', { timeout: 1_200_000 }, (t) =>
           [await o.draftTotal(mine), await o.draftTotal(next)],
           ['800.00', '1700.00'],
         );
+        await o.issue(next);
+        console.log(await billed(south!.id), await billed(b.sections[0]!.id));
         assert.equal(
           await refused(o.move(DEAL, a.id, 'back_to_quote')),
           'done',
           'the job it left is held by its bill',
+        );
+        // Moved while its share stands on a draft: it keeps that draft, and
+        // the note no longer says that the two belong together.
+        const c = await working('Job C', [
+          { name: 'Left', agreed: '1000' },
+          { name: 'Right', agreed: '1000' },
+        ]);
+        const [left, right] = c.sections;
+        const first = (await o.billUpTo(left!, '40')).documentId;
+        const beside = await o.billUpTo(right!, '40');
+        assert.equal(beside.documentId, first);
+        assert.match(
+          JSON.stringify(beside.notes),
+          /CAD 400\.00 of that bills other records that belong together with/u,
+        );
+        await w.pool.query(
+          `UPDATE ${sections.name} SET ${sections.link('project')}=$1 WHERE record_id=$2`,
+          [a.id, right!.id],
+        );
+        const moved = await o.billUpTo(right!, '100');
+        assert.equal(moved.documentId, first);
+        assert.equal(await o.draftTotal(first), '1400.00');
+        assert.match(
+          JSON.stringify(moved.notes),
+          /CAD 400\.00 of that bills other records that do not all belong together with/u,
+          'a moved section is said to belong together with the job it left',
         );
       },
     );

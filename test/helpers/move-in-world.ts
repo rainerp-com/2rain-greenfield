@@ -29,7 +29,7 @@ const attribute = (tag: string, name: string) =>
     ?.replaceAll('&quot;', '"')
     .replaceAll('&amp;', '&');
 /** What the form of one step would send, unchanged. */
-const formOf = (html: string, step: string) => {
+export const formOf = (html: string, step: string) => {
   const form =
     new RegExp(
       `<form[^>]*data-opening-bills="${step}"[\\s\\S]*?</form>`,

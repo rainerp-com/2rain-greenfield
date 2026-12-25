@@ -188,6 +188,23 @@
           "expected": "the database let go of a new call"
         }
       ]
+    },
+    {
+      "name": "b271-first-stage-not-picked",
+      "claim": "An order in its first stage is on the pick list, though only a cancelling action leads back there.",
+      "file": "packages/postgres-provider/src/pick-list-read.ts",
+      "original": "                  (e.cancels === true && e.toStateId !== first),\n",
+      "replacement": "                  e.cancels === true,\n",
+      "test": {
+        "files": ["test/postgres/shop-stock-pick.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/shop-stock-pick.test.ts",
+          "name": "of a day: 6 here, 4 and 5 wanted, 3 short on the second",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
     }
   ]
 }

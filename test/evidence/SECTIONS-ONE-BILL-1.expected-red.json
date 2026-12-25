@@ -72,8 +72,8 @@
       "name": "sob-two-jobs-one-draft",
       "claim": "Two jobs of one customer keep two drafts. The mutant joins the draft of any record that belongs to something.",
       "file": "packages/postgres-provider/src/docgen-open-drafts.ts",
-      "original": "      if (above === asked.above) together.add(recordId);\n",
-      "replacement": "      if (above) together.add(recordId);\n",
+      "original": "      if (its === above) together.add(recordId);\n",
+      "replacement": "      if (its) together.add(recordId);\n",
       "test": {
         "files": ["test/postgres/sections-one-bill.test.ts"]
       },
@@ -318,8 +318,8 @@
       "name": "sob-others-issued-silently",
       "claim": "A list that bills and issues says what of other records it issues too. The mutant says nothing.",
       "file": "packages/postgres-provider/src/docgen-bill.ts",
-      "original": "      if (beside.length)\n        notes.push({\n",
-      "replacement": "      if (beside.length < 0)\n        notes.push({\n",
+      "original": "      if (beside.length) {\n",
+      "replacement": "      if (beside.length < 0) {\n",
       "test": {
         "files": ["test/postgres/sections-one-bill-rules.test.ts"]
       },
