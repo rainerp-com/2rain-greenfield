@@ -9,19 +9,58 @@
       "original": "= withLapsedBooking(state);",
       "replacement": "= state;",
       "test": {
-        "files": ["test/postgres/hire-faults.test.ts"],
-        "namePattern": "^(?:taken back, and out again after the agreed end|S23 the clock marks it in the same press: 2\\/1, then 3\\/0 and 270\\.00)$"
+        "files": ["test/postgres/hire-faults.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/hire-faults.test.ts",
-          "name": "taken back, and out again after the agreed end > S23 the clock marks it in the same press: 2/1, then 3/0 and 270.00",
-          "expected": "booking.stockTransferRequired"
+          "name": "S23 the clock marks it in the same press: 2/1, then 3/0 and 270.00",
+          "expected": "booking\\.stockTransferRequired"
         },
         {
           "file": "test/postgres/hire-faults.test.ts",
-          "name": "taken back, and out again after the agreed end",
-          "expected": "1 subtest failed"
+          "name": "the clock marked it before the page was read: rent from the time typed, 180.00",
+          "expected": "booking\\.endpointUnavailable"
+        },
+        {
+          "file": "test/postgres/hire-faults.test.ts",
+          "name": "the clock marked it between the page and the press: 2/1",
+          "expected": "booking\\.endpointUnavailable"
+        },
+        {
+          "file": "test/postgres/hire-faults.test.ts",
+          "name": "taken back twice, out a third time: 2/1",
+          "expected": "booking\\.stockTransferRequired"
+        },
+        {
+          "file": "test/postgres/hire-faults.test.ts",
+          "name": "exchanged after it was taken back: the other pump goes out",
+          "expected": "booking\\.stockTransferRequired"
+        },
+        {
+          "file": "test/postgres/hire-faults.test.ts",
+          "name": "really out before the time that was taken back: 270.00",
+          "expected": "booking\\.stockTransferRequired"
+        },
+        {
+          "file": "test/postgres/hire-faults.test.ts",
+          "name": "the same press sent twice moves the pump once, also another pump after an exchange",
+          "expected": "booking\\.stockTransferRequired"
+        },
+        {
+          "file": "test/postgres/hire-faults.test.ts",
+          "name": "it was down before the take-back: that goes with it, 270.00",
+          "expected": "booking\\.stockTransferRequired"
+        },
+        {
+          "file": "test/postgres/hire-faults.test.ts",
+          "name": "a job’s Delivered before the time that was taken back",
+          "expected": "booking\\.stockTransferRequired"
+        },
+        {
+          "file": "test/postgres/hire-faults.test.ts",
+          "name": "refused, and nothing moves: outside the agreed hours, and while another hire had it",
+          "expected": "did not match the regular expression"
         }
       ]
     },
@@ -32,19 +71,48 @@
       "original": "booked.marked && press.revision",
       "replacement": "!booked.marked && press.revision",
       "test": {
-        "files": ["test/postgres/hire-faults.test.ts"],
-        "namePattern": "^(?:taken back, and out again after the agreed end|the clock marked it between the page and the press: 2\\/1)$"
+        "files": ["test/postgres/hire-faults.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/hire-faults.test.ts",
-          "name": "taken back, and out again after the agreed end > the clock marked it between the page and the press: 2/1",
-          "expected": "booking\\."
+          "name": "S23 the clock marks it in the same press: 2/1, then 3/0 and 270.00",
+          "expected": "booking\\.stockTransferRequired"
         },
         {
           "file": "test/postgres/hire-faults.test.ts",
-          "name": "taken back, and out again after the agreed end",
-          "expected": "1 subtest failed"
+          "name": "the clock marked it between the page and the press: 2/1",
+          "expected": "booking\\.stockTransferRequired"
+        },
+        {
+          "file": "test/postgres/hire-faults.test.ts",
+          "name": "taken back twice, out a third time: 2/1",
+          "expected": "booking\\.stockTransferRequired"
+        },
+        {
+          "file": "test/postgres/hire-faults.test.ts",
+          "name": "exchanged after it was taken back: the other pump goes out",
+          "expected": "INVENTORY_POSTING_IDEMPOTENCY_CONFLICT"
+        },
+        {
+          "file": "test/postgres/hire-faults.test.ts",
+          "name": "really out before the time that was taken back: 270.00",
+          "expected": "booking\\.stockTransferRequired"
+        },
+        {
+          "file": "test/postgres/hire-faults.test.ts",
+          "name": "the same press sent twice moves the pump once, also another pump after an exchange",
+          "expected": "booking\\.stockTransferRequired"
+        },
+        {
+          "file": "test/postgres/hire-faults.test.ts",
+          "name": "it was down before the take-back: that goes with it, 270.00",
+          "expected": "booking\\.stockTransferRequired"
+        },
+        {
+          "file": "test/postgres/hire-faults.test.ts",
+          "name": "a job’s Delivered before the time that was taken back",
+          "expected": "booking\\.stockTransferRequired"
         }
       ]
     },
@@ -55,19 +123,13 @@
       "original": "('confirmed','noShow','inUse','returned')",
       "replacement": "('confirmed','inUse','returned')",
       "test": {
-        "files": ["test/postgres/hire-faults.test.ts"],
-        "namePattern": "^(?:taken back, and out again after the agreed end|really out before the time that was taken back: 270\\.00)$"
+        "files": ["test/postgres/hire-faults.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/hire-faults.test.ts",
-          "name": "taken back, and out again after the agreed end > really out before the time that was taken back: 270.00",
-          "expected": "booking.stockTransferRequired"
-        },
-        {
-          "file": "test/postgres/hire-faults.test.ts",
-          "name": "taken back, and out again after the agreed end",
-          "expected": "1 subtest failed"
+          "name": "really out before the time that was taken back: 270.00",
+          "expected": "booking\\.stockTransferRequired"
         }
       ]
     },
@@ -78,19 +140,18 @@
       "original": "again ? revision + 1 : null",
       "replacement": "null",
       "test": {
-        "files": ["test/postgres/hire-faults.test.ts"],
-        "namePattern": "^(?:taken back, and out again after the agreed end|exchanged after it was taken back: the other pump goes out)$"
+        "files": ["test/postgres/hire-faults.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/hire-faults.test.ts",
-          "name": "taken back, and out again after the agreed end > exchanged after it was taken back: the other pump goes out",
-          "expected": "booking.stockTransferRequired"
+          "name": "exchanged after it was taken back: the other pump goes out",
+          "expected": "INVENTORY_POSTING_IDEMPOTENCY_CONFLICT"
         },
         {
           "file": "test/postgres/hire-faults.test.ts",
-          "name": "taken back, and out again after the agreed end",
-          "expected": "1 subtest failed"
+          "name": "the same press sent twice moves the pump once, also another pump after an exchange",
+          "expected": "INVENTORY_POSTING_IDEMPOTENCY_CONFLICT"
         }
       ]
     },
@@ -98,22 +159,16 @@
       "name": "hf2-step-earlier-refused",
       "claim": "Another record's move says before the yes that it cannot hand over earlier than what was taken back.",
       "file": "packages/postgres-provider/src/linked-step-stock.ts",
-      "original": "Date.parse(at) < Date.parse(last.at)",
-      "replacement": "Date.parse(at) > Date.parse(last.at)",
+      "original": "Date.parse(step.at) > Date.parse(at)",
+      "replacement": "Date.parse(step.at) < Date.parse(at)",
       "test": {
-        "files": ["test/postgres/hire-faults.test.ts"],
-        "namePattern": "^(?:taken back, and out again after the agreed end|a job’s Delivered before the time that was taken back)$"
+        "files": ["test/postgres/hire-faults.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/hire-faults.test.ts",
-          "name": "taken back, and out again after the agreed end > a job’s Delivered before the time that was taken back",
+          "name": "a job’s Delivered before the time that was taken back",
           "expected": "it asks for a yes"
-        },
-        {
-          "file": "test/postgres/hire-faults.test.ts",
-          "name": "taken back, and out again after the agreed end",
-          "expected": "1 subtest failed"
         }
       ]
     },
