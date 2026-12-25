@@ -9,7 +9,7 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 | BILLED-STANDS-1 | 271 | in review, second round |
 | SECTIONS-ONE-BILL-1 | 271 | in review, second round |
 | BOOKS-MONTH-1 | 271 | in review, second round |
-| SHOP-STOCK-1 | 271 | in review, second round |
+| SHOP-STOCK-1 | 271 | ACCEPTED at 82af8f99a; its controls and record follow: take the newest commit by Claude once the record says BUILT, the code can be joined now |
 | WAITING-STOCK-1 | 271 | in review, second round |
 | LOOSE-ENDS-271 | 271 | in review, second round |
 | MADE-PLAN-1 | 271 | in review, second round |
@@ -40,3 +40,4 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 - LOOSE-ENDS-271: docgen-time.ts with BILLED-STANDS-1, MONEY-ASKS-1; surface-composition.ts with BILLED-STANDS-1, SHOP-STOCK-1, SMALL-GAPS-271; line-host.test.ts with SMALL-GAPS-271; serving-gateways.ts with six lanes. After the join run every test that starts a clock.
 - MADE-PLAN-1: readers 227 to 229 collide with T4A, T7A; storedInvoiceLinesSql is shared: test with SECTIONS-ONE-BILL-1 and BILLED-STANDS-1; line-stock.ts with TAKEN-LINE-1, WAITING-STOCK-1.
 - PAPERS-LINKED-1: staff_member_closed_part, transition_guard_signature, contact_version_allowed from their last text; moves by MONEY-ASKS-1 or SECTIONS-ONE-BILL-1 on a linked section must not void a signed paper when nothing printed changed.
+- SHOP-STOCK-1: ten controls name 0304: renumber them too; CLASSIFIED is regenerated at the end.
