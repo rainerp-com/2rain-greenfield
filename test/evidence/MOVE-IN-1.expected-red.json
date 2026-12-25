@@ -1,0 +1,192 @@
+{
+  "version": 1,
+  "packet": "MOVE-IN-1",
+  "entries": [
+    {
+      "name": "mi1-opening-after-movement",
+      "claim": "Opening stock comes in only before anything else moved the item, anywhere in the company. The mutant brings it in afterwards and moves the average cost.",
+      "file": "db/migrations/0304_opening_stock.sql",
+      "original": "IF item IS NOT NULL THEN RAISE EXCEPTION '%',CASE",
+      "replacement": "IF item IS NOT NULL AND undo THEN RAISE EXCEPTION '%',CASE",
+      "test": {
+        "files": ["test/postgres/opening-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/opening-stock.test.ts",
+          "name": "once something moved: no undo and no opening",
+          "expected": "\"kind\":\"preview\""
+        }
+      ]
+    },
+    {
+      "name": "mi1-opening-undone-late",
+      "claim": "Opening stock is not taken back once something followed. The mutant takes it back under goods that left at its cost.",
+      "file": "db/migrations/0304_opening_stock.sql",
+      "original": "IF item IS NOT NULL THEN RAISE EXCEPTION '%',CASE",
+      "replacement": "IF item IS NOT NULL AND NOT undo THEN RAISE EXCEPTION '%',CASE",
+      "test": {
+        "files": ["test/postgres/opening-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/opening-stock.test.ts",
+          "name": "once something moved: no undo and no opening",
+          "expected": "\"kind\":\"preview\""
+        }
+      ]
+    },
+    {
+      "name": "mi1-opening-other-place",
+      "claim": "Another opening count of the item is no movement that stands in the way: two places are two counts. The mutant refuses the second.",
+      "file": "db/migrations/0304_opening_stock.sql",
+      "original": "AND m.transaction_id<>tx AND NOT north_star_internal.stock_opening_booked(c,m.transaction_id)",
+      "replacement": "AND m.transaction_id<>tx",
+      "test": {
+        "files": ["test/postgres/opening-stock.test.ts"]
+      },
+      "kills": []
+    },
+    {
+      "name": "mi1-opening-closed",
+      "claim": "Opening stock stays closed until the installer opens it by its own word. The mutant opens it for everybody.",
+      "file": "db/migrations/0304_opening_stock.sql",
+      "original": "SELECT coalesce('openingStock'=ANY(north_star_internal.staff_open_change_kinds(t,e)),false)",
+      "replacement": "SELECT true",
+      "test": {
+        "files": ["test/postgres/opening-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/opening-stock.test.ts",
+          "name": "closed until opened by its own word",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "mi1-opening-cost-right",
+      "claim": "Only a person who may read item costs states what opening stock cost. The mutant asks anybody.",
+      "file": "db/migrations/0304_opening_stock.sql",
+      "original": "'needed',needed,'mayState',shown,'day',day,\n    'currency',(SELECT CASE",
+      "replacement": "'needed',needed,'mayState',true,'day',day,\n    'currency',(SELECT CASE",
+      "test": {
+        "files": ["test/postgres/opening-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/opening-stock.test.ts",
+          "name": "two currencies, two accounts, a closed day",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "mi1-opening-closed-books",
+      "claim": "A closed first day takes no opening stock. The mutant does not look.",
+      "file": "db/migrations/0304_opening_stock.sql",
+      "original": "IF books.books_start-1<=books.closed_through THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/opening-stock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/opening-stock.test.ts",
+          "name": "two currencies, two accounts, a closed day",
+          "expected": ""
+        }
+      ]
+    },
+    {
+      "name": "mi1-bill-twice",
+      "claim": "A number that is there already is not brought in a second time. The mutant leaves it to the database alone, after the yes.",
+      "file": "apps/web/src/opening-bills.ts",
+      "original": "      if (taken.has(same))",
+      "replacement": "      if (taken.has(same) && false)",
+      "test": {
+        "files": ["test/postgres/opening-bills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/opening-bills.test.ts",
+          "name": "every row that cannot be read is named",
+          "expected": "The input did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/opening-bills.test.ts",
+          "name": "sent again, and typed again: nothing new",
+          "expected": ""
+        }
+      ]
+    },
+    {
+      "name": "mi1-bill-old-total",
+      "claim": "With the total of the old system nothing is entered unless the rows add up to it. The mutant enters them.",
+      "file": "apps/web/src/opening-bills.ts",
+      "original": "if (total !== null && !problems.length && total !== cents)",
+      "replacement": "if (total !== null && !problems.length && total < 0n)",
+      "test": {
+        "files": ["test/postgres/opening-bills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/opening-bills.test.ts",
+          "name": "a sum that is not the old total enters nothing",
+          "expected": ""
+        }
+      ]
+    },
+    {
+      "name": "mi1-bill-unread-yes",
+      "claim": "A bill is booked only under the yes given for its number and amount. The mutant gives itself a yes at the press.",
+      "file": "packages/postgres-provider/src/opening-bills.ts",
+      "original": "                bill.grant,",
+      "replacement": "                mediation.issueOrdinaryGrant(\n                  view as never,\n                  bound.operationId,\n                  carryInput(key, at, bill),\n                ),",
+      "test": {
+        "files": ["test/postgres/opening-bills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/opening-bills.test.ts",
+          "name": "nothing is booked that nobody read",
+          "expected": ""
+        }
+      ]
+    },
+    {
+      "name": "mi1-bill-other-company",
+      "claim": "A company sees only its own open bills. The mutant shows those of every company.",
+      "file": "db/migrations/0304_opening_stock.sql",
+      "original": "WHERE (i.tenant_id,i.environment_id,i.company_id,i.entity_id)=(t,e,c,entity) AND",
+      "replacement": "WHERE (i.tenant_id,i.environment_id,i.entity_id)=(t,e,entity) AND",
+      "test": {
+        "files": ["test/postgres/opening-bills.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/opening-bills.test.ts",
+          "name": "another company has none of it",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "mi1-bill-heading-guess",
+      "claim": "A pasted first row whose amount was forgotten is named. The mutant takes it for the heading and drops it in silence.",
+      "file": "apps/web/src/opening-bills.ts",
+      "original": "if (index === 0 && !/\\d/u.test(line)) continue;",
+      "replacement": "if (index === 0 && !/\\d/u.test(cells.at(-1) ?? '')) continue;",
+      "test": {
+        "files": ["test/unit/opening-bills-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/opening-bills-customize.test.ts",
+          "name": "pasted rows: the heading is left out, other shapes are named",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    }
+  ]
+}

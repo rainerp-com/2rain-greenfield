@@ -170,6 +170,54 @@ test(
           },
         );
 
+        await t.test('two people at one moment, at two places', async () => {
+          const nut = await p.newItem();
+          const other = await c.place('BESIDE');
+          const [here, there] = [
+            await opening([{ item: nut, physical: '10', cost: '12.50' }]),
+            await opening([{ item: nut, physical: '4', cost: '12.00' }], other),
+          ];
+          const before = await net();
+          await Promise.all([
+            c.post(here.step, here.answers),
+            c.post(there.step, there.answers),
+          ]);
+          // 125.00 and 48.00 on fourteen.
+          assert.deepEqual(await c.value(nut), ['14', 'CAD 173.00', '0']);
+          await p.agrees('after two at once');
+          // Taking one back leaves the other.
+          await c.post(await c.reversal(here.step.recordId));
+          assert.deepEqual(await c.value(nut), ['4', 'CAD 48.00', '0']);
+          await c.post(await c.reversal(there.step.recordId, other));
+          assert.deepEqual(await net(), before);
+          await p.agrees('after both were taken back');
+        });
+
+        await t.test(
+          'a sale at the moment of an opening: never both ways',
+          async () => {
+            // Goods bought and an opening of the same item, confirmed together:
+            // whichever comes second is judged with the first one there.
+            const cap = await p.newItem();
+            const late = await opening([
+              { item: cap, physical: '5', cost: '2' },
+            ]);
+            const shown = c.said(await c.preview(late.step, late.answers));
+            const done = await Promise.allSettled([
+              p.receive(cap, [['5', '3']]),
+              c.confirm(late.step, shown),
+            ]);
+            assert.equal(done[0].status, 'fulfilled');
+            const [onHand] = await c.value(cap);
+            if (done[1].status === 'fulfilled') assert.equal(onHand, '10');
+            else {
+              assert.match(String(done[1].reason), /has moved already/u);
+              assert.equal(onHand, '5');
+            }
+            await p.agrees('after both pressed at once');
+          },
+        );
+
         await t.test('the average starts from it', async () => {
           // 10 at 12.50 and 10 bought at 13.50: 260.00 on 20, so 4 leave at 52.00.
           await p.receive(pump, [['10', '13.5']]);
