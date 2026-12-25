@@ -29,7 +29,8 @@ export class BillingReviewRefusal extends Error {
       | 'billing.pauseNeedsReadings'
       | 'billing.periodTooLong'
       | 'billing.pricesReplaced'
-      | 'billing.pricedItemMissing',
+      | 'billing.pricedItemMissing'
+      | 'billing.rhythmUnclear',
     message: string,
     readonly sentence?: string,
     /** The instants a sentence was built from, so a caller that knows more
