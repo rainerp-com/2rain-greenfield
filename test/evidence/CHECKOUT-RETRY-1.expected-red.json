@@ -124,7 +124,7 @@
         {
           "file": "test/architecture/checkout-retry.test.ts",
           "name": "every checkout has a limit and one retry with the same inputs",
-          "expected": "-mindepth 1 -delete"
+          "expected": "files stay"
         }
       ]
     }

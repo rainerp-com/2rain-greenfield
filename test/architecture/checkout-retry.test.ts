@@ -84,7 +84,7 @@ test('every checkout has a limit and one retry with the same inputs', () => {
     assert.equal(key(first, 'continue-on-error'), 'true', at);
     assert.ok(inputs, at);
     assert.equal(key(empty, 'if'), FAILED, `${at}: the folder is not emptied`);
-    assert.match(empty!.text, /-mindepth 1 -delete/u, at);
+    assert.match(empty!.text, /-mindepth 1 -delete/u, `${at}: files stay`);
     assert.equal(key(again, 'uses'), PINNED, `${at}: no second checkout`);
     assert.equal(key(again, 'if'), FAILED, at);
     assert.equal(key(again, 'timeout-minutes'), limit, at);
