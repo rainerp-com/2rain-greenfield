@@ -254,6 +254,12 @@ test('SHOP-STOCK-1 expiry', { timeout: 600_000 }, async (t) => {
               ['Z', ''],
               ['X', ''],
             ]);
+            // More than the good lots hold: the expired one stays empty.
+            assert.deepEqual(await boxes('10'), [
+              ['Y', '8'],
+              ['Z', ''],
+              ['X', ''],
+            ]);
             const confirm = await takes([['X', '2']]);
             const why = await refused(confirm());
             assert.match(why, /INVENTORY_LOT_EXPIRED/u);

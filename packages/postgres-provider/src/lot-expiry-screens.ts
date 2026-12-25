@@ -4,13 +4,22 @@ import {
 } from '@north-star/runtime/request-runtime-view';
 import type { Pool } from 'pg';
 
+import { legacyInventoryRoute } from '../../canonical-model/src/inventory-document-posting.js';
+import {
+  legacyOrderActions,
+  orderActionCatalog,
+} from '../../canonical-model/src/order-action.js';
 import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import {
+  registeredSemanticQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
   SemanticQueryPolicyDeniedError,
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { getOf } from './line-stock-position-read.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import { RECEIVING_CAPABILITY_ID } from './goods-receipt.js';
+import { INVENTORY_POSTING_CAPABILITY_ID } from './inventory-posting-service.js';
 import { storageOf } from './charge-so-far.js';
 import {
   fulfillmentColumn,
@@ -51,6 +60,42 @@ const SENTENCES: Readonly<Record<string, string>> = {
   'stockLot.changed':
     'This lot has another date now, or it is not expired. Nothing was changed. Look at it again.',
 };
+
+/**
+ * The operations of this release that post a document which can bring stock
+ * in: an order's receipt, a stock document, a count, and an owner's own
+ * document that receives. Not everything their capabilities hold: whoever may
+ * cancel an order or a count moves no stock. The database asks the person's
+ * right to each.
+ */
+function bringStockIn(view: RequestRuntimeView): readonly string[] {
+  const catalog = view.projections.operation.payload;
+  const released = orderActionCatalog(catalog)?.inbound?.post;
+  return parsePinnedOperationCatalog(catalog).flatMap((op) => {
+    if (
+      op.lifecycle !== 'active' ||
+      op.effect.kind !== 'registeredCapabilityEffect'
+    )
+      return [];
+    const posting = 'documentPosting' in op ? op.documentPosting : undefined;
+    const family = registeredSemanticQueryFromPinnedView(
+      view,
+      op.readBackQueryId,
+    )?.sourceEntityId;
+    if (!family) return [];
+    const namespace = `${family.split(':')[0]!}:operation.`;
+    const route = legacyInventoryRoute(op, family, () => true);
+    const receives =
+      posting && 'effect' in posting
+        ? posting.effect === 'receive'
+        : op.effect.capability.targetId === RECEIVING_CAPABILITY_ID
+          ? op.operationId ===
+            (released ?? legacyOrderActions('inbound', namespace).post)
+          : op.effect.capability.targetId === INVENTORY_POSTING_CAPABILITY_ID &&
+            (route === 'document' || route === 'post');
+    return receives ? [op.operationId] : [];
+  });
+}
 
 export interface ExpiringLot {
   readonly itemId: string;
@@ -205,11 +250,12 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
         readonly expires: string | null;
       },
     ): Promise<string | null> {
-      return write(view, 'SELECT platform.stock_lot_date_set($1,$2,$3,$4)', [
+      return write(view, 'SELECT platform.stock_lot_date_set($1,$2,$3,$4,$5)', [
         change.company,
         change.itemId,
         canonicalStockTrackingNumber(change.lot),
         change.expires,
+        bringStockIn(view),
       ]);
     },
     allow(
@@ -314,8 +360,8 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
         async (client) => ({
           mayDate: (
             await client.query<{ may: boolean }>(
-              'SELECT platform.stock_lot_date_allowed($1::uuid) AS may',
-              [company],
+              'SELECT platform.stock_lot_date_allowed($1::uuid,$2) AS may',
+              [company, bringStockIn(view)],
             )
           ).rows[0]!.may,
           dates: asked.itemId

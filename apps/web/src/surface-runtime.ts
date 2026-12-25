@@ -338,6 +338,7 @@ import {
   displayFieldValue,
   renderCompositionPrintDocument,
   renderMyTimeEntries,
+  renderDailyStockPage,
   renderStockNumberTrace,
   renderCompositionChildren,
   taskTransportError,
@@ -18927,8 +18928,9 @@ export async function renderDailyStock(
   if (page.kind === 'absent') return denied();
   if (page.kind === 'go')
     return { html: '', statusCode: 303, location: page.to };
-  if (page.print)
-    return printDocumentPage(view, page.title, page.body, page.status);
+  const body = renderDailyStockPage(page);
+  if (page.kind === 'pick' && page.print)
+    return printDocumentPage(view, page.title, body, page.status);
   return {
     statusCode: page.status,
     html: shellDocument(
@@ -18936,7 +18938,7 @@ export async function renderDailyStock(
       selection.surfaces,
       selection.navigation,
       null,
-      page.body,
+      body,
       null,
       false,
       null,
