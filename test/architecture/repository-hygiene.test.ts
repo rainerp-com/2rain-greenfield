@@ -444,6 +444,7 @@ const suiteDefinitions = [
       'test/unit/surface-presentation.test.ts',
       'test/unit/take-quantity.test.ts',
       'test/unit/taken-billing.test.ts',
+      'test/unit/taken-titles.test.ts',
       'test/unit/task-dismiss-edit.test.ts',
       'test/unit/task-journal-refused-missing.test.ts',
       'test/unit/task-refusal-certainty.test.ts',
