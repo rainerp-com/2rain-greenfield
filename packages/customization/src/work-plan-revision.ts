@@ -595,8 +595,8 @@ export function workPlanSentences(
   );
   const order = [
     'started work',
-    ...(s.fixedFieldId ? [`work with a ${name(s.fixedFieldId)}`] : []),
     ...(s.stages.quoted.length ? ['agreed before quoted'] : []),
+    ...(s.fixedFieldId ? [`work with a ${name(s.fixedFieldId)}`] : []),
     ...(s.priorityFieldId ? [`${name(s.priorityFieldId)} (1 first)`] : []),
     ...(s.dueFieldId ? [`the nearest ${name(s.dueFieldId)}`] : []),
     ...(s.sinceFieldId ? [`the oldest ${name(s.sinceFieldId)}`] : []),
@@ -611,7 +611,10 @@ export function workPlanSentences(
       (s.resourceHoursFieldId
         ? `; ${name(s.resourceHoursFieldId)} on a ${Resource} lowers them where it is filled in.`
         : '.'),
-    `Order: ${order.join(', then ')}.`,
+    `Order: ${order.join(', then ')}.` +
+      (s.stages.quoted.length
+        ? ' A quote never moves agreed work, also when it has a day of its own; only agreed work that itself waits for a quote starts after it.'
+        : ''),
     ...(s.afterRelationId
       ? [
           `Work with a ${link(s.afterRelationId, Owner)} starts after that ${Owner} ends: the same day only on the same ${Resource}, otherwise the next day.`,

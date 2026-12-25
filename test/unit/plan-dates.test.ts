@@ -523,6 +523,89 @@ test('a quote never holds or lifts agreed work; it takes the moment if there is 
   assert.equal(line(lost, 'd').start, '2026-06-08');
 });
 
+test('one rule: agreed work first, then quotes, also with a day of their own or in a group', async () => {
+  const a = job('a', 'saw', 8, { due: '2026-06-08', earliest: '2026-06-08' });
+  const q1 = job('q1', 'bench', 2, { phase: 'quoted', fixed: '2026-06-08' });
+  const q2 = job('q2', 'saw', 8, { phase: 'quoted', withId: 'q1' });
+  const group = await read([a, q1, q2]);
+  assert.deepEqual(
+    ['a', 'q1', 'q2'].map((id) => line(group, id).start),
+    ['2026-06-08', '2026-06-09', '2026-06-09'],
+  );
+  assert.match(
+    words(group, 'q1'),
+    /1 calendar day later than asked \(fixed date 2026-06-08\): agreed work goes before a quote/u,
+  );
+  const alone = await read([a, { ...q1, resourceId: 'saw' }]);
+  assert.equal(line(alone, 'a').start, '2026-06-08');
+  assert.equal(line(alone, 'q1').start, '2026-06-09');
+  assert.match(
+    words(alone, 'q1'),
+    /Decided by its fixed date \(2026-06-08\), then no free hours until 2026-06-09 1 calendar day later than asked \(fixed date 2026-06-08\): agreed work goes before a quote/u,
+  );
+  // The one exception: agreed work whose own link waits for a quote. That quote
+  // goes before every other quote, and the page says it is not agreed yet.
+  const waits = await read([
+    job('b', 'saw', 8, { afterId: 'q3' }),
+    job('q3', 'bench', 8, { phase: 'quoted', priority: 9 }),
+    job('q4', 'saw', 40, { phase: 'quoted', fixed: MONDAY }),
+  ]);
+  assert.deepEqual(
+    ['q3', 'b', 'q4'].map((id) => line(waits, id).start),
+    ['2026-06-01', '2026-06-02', '2026-06-01'],
+  );
+  assert.deepEqual(hoursOf(waits, 'b'), ['06-02 8']);
+  assert.match(
+    words(waits, 'b'),
+    /Not agreed yet : this work waits for a quote/u,
+  );
+  // A booking of a quote stands, and is the reason that they do not start as one.
+  const booked = await read(
+    [job('d', 'bench', 4), { ...q2, withId: 'd', needed: '6' }],
+    { saw: [{ on: '2026-06-04', hours: [10, 16], work: 'q2' }] },
+  );
+  assert.equal(line(booked, 'q2').start, '2026-06-04');
+  assert.equal(line(booked, 'd').start, MONDAY);
+  for (const id of ['d', 'q2'])
+    assert.match(
+      words(booked, id),
+      /start together with (D|Q2) , for a booking is not moved/u,
+    );
+});
+
+test('the day on which hidden work ends is not told, for work alone and in a pair', async () => {
+  const hidden = { ...cutting(56), visible: false, label: 'SECRET' };
+  const full: Booked = {
+    bench: [
+      { on: '2026-06-10', hours: [8, 16] },
+      { on: '2026-06-11', hours: [8, 16] },
+    ],
+  };
+  const alone = await read([hidden, welding()], full);
+  assert.equal(line(alone, 'welding').start, '2026-06-12');
+  assert.match(
+    words(alone, 'welding'),
+    /Decided by other work 4 calendar days later than asked/u,
+  );
+  const pair = await read([hidden, welding(), painting()], full);
+  for (const page of [alone, pair])
+    for (const id of ['welding', 'painting'])
+      if (line(page, id)) {
+        assert.doesNotMatch(
+          JSON.stringify(line(page, id)),
+          /2026-06-(09|10|11)|SECRET/u,
+        );
+        assert.match(words(page, id), /Decided by other work/u);
+        assert.doesNotMatch(words(page, id), /no free hours|work before/u);
+      }
+  // Nor that a hidden partner is on the same machine.
+  const same = await read([
+    job('left', 'saw', 2, { visible: false }),
+    job('right', 'saw', 2, { withId: 'left' }),
+  ]);
+  assert.equal(line(same, 'right').notPlanned, 'togetherUnplanned');
+});
+
 test('groups that wait for each other are a circle, though no record comes back to itself', async () => {
   const page = await read([
     job('a', 'r1', 1, { withId: 'b' }),
@@ -618,7 +701,7 @@ test('1,500 made-up shops with pairs: one moment each, exact hours, no hour twic
           ? { id: 'w' + String(pick(count)), finished: false }
           : null,
       earliest: pick(4) === 0 ? workDayAfter(MONDAY, pick(12)) : null,
-      fixed: null,
+      fixed: pick(4) === 0 ? workDayAfter(MONDAY, pick(12)) : null,
       due: null,
       priority: pick(3),
       since: null,

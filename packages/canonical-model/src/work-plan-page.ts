@@ -32,6 +32,8 @@ export interface WorkPlanLine {
     readonly label: string | null;
     /** When it ends, only for work the reader may read. */
     readonly end: string | null;
+    /** Only on agreed work that waits for a quote the reader may read. */
+    readonly quoted?: true;
   } | null;
   /** PLAN-DATES-1: which day decided the start; only for work with a typed day
    * beside work before it, and for work that starts together with other work. */

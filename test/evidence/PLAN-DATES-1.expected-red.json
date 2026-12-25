@@ -39,6 +39,24 @@
       ]
     },
     {
+      "name": "pd-hidden-end-unsaid",
+      "claim": "Permissions: the day on which work ends that the reader may not read is not told by what waits for it. Red: it is.",
+      "file": "packages/postgres-provider/src/work-plan-read.ts",
+      "original": "        (w.visible && rows.get(w.afterId!)?.visible === true)",
+      "replacement": "        w.visible",
+      "test": {
+        "files": ["test/unit/plan-dates.test.ts"],
+        "namePattern": "^the day on which hidden work ends is not told, for work alone and in a pair$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/plan-dates.test.ts",
+          "name": "the day on which hidden work ends is not told, for work alone and in a pair",
+          "expected": "Decided by other work"
+        }
+      ]
+    },
+    {
       "name": "pd-pair-in-booked-time",
       "claim": "Bookings: work that starts together never stands on a place that is booked then. Red: a booking on a machine with two places takes none.",
       "file": "packages/postgres-provider/src/work-plan-read.ts",

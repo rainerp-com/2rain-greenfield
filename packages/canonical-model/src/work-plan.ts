@@ -204,13 +204,14 @@ const turn = (work: WorkItem) =>
   work.phase === 'started' ? 0 : work.fixed !== null ? 1 : 2;
 
 /**
- * Who goes first: started, then a fixed day; agreed before quoted; priority
- * (1 first); due date; oldest; then name and ID, so that no two are equal.
+ * Who goes first: agreed before quoted, whatever day a quote names; started,
+ * then a fixed day; priority (1 first); due date; oldest; then name and ID, so
+ * that no two are equal.
  */
 export function compareWork(a: WorkItem, b: WorkItem): number {
   return (
-    turn(a) - turn(b) ||
     Number(a.phase === 'quoted') - Number(b.phase === 'quoted') ||
+    turn(a) - turn(b) ||
     byValue(a.priority, b.priority) ||
     byValue(a.due, b.due) ||
     byValue(a.since, b.since) ||
@@ -554,6 +555,8 @@ export function planWork(input: {
       ...((together ||
         gaveWay !== null ||
         early > 0 ||
+        // A quote that misses its fixed day: agreed work went before it.
+        (w.phase === 'quoted' && marks.includes('fixedMissed')) ||
         (b.via !== null && b.asked !== null)) && { begins }),
       ...(together && {
         together: {
@@ -913,7 +916,23 @@ export function planWork(input: {
 
   // The first in the fixed order whose awaited work is settled goes next, and
   // with it the work it starts together with.
-  let waiting = input.work.filter((w) => !refused.has(w.id)).sort(compareWork);
+  // A quote never moves agreed work. Only where agreed work itself waits for a
+  // quote does that quote go before it, and then before every other quote.
+  const needed = new Set<string>();
+  const need = input.work.filter((w) => w.phase !== 'quoted');
+  for (let w = need.pop(); w; w = need.pop())
+    for (const id of groupOf.get(w.id)!) {
+      const via = awaited(items.get(id)!);
+      if (via === null || needed.has(via) || !items.has(via)) continue;
+      for (const other of groupOf.get(via)!) {
+        needed.add(other);
+        need.push(items.get(other)!);
+      }
+    }
+  const spare = (w: WorkItem) => w.phase === 'quoted' && !needed.has(w.id);
+  let waiting = input.work
+    .filter((w) => !refused.has(w.id))
+    .sort((a, b) => Number(spare(a)) - Number(spare(b)) || compareWork(a, b));
   const known = (id: string) =>
     !items.has(id) || planned.has(id) || refused.has(id);
   const settled = (w: WorkItem) => {
@@ -984,7 +1003,7 @@ export function planWork(input: {
         }),
         ids: [...new Set([...(p.together?.ids ?? []), ...others])],
         at: mine?.second ?? null,
-        [why]: missed,
+        [why]: [...(p.together?.[why] ?? []), ...missed],
       },
     });
   };
@@ -1000,10 +1019,20 @@ export function planWork(input: {
           );
   const quotes = new Map<string, string[]>();
   for (const [quote, agreed] of links.leads) {
-    say(quote, agreed, 'unheld');
+    say(quote, agreed, planned.get(quote)?.booked.length ? 'apart' : 'unheld');
     for (const id of agreed) quotes.set(id, [...(quotes.get(id) ?? []), quote]);
   }
-  for (const [id, of] of quotes) say(id, of.sort(), 'unheld');
+  for (const [id, of] of quotes) {
+    // A quote that is booked stays there: then the booking is the reason.
+    const stays = (quote: string) => !!planned.get(quote)?.booked.length;
+    of.sort();
+    say(id, of.filter(stays), 'apart');
+    say(
+      id,
+      of.filter((quote) => !stays(quote)),
+      'unheld',
+    );
+  }
   return {
     planned: [...planned.values()].sort((a, b) =>
       compareWork(items.get(a.id)!, items.get(b.id)!),

@@ -402,8 +402,22 @@ export function workPlanPage(
   ): Pick<WorkPlanLine, 'begins' | 'together'> => {
     if (!p.begins) return {};
     const t = p.together;
-    if (!t) return { begins: p.begins };
-    const [of, room] = [namesOf(t.of), namesOf(t.room)];
+    // Of work before it that may not be read, its end would be told by the day.
+    const mayTell = (id: string) => {
+      const w = rows.get(id)!;
+      return (
+        p.begins!.by !== 'before' ||
+        (w.visible && rows.get(w.afterId!)?.visible === true)
+      );
+    };
+    const elsewhere = { by: 'partner', on: null, waited: false } as const;
+    if (!t)
+      return {
+        begins: mayTell(p.id) ? p.begins : { ...p.begins, ...elsewhere },
+      };
+    const told = t.of.filter(mayTell);
+    const of = told.length ? namesOf(told) : { work: [], other: true };
+    const room = namesOf(t.room);
     const [apart, unheld] = [namesOf(t.apart), namesOf(t.unheld)];
     const begun = namesOf(t.begun);
     const others = namesOf([...t.ids, ...t.begun]);
@@ -411,9 +425,7 @@ export function workPlanPage(
       (of.other && !of.work.length) || (room.other && !room.work.length);
     const nobody: WorkPlanNames = { work: [], other: false };
     return {
-      begins: unknown
-        ? { ...p.begins, by: 'partner', on: null, waited: false }
-        : p.begins,
+      begins: unknown ? { ...p.begins, ...elsewhere } : p.begins,
       together: {
         names: { work: namesOf(t.ids).work, other: others.other },
         begun: { ...begun, other: false },
@@ -461,6 +473,9 @@ export function workPlanPage(
             end: before?.visible
               ? (planned.get(before.recordId)?.end ?? null)
               : null,
+            ...(before?.visible &&
+              before.phase === 'quoted' &&
+              w.phase === 'agreed' && { quoted: true as const }),
           }
         : null,
       ...(p && beginning(p)),
@@ -507,7 +522,14 @@ export function workPlanPage(
       ...plan.notPlanned.map((n) => [n.id, n.reason, n.of] as const),
     ]
       .filter(([id]) => rows.get(id)!.visible)
-      .map(([id, reason, of]) => line(id, reason, of)),
+      .map(([id, reason, of]) =>
+        // That hidden work is on the same machine, or has free hours, is not told.
+        (reason === 'togetherSamePlace' || reason === 'togetherNever') &&
+        of &&
+        namesOf(of).other
+          ? line(id, 'togetherUnplanned', of)
+          : line(id, reason, of),
+      ),
     quotedLeftOut: facts.quotedLeftOut,
     fullHours: facts.work.some((w) => w.clocked === null),
     clocked: facts.clocked,
@@ -731,6 +753,10 @@ export async function planAroundDiary(
       ...placed.twice,
       // A partner that is done is no longer among the open work.
       ...placed.plan.planned.flatMap((p) => p.together?.begun ?? []),
+      // Nor is one that was given up.
+      ...placed.plan.notPlanned.flatMap((n) =>
+        n.reason === 'togetherOutside' ? (n.of ?? []) : [],
+      ),
     ]),
   ].filter((id) => !placeOf.has(id));
   return workPlanPage(

@@ -177,7 +177,10 @@ export function planStart(
     );
   if (b.asked && b.late > 0)
     said.push(
-      `<strong>${count(b.late, 'later than asked')}</strong> (${day} ${h(b.asked)})`,
+      `<strong>${count(b.late, 'later than asked')}</strong> (${day} ${h(b.asked)})` +
+        (line.phase === 'quoted' && b.waited
+          ? ': agreed work goes before a quote'
+          : ''),
     );
   if (b.asked && b.early > 0)
     said.push(
@@ -209,7 +212,10 @@ export function workPlanBody(
       ? '–'
       : line.after.recordId !== null
         ? `<a href="${h(href(line.after.recordId))}">${h(line.after.label ?? '')}</a>` +
-          (line.after.end ? ` (ends ${h(line.after.end)})` : '')
+          (line.after.end ? ` (ends ${h(line.after.end)})` : '') +
+          (line.after.quoted
+            ? '<p><strong>Not agreed yet</strong>: this work waits for a quote</p>'
+            : '')
         : 'Other work';
   const cell = (label: string, value: string) =>
     `<td data-label="${h(label)}">${value}</td>`;
