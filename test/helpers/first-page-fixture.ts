@@ -86,6 +86,23 @@ export const officeRole = (authored: Row) => ({
   },
 });
 
+/** A third role, which does not see the promised date. */
+export const HELPER = 'helper';
+export const helperRole = (authored: Row) => ({
+  kind: 'saveStaffRole',
+  role: {
+    ...officeRole(authored).role,
+    roleKey: HELPER,
+    label: 'Helper',
+  },
+});
+export const helperReads = {
+  kind: 'declareRoleReads',
+  roleKey: HELPER,
+  entity: entity(JOB),
+  hiddenFields: [PROMISED],
+};
+
 export const deadline = (local: string, stage: string, more: Row) => ({
   kind: 'declareStepDeadline',
   entity: entity(local),
@@ -101,6 +118,7 @@ export const TWO_DAYS = {
 };
 export const byPromise = deadline(JOB, 'open', { dayField: PROMISED });
 export const roundsInTwo = deadline(ROUND, 'loading', TWO_DAYS);
+export const roundsOut = deadline(ROUND, 'on_the_road', { days: '1' });
 
 export const page = (roleKey: string, ...parts: readonly string[]) => ({
   kind: 'declareFirstPage',

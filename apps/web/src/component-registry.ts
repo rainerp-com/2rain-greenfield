@@ -6074,6 +6074,12 @@ export function firstPageBody(
             part.tile,
             (record, fieldId, value) =>
               displayFieldValue(view, record, fieldId, value),
+            {
+              open: 'Open the list',
+              none: 'No records.',
+              unavailable:
+                'These records are unavailable. Open the list to try again.',
+            },
           )}</div>`,
         ];
       default:

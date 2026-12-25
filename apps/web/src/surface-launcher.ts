@@ -805,9 +805,14 @@ function declaresPrimaryAction(surface: CompiledSurfaceDefinition): boolean {
 export function renderQueuePreview(
   tile: LauncherTile,
   present?: Parameters<typeof declaredCellText>[2],
+  words = {
+    open: 'View queue',
+    none: 'No work is waiting in this queue.',
+    unavailable: 'Queue rows are unavailable. Open the queue to try again.',
+  },
 ): string {
   if (!tile.preview)
-    return `<section class="panel launcher-queue-preview" aria-label="${h(tile.label)}"><header class="panel__heading"><h2>${h(tile.label)}</h2><a href="${h(tile.href)}">View queue</a></header></section>`;
+    return `<section class="panel launcher-queue-preview" aria-label="${h(tile.label)}"><header class="panel__heading"><h2>${h(tile.label)}</h2><a href="${h(tile.href)}">${words.open}</a></header></section>`;
   const preview = tile.preview!;
   // RUNNING-CHARGE: a queue preview reads no charge, and no total.
   const columns = orderedColumns(preview.list, preview.viewId).filter(
@@ -815,9 +820,9 @@ export function renderQueuePreview(
   );
   const body =
     preview.rows === null
-      ? '<p role="status">Queue rows are unavailable. Open the queue to try again.</p>'
+      ? `<p role="status">${words.unavailable}</p>`
       : preview.rows.length === 0
-        ? '<p>No work is waiting in this queue.</p>'
+        ? `<p>${words.none}</p>`
         : `<div class="data-table-wrap"><table><thead><tr>${columns.map((column) => `<th scope="col">${h(column.label)}</th>`).join('')}</tr></thead><tbody>${preview.rows
             .map(
               ({ record, href }) =>
@@ -836,7 +841,7 @@ export function renderQueuePreview(
                   .join('')}</tr>`,
             )
             .join('')}</tbody></table></div>`;
-  return `<section class="panel launcher-queue-preview" aria-label="${h(tile.label)}"><header class="panel__heading"><h2>${h(tile.label)}</h2><a href="${h(tile.href)}">View queue</a></header>${body}</section>`;
+  return `<section class="panel launcher-queue-preview" aria-label="${h(tile.label)}"><header class="panel__heading"><h2>${h(tile.label)}</h2><a href="${h(tile.href)}">${words.open}</a></header>${body}</section>`;
 }
 
 /** The decision: one large tile per declared destination, with its count. */

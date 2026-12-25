@@ -16729,7 +16729,7 @@ async function renderFirstPage(
   const company =
     known(wanted) ??
     known(rememberedCompany(view)) ??
-    companies[0]?.recordId ??
+    (companies.find(({ main }) => main) ?? companies[0])?.recordId ??
     null;
   const pages = firstPagesFor(
     view,
@@ -17129,7 +17129,15 @@ export async function withMergedNotice(
 async function openAccountsCompanies(
   view: RuntimeViewContract.RequestRuntimeView,
   gateway: SemanticQueryGateway,
-): Promise<readonly { recordId: string; label: string; revision: number }[]> {
+): Promise<
+  readonly {
+    recordId: string;
+    label: string;
+    revision: number;
+    /** The one the company list calls the default. */
+    main: boolean;
+  }[]
+> {
   const { queryId } = COMPANY_LIST_QUERY;
   const field = (name: string) =>
     COMPANY_LIST_QUERY.sourceEntityId.replace(':entity.', ':field.') +
@@ -17141,7 +17149,14 @@ async function openAccountsCompanies(
         const label = record.values[field('name')];
         return typeof label === 'string' &&
           String(record.values[field('status')]).endsWith('_active')
-          ? [{ recordId: record.recordId, label, revision: record.revision }]
+          ? [
+              {
+                recordId: record.recordId,
+                label,
+                revision: record.revision,
+                main: record.values[field('is_default')] === true,
+              },
+            ]
           : [];
       },
     );

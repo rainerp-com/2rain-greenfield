@@ -1,0 +1,251 @@
+{
+  "version": 1,
+  "packet": "FIRST-PAGE-1",
+  "entries": [
+    {
+      "name": "first-page-late-own-records-only",
+      "claim": "A role kept to its own records is told of no other late record.",
+      "file": "packages/postgres-provider/src/step-late-read.ts",
+      "original": "  const conditions = own.map(",
+      "replacement": "  const conditions = own.slice(own.length).map(",
+      "test": {
+        "files": [
+          "test/postgres/step-late.test.ts"
+        ],
+        "namePattern": "by a date: the oldest first|a technician meets their own late jobs"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-late.test.ts",
+          "name": "a technician meets their own late jobs and nothing of anybody else’s",
+          "expected": "Of Ana"
+        }
+      ]
+    },
+    {
+      "name": "first-page-late-needs-closed-days",
+      "claim": "Whoever may not open the closed days is not told a day worked out from them.",
+      "file": "packages/postgres-provider/src/step-late-read.ts",
+      "original": "        if (days?.length !== 0) continue;",
+      "replacement": "        void days;",
+      "test": {
+        "files": [
+          "test/postgres/step-late.test.ts"
+        ],
+        "namePattern": "a technician meets their own late jobs|who may not open the closed days"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-late.test.ts",
+          "name": "who may not open the closed days is told no day worked out from them",
+          "expected": "0 !== 1"
+        }
+      ]
+    },
+    {
+      "name": "first-page-late-hidden-date",
+      "claim": "A date hidden from a role is told by no late record either.",
+      "file": "packages/postgres-provider/src/step-late-read.ts",
+      "original": "        if (hidden.has(fieldId)) continue;",
+      "replacement": "        void hidden;",
+      "test": {
+        "files": [
+          "test/postgres/step-late.test.ts"
+        ],
+        "namePattern": "by a date: the oldest first|a technician meets their own late jobs|a date hidden from the role"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-late.test.ts",
+          "name": "a date hidden from the role leaves its rule out, and no day is told",
+          "expected": "0 !== 1"
+        }
+      ]
+    },
+    {
+      "name": "first-page-late-no-guess",
+      "claim": "A stage that no change tells of is not said to be late from the day the record was made.",
+      "file": "packages/postgres-provider/src/step-late-read.ts",
+      "original": "WHEN moved.at IS NULL AND $9 THEN",
+      "replacement": "WHEN moved.at IS NULL AND ($9 OR true) THEN",
+      "test": {
+        "files": [
+          "test/postgres/step-late.test.ts"
+        ],
+        "namePattern": "a stage no change tells of"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-late.test.ts",
+          "name": "a stage no change tells of is not guessed at",
+          "expected": "Moved unsaid"
+        }
+      ]
+    },
+    {
+      "name": "first-page-late-bound",
+      "claim": "With more open records than are looked at, no part is shown as the whole.",
+      "file": "packages/postgres-provider/src/step-late-read.ts",
+      "original": "  if (rows.length > RECORDS) throw new TooMany();",
+      "replacement": "  void TooMany;",
+      "test": {
+        "files": [
+          "test/postgres/step-late.test.ts"
+        ],
+        "namePattern": "by a date: the oldest first|10,000 open records"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-late.test.ts",
+          "name": "10,000 open records: worked out in time, 200 shown, the rest counted; past the bound it is said",
+          "expected": "narrow"
+        }
+      ]
+    },
+    {
+      "name": "first-page-role-of-its-company",
+      "claim": "A role held in one company opens no page in another.",
+      "file": "packages/postgres-provider/src/held-roles-read.ts",
+      "original": "                 OR membership.legal_entity_id = $4::uuid)",
+      "replacement": "                 OR membership.legal_entity_id = $4::uuid OR true)",
+      "test": {
+        "files": [
+          "test/postgres/step-late.test.ts"
+        ],
+        "namePattern": "a role held in one company"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/step-late.test.ts",
+          "name": "a role held in one company is no role in another",
+          "expected": "office"
+        }
+      ]
+    },
+    {
+      "name": "first-page-late-weekend",
+      "claim": "A day nobody works does not count as a working day.",
+      "file": "packages/canonical-model/src/step-deadline.ts",
+      "original": "    if (!by.weekdays.includes(weekday)) continue;",
+      "replacement": "    void weekday;",
+      "test": {
+        "files": [
+          "test/unit/step-deadline.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-deadline.test.ts",
+          "name": "two working days: a weekend and closed days are passed over",
+          "expected": "2026-12-12"
+        },
+        {
+          "file": "test/unit/step-deadline.test.ts",
+          "name": "a working Saturday, a month end and a leap day",
+          "expected": "1969-12-27"
+        }
+      ]
+    },
+    {
+      "name": "first-page-late-closed-day",
+      "claim": "A closed day moves the day a stage is due.",
+      "file": "packages/canonical-model/src/step-deadline.ts",
+      "original": "    if (spans.some(([from, to]) => day >= from && day <= to)) continue;",
+      "replacement": "    void spans;",
+      "test": {
+        "files": [
+          "test/unit/step-deadline.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-deadline.test.ts",
+          "name": "two working days: a weekend and closed days are passed over",
+          "expected": "2026-12-09"
+        },
+        {
+          "file": "test/unit/step-deadline.test.ts",
+          "name": "always closed: no day is invented",
+          "expected": "2026-12-08"
+        }
+      ]
+    },
+    {
+      "name": "first-page-late-today-apart",
+      "claim": "What is due today is not counted as late.",
+      "file": "packages/canonical-model/src/step-deadline.ts",
+      "original": "row.daysLate !== null && row.daysLate > 0",
+      "replacement": "row.daysLate !== null && row.daysLate >= 0",
+      "test": {
+        "files": [
+          "test/unit/step-deadline.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/step-deadline.test.ts",
+          "name": "late, today and not known stand apart, the oldest first",
+          "expected": "Thursday"
+        }
+      ]
+    },
+    {
+      "name": "first-page-part-asks-its-right",
+      "claim": "A button to make a record is not on the page of whoever may not make it.",
+      "file": "apps/web/src/first-page.ts",
+      "original": ")) !== 'eligible'\n    )",
+      "replacement": ")) === undefined\n    )",
+      "test": {
+        "files": [
+          "test/postgres/first-page-clicks.test.ts"
+        ],
+        "namePattern": "a right taken away"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-page-clicks.test.ts",
+          "name": "a right taken away takes its part off the page, not even its name is left",
+          "expected": "0"
+        }
+      ]
+    },
+    {
+      "name": "first-page-older-reader",
+      "claim": "An older program does not open a release with a first page and show Today instead.",
+      "file": "packages/compiler/src/projections.ts",
+      "original": "declaresFirstPages(original) ? FIRST_PAGE_SURFACE_READER : 0",
+      "replacement": "declaresFirstPages(original) ? 0 : 0",
+      "test": {
+        "files": [
+          "test/unit/first-page-customize.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/first-page-customize.test.ts",
+          "name": "only a release with the choice carries it and asks for the new reader",
+          "expected": "227"
+        }
+      ]
+    },
+    {
+      "name": "first-page-closed-in-sign-in",
+      "claim": "Neither choice opens in the real sign-in before a review of its own.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "  'declareDue',\n  'declareLifecycle',",
+      "replacement": "  'declareDue',\n  'declareFirstPage',\n  'declareLifecycle',",
+      "test": {
+        "files": [
+          "test/unit/first-page-customize.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/first-page-customize.test.ts",
+          "name": "both stay closed in the real sign-in",
+          "expected": "can be opened"
+        }
+      ]
+    }
+  ]
+}

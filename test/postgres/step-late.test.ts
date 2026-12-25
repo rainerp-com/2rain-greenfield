@@ -1,4 +1,4 @@
-// postgres-suite: postgres-900 (estimate 200 s)
+// postgres-suite: postgres-488 (estimate 200 s)
 /**
  * FIRST-PAGE-1 on PostgreSQL: what is late, by the amounts of the design, by
  * the rights of who looks, and with 10,000 open records.
@@ -7,8 +7,9 @@ import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import test, { before } from 'node:test';
 
-import { CLOSED } from '../helpers/first-page-fixture.js';
+import { CLOSED, HELPER } from '../helpers/first-page-fixture.js';
 import {
+  COMPANY,
   JOB,
   OFFICE,
   ROUND,
@@ -90,8 +91,14 @@ test('leaving the stage ends it, coming back begins it again', async () => {
     await w.act(w.ana, ROUND, `action_${verb}`, id);
     await w.changedOn(ROUND, id, day, true);
   };
-  await move('leave', '2026-12-02');
-  assert.deepEqual(told((await w.lateList(w.ana)).late), []);
+  // On the road it has a day of its own: one calendar day after it left.
+  await move('leave', '2026-12-09');
+  const road = await w.lateList(w.ana);
+  assert.deepEqual(
+    [told(road.late), told(road.dueToday)],
+    [[], ['Twice: 2026-12-10, 0']],
+  );
+  assert.equal(road.dueToday[0]?.stage, 'On the road');
   await move('turn_round', '2026-12-07');
   const [row] = (await w.lateList(w.ana)).late;
   assert.deepEqual(
@@ -104,6 +111,33 @@ test('leaving the stage ends it, coming back begins it again', async () => {
   });
   await w.changedOn(ROUND, id, '2026-12-10', true);
   assert.equal((await w.lateList(w.ana)).late[0]?.began, '2026-12-07');
+  await clear(ROUND);
+});
+
+test('a stage no change tells of is not guessed at', async () => {
+  // As a writer leaves it that moves a record without saying so in a change:
+  // a stage beside the one a new record starts in.
+  const id = await w.round('Moved unsaid', '2026-12-01');
+  await w.act(w.ana, ROUND, 'action_leave', id);
+  const client = await w.admin.connect();
+  try {
+    await client.query("SET session_replication_role = 'replica'");
+    await client.query(
+      `UPDATE platform.trust_business_change_documents
+            SET changes = replace(changes::text, 'state_field', 'unsaid_field')::jsonb
+        WHERE record_type = $1 AND record_id = $2`,
+      [entity(ROUND), id],
+    );
+  } finally {
+    await client.query("SET session_replication_role = 'origin'");
+    client.release();
+  }
+  const { late, unknown } = await w.lateList(w.ana);
+  assert.deepEqual(told(late), []);
+  assert.deepEqual(
+    unknown.map(({ title, gap }) => [title, gap]),
+    [['Moved unsaid', 'noBegin']],
+  );
   await clear(ROUND);
 });
 
@@ -152,7 +186,7 @@ test('a technician meets their own late jobs and nothing of anybody else’s', a
   assert.deepEqual(own.counts, { late: 2, today: 1, unknown: 1 });
   assert.equal(
     own.withheld,
-    1,
+    2,
     'the rounds are not named, only that something is left out',
   );
   assert.doesNotMatch(JSON.stringify(own), /Of Ana|Late round|Rounds/u);
@@ -176,6 +210,26 @@ test('who may not open the closed days is told no day worked out from them', asy
   assert.equal((await w.late(w.ben)).kind, 'unavailable');
 });
 
+test('a date hidden from the role leaves its rule out, and no day is told', async () => {
+  await w.holdsOnly(w.ben, { key: HELPER, may: () => true });
+  const answer = await w.lateList(w.ben);
+  assert.equal(answer.withheld, 1);
+  assert.match(JSON.stringify(answer), /Late round/u);
+  assert.doesNotMatch(
+    JSON.stringify(answer),
+    /November|Wednesday|No date|Promised|2026-11-30/u,
+  );
+});
+
+test('a role held in one company is no role in another', async () => {
+  await w.holdsOnly(w.ben, { key: HELPER, may: () => true });
+  await w.alsoHolds(w.ben, OFFICE, w.companyB);
+  const held = (company: string) =>
+    w.run(w.ben.actor, (view) => w.world.runtime.heldRoles.read(view, company));
+  assert.deepEqual(await held(w.companyB), [HELPER, OFFICE]);
+  assert.deepEqual(await held(COMPANY), [HELPER]);
+});
+
 test('another company has its own, and an unknown one nothing', async () => {
   assert.deepEqual((await w.lateList(w.ana, w.companyB)).counts, {
     late: 0,
@@ -191,9 +245,21 @@ test('another company has its own, and an unknown one nothing', async () => {
     w.companyB,
   );
   await w.changedOn(ROUND, other, '2026-12-01');
+  const { late } = await w.lateList(w.ana, w.companyB);
+  assert.deepEqual(told(late), ['Of company B: 2026-12-03, 7']);
+  // A day this company is closed moves nothing in the other one.
+  await w.made(CLOSED, {
+    name: 'Ours',
+    from: '2026-12-02',
+    until: '2026-12-04',
+  });
   assert.deepEqual(told((await w.lateList(w.ana, w.companyB)).late), [
     'Of company B: 2026-12-03, 7',
   ]);
+  assert.match(
+    told((await w.lateList(w.ana)).late).join('\n'),
+    /Late round: 2026-12-08, 2/u,
+  );
   assert.doesNotMatch(JSON.stringify(await w.lateList(w.ana)), /Of company B/u);
 });
 

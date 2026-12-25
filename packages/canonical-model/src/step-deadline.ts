@@ -8,6 +8,8 @@ export interface BoundStepDeadline extends StepDeadline {
   readonly entityLabel: string;
   readonly stateLabel: string;
   readonly stateFieldId: string;
+  /** The design says that a new record starts in this stage. */
+  readonly startsHere: boolean;
   readonly titleFieldId: string;
   readonly listQueryId: string;
   /** What the date it is due by is called. */
@@ -68,6 +70,14 @@ export function companyListOf(
   return found && String(found.queryId);
 }
 
+/** The stage the design names for a new record of the type. */
+const startStage = (def: unknown, entityId: string) =>
+  ref(
+    rows(def, 'stateMachines').find(
+      (m) => active(m) && ref(m.entity) === entityId,
+    )?.initialState,
+  );
+
 /** A date field of a type, by its label; undefined for anything else. */
 const dateField = (def: unknown, fieldId: string, entityId: string) => {
   const found = rows(def, 'fields').find(
@@ -104,15 +114,12 @@ export function bindStepDeadlines(def: unknown): readonly BoundStepDeadline[] {
     );
     const stage = stages?.stages.find((s) => s.id === one.stateId);
     if (!stages || !stage) return no(`Choose a stage of ${label}.`);
-    if (stage.over)
-      return no(
-        `At ${stage.label} the work on ${label} is over, so it cannot be late there. Choose a stage it goes on from.`,
-      );
     const bound = {
       ...one,
       entityLabel: label,
       stateLabel: stage.label,
       stateFieldId: stages.stateFieldId,
+      startsHere: startStage(def, one.entityId) === one.stateId,
       titleFieldId,
       listQueryId,
     };

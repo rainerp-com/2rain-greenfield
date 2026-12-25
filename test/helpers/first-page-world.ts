@@ -9,17 +9,22 @@ import type { LateAnswer } from '../../packages/canonical-model/src/step-deadlin
 import { COMPANY } from '../agent/agent-world.js';
 import {
   OFFICE,
+  PART,
   ROUND,
   TRADES,
   byPromise,
+  helperReads,
+  helperRole,
   officePage,
   officeRole,
   roundsInTwo,
+  roundsOut,
   technicianPage,
 } from './first-page-fixture.js';
 import {
   entity,
   JOB,
+  MACHINE,
   ownJobs,
   roleReadsRelease,
   TECHNICIAN,
@@ -32,9 +37,12 @@ export const firstPageRelease = () =>
   roleReadsRelease(
     ...TRADES,
     officeRole,
+    helperRole,
     ownJobs,
+    helperReads,
     byPromise,
     roundsInTwo,
+    roundsOut,
     technicianPage,
     officePage,
   );
@@ -117,4 +125,4 @@ export const told = (rows: LateList['late']) =>
     ({ title, dueOn, daysLate }) =>
       `${title}: ${dueOn ?? '-'}, ${String(daysLate)}`,
   );
-export { COMPANY, JOB, OFFICE, ROUND, TECHNICIAN };
+export { COMPANY, JOB, MACHINE, OFFICE, PART, ROUND, TECHNICIAN };

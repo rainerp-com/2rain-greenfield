@@ -17,6 +17,10 @@ import {
   firstPageKind,
   stepDeadlineKind,
 } from '../../packages/customization/src/change-kinds/index.js';
+import {
+  STAFF_KINDS_AFTER_OWN_REVIEW,
+  STAFF_KINDS_OPENABLE,
+} from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import { firstPageSentences } from '../../packages/customization/src/first-page-words.js';
 import {
   CLOSED,
@@ -129,10 +133,6 @@ test('what cannot be said is refused in words', () => {
     /one of the two/u,
   );
   assert.match(
-    refused(deadline(ROUND, 'back', { days: '2' })),
-    /the work on Rounds is over/u,
-  );
-  assert.match(
     refused(
       deadline(JOB, 'open', { days: '2', closedFrom: field(`${CLOSED}_from`) }),
     ),
@@ -159,6 +159,22 @@ test('what cannot be said is refused in words', () => {
   assert.match(
     refused(deadline(JOB, 'open', { remove: 'yes' })),
     /no day it must be done by to take off/u,
+  );
+});
+
+test('any stage may have a day: none is held to be the last by its shape', () => {
+  // No action leads on from Back, and nothing in the design marks it.
+  const design = made(
+    deadline(ROUND, 'back', { days: '2' }),
+    deadline(ROUND, 'on_the_road', { days: '1' }),
+  );
+  assert.equal(stepDeadlineProblem(design), null);
+  const { states } = targetsOf(design).stepDeadlineOffers!.find(
+    ({ entityId }) => entityId === entity(ROUND),
+  )!;
+  assert.deepEqual(
+    states.map(({ label }) => label),
+    ['Loading', 'On the road', 'Back'],
   );
 });
 
@@ -198,6 +214,13 @@ test('a date hidden from a role and own records may stand beside Late', () => {
   made(byPromise, hide(JOB, PROMISED));
   made(byPromise, technicianPage, ownJobs);
   made(ownJobs, byPromise, technicianPage);
+});
+
+test('both stay closed in the real sign-in', () => {
+  for (const kind of ['declareFirstPage', 'declareStepDeadline']) {
+    assert.ok(!STAFF_KINDS_OPENABLE.includes(kind), `${kind} can be opened`);
+    assert.ok(STAFF_KINDS_AFTER_OWN_REVIEW.includes(kind), kind);
+  }
 });
 
 test('the approver reads the rule, the page in its order, and that it gives no right', () => {

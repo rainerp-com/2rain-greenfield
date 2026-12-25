@@ -13,7 +13,7 @@ Branch `packet/FIRST-PAGE-1` from `packet/BATCH-270` b07ff7aaa. No migration, pe
 
 ## Smallest version
 1. **`declareFirstPage`** (one role, up to 12 parts in the company's order; no parts takes it off). A part is: a card (records of a list or its saved view, or a sum that list declares), a list (its first five rows), a report, a button that makes a record, or Late. Chosen from what the design has; the words on the page are the live names of the parts, nothing is typed twice.
-2. **`declareStepDeadline`** (one record type the company built, one stage): by a date field, or a number of days after the stage began. Days are calendar days, or working days: the company ticks the weekdays and may name a record type of its own that lists closed days (from, and to if it has one). No stage chosen twice; `remove` takes it off.
+2. **`declareStepDeadline`** (one record type the company built, one stage): by a date field, or a number of days after the stage began. Days are calendar days, or working days: the company ticks the weekdays and may name a record type of its own that lists closed days (from, and to if it has one). No stage chosen twice; `remove` takes it off. Every stage can be chosen: none is held to be the last by its shape.
 3. **Late**: `/?late`, by company: Late, oldest first, with the day it was due and how long; Due today apart; what cannot be told ("no date filled in") is said, never shown as on time. The Late card shows both figures and leads there.
 
 ## Who sees and does what

@@ -9,7 +9,9 @@
  *   alone, in the statement. A rule by a date hidden from the person is left
  *   out. What is left out is counted, never named.
  * - When a stage began: the latest accepted change that brought the record
- *   into the stage it is in; a record that never moved began when it was made.
+ *   into the stage it is in. A record no change ever moved began when it was
+ *   made, but only in the stage the design names for a new record; in any
+ *   other one it is not known, and said so.
  */
 import type { Pool, PoolClient } from 'pg';
 
@@ -32,6 +34,7 @@ import {
   legalEntityIdsFromIssuedReadScope,
   trustedContextForRequestRuntimeView,
   type CurrentPolicyGateway,
+  type LegalEntityReadScope,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
@@ -63,6 +66,10 @@ const CLOSED_DAYS = 5_000;
 
 const tooLate = (error: unknown) =>
   error instanceof Error && 'code' in error && error.code === '57014';
+interface ListOf {
+  readonly queryId: string;
+  readonly entityId: string;
+}
 class Withheld extends Error {}
 class TooMany extends Error {}
 
@@ -144,7 +151,7 @@ async function beganOn(
   const { rows } = await client.query<{ id: string; day: string | null }>(
     `SELECT asked.id,
             to_char(((CASE WHEN moved.state = $5 THEN moved.at
-                           WHEN moved.at IS NULL THEN made.at END)
+                           WHEN moved.at IS NULL AND $9 THEN made.at END)
                      AT TIME ZONE $6 - $7::time)::date, 'YYYY-MM-DD') AS day
        FROM unnest($4::text[]) asked(id)
        LEFT JOIN LATERAL (
@@ -172,6 +179,7 @@ async function beganOn(
       calendar.zone,
       calendar.boundary,
       auditFieldId(rule.stateFieldId),
+      rule.startsHere,
     ],
   );
   return new Map(
@@ -196,16 +204,27 @@ export function createStepLateGateway(options: {
     if (declared.length === 0) return { kind: 'undeclared' };
     if (!UUID.test(company)) return { kind: 'unavailable' };
     const policy = await options.policy(view);
-    // Each list is asked about once, without recording a denial.
-    const open = new Map<string, Promise<boolean>>();
-    const mayOpen = (queryId: string) => {
-      const known =
-        open.get(queryId) ??
-        queryGateway
-          .previewEligibility(view as never, queryId, company)
-          .then((answer) => answer === 'eligible');
-      open.set(queryId, known);
-      return known;
+    const inCompany = (scope: LegalEntityReadScope) =>
+      scope.policyVersion === view.entryPolicyVersion &&
+      legalEntityIdsFromIssuedReadScope(scope, view)[0] === company;
+    /** The conditions that keep the person to their own records of a type, none
+     * for the whole list, or null when they may not open the list at all. */
+    const ownOf = async (list: ListOf) => {
+      // Asked first without recording a denial.
+      if (
+        (await queryGateway.previewEligibility(
+          view as never,
+          list.queryId,
+          company,
+        )) !== 'eligible'
+      )
+        return null;
+      const allowed = await queryGateway.authorizeOwnOrWholeType(
+        view as never,
+        list,
+        company,
+      );
+      return allowed && inCompany(allowed.scope) ? allowed.own : null;
     };
     const rules: {
       readonly rule: BoundStepDeadline;
@@ -213,45 +232,32 @@ export function createStepLateGateway(options: {
     }[] = [];
     for (const rule of declared) {
       const { by, closedListQueryId } = rule;
-      if (
-        !(await mayOpen(rule.listQueryId)) ||
-        (closedListQueryId && !(await mayOpen(closedListQueryId)))
-      )
-        continue;
-      if (
-        by.kind === 'field' &&
-        (
-          await fieldsWithheldFrom(policy, view, [by.fieldId], undefined, [
-            company,
-          ])
-        ).has(by.fieldId)
-      )
-        continue;
-      const allowed = await queryGateway.authorizeOwnOrWholeType(
-        view as never,
-        { queryId: rule.listQueryId, entityId: rule.entityId },
-        company,
-      );
-      // Closed days of which the person sees only some would give another day.
-      const days =
-        by.kind === 'workingDays' && by.closed && closedListQueryId
-          ? await queryGateway.authorizeWholeTypes(
-              view as never,
-              [{ queryId: closedListQueryId, entityId: by.closed.entityId }],
-              company,
-            )
-          : allowed;
-      if (
-        !allowed ||
-        !days ||
-        [allowed, days].some(
-          ({ scope }) =>
-            scope.policyVersion !== view.entryPolicyVersion ||
-            legalEntityIdsFromIssuedReadScope(scope, view)[0] !== company,
-        )
-      )
-        continue;
-      rules.push({ rule, own: allowed.own });
+      const own = await ownOf({
+        queryId: rule.listQueryId,
+        entityId: rule.entityId,
+      });
+      if (!own) continue;
+      if (by.kind === 'field') {
+        const { fieldId } = by;
+        const hidden = await fieldsWithheldFrom(
+          policy,
+          view,
+          [fieldId],
+          undefined,
+          [company],
+        );
+        if (hidden.has(fieldId)) continue;
+      }
+      if (by.kind === 'workingDays' && by.closed && closedListQueryId) {
+        // Closed days of which the person sees none, or only their own, would
+        // give another day than the company's.
+        const days = await ownOf({
+          queryId: closedListQueryId,
+          entityId: by.closed.entityId,
+        });
+        if (days?.length !== 0) continue;
+      }
+      rules.push({ rule, own });
     }
     const withheld = declared.length - rules.length;
     if (rules.length === 0) return { kind: 'unavailable' };

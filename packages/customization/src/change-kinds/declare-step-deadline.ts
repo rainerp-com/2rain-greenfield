@@ -19,7 +19,7 @@ interface Choice {
 export interface StepDeadlineOffer {
   readonly entityId: string;
   readonly label: string;
-  /** Never a stage in which the record is over. */
+  /** Every stage: the company says in which one something can be late. */
   readonly states: readonly Choice[];
   readonly dates: readonly Choice[];
   /** Dates of other record types: a day the company is closed. */
@@ -85,9 +85,7 @@ export function stepDeadlineOffers(definition: Row): StepDeadlineOffer[] {
         clockStageOwners(definition, type.id).find(
           (owner) => owner.entityId === type.id,
         )?.stages ?? []
-      )
-        .filter((stage) => !stage.over)
-        .map((stage) => ({ value: stage.id, label: stage.label })),
+      ).map((stage) => ({ value: stage.id, label: stage.label })),
       dates: type.dates,
       closedDates: dates
         .filter((other) => other.id !== type.id)
@@ -115,7 +113,7 @@ export const stepDeadlineKind = defineChangeKind({
     code: 'CUSTOMIZE_STEP_DEADLINE_INVALID',
     repairable: true,
     rules: [
-      'declareStepDeadline names a listed record type and one of its listed stages; a stage in which the record is over is not listed. Give dayField (a listed date of that record) or days (0 to 366 after the stage began), not both. weekdays goes with days only and needs at least 1 day; closedFrom and closedTo go with weekdays only and are two dates of one other listed record type, closedTo alone is refused. remove: "yes" takes the day of that stage off again, unless a first page would then show nothing under Late. It is refused when it changes nothing.',
+      'declareStepDeadline names a listed record type and one of its listed stages. Give dayField (a listed date of that record) or days (0 to 366 after the stage began), not both. weekdays goes with days only and needs at least 1 day; closedFrom and closedTo go with weekdays only and are two dates of one other listed record type, closedTo alone is refused. remove: "yes" takes the day of that stage off again, unless a first page would then show nothing under Late. It is refused when it changes nothing.',
     ],
   },
   replayEntity: (patch) => patch.entity,
