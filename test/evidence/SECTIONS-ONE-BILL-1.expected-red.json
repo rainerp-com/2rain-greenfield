@@ -16,6 +16,16 @@
           "file": "test/postgres/sections-one-bill.test.ts",
           "name": "2,400.00 and 1,500.00 make one draft of 3,900.00, 700.00 more makes 4,600.00, and pressed again nothing",
           "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/postgres/sections-one-bill.test.ts",
+          "name": "two people bill two sections at the same moment: one draft",
+          "expected": "the presses do not wait for one another before they look for the draft"
+        },
+        {
+          "file": "test/postgres/sections-one-bill.test.ts",
+          "name": "a draft that a person typed is not joined; a share taken off it leaves the others",
+          "expected": "Expected values to be strictly equal"
         }
       ]
     },
@@ -32,7 +42,7 @@
         {
           "file": "test/postgres/sections-one-bill.test.ts",
           "name": "two people bill two sections at the same moment: one draft",
-          "expected": "presses at the same moment made more than one draft"
+          "expected": "the presses do not wait for one another before they look for the draft"
         }
       ]
     },

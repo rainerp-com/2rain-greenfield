@@ -9,6 +9,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { shareDraftKey } from '../../packages/postgres-provider/src/docgen-open-drafts.js';
+import { COMPANY } from '../agent/agent-world.js';
 import {
   BILL,
   CONTRACT_STEPS,
@@ -22,7 +24,7 @@ import {
   type Task,
 } from '../helpers/proof2-make-deal.js';
 import { withMakeWorld } from '../helpers/proof2-make-open.js';
-import { N } from '../helpers/proof-names.js';
+import { N, entity } from '../helpers/proof-names.js';
 
 type Office = ReturnType<typeof office>;
 const task = (name: string, planned: string, person: string): Task => ({
@@ -149,9 +151,52 @@ test(
             { name: 'B', agreed: '20' },
             { name: 'C', agreed: '3' },
           ]);
-          const made = await Promise.all(
-            deal.sections.map((section) => a.billUpTo(section, '100')),
+          const { rows: of } = await w.pool.query<{ t: string; e: string }>(
+            'SELECT tenant_id::text AS t, environment_id::text AS e FROM platform.ledger_companies LIMIT 1',
           );
+          const holder = await w.pool.connect();
+          const pressing: ReturnType<Office['billUpTo']>[] = [];
+          try {
+            // The key is held until all three presses stand before it.
+            await holder.query(
+              'SELECT pg_advisory_lock(hashtextextended($1,0))',
+              [
+                shareDraftKey(
+                  [of[0]!.t, of[0]!.e],
+                  COMPANY,
+                  entity(BILL),
+                  customer,
+                  'CAD',
+                  JSON.stringify([deal.id]),
+                ),
+              ],
+            );
+            const { rows: mine } = await holder.query<{ pid: number }>(
+              'SELECT pg_backend_pid() AS pid',
+            );
+            for (const section of deal.sections)
+              pressing.push(a.billUpTo(section, '100'));
+            void Promise.allSettled(pressing);
+            const until = performance.now() + 20_000;
+            for (;;) {
+              const { rows } = await w.pool.query<{ waiting: number }>(
+                `SELECT count(*)::int AS waiting FROM pg_locks k JOIN pg_locks h
+         ON (h.locktype,h.classid,h.objid,h.objsubid)=(k.locktype,k.classid,k.objid,k.objsubid)
+       WHERE k.locktype='advisory' AND NOT k.granted AND h.granted AND h.pid=$1`,
+                [mine[0]!.pid],
+              );
+              if (rows[0]!.waiting === deal.sections.length) break;
+              assert.ok(
+                performance.now() < until,
+                'the presses do not wait for one another before they look for the draft',
+              );
+              await new Promise((done) => setTimeout(done, 25));
+            }
+          } finally {
+            await holder.query('SELECT pg_advisory_unlock_all()');
+            holder.release();
+          }
+          const made = await Promise.all(pressing);
           assert.equal(
             new Set(made.map(({ documentId }) => documentId)).size,
             1,
