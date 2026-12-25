@@ -181,7 +181,7 @@ test(
             const total = async () =>
               (
                 await w.pool.query<{ cents: string }>(
-                  `SELECT sum(CASE side WHEN 'D' THEN amount ELSE -amount END)::text AS cents FROM platform.ledger_lines
+                  `SELECT coalesce(sum(CASE side WHEN 'D' THEN amount ELSE -amount END),0)::text AS cents FROM platform.ledger_lines
                     WHERE qualifier=$1 AND role_id LIKE '%tax_recoverable'`,
                   [TAX_A],
                 )
