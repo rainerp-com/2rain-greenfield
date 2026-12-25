@@ -252,20 +252,21 @@ test('the design is refused where a default would answer for a person', () => {
   );
   assert.equal(bindOpenItems(normalized(ruled) as never).status, 'bound');
   const spoiled = structuredClone(ruled);
-  (spoiled.fields as Json[]).find((f) =>
-    String(f.fieldId).endsWith('_reason_for_another_tax_code'),
-  )!.defaultValue = {
-    kind: 'textValue',
-    schemaVersion: 'v6',
-    value: 'As agreed',
-  };
-  let said: string;
-  try {
-    said = JSON.stringify(bindOpenItems(normalized(spoiled) as never));
-  } catch (error) {
-    said = (error as Error).message;
-  }
-  assert.match(said, /has no default|default/iu);
+  Object.assign(
+    (spoiled.fields as Json[]).find((f) =>
+      String(f.fieldId).endsWith('_reason_for_another_tax_code'),
+    )!,
+    {
+      defaultSemantics: 'declaredDefault',
+      defaultValue: { kind: 'textValue', schemaVersion: 'v6', value: 'Agreed' },
+    },
+  );
+  const bound = bindOpenItems(normalized(spoiled) as never);
+  assert.equal(
+    bound.status === 'refused' && bound.message,
+    'The reason for another tax code has no default.',
+    'a default gives the reason for a person',
+  );
 });
 
 test('every problem of a line is a sentence with a way on, and every reason too', () => {
