@@ -51,6 +51,8 @@ export interface BoundCompanyBudget extends CompanyBudget {
   readonly currencyCode: string;
   readonly scale: number;
   readonly accountLength: number;
+  /** No row can lack a part: all three fields must be filled in. */
+  readonly rowsWhole: boolean;
   readonly listQueryId: string;
   readonly createOperationId: string;
 }
@@ -243,6 +245,15 @@ export function bindCompanyBudget(def: unknown): BoundCompanyBudget | null {
     scale: amount.scale,
     accountLength: Number(
       (account.fieldType as { readonly maximumLength: number }).maximumLength,
+    ),
+    rowsWhole: [
+      budget.accountFieldId,
+      budget.monthFieldId,
+      budget.amountFieldId,
+    ].every((id) =>
+      rows(def, 'fields').some(
+        (f) => f.fieldId === id && f.presence === 'required',
+      ),
     ),
     listQueryId: String(list!.queryId),
     createOperationId: String(create!.operationId),

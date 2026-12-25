@@ -205,6 +205,9 @@ export const STAFF_PARTS_CLOSED: Readonly<
     bindRatePlan: ['pricedBy', 'gaps'],
     // CREDIT-LIMIT-2: who may agree work on credit, and who may pass the limit.
     guardMove: ['kind=creditLimit'],
+    // BUDGET-CHARTS-1: a report may open while its chart is not reviewed.
+    addReportRevision: ['kind=chart'],
+    addMeasureRevision: ['kind=chart'],
     // HIRE-CORRECT-1: booked hours that move, and use, stock and money that are
     // put right after the fact.
     addBookingSlotTasks: ['corrections', 'dates'],

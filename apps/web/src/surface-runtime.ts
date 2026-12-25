@@ -16844,20 +16844,21 @@ export async function renderBudgetPaste(
   const key = submission?.budgetKey ?? randomUUID();
   const pasted = submission ? readBudgetPaste(text, budget, style) : null;
   const months = (pasted?.rows ?? []).map(({ month }) => month).sort();
-  const stored =
+  const mayAdd =
     (await gateways.operationGateway.previewTaskEligibility(
       view,
       [budget.createOperationId],
       company,
-    )) === 'eligible'
-      ? await readBudgetRows(
-          { gateway: gateways.queryGateway, view },
-          budget,
-          company,
-          // Without rows to compare, one that cannot be there: rights only.
-          (months[0] ?? '9999-12') + '-01',
-        )
-      : null;
+    )) === 'eligible';
+  const readStored = () =>
+    readBudgetRows(
+      { gateway: gateways.queryGateway, view },
+      budget,
+      company,
+      // Without rows to compare, one that cannot be there: rights only.
+      (months[0] ?? '9999-12') + '-01',
+    );
+  const stored = mayAdd ? await readStored() : null;
   const list = selection.surfaces.find(
     (s) =>
       s.surfaceRole === 'list' &&
@@ -16875,7 +16876,7 @@ export async function renderBudgetPaste(
               'The budget has more rows than can be compared at once. Archive the rows of months you no longer compare.',
             ],
           }
-        : budgetedAlready(pasted.rows, stored, key);
+        : budgetedAlready(pasted.rows, stored.rows, key);
     const problems = [...pasted.problems, ...already.problems];
     const changed = submission.budgetRelease !== view.release.releaseId;
     if (
@@ -16892,7 +16893,7 @@ export async function renderBudgetPaste(
         ...(changed && submission.budgetStep === 'add' && { changed: true }),
       };
     const until = performance.now() + BUDGET_PRESS_MS;
-    let added = already.done.size;
+    let stopped: string | undefined;
     for (const row of pasted.rows) {
       const recordId = pastedRowId(key, row);
       if (already.done.has(recordId)) continue;
@@ -16919,18 +16920,23 @@ export async function renderBudgetPaste(
           gateways.operationMediation.issueInvocation(view, 'UI', company),
         );
         if (result.outcome !== 'succeeded') throw new Error(result.outcome);
-        added += 1;
       } catch {
-        return {
-          kind: 'added',
-          text,
-          pasted,
-          added,
-          stopped: `It stopped at line ${String(row.line)} (account ${row.account}, ${row.month}): the record was not accepted.`,
-        };
+        stopped = `It stopped at line ${String(row.line)} (account ${row.account}, ${row.month}): the record was not accepted.`;
+        break;
       }
     }
-    return { kind: 'added', text, pasted, added };
+    // What the page says is in the budget is what stands there now.
+    const now = await readStored();
+    return {
+      kind: 'added',
+      text,
+      pasted,
+      added:
+        now === null || now === 'many'
+          ? already.done.size
+          : budgetedAlready(pasted.rows, now.rows, key).done.size,
+      ...(stopped && { stopped }),
+    };
   };
   const state = await answer();
   const { title, html } = budgetPasteBody(

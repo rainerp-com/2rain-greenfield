@@ -25,6 +25,8 @@ export interface ChartPoint {
   readonly label: string;
   /** The report's own figure, or null: no value, which is not zero. */
   readonly value: string | null;
+  /** What a quantity counts, as the table writes it. */
+  readonly unit?: string;
   /** A line only: periods since the first one shown. */
   readonly at?: number;
 }
@@ -96,21 +98,39 @@ export function reportChart(
   const label = (row: GroupedRow) =>
     body.dimensions.map((_, i) => words.group(row, i)).join(' · ');
 
+  const unitOf = (rows: readonly GroupedRow[]) => {
+    const unit = rows
+      .map((row) => row.cells[index]?.unitId)
+      .find((one) => one !== undefined);
+    return unit === undefined ? {} : { unit };
+  };
+
   const bars = (rows: readonly GroupedRow[], key: string): ChartPart => {
     const partition = words.partition(rows[0]!);
+    const unit = unitOf(rows);
     const first = body.dimensions[0]?.kind;
-    // Time and age keep their own order; anything else reads largest first.
-    const inOrder = first === 'calendar' || first === 'age';
-    const largest = [...rows].sort((a, b) => size(value(b)) - size(value(a)));
     const all = rows.length <= MOST_BARS;
-    const kept = all ? largest : largest.slice(0, MOST_BARS - 1);
-    const shown = inOrder ? rows.filter((row) => kept.includes(row)) : kept;
+    const largest = [...rows].sort((a, b) => size(value(b)) - size(value(a)));
+    // Over time the latest stand side by side, with none left out between
+    // them; ages keep their order; anything else reads largest first.
+    const dated = rows.filter((row) => row.keys[0] !== null);
+    const kept = all
+      ? largest
+      : first === 'calendar'
+        ? dated.slice(-(MOST_BARS - 1))
+        : largest.slice(0, MOST_BARS - 1);
+    const shown =
+      first === 'calendar' || first === 'age'
+        ? rows.filter((row) => kept.includes(row))
+        : kept;
     const points: ChartPoint[] = shown.map((row) => ({
       label: label(row),
       value: value(row),
+      ...unit,
     }));
     if (all) return { partition, points, notes: [] };
     const others = rows.length - shown.length;
+    const which = `The ${String(shown.length)} ${first === 'calendar' ? 'latest' : 'largest'} are drawn`;
     const total = snapshot.totals.find(
       (row) => canonicalize(row.partition) === key,
     );
@@ -126,17 +146,17 @@ export function reportChart(
           partition,
           points,
           notes: [
-            `The ${String(shown.length)} largest are drawn. The other ${String(others)} are in the table: ${measure.label} of several groups does not add up to one figure.`,
+            `${which}. The other ${String(others)} are in the table${adds ? '' : `: ${measure.label} of several groups does not add up to one figure`}.`,
           ],
         }
       : {
           partition,
           points: [
             ...points,
-            { label: `Other (${String(others)} groups)`, value: rest },
+            { label: `Other (${String(others)} groups)`, value: rest, ...unit },
           ],
           notes: [
-            `The ${String(shown.length)} largest are drawn by name, and the other ${String(others)} together as Other.`,
+            `${which} by name, and the other ${String(others)} together as Other.`,
           ],
         };
   };
@@ -162,6 +182,7 @@ export function reportChart(
       points: shown.map(({ row, key }) => ({
         label: label(row),
         value: value(row),
+        ...unitOf(rows),
         at: periodsBetween(from!, key, unit),
       })),
       notes: [

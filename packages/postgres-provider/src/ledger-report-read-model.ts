@@ -33,8 +33,18 @@ import {
   setTransactionDeadline,
 } from './request-context.js';
 import { LEDGER_JOURNAL_READ_GRANT } from './ledger-capability-executor.js';
-import { statementPage, statementTables } from './ledger-statement-read.js';
-import { budgetBeside } from './ledger-budget-read.js';
+import {
+  statementPage,
+  statementTables,
+  type StatementPage,
+} from './ledger-statement-read.js';
+import { boundCompanyBudget } from '../../canonical-model/src/company-budget.js';
+import type { BudgetAnswer } from './ledger-budget.js';
+import {
+  BUDGET_NOT_READ,
+  BUDGET_READ_MS,
+  budgetBeside,
+} from './ledger-budget-read.js';
 
 const inquiryArgs = z.strictObject({
   asOf: z.iso.date().optional(),
@@ -368,6 +378,94 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
     // identity of the snapshot before disclosing any composed result.
     const heldSnapshot = () =>
       withTrustedRequestRead(pool, ctx, async (_client, held) => held);
+    let statementRead:
+      | {
+          readonly page: StatementPage;
+          readonly detailQueryId?: string | undefined;
+        }
+      | undefined;
+    /**
+     * BUDGET-CHARTS-1: the company's own budget beside a statement that is
+     * already read and allowed. It has a time of its own, and whatever goes
+     * wrong in it leaves the posted figures as they are, and says so.
+     */
+    const withBudget = async () => {
+      const { page: posted, detailQueryId } = statementRead!;
+      if (
+        posted.meta.statement !== 'income' ||
+        !boundCompanyBudget(view.projections.surface.payload)
+      )
+        return emit();
+      const until = performance.now() + BUDGET_READ_MS;
+      const left = () => {
+        const ms = Math.ceil(
+          Math.min(until - performance.now(), ingress?.() ?? Infinity),
+        );
+        if (ms <= 0) throw new Error('Report deadline exceeded');
+        return ms;
+      };
+      let beside: BudgetAnswer;
+      try {
+        beside = await requestDeadline.run(left, () =>
+          withReadSnapshot(
+            pool,
+            () =>
+              budgetBeside(
+                req,
+                posted,
+                ask.currency,
+                (day, currency, seek, pageSize) =>
+                  withTrustedRequestRead(pool, ctx, async (client) => {
+                    await setTransactionDeadline(client, left);
+                    return (
+                      await client.query<{ answer: unknown }>(
+                        "SELECT platform.ledger_report_page($1,$2,$3,$4,false,$5,NULL,NULL,$6,true,'ordinary',$7,$8) AS answer",
+                        [
+                          ...access,
+                          day,
+                          currency,
+                          seek ? JSON.stringify(seek) : null,
+                          pageSize,
+                        ],
+                      )
+                    ).rows[0]?.answer;
+                  }),
+                () => void left(),
+              ),
+            {
+              retry: false,
+              deadline: {
+                signal: AbortSignal.timeout(BUDGET_READ_MS),
+                remainingMilliseconds: left,
+              },
+            },
+          ),
+        );
+      } catch {
+        beside = BUDGET_NOT_READ;
+      }
+      if (!beside) return emit();
+      if ('notShown' in beside) {
+        output.notes.push(beside.notShown);
+        return emit();
+      }
+      const laid = statementTables(posted, detailQueryId, beside);
+      output.notes = laid.notes;
+      output.tables = laid.tables;
+      facts = {
+        ...posted,
+        budget: {
+          currency: beside.currency,
+          byAccountCode: Object.fromEntries(beside.byCode),
+          totals: beside.totals,
+          notes: beside.notes,
+        },
+      } as unknown as ImmutableJsonValue;
+      return Buffer.byteLength(JSON.stringify({ output, facts })) >
+        REPORT_READER_POLICY.bytes
+        ? narrow()
+        : emit();
+    };
     const build = async () => {
       const anchor = registeredQueryFromPinnedView(view, owner);
       if (
@@ -430,47 +528,11 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
             q.readModel?.binding === model.binding &&
             q.readModel.resultFields.generalLedger,
         );
-        // BUDGET-CHARTS-1: the company's own budget, where it named one and
-        // this person may read it; otherwise the statement is as it was.
-        const beside = await budgetBeside(
-          req,
-          parsed.data,
-          ask.currency,
-          (currency, seek, pageSize) =>
-            withTrustedRequestRead(pool, ctx, async (client) => {
-              await setTransactionDeadline(client, remaining);
-              return (
-                await client.query<{ answer: unknown }>(
-                  "SELECT platform.ledger_report_page($1,$2,$3,$4,false,$5,NULL,NULL,$6,true,'ordinary',$7,$8) AS answer",
-                  [
-                    ...access,
-                    parsed.data.meta.through,
-                    currency,
-                    seek ? JSON.stringify(seek) : null,
-                    pageSize,
-                  ],
-                )
-              ).rows[0]?.answer;
-            }),
-          () => void remaining(),
-        );
-        const budget = beside && !('notShown' in beside) ? beside : undefined;
-        const laid = statementTables(parsed.data, target?.queryId, budget);
-        output.notes.push(
-          ...laid.notes,
-          ...(beside && 'notShown' in beside ? [beside.notShown] : []),
-        );
+        const laid = statementTables(parsed.data, target?.queryId);
+        output.notes.push(...laid.notes);
         output.tables.push(...laid.tables);
-        facts = {
-          ...parsed.data,
-          ...(budget && {
-            budget: {
-              currency: budget.currency,
-              byAccountCode: Object.fromEntries(budget.byCode),
-              totals: budget.totals,
-            },
-          }),
-        } as unknown as ImmutableJsonValue;
+        facts = parsed.data as unknown as ImmutableJsonValue;
+        statementRead = { page: parsed.data, detailQueryId: target?.queryId };
         if (
           Buffer.byteLength(JSON.stringify({ output, facts })) >
           REPORT_READER_POLICY.bytes
@@ -862,7 +924,8 @@ function reportReadModel(pool: Pool): SemanticQueryReadModelExecutor {
             ).rows[0]?.ok,
           remaining,
         );
-        return live ? answer : hidden;
+        if (!live) return hidden;
+        return statementRead ? await withBudget() : answer;
       });
     } catch (error) {
       if (

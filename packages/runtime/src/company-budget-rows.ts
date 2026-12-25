@@ -17,6 +17,13 @@ export interface CompanyBudgetRow {
   readonly amount: string;
 }
 
+/** The rows with all three parts, and the months of those without: null for a
+ * row that lacks its month. They count nowhere, so a reader is told. */
+export interface CompanyBudgetRows {
+  readonly rows: readonly CompanyBudgetRow[];
+  readonly incomplete: readonly (string | null)[];
+}
+
 /** Rows of a budget looked at for one statement: 400 accounts for a year. */
 export const MOST_BUDGET_ROWS = 5000;
 
@@ -63,6 +70,8 @@ export async function readsWholeBudget(
 /**
  * The live rows from the first day on, newest month first, through the type's
  * own list; `null`: not readable for this person, `many`: too many to read.
+ * A row without a month stands after all others, so where one can exist the
+ * list is read to its end.
  */
 export async function readBudgetRows(
   read: BudgetRead,
@@ -70,14 +79,20 @@ export async function readBudgetRows(
   company: string,
   from: string,
   pause: () => void = () => undefined,
-): Promise<CompanyBudgetRow[] | null | 'many'> {
+): Promise<CompanyBudgetRows | null | 'many'> {
   const query = registeredQueryFromPinnedView(read.view, budget.listQueryId);
   if (
     !query?.legalEntityScope ||
     !(await readsWholeBudget(read, budget, company))
   )
     return null;
-  const found: CompanyBudgetRow[] = [];
+  const rows: CompanyBudgetRow[] = [];
+  const incomplete: (string | null)[] = [];
+  const parts = [
+    budget.accountFieldId,
+    budget.monthFieldId,
+    budget.amountFieldId,
+  ];
   let cursor: string | null = null;
   let looked = 0;
   do {
@@ -103,24 +118,27 @@ export async function readBudgetRows(
     if (page.outcome !== 'exact' || !page.listCoverage) return null;
     for (const row of page.records) {
       looked += 1;
-      const values = [
-        row.values[budget.accountFieldId],
-        row.values[budget.monthFieldId],
-        row.values[budget.amountFieldId],
-      ];
-      const [account, day, amount] = values;
+      // Asked first: a value kept from the reader is not an empty one.
       if (
-        row.withheldFieldIds?.length ||
-        typeof account !== 'string' ||
-        typeof day !== 'string' ||
-        typeof amount !== 'string'
-      ) {
-        // A row that lacks a part is no budget of any account or month.
-        if (values.some((v) => v === null || v === undefined)) continue;
+        parts.some(
+          (part) =>
+            row.withheldFieldIds?.includes(part) || !(part in row.values),
+        )
+      )
         return null;
+      const [account, day, amount] = parts.map((part) => row.values[part]);
+      if (typeof day === 'string' && day < from) {
+        if (budget.rowsWhole) return { rows, incomplete };
+        continue;
       }
-      if (day < from) return found;
-      found.push({ recordId: row.recordId, account, day, amount });
+      if (
+        typeof account === 'string' &&
+        account.trim() !== '' &&
+        typeof day === 'string' &&
+        typeof amount === 'string'
+      )
+        rows.push({ recordId: row.recordId, account, day, amount });
+      else incomplete.push(typeof day === 'string' ? day : null);
     }
     if (looked > MOST_BUDGET_ROWS) return 'many';
     const next: string | null = page.listCoverage.nextCursor;
@@ -128,5 +146,5 @@ export async function readBudgetRows(
       return 'many';
     cursor = next;
   } while (cursor !== null);
-  return found;
+  return { rows, incomplete };
 }

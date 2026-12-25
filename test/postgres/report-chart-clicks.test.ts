@@ -20,6 +20,7 @@ const JOB = {
   fields: [
     { label: 'Name', type: 'text', required: true },
     { label: 'Place', type: 'text', required: true },
+    { label: 'Day', type: 'date' },
     { label: 'Value', type: 'money', currency: { kind: 'fixed', code: 'CAD' } },
   ],
 };
@@ -35,6 +36,8 @@ test(
           await w.add('custom_job', {
             name: `Job ${String(n)}`,
             place: `Place ${String(n).padStart(2, '0')}`,
+            // February has no job: the line stops there.
+            day: `2027-${n < 5 ? '01' : n < 10 ? '03' : '04'}-10`,
             value: `${String(n)}.1`,
           });
         const browser = await chromium.launch(
@@ -89,6 +92,37 @@ test(
           await expect(page.locator('.grouped-report-table')).toContainText(
             '106.40',
           );
+
+          // The same report as a line over months, made by editing it.
+          const barsUrl = page.url();
+          await page.goto(
+            `${baseUrl}/?${new URLSearchParams({ customize: '', report: list }).toString()}`,
+          );
+          await page.getByLabel('Report name').fill('Value by month');
+          await page
+            .getByLabel('Group 1')
+            .selectOption({ label: 'Day by month' });
+          await page.getByRole('checkbox', { name: 'Sum Value' }).check();
+          await page.getByLabel('Chart beside the table').selectOption('line');
+          await page
+            .getByLabel('Of the measure')
+            .selectOption({ label: 'Sum Value' });
+          page.setDefaultTimeout(4 * COMPILE_WAIT);
+          await page.getByRole('button', { name: 'Draft report' }).click();
+          await page.getByRole('button', { name: 'Approve' }).click();
+          await page.getByRole('button', { name: 'Activate now' }).click();
+          await expect(page.locator('main')).toContainText(
+            'The change is live',
+          );
+          page.setDefaultTimeout(20_000);
+          await page.goto(`${baseUrl}/?surface=${encodeURIComponent(list)}`);
+          await page.getByRole('link', { name: 'Value by month' }).click();
+          await expect(page.locator('[data-chart-point]')).toHaveCount(3);
+          await expect(page.locator('.report-chart polyline')).toHaveCount(1);
+          await expect(page.locator('.report-chart')).toContainText(
+            'Where the line stops, there is nothing for that time.',
+          );
+          await page.goto(barsUrl);
 
           const phone = await as('manager', 390);
           await phone.goto(page.url());

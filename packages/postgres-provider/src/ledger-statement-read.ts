@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import type { RecordInquiry } from '../../runtime/src/record-inquiry.js';
 import {
-  differenceWords,
   formatMinor,
+  lineCells,
+  totalCells,
   type BudgetComparison,
 } from './ledger-budget.js';
 
@@ -133,21 +134,17 @@ export function statementTables(
   const rows = budget ? withBudgeted(page.rows, budget) : page.rows;
   const income = meta.statement === 'income';
   const compared = budget ? ['Budget', 'Difference'] : [];
-  /** The two cells of a line, empty in a currency the budget is not in. */
-  const beside = (
+  /** The two cells of a line; `cells` only where there is a budget. */
+  const beside = <P>(
     currency: string,
-    kind: 'income' | 'expense' | 'net',
-    posted: string,
-    planned: string | undefined,
+    planned: P | undefined,
+    cells: (planned: P) => [string, string],
   ): string[] =>
     !budget
       ? []
       : currency !== budget.currency || planned === undefined
         ? ['No budget', '']
-        : [
-            formatMinor(planned, budget.minorUnit),
-            differenceWords(kind, posted, planned, budget.minorUnit),
-          ];
+        : cells(planned);
   const nowLabel = income
     ? meta.from + ' to ' + meta.through
     : 'As at ' + meta.through;
@@ -200,11 +197,13 @@ export function statementTables(
         r.code,
         r.label,
         money(r.current, r.minor_unit),
-        ...beside(
-          r.currency_code,
-          r.class === 'income' ? 'income' : 'expense',
-          r.current,
-          budget?.byCode.get(r.code),
+        ...beside(r.currency_code, budget?.byCode.get(r.code), (planned) =>
+          lineCells(
+            r.class === 'income' ? 'income' : 'expense',
+            r.current,
+            planned,
+            budget!,
+          ),
         ),
         money(r.prior, r.minor_unit),
         money(change(r.current, r.prior), r.minor_unit),
@@ -265,11 +264,8 @@ export function statementTables(
                   t.currency_code,
                   l.label,
                   l.now,
-                  ...beside(
-                    t.currency_code,
-                    kind,
-                    t[kind][0],
-                    budget?.totals[kind],
+                  ...beside(t.currency_code, budget?.totals[kind], (planned) =>
+                    totalCells(kind, t[kind][0], planned, t.minor_unit),
                   ),
                   l.before,
                   l.change,
@@ -298,5 +294,13 @@ export function statementTables(
           }));
         }),
       };
-  return { notes, tables: [accounts, summary] };
+  return {
+    notes,
+    tables: budget
+      ? [
+          { ...accounts, pairs: true },
+          { ...summary, pairs: true },
+        ]
+      : [accounts, summary],
+  };
 }

@@ -14,6 +14,10 @@ import {
   type ReportChartChoice,
 } from '../../packages/canonical-model/src/report-chart.js';
 import { ReportChoicesSchema } from '../../packages/canonical-model/src/index.js';
+import {
+  REPORT_READER_POLICY,
+  reportPage,
+} from '../../packages/runtime/src/declared-report.js';
 import { reportChart } from '../../packages/runtime/src/report-chart.js';
 
 const M = 'northstar.app:measure.t_amount';
@@ -42,6 +46,7 @@ const report = (
       },
     ],
     revision: {
+      revisionId: 'r',
       body: {
         version: 'grouped-report/v2',
         dimensions: [dimension],
@@ -151,6 +156,8 @@ test('a line keeps the calendar: a month without records breaks it', () => {
   const at = lineAt(points);
   assert.equal(at.pieces.length, 1, 'a line was drawn over the missing month');
   assert.equal(at.pieces[0]!.split(' ').length, 2);
+  assert.equal(at.stops, true, 'a line that stops does not say so');
+  assert.equal(lineAt(points.slice(0, 2)).stops, false);
   // Below zero stands under the level line.
   assert.ok(at.dots[2]!.y > at.zero && at.dots[0]!.y < at.zero);
 });
@@ -234,4 +241,71 @@ test('the page has the chart and the table, names and figures as text', () => {
   // The page's rules allow no script and no inline style.
   assert.ok(!/style=|<script/u.test(withChart));
   assert.ok(!html({}).includes('report-chart'));
+});
+
+test('bars over time show the latest side by side, the earlier ones as Other', () => {
+  const groups = Array.from({ length: 30 }, (_, i) =>
+    row(
+      `${String(2025 + Math.floor(i / 12))}-${String((i % 12) + 1).padStart(2, '0')}`,
+      i === 0 ? '100.00' : '1.00',
+    ),
+  );
+  const { points, notes } = drawn(
+    report([chart('bars')], 'sum', month),
+    groups,
+    [row(null, '129.00')],
+  )!.parts[0]!;
+  assert.deepEqual(
+    [points[0]!.label, points[10]!.label, points[11]!.value],
+    ['2026-08', '2027-06', '118.00'],
+  );
+  assert.match(notes.join(), /11 latest/u);
+});
+
+test('a quantity keeps its unit in the chart', () => {
+  const hours = {
+    ...row('A', '14.10'),
+    cells: [
+      {
+        measureId: M,
+        value: '14.10',
+        unitId: 'hour',
+        recordsWithoutMeasure: 0,
+      },
+    ],
+  };
+  assert.deepEqual(drawn(report([chart('bars')]), [hours])!.parts[0]!.points, [
+    { label: 'A', value: '14.10', unit: 'hour' },
+  ]);
+});
+
+test('a report that may not be shown whole has no chart either', () => {
+  const r = report([{ kind: 'table' }, chart('bars')]);
+  const answer = (groups: number) =>
+    reportPage(
+      {
+        principalId: 'p',
+        tenantId: 't',
+        environmentId: 'e',
+        release: { releaseId: 'r' },
+        pointer: { fence: 1 },
+        entryPolicyVersion: 'v',
+      } as never,
+      r,
+      { queryId: 'q', company: 'c', parameters: {}, pageSize: 50 },
+      {
+        groups: [row('A', '1.00'), row('B', '2.00')],
+        totals: [row(null, '3.00')],
+        facts: 2,
+        horizon: {
+          readInstant: '2027-04-01T00:00:00Z',
+          businessDate: '2027-04-01',
+          zone: 'UTC',
+          boundary: '00:00',
+        },
+      },
+      { ...REPORT_READER_POLICY, groups },
+    );
+  assert.ok('chart' in answer(2));
+  assert.deepEqual(answer(1), { kind: 'narrow' });
 });

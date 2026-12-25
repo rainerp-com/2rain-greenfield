@@ -8,8 +8,10 @@
 import { createHash } from 'node:crypto';
 import { numberStyle } from '@north-star/runtime/file-words';
 import {
+  equal,
   normalize,
   parseAmount,
+  parseStoredNumber,
   toDecimalString,
   type NumberStyle,
 } from '../../../packages/runtime/src/import-profile/exact-decimal.js';
@@ -86,13 +88,14 @@ export function monthOf(
   const iso = /^(\d{4})-(\d{1,2})(?:-(\d{2}))?$/u.exec(value);
   if (iso) {
     const day = iso[3];
-    if (
-      day &&
-      new Date(`${iso[1]!}-${iso[2]!.padStart(2, '0')}-${day}T00:00:00Z`)
-        .toISOString()
-        .slice(8, 10) !== day
-    )
-      return null;
+    if (day) {
+      const known = new Date(
+        `${iso[1]!}-${iso[2]!.padStart(2, '0')}-${day}T00:00:00Z`,
+      );
+      // An impossible month or day is no month, also where it has no date.
+      if (Number.isNaN(known.getTime()) || known.getUTCDate() !== Number(day))
+        return null;
+    }
     return at(iso[1]!, Number(iso[2]));
   }
   const slash = /^(\d{1,2})\/(\d{4})$/u.exec(value);
@@ -120,6 +123,8 @@ export function monthOf(
     : null;
 }
 
+/** Currencies written with a plain “$”. */
+const DOLLARS = new Set(['CAD', 'USD', 'AUD', 'NZD', 'MXN', 'HKD', 'SGD']);
 const EMPTY = new Set(['', '-', '–', '—']);
 const TOTAL = /^(?:grand |sub)?-?total\b/iu;
 
@@ -169,13 +174,15 @@ export function readBudgetPaste(
     text: string;
   }[] = [];
   const [first, ...others] = lines as [(typeof lines)[number], ...typeof lines];
-  const heads = first.cells.map((cell) => monthOf(cell));
+  // The first column holds account codes; 4000-01 is a code and no month.
+  const heads = first.cells.map((cell, column) =>
+    column ? monthOf(cell) : null,
+  );
   // A first line that names months and holds no amount is a heading.
   const named = heads.filter((head) => head !== null).length;
   const wide =
     named > 1 ||
     (named === 1 &&
-      heads[0] === null &&
       !first.cells.some(
         (cell, column) =>
           column > 0 &&
@@ -199,6 +206,13 @@ export function readBudgetPaste(
       notes.push(
         `Not taken, because the heading is no month: ${left.join(', ')}.`,
       );
+    first.cells.forEach((head, column) => {
+      const filled = others.find(({ cells: row }) => row[column]);
+      if (column > 0 && !head && filled)
+        problems.push(
+          `Heading: column ${String(column + 1)} has none, and line ${String(filled.line)} has “${filled.cells[column]!}” in it. Give it its month, or leave the column out.`,
+        );
+    });
     for (const { line, cells: row } of others) {
       const extra = row.findIndex(
         (cell, column) => cell !== '' && column >= first.cells.length,
@@ -294,6 +308,17 @@ export function readBudgetPaste(
       );
       continue;
     }
+    // "$" names no one currency, but it is no sign of the euro.
+    if (
+      parsed.marked &&
+      !parsed.currency &&
+      !DOLLARS.has(budget.currencyCode)
+    ) {
+      problems.push(
+        `${at}: “${cell}” has a sign that does not belong to ${budget.currencyCode}. Nothing is converted.`,
+      );
+      continue;
+    }
     if ((parsed.plain.split('.')[1]?.length ?? 0) > budget.scale) {
       if (!askStyle)
         problems.push(
@@ -325,6 +350,12 @@ export function readBudgetPaste(
   return { rows: askStyle ? [] : rows, problems, notes, askStyle };
 }
 
+/** The same amount, however its zeros are written. */
+const sameAmount = (left: string, right: string): boolean => {
+  const [a, b] = [parseStoredNumber(left), parseStoredNumber(right)];
+  return a !== null && b !== null && equal(a, b);
+};
+
 /** What stands stored already for the pasted accounts and months. */
 export function budgetedAlready(
   rows: readonly PastedRow[],
@@ -336,25 +367,32 @@ export function budgetedAlready(
   }[],
   key: string,
 ): {
-  /** Stored by this very press before. */
+  /** Stored by this very press before, with this very amount. */
   readonly done: ReadonlySet<string>;
   readonly problems: readonly string[];
 } {
   const at = (account: string, month: string) =>
     JSON.stringify([account.trim(), month]);
-  const known = new Map(
-    stored.map((row) => [at(row.account, row.day.slice(0, 7)), row]),
-  );
+  const known = new Map<string, (typeof stored)[number][]>();
+  for (const row of stored) {
+    const place = at(row.account, row.day.slice(0, 7));
+    known.set(place, [...(known.get(place) ?? []), row]);
+  }
   const done = new Set<string>();
   const problems: string[] = [];
   for (const row of rows) {
-    const found = known.get(at(row.account, row.month));
-    if (!found) continue;
+    const found = known.get(at(row.account, row.month)) ?? [];
+    if (!found.length) continue;
     const id = pastedRowId(key, row);
-    if (stored.some(({ recordId }) => recordId === id)) done.add(id);
+    if (
+      found.some(
+        (one) => one.recordId === id && sameAmount(one.amount, row.amount),
+      )
+    )
+      done.add(id);
     else
       problems.push(
-        `Line ${String(row.line)}: account ${row.account} has a budget for ${row.month} already (${found.amount}). Change that one, or leave this line out.`,
+        `Line ${String(row.line)}: account ${row.account}, ${row.month}: ${found[0]!.amount} stands already; ${row.amount} was not saved. Change the stored one, or leave this line out.`,
       );
   }
   return { done, problems };

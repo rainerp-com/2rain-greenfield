@@ -86,7 +86,10 @@ import {
   boundCompanyBudget,
   type BoundCompanyBudget,
 } from '../../../packages/canonical-model/src/company-budget.js';
-import type { ReportChart } from '../../../packages/runtime/src/report-chart.js';
+import type {
+  ChartPoint,
+  ReportChart,
+} from '../../../packages/runtime/src/report-chart.js';
 import {
   barsAt,
   LINE_BOX,
@@ -5847,7 +5850,6 @@ function unnumberedNote(context: SurfaceComponentContext): string {
   return `<p><a data-give-numbers-link href="${escapeHtml(giveNumbersHref({ entityId, company }))}">Give ${offer.count === 1 ? 'a number to the 1 record' : `numbers to the ${String(offer.count)} records`} without one</a></p>`;
 }
 
-/** NUMBER-OWN-1: how many and which numbers, the press, and what it did. */
 /** BUDGET-CHARTS-1: what stands on "Paste rows", from the text to the yes. */
 export type BudgetPasteState =
   | { readonly kind: 'notAllowed' }
@@ -5951,6 +5953,7 @@ export function budgetPasteBody(
   );
 }
 
+/** NUMBER-OWN-1: how many and which numbers, the press, and what it did. */
 export function giveNumbersBody(
   ask: GiveNumbersAsk,
   offer: NumberingOfferNow | 'notAllowed' | null,
@@ -10591,6 +10594,10 @@ function mergeAlikeHtml(
  * One ink, and every bar has its name and figure as text. */
 function reportChartHtml(chart: ReportChart, table: string): string {
   const h = escapeHtml;
+  const figureOf = (point: ChartPoint) =>
+    point.value === null
+      ? 'No value'
+      : point.value + (point.unit ? ` ${point.unit}` : '');
   const parts = chart.parts.map((part) => {
     const title =
       chart.measure + (part.partition ? ` · ${part.partition}` : '');
@@ -10603,24 +10610,24 @@ function reportChartHtml(chart: ReportChart, table: string): string {
         `<ul>${part.points
           .map((point, i) => {
             const bar = at[i];
-            return `<li data-chart-bar><span>${h(point.label)}</span><span>${h(point.value ?? 'No value')}</span><svg aria-hidden="true" focusable="false">${bar ? `<rect x="${String(bar.x)}%" y="0" width="${String(bar.width)}%" height="100%" rx="2"/>` : ''}</svg></li>`;
+            return `<li data-chart-bar><span>${h(point.label)}</span><span>${h(figureOf(point))}</span><svg aria-hidden="true" focusable="false">${bar ? `<rect x="${String(bar.x)}%" y="0" width="${String(bar.width)}%" height="100%" rx="2"/>` : ''}</svg></li>`;
           })
           .join('')}</ul>`,
       );
     }
-    const { dots, pieces, zero } = lineAt(part.points);
+    const { dots, pieces, stops, zero } = lineAt(part.points);
     const { width, height } = LINE_BOX;
     const named = namedPoints(part.points);
     return figure(
-      `<svg viewBox="0 0 ${String(width)} ${String(height)}" role="img" aria-label="${h(`${title}: ${named.map(([name, p]) => `${name} ${p.label} ${p.value!}`).join(', ')}`)}"><line class="report-chart-zero" x1="0" x2="${String(width)}" y1="${String(zero)}" y2="${String(zero)}"/>${pieces.map((p) => `<polyline points="${p}"/>`).join('')}${dots
+      `<svg viewBox="0 0 ${String(width)} ${String(height)}" role="img" aria-label="${h(`${title}: ${named.map(([name, p]) => `${name} ${p.label} ${figureOf(p)}`).join(', ')}`)}"><line class="report-chart-zero" x1="0" x2="${String(width)}" y1="${String(zero)}" y2="${String(zero)}"/>${pieces.map((p) => `<polyline points="${p}"/>`).join('')}${dots
         .map((dot, i) =>
           dot
-            ? `<circle data-chart-point cx="${String(dot.x)}" cy="${String(dot.y)}" r="4"><title>${h(`${part.points[i]!.label}: ${part.points[i]!.value!}`)}</title></circle>`
+            ? `<circle data-chart-point cx="${String(dot.x)}" cy="${String(dot.y)}" r="4"><title>${h(`${part.points[i]!.label}: ${figureOf(part.points[i]!)}`)}</title></circle>`
             : '',
         )
         .join(
           '',
-        )}</svg><p>The level line is zero.${pieces.length > 1 || dots.some((d) => !d) ? ' Where the line stops, there is nothing for that time.' : ''}</p><dl>${named.map(([name, p]) => `<div><dt>${name}</dt><dd>${h(p.label)}: ${h(p.value!)}</dd></div>`).join('')}</dl>`,
+        )}</svg><p>The level line is zero.${stops ? ' Where the line stops, there is nothing for that time.' : ''}</p><dl>${named.map(([name, p]) => `<div><dt>${name}</dt><dd>${h(p.label)}: ${h(figureOf(p))}</dd></div>`).join('')}</dl>`,
     );
   });
   return parts.length
@@ -10934,7 +10941,7 @@ function recordInquiryContent(
   const tables = report.tables
     .map(
       (t) =>
-        `<table><caption>${escapeHtml(t.label)}</caption><thead><tr>${t.columns.map((c) => '<th scope="col">' + escapeHtml(c) + '</th>').join('')}</tr></thead><tbody>${t.rows
+        `${t.pairs ? '<div class="data-table-wrap"><table class="review-pairs">' : '<table>'}<caption>${escapeHtml(t.label)}</caption><thead><tr>${t.columns.map((c) => '<th scope="col">' + escapeHtml(c) + '</th>').join('')}</tr></thead><tbody>${t.rows
           .map(
             (r) =>
               '<tr>' +
@@ -10947,7 +10954,9 @@ function recordInquiryContent(
                       ? inquiryUrl(url, r.drill.queryId, r.drill.parameters)
                       : null;
                   return (
-                    '<td>' +
+                    (t.pairs
+                      ? `<td data-column-label="${escapeHtml(t.columns[i] ?? '')}">`
+                      : '<td>') +
                     (link
                       ? `<a href="${escapeHtml(link.pathname + link.search)}">${escapeHtml(c)}</a>`
                       : escapeHtml(c)) +
@@ -10957,7 +10966,7 @@ function recordInquiryContent(
                 .join('') +
               '</tr>',
           )
-          .join('')}</tbody></table>`,
+          .join('')}</tbody></table>${t.pairs ? '</div>' : ''}`,
     )
     .join('');
   const next = report.next

@@ -11,6 +11,7 @@ import {
   budgetOfPeriod,
   compareBudget,
   differenceWords,
+  incompleteWords,
   minorOf,
   wholeMonths,
   type BudgetAccount,
@@ -95,15 +96,21 @@ function laid(
   rows: StatementPage['rows'],
   budget: Parameters<typeof budgetOfPeriod>[1],
   accounts: [string, BudgetAccount][] = [],
+  months = ['2027-04'],
 ) {
-  const planned = budgetOfPeriod(BUDGET, budget, ['2027-04'], 2);
+  const planned = budgetOfPeriod(BUDGET, budget, months, 2);
   assert.ok(planned && 'byCode' in planned, JSON.stringify(planned));
   const statement = page(rows);
-  return statementTables(
+  const beside = compareBudget(
+    BUDGET,
     statement,
-    undefined,
-    compareBudget(BUDGET, statement, planned.byCode, new Map(accounts), 2),
+    planned.byCode,
+    new Map(accounts),
+    2,
+    months.length,
   );
+  assert.ok(!('notShown' in beside), JSON.stringify(beside));
+  return statementTables(statement, undefined, beside);
 }
 const cells = (t: ReturnType<typeof laid>, at: number) =>
   t.tables[at]!.rows.map((r) => r.cells);
@@ -189,9 +196,9 @@ test('a period with a budget and nothing posted at all still has its result', ()
   assert.deepEqual(
     cells(t, 1).map((r) => r.slice(1, 5)),
     [
-      ['Revenue', '0.00', '0.00', '0.00, as budgeted'],
+      ['Revenue', '0.00', 'No budget', ''],
       ['Expenses', '0.00', '800.00', '800.00 under budget'],
-      ['Net result', '0.00', '-800.00', '800.00, better than budgeted'],
+      ['Net result', '0.00', 'No budget', ''],
     ],
   );
 });
@@ -208,16 +215,88 @@ test('what has no budget and what names no account is said, and never added', ()
   );
   assert.deepEqual(cells(t, 0)[1]!.slice(4, 7), ['5.00', 'No budget', '']);
   assert.equal(cells(t, 1)[0]![3], '10.00');
-  assert.equal(cells(t, 1)[1]![3], '0.00');
+  assert.deepEqual(cells(t, 1)[1]!.slice(3, 5), ['No budget', '']);
   assert.ok(
     t.notes.some((n) => n.includes('1000 (3.00); 9999 (77.00)')),
     t.notes.join(' | '),
   );
-  assert.ok(
-    t.notes.some((n) =>
-      n.startsWith('No budget in this period for account 6000'),
-    ),
+});
+
+test('a budget for some of the months says which are missing and compares nothing', () => {
+  const months = [1, 2, 3, 4, 5, 6].map((m) => `2027-0${String(m)}`);
+  const t = laid(
+    [posted('4000', 'income', '900000'), posted('6000', 'expense', '600000')],
+    [
+      ...months.map((m) => row('4000', `${m}-01`, '1500')),
+      ...months.slice(0, 3).map((m) => row('6000', `${m}-01`, '1000')),
+    ],
+    [],
+    months,
   );
+  assert.deepEqual(
+    cells(t, 0)[1]!.slice(4, 7),
+    [
+      '6000.00',
+      '3000.00 for 3 of 6 months',
+      'Not compared: no budget for 2027-04; 2027-05; 2027-06',
+    ],
+    'three months without a budget read as over budget',
+  );
+  const result = cells(t, 1).map((r) => r.slice(3, 5));
+  assert.deepEqual(result[0], ['9000.00', '0.00, as budgeted']);
+  for (const at of [1, 2]) assert.match(result[at]![1]!, /^Not compared/u);
+});
+
+test('no budget is never a budget of 0.00, and a sum says what has none', () => {
+  const onlyCosts = laid(
+    [
+      posted('4000', 'income', '5000000'),
+      posted('6000', 'expense', '320000'),
+      posted('6100', 'expense', '10000'),
+    ],
+    [row('6000', '2027-04-01', '3000')],
+  );
+  assert.deepEqual(
+    cells(onlyCosts, 1).map((r) => r.slice(1, 5)),
+    [
+      ['Revenue', '50000.00', 'No budget', ''],
+      [
+        'Expenses',
+        '3300.00',
+        '3000.00',
+        '300.00 over budget; 1 posted account has no budget',
+      ],
+      ['Net result', '46700.00', 'No budget', ''],
+    ],
+    'income nobody budgeted was compared',
+  );
+  const planned = budgetOfPeriod(
+    BUDGET,
+    [row('9999', '2027-04-01', '77')],
+    ['2027-04'],
+    2,
+  );
+  assert.ok(planned && 'byCode' in planned);
+  const unknown = compareBudget(
+    BUDGET,
+    page([]),
+    planned.byCode,
+    new Map(),
+    2,
+    1,
+  );
+  assert.ok('notShown' in unknown);
+  assert.match(unknown.notShown, /9999 \(77\.00\)/u);
+});
+
+test('rows that lack a part are counted, in the period or without a month', () => {
+  const said = incompleteWords(
+    BUDGET,
+    ['2027-04-09', '2027-07-01', null],
+    ['2027-04'],
+  );
+  assert.match(said!, /^2 rows of “Budget row” lack/u);
+  assert.equal(incompleteWords(BUDGET, ['2027-07-01'], ['2027-04']), null);
 });
 
 test('another currency is never compared with the budget', () => {
@@ -264,7 +343,7 @@ test('months of the period only, each once, exact to the cent', () => {
   ];
   const two = budgetOfPeriod(BUDGET, rows, ['2027-04', '2027-05'], 2);
   assert.ok(two && 'byCode' in two);
-  assert.deepEqual([...two.byCode], [['6000', '30']]);
+  assert.deepEqual([...two.byCode], [['6000', { amount: '30', missing: [] }]]);
   assert.equal(budgetOfPeriod(BUDGET, rows, ['2027-07'], 2), null);
   assert.equal(minorOf('0.125', 2), null);
   assert.equal(minorOf('-12.5', 2), '-1250');
@@ -294,6 +373,7 @@ test('without a budget the statement has the columns it had', () => {
     'Change',
   ]);
   assert.ok(!JSON.stringify(t).includes('udget'));
+  assert.ok(!t.tables.some((one) => 'pairs' in one));
 });
 
 test('the budget is for who may read every row and all three fields', async () => {

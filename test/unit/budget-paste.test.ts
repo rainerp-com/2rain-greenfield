@@ -116,17 +116,25 @@ test('nothing is rounded, converted or added twice', () => {
 
 test('a budget that is stored already is named; the same press is not', () => {
   const { rows } = read([['4000', '2027-04', '10.00']]);
-  const stored = (recordId: string) => [
-    { recordId, account: '4000', day: '2027-04-17', amount: '800' },
+  const stored = (recordId: string, amount = '800') => [
+    { recordId, account: '4000', day: '2027-04-17', amount },
   ];
   const other = budgetedAlready(rows, stored('x'), 'key');
-  assert.match(other.problems.join(), /already \(800\)/u);
+  assert.match(other.problems.join(), /800 stands already; 10 was not saved/u);
   const own = budgetedAlready(
     rows,
-    stored(pastedRowId('key', rows[0]!)),
+    stored(pastedRowId('key', rows[0]!), '10.00'),
     'key',
   );
   assert.deepEqual([own.problems.length, own.done.size], [0, 1]);
+  // Sent once more with a corrected amount: the stored one is not changed.
+  const corrected = budgetedAlready(
+    rows,
+    stored(pastedRowId('key', rows[0]!), '12.00'),
+    'key',
+  );
+  assert.equal(corrected.done.size, 0, 'an unsaved amount was called saved');
+  assert.match(corrected.problems.join(), /12\.00 stands already; 10 was not/u);
   assert.notEqual(pastedRowId('key', rows[0]!), pastedRowId('else', rows[0]!));
 });
 
@@ -152,4 +160,30 @@ test('too much, nothing, and text without columns say so', () => {
     company: id,
   });
   assert.equal(readBudgetPasteAsk(url('budgetRows=paste&company=1')), null);
+});
+
+test('a sign of another currency, an empty heading and an impossible day are named', () => {
+  const euro = { ...BUDGET, currencyCode: 'EUR' };
+  const paste = (cell: string, budget: typeof BUDGET) =>
+    readBudgetPaste(`4000\t2027-04\t${cell}`, budget, null);
+  assert.match(
+    paste('$1,200.00', euro).problems.join(),
+    /does not belong to EUR/u,
+  );
+  assert.deepEqual(short(paste('$1,200.00', BUDGET)), ['4000 2027-04 1200']);
+  assert.match(
+    read([
+      ['Account', 'Jan 2027', '', 'Mar 2027'],
+      ['4000', '1.00', '500.00', '2.00'],
+    ]).problems.join(),
+    /column 3 has none, and line 2 has “500\.00”/u,
+  );
+  for (const day of ['2027-13-01', '2027-04-32', '2027-00-10'])
+    assert.match(read([['4000', day, '1.00']]).problems.join(), /is no month/u);
+});
+
+test('an account code that looks like a month stays a code', () => {
+  assert.deepEqual(short(read([['4000-01', '2027-04', '5.00']])), [
+    '4000-01 2027-04 5',
+  ]);
 });

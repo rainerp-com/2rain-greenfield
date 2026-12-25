@@ -8,6 +8,7 @@ import type { SemanticQueryReadModelExecutor } from '../../runtime/src/semantic-
 import {
   budgetOfPeriod,
   compareBudget,
+  incompleteWords,
   wholeMonths,
   type BudgetAccount,
   type BudgetAnswer,
@@ -35,9 +36,12 @@ const ACCOUNT_PAGE = 50;
 
 /** Every account of the company by code, or null when there are too many. */
 async function accountsOf(
+  day: string,
   currency: string,
   /** One page of the trial balance with zero balances, after a place. */
   trialBalance: (
+    /** The day to ask for; accounts have the same names on every day. */
+    day: string,
     currency: string,
     seek: readonly unknown[] | null,
     pageSize: number,
@@ -48,7 +52,7 @@ async function accountsOf(
   // The function itself refuses more than 500 accounts.
   for (let turn = 0; turn < 12; turn += 1) {
     const page = accountPage.safeParse(
-      await trialBalance(currency, seek, ACCOUNT_PAGE),
+      await trialBalance(day, currency, seek, ACCOUNT_PAGE),
     );
     if (!page.success) return null;
     const rows = page.data.rows.slice(0, ACCOUNT_PAGE);
@@ -71,7 +75,7 @@ export async function budgetBeside(
   read: Read,
   page: StatementPage,
   askedCurrency: string | undefined,
-  trialBalance: Parameters<typeof accountsOf>[1],
+  trialBalance: Parameters<typeof accountsOf>[2],
   pause: () => void,
 ): Promise<BudgetAnswer> {
   const { meta } = page;
@@ -82,7 +86,7 @@ export async function budgetBeside(
     (askedCurrency && askedCurrency !== budget.currencyCode)
   )
     return null;
-  const rows = await readBudgetRows(
+  const found = await readBudgetRows(
     read,
     budget,
     meta.company,
@@ -90,14 +94,19 @@ export async function budgetBeside(
     meta.from.slice(0, 7) + '-01',
     pause,
   );
-  if (rows === null) return null;
-  if (rows === 'many')
+  if (found === null) return null;
+  if (found === 'many')
     return {
       notShown: `Budget not shown: “${budget.label}” has more rows than can be read at once (${String(MOST_BUDGET_ROWS)}). Archive the rows of months you no longer compare.`,
     };
-  const through = meta.through.slice(0, 7);
-  const inside = rows.filter((r) => r.day.slice(0, 7) <= through);
-  if (!inside.length) return null;
+  const { rows, incomplete } = found;
+  const last = meta.through.slice(0, 7);
+  const inside = rows.filter((r) => r.day.slice(0, 7) <= last);
+  if (
+    !inside.length &&
+    !incomplete.some((day) => day === null || day.slice(0, 7) <= last)
+  )
+    return null;
   if (meta.record)
     return {
       notShown:
@@ -120,7 +129,13 @@ export async function budgetBeside(
   const accounts =
     total && inside.every((r) => posted.has(r.account.trim()))
       ? new Map<string, BudgetAccount>()
-      : await accountsOf(budget.currencyCode, trialBalance);
+      : // On the first day of the books little is posted, so many postings
+        // never stand between the reader and the names of the accounts.
+        ((await accountsOf(
+          meta.booksStart,
+          budget.currencyCode,
+          trialBalance,
+        )) ?? (await accountsOf(meta.from, budget.currencyCode, trialBalance)));
   if (!accounts)
     return {
       notShown:
@@ -128,8 +143,30 @@ export async function budgetBeside(
     };
   const exponent =
     total?.minor_unit ?? [...accounts.values()][0]?.minor_unit ?? budget.scale;
+  const lacking = incompleteWords(budget, incomplete, months);
   const planned = budgetOfPeriod(budget, inside, months, exponent);
-  return planned === null || 'notShown' in planned
-    ? planned
-    : compareBudget(budget, page, planned.byCode, accounts, exponent);
+  const answer =
+    planned === null || 'notShown' in planned
+      ? planned
+      : compareBudget(
+          budget,
+          page,
+          planned.byCode,
+          accounts,
+          exponent,
+          months.length,
+        );
+  if (!lacking) return answer;
+  if (!answer) return { notShown: `Budget not shown: ${lacking}` };
+  return 'notShown' in answer
+    ? { notShown: `${answer.notShown} ${lacking}` }
+    : { ...answer, notes: [...answer.notes, lacking] };
 }
+
+/** How long a statement waits for its budget. */
+export const BUDGET_READ_MS = 2000;
+/** The statement stays whole when its budget cannot be read in time. */
+export const BUDGET_NOT_READ: BudgetAnswer = {
+  notShown:
+    'Budget not shown: it could not be read just now. The posted figures are complete. Run the report again.',
+};

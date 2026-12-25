@@ -118,7 +118,7 @@ test(
           await openPaste();
           await check(ROWS);
           await expect(main).toContainText(
-            'account 4000 has a budget for 2026-04 already (12000.00)',
+            'account 4000, 2026-04: 12000.00 stands already; 12000 was not saved',
           );
           await expect(page.locator('[data-budget-add]')).toHaveCount(0);
 
@@ -136,6 +136,7 @@ test(
           );
           await expect(table).toContainText('100.00 over budget');
           await expect(main).toContainText('-2100.00, worse than budgeted');
+          await inside();
         } finally {
           await browser.close();
         }

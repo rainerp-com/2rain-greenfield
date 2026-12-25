@@ -127,6 +127,7 @@ test('the release carries the budget only where it is named, under its own reade
   );
   const bound = bindCompanyBudget(named);
   assert.equal(bound?.currencyCode, 'CAD');
+  assert.equal(bound?.rowsWhole, true);
   assert.equal(
     bound?.listQueryId,
     'northstar.app:query.custom_budget_row_list',

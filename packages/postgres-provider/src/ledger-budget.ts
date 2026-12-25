@@ -24,16 +24,31 @@ export interface BudgetAccount {
   readonly class: string;
   readonly minor_unit: number;
 }
+/** The budget of one account, and the months of the period it has none for. */
+export interface BudgetLine {
+  readonly amount: string;
+  readonly missing: readonly string[];
+}
+/** The budget of a sum, and what stands in the way of comparing it whole. */
+export interface BudgetTotal {
+  readonly amount: string;
+  /** An account of it has a budget for some of the months only. */
+  readonly partly: boolean;
+  /** Accounts of it with a posting in the period and no budget. */
+  readonly without: number;
+}
 export interface BudgetComparison {
   readonly currency: string;
-  /** Budget in minor units, by account code. */
-  readonly byCode: ReadonlyMap<string, string>;
+  readonly months: number;
+  /** By account code. */
+  readonly byCode: ReadonlyMap<string, BudgetLine>;
   /** Accounts with a budget and nothing posted in either period. */
   readonly added: readonly StatementPage['rows'][number][];
+  /** A sum nobody budgeted is absent: no budget is not a budget of zero. */
   readonly totals: {
-    readonly income: string;
-    readonly expense: string;
-    readonly net: string;
+    readonly income?: BudgetTotal;
+    readonly expense?: BudgetTotal;
+    readonly net?: BudgetTotal;
   };
   readonly minorUnit: number;
   readonly notes: readonly string[];
@@ -94,7 +109,7 @@ export function budgetOfPeriod(
 ):
   | null
   | { readonly notShown: string }
-  | { readonly byCode: ReadonlyMap<string, string> } {
+  | { readonly byCode: ReadonlyMap<string, BudgetLine> } {
   const byCode = new Map<string, string>();
   const seen = new Set<string>();
   const twice = new Set<string>();
@@ -116,18 +131,47 @@ export function budgetOfPeriod(
     return {
       notShown: `Budget not shown: “${budget.label}” has more than one row for ${listed([...twice])}. Keep one and archive the other; adding them up could count a budget twice.`,
     };
-  return byCode.size ? { byCode } : null;
+  return byCode.size
+    ? {
+        byCode: new Map(
+          [...byCode].map(([code, amount]) => [
+            code,
+            {
+              amount,
+              missing: months.filter(
+                (month) => !seen.has(`account ${code}, ${month}`),
+              ),
+            },
+          ]),
+        ),
+      }
+    : null;
+}
+
+/** What the reader is told of rows that lack a part, or null. */
+export function incompleteWords(
+  budget: Pick<BoundCompanyBudget, 'label'>,
+  incomplete: readonly (string | null)[],
+  months: readonly string[],
+): string | null {
+  const count = incomplete.filter(
+    (day) => day === null || months.includes(day.slice(0, 7)),
+  ).length;
+  return count
+    ? `${String(count)} ${count === 1 ? 'row' : 'rows'} of “${budget.label}” ${count === 1 ? 'lacks' : 'lack'} the account, the month or the amount and ${count === 1 ? 'is' : 'are'} counted nowhere. Complete ${count === 1 ? 'it' : 'them'} or archive ${count === 1 ? 'it' : 'them'}.`
+    : null;
 }
 
 /** Compares a statement with the budget of its period. */
 export function compareBudget(
   budget: Pick<BoundCompanyBudget, 'label' | 'currencyCode'>,
   page: StatementPage,
-  byCode: ReadonlyMap<string, string>,
+  byCode: ReadonlyMap<string, BudgetLine>,
   /** Every account of the company in the budget's currency, by code. */
   accounts: ReadonlyMap<string, BudgetAccount>,
   exponent: number,
-): BudgetComparison {
+  months: number,
+): BudgetComparison | { readonly notShown: string } {
   const currency = budget.currencyCode;
   const shown = new Map(
     page.rows
@@ -136,18 +180,24 @@ export function compareBudget(
   );
   const added: StatementPage['rows'][number][] = [];
   const outside: string[] = [];
-  const known = new Map<string, string>();
-  const totals = { income: '0', expense: '0' };
-  for (const [code, amount] of [...byCode].sort(([a], [b]) =>
-    a < b ? -1 : 1,
-  )) {
+  const known = new Map<string, BudgetLine>();
+  const sums: Partial<Record<'income' | 'expense', BudgetTotal>> = {};
+  for (const [code, line] of [...byCode].sort(([a], [b]) => (a < b ? -1 : 1))) {
     const account = shown.get(code) ?? accounts.get(code);
     if (account?.class !== 'income' && account?.class !== 'expense') {
-      outside.push(`${code} (${formatMinor(amount, exponent)})`);
+      outside.push(`${code} (${formatMinor(line.amount, exponent)})`);
       continue;
     }
-    known.set(code, amount);
-    totals[account.class] = plus(totals[account.class], amount);
+    known.set(code, line);
+    const before = sums[account.class];
+    sums[account.class] = {
+      amount: plus(before?.amount ?? '0', line.amount),
+      partly: (before?.partly ?? false) || line.missing.length > 0,
+      without: [...shown.values()].filter(
+        (r) =>
+          r.class === account.class && r.current !== '0' && !byCode.has(r.code),
+      ).length,
+    };
     if (!shown.has(code))
       added.push({
         currency_code: currency,
@@ -161,30 +211,66 @@ export function compareBudget(
         prior: '0',
       });
   }
-  const without = [...shown.keys()].filter((code) => !known.has(code));
+  const left = `the company has no income or cost account with this code: ${listed(outside)}.`;
+  if (!known.size) return { notShown: `Budget not shown: ${left}` };
+  const { income, expense } = sums;
   return {
     currency,
     minorUnit: exponent,
+    months,
     byCode: known,
     added,
     totals: {
-      ...totals,
-      net: (BigInt(totals.income) - BigInt(totals.expense)).toString(),
+      ...sums,
+      ...(income &&
+        expense && {
+          net: {
+            amount: (BigInt(income.amount) - BigInt(expense.amount)).toString(),
+            partly: income.partly || expense.partly,
+            without: income.without + expense.without,
+          },
+        }),
     },
     notes: [
       `Budget from “${budget.label}”, in ${currency}. Difference is the posted figure less the budget.`,
-      ...(without.length
-        ? [
-            `No budget in this period for account ${listed(without)}. What was posted there is part of the totals, so it is part of their difference.`,
-          ]
-        : []),
-      ...(outside.length
-        ? [
-            `Left out of the budget, because the company has no income or cost account with this code: ${listed(outside)}.`,
-          ]
-        : []),
+      ...(outside.length ? [`Left out of the budget, because ${left}`] : []),
     ],
   };
+}
+
+/** The Budget and Difference cells of an account: a budget for some of the
+ * months is shown as that, and is not compared with all of them. */
+export function lineCells(
+  kind: 'income' | 'expense',
+  posted: string,
+  line: BudgetLine,
+  budget: Pick<BudgetComparison, 'minorUnit' | 'months'>,
+): [string, string] {
+  const amount = formatMinor(line.amount, budget.minorUnit);
+  return line.missing.length
+    ? [
+        `${amount} for ${String(budget.months - line.missing.length)} of ${String(budget.months)} months`,
+        `Not compared: no budget for ${listed(line.missing)}`,
+      ]
+    : [amount, differenceWords(kind, posted, line.amount, budget.minorUnit)];
+}
+
+/** The same two cells of Revenue, Expenses and Net result. */
+export function totalCells(
+  kind: 'income' | 'expense' | 'net',
+  posted: string,
+  total: BudgetTotal,
+  exponent: number,
+): [string, string] {
+  return [
+    formatMinor(total.amount, exponent),
+    total.partly
+      ? 'Not compared: an account has a budget for some of the months only'
+      : differenceWords(kind, posted, total.amount, exponent) +
+        (total.without
+          ? `; ${String(total.without)} posted ${total.without === 1 ? 'account has' : 'accounts have'} no budget`
+          : ''),
+  ];
 }
 
 /** The difference, in words that say which way it goes. */

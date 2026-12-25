@@ -60,6 +60,8 @@ const drill = z.object({
   parameters: z.record(z.string(), z.string()),
 });
 const table = z.object({
+  /** On a narrow screen each row reads as names and values, not cut off. */
+  pairs: z.literal(true).exactOptional(),
   label: z.string(),
   columns: z.array(z.string()),
   rows: z.array(

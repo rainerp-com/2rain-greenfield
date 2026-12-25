@@ -122,8 +122,8 @@
       "name": "budget-unknown-code-not-counted",
       "claim": "A code that is no income or cost account is named and not counted.",
       "file": "packages/postgres-provider/src/ledger-budget.ts",
-      "original": "outside.push(`${code} (${formatMinor(amount, exponent)})`);\n      continue;",
-      "replacement": "totals.income = plus(totals.income, amount);\n      continue;",
+      "original": "      outside.push(`${code} (${formatMinor(line.amount, exponent)})`);\n      continue;",
+      "replacement": "      outside.push(`${code} (${formatMinor(line.amount, exponent)})`);\n      sums.income = { amount: line.amount, partly: false, without: 0 };\n      continue;",
       "test": {
         "files": ["test/unit/company-budget.test.ts"]
       },
@@ -414,6 +414,240 @@
           "file": "test/postgres/report-admission.test.ts",
           "name": "release admission refuses an analysed report or a named measure whose release understates its reader floor",
           "expected": "staging transaction|REPORT_ANALYSIS"
+        }
+      ]
+    },
+    {
+      "name": "budget-some-months-not-compared",
+      "claim": "A budget for three of six months is never compared with six months of postings.",
+      "file": "packages/postgres-provider/src/ledger-budget.ts",
+      "original": "  return line.missing.length\n    ? [",
+      "replacement": "  return line.missing.length > 99\n    ? [",
+      "test": {
+        "files": [
+          "test/postgres/company-budget-limits.test.ts",
+          "test/unit/company-budget.test.ts"
+        ]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-budget.test.ts",
+          "name": "a budget for some of the months says which are missing and compares nothing",
+          "expected": "read as over budget"
+        },
+        {
+          "file": "test/postgres/company-budget-limits.test.ts",
+          "name": "three of six months are not compared with six",
+          "expected": "over budget"
+        }
+      ]
+    },
+    {
+      "name": "budget-sum-with-a-partial-line-not-compared",
+      "claim": "Nor is a sum with such an account in it.",
+      "file": "packages/postgres-provider/src/ledger-budget.ts",
+      "original": "    total.partly\n      ?",
+      "replacement": "    total.partly && !total.amount\n      ?",
+      "test": {
+        "files": ["test/unit/company-budget.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-budget.test.ts",
+          "name": "a budget for some of the months says which are missing and compares nothing",
+          "expected": "Not compared"
+        }
+      ]
+    },
+    {
+      "name": "budget-sum-says-what-has-none",
+      "claim": "A sum in which a posted account has no budget says so.",
+      "file": "packages/postgres-provider/src/ledger-budget.ts",
+      "original": "        (total.without\n",
+      "replacement": "        (total.without > 99\n",
+      "test": {
+        "files": ["test/unit/company-budget.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-budget.test.ts",
+          "name": "no budget is never a budget of 0.00, and a sum says what has none",
+          "expected": "no budget"
+        }
+      ]
+    },
+    {
+      "name": "budget-none-is-not-zero",
+      "claim": "A result nobody budgeted on one side is not compared.",
+      "file": "packages/postgres-provider/src/ledger-budget.ts",
+      "original": "      ...(income &&\n        expense && {",
+      "replacement": "      ...((income ?? expense) && {",
+      "test": {
+        "files": ["test/unit/company-budget.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/company-budget.test.ts",
+          "name": "no budget is never a budget of 0.00, and a sum says what has none",
+          "expected": "undefined|No budget"
+        }
+      ]
+    },
+    {
+      "name": "budget-incomplete-rows-counted",
+      "claim": "A row that lacks its account, month or amount is counted and named.",
+      "file": "packages/runtime/src/company-budget-rows.ts",
+      "original": "      else incomplete.push(typeof day === 'string' ? day : null);",
+      "replacement": "      else if (!row) incomplete.push(null);",
+      "test": {
+        "files": ["test/postgres/company-budget-limits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-budget-limits.test.ts",
+          "name": "a row without its amount and one without its month are named",
+          "expected": "2 rows"
+        }
+      ]
+    },
+    {
+      "name": "paste-corrected-amount-not-called-saved",
+      "claim": "An amount that was not saved is never called saved.",
+      "file": "apps/web/src/budget-paste.ts",
+      "original": "one.recordId === id && sameAmount(one.amount, row.amount)",
+      "replacement": "one.recordId === id",
+      "test": {
+        "files": ["test/unit/budget-paste.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/budget-paste.test.ts",
+          "name": "a budget that is stored already is named; the same press is not",
+          "expected": "called saved"
+        }
+      ]
+    },
+    {
+      "name": "paste-foreign-sign-refused",
+      "claim": "A sign that is not of the budget’s currency is refused.",
+      "file": "apps/web/src/budget-paste.ts",
+      "original": "      !parsed.currency &&\n",
+      "replacement": "      parsed.currency &&\n",
+      "test": {
+        "files": ["test/unit/budget-paste.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/budget-paste.test.ts",
+          "name": "a sign of another currency, an empty heading and an impossible day are named",
+          "expected": "EUR"
+        }
+      ]
+    },
+    {
+      "name": "paste-column-without-heading-named",
+      "claim": "An amount under an empty heading is named.",
+      "file": "apps/web/src/budget-paste.ts",
+      "original": "if (column > 0 && !head && filled)",
+      "replacement": "if (column > 99 && !head && filled)",
+      "test": {
+        "files": ["test/unit/budget-paste.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/budget-paste.test.ts",
+          "name": "a sign of another currency, an empty heading and an impossible day are named",
+          "expected": "column 3"
+        }
+      ]
+    },
+    {
+      "name": "paste-needs-the-right-to-add",
+      "claim": "Who may not add a row of the budget does not reach the page.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "  const stored = mayAdd ? await readStored() : null;",
+      "replacement": "  const stored = mayAdd || !mayAdd ? await readStored() : null;",
+      "test": {
+        "files": ["test/postgres/company-budget-limits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-budget-limits.test.ts",
+          "name": "pasting asks for the right to read and to add",
+          "expected": "without custom_budget_row_create"
+        }
+      ]
+    },
+    {
+      "name": "chart-goes-with-its-table",
+      "claim": "A report that may not be shown has no chart.",
+      "file": "packages/runtime/src/declared-report.ts",
+      "original": "  return chart && page.kind === 'page' ? { ...page, chart } : page;",
+      "replacement": "  return { ...page, ...(chart ?? { chart }) } as typeof page;",
+      "test": {
+        "files": ["test/unit/report-chart.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/report-chart.test.ts",
+          "name": "a report that may not be shown whole has no chart either",
+          "expected": "narrow"
+        }
+      ]
+    },
+    {
+      "name": "chart-closed-in-the-worker",
+      "claim": "A signed-in owner cannot choose a chart until it is opened.",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "    addReportRevision: ['kind=chart'],\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "the worker and SQL close the same parts, at any depth and for every one of them",
+          "expected": "addReportRevision"
+        },
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "every field of every kind that may ever open has an answer, open or closed",
+          "expected": "nobody ruled on"
+        }
+      ]
+    },
+    {
+      "name": "chart-closed-in-the-database",
+      "claim": "Nor can a worker that forgot it.",
+      "file": "db/migrations/0304_report_chart_closed.sql",
+      "original": "      ('addReportRevision','$.**.kind ? (@ == \"chart\")'),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/staff-review-kinds.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-review-kinds.test.ts",
+          "name": "the worker and SQL close the same parts, at any depth and for every one of them",
+          "expected": "addReportRevision"
+        }
+      ]
+    },
+    {
+      "name": "budget-failure-keeps-the-statement",
+      "claim": "A budget that cannot be read in time never costs the income statement.",
+      "file": "packages/postgres-provider/src/ledger-report-read-model.ts",
+      "original": "      } catch {\n        beside = BUDGET_NOT_READ;",
+      "replacement": "      } catch (failed) {\n        if (failed) throw failed;\n        beside = BUDGET_NOT_READ;",
+      "test": {
+        "files": ["test/postgres/company-budget-limits.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/company-budget-limits.test.ts",
+          "name": "a budget that cannot be read in time leaves the statement whole",
+          "expected": "the income statement was lost|deadline|timeout|canceling"
         }
       ]
     }

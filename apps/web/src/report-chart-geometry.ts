@@ -53,6 +53,8 @@ export function lineAt(points: readonly ChartPoint[]) {
   return {
     dots,
     pieces: pieces.filter((p) => p.length > 1).map((p) => p.join(' ')),
+    /** Somewhere the line stops, also beside a point that stands alone. */
+    stops: pieces.length > 1 || dots.some((dot) => !dot),
     zero: y(0),
   };
 }

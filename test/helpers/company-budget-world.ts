@@ -109,6 +109,35 @@ async function worldOf(f: Fixture, client: PoolClient) {
       ],
     );
   }
+  const budgetOf = async (
+    parts: {
+      readonly account?: string;
+      readonly month?: string;
+      readonly amount?: string;
+    },
+    actor: Actor = 'manager',
+  ) => {
+    const result = await f.invoke(
+      'custom_budget_row_create',
+      {
+        recordId: randomUUID(),
+        legalEntityId: f.scope,
+        values: Object.fromEntries(
+          Object.entries({
+            account: null,
+            month: null,
+            amount: null,
+            ...parts,
+          }).map(([name, value]) => [budgetField(name), value]),
+        ),
+        relations: {},
+      },
+      randomUUID(),
+      actor,
+    );
+    assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+    return result.readBack!;
+  };
   return {
     f,
     client,
@@ -132,31 +161,14 @@ async function worldOf(f: Fixture, client: PoolClient) {
           { operationReceiptId: randomUUID(), entryOrdinal: 1 },
         ],
       ),
-    budget: async (
-      code: string,
+    budget: (
+      account: string,
       month: string,
       amount: string,
       actor: Actor = 'manager',
-      company: string = f.scope,
-    ) => {
-      const result = await f.invoke(
-        'custom_budget_row_create',
-        {
-          recordId: randomUUID(),
-          legalEntityId: company,
-          values: {
-            [budgetField('account')]: code,
-            [budgetField('month')]: month,
-            [budgetField('amount')]: amount,
-          },
-          relations: {},
-        },
-        randomUUID(),
-        actor,
-      );
-      assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
-      return result.readBack!;
-    },
+    ) => budgetOf({ account, month, amount }, actor),
+    /** A row that may lack a part, where the type lets it. */
+    budgetOf,
     archive: async (row: { recordId: string; revision: number }) => {
       const result = await f.invoke(
         'custom_budget_row_archive',
