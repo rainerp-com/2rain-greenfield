@@ -181,13 +181,18 @@ test('lists, counts and searches cover the person’s own records, and lines fol
     pageSize: 1,
     viewCounts: [{ viewId: 'northstar.app:view.all', filters: [] }],
   });
-  assert.deepEqual(names(mine, JOB), ['Alpha']);
-  assert.equal(mine.listCoverage!.totalCount, 1);
-  assert.equal(mine.listCoverage!.hasMore, false);
-  assert.equal(mine.listCoverage!.viewCounts![0]!.totalCount, 1);
-  assert.equal(
-    (await w.list(w.ben, JOB, { search: 'Bravo' })).records.length,
-    0,
+  const found = await w.list(w.ben, JOB, { search: 'Bravo' });
+  // One answer: a page of one can hold the own record by chance, so what a
+  // wrong list shows is read from its counts and the search beside it.
+  assert.deepEqual(
+    {
+      counted: mine.listCoverage!.totalCount,
+      inTheView: mine.listCoverage!.viewCounts![0]!.totalCount,
+      more: mine.listCoverage!.hasMore,
+      page: names(mine, JOB),
+      searched: names(found, JOB),
+    },
+    { counted: 1, inTheView: 1, more: false, page: ['Alpha'], searched: [] },
   );
 
   const tasks = await w.list(w.ben, TASK);
