@@ -550,7 +550,7 @@ test('whoever gave another step reads who gives which, and the history says one 
     recordApprovalForm([], { ...request, viewerInstead });
   assert.match(
     form({ step: 1, names: ['Ann'] }),
-    /you already approved step 1 of this\. Ann can give step 1 in your place, under Record approvals; then you can approve this one\./u,
+    /you already approved step 1 of this\. Ann can give step 1 in your place, under Record approvals; then you can approve this one\. If they cannot, .* the owner gives them the right or takes the role away from them\./u,
   );
   assert.match(
     form({ step: 2, names: ['Dee', 'Dan'] }),

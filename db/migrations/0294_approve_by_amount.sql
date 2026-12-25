@@ -123,6 +123,17 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
 $$;
 REVOKE ALL ON FUNCTION north_star_internal.move_approval_other_step(platform.record_move_approvals, platform.record_move_approvals) FROM PUBLIC;
 
+-- Whether somebody had a part in a step: they gave it, or asked for it while it
+-- waits or stands. Nobody gives a step of what they asked for themselves.
+CREATE FUNCTION north_star_internal.move_approval_had_part(
+  p_step platform.record_move_approvals, p_person uuid
+) RETURNS boolean
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT coalesce((p_step.status = 'APPROVED' AND p_person IN (p_step.decided_by, p_step.requested_by))
+    OR (p_step.status = 'PENDING' AND p_step.requested_by = p_person), false)
+$$;
+REVOKE ALL ON FUNCTION north_star_internal.move_approval_had_part(platform.record_move_approvals, uuid) FROM PUBLIC;
+
 -- Who else could give this step now: another active person (0236's reading of it)
 -- who qualifies for it and had no part in another step. NULL: nobody.
 CREATE FUNCTION north_star_internal.move_approval_step_free(
@@ -135,8 +146,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
    WHERE coalesce(north_star_internal.move_approval_qualifies(p.principal_id, p_target, p_excluded, p_role),
            'selfRefused') <> 'selfRefused'
      AND NOT EXISTS (SELECT FROM platform.record_move_approvals o
-       WHERE north_star_internal.move_approval_other_step(o, p_target) AND o.status = 'APPROVED'
-         AND p.principal_id IN (o.decided_by, o.requested_by))
+       WHERE north_star_internal.move_approval_other_step(o, p_target)
+         AND north_star_internal.move_approval_had_part(o, p.principal_id))
 $$;
 REVOKE ALL ON FUNCTION north_star_internal.move_approval_step_free(platform.record_move_approvals, uuid, text[], text) FROM PUBLIC;
 
@@ -173,8 +184,8 @@ DECLARE
   given platform.record_move_approvals; BEGIN
   IF p_target.staged_input ? 'approvalStep' IS NOT TRUE THEN RETURN NULL; END IF;
   IF NOT EXISTS (SELECT FROM platform.record_move_approvals o
-       WHERE north_star_internal.move_approval_other_step(o, p_target) AND o.status = 'APPROVED'
-         AND p_person IN (o.decided_by, o.requested_by))
+       WHERE north_star_internal.move_approval_other_step(o, p_target)
+         AND north_star_internal.move_approval_had_part(o, p_person))
      AND NOT (p_target.decided_by IS NOT DISTINCT FROM p_person
        AND north_star_internal.move_approval_gives_way(p_target, p_excluded, p_role)) THEN
     RETURN NULL; END IF;
@@ -218,10 +229,11 @@ REVOKE ALL ON FUNCTION north_star_internal.move_approval_caller_refused(uuid, te
 
 -- After a yes: the next step's request, for the person who asked, bound to the
 -- same record, version, action and release. Only whoever just gave that yes
--- writes it. An already waiting or approved one stays (NULL).
+-- writes it. An already waiting or approved one stays. Answers whether a later
+-- step waits for its approver now.
 CREATE FUNCTION north_star_internal.move_approval_next_step(
   p_approval uuid, p_staged_input jsonb, p_arguments_digest text, p_approver_role text
-) RETURNS uuid
+) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   created uuid := gen_random_uuid(); BEGIN
@@ -242,8 +254,12 @@ DECLARE
      AND a.decided_by = nullif(current_setting('north_star.principal_id', true), '')::uuid
      AND (p_staged_input#>>'{approvalStep,step}')::integer = north_star_internal.move_approval_step(a) + 1
   ON CONFLICT DO NOTHING;
-  IF NOT FOUND THEN RETURN NULL; END IF;
-  RETURN created; END $$;
+  RETURN EXISTS (SELECT FROM platform.record_move_approvals a
+    JOIN platform.record_move_approvals later ON north_star_internal.move_approval_other_step(later, a)
+   WHERE (a.tenant_id, a.environment_id, a.approval_id) = (
+           north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), p_approval)
+     AND later.status = 'PENDING'
+     AND north_star_internal.move_approval_step(later) > north_star_internal.move_approval_step(a)); END $$;
 REVOKE ALL ON FUNCTION north_star_internal.move_approval_next_step(uuid, jsonb, text, text) FROM PUBLIC;
 
 GRANT EXECUTE ON FUNCTION

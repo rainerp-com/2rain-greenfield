@@ -212,6 +212,38 @@ test(
         );
 
         await t.test(
+          'whoever asks again gives no other step of their own request',
+          async () => {
+            await alsoHolds('owner', 'lead', async () => {
+              const asked = await claim('12000');
+              const first = await ask(asked);
+              assert.equal(await decide(owner, first), 'nextStep');
+              const [declined] = await waiting(asked);
+              assert.equal(
+                await decide(owner, declined!.id, 'DECLINED'),
+                'decided',
+              );
+              // A lead asks again: the owner's step waits in the lead's name.
+              const second = await ask(asked, people.lea);
+              assert.equal(
+                await decide(people.lea, first),
+                'sameDecider',
+                'APPROVE-BY-AMOUNT-1 asker: a lead gave a step of what they asked for themselves',
+              );
+              assert.deepEqual(
+                (await history(asked, owner)).find(
+                  ({ approvalId }) => approvalId === second,
+                )?.viewerInstead,
+                { step: 1, names: ['Leo Lead'] },
+              );
+              assert.equal(await decide(people.leo, first), 'nextStep');
+              assert.equal(await decide(owner, second), 'decided');
+              assert.equal(await press(asked), 'succeeded');
+            });
+          },
+        );
+
+        await t.test(
           'whoever gave a later step does not replace an earlier one that lapsed',
           async () => {
             const asked = await note('3000');
@@ -226,7 +258,11 @@ test(
               'sameDecider',
               'APPROVE-BY-AMOUNT-1 one person: the person of the second step replaced the first',
             );
-            assert.equal(await decide(people.lea, first), 'nextStep');
+            assert.equal(
+              await decide(people.lea, first),
+              'decided',
+              'a next approver is announced though every later step is given',
+            );
             await nowIs('dan', 'Admin');
             await leoIs('Lead');
             assert.equal(await press(asked), 'succeeded');

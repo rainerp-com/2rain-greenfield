@@ -236,7 +236,12 @@ export async function withAmounts(
           permission('custom_note_read'),
           permission('legal_entity_read'),
         ];
-        const wide = [...narrow, permission('custom_claim_lines_read')];
+        // Once they may read them, a lead may also press the action, so may ask.
+        const wide = [
+          ...narrow,
+          permission('custom_claim_lines_read'),
+          permission('custom_claim_action_agree'),
+        ];
         await publish([role('lead', 'Lead', blind ? narrow : wide)]);
         const lead = { kind: 'role', roleKey: 'lead' };
         const steps = [

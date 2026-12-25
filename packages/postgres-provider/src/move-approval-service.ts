@@ -1645,8 +1645,8 @@ export class PostgresMoveApprovalService {
         if (other.rows[0]?.refused !== false) return refused('sameDecider');
         const next = bindingOf(step + 1);
         if (next) {
-          await client.query(
-            'SELECT north_star_internal.move_approval_next_step($1::uuid, $2::jsonb, $3, $4)',
+          const later = await client.query<{ waits: boolean }>(
+            'SELECT north_star_internal.move_approval_next_step($1::uuid, $2::jsonb, $3, $4) AS waits',
             [
               input.approvalId,
               JSON.stringify({
@@ -1660,7 +1660,8 @@ export class PostgresMoveApprovalService {
               ...approverArguments(target.approval, step + 1),
             ],
           );
-          return 'nextStep';
+          // A replaced step may have every later one approved already.
+          return later.rows[0]?.waits ? 'nextStep' : 'decided';
         }
       }
       // APPROVAL-COMPOSES-1 (ruling c): a declined move releases the stock

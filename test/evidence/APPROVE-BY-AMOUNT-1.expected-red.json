@@ -199,6 +199,24 @@
           "expected": "APPROVE-BY-AMOUNT-1 one person: the owner gave both yeses while another lead could give one"
         }
       ]
+    },
+    {
+      "name": "aba-asker-gives-no-step",
+      "claim": "Whoever asked again for a waiting step gives no other step of that approval (nobody approves their own request).",
+      "file": "db/migrations/0294_approve_by_amount.sql",
+      "original": "\n    OR (p_step.status = 'PENDING' AND p_step.requested_by = p_person), false)",
+      "replacement": ", false)",
+      "test": {
+        "files": ["test/postgres/approve-by-amount-people.test.ts"],
+        "namePattern": "who may approve an amount"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approve-by-amount-people.test.ts",
+          "name": "whoever asks again gives no other step of their own request",
+          "expected": "APPROVE-BY-AMOUNT-1 asker: a lead gave a step of what they asked for themselves"
+        }
+      ]
     }
   ]
 }

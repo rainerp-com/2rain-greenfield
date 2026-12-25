@@ -375,6 +375,10 @@ export function approvalAmountSentence(
 export const APPROVAL_DECIDED_BEFORE_SENTENCE =
   'One person gives one step, and you asked for or approved another step of this. Somebody else gives this one, or gives the other step in your place; the request says who can.';
 
+/** Whoever could give it holds the owner back until the owner changes that. */
+const OTHER_PERSON_CANNOT =
+  'If they cannot, because they may not see the amount or cannot sign in now, the owner gives them the right or takes the role away from them.';
+
 /** The same on the request itself, with who can give which step. */
 export function approvalOtherStepSentence(
   request: Pick<
@@ -386,10 +390,10 @@ export function approvalOtherStepSentence(
   const { step, names } = request.viewerInstead ?? { step: 0, names: [] };
   const who = names.join(' or ');
   if (who && step !== request.amountStep?.step)
-    return `One person gives one step, and you already approved step ${String(step)} of this. ${who} can give step ${String(step)} in your place, under Record approvals; then you can approve this one.`;
+    return `One person gives one step, and you already approved step ${String(step)} of this. ${who} can give step ${String(step)} in your place, under Record approvals; then you can approve this one. ${OTHER_PERSON_CANNOT}`;
   return `One person gives one step, and you asked for or approved another step of this. ${
     who
-      ? `${who} can approve this one.`
+      ? `${who} can approve this one. ${OTHER_PERSON_CANNOT}`
       : 'Nobody else can approve this one now: the owner gives somebody else the role it needs.'
   }`;
 }
