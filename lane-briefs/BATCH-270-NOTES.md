@@ -14,8 +14,9 @@ Migrations by order of join from 0297, a gap is not allowed. Operation readers a
 9. LINK-DAYS-1: only its record from 89ec20463.
 9a. CREDIT-LIMIT-2: JOIN NOW at 5eb7e3ea5 or later (migration after ROLE-CHOICES, reader 221). Its change to record-state-writers.test.ts (one table write of its migration) follows the new file name; staff_member_closed_part is its text.
 9b. READ-SCOPE-1 with LOOKUP-KEEP-1: JOIN NOW at 5a9a29b99 or later, one merge (the branch holds both). Its `asRead` and its workflow approvals win. Readers 223 and 211. No migration. Then the joined work below.
+9c. CLOCK-FIX-1: JOIN NOW at 7b740bb30 or later (the last migration; reader 209). `staff_part_waits`: the last text on your tip plus ONLY its `correctedTime` row; the text on its branch is 0293's and would drop two rows of main. `require_record_archivable` is 0290's text plus one line. Re-point main's controls batch-268-price-kind-open-in-sql, link-days-closed-in-sql and prepaid-open-in-sql to the file that then holds the last text of staff_part_waits (it must be the LAST migration that states it).
 ## WAIT, until these notes say JOIN NOW
-12. CLOCK-FIX-1. 13. PROOF-2 (tests only, last; run the scenarios again that this batch cures: tax, own numbers, credit limit, clock, approval by amount, and turn their TODAY WRONG tests into passing ones).
+13. PROOF-2 (tests only, last; run the scenarios again that this batch cures: tax, own numbers, credit limit, clock, approval by amount, and turn their TODAY WRONG tests into passing ones).
 While something waits: gates, shared PostgreSQL files and the joined tests below.
 ## Joined work, each with a test
 - HISTORY-1 with READ-SCOPE-1: hidden fields do not show their old or new values in "Changes": `readableOf` asks `fieldsWithheldFrom` with the company. The closed list does not catch it.
