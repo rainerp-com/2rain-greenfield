@@ -173,6 +173,17 @@ export async function moveInWorld(
       answer(url(local, false), undefined, actor),
     open: (local: string, actor?: string, company?: string) =>
       answer(url(local, true, company), undefined, actor),
+    /** The page of one record. */
+    record: (local: string, recordId: string) => {
+      const at = new URL('/', app.baseUrl);
+      at.searchParams.set('surface', `${NS}surface.${local}_detail`);
+      at.searchParams.set('record', recordId);
+      at.searchParams.set(
+        `${NS}parameter.${local}_get_legal_entity_scope`,
+        COMPANY,
+      );
+      return answer(at);
+    },
     /** Paste rows and press Read. */
     read: (
       local: string,

@@ -3,6 +3,7 @@ import {
   heldForRelationId,
   holdsMoney,
   isOpenItemTargetIssue,
+  OPEN_ITEM_CARRY_IN_CAPABILITY,
   type OpenItemOperationBinding,
   type OpenItemTypeBinding,
 } from '../../../packages/canonical-model/src/open-item.js';
@@ -897,6 +898,9 @@ function bindSurfaceData(
     // SEND-MAIL-1: so does "Send by email", to the "Email" panel, which shows
     // it only on a document that can be sent, with its address and words.
     if (operation.capabilityId === DOCUMENT_EMAIL_CAPABILITY) continue;
+    // MOVE-IN-1: an old bill comes in on "Open bills at the start day", which
+    // supplies its number and amount; a bare "Carry in" could only be refused.
+    if (operation.capabilityId === OPEN_ITEM_CARRY_IN_CAPABILITY) continue;
     // X17-DISPATCH-S3: an exact-set Hold, Confirm or Cancel belongs to the
     // job's Hold resources Task, which supplies the members, calendar and
     // reviewed instants and previews the operation's own grant. A bare command

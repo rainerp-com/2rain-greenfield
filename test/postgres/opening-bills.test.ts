@@ -182,22 +182,61 @@ test(
               );
               const recordId = rows[0]!.id;
               const { revision } = await w.world.read(INVOICE, recordId);
+              const before = (await w.net())['1100']!;
               const voided = await w.world.invoke(`${INVOICE}_action_void`, {
                 recordId,
                 expectedRevision: revision,
                 arguments: {},
               });
               assert.equal(voided.outcome, 'succeeded');
-              assert.deepEqual(await w.net(), { 1100: 150000, 3900: -150000 });
+              assert.deepEqual(await w.net(), {
+                1100: before - 4000,
+                3900: 4000 - before,
+              });
               const page = await w.read(INVOICE, [
                 ['Aspen', 'INV-90', '2026-01-02', '', '45.00'],
               ]);
               assert.equal(page.status, 200, page.text.slice(0, 900));
               const { status } = await w.confirm(INVOICE, page);
               assert.equal(status, 200);
-              assert.equal((await w.net())['1100'], 154500);
+              assert.equal((await w.net())['1100'], before + 500);
             },
           );
+
+          await t.test('fifty at one press, and no other door', async () => {
+            const page = await w.read(
+              INVOICE,
+              Array.from({ length: 50 }, (_, at) => [
+                'Aspen',
+                `OLD-${String(at)}`,
+                '2025-10-01',
+                '2025-10-31',
+                '0.01',
+              ]),
+              { billsTotal: '0.50' },
+            );
+            assert.equal(page.status, 200, page.text.slice(0, 900));
+            const before = (await w.net())['1100']!;
+            const began = performance.now();
+            const done = await w.confirm(INVOICE, page);
+            t.diagnostic(
+              `50 bills in ${String(Math.round(performance.now() - began))} ms`,
+            );
+            assert.match(done.text, /Brought in: 50 bills/u);
+            assert.equal((await w.net())['1100'], before + 50);
+            // A draft has its Issue; the way in for old bills is the page only.
+            const recordId = randomUUID();
+            await w.world.invoke(`${INVOICE}_create`, {
+              recordId,
+              legalEntityId: COMPANY,
+              values: { [`${NS}field.${INVOICE}_currency`]: 'CAD' },
+              relations: { [`${NS}relation.${INVOICE}_customer`]: aspen },
+            });
+            const draft = await w.record(INVOICE, recordId);
+            assert.equal(draft.status, 200, draft.text.slice(0, 400));
+            assert.match(draft.text, /Issue/u);
+            assert.doesNotMatch(draft.text, /Carry in/u);
+          });
 
           await t.test(
             'suppliers: the other way round, a number for each',
@@ -217,6 +256,7 @@ test(
                 { billsTotal: '470' },
               );
               assert.equal(page.status, 200, page.text.slice(0, 900));
+              const owed = (await w.net())['1100']!;
               const done = await w.confirm(BILL, page);
               assert.equal(done.status, 200, done.text.slice(0, 1200));
               assert.match(
@@ -224,9 +264,9 @@ test(
                 /CAD 470\.00 is owed to suppliers in all, and the payable account holds the same/u,
               );
               assert.deepEqual(await w.net(), {
-                1100: 154500,
+                1100: owed,
                 2000: -47000,
-                3900: -154500 + 47000,
+                3900: 47000 - owed,
               });
             },
           );
@@ -257,7 +297,6 @@ test(
             assert.match(page.text, /Brought in so far Nothing yet/u);
             assert.deepEqual(await w.net(second), {});
           });
-          assert.ok(aspen);
         } finally {
           await w.close();
         }
