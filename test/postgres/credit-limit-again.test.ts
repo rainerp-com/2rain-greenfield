@@ -180,36 +180,41 @@ test('the limit, asked again', { timeout: 900_000 }, async (t) => {
             // going live waits for nothing while it holds the release, so
             // everybody else goes on saving; it gives up and is asked again.
             const migrating = await pool.connect();
-            await migrating.query('BEGIN');
-            await migrating.query(
-              'SELECT pg_advisory_xact_lock(hashtext($1))',
-              [MODULE_STORAGE_MIGRATION_LOCK.key],
-            );
-            await migrating.query(
-              `LOCK TABLE ${w.table(CUSTOMER)} IN ACCESS EXCLUSIVE MODE`,
-            );
-            let ended = false;
-            const waits = opened.service.activate(drafted.patchId).then(
-              () => 'live',
-              (error: unknown) => (error as { code?: string }).code,
-            );
-            void waits.finally(() => (ended = true));
             let slowest = 0;
-            while (!ended && slowest < 2500) {
-              const from = Date.now();
-              await w.made('party_create', {
-                values: {
-                  [`${NS}field.party_number`]: randomUUID().slice(0, 8),
-                  [`${NS}field.party_name`]: 'Meanwhile',
-                  [`${NS}field.party_contact_summary`]: 'Terms',
-                },
-              });
-              slowest = Math.max(slowest, Date.now() - from);
+            let outcome: string | undefined;
+            try {
+              await migrating.query('BEGIN');
+              await migrating.query(
+                'SELECT pg_advisory_xact_lock(hashtext($1))',
+                [MODULE_STORAGE_MIGRATION_LOCK.key],
+              );
+              await migrating.query(
+                `LOCK TABLE ${w.table(CUSTOMER)} IN ACCESS EXCLUSIVE MODE`,
+              );
+              void opened.service.activate(drafted.patchId).then(
+                () => (outcome = 'live'),
+                (error: unknown) =>
+                  (outcome = String((error as { code?: string }).code)),
+              );
+              while (!outcome && slowest < 2500) {
+                const from = Date.now();
+                await w.said(
+                  w.made('party_create', {
+                    values: {
+                      [`${NS}field.party_number`]: randomUUID().slice(0, 8),
+                      [`${NS}field.party_name`]: 'Meanwhile',
+                      [`${NS}field.party_contact_summary`]: 'Terms',
+                    },
+                  }),
+                );
+                slowest = Math.max(slowest, Date.now() - from);
+              }
+            } finally {
+              await migrating.query('ROLLBACK');
+              migrating.release();
             }
-            await migrating.query('COMMIT');
-            migrating.release();
             assert.ok(slowest < 2500, `a save waited ${String(slowest)} ms`);
-            assert.equal(await waits, 'CUSTOMIZE_ACTIVATION_WAITING');
+            assert.equal(outcome, 'CUSTOMIZE_ACTIVATION_WAITING');
             assert.deepEqual(await standing(old), before);
             const live = await opened.service.activate(drafted.patchId);
             assert.equal(live.status, 'activated');
