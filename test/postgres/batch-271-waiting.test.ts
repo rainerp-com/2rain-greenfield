@@ -63,7 +63,7 @@ test(
         try {
           await directBooks(w, pool);
           const d = directSteps(w, pool);
-          const { bring, held, putBack, counted } = waitingSteps(w);
+          const { bring, held, putBack } = waitingSteps(w);
           const agrees = async () =>
             assert.ok(
               (await stockDifference(w, pool)).every(
@@ -142,7 +142,11 @@ test(
               const item = await w.item('WINCH');
               const first = await w.job('Hoist 1', [[item, '4']]);
               const second = await w.job('Hoist 2', [[item, '5']]);
-              await bring(item, '6');
+              const order = await w.order('Winches', [{ item, quantity: '6' }]);
+              const arrival = await w.arrival('Winches', order.recordId, [
+                { item, quantity: '6', origin: order.lines[0]!, cost: '3' },
+              ]);
+              await w.receive(arrival);
               assert.deepEqual(await held(first, second), [4, 2]);
               // As the page reads it: without the rights of the test's login.
               const reader = new Pool({
@@ -178,9 +182,11 @@ test(
                   ],
                   'a pick list gives one job what is held for another',
                 );
-                // Printed; then a count finds 3, and the youngest gives way.
+                // Printed; then 3 go back to the supplier: the youngest gives
+                // way first, and the first job for the one that is missing.
                 const slip = await w.takeSlip(first.recordId);
-                await (await counted(item, '3')).post();
+                const back = await w.sendBack(arrival, order.lines, ['3']);
+                await d.confirm(SEND_BACK, await d.review(SEND_BACK, back));
                 assert.deepEqual(await held(first, second), [3, 0]);
                 assert.deepEqual(await list(), [
                   ['Hoist 1', '4', '3', '1'],

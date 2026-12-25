@@ -90,11 +90,13 @@ test('a section moved to another job', { timeout: 1_200_000 }, (t) =>
             const page = await w.page(SECTION, id);
             return [
               /Invoiced up to now (?:CAD )?([\d,]+\.\d\d)/u.exec(page)?.[1],
-              /Billed so far (?:(?!Agreed).)*?([\d,]+\.\d\d)/u.exec(page)?.[1],
-              page,
+              /Billed so far .*?([\d,]+\.\d\d)/u.exec(page)?.[1],
             ];
           };
-          console.log(await billed(south!.id), await billed(north!.id));
+          const same = (amount: string) => [amount, amount];
+          const differ = 'the total and the panel of a section differ';
+          assert.deepEqual(await billed(south!.id), same('800.00'), differ);
+          assert.deepEqual(await billed(north!.id), same('0.00'), differ);
           const sections = (await recordTables(w.pool))(SECTION);
           await w.pool.query(
             `UPDATE ${sections.name} SET ${sections.link('project')}=$1 WHERE record_id=$2`,
@@ -113,7 +115,13 @@ test('a section moved to another job', { timeout: 1_200_000 }, (t) =>
             ['800.00', '1700.00'],
           );
           await o.issue(next);
-          console.log(await billed(south!.id), await billed(b.sections[0]!.id));
+          // Moved, and billed with the parts of the other job: still its own.
+          assert.deepEqual(await billed(south!.id), same('2,000.00'), differ);
+          assert.deepEqual(
+            await billed(b.sections[0]!.id),
+            same('500.00'),
+            differ,
+          );
           assert.equal(
             await refused(o.move(DEAL, a.id, 'back_to_quote')),
             'done',
