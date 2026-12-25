@@ -1,5 +1,60 @@
 Verdict: ACCEPT
-4524e3c7e04a36dd9e2f3690d9c00be1aebad3d9
+597f286e5fd93e84a082fc1572b49010be349c53
+
+# Second join: BATCH-271 under BATCH-272 (independent, by reading only)
+
+Read: `accf85e40f513e1d07722ecaa33dc8128cdd9868` ("all pieces joined, BATCH-271 and BATCH-272") against both sides, 4524e3c7e (272) and 081c3616a (271), base f68c14308; then the difference to 597f286e5fd93e84a082fc1572b49010be349c53, the last SHA read. Only what the join did and where the batches meet. The repairs on `packet/FIX-271` are not in this tree and not judged. Nothing was run.
+
+## Blocking
+None. No product defect found.
+
+## 1. Files and functions both batches changed
+- **63 files were changed by both.** For each, every line that one side added or took away was looked up in the result. No product line of either side is lost. What differs is numbers and counts that had to move (43 submit buttons, 356 tables, 2,263 classed controls), the menu line, which now holds both "Late" and "Tax report", and the shard scripts, where 271's own text of the third job was taken.
+- **Migrations 0301 to 0322,** no number twice. 0317 to 0322 are 272's six files; apart from comments with numbers only 0320 changed. No code, test or control names an old file.
+- **`staff_part_waits` is the only function both restate.** 0320 is 0311's text plus the row for income over months; `directDelivery` is there, and so in the TypeScript list. No trigger, constraint or table is changed by both.
+- `ledger_entry_planned` (0311) keeps both arms, two suppliers paid together and the direct delivery; 0319's writer calls it. `staff_member_closed_part` stays 271's last text (0316). The proof call, `tax_plan_with_proofs`, `printedTax` and `costObject` stand in 0317, 0319 and 0322 as I read them before.
+- **Readers** are unique in each family (operations up to 233). **Shards:** 539, each in exactly one of three jobs and in package.json; every PostgreSQL test file has its shard; the last CI job waits for all three.
+- **Controls:** 7,689 real entries, each original text stands exactly once, no name twice.
+
+## 2. Where the batches meet, by hand
+Tax A 10 %, tax B 4 %, as in the tests.
+
+| Crossing | By hand | Joined test |
+|---|---|---|
+| One draft: 400.00 and 1,000.00 (A and B), 500.00 (A only) | A 190.00, B 56.00: 2,146.00 | `batch-272-sections`, right |
+| The 1,000.00 section is called off and pressed | 900.00, A 90.00, B 16.00: 1,006.00 | the same, right |
+| A proof for B is entered while the draft stands | 990.00 in the review and issued; revenue 900.00, A 90.00 | the same, right |
+| The rest of the first section, proof ended | 600.00, A 60.00, B 24.00: 684.00 | the same, right |
+| Void of the first bill while the second stands | refused; report, entries and stored tax unchanged | the same, right |
+| Shares and rounding | 66.10 whole has 6.61; twice 33.05 has 3.31 each, 6.62. Each bill is right by itself; a cent apart in all | the same, right |
+| Opening bills 1,500.00 and 450.00 on types with tax | no rule asked, no tax stored, report the same, also after the Void; 1100, 2000 and 3900 hold them | `batch-272-opening`, right |
+| Income over months with a proof | 1,320.00 owed, A 120.00, 1,200.00 earned in twelve months | `batch-272-proof-months`, right |
+| Direct delivery, supplier's bill with A | owed 88.00, A 8.00, job 80.00, shelf 0; all back to zero. With B, which is not claimed back: refused | `batch-272-direct`, right |
+| Two taxed bills paid with one yes | 110.00 and 57.00: 167.00, two lines, tax to claim back stays 15.00 | `batch-272-monthly`, right |
+| A repeated journal with a tax line | the tax is not copied, the page says so, posting is refused until a person fills it in | the same, right |
+
+- Tax and proofs are worked out from the lines that stand, in the review and again at Issue, after the header is locked. So a press on one section needs nothing kept up to date. `billProofs` still follows `#byTaxRules`.
+- In Void `laterSharesStand` comes before any line is let go and before `open_item_withdraw_tax`.
+- A press replaces only the lines of its own section, so a tax code a person chose on another section's line is not touched or reported as dropped. All callers that draft lines say what was dropped, with the codes.
+- The margin and "billed so far" read line amounts, before tax.
+- An opening bill is an opening entry against equity. The report's rows for sales with and without tax answers read ordinary entries on income, so it is in neither, also when its Void comes after the opening is sealed.
+
+## 3. Closed, and other companies
+- Sales tax page, reasons, proofs and report are composed for the local demo only, beside 271's screens. `declareDocumentTax` and `declareJournalTax` are never opened. Every part 271 closed is still closed, in both lists.
+- Company B: its release, prompt and approver's text are 271's to the byte; what moved is 272's descriptions and one offer. The stored pages differ only in the name of the stylesheet. No file that prints a paper was changed by the join.
+- `stepFieldLabels` now also knows the fields of a form's lines. It only gives a name where an internal ID stood.
+
+## After accf85e40, read
+A test of T7A's (the balance is booked before it is moved), comments and a variable's name in `semantic-operation-gateway.ts`. No behaviour changes.
+
+## Filed (one line each, no round)
+- The customer's side of a direct delivery with tax has no joined test; by reading it is the ordinary bill of taken goods: sold at 120.00, A 12.00 and B 4.80, 136.80, cost 80.00.
+- `batch-272-opening` compares the report's rows by tax only, not its rows "All sales" and "without tax settings"; by reading both stay.
+- The gates are still running; what they show red counts. The repairs of FIX-271 (first stage, 0308, opening bills) still have to be merged here; the shared drafts and their tests are the place to look at then.
+
+---
+
+# First join (written at 4524e3c7e, base BATCH-270; numbers below are the old ones)
 
 # BATCH-272, review of the join (independent, by reading only)
 
