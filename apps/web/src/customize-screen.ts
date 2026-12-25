@@ -7031,12 +7031,21 @@ export function ownWorkForms(target: GuardMoveTarget): string[] {
       : []),
     // FACTS-1: the records that link here, and a count of the lines.
     ...recordFactForms(target).map(
-      ({ legend, about, requires, given: [name, value], ask, boxes, alone }) =>
+      ({
+        legend,
+        about,
+        requires,
+        given: [name, value],
+        ask,
+        choices = [],
+        boxes,
+        alone,
+      }) =>
         form(
           legend,
           about,
           requires,
-          `<input type="hidden" name="${name}" value="${escapeHtml(value)}">${ask ? `<p>${escapeHtml(ask)}</p>` : ''}${boxes.map((box) => `<label><input type="checkbox" name="${escapeHtml(box.name)}"${box.value ? ` value="${box.value}"` : ''}> ${escapeHtml(box.label)}</label>`).join(' ')}`,
+          `<input type="hidden" name="${name}" value="${escapeHtml(value)}">${ask ? `<p>${escapeHtml(ask)}</p>` : ''}${choices.map((one) => `<p>${escapeHtml(one.ask)}</p>${one.selects.map((select) => `<label>${escapeHtml(select.label)} <select name="${escapeHtml(select.name)}"><option value="">Not looked at</option>${select.options.map((option) => `<option value="${escapeHtml(option.id)}">${escapeHtml(option.label)}</option>`).join('')}</select></label>`).join(' ')}`).join('')}${boxes.map((box) => `<label><input type="checkbox" name="${escapeHtml(box.name)}"${box.value ? ` value="${box.value}"` : ''}> ${escapeHtml(box.label)}</label>`).join(' ')}`,
           alone,
         ),
     ),

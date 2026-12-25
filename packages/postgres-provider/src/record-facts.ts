@@ -32,6 +32,7 @@ import { hasNow } from './who-has.js';
 import { readTakePosition } from './line-stock-draft.js';
 import { partsOutFact } from './parts-out.js';
 import { creditLimitFact } from './credit-limit-fact.js';
+import { linkedActiveFact, linksAgreeFact } from './linked-record-facts.js';
 
 /** One live booking of a record as the thing booked (migration 0263). */
 export interface BookedBy {
@@ -800,4 +801,6 @@ export const RECORD_FACT_ANSWERS: { readonly [K in Kind]: Answer<K> } = {
   partsBack: partsOutFact,
   partsBilled: partsOutFact,
   creditLimit: creditLimitFact,
+  linkedActive: (asked) => linkedActiveFact(asked),
+  linksAgree: (asked) => linksAgreeFact(asked),
 };

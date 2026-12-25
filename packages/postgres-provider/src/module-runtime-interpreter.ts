@@ -451,6 +451,7 @@ import {
 import { unmetConditions, type ConditionNames } from './move-conditions.js';
 import { stillToComeWarning } from './ordered-for-end.js';
 import { notWhileFinished, outsideBefore } from './record-stays.js';
+import { linksBrought, linksDiffering } from './linked-record-facts.js';
 import {
   LINE_STOCK_PARTS_OUT,
   linePartsOut,
@@ -4930,6 +4931,7 @@ export class PostgresModuleRuntimeInterpreter
         request.context,
         company,
         steps,
+        request.definition.operationId,
         () => under(() => lockActiveCompany(client, storage, company)),
         await under(() =>
           creditedCustomers(
@@ -12497,6 +12499,18 @@ async function executeMutationOnClient(
   switch (definition.effect.kind) {
     case 'createRecordEffect':
       await insertRecord(
+  // SMALL-GAPS-275: two links that differ already do not lock the record.
+  const differing =
+    definition.effect.kind === 'createRecordEffect'
+      ? []
+      : await linksDiffering(
+          client,
+          storage,
+          parsePinnedOperationCatalog(
+            request.view.projections.operation.payload,
+          ),
+          { entityId: entity.entityId, recordId: input.recordId },
+        );
         client,
         storage,
         entity,
@@ -12661,6 +12675,7 @@ async function executeMutationOnClient(
       client,
       storage,
       ordering!,
+      differing,
       orderedFor,
       request.context,
     ))
@@ -12740,7 +12755,7 @@ async function assignDocumentNumbers(
   if (definition.effect.kind === 'updateRecordEffect')
     return numberEarlierRecord(client, entity, definition, input);
   const assigned =
-    definition.effect.kind === 'createRecordEffect'
+    moves || definition.effect.kind === 'createRecordEffect'
       ? (definition.inputContract?.assignedFields ?? [])
       : [];
   if (assigned.length === 0) return input;
@@ -13374,14 +13389,25 @@ async function requireStays(
   operationId?: string,
   before?: Awaited<ReturnType<typeof outsideBefore>>,
 ): Promise<void> {
-  const sentence = await notWhileFinished(
-    client,
-    storage,
-    parsePinnedOperationCatalog(catalog),
-    { entityId, recordId, operationId },
-    recordNames(client, storage, new Map(), new Set()),
-    before,
-  );
+  const operations = parsePinnedOperationCatalog(catalog);
+  const names = recordNames(client, storage, new Map(), new Set());
+  const sentence =
+    (await notWhileFinished(
+      client,
+      storage,
+      operations,
+      { entityId, recordId, operationId },
+      names,
+      before,
+    )) ??
+    // SMALL-GAPS-275: whichever writer comes, two links lead to one record.
+    (await linksBrought(
+      client,
+      storage,
+      operations,
+      { entityId, recordId },
+      differing,
+    ));
   if (sentence)
     throw failure('MODULE_TRANSITION_GUARD_REFUSED', sentence, operationId);
 }
@@ -13394,6 +13420,7 @@ async function requireExistingParentGuards(
   parentGuards: readonly SemanticOperationParentGuard[],
   editCompany?: string,
 ): Promise<void> {
+  differing?: Awaited<ReturnType<typeof linksDiffering>>,
   const relations = storage.relations.filter(
     (relation) =>
       relation.sourceEntityId === entity.entityId &&

@@ -1,4 +1,8 @@
 import {
+  declaresLinkedRecordFacts,
+  LINKED_RECORD_OPERATION_READER,
+} from './linked-record-facts.js';
+import {
   declaresMonthlyBooks,
   MONTHLY_BOOKS_OPERATION_READER,
 } from './monthly-books.js';
@@ -414,6 +418,9 @@ export function postingOperationReaderFloors(
   if (declaresStays(revision)) declared.push(STAYS_FINISHED_OPERATION_READER);
   // FORM-GAPS-1: a lower runtime would let the action go without its text.
   if (declaresGivenText(revision)) declared.push(GIVEN_TEXT_OPERATION_READER);
+  // SMALL-GAPS-275: a lower runtime would agree a record whose links differ.
+  if (declaresLinkedRecordFacts(revision))
+    declared.push(LINKED_RECORD_OPERATION_READER);
   // LOOKUP-KEEP-1: a lower runtime would leave the field empty, or take the
   // evidence from the caller.
   if (declaresStartingValues(revision))

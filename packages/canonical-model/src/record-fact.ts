@@ -3,6 +3,11 @@ import type {
   MoveConditionDefinition,
 } from './move-condition.js';
 
+import {
+  agreeingLinksOf,
+  oneLinksOf,
+  type OneLink,
+} from './linked-record-facts.js';
 import { compileCreditLimit, creditLimitProblem } from './credit-limit.js';
 import { recordReadQuery } from './record-read-query.js';
 import { PROGRESS_REMAINING_CAPABILITY } from './progress-reader.js';
@@ -58,6 +63,8 @@ const getOf = (revision: unknown, entityId: string) =>
     },
     entityId,
   ) as Json | undefined;
+
+export const recordGetOf = getOf;
 
 /** A yes/no field or a choice of a line table, with the choice's answers. */
 export interface LineAnswers {
@@ -508,6 +515,57 @@ export const clocksRead = (
     .slice(0, 1)
     .map((q) => ({ of: String(q.queryId), queryId: String(q.queryId) }));
 
+const linkedNameOf = (link: OneLink) => ({
+  relationId: link.relationId,
+  entityId: link.targetEntityId,
+  words: link.words,
+  ...(link.nameFieldId ? { nameFieldId: link.nameFieldId } : {}),
+  readQueryId: link.readQueryId,
+});
+/** The link, and the line of its record with what each answer is called. */
+function activeLink(
+  revision: unknown,
+  entityId: string,
+  c: Declared<'linkedActive'>,
+) {
+  const link = oneLinksOf(revision, entityId).find(
+    (l) => l.relationId === c.relationId,
+  );
+  if (!link || !c.line) return link ? { link } : null;
+  const table = link.lines.find((t) => t.relationId === c.line!.relationId);
+  const answers = c.line.answers.flatMap(({ fieldId, value }) => {
+    const choice = table?.choices.find((one) => one.fieldId === fieldId);
+    const option = choice?.options.find((one) => one.id === value);
+    return option
+      ? [{ fieldId, value, words: `${choice!.label} is ${option.label}` }]
+      : [];
+  });
+  return table &&
+    answers.length === c.line.answers.length &&
+    new Set(answers.map((one) => one.fieldId)).size === answers.length
+    ? {
+        link,
+        line: {
+          relationId: table.relationId,
+          entityId: table.lineEntityId,
+          label: table.label,
+          answers,
+        },
+      }
+    : null;
+}
+const agreedLinks = (
+  revision: unknown,
+  entityId: string,
+  c: Declared<'linksAgree'>,
+) =>
+  agreeingLinksOf(revision, entityId).find(
+    (one) =>
+      one.through.relationId === c.relationId &&
+      one.theirs.relationId === c.theirRelationId &&
+      one.own.relationId === c.ownRelationId,
+  );
+
 export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
   /** The record this one links to is in one of these stages. */
   linkedIn: {
@@ -773,6 +831,53 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
     },
     // That it is empty is said to whoever may make the move, and no text.
     reads: () => [],
+  },
+  /** SMALL-GAPS-275: the record this one links to is still active. */
+  linkedActive: {
+    problem: (revision, entityId, c) =>
+      activeLink(revision, entityId, c)
+        ? null
+        : 'a condition on a linked record names a link of the record to one record of a type people can read, and choices of the lines of that type',
+    compile: (revision, entityId, c) => {
+      const found = activeLink(revision, entityId, c);
+      return found
+        ? {
+            kind: c.kind,
+            link: linkedNameOf(found.link),
+            ...(found.line ? { line: found.line } : {}),
+            otherwise: c.otherwise,
+          }
+        : null;
+    },
+    reads: (c) => [{ of: c.link.entityId, queryId: c.link.readQueryId }],
+  },
+  /** SMALL-GAPS-275: two links lead to the same record. */
+  linksAgree: {
+    problem: (revision, entityId, c) =>
+      c.saves && c.otherwise !== 'refuse'
+        ? 'only an action that is refused can ask the same at every save'
+        : agreedLinks(revision, entityId, c)
+          ? null
+          : 'a comparison of two links names a link of the record, a link of the record it leads to, and another link of the record itself to the same record type',
+    compile: (revision, entityId, c) => {
+      const links = agreedLinks(revision, entityId, c);
+      return links
+        ? {
+            kind: c.kind,
+            entityId,
+            through: linkedNameOf(links.through),
+            theirs: linkedNameOf(links.theirs),
+            own: linkedNameOf(links.own),
+            ...(c.saves ? { saves: c.saves } : {}),
+            otherwise: c.otherwise,
+          }
+        : null;
+    },
+    reads: (c) =>
+      [c.through, c.own].map((link) => ({
+        of: link.entityId,
+        queryId: link.readQueryId,
+      })),
   },
   /** The customer stays within the credit limit. */
   creditLimit: {
