@@ -22,7 +22,7 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 | SALES-TAX-T4A | 272 | CODE ACCEPTED at d93cba36c (round 3); only controls, gates and the record are still missing: merge it on the -try branch now, onto packet/BATCH-272 once its record is filled in and the table says ACCEPTED |
 | SALES-TAX-T7A | 272 | ACCEPTED at 4fbc67939; two one-line repairs, controls and record follow: join the code now, take the newest commit by Claude again when its record says BUILT |
 | SALES-TAX-T8 | 272 | in review, second round |
-| SALES-TAX-T5 | 272 | in review, first round; try its conflicts on the -try branch now |
+| SALES-TAX-T5 | 272 | in review, second round (three small repairs); keep it on the -try branch; its control t5-credit-follows-its-invoice must point at T7A text |
 | JOB-MARK-1 | 272 | starts 04:49Z |
 ## Crossings, each with a joined test
 - MONEY-ASKS-1 with BILLED-STANDS-1: a line kept as "not billed again" stands on a VOID invoice: it holds no cancel, no turning back, no close, and does not stop an earlier share from being voided. One shared question after the join.
@@ -44,3 +44,4 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 - LOOSE-ENDS-271: require_record_archivable has an eighth reason, timeUnapproved: another lane's own reason takes the next place in that list.
 - SECTIONS-ONE-BILL-1: shards 498 and 499, record-state-move.ts; BILLED-STANDS-1's interpreter must not bring leavesCancelled back.
 - MOVE-IN-1: the five stock functions start from ITS 0304, not from 0299: SHOP-STOCK-1 and MADE-PLAN-1, if they restate one of them, are laid on top.
+- SALES-TAX-T5: crossings with T4A, T7A, T8 as a table in origin/claude/review-SALES-TAX-T5:reviews/SALES-TAX-T5.md; the call of tax_require_proofs in open_item_post is the line easiest to lose at the join: T5's new control must go red without it on the joined tree.
