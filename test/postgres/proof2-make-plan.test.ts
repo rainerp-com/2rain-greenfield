@@ -302,7 +302,9 @@ test('21 a section after another one', async () => {
   assert.deepEqual(table(await plan(w), one), ['3: P 8', '4: P 8']);
   assert.equal(line(await plan(w), q).start, day(7));
 });
-test('TODAY WRONG 21: a section set to Wednesday waits for the one it follows until Monday, expected Wednesday; the page marks it', async () => {
+// PLAN-DATES-1 decides against the scenario's Wednesday: the later of the two days
+// stands, and the days late are said.
+test('21 a section set to Wednesday behind one that ends on Friday: Monday, five days late', async () => {
   const w = await world();
   const [one, two] = [await saw(w, 'Saw 9'), await saw(w, 'Saw 10')];
   const p = await job(w, one, 'P', '16', { not_before: day(3) });
@@ -311,6 +313,7 @@ test('TODAY WRONG 21: a section set to Wednesday waits for the one it follows un
   const set = line(await plan(w), q);
   assert.equal(set.start, day(7));
   assert.ok(set.marks.includes('fixedMissed'), JSON.stringify(set.marks));
+  assert.deepEqual([set.begins?.by, set.begins?.late], ['before', 5]);
   // A section that follows none starts on its date.
   const alone = await job(w, two, 'R', '4', { fixed_date: day(2) });
   assert.equal(line(await plan(w), alone).start, day(2));
@@ -318,11 +321,10 @@ test('TODAY WRONG 21: a section set to Wednesday waits for the one it follows un
   await edit(w, q, { fixed_date: null });
   assert.equal(line(await plan(w), q).start, day(7));
 });
-test('21 CANNOT BE SET UP: a section that starts together with another; the plan takes one kind of waiting', () => {
-  assert.deepEqual(
-    Object.keys(shop.revision.body as object).filter((key) =>
-      /after|with/iu.test(key),
-    ),
-    [],
-  );
+test('21 a section that starts together with another can be set up, by a link of its own', () => {
+  // `plan-dates.test.ts` runs it on PostgreSQL.
+  const source = shopWithPlan(base, WORKSHOP, { together: true }).revision.body
+    .sources[0]!;
+  assert.ok(source.kind === 'plannedWork');
+  assert.equal(source.withRelationId, id('relation', 'job_starts_with'));
 });

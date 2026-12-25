@@ -240,6 +240,7 @@ export const reachabilityProducers = [
     'test/unit/declare-made-plan-customize.test.ts',
     'test/unit/step-deadline.test.ts',
     'test/unit/tax-rules-form.test.ts',
+    'test/unit/plan-dates.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/part-pairs-3.test.ts',

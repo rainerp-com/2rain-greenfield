@@ -15943,6 +15943,7 @@ async function readWorkPlan(
       readonly company: string | null;
     })[] = [];
     const finished = new Set<string>();
+    const quotes = new Set<string>();
     let outside = 0;
     for (const { body, source: plan } of plans) {
       const entity = requiredEntity(storage, body.entityId);
@@ -15980,6 +15981,7 @@ async function readWorkPlan(
         state: string;
         resource: string | null;
         after: string | null;
+        with: string | null;
         needed: string | null;
         earliest: string | null;
         fixed: string | null;
@@ -15993,6 +15995,7 @@ async function readWorkPlan(
         `SELECT ${pk}::text AS id, ${state}::text AS state,
                 ${linkOf(entity, plan.relationId)} AS resource,
                 ${linkOf(entity, plan.afterRelationId)} AS after,
+                ${linkOf(entity, plan.withRelationId)} AS with,
                 ${text(entity, plan.neededFieldId)} AS needed,
                 ${text(entity, plan.earliestFieldId)} AS earliest,
                 ${text(entity, plan.fixedFieldId)} AS fixed,
@@ -16018,6 +16021,7 @@ async function readWorkPlan(
           resourceId: r.resource,
           needed: r.needed,
           afterId: r.after === null ? null : key(r.after),
+          withId: r.with === null ? null : key(r.with),
           earliest: r.earliest,
           fixed: r.fixed,
           due: r.due,
@@ -16054,25 +16058,33 @@ async function readWorkPlan(
           ).rows[0]!.n,
         );
       }
-      // Awaited work that is not open: done lets the waiting work go on.
+      // Linked work that is not open: done lets the work on this side go on.
       const open = new Set(found.rows.map((r) => r.id));
-      const awaited = [
+      const linked = [
         ...new Set(
           found.rows.flatMap((r) =>
-            r.after !== null && !open.has(r.after) ? [r.after] : [],
+            [r.after, r.with].filter((id) => id !== null && !open.has(id)),
           ),
         ),
       ];
-      if (awaited.length)
+      if (linked.length)
         for (const r of (
-          await client.query<{ id: string }>(
-            `SELECT ${pk}::text AS id
+          await client.query<{ id: string; done: boolean }>(
+            `SELECT ${pk}::text AS id, ${state}::text = ANY($2::text[]) AS done
                FROM north_star_module.${quoted(entity.physicalTableName)}
-              WHERE ${pk} = ANY($1::uuid[]) AND ${state}::text = ANY($2::text[])`,
-            [awaited, plan.stages.done],
+              WHERE ${pk} = ANY($1::uuid[])
+                AND (${state}::text = ANY($2::text[])
+                  OR ${state}::text = ANY($3::text[]) AND ${archivePredicate(entity, false).join(' AND ')})`,
+            [
+              linked,
+              plan.stages.done,
+              // A quote that is left out holds no agreed work that starts with it.
+              quotedLeftOut ? plan.stages.quoted : [],
+            ],
           )
         ).rows)
-          finished.add(key(r.id));
+          if (r.done) finished.add(key(r.id));
+          else quotes.add(key(r.id));
     }
     // Only resources the reader may read: work on any other is not planned.
     const params: unknown[] = [];
@@ -16129,7 +16141,9 @@ async function readWorkPlan(
       timeOff = rows.map((r) => ({ resourceId: r.id, from: r.from, to: r.to }));
     }
     return {
-      work,
+      work: work.map((w) =>
+        w.withId != null && quotes.has(w.withId) ? { ...w, withId: null } : w,
+      ),
       finished,
       timeOff,
       outside: {
