@@ -578,7 +578,7 @@ async function prepare(
     const result = await scoped(identityPool, staff, async (c) => {
       const challenge = await c.query<{ authentication_id: string }>(
         `INSERT INTO platform.contact_ceremonies(tenant_id,environment_id,browser_digest,challenge,grant_id,restore_generation,issued_at,expires_at,consumed_at)
-        VALUES($1,$2,$3,$4,$5,$6,now(),now()+interval '5 minutes',now()) RETURNING authentication_id`,
+        SELECT $1,$2,$3,$4,$5,$6,n,n+interval '5 minutes',n FROM platform.staff_observed_time() n RETURNING authentication_id`,
         [
           tenantId,
           environmentId,

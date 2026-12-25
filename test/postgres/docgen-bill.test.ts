@@ -59,6 +59,7 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 import { onPoolOfOne } from '../helpers/pool-of-one.js';
+import { utcDay } from '../helpers/one-day.js';
 
 const NS = 'northstar.app:';
 const b = DOCGEN_BILL;
@@ -67,8 +68,7 @@ const role = (name: string) => `northstar.ledger:role.${name}`;
 /** A decimal in the canonical input form (no trailing zeros). */
 const canon = (value: string) =>
   value.includes('.') ? value.replace(/0+$/u, '').replace(/\.$/u, '') : value;
-const day = (offset: number) =>
-  new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+const day = utcDay;
 
 interface Plan {
   entities: {

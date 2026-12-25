@@ -33,6 +33,7 @@ import {
   startStaffWorkerProcess,
   type StaffWorkerProcess,
 } from '../helpers/staff-worker-process.js';
+import { dayOfCompany } from '../helpers/one-day.js';
 
 // RATE-CARD-1, clicked by the owner alone through the deployed staff ERP,
 // identity and worker processes: one price rule with four time prices, all
@@ -49,11 +50,7 @@ const PRICES = [
   ['per month', '1000', 'CAD 1000.00'],
 ] as const;
 /** The company's calendar day, `back` days before today. */
-const day = (back: number) => {
-  const at = new Date(companyToday() + 'T00:00Z');
-  at.setUTCDate(at.getUTCDate() - back);
-  return at.toISOString().slice(0, 10);
-};
+const day = (back: number) => dayOfCompany(-back);
 /** The rule is priced as one stretch from the hand-over (RATE-START-1), an
  * hour after the agreed start. */
 const REASON = `6 hours, counted from the hand-over on ${reading('UTC')(day(1))}, 10:00: daily rate 100.00, cheaper than 6 x 25.00.`;

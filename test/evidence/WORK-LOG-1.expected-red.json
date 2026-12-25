@@ -43,7 +43,7 @@
       "claim": "W6: a reader in company A never reads company B's entries (the read filters on the company again in SQL).",
       "file": "db/migrations/0134_work_log.sql",
       "original": "      AND n.company_id=ANY(holds)),'[]'::jsonb); END $$;",
-      "replacement": "      ),'[]'::jsonb); END $$;",
+      "replacement": "      ),'[]'::jsonb); END $$$$;",
       "test": {
         "files": ["test/postgres/work-log.test.ts"],
         "namePattern": "^W6:\\ a\\ reader\\ in\\ company\\ A\\ never\\ reads\\ company\\ B\\ entries$"

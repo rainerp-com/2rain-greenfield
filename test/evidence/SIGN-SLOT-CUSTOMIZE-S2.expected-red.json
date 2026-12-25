@@ -97,7 +97,7 @@
       "claim": "After a consent change, Request signature takes the terms' consent from the active slot, so a new request carries the new consent digest.",
       "file": "db/migrations/0138_signature_slot_consent.sql",
       "original": "    'field',link #>> '{purpose,fieldId}','consent',slot->'consent','pointer',coalesce(o.pointer_revision,0)); END $$;",
-      "replacement": "    'field',link #>> '{purpose,fieldId}','consent',coalesce((SELECT platform.signature_json(x.canonical_bytes) FROM platform.consent_text_revisions x WHERE (x.tenant_id,x.environment_id,x.consent_digest)=(t,e,o.consent_digest)),slot->'consent'),'pointer',coalesce(o.pointer_revision,0)); END $$;",
+      "replacement": "    'field',link #>> '{purpose,fieldId}','consent',coalesce((SELECT platform.signature_json(x.canonical_bytes) FROM platform.consent_text_revisions x WHERE (x.tenant_id,x.environment_id,x.consent_digest)=(t,e,o.consent_digest)),slot->'consent'),'pointer',coalesce(o.pointer_revision,0)); END $$$$;",
       "test": {
         "files": ["test/postgres/signature-slot-consent-floor.test.ts"],
         "namePattern": "^SIGN\\-SLOT\\-CUSTOMIZE\\-S2:\\ stored\\ consent\\ revisions,\\ named\\ refusals\\ and\\ live\\ invitations$"

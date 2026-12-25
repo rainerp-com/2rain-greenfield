@@ -1,5 +1,6 @@
 import { declaresJournalCostObject } from '../../canonical-model/src/ledger-cost-object.js';
 import { randomUUID } from 'node:crypto';
+import { costSpreadSentence } from '../../canonical-model/src/recognition.js';
 import { LEDGER_MAP_PUT_CAPABILITY } from '../../canonical-model/src/open-item.js';
 import {
   BANK_CAPABILITY_IDS,
@@ -20,6 +21,7 @@ import {
 
 import {
   SEMANTIC_OPERATION_RESULT_VERSION,
+  SpreadEndChoiceNeeded,
   type IssueReviewRequest,
   type OperationReview,
   type RegisteredCapabilityOperationAuthorization as Authorization,
@@ -56,6 +58,12 @@ import {
   type ConfirmedAccount,
   type StockSetupSlot,
 } from './stock-setup-review.js';
+import {
+  TAX_CATALOG_READ_BINDING,
+  TAX_CATALOG_WRITE_BINDING,
+  TAX_REGISTRATION_READ_BINDING,
+  TAX_REGISTRATION_WRITE_BINDING,
+} from './tax-catalog.js';
 import { PostgresTrustService } from './trust/postgres-trust-service.js';
 
 /**
@@ -500,8 +508,20 @@ const ACCOUNT_PUT: LedgerAction = Object.freeze({
     'active',
     'expectedLabel',
     'expectedActive',
+    // SALES-TAX-T1: the account is also the one for this tax (0296).
+    'taxId',
+    'taxUse',
+    'expectedTaxAccount',
   ]),
-  engineGrants: Object.freeze([LEDGER_BOOKS_CONFIGURE_GRANT]),
+  // Owner, 2026-12-24: whoever may set up the accounts may enter tax rates and
+  // the company's tax numbers.
+  engineGrants: Object.freeze([
+    LEDGER_BOOKS_CONFIGURE_GRANT,
+    TAX_CATALOG_READ_BINDING,
+    TAX_CATALOG_WRITE_BINDING,
+    TAX_REGISTRATION_READ_BINDING,
+    TAX_REGISTRATION_WRITE_BINDING,
+  ]),
   target: 'company',
 });
 
@@ -618,7 +638,7 @@ const STOCK_SETUP: LedgerAction = Object.freeze({
 const RECOGNITION_RUN: LedgerAction = Object.freeze({
   capabilityId: LEDGER_RECOGNITION_RUN_CAPABILITY,
   apply: 'platform.ledger_apply_recognition_run',
-  argumentKeys: Object.freeze(['date', 'currency', 'digest']),
+  argumentKeys: Object.freeze(['date', 'currency', 'digest', 'ends']),
   engineGrants: Object.freeze([LEDGER_RECOGNITION_RUN_GRANT]),
   target: 'company',
 });
@@ -719,6 +739,58 @@ function refused(reason = 'ledger.invalidOperation'): never {
   throw Object.assign(new Error(reason), {
     code: 'SEMANTIC_OPERATION_INPUT_INVALID',
   });
+}
+
+/** PREPAID-SPREAD-1: what the ledger tells of a cost spread over months. */
+interface SpreadMonth {
+  readonly number: string | null;
+  readonly month: string;
+  readonly period: number;
+  readonly of: number;
+  readonly amount: string;
+}
+interface SpreadBill {
+  readonly recordId: string;
+  readonly number: string | null;
+  readonly currency: string;
+  readonly minorUnit: number;
+  readonly amount: string;
+  readonly months: number;
+  readonly last: string;
+}
+
+/** Minor units as a person reads them: 10000 with two decimals is 100.00. */
+function minorUnits(amount: string, scale: number): string {
+  if (scale === 0) return amount;
+  const digits = amount.padStart(scale + 1, '0');
+  return `${digits.slice(0, -scale)}.${digits.slice(-scale)}`;
+}
+
+/** Every share the entry books, by bill and month, before the person's yes. */
+function spreadSummary(run: {
+  readonly date: string;
+  readonly currency: string;
+  readonly minorUnit: number;
+  readonly costs: readonly SpreadMonth[];
+  readonly ends?: string;
+  readonly left: boolean;
+  readonly others: number;
+}): string {
+  const shown = run.costs.slice(0, 24);
+  const list = shown
+    .map(
+      (share) =>
+        `${share.number ?? 'a bill'}, ${share.month} (${String(share.period)} of ${String(share.of)}): ${minorUnits(share.amount, run.minorUnit)}`,
+    )
+    .join('; ');
+  const more = run.costs.length - shown.length;
+  const all = `${list}${more ? `; and ${String(more)} more` : ''}.`;
+  // The rest of one bill: its months, sorted, and what they come to.
+  const rest = run.costs.map((share) => share.month).sort();
+  const total = run.costs.reduce((sum, { amount }) => sum + BigInt(amount), 0n);
+  return run.ends !== undefined
+    ? `End this cost early: every month left is booked now, once, in one entry of ${run.date}. ${run.costs[0]?.number ?? 'This bill'}: ${rest[0]!} to ${rest.at(-1)!}, ${run.currency} ${minorUnits(String(total), run.minorUnit)} in all. No month of this bill comes after it.`
+    : `Book the months that are due through ${run.date} in ${run.currency}. Costs: ${all}${run.others ? ` Revenue recognized over time is in the same entry: ${String(run.others)} ${run.others === 1 ? 'move' : 'moves'}.` : ''}${run.left ? ' To end a cost early, book what is due first, then open this again.' : ''}`;
 }
 
 /** ME-3a: one review column per bound kind, in the binding's order. */
@@ -882,7 +954,13 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
               closedThrough: string | null;
               rows: readonly { kind: string }[];
               legs: readonly Leg[];
+              /** PREPAID-SPREAD-1: these four only where costs are spread. */
+              minorUnit?: number;
+              costs?: readonly SpreadMonth[];
+              spreads?: readonly SpreadBill[];
+              ends?: string;
               latestRun: {
+                ended: string | null;
                 runId: string;
                 date: string;
                 currency: string;
@@ -890,21 +968,27 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
               } | null;
             };
           }>(
-            'SELECT platform.ledger_recognition_review($1,$2,$3,NULL,NULL) AS review',
+            'SELECT platform.ledger_recognition_review($1,$2,$3,NULL,NULL,$4) AS review',
             [
               request.company,
               request.view.release.releaseId,
               request.view.pointer.fence,
+              request.endsRecord ?? null,
             ],
           )
         ).rows[0]!.review,
     );
+    // PREPAID-SPREAD-1: a company with spread costs reads amounts as money;
+    // every other keeps the figures and words it had.
+    const { minorUnit } = review;
+    const money = (amount: string) =>
+      minorUnit === undefined ? amount : minorUnits(amount, minorUnit);
     const columns = ['Account', 'Debit', 'Credit'];
     const rows = (legs: readonly Leg[]) =>
       legs.map((leg) => [
         leg.code + ' ' + leg.label,
-        leg.side === 'D' ? leg.amount : '',
-        leg.side === 'C' ? leg.amount : '',
+        leg.side === 'D' ? money(leg.amount) : '',
+        leg.side === 'C' ? money(leg.amount) : '',
       ]);
     if (this.action === RECOGNITION_REVERSE) {
       const run = review.latestRun;
@@ -921,7 +1005,10 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
           expectedRevision: review.revision,
           arguments: { runId: run.runId },
         },
-        summary: `Reverse the recognition run of ${run.date} in ${run.currency} (minor units)`,
+        summary:
+          minorUnit === undefined
+            ? `Reverse the recognition run of ${run.date} in ${run.currency} (minor units)`
+            : `Take back what was booked for ${run.date} in ${run.currency}, dated that same day. ${run.ended === null ? 'Its months can be booked again.' : `It ended ${run.ended} early: the months of that bill come back on their own days.`}`,
         columns,
         rows: rows(run.legs).map(([account, debit, credit]) => [
           account!,
@@ -930,7 +1017,32 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
         ]),
       };
     }
-    if (review.rows.length === 0) return refused('recognition.nothingDue');
+    const { spreads = [], costs = [] } = review;
+    if (review.rows.length === 0) {
+      if (review.ends !== undefined)
+        return refused(costSpreadSentence('recognition.costEndUnavailable')!);
+      if (spreads.length > 0)
+        throw new SpreadEndChoiceNeeded(
+          'recognition.nothingDue',
+          spreads.map((bill) => ({
+            recordId: bill.recordId,
+            words: `${bill.number ?? 'A bill'}: ${bill.currency} ${minorUnits(bill.amount, bill.minorUnit)} left, ${String(bill.months)} ${bill.months === 1 ? 'month' : 'months'}, the last ${bill.last}`,
+          })),
+        );
+      return refused('recognition.nothingDue');
+    }
+    if (costs.length > 0) {
+      // A closed day is refused before anyone confirms (the writer refuses it
+      // again), and so is the rest of a bill whose earlier month is not booked.
+      if (review.closedThrough !== null && review.date <= review.closedThrough)
+        return refused(
+          `The books are closed through ${review.closedThrough}, so nothing can be booked on ${review.date}. Reopen that month on the company page first. Nothing was changed.`,
+        );
+      if (review.ends !== undefined && review.earlierOpen !== null)
+        return refused(
+          `The month of ${review.earlierOpen} is not booked yet. Book the months that are due first, then end the rest. Nothing was changed.`,
+        );
+    }
     const count = (kind: string) =>
       review.rows.filter((row) => row.kind === kind).length;
     return {
@@ -941,12 +1053,20 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
           date: review.date,
           currency: review.currency,
           digest: review.digest,
+          ...(review.ends !== undefined && { ends: review.ends }),
         },
       },
-      summary:
-        `Recognize revenue in ${review.currency} through ${review.date} (minor units): ` +
-        `${count('recognize')} month shares, ${count('reduce')} credit reductions, ` +
-        `${count('undo') + count('restore')} undone after a void`,
+      summary: costs.length
+        ? spreadSummary({
+            ...review,
+            costs,
+            minorUnit: minorUnit!,
+            left: spreads.length > 0,
+            others: review.rows.length - costs.length,
+          })
+        : `Recognize revenue in ${review.currency} through ${review.date} (minor units): ` +
+          `${count('recognize')} month shares, ${count('reduce')} credit reductions, ` +
+          `${count('undo') + count('restore')} undone after a void`,
       columns,
       rows: rows(review.legs),
     };

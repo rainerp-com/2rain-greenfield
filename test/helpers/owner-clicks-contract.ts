@@ -269,7 +269,13 @@ export interface VisitCompany {
 type VisitDesign =
   | RentalDesign
   | Extract<ClickedDesign, { kind: 'record' }>
-  | (CreditUseDesign & { readonly kind?: undefined });
+  | (CreditUseDesign & { readonly kind?: undefined })
+  /** WHOLE-SHOPS-1: any other form, by its own clicks up to its request. */
+  | {
+      readonly kind: 'clicked';
+      readonly entry?: string;
+      readonly click: (o: OwnerClicks, page: Page) => Promise<string>;
+    };
 
 /** Longer than any journey takes on a slow machine; what then still waits is
  * named by the last steps, or by the fixture's own closing limit. */
@@ -291,10 +297,18 @@ export async function visitCompany(
     readonly initial?: Installed;
     /** The pages refused on purpose, by who read them; none otherwise. */
     readonly refused?: Readonly<Record<string, number>>;
+    /** WHOLE-SHOPS-1: the owner's page, before anything is clicked. */
+    readonly onPage?: (page: Page) => void;
+    /** WHOLE-SHOPS-1: told of each finished phase and its seconds. */
+    readonly onMark?: (phase: string, seconds: number) => void;
   },
   run: (company: VisitCompany) => Promise<void>,
 ): Promise<void> {
   const clock = phaseClock();
+  const mark = (phase: string) => {
+    clock.mark(phase);
+    choice.onMark?.(phase, clock.seconds[phase] ?? 0);
+  };
   const debts = new DebtLedger();
   const requests: { method: string; path: string }[] = [];
   const pages: Record<string, OwnerClicks> = {};
@@ -319,10 +333,11 @@ export async function visitCompany(
           return clicks;
         };
         const { page } = await ownerPageFor(browser, f);
+        choice.onPage?.(page);
         requests.splice(0);
         const o = await clicksOn('owner', page);
         await clickFirstLocation(o);
-        clock.mark('sign-in and warehouse');
+        mark('sign-in and warehouse');
         const goLive = async (design: VisitDesign) => {
           const title =
             design.kind === 'form'
@@ -331,11 +346,13 @@ export async function visitCompany(
                 ? await clickSettlementDesign(o, design)
                 : design.kind === 'record'
                   ? await clickRecordDesign(o, design)
-                  : await clickCreditUseDesign(o, design);
+                  : design.kind === 'clicked'
+                    ? await design.click(o, page)
+                    : await clickCreditUseDesign(o, design);
           await openDecisionsFromCustomize(o, title);
           await approveOnDecisions(page, title, true);
           await waitUntilLive(o, title, design.entry);
-          clock.mark(title);
+          mark(title);
         };
         for (const design of choice.designs) await goLive(design);
         await assertOwnApprovals(pool, realm, choice.designs.length);
@@ -344,7 +361,7 @@ export async function visitCompany(
           f,
           o,
           page,
-          mark: clock.mark,
+          mark,
           tab: async () => {
             const other = await page.context().newPage();
             other.setDefaultTimeout(15000);

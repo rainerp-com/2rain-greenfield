@@ -40,6 +40,22 @@ export const CAPABILITY_ENGINE_GRANTS: readonly CapabilityEngineGrant[] =
   Object.freeze([
     row('ledger_books_start', 'books_configure', 'books'),
     row('ledger_account_put', 'books_configure', 'books'),
+    // SALES-TAX-T1 (migration 0296; owner, 2026-12-24): whoever may set up the
+    // accounts may enter tax rates and the company's tax numbers.
+    ...[
+      'tax_catalog_read',
+      'tax_catalog_write',
+      'registration_read',
+      'registration_write',
+    ].map((permission) =>
+      Object.freeze({
+        capabilityId: L + 'capability.ledger_account_put',
+        binding: '',
+        permissionId: 'northstar.tax:permission.' + permission,
+        resourceId: 'northstar.tax:capability.tax_catalog',
+        explicitOnly: false,
+      }),
+    ),
     row('ledger_map_put', 'books_configure', 'books'),
     row('ledger_chart_setup', 'books_configure', 'books'),
     row('ledger_books_close', 'books_close', 'books'),

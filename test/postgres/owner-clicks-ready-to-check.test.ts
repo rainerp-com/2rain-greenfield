@@ -28,6 +28,7 @@ import {
   startStaffWorkerProcess,
   type StaffWorkerProcess,
 } from '../helpers/staff-worker-process.js';
+import { dayOfCompany } from '../helpers/one-day.js';
 
 // REPEAT-BILL-1, clicked by the owner alone through the deployed staff ERP,
 // identity and worker processes, in a company whose price rule has its drafts
@@ -44,11 +45,7 @@ const PRICES = [
   [LONG, '1000', 'CAD 1000.00'],
 ] as const;
 /** The company's calendar day, `back` days before today. */
-const day = (back: number) => {
-  const at = new Date(companyToday() + 'T00:00Z');
-  at.setUTCDate(at.getUTCDate() - back);
-  return at.toISOString().slice(0, 10);
-};
+const day = (back: number) => dayOfCompany(-back);
 const on = (back: number) => reading('UTC')(day(back));
 const NS = 'northstar.app:';
 const ORDERS = 'custom_rental_orders';
@@ -207,6 +204,7 @@ test('REPEAT-BILL-1: an owner prepares what is due, checks it and issues it, by 
           assert.match(await o.text(), /No prepared draft is waiting\./u);
           assert.match(await o.text(), /No owner has switched it on yet/u);
           await o.press('Prepare what is due');
+          const prepared = companyToday();
           assert.match(
             await o.text(),
             /Drafts were prepared for 1 record\. Check them below\./u,
@@ -225,8 +223,8 @@ test('REPEAT-BILL-1: an owner prepares what is due, checks it and issues it, by 
                 'Order 1',
                 `${on(16)} to ${on(-12)}`,
                 'CAD 1,000.00',
-                `The price of its whole period was reached on ${on(0)}.`,
-                companyToday(),
+                `The price of its whole period was reached on ${reading('UTC')(prepared)}.`,
+                prepared,
               ],
             ],
           );

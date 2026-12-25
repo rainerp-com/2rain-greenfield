@@ -200,6 +200,7 @@ import {
   popupCommand,
   popupOptionId,
 } from '../../../packages/customization/src/popup-revision.js';
+import { COST_HOLDING_ROLES } from '../../../packages/canonical-model/src/recognition.js';
 import type { PopupOption } from '../../../packages/canonical-model/src/popup-actions.js';
 import type { AddressInstallation } from '../../../packages/runtime/src/address-gateway.js';
 import {
@@ -548,6 +549,10 @@ import type { TrustedRequestContext } from '@north-star/runtime';
 import { SURFACE_CLIENT_SCRIPT } from './surface-client.js';
 import { displayInstant } from './date-time-field.js';
 import { workPlanForm, workPlanSubmission } from './work-plan-form.js';
+import {
+  customerLinksEndSentence,
+  type OpenCustomerLinks,
+} from '../../../packages/canonical-model/src/documents.js';
 import { escapeHtml } from './html.js';
 import { formulaFields, NEW_VALUE } from './customize-formula.js';
 import {
@@ -685,6 +690,10 @@ export interface CustomizeScreenService {
   liveSignInvitationCount?(
     actor?: TrustedRequestContext,
   ): Promise<number | null>;
+  /** LINK-DAYS-1: the other open customer links, which any change ends. */
+  openCustomerLinks?(
+    actor?: TrustedRequestContext,
+  ): Promise<OpenCustomerLinks | null>;
   /** SIGN-SLOT-CUSTOMIZE S3 (§5.3): retire a signature slot and its links. */
   draftSlotRetire?(
     fieldId: string,
@@ -2398,6 +2407,13 @@ export async function renderCustomizeScreen(
                   contactRelationId: submission.contactRelationId,
                   label: submission.label,
                   maximumLifetimeHours: Number(submission.maximumLifetimeHours),
+                  ...(submission.maximumLifetimeDays
+                    ? {
+                        maximumLifetimeDays: Number(
+                          submission.maximumLifetimeDays,
+                        ),
+                      }
+                    : {}),
                   ...(submission.approveOperationId ||
                   submission.declineOperationId
                     ? {
@@ -2900,6 +2916,7 @@ function overviewGroups(
         ...(targets.customerLinkTargets ?? []).map(
           (
             target,
+            index,
           ) => `<form method="post"><fieldset class="panel"><legend>Share a published update</legend>
           <p>${escapeHtml(target.label)} · ${escapeHtml(target.publication)}</p><p>Shared with the recipient: company name, ${escapeHtml(target.fields.map((f) => f.label).join(', '))}.</p>
           <input type="hidden" name="kind" value="declareCustomerLink"><input type="hidden" name="action" value="draft">
@@ -2911,7 +2928,9 @@ function overviewGroups(
             target.moves?.length
               ? `<p>To let the recipient approve or decline this exact version, choose both moves. Leave both empty to share it to read.</p>
           <label>Approve moves the record <select name="approveOperationId"><option value="">Read only</option>${options(target.moves.map((m) => [m.operationId, m.label + ' · ' + m.from + ' → ' + m.to]))}</select></label>
-          <label>Decline moves the record <select name="declineOperationId"><option value="">Read only</option>${options(target.moves.map((m) => [m.operationId, m.label + ' · ' + m.from + ' → ' + m.to]))}</select></label>`
+          <label>Decline moves the record <select name="declineOperationId"><option value="">Read only</option>${options(target.moves.map((m) => [m.operationId, m.label + ' · ' + m.from + ' → ' + m.to]))}</select></label>
+          <label>Keep it open for days instead (1 to 14) <input name="maximumLifetimeDays" type="number" min="1" max="14" aria-describedby="link-days-${String(index)}"></label>
+          <p id="link-days-${String(index)}">Leave it empty to use the hours above. Days are only for a link that asks to approve or decline. Any change published in Customize ends open links; they then stand under “Links to send again” on the list.</p>`
               : ''
           }
           ${
@@ -3397,9 +3416,16 @@ function postingForms(targets: CustomizationTargets): string {
       // DEFERRED-REVENUE-1: lines earned over time post to deferred revenue.
       const recognition = t.recognizable
         ? `<label>Recognize lines over time<select name="recognizeOverTime"><option value="">No, at issue</option><option value="endDate">Yes, between a start date and an end date</option><option value="periods">Yes, for a number of months after a start date</option></select></label>`
-        : t.creditLinks?.length
-          ? `<label>Reduce a deferred invoice's revenue still to be recognized through<select name="creditsInvoiceRelationId"><option value="">No</option>${t.creditLinks.map((link) => `<option value="${escapeHtml(link.relationId)}">${escapeHtml(link.label)}</option>`).join('')}</select></label>`
-          : '';
+        : t.spreadable
+          ? `<label>Costs paid for several months<select name="spreadCosts"><option value="">Book each line at once</option>${COST_HOLDING_ROLES.toReversed()
+              .map(
+                (id) =>
+                  `<option value="${escapeHtml(id)}">Wait in ${escapeHtml(postingRoleLabel(id))}, then book an equal share each month</option>`,
+              )
+              .join('')}</select></label>`
+          : t.creditLinks?.length
+            ? `<label>Reduce a deferred invoice's revenue still to be recognized through<select name="creditsInvoiceRelationId"><option value="">No</option>${t.creditLinks.map((link) => `<option value="${escapeHtml(link.relationId)}">${escapeHtml(link.label)}</option>`).join('')}</select></label>`
+            : '';
       return `<form method="post" data-customize-form="declareOpenItemPosting"><fieldset class="panel"><legend>Issue posting for ${escapeHtml(t.label)}</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="declareOpenItemPosting"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>Default counter role<select name="defaultRoleId">${roleOptions}</select></label>${choices}${links}${recognition}<button class="primary-action">Review posting rule</button></fieldset></form>`;
     })
     .join('');
@@ -3491,10 +3517,24 @@ async function invitationWarning(
   actor: TrustedRequestContext | undefined,
   verb: 'publishing' | 'rolling back',
 ): Promise<string> {
-  if (!service.liveSignInvitationCount) return '';
-  const count = await service.liveSignInvitationCount(actor).catch(() => null);
-  const text = invitationWarningText(count, verb);
-  return text ? `<p role="status">${escapeHtml(text)}</p>` : '';
+  const said: string[] = [];
+  if (service.liveSignInvitationCount)
+    said.push(
+      invitationWarningText(
+        await service.liveSignInvitationCount(actor).catch(() => null),
+        verb,
+      ),
+    );
+  if (service.openCustomerLinks)
+    said.push(
+      customerLinksEndSentence(
+        await service.openCustomerLinks(actor).catch(() => null),
+      ),
+    );
+  return said
+    .filter(Boolean)
+    .map((text) => `<p role="status">${escapeHtml(text)}</p>`)
+    .join('');
 }
 
 /**
@@ -4107,6 +4147,7 @@ export function patchFromForm(
         form.creditsInvoiceRelationId
           ? { creditsInvoiceRelationId: form.creditsInvoiceRelationId }
           : {}),
+        ...(form.spreadCosts ? { spreadCosts: String(form.spreadCosts) } : {}),
       };
     }
     case 'addDateTimeField': {

@@ -4,6 +4,7 @@ import { withoutCapabilityMoves } from '../helpers/without-capability-moves.js';
 import test from 'node:test';
 import * as customization from '../../packages/customization/src/index.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import { VALIDATION_NODE_VERSION } from '../../packages/canonical-model/src/formula-validation.js';
 import { RECORD_TEMPLATE_OPERATION_READER } from '../../packages/canonical-model/src/record-template.js';
 import {
   BOOKING_CAPABILITY,
@@ -236,17 +237,10 @@ test('a class command compiles at the class operation reader, which tops the lad
   );
 });
 
-test('a record template binding compiles beside a booking operation at the template operation reader', () => {
-  const { source, ops, capabilityRequirements, capability, operation } =
-    bookingSource();
-  const booked = {
-    ...source,
-    capabilityRequirements: [
-      ...capabilityRequirements,
-      { ...capability, capabilityId: BOOKING_CAPABILITY },
-    ],
-    operations: [...ops, operation],
-  } as Record<string, unknown>;
+/** A custom record type with a template binding, added to `source` with `more`
+ * and compiled as a first-party package: the floor check is the subject, not
+ * the tenant sandbox gate. */
+function boundTemplate(source: Record<string, unknown>, more: unknown[] = []) {
   const changes = (base: Record<string, unknown>, list: unknown[]) => {
     const result = customization.applyCustomizationPatches(
       base,
@@ -256,7 +250,7 @@ test('a record template binding compiles beside a booking operation at the templ
     return result.authored as Record<string, unknown>;
   };
   const entity = 'northstar.app:entity.custom_inspection';
-  const withLines = changes(booked, [
+  const withLines = changes(source, [
     {
       kind: 'addRecordType',
       label: 'Inspection',
@@ -284,14 +278,13 @@ test('a record template binding compiles beside a booking operation at the templ
         copyEligible: true,
       })),
     }),
+    ...more,
   ]);
-  // Compiled directly as a first-party package: the floor check is the subject,
-  // not the tenant sandbox gate.
   const firstParty = {
     ...bound,
     package: {
       ...(bound.package as object),
-      provenance: (booked.package as { provenance: unknown }).provenance,
+      provenance: (source.package as { provenance: unknown }).provenance,
     },
   };
   const compiled = mustCompile(compilerInput(normalizedBytes(firstParty)));
@@ -302,11 +295,82 @@ test('a record template binding compiles beside a booking operation at the templ
     ref.requiredRuntimeCapability.minimumVersion,
     RECORD_TEMPLATE_OPERATION_READER,
   );
+  return compiled;
+}
+
+test('a record template binding compiles beside a booking operation at the template operation reader', () => {
+  const { source, ops, capabilityRequirements, capability, operation } =
+    bookingSource();
+  const compiled = boundTemplate({
+    ...source,
+    capabilityRequirements: [
+      ...capabilityRequirements,
+      { ...capability, capabilityId: BOOKING_CAPABILITY },
+    ],
+    operations: [...ops, operation],
+  });
   assert.ok(
     projectionPayload<{ operations: { booking?: unknown }[] }>(
       compiled,
       PROJECTION_FAMILY_IDS.operationCatalog,
     ).operations.some((op) => op.booking),
     'the booking operation is still in the catalog',
+  );
+});
+
+test('a record template binding compiles beside a validation rule at the template operation reader', () => {
+  const { source, ops } = bookingSource();
+  const price = 'northstar.app:field.item_price_cad';
+  const schemaVersion = VALIDATION_NODE_VERSION;
+  const compiled = boundTemplate({ ...source, operations: ops }, [
+    {
+      kind: 'addValidation',
+      rule: {
+        kind: 'validationRule',
+        schemaVersion,
+        ruleId: 'northstar.app:rule.custom_minimum_item_price',
+        targetId: 'northstar.app:entity.item',
+        boundOperationIds: [
+          'northstar.app:operation.item_create',
+          'northstar.app:operation.item_update',
+        ],
+        trigger: { schemaVersion, kind: 'afterDefaultsOrChangedFields' },
+        absence: { schemaVersion, kind: 'validationThreeValued' },
+        effect: 'refuse',
+        existingRecords: 'grandfather',
+        message: 'Enter a price of at least $10.',
+        fieldAnchors: [price],
+        predicate: {
+          schemaVersion,
+          kind: 'comparison',
+          operator: 'greaterThanOrEqual',
+          left: {
+            schemaVersion,
+            kind: 'field',
+            fieldId: price,
+            select: 'value',
+          },
+          right: {
+            schemaVersion,
+            kind: 'literal',
+            scalar: {
+              kind: 'decimal',
+              value: '10',
+              precision: 38,
+              scale: 4,
+              currency: null,
+              unit: null,
+            },
+          },
+        },
+      },
+    },
+  ]);
+  assert.match(
+    JSON.stringify(
+      projectionPayload(compiled, PROJECTION_FAMILY_IDS.formulaRule),
+    ),
+    /rule\.custom_minimum_item_price/u,
+    'the validation rule is still in the release',
   );
 });

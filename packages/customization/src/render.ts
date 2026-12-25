@@ -1,3 +1,4 @@
+import { staysOpenForDays } from '../../canonical-model/src/documents.js';
 import { UNANSWERED_COUNTS_AS_NO } from './validation-draft.js';
 import {
   mergedSteps,
@@ -300,6 +301,7 @@ export interface DiffDefinition extends LayoutDefinition {
                 endFieldId?: string | undefined;
                 periodsFieldId?: string | undefined;
                 creditsRelationId?: string | undefined;
+                holdingRoleId?: string | undefined;
               }
             | undefined;
           stockLines?:
@@ -382,6 +384,9 @@ export interface RenderedReleaseDiff {
  * DOC-GRANTS-1: go-live gives the owner seat the rights a customer link needs
  * (staff_owner_seat_sync), so approving the link approves that access change.
  */
+/** LINK-DAYS-1: what the approver says yes to when a link lasts for days. */
+const LINK_DAYS_WORDS =
+  'What the company risks: the customer can accept the amount as it was sent until the last day, and whoever holds the customer’s unlocked device while the page is open can read it and answer until midnight. Until the link ends, the customer can open it again with the same passkey, as often as they need, and answers once. The page stays open at most 24 hours at a time, and an answer on a later day asks for the passkey again. The company can withdraw it at any time. When the record or the company’s own details change after it was sent, the earlier version can no longer be approved or declined. A newer link for the same record and person ends the earlier one, and so does every change published in Customize: the list of these records then shows “Links to send again”, and nothing is sent by itself.';
 const customerLinkAccess = (label: string, fields: readonly string[]) =>
   `Access change: when this goes live, the person in the owner seat gets the right to enroll the customer and to send “${label}”, showing ${
     fields.length
@@ -1009,7 +1014,12 @@ export function renderReleaseDiff(input: {
       `${entityLabel(to, rule.openItemEntityId)} posts to ${postingRoleLabel(roles.defaultRoleId)}.${roles.lineRoleFieldId ? ' Each line chooses its role and may instead use ' + other.join(', ') + '.' : ' Every amount uses this role.'}`,
     );
     const recognition = roles.recognition;
-    if (recognition?.startFieldId)
+    if (recognition?.holdingRoleId)
+      lines.push(
+        `A line with "${fieldLabel(to, recognition.startFieldId!)}" and "${fieldLabel(to, recognition.periodsFieldId!)}" set is a cost paid ahead. Issuing the bill puts it on the company's ${postingRoleLabel(recognition.holdingRoleId)} account, not on the cost account. From the last day of each month one equal share moves to the cost account. Where the amount does not divide evenly, some shares are one cent more than others; together they are the exact amount.`,
+        'Nobody books a share by itself: a person who may "Recognize revenue" reads the prepared entry on the company page and says yes. The same person can end a cost early, which books all that is left at once. The books do not close while a share is due, and a bill with booked shares is not voided until they are taken back.',
+      );
+    else if (recognition?.startFieldId)
       lines.push(
         `A line with "${fieldLabel(to, recognition.startFieldId)}" set posts to Deferred revenue and moves to its role day by day, booked month by month ${recognition.endFieldId ? 'through "' + fieldLabel(to, recognition.endFieldId) + '"' : 'over "' + fieldLabel(to, recognition.periodsFieldId!) + '" months'}, when a person with "Recognize revenue" confirms each run on the company page. Close refuses while recognition is due.`,
       );
@@ -1308,8 +1318,10 @@ export function renderReleaseDiff(input: {
         ' to the verified contact on ' +
         link.contactRelationId +
         ' for up to ' +
-        link.maximumLifetimeHours +
-        ' hours.',
+        (staysOpenForDays(link)
+          ? String(link.maximumLifetimeHours / 24) + ' days.'
+          : link.maximumLifetimeHours + ' hours.'),
+      ...(staysOpenForDays(link) ? [LINK_DAYS_WORDS] : []),
       'The PDF shows the company name and ' +
         printedLabels(to, purpose.disclosedFieldIds).join(', ') +
         '. The Record records each authorized read.',

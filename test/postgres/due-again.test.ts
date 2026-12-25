@@ -74,8 +74,8 @@ test(
         return row;
       };
 
-      await t.test('the day is the company day', () => {
-        assert.equal(today, companyDay());
+      await t.test('the day is the company day', async () => {
+        assert.equal((await w.list()).today, companyDay());
       });
 
       await t.test('time and use, by hand in a table', async () => {

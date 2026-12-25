@@ -174,11 +174,13 @@ export async function mirrorUndoWorld(
       effectiveAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
     },
   );
-  const today = (
-    await admin.query<{ day: string }>(
-      "SELECT (now() AT TIME ZONE 'America/Edmonton')::date::text AS day",
-    )
-  ).rows[0]!.day;
+  /** The company's day now: a document made after midnight has the new one. */
+  const today = async () =>
+    (
+      await admin.query<{ day: string }>(
+        "SELECT (now() AT TIME ZONE 'America/Edmonton')::date::text AS day",
+      )
+    ).rows[0]!.day;
   /** A job with one unit on it, charged at 11,300.00, not finished. */
   const open = async (label: string, item = unit) => {
     const id = await s.create(
@@ -302,7 +304,7 @@ export async function mirrorUndoWorld(
   const payment = async (invoice: string, amount: string) => {
     const receipt = await s.create(
       'receipt',
-      { name: 'Paid', currency: 'CAD', document_date: today, amount },
+      { name: 'Paid', currency: 'CAD', document_date: await today(), amount },
       { customer: s.client },
     );
     assert.equal(
@@ -339,7 +341,7 @@ export async function mirrorUndoWorld(
     );
     const id = await s.create(
       'credit',
-      { name: 'Less', currency: 'CAD', document_date: today },
+      { name: 'Less', currency: 'CAD', document_date: await today() },
       { customer: s.client, invoice },
     );
     await s.create(
@@ -694,16 +696,22 @@ export async function mirrorUndoWorld(
         n: number;
         reason: string;
         day: string;
+        /** The company's day at the moment the entry was made. */
+        made: string;
         lines: string[];
       }>(
         `SELECT x.entry_number::int AS n, x.reason_code AS reason, x.accounting_date::text AS day,
+                (x.recorded_at AT TIME ZONE 'America/Edmonton')::date::text AS made,
                 array_agg(a.account_code || ' ' || l.side || ' ' || l.amount ORDER BY a.account_code, l.side) AS lines
            FROM platform.ledger_entries x
            JOIN platform.ledger_lines l USING (tenant_id,environment_id,entry_id)
            JOIN platform.ledger_accounts a ON a.account_id=l.account_id
-          GROUP BY x.entry_number, x.reason_code, x.accounting_date ORDER BY x.entry_number`,
+          GROUP BY x.entry_number, x.reason_code, x.accounting_date, x.recorded_at ORDER BY x.entry_number`,
       )
     ).rows;
+  /** The company's day at the moment the last entry was made: midnight may
+   * have passed since the world was built. */
+  const lastMade = async () => (await journal()).at(-1)!.made;
   /** What each account stands at, in cents, debit less credit. */
   const balances = async () =>
     Object.fromEntries(
@@ -745,6 +753,7 @@ export async function mirrorUndoWorld(
     mergeParts,
     undoBoth,
     journal,
+    lastMade,
     balances,
     stock,
   };

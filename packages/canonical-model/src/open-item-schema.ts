@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { COST_HOLDING_ROLES } from './recognition.js';
 import { returnedGoodsDeclaration } from './open-item-returned-goods.js';
 
 /**
@@ -184,6 +185,16 @@ export function postingCounterRole(id: z.ZodType<string>) {
          * run on or after it reduces that invoice's unrecognized periods.
          */
         z.strictObject({ creditsRelationId: id }),
+        /**
+         * PREPAID-SPREAD-1 (opt-in): a bill whose line paid for several
+         * months. A line whose start date is set posts to this asset role at
+         * issue and moves to its own expense role in equal monthly shares.
+         */
+        z.strictObject({
+          startFieldId: id,
+          periodsFieldId: id,
+          holdingRoleId: z.enum(COST_HOLDING_ROLES),
+        }),
       ])
       .optional(),
   });

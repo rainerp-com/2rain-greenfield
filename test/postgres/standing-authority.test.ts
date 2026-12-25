@@ -1085,6 +1085,11 @@ test('every place that asks whether somebody is a person answers no for a robot'
         [],
       ],
       'platform.stock_tracking_owner': ['platform.stock_tracking_owner()', []],
+      // SALES-TAX-T1: a tax right, in one company, for the whole group and anywhere.
+      'north_star_internal.tax_granted': [
+        "north_star_internal.tax_granted($1,'northstar.tax:permission.registration_write','company') OR north_star_internal.tax_granted(NULL,'northstar.tax:permission.tax_catalog_write','tenant') OR north_star_internal.tax_granted(NULL,'northstar.tax:permission.tax_catalog_read','any')",
+        [w.west],
+      ],
       'north_star_internal.schedule_member': [
         'north_star_internal.schedule_member($1)',
         [w.west],

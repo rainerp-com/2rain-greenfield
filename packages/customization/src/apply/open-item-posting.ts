@@ -159,6 +159,26 @@ function creditRefund(
   );
 }
 
+/**
+ * PREPAID-SPREAD-1: the company page's one run books costs as well now, so its
+ * words say so, in this company only. Without the part they keep their bytes.
+ */
+function sayCostsToo(authored: Json) {
+  const label = 'Book the months that are due';
+  for (const operation of list(authored, 'operations'))
+    if (String(operation.operationId).endsWith(RUN)) operation.label = label;
+  for (const surface of list(authored, 'surfaces'))
+    for (const action of ((surface.composition as Json | undefined)?.actions ??
+      []) as Json[])
+      if (String(action.actionId).endsWith(':action' + RUN.slice(10)))
+        Object.assign(action, {
+          label,
+          description:
+            'Prepares one entry with every monthly share that is due: costs paid ahead go to their cost account, revenue over time to income. You read it before anything is booked. When nothing is due, a cost can be ended early here.',
+        });
+}
+const RUN = ':operation.bookkeeping_recognition_run';
+
 export function declareOpenItemPosting(
   authored: Json,
   patch: PostingPatch,
@@ -257,6 +277,24 @@ export function declareOpenItemPosting(
       'Recognition over time needs a lined invoice (a receivable charge).',
     );
   if (
+    patch.spreadCosts &&
+    (shape.direction !== 'payable' ||
+      shape.side !== 'debit' ||
+      !shape.lineEntityId ||
+      patch.recognizeOverTime ||
+      patch.creditsInvoiceRelationId ||
+      patch.stockLines ||
+      patch.receiptComparison)
+  )
+    return reject('Costs over several months need a lined supplier bill.');
+  if (
+    patch.spreadCosts &&
+    allowedRoleIds.some((id) => id === patch.spreadCosts)
+  )
+    return reject(
+      `A line cannot choose ${postingRoleLabel(patch.spreadCosts)} itself where costs paid ahead wait there. Take it off the roles, or let them wait in another account.`,
+    );
+  if (
     patch.creditsInvoiceRelationId &&
     (patch.recognizeOverTime ||
       patch.stockLines ||
@@ -322,7 +360,7 @@ export function declareOpenItemPosting(
     }
   }
   let recognition: Json | undefined;
-  if (patch.recognizeOverTime && shape.lineEntityId) {
+  if ((patch.recognizeOverTime || patch.spreadCosts) && shape.lineEntityId) {
     // The line dates the ledger reads: added here, found by label, so a
     // label already on the lines refuses as any field collision does.
     const lineEntity = shape.lineEntityId;
@@ -331,13 +369,19 @@ export function declareOpenItemPosting(
       type: 'date' | 'number';
       label: string;
     }[] = [
-      { key: 'startFieldId', type: 'date', label: 'Recognize from' },
+      {
+        key: 'startFieldId',
+        type: 'date',
+        label: patch.spreadCosts ? 'Cost from' : 'Recognize from',
+      },
       patch.recognizeOverTime === 'endDate'
         ? { key: 'endFieldId', type: 'date', label: 'Recognize until' }
         : {
             key: 'periodsFieldId',
             type: 'number',
-            label: 'Recognition periods',
+            label: patch.spreadCosts
+              ? 'Number of months'
+              : 'Recognition periods',
           },
     ];
     recognition = {};
@@ -354,6 +398,10 @@ export function declareOpenItemPosting(
             (f.entity as Json).targetId === lineEntity && f.label === label,
         )!.fieldId,
       );
+    }
+    if (patch.spreadCosts) {
+      recognition.holdingRoleId = patch.spreadCosts;
+      sayCostsToo(authored);
     }
   }
   authored.openItemPostings = [
