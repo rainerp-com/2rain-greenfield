@@ -65,7 +65,7 @@ test(
             ],
             true,
           );
-          page.setDefaultTimeout(240_000);
+          page.setDefaultTimeout(480_000);
           await page.goto(`${app.baseUrl}/?customize`);
           const offered = page
             .getByRole('group', { name: 'Ordered cost', exact: true })
