@@ -2788,8 +2788,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 : {}),
             },
           },
-          summary:
-            `Total ${currency} ${total}. ${due ? `${dueShown ? due.words : 'Its due date is not shown to you.'} ` : ''}${detail}`.trim(),
+          summary: `Total ${currency} ${total}. ${detail}`.trim(),
+          ...(due && {
+            dueWords: dueShown
+              ? due.words
+              : 'Its due date is not shown to you.',
+          }),
           money: { currency, total },
           columns,
           rows,
@@ -3580,7 +3584,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       [binding.item.totalFieldId, total],
       [binding.item.appliedFieldId, zero],
       [binding.item.balanceFieldId, total],
-      ...(due && binding.dueTerms
+      ...(due && !due.typed && binding.dueTerms
         ? [[binding.dueTerms.dueDateFieldId, due.date] as const]
         : []),
       [binding.item.stateFieldId, state],

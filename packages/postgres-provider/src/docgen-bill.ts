@@ -13,7 +13,6 @@ import {
   type DocumentGenerationRelationLines,
   type DocumentGenerationTakenLines,
 } from '../../canonical-model/src/document-generation.js';
-import { dueAnswerKey } from '../../canonical-model/src/due-terms.js';
 import { pricingFieldIds } from '../../canonical-model/src/line-pricing.js';
 import type { CompiledDerivedField } from '../../canonical-model/src/line-totals.js';
 import {
@@ -36,7 +35,7 @@ import {
 import { supplyRefusalSentence } from '../../runtime/src/refusal-sentences.js';
 import { billStop } from '../../runtime/src/bill-stages.js';
 import { pressStop, pressStopReads } from './billed-stands.js';
-import { draftAnswer, dueAnswers, DueTermsRefusal } from './due-terms.js';
+import { DueTermsRefusal } from './due-terms.js';
 import { firstStageOf } from './first-stage.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import {
@@ -2104,33 +2103,14 @@ export async function executeBill(
           counterpartyId: party!,
           currency: currency!,
           above,
-          ...(issue.dueTerms && {
-            admits: async (id: string) => {
-              const draft = {
-                ...tenantScope,
-                storage,
-                item,
-                due: issue.dueTerms!,
-                company,
-              };
-              const mine = await dueAnswers(client, draft, {
-                counterpartyId: party!,
-                billed: [{ entityId: source.entityId, recordId: sourceId }],
-                linked: [],
-              }).catch(dueRefused);
-              const same =
-                (await draftAnswer(client, draft, id).catch(dueRefused)) ===
-                dueAnswerKey(mine.get(sourceId)!.answer);
-              if (!same) apart = true;
-              return same;
-            },
-          }),
-        });
+          pressed: { entityId: source.entityId, recordId: sourceId },
+          onApart: () => (apart = true),
+        }).catch(dueRefused);
         if (joined === undefined && apart)
           notes.push({
-            text: `${recordName} has a draft of its own: what belongs together with it is due on another day.`,
+            text: `${recordName} has a draft of its own: what belongs together with it has other days to pay.`,
             plain:
-              'This record has a draft of its own: what belongs together with it is due on another day.',
+              'This record has a draft of its own: what belongs together with it has other days to pay.',
             about: [],
           });
       }

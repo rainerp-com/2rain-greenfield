@@ -84,15 +84,15 @@ test('a list that issues tells the due date it is about to store', async (t) => 
       const shown = await s.page(id);
       assert.match(
         shown.text,
-        /Due 2026-06-17: 14 days, as the Client says.*Document date: 2026-06-03\. Due date: 2026-06-17\./u,
+        /Total CAD 157\.50.*Document date: 2026-06-03\. Due date: 2026-06-17\./u,
       );
-      assert.doesNotMatch(shown.text, /No due date/u);
+      assert.doesNotMatch(shown.text, /No due date|as the Client says/u);
       assert.match(shown.text, /already overdue/u);
       const prepared = await s.review('work_order', 'finish', id);
       await agree('60');
       const refused = await s.confirm('work_order', 'finish', prepared);
       assert.equal(refused.outcome, 'MODULE_LINKED_STEP_REFUSED:stale');
-      assert.match(refused.why!, /What changed: the due date/u);
+      assert.match(refused.why!, /What changed: the due date\./u);
       assert.equal((await s.left('T1', id)).stage, 'open');
       await (await s.page(id)).confirm();
       assert.equal((await s.left('T1', id)).stage, 'done');
@@ -137,7 +137,7 @@ test('a list that issues tells the due date it is about to store', async (t) => 
       recordApprovalSteps([], request!, () => 'Invoice', String, reviewPairs),
     );
     assert.match(page, /Document date: 2026-06-03\. Due date: 2026-06-17\./u);
-    assert.doesNotMatch(page, /No due date/u);
+    assert.doesNotMatch(page, /No due date|as the Client says/u);
     assert.equal(
       await runtime.entry.run(ben, (view) =>
         approvals.decide(view, request!.approvalId, 'APPROVED', 'Checked'),

@@ -40,8 +40,8 @@
       "name": "ct-order-above",
       "claim": "The days of an order reach the bill of its deliveries. The mutant asks the customer instead: 17 June for 18 July.",
       "file": "packages/postgres-provider/src/due-terms.ts",
-      "original": "if (answer) found.set(id, { answer, by });",
-      "replacement": "if (answer && !by) found.set(id, { answer, by });",
+      "original": "if (answer) upper.set(id, { answer, by });",
+      "replacement": "if (answer && !by) upper.set(id, { answer, by });",
       "test": {
         "files": ["test/postgres/customer-terms.test.ts"]
       },
@@ -60,6 +60,11 @@
           "file": "test/postgres/customer-terms.test.ts",
           "name": "who owes us counts from the stored date",
           "expected": "Mills"
+        },
+        {
+          "file": "test/postgres/customer-terms.test.ts",
+          "name": "a line of a record nobody asks says what the client says",
+          "expected": "'succeeded'"
         }
       ]
     },
@@ -76,6 +81,11 @@
         {
           "file": "test/postgres/customer-terms.test.ts",
           "name": "one draft whose orders say different days is not issued",
+          "expected": "'succeeded'"
+        },
+        {
+          "file": "test/postgres/customer-terms.test.ts",
+          "name": "a line of a record nobody asks says what the client says",
           "expected": "'succeeded'"
         }
       ]

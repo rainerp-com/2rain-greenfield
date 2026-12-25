@@ -590,7 +590,11 @@ export async function executeCollect(
         );
       await lock(['$customer', party]);
 
-      /** The other drafts of this customer and currency for these days. */
+      const taxPoint =
+        issue.tax?.taxPointFieldId &&
+        column(invoice, issue.tax.taxPointFieldId);
+      /** The other drafts of this customer and currency for these days, taxed
+       * by the same day. */
       const sameHeader = async (first: string, last: string) =>
         (
           await withModuleRuntimeRole(client, () =>
@@ -603,6 +607,7 @@ export async function executeCollect(
                   AND ${column(invoice, item.stateFieldId)}=$7
                   AND ${column(invoice, collect.periodFromFieldId)}=$8::date
                   AND ${column(invoice, collect.periodToFieldId)}=$9::date
+                  ${taxPoint ? `AND ${taxPoint} IS NOT DISTINCT FROM (SELECT ${taxPoint} FROM ${fulfillmentTable(invoice)} WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3)` : ''}
                 ORDER BY record_id LIMIT 50`,
               [
                 ...scope,
@@ -1098,9 +1103,9 @@ export async function executeCollect(
         if (asked.length)
           for (const [id, said] of await dueAnswers(client, due, {
             counterpartyId: party,
-            billed: asked.map((c) => ({
-              entityId: c.entity.entityId,
-              recordId: c.recordId,
+            lines: asked.map((c) => ({
+              key: c.recordId,
+              records: [{ entityId: c.entity.entityId, recordId: c.recordId }],
             })),
             linked: header.linked,
           }).catch(dueRefused))
@@ -1310,15 +1315,11 @@ export async function executeCollect(
       let like: Awaited<ReturnType<typeof headerLike>> = [];
       if (due && lines.some((l) => dueKeyOf(l.candidate) !== dueHere)) {
         for (const id of await sameHeader(from, to)) {
-          const days = await draftAnswer(client, due, id).catch(
-            (error: unknown) => {
-              if (error instanceof DueTermsRefusal) return null;
-              throw error;
-            },
-          );
-          if (days === null || days === dueHere || others.has(days)) continue;
-          others.set(days, id);
-          joined.add(days);
+          const its = await draftAnswer(client, due, id);
+          if (!its || !('key' in its)) continue;
+          if (its.key === dueHere || others.has(its.key)) continue;
+          others.set(its.key, id);
+          joined.add(its.key);
         }
         like = await headerLike(client, {
           ...tenantScope,

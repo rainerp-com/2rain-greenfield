@@ -150,67 +150,75 @@ async function aboveOf(
   return new Map(rows.map((row) => [row.id, row.above]));
 }
 
+/** One line of a bill, by a key of the caller's, and the records its claim
+ * names: the row it bills first, then the one above it where the claim has it. */
+export interface DueLine {
+  readonly key: string;
+  readonly records: readonly DueRecord[];
+}
+
 /**
- * What applies to each billed record of one customer: its own answer, else
- * the one it belongs to, else what the bill links to, else the customer's,
- * else the company's. The key is the record's ID; the empty key stands for a
- * bill that is made from none.
+ * What applies to each line of one customer: the first of its records that
+ * the owner asks and that says something, else the one a record belongs to,
+ * else what the bill links to, else the customer, else the company. A line of
+ * a record nobody asks is answered like any other, never passed over. The
+ * empty key stands for a bill whose lines bill nothing.
  */
 export async function dueAnswers(
   client: PoolClient,
   draft: DueDraft,
   asked: {
     readonly counterpartyId: string;
-    readonly billed: readonly DueRecord[];
+    readonly lines: readonly DueLine[];
     readonly linked: readonly DueRecord[];
-    /** `billed` is read from claims, which may name a line's record and the
-     * one above it: that one is asked through the lower, never beside it. */
-    readonly claims?: boolean;
   },
 ): Promise<ReadonlyMap<string, DueSaid>> {
   const { terms } = draft.due;
   const orders = terms.orders ?? [];
   const idsOf = (records: readonly DueRecord[], entityId: string) =>
     records.filter((r) => r.entityId === entityId).map((r) => r.recordId);
-  const found = new Map<string, DueSaid>();
+  const answers = new Map<string, DueSaid>();
+  const silent = () => asked.lines.filter(({ key }) => !answers.has(key));
+  const take = (found: ReadonlyMap<string, DueSaid>) => {
+    for (const { key, records } of silent()) {
+      const by = records.find(({ recordId }) => found.has(recordId));
+      if (by) answers.set(key, found.get(by.recordId)!);
+    }
+  };
+  const own = new Map<string, DueSaid>();
   for (const by of orders.filter((o) => !o.relationId && !o.above))
     for (const [id, answer] of await answersOf(
       client,
       draft,
       by,
-      idsOf(asked.billed, by.entityId),
+      idsOf(
+        asked.lines.flatMap(({ records }) => records),
+        by.entityId,
+      ),
     ))
-      found.set(id, { answer, by });
-  const above = new Set<string>();
+      own.set(id, { answer, by });
+  take(own);
+  const upper = new Map<string, DueSaid>();
   for (const by of orders) {
     if (!by.above) continue;
     const up = await aboveOf(
       client,
       draft,
       by.above,
-      idsOf(asked.billed, by.above.entityId),
+      idsOf(
+        silent().flatMap(({ records }) => records),
+        by.above.entityId,
+      ),
     );
-    if (asked.claims) for (const id of up.values()) above.add(id);
-    const silent = [...up].filter(([id]) => !found.has(id));
-    const said = await answersOf(
-      client,
-      draft,
-      by,
-      silent.map(([, id]) => id),
-    );
-    for (const [id, over] of silent) {
+    const said = await answersOf(client, draft, by, [...up.values()]);
+    for (const [id, over] of up) {
       const answer = said.get(over);
-      if (answer) found.set(id, { answer, by });
+      if (answer) upper.set(id, { answer, by });
     }
   }
-  const billed = asked.billed.filter(({ recordId }) => !above.has(recordId));
-  const answers = new Map<string, DueSaid>();
-  for (const { recordId } of billed)
-    if (found.has(recordId)) answers.set(recordId, found.get(recordId)!);
-  const silent = billed.length
-    ? billed.map(({ recordId }) => recordId).filter((id) => !answers.has(id))
-    : [''];
-  if (!silent.length) return answers;
+  take(upper);
+  const left = asked.lines.length ? silent().map(({ key }) => key) : [''];
+  if (!left.length) return answers;
   const linked: DueSaid[] = [];
   for (const by of orders.filter((o) => o.relationId))
     for (const answer of (
@@ -229,7 +237,7 @@ export async function dueAnswers(
     ).get(asked.counterpartyId);
     otherwise = answer ? { answer, by } : { answer: terms.company, by: null };
   }
-  for (const id of silent) answers.set(id, otherwise);
+  for (const key of left) answers.set(key, otherwise);
   return answers;
 }
 
@@ -273,20 +281,14 @@ export const typedDue = async (
 ): Promise<{ readonly typed: string | null; linked: readonly DueRecord[] }> =>
   draftHeader(client, draft, documentId);
 
-/** The records the live lines of a draft bill, of the types that are asked. */
+/** The live lines of a draft that bill something, with what each one's claim
+ * names. A line typed by hand bills nothing and is not among them. */
 async function billedOn(
   client: PoolClient,
-  { storage, item, due, tenantId, environmentId }: DueDraft,
+  { storage, item, tenantId, environmentId }: DueDraft,
   documentId: string,
-): Promise<readonly DueRecord[]> {
-  const types = [
-    ...new Set(
-      (due.terms.orders ?? [])
-        .filter((o) => !o.relationId)
-        .map((o) => o.above?.entityId ?? o.entityId),
-    ),
-  ];
-  if (!types.length || !item.lines) return [];
+): Promise<readonly DueLine[]> {
+  if (!item.lines) return [];
   const line = entityOf(storage, item.lines.entityId);
   const parent = linkOf(storage, item.lines.entityId, item.lines.relationId);
   const live = await withModuleRuntimeRole(client, () =>
@@ -296,16 +298,15 @@ async function billedOn(
       [tenantId, environmentId, documentId],
     ),
   );
-  // A claim names what it bills in its sources, or beside them in its fence.
-  const { rows } = await client.query<DueRecord>(
-    `SELECT DISTINCT x->>'entityId' AS "entityId", x->>'recordId' AS "recordId"
+  // A claim names what it bills in its sources, and beside them in its fence.
+  const { rows } = await client.query<DueLine>(
+    `SELECT s.line_id::text AS key,
+            coalesce(s.sources, '[]'::jsonb) || coalesce(f.header_fence, '[]'::jsonb) AS records
        FROM platform.open_item_supplied_of($1) s
        LEFT JOIN platform.open_item_supplied_fences($1) f ON f.line_id = s.line_id
-      CROSS JOIN LATERAL jsonb_array_elements(
-              coalesce(s.sources, '[]'::jsonb) || coalesce(f.header_fence, '[]'::jsonb)) x
-      WHERE NOT s.released AND s.line_id = ANY($2::uuid[]) AND x->>'entityId' = ANY($3::text[])
-      ORDER BY 2`,
-    [documentId, live.rows.map(({ id }) => id), types],
+      WHERE NOT s.released AND s.line_id = ANY($2::uuid[])
+      ORDER BY 1`,
+    [documentId, live.rows.map(({ id }) => id)],
   );
   return rows;
 }
@@ -352,6 +353,8 @@ export interface DocumentDue {
   readonly date: string;
   /** For the review: the day, who said it, and the order of asking. */
   readonly words: string;
+  /** It stands on the draft already. */
+  readonly typed: boolean;
 }
 
 /**
@@ -375,6 +378,7 @@ export async function documentDue(
   if (typed)
     return {
       date: typed,
+      typed: true,
       words: `Due ${typed}, as typed on the draft. ${asking}`,
     };
   if (!day)
@@ -385,9 +389,8 @@ export async function documentDue(
     ...(
       await dueAnswers(client, draft, {
         counterpartyId: party,
-        billed: await billedOn(client, draft, documentId),
+        lines: await billedOn(client, draft, documentId),
         linked,
-        claims: true,
       })
     ).values(),
   ];
@@ -396,13 +399,14 @@ export async function documentDue(
       ...new Set(answers.map((a) => dueDateOf(day, a.answer))),
     ].sort();
     throw new DueTermsRefusal(
-      `It is made from records with different days to pay${told ? `: due ${dates.join(' and ')}` : ''}. Make a draft for each of them, or type the one due date on this draft. Nothing was issued.`,
+      `It is made from records with different days to pay${told ? `: due ${dates.join(' and ')}` : ''}. Type the one due date on this draft, or make a draft for each of them. Nothing was issued.`,
     );
   }
   const said = answers[0]!;
   const date = dueDateOf(day, said.answer);
   return {
     date,
+    typed: false,
     words: `Due ${date}${
       told?.(said)
         ? `: ${dueAnswerWords(said.answer)}, as the ${said.by?.name ?? 'company'} says`
@@ -412,30 +416,33 @@ export async function documentDue(
 }
 
 /**
- * The one answer of all that a draft is made from, for a press that would put
- * more on it: null where a date is typed on it, nothing is billed on it yet,
- * or its records differ already.
+ * The one answer of all that a draft bills, for a press that would put more on
+ * it: `typed` where a person typed its date, which holds for all of it; null
+ * where nothing is billed on it yet or its lines differ already.
  */
 export async function draftAnswer(
   client: PoolClient,
   draft: DueDraft,
   documentId: string,
-): Promise<string | null> {
+): Promise<{ readonly typed: true } | { readonly key: string } | null> {
   const { typed, party, linked } = await draftHeader(client, draft, documentId);
-  if (typed) return null;
-  const billed = await billedOn(client, draft, documentId);
-  if (!billed.length) return null;
+  if (typed) return { typed: true };
+  const lines = await billedOn(client, draft, documentId);
+  if (!lines.length) return null;
+  let answers: ReadonlyMap<string, DueSaid>;
+  try {
+    answers = await dueAnswers(client, draft, {
+      counterpartyId: party,
+      lines,
+      linked,
+    });
+  } catch (error) {
+    // What is wrong on that draft is said when that one is issued.
+    if (error instanceof DueTermsRefusal) return null;
+    throw error;
+  }
   const keys = new Set(
-    [
-      ...(
-        await dueAnswers(client, draft, {
-          counterpartyId: party,
-          billed,
-          linked,
-          claims: true,
-        })
-      ).values(),
-    ].map((a) => dueAnswerKey(a.answer)),
+    [...answers.values()].map((a) => dueAnswerKey(a.answer)),
   );
-  return keys.size === 1 ? [...keys][0]! : null;
+  return keys.size === 1 ? { key: [...keys][0]! } : null;
 }

@@ -15,18 +15,67 @@ import {
 } from '../helpers/proof2-make-contract.js';
 import { office } from '../helpers/proof2-make-deal.js';
 import { withMakeWorld } from '../helpers/proof2-make-open.js';
-import { entity, relation } from '../helpers/proof-names.js';
+import { entity, N, relation } from '../helpers/proof-names.js';
 import type { Step } from '../helpers/three-in-one-setup.js';
 
-const TERMS: Step = {
+const terms = (orders?: readonly string[]): Step => ({
   name: 'When a bill is due',
   draft: () => ({
     kind: 'declareDueTerms',
     entity: entity(BILL),
     companyDays: '30',
-    orders: [`${entity(SECTION)} new`, `${relation(`${SECTION}_project`)} new`],
+    ...(orders && { orders }),
   }),
-};
+});
+const TERMS = terms([
+  `${entity(SECTION)} new`,
+  `${relation(`${SECTION}_project`)} new`,
+]);
+
+test(
+  'with nothing ticked, three sections stay one draft',
+  { timeout: 1_200_000 },
+  () =>
+    withMakeWorld(
+      'customer-terms-plain',
+      [...CONTRACT_STEPS, terms()],
+      async (w) => {
+        await w.books();
+        const customer = await w.party('Mills');
+        const days = await w.world.invoke('party_update', {
+          recordId: customer,
+          expectedRevision: await w.revision('party', customer),
+          patch: { [`${N}field.custom_party_days_to_pay`]: '14' },
+        } as never);
+        assert.equal(days.outcome, 'succeeded');
+        const o = office(w, customer);
+        const deal = await o.deal('Plain', [
+          { name: 'A', agreed: '2400' },
+          { name: 'B', agreed: '1500' },
+          { name: 'C', agreed: '700' },
+        ]);
+        await w.move(DEAL, deal.id, 'agree');
+        for (const { id } of deal.sections) await o.startByHand(deal.id, id);
+        const [one, two, three] = deal.sections;
+        const first = await o.billUpTo(one!, '100');
+        const second = await o.billUpTo(two!, '100');
+        assert.equal(second.documentId, first.documentId);
+        assert.doesNotMatch(String(second.notes), /draft of its own/u);
+        // A date typed on it holds for what joins it too.
+        await w.edit(BILL, first.documentId, { due_date: '2030-01-31' });
+        const third = await o.billUpTo(three!, '100');
+        assert.equal(third.documentId, first.documentId);
+        assert.equal(await o.drafted(first.documentId), '4600.00');
+        await w.edit(BILL, first.documentId, { due_date: null });
+        await o.issue(first.documentId);
+        const [from, to] = [
+          await o.shown(BILL, first.documentId, 'document_date'),
+          await o.shown(BILL, first.documentId, 'due_date'),
+        ];
+        assert.equal((Date.parse(to!) - Date.parse(from!)) / 86_400_000, 14);
+      },
+    ),
+);
 
 test('the days of a job reach its sections', { timeout: 1_200_000 }, () =>
   withMakeWorld(
@@ -69,7 +118,7 @@ test('the days of a job reach its sections', { timeout: 1_200_000 }, () =>
       assert.notEqual(b!.documentId, a!.documentId);
       assert.match(
         String(b!.notes),
-        /has a draft of its own: what belongs together with it is due on another day/u,
+        /has a draft of its own: what belongs together with it has other days to pay/u,
       );
       assert.equal(await due(a!.documentId), 45);
       assert.equal(await due(b!.documentId), 14);

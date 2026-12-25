@@ -15,6 +15,7 @@ import {
   billing,
   CLIENT,
   INVOICE,
+  JOB,
   N,
   office,
   ORDER,
@@ -158,7 +159,7 @@ test('days to pay on an invoice', { timeout: 900_000 }, (t) =>
         assert.equal(done.due, '2026-07-18');
         assert.match(
           done.read.summary,
-          /Total CAD 1000\.00\. Due 2026-07-18: 45 days, as the Job says/u,
+          /Total CAD 1000\.00\..* Due 2026-07-18: 45 days, as the Job says/u,
         );
       });
 
@@ -243,7 +244,7 @@ test('days to pay on an invoice', { timeout: 900_000 }, (t) =>
           });
           assert.match(
             await refusal(o.review(invoice)),
-            /different days to pay: due 2026-07-03 and 2026-07-18\. Make a draft for each/u,
+            /different days to pay: due 2026-07-03 and 2026-07-18\. Type the one due date/u,
           );
           await o.collect(invoice);
           assert.deepEqual(await amounts(invoice), ['E']);
@@ -285,6 +286,56 @@ test('days to pay on an invoice', { timeout: 900_000 }, (t) =>
             await grants('NULL');
           }
           assert.equal(await o.due(invoice), '2026-06-17');
+        },
+      );
+
+      await t.test(
+        'a line of a record nobody asks says what the client says',
+        async () => {
+          const plain = await o.client('Plain', { days_to_pay: '14' });
+          const job = await o.job(plain, 'Order 95');
+          await o.order(plain, 'Goods', '2026-05-02', { rate: '400' }, job);
+          const hour = async (name: string) => {
+            const id = await w.create(
+              'custom_time_entry',
+              {
+                name,
+                currency: 'CAD',
+                hours: '6',
+                rate: '100',
+                worked_on: '2026-05-03',
+              },
+              { client: plain },
+            );
+            await w.move('custom_time_entry', id, 'approve');
+          };
+          await hour('Time 1');
+          const invoice = await o.invoice(plain, 'Mixed');
+          await o.collect(invoice);
+          assert.deepEqual(await amounts(invoice), ['Goods', 'Time 1']);
+          await w.edit(JOB, job, { days_to_pay: '45' });
+          await w.edit(INVOICE, invoice, { document_date: '2026-06-03' });
+          assert.match(
+            await refusal(o.review(invoice)),
+            /different days to pay: due 2026-06-17 and 2026-07-18\. Type the one due date/u,
+          );
+          await o.collect(invoice);
+          const [other, ...more] = await others(plain, invoice);
+          assert.deepEqual(more, []);
+          assert.equal((await amounts(invoice)).length, 1);
+          const onlyTime = (await amounts(invoice))[0] === 'Time 1';
+          const [time, goods] = onlyTime
+            ? [invoice, other!]
+            : [other!, invoice];
+          // Each later press joins the draft that fits, from either one.
+          await hour('Time 2');
+          await o.collect(goods);
+          await hour('Time 3');
+          await o.collect(goods);
+          assert.deepEqual(await others(plain, goods), [time]);
+          assert.deepEqual(await amounts(time), ['Time 1', 'Time 2', 'Time 3']);
+          assert.equal((await o.issue(time, '2026-06-03')).due, '2026-06-17');
+          assert.equal((await o.issue(goods, '2026-06-03')).due, '2026-07-18');
         },
       );
 
