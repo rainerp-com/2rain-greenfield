@@ -135,15 +135,23 @@ test('so many percent on top of a cost, or off it, rounded once to the cent', ()
 
 test('what the price would be now is said beside it, once', () => {
   const now = startingValueOf(rule('25'), { source: '135' });
-  const said = sinceThen('Cost 120.00 plus 25 %', now);
+  const said = sinceThen('Cost 120.00 plus 25 %', now, '150');
   assert.equal(
     said,
-    'Cost 120.00 plus 25 %. Since then: Cost 135.00 plus 25 %, which makes 168.75. Empty this field and save to take that',
+    'Cost 120.00 plus 25 %. Since then: Cost 135.00 plus 25 %, which makes 168.75, 18.75 more than here. Empty this field and save to take that',
   );
   assert.equal(notTypedOver(said), 'Cost 120.00 plus 25 %');
   assert.equal(
-    notTypedOver(sinceThen(typedOver({ value: '1', basis: 'x' }), now)),
+    notTypedOver(sinceThen(typedOver({ value: '1', basis: 'x' }), now, '1')),
     'x',
+  );
+  assert.match(
+    sinceThen('Cost 135.00 plus 20 %', { value: '132', basis: 'b' }, '144')!,
+    /which makes 132\.00, 12\.00 less than here/u,
+  );
+  assert.equal(
+    sinceThen('a', { value: null, basis: 'Nothing in “Cost”' }, '1'),
+    'a. Since then: Nothing in “Cost”',
   );
   assert.equal(keepSince('Cost 120.00 plus 25 %', said), said);
   assert.equal(keepSince('Cost', 'Cost'), 'Cost');

@@ -7054,7 +7054,7 @@ async function resolveStartingValues(
             throw error;
           });
           if (now && !sameStartingValue(now.value, current))
-            basis = sinceThen(basis, now);
+            basis = sinceThen(basis, now, current as StartingValue['value']);
           else if (now?.value != null) {
             // Typed in, or changed back: it is what the cost makes.
             basis = now.basis;

@@ -99,7 +99,7 @@ test('a price made of a cost on the line itself', { timeout: 1_200_000 }, (t) =>
         await edit(work, { cost: '135' });
         assert.equal(await amount(work, 'price'), '150.00');
         const told =
-          'Cost 120.00 plus 25 %. Since then: Cost 135.00 plus 25 %, which makes 168.75. Empty this field and save to take that';
+          'Cost 120.00 plus 25 %. Since then: Cost 135.00 plus 25 %, which makes 168.75, 18.75 more than here. Empty this field and save to take that';
         assert.equal(await note(work), told);
         // An edit of something else keeps what was said.
         await edit(work, { what: 'Grinding' });

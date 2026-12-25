@@ -251,6 +251,85 @@ export const costList: Step = {
     ],
   }),
 };
+/** MARKUP-1: what a cost is sold at is worked out: the owner's bands, 30 % up
+ * to 50.00 and 20 % above. Work another shop does costs what it was ordered
+ * at, and stands on the job from the order on. */
+const BANDS = 'custom_markups';
+const pricedCosts: readonly Step[] = [
+  {
+    name: 'A job has a list of other costs, and mark-ups',
+    draft: () =>
+      set([
+        recordType('Markups', [
+          { label: 'Name', type: 'text', required: true },
+          {
+            label: 'Cost up to',
+            type: 'money',
+            currency: { kind: 'fixed', code: 'CAD' },
+          },
+          { label: 'Percent', type: 'decimal', scale: 2 },
+        ]),
+        {
+          kind: 'addLineTable',
+          entity: entity(JOB),
+          label: 'Other costs',
+          fields: [
+            { label: 'Cost', type: 'text', required: true },
+            ...['Paid', 'Sold at'].map((label) => ({
+              label,
+              type: 'money',
+              currency: { kind: 'stored', fieldId: field(`${JOB}_currency`) },
+            })),
+            { label: 'Billed on', type: 'date' },
+          ],
+        },
+        link(entity(COST), 'Ordered as', entity(`${ORDER}_lines`), false),
+        link(entity(`${ORDER}_lines`), 'For the job', entity(JOB), false),
+      ]),
+  },
+  {
+    name: 'Ordered work costs what it was ordered at',
+    draft: () => ({
+      kind: 'declareStartingValue',
+      entity: entity(COST),
+      fieldId: field(`${COST}_paid`),
+      from: `${relation(`${COST}_ordered_as`)} ${field(`${ORDER}_lines_amount`)}`,
+    }),
+  },
+  {
+    name: 'A cost is sold with a mark-up',
+    draft: () => ({
+      kind: 'declareStartingValue',
+      entity: entity(COST),
+      fieldId: field(`${COST}_sold_at`),
+      from: `this ${field(`${COST}_paid`)}`,
+      markUp: [
+        entity(BANDS),
+        field(`${BANDS}_cost_up_to`),
+        field(`${BANDS}_percent`),
+      ].join(' '),
+    }),
+  },
+];
+const orderedCounts: Step = {
+  name: 'What is ordered for a job counts until its bill comes',
+  draft: () =>
+    set([
+      link(
+        entity(`${OUTSIDE}_lines`),
+        'Ordered as',
+        entity(`${ORDER}_lines`),
+        false,
+      ),
+      {
+        kind: 'declareOrderedCost',
+        entity: entity(JOB),
+        link: relation(`${ORDER}_lines_for_the_job`),
+        amountField: field(`${ORDER}_lines_amount`),
+        stages: [`${N}state.${ORDER}_open`],
+      },
+    ]),
+};
 export const billsOnComplete: Step = {
   name: 'One action completes and drafts the invoice',
   draft: (authored) =>
@@ -268,13 +347,17 @@ export const otherCosts: Step = {
     const offers = lineBillingTargets(authored).filter(
       (one) => one.source === entity(JOB) && one.document === entity(BILL),
     );
+    // What it is sold at, never what was paid for it.
+    const sold = offers.filter(
+      (one) => one.amount === field(`${COST}_sold_at`),
+    );
     assert.ok(
       offers.length,
       `no way to bill other costs: ${JSON.stringify(lineBillingTargets(authored).map((o) => [o.source, o.document]))}`,
     );
     const { member } = draftLineBilling(
       offers,
-      lineBillingKey(offers[0]!),
+      lineBillingKey((sold[0] ?? offers[0])!),
       'Bill costs',
       {},
       undefined,
@@ -317,13 +400,14 @@ const billsTime = KEPT.findIndex(({ name }) => name === 'Bill time');
 export const STOCK_JOB_STEPS: readonly Step[] = [
   ...KEPT.slice(0, billsTime),
   completed,
-  costList,
+  ...pricedCosts,
   otherCosts,
   ...KEPT.slice(billsTime).filter((step) => step !== completed),
   held,
   reason,
   tasks,
   outside,
+  orderedCounts,
   ...['Close anyway', 'Reopen'].map((action) =>
     guard(JOB, action, {
       kind: 'textGiven',

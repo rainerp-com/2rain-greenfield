@@ -217,14 +217,20 @@ const SINCE = '. Since then: ';
 export const sinceThen = (
   basis: string | null,
   now: StartingValue,
-): string | null =>
-  now.basis === null
-    ? basis
-    : `${basis ?? TYPED_ONLY}${SINCE}${now.basis}${
-        now.value === null
-          ? ''
-          : `, which makes ${money(now.value)}. Empty this field and save to take that`
-      }`;
+  /** What the field holds, which stays. */
+  current: Value,
+): string | null => {
+  if (now.basis === null) return basis;
+  const said = `${basis ?? TYPED_ONLY}${SINCE}${now.basis}`;
+  const [was, is] = [exact(current), exact(now.value)];
+  if (!was || !is) return said;
+  const scale = Math.max(was.scale, is.scale);
+  const at = (value: Exact) =>
+    value.coefficient * 10n ** BigInt(scale - value.scale);
+  const more = at(is) - at(was);
+  const by = money(canonicalDecimalText(more < 0n ? -more : more, scale));
+  return `${said}, which makes ${money(now.value)}, ${by} ${more < 0n ? 'less' : 'more'} than here. Empty this field and save to take that`;
+};
 /** What was said since, kept when neither the cost nor the price changed. */
 export const keepSince = (
   basis: string | null,
