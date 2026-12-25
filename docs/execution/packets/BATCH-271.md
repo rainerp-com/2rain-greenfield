@@ -8,7 +8,7 @@ Branch `packet/BATCH-271` from `packet/BATCH-270` `8622e48a0`; batch 270 merged 
 | Piece | Joined | Migration | For the owner |
 |---|---|---|---|
 | HIRE-FAULTS-2 | `5711e2739` (accepted `b0bc1da5c`; its six points after it change product code) | 0304 | A pump whose hand-over was taken back can go out again after the agreed end. The price form says how a month is counted. |
-| BUDGET-CHARTS-1 | `655c5cc96` (tests only after `067f2a9db`) | 0305 | A budget stands beside the income statement. A report of your own can show bars or a line. |
+| BUDGET-CHARTS-1 | `2cad60299` (tests only after `067f2a9db`) | 0305 | A budget stands beside the income statement. A report of your own can show bars or a line. |
 | SHOP-STOCK-1 | `82af8f99a` | 0306 | A pick list says what to take where. A lot can have an expiry date, and an expired one leaves only with a reason. |
 | LOOSE-ENDS-271 | `6db4dba73` (code `2f7b333ac`) | 0307 | No clock starts on a finished job. Time corrected on a closed job no longer blocks a merge of customers. |
 | SECTIONS-ONE-BILL-1 | `00d525434` | 0308 | The sections of one job are billed on one draft. A job shows one margin instead of three. |
@@ -27,6 +27,7 @@ Readers: 227 (budget, operation), 228 (chart, surface; monthly books, operation)
 
 - **MOVE-IN-1 with SHOP-STOCK-1:** `inventory-posting-service.ts`. Opening stock skips the day limit, and so the late sentence too. Opening stock is not one of WAITING-STOCK-1's arrivals.
 - **BOOKS-MONTH-1 with MOVE-IN-1:** both import a `MOST_BILLS` (50 each) into `surface-runtime.ts`, which merges and does not compile; MOVE-IN-1's is `MOST_OPENING_BILLS` there. With BUDGET-CHARTS-1: both took operation reader 227; the second is 228.
+- **Lists that every new table, part and button must be in:** SHOP-STOCK-1's four tables and the budget had no answer in `merge-points-at.test.ts` (an item followed by lot is never merged, so no date is lost), the buttons of BUDGET-CHARTS-1 and BOOKS-MONTH-1 none in `learn-tour.test.ts`; MOVE-IN-1's unit test reached the database helper and turned the lock of unit part 1 wrong.
 - **SHOP-STOCK-1 with the list of person questions:** `stock_part_person` was missing in `standing-authority.test.ts`; a robot is asked it now. Its three tables with a `principal_id` had no guard against a robot of their own; 0306 has it (the trigger of 0245). Control `b271-robot-behind-an-expired-yes`, red and restored here.
 
 ## Found early, on the try branch (nothing of it is joined)
@@ -57,6 +58,8 @@ New: all of `HIRE-FAULTS-2` (7), `BUDGET-CHARTS-1` (38), `SHOP-STOCK-1` (28), `L
 ## Open
 - **SHOP-STOCK-1 changed product code after its acceptance** (`b75889182`): the caller now names the operations that bring stock in, and the database no longer checks that they do. Not joined: the notes ask for a repair first.
 - The assistant's guide to labour cost (`declare-labour-cost.ts`) still says "Margin after labour".
+- **Red in the architecture suite until newer heads may be taken:** pages drawn outside the SurfaceRuntime (`daily-stock.ts`, repaired in SHOP-STOCK-1's `b75889182`; `opening-bills.ts`, repaired in MOVE-IN-1's `82c468991`), and 0306 names the inventory module's post action (repaired in `b75889182`).
+- **Red in this sandbox only** (no real Docker, user root): six of `repository-hygiene` and `test-lock-observability`.
 - Owed at the end: `part-pairs` and the database picture again (both are current for six pieces), the fresh-tenant picture, the shard map, the full gates.
 
 ## Test it yourself
