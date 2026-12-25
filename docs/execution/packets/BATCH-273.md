@@ -1,6 +1,6 @@
 # BATCH-273 — three accepted pieces and a small clean-up joined, their repairs, and their crossings with batches 271 and 272
 
-Status: BUILDING (all pieces joined; the quick checks and the last database files are running)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/BATCH-273` from `packet/BATCH-271` `081c3616a`; since 25 December its base is `packet/BATCH-272` (271 and 272 as one pull request), with `origin/main` `96d3ec037`. Integrator lane: no new feature. **Join review: ACCEPT at `6d108786d`** (`origin/claude/review-BATCH-273`); what came after it is listed below.
 
@@ -46,13 +46,10 @@ After the review: a direct delivery whose bill is void and "not to be billed aga
 - `PROOF-2` still asserted eight answers that these pieces and 271 put right (MAKE 23, 24 and 32, REPAIR S3, S26, S30, S35, S38). Its tests and its list follow.
 - Unit parts imported a helper of MONEY-ASKS-1 that can start a database; the lock test of the architecture suite would have been red in full CI. The design stands apart now (`money-asks-design.ts`).
 - The guard of change documents (`g16-linked-reads-s2`) did not know `held-worth.ts`: it takes the sentence of the action that issued a hold, no value of the document, and figures only for who may read them all. Named, with exactly that asserted.
-- Pins of customer B: since the kind "held money" stands before "step deadline", three digests moved; compared text by text, only the order differs. `line-host` lists readers 234 and 235.
+- Pins of customer B: since the kind "held money" stands before "step deadline", three digests moved; compared text by text, only the order differs. `line-host` lists readers 234 and 235; X9 counts four reads of an executor, as 271 does.
 - "Held money is a part of the price" was not in the list of parts tried in pairs. It is now (`owed.heldPrice`): 267 orders with every other part, none refused, no order changes the result.
 - With that kind the assistant's short list went over its 16,384 bytes. Four sentences are shorter, the limit stays. `still-to-come.ts` stands in the list of doors that may confirm (`link-set-later`): only the order line's own change, after the yes that named it, under the person's own rights.
-- `waiting-stock-booked` was red on batch 271 at `081c3616a`; 271 repaired it in the same way meanwhile.
 - `linked-paper-signed` was red in its own words: whoever may not read a printed list is refused by the database already ("unavailable"), before the paper is asked. The case has both now: the list withheld, and one figure withheld ("shows something you may not see").
-- `new-change-kind` looks for the kind that comes last; the unit test X9 counts the reads of an executor, four since batch 271.
-- Two stock controls named text that settles several lines now, two older hold controls named a call with one operand more: repaired, all four for GitHub.
 
 ## Shards, pictures, lists
 553 shards in three jobs of 185, 184 and 184 after one packing at the end. Schema picture made with `--locale=C.utf8`: it holds the two pieces' objects more and lost nothing; the overload of `attest_booking_approval` with `released uuid` stands first. The page golden changed by the script lines of PAPERS-LINKED-1 only. Customer B: her release and the approver's text did not move; the offers, the assistant's words and its schemas did, by the new choice and the two blocks.
@@ -64,12 +61,20 @@ Only `validate` ran here: 7,727 entries in 614 lists name live text. Not one was
 - **Repaired for restated text:** CUSTOM-RESERVATION-SOURCE-1 `hold-relief-applied`, `hold-put-back-held-again`; TAKEN-LINE-1 `added-part-not-held`; APPROVAL-COMPOSES-1 `approval-composes-decline-releases`, `approval-composes-approved-holds-again`; BUILDER-VOID-FORM-1 `builder-void-form-input`.
 - **Re-pointed to 0323:** BILL-TAKEN-1 (5: `taken-not-more-than-out`, `taken-returned-then-shipped-again`, `taken-billed-other-way`, `taken-credit-void-after-billing`, `taken-credits-voided-in-turn`), EVERY-LINKED-1 (5: `el-one-share-by-two-buttons`, `el-whole-beside-share`, `el-above-the-caps`, `el-two-currencies`, `el-two-customers`), MANY-MAKERS-1 `mm-line-on-two-types`. **To 0324:** MADE-PLAN-1 `mt-open-in-database`, BUDGET-CHARTS-1 `chart-closed-in-the-database`, BATCH-271 `b271-waiting-lines-open-for-staff`, BATCH-266 `batch-266-shares-closed-for-staff`, BATCH-268 `batch-268-prepared-closed-for-staff` and `batch-268-corrections-closed-for-staff`, DOCS-1 (3 `generated-pdf-*`: company-brand-source-revocation, child-set-completeness, retained-field-classification), SIGNED-MOVE-1 (5 `signed-move-*`: void-counts, any-revision, any-lines, any-company, any-slot), DOC-GRANTS-1 (2 `owner-documents-*`: listed-fields-only, links-only-when-declared), X14-CUSTOMER-LINKS-S1 `x14-field-disclosure`.
 
-@@GATES@@
-
 ## Limits, filed by the review
 - Goods that arrived while a decline waited lie free. When it ends by Cancel, a line that waits elsewhere gets them only at the next arrival; before the approved move, another job's saved line can take of them.
-- A cancelled section still counts in what a deposit is compared with (2,400.00 + 1,500.00 + a cancelled 700.00 reads 4,600.00); an archived one does not. A warning only.
-- Void and "Bill it again" on one waived bill at the same moment lock in opposite order: at worst the database ends one of the two, and one is refused anyway.
-- Two arrival rows of one line that are not merged could keep more free than the line needs until the next arrival. No wrong stock figure.
-- From TAKEN-LINE-1: a line added in an unmarked stage while others are held locks its stock late; a deadlock is possible, retried once, no wrong quantity.
+- A cancelled section still counts in what a deposit is compared with (2,400.00 + 1,500.00 + a cancelled 700.00 reads 4,600.00); an archived one does not. A warning only. Void and "Bill it again" on one waived bill at the same moment lock in opposite order: at worst the database ends one of the two, and one is refused anyway.
+- Two arrival rows of one line that are not merged could keep more free than the line needs until the next arrival; no wrong stock figure. From TAKEN-LINE-1: a line added in an unmarked stage while others are held locks its stock late; a deadlock is possible, retried once, no wrong quantity.
 - A line made by a button whose income runs over months has no test with "do not bill it again"; the months case uses a typed line, for which that answer is refused in words.
+
+## Gates (sandbox: PostgreSQL 16, Node 22.22.2, Chromium; last code `d977a47d0`)
+- **Types** and production build types 0 errors, **ESLint** whole tree 0, **Prettier** 800 changed files, `regen-shared --check`, `validate`, boundaries (1,744 files), app release, release lineage, `git diff --check`: clean. **Database picture:** 324 migrations, no difference.
+- **Unit** 480 files, 6,788 tests, none red on its last run: parts 0 to 5 are 1,008 / 1,462 / 1,092 / 1,038 / 1,030 / 1,158. `language-coverage-recursion` 5, `language-conformance-ledger` 24 and `compile-perf-combined` 5 ran out of memory or time beside other runs and are green alone. Parts 0 to 3 and 5 ran before the last commit; what it touches ran again.
+- **Integration** 480: 478 green, 2 skipped. **Compiler** 247: 244 green, 1 skipped, 2 want an idle machine and are green alone (7 of 7). **Architecture** 455: 449 green; six need a real Docker or a user that is not root: the three "matrix pre-lock guard ..." / "matrix refuses to start when a recent planted container remains ...", "matrix lock and legacy-process waits fail busy at their bounded deadline", "the matrix refuses to run when it cannot record its lease", "the wrapper refuses when it cannot record its own lease".
+- **PostgreSQL** 70 files, 463 tests, each green on its last run, on the joined tree of its hour: all six `batch-273-*`, `batch-271-*` (5) and `batch-272-joined`, `-direct`, `-sections`; the files of the three pieces, `waiting-stock*`, `billed-*`, `hold*`, `part-for-record-*`, `signed-move`, `merge-running-time`, `proof2-*`, `owner-clicks-` contract-deposit, deposit, distribution and prepaid-costs.
+- **Not verified:** the full run on GitHub and every control above; a real Docker and a user that is not root (the six architecture tests); the page budget, red with 272; the PostgreSQL files not named; the real sign-in; a real model.
+
+## Test it yourself
+1. Job, line of 5 bolts with 2 in stock, open it: "2 here and held", 3 still to order. Lower the line to 3: nothing is lost; cancel another job that holds some: they go to the line that waits.
+2. Bill 40 % of a job, void that invoice and say the work is not billed again. Bill the rest. On the void one press "Bill it again": it is refused and names the later invoice. Void that one, press again: the 40 % is due.
+3. Customize, Document templates, Job: choose sections and their total, generate the paper, change a price of a section: the customer can no longer sign the old paper.
