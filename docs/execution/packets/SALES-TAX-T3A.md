@@ -1,6 +1,6 @@
 # SALES-TAX-T3A — sales tax on an owner's own invoices and on their credits
 
-Status: BUILDING (code final and accepted; controls and gates running on the last tree)
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pending full
 Branch `packet/SALES-TAX-T3A` from `packet/SALES-TAX-T1`, with `packet/PREPAID-SPREAD-1` efab57ea4 merged for the race test. Critical: money. Accepted at e7852ad3b (`claude/review-SALES-TAX-T3A`); what came after it (a7186aba8 to 05256431e) is the review's own points, tests and controls. Every rate, name and number is invented (tax A 10 %, tax B 4 %). Closed in the real sign-in.
 
@@ -25,8 +25,11 @@ Branch `packet/SALES-TAX-T3A` from `packet/SALES-TAX-T1`, with `packet/PREPAID-S
 
 ## Migration, reader, locks
 - `0296_document_tax_credits.sql`; the join gives it its number. New columns on the tax evidence; `document_tax_printed` rides on the right to read the document. No role, permission, ledger role or account kind.
-- Reader 219 here, 224 at the join: an older server refuses a release whose credits bear tax.
+- Reader 220 here (219 is PREPAID-SPREAD-1's), 224 at the join: an older server refuses a release whose credits bear tax.
 - Order of locks: the customer, the invoice, its tax row, its months, the books. A void against a credit, both orders, and two credits, on a taxed invoice over time: one waits, no deadlock (`sales-tax-races`).
+
+## Question for the orchestrator (nothing waits for it)
+The brief says that a charge or button without a code takes the code of its kind of line. Which code that is, is T4a's table. Here a person names it for each charge or button; without one the line is drafted blank and stops at Issue. T4a can fill the one place that is read, `taxCode` of the charge or button.
 
 ## Limits
 - **The digest of a price rule changes when its charge gets a tax code.** Presses made before are then not recognised as presses of this rule. In one narrow case (a daily price removed later beside a fee billed in advance, no time line yet) Generate charges refuses where it went on before. It can refuse, never bill twice.
@@ -40,4 +43,25 @@ Branch `packet/SALES-TAX-T3A` from `packet/SALES-TAX-T1`, with `packet/PREPAID-S
 - The review is right: "Total CAD 336.00 ... It lowers what HI-000001 owes by CAD 336.00, from CAD 1120.00" (with tax 383.04, from 1276.80).
 - Confirm Issue answers 422: "Operation refused. The provider refused this operation for a reason this application cannot yet present in plain language", `OPERATION_REFUSED`, `MODULE_PROVIDER_FAILURE`.
 - Nothing is booked: the credit stays a draft without a number, the invoice still owes 1,120.00 (1,276.80). Announced, not silent.
+- Cause, read from the hidden error on main: at Issue the draft is reckoned again. That reads the record's charges (`reviewChargeBinding`, `billing-generate.ts:1006`) while another step of the same joined press is still open, and `join` (`record-writer-transaction.ts:233`) refuses: "Record writer children must run in order". Issue by itself joins nothing, so it goes through.
 - The way round: issue the credit, then use it on the invoice, as two operations. Both work; the tests do it so.
+
+## Controls (`test/evidence/SALES-TAX-T3A.expected-red.json`)
+20, all run red for their named reason and restored here on 05256431e, the last code and tests: `t3a-credit-rounded-alone`, `t3a-credit-below-zero`, `t3a-credit-at-todays-rate`, `t3a-credit-of-an-exempt-line`, `t3a-credit-counts-a-voided-one`, `t3a-own-tax-not-counted`, `t3a-given-tax-not-counted`, `t3a-tax-read-by-a-stranger`, `t3a-credit-after-a-rollback`, `t3a-typed-code-drafted-away`, `t3a-named-code-changed`, `t3a-lines-in-order-of-ids`, `t3a-blank-code-issued`, `t3a-old-bill-not-voided`, `t3a-printed-by-the-release`, `t3a-room-without-tax`, `t3a-room-forgets-given-tax`, `t3a-credit-currency`, `t3a-taxed-less-untaxed`, `t3a-corrected-tax-not-seen`.
+Older controls, red and restored after both merges: every one this packet or T1 re-pointed (7 `ledger-put-*`, 6 of CREDIT-PART-1, 4 of G12-S2-TAXED-POST, 2 of G12-S3-PAYABLES, `g12-balanced`, `invoice-words-sentence-on-the-page`, `mtb-reviewed-account-swapped`, `return-credit-over-the-invoice`), all 38 of SALES-TAX-T1, 12 of TAX-2 and 36 of TAX-EVIDENCE-1-s1, and `prepaid-credit-takes-rows-first`. The product code under them did not change after 09c93dd83.
+
+## Gates (sandbox PostgreSQL 16, Node 22.22.2, 25 December, on 05256431e)
+- PostgreSQL, all green: `sales-tax-live`, `-form`, `-amounts`, `-credit-parts`, `-returned`, `-corrected` (each as the restored run of its controls), `-ahead` 1, `-races` 4.
+- 46 PostgreSQL files beside it, all green, among them `tax-settings` 22, `tax-catalog` 44, `document-tax` 14, `document-tax-issue` 14, `ledger-recognition` 26, `prepaid-costs` 16, the `credit-invoice-*`, `return-credit*`, `credit-ahead-*`, `open-item-*` and `billing-*` files that name what changed, `migrations` 10, `tenant-isolation` 2, `engine-grants-explicit` 6. `tax-catalog` and `migrations` need the database in bytes order, as GitHub has it.
+- 30 more unit files, `customization-upgrade` 120 and all six shares of `part-pairs`, green; `check:schema` (296), boundaries, `check:app-release`, green.
+- Unit, compiler and architecture files the packet touches (15 files): 333 passed, 1 red only here: "matrix lock and legacy-process waits" needs a real `docker ps`.
+- Typecheck, eslint and prettier on touched files, `regen-shared --check`, `expected-red validate` 6878.
+
+## Not verified
+The full suites, a real browser, a real model, and the joined tree with BATCH-269. After the merges only the architecture files the packet touches ran; before them all did, and only those that need Docker or a user that is not root were red.
+
+## Test it yourself
+In a checkout with PostgreSQL: `node --import tsx --test test/postgres/sales-tax-form.test.ts` (4 minutes). It goes through Customize over HTTP. By hand only once the tax page (T2) is joined, because tax codes, the tax number and the tax accounts are entered there:
+1. Customize, "Sales tax on ..." your invoice type; type a code beside each charge; read both sentences; approve.
+2. Make an invoice with three lines of 33.33 and leave one code blank: Issue names that line. Type the code: 113.99.
+3. Print it: Tax A 10.00, Tax B 4.00. Credit one line: 37.99.
