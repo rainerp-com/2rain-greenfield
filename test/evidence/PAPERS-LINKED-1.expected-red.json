@@ -262,7 +262,7 @@
         {
           "file": "test/postgres/linked-paper-signed.test.ts",
           "name": "the estimate link answers the same paper",
-          "expected": "1"
+          "expected": "a yes to a loaded delivery"
         }
       ]
     },

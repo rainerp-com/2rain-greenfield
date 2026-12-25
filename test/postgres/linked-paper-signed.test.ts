@@ -537,7 +537,11 @@ test(
         assert.ok(
           documentPdfText(rows[0]!.bytes).includes('Agreed total: 4,570.00'),
         );
-        assert.equal(await approve(good), 1);
+        assert.equal(
+          await approve(good).catch(() => 0),
+          1,
+          'a yes to a loaded delivery',
+        );
         assert.notEqual(await stage(hire.record), quoted);
       });
     });
