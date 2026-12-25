@@ -9,7 +9,7 @@ import test from 'node:test';
 
 import { CreditAgainChoiceNeeded } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { CREDIT, withCredits } from '../helpers/credit-frees-world.js';
-import { BILL, JOB } from '../helpers/money-asks-world.js';
+import { BILL, formsOf, JOB } from '../helpers/money-asks-world.js';
 
 const RENT = [['Three days', '270.00']] as const;
 
@@ -209,6 +209,55 @@ test('a whole credit gives back what it credits', { timeout: 900_000 }, (t) =>
           );
           assert.equal(rows.length, 1, 'the work stands on two bills');
         }
+      },
+    );
+
+    await t.test(
+      'the page asks before the yes, and tells it afterwards',
+      async () => {
+        const { job, bill, lines } = await billed('On its page', [
+          ...RENT,
+          ['Delivery', '40.00'],
+        ]);
+        const credit = await c.draft(bill, { [lines['270.00']!]: '270.00' });
+        const page = await w.visit(w.urlOf(CREDIT, credit));
+        const issue = formsOf(page.html).find((one) =>
+          one.operationId?.endsWith(`${CREDIT}_action_issue`),
+        );
+        assert.ok(issue, 'no Issue on the page');
+        const asked = await w.visit(w.urlOf(CREDIT, credit), issue);
+        assert.equal(asked.status, 200, asked.text);
+        assert.match(asked.text, /Nothing is issued yet\./u);
+        assert.match(asked.text, /Three days\s*CAD 270\.00/u);
+        assert.doesNotMatch(asked.text, /Delivery|typed by hand/u);
+        assert.match(asked.text, /Bill it again.+Do not bill it again/u);
+        assert.doesNotMatch(asked.html, /confirmationGrant/u);
+        const review = await w.goOn(CREDIT, credit, asked.html, {
+          voidAgain: 'bill',
+        });
+        assert.match(review.text, /becomes due to be billed again/u);
+        assert.match(review.text, /Three days\s*CAD 270\.00/u);
+        const done = await w.goOn(CREDIT, credit, review.html);
+        assert.match(done.text, /Issue complete/u);
+        assert.deepEqual((await c.pressed(job.id))?.amounts, ['270.00']);
+        assert.match(
+          await w.page(CREDIT, credit),
+          /Billed again\s*What this credit takes back whole, one line, became due to be billed again on/u,
+        );
+        // A part: no question, and the page says that nothing is freed.
+        const part = await billed('Part on its page');
+        const small = await c.draft(part.bill, {
+          [part.lines['270.00']!]: '60.00',
+        });
+        const own = await w.visit(w.urlOf(CREDIT, small));
+        const said = await w.visit(
+          w.urlOf(CREDIT, small),
+          formsOf(own.html).find((one) =>
+            one.operationId?.endsWith(`${CREDIT}_action_issue`),
+          )!,
+        );
+        assert.match(said.text, /Only a credit of all of a line can say/u);
+        assert.match(said.html, /confirmationGrant/u);
       },
     );
 

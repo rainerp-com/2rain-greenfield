@@ -256,6 +256,7 @@ import {
   type ListSending,
   type SendingState,
 } from './document-send.js';
+import type { VoidDue } from '../../../packages/postgres-provider/src/open-item-voids.js';
 import {
   VOID_AGAIN_FIELD,
   VOID_REASON_FIELD,
@@ -652,6 +653,7 @@ import {
   parsePinnedOperationCatalog,
   requiresIssueReview,
   CashAccountChoiceNeeded,
+  CreditAgainChoiceNeeded,
   SpreadEndChoiceNeeded,
   type CashAccountChoice,
   type SpreadCost,
@@ -733,6 +735,7 @@ import {
   type SurfaceRelationPickerState,
   formFieldLabels,
   renderStillToCome,
+  creditFreedPanel,
   heldAbovePanel,
   letGoPanel,
   voidDueHtml,
@@ -5994,6 +5997,11 @@ async function itemVoidPanels(
       .heldAbove(view, company, record)
       .then(heldAbovePanel)
       .catch(() => heldAbovePanel(undefined));
+  if (own?.item.credits)
+    html += await read
+      .freed(view, company, record.recordId)
+      .then(creditFreedPanel)
+      .catch(() => '');
   const letGo = await read.letGo(view, company, record).catch(() => undefined);
   return (
     html +
@@ -11961,7 +11969,21 @@ async function submitSurfaceRuntimeIntentInContext(
           submission[CASH_ACCOUNT_FIELD] || undefined,
           true,
           submission[SPREAD_END_FIELD] || undefined,
+          creditAgainOf(submission) ?? 'ask',
         );
+      // CREDIT-FREES-1: the lines that become due, as the void shows them.
+      const dueLines = (
+        review.input.arguments as { readonly dueLines?: readonly string[] }
+      ).dueLines;
+      const freed = dueLines
+        ? await dueOfCredit(
+            view,
+            gateways,
+            operation.operationId,
+            company ?? '',
+            dueLines,
+          )
+        : null;
       const credit = await creditUse(
         view,
         gateways,
@@ -11994,6 +12016,10 @@ async function submitSurfaceRuntimeIntentInContext(
           ...(submission[SPREAD_END_FIELD]
             ? { [SPREAD_END_FIELD]: submission[SPREAD_END_FIELD] }
             : {}),
+          // And the answer about what a credit takes back whole.
+          ...(creditAgainOf(submission)
+            ? { [VOID_AGAIN_FIELD]: creditAgainOf(submission)! }
+            : {}),
         },
         grant,
         requestUrl,
@@ -12007,8 +12033,32 @@ async function submitSurfaceRuntimeIntentInContext(
         ]
           .filter(Boolean)
           .join(' ') || undefined,
+        freed ? voidDueHtml(freed) : '',
       );
     } catch (error) {
+      // CREDIT-FREES-1: the question a void asks too, before any yes.
+      if (error instanceof CreditAgainChoiceNeeded)
+        return renderVoidQuestion(
+          selection.selected,
+          operation,
+          submission,
+          requestUrl,
+          voidQuestionHtml({
+            due: await dueOfCredit(
+              view,
+              gateways,
+              operation.operationId,
+              company ?? '',
+              error.lineIds,
+              error.invoiceId,
+            ),
+            reason: '',
+            again: null,
+            problem: null,
+            credit: true,
+          }),
+          'Nothing is issued yet.',
+        );
       // MONEY-TO-BANK-1: several cash accounts could take this. The person
       // picks one; the review then names it before anything is posted.
       if (error instanceof CashAccountChoiceNeeded)
@@ -14970,6 +15020,36 @@ function operationInput(
           ? { [FIGURES_SEEN]: submission[FIGURES_SEEN] }
           : {}),
       };
+}
+
+/** CREDIT-FREES-1: the posted answer at a credit; null: not answered yet. */
+const creditAgainOf = (submission: SurfaceRuntimeSubmission) => {
+  const said = submission[VOID_AGAIN_FIELD];
+  return said === 'bill' || said === 'notBilled' ? said : null;
+};
+
+/** CREDIT-FREES-1: these lines of the invoice a credit names, with their words
+ * and amounts, under the person's own right to read them. */
+async function dueOfCredit(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  operationId: string,
+  company: string,
+  lineIds: readonly string[],
+  invoiceId?: string,
+): Promise<VoidDue> {
+  const unread = { status: 'notShown' as const };
+  const own = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).find((one) => one.operationId === operationId);
+  const binding = own && 'openItem' in own ? own.openItem : undefined;
+  const credits = isOpenItemIssue(binding) ? binding.item.credits : undefined;
+  if (!credits || !gateways.itemVoids) return unread;
+  const due = await gateways.itemVoids
+    .due(view, credits.invoice.entityId, company, invoiceId ?? null, lineIds)
+    .catch(() => unread);
+  // Never "nothing": the question is asked all the same.
+  return due.status === 'none' ? unread : due;
 }
 
 /** MONEY-ASKS-1: the posted answer of a void, or null: not answered yet. */
@@ -18636,6 +18716,7 @@ function renderVoidQuestion(
   submission: SurfaceRuntimeSubmission,
   requestUrl: string,
   question: string,
+  nothing = 'Nothing is voided yet.',
 ): SurfaceRuntimeResponse {
   const at = new URL(requestUrl, 'http://surface-runtime.local');
   const action = escapeHtml(`${at.pathname}${at.search}`);
@@ -18656,7 +18737,7 @@ function renderVoidQuestion(
     .join('');
   const label = escapeHtml(operation.label);
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${label} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-void-question><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${label}</h1><p>Nothing is voided yet.</p><form method="post" action="${action}">${preserved}${question}<button class="primary-action" type="submit">Continue</button><a class="secondary-action" href="${action}">Back to record</a></form></main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${label} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-void-question><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>${label}</h1><p>${nothing}</p><form method="post" action="${action}">${preserved}${question}<button class="primary-action" type="submit">Continue</button><a class="secondary-action" href="${action}">Back to record</a></form></main></body></html>`,
     statusCode: 200,
   });
 }

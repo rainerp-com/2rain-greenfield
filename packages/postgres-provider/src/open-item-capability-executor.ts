@@ -1455,6 +1455,10 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           binding.bindingVersion === 'openItem.void/v1'
         )
           await this.#post(client, request, prepared, grant);
+        // CREDIT-FREES-1: after the entry, whose review counted these lines as
+        // billed.
+        if (isOpenItemIssue(binding) && prepared.arguments.again === 'bill')
+          await this.#creditFrees(client, request, prepared, grant, told);
         for (const move of netMoves(moves)) {
           // MOVE-IN-1: a bill of the old system is no news: what waits for
           // such a document to become Open does not start for it.
@@ -3649,7 +3653,6 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     client: PoolClient,
     request: Execution,
     prepared: Prepared,
-    binding: OpenItemIssueBinding,
     grant: string,
     told: ReadonlySet<string>,
   ): Promise<void> {
@@ -3929,8 +3932,6 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         if (credit) return refused(credit);
         throw error;
       });
-    if (prepared.arguments.again === 'bill')
-      await this.#creditFrees(client, request, prepared, binding, grant, told);
     // STEPS-2: the turn of its series first, which a list takes before it posts.
     await lockIssueNumbers(client, request.context, prepared.company, [
       binding.item.number.sequenceId,

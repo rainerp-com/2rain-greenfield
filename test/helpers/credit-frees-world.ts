@@ -37,6 +37,51 @@ export const CREDITS: Step = {
 };
 export const CREDIT_STEPS: readonly Step[] = [...MONEY_STEPS, CREDITS];
 
+/** Issue of a credit of this type, with what a person answers. */
+export function answering(
+  runtime: MoneyWorld['runtime'],
+  type: string,
+  company = COMPANY,
+) {
+  const operationId = `${N}operation.${type}_action_issue`;
+  const review = (credit: string, answer: Answer) =>
+    runtime.entry.run(MANAGER, (view) =>
+      runtime.operationGateway.prepareIssueConfirmation(
+        view,
+        operationId,
+        credit,
+        company,
+        undefined,
+        undefined,
+        true,
+        undefined,
+        answer,
+      ),
+    );
+  const confirm = (reviewed: Awaited<ReturnType<typeof review>>) =>
+    runtime.entry.run(MANAGER, (view) =>
+      runtime.operationGateway.invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          operationId,
+          input: reviewed.review.input,
+          confirmationGrant: reviewed.grant,
+          idempotencyKey: randomUUID(),
+        },
+        runtime.operationMediation.issueInvocation(view, 'UI'),
+      ),
+    );
+  /** The credit issued with this answer; its review's words. */
+  const issued = async (credit: string, answer: Answer) => {
+    const reviewed = await review(credit, answer);
+    const done = await confirm(reviewed);
+    assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+    return reviewed.review.summary;
+  };
+  return { review, confirm, issued };
+}
+
 export function crediting(w: MoneyWorld) {
   const day = new Date().toLocaleDateString('en-CA', { timeZone: ZONE });
   /** A draft credit: so much of these lines of a bill, in their order. */
@@ -58,41 +103,7 @@ export function crediting(w: MoneyWorld) {
       );
     return credit;
   };
-  const review = (credit: string, answer: Answer) =>
-    w.runtime.entry.run(MANAGER, (view) =>
-      w.runtime.operationGateway.prepareIssueConfirmation(
-        view,
-        `${N}operation.${CREDIT}_action_issue`,
-        credit,
-        COMPANY,
-        undefined,
-        undefined,
-        true,
-        undefined,
-        answer,
-      ),
-    );
-  const confirm = (reviewed: Awaited<ReturnType<typeof review>>) =>
-    w.runtime.entry.run(MANAGER, (view) =>
-      w.runtime.operationGateway.invoke(
-        view,
-        {
-          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-          operationId: `${N}operation.${CREDIT}_action_issue`,
-          input: reviewed.review.input,
-          confirmationGrant: reviewed.grant,
-          idempotencyKey: randomUUID(),
-        },
-        w.runtime.operationMediation.issueInvocation(view, 'UI'),
-      ),
-    );
-  /** The credit issued with this answer; its review's words. */
-  const issued = async (credit: string, answer: Answer) => {
-    const reviewed = await review(credit, answer);
-    const done = await confirm(reviewed);
-    assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
-    return reviewed.review.summary;
-  };
+  const { review, confirm, issued } = answering(w.runtime, CREDIT);
   /** The lines of a bill by amount, as "182.00". */
   const lines = async (bill: string) =>
     Object.fromEntries(
