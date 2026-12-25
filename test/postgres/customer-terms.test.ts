@@ -261,8 +261,34 @@ test('days to pay on an invoice', { timeout: 900_000 }, (t) =>
         },
       );
 
+      await t.test(
+        'who may not read the client is told the date, not who said it',
+        async () => {
+          const invoice = await o.bill(await o.job(mills, 'Order 90'));
+          await w.edit(INVOICE, invoice, { document_date: '2026-06-03' });
+          const grants = (to: string) =>
+            w.pool.query(
+              `UPDATE platform.current_policy_permission_grants SET revoked_at=${to} WHERE permission_id=$1`,
+              [`${N}permission.${CLIENT}_read`],
+            );
+          assert.ok((await grants('clock_timestamp()')).rowCount);
+          try {
+            const read = await o.review(invoice);
+            assert.match(
+              read.summary,
+              /Due 2026-06-17, by the days that were agreed\./u,
+            );
+            assert.doesNotMatch(read.summary, /14 days/u);
+            await o.confirm(read);
+          } finally {
+            await grants('NULL');
+          }
+          assert.equal(await o.due(invoice), '2026-06-17');
+        },
+      );
+
       await t.test('who owes us counts from the stored date', async () => {
-        // Sums by age on 20 June: Mills is 3 days late, the other one not yet.
+        // Sums by age on 20 June: two of Mills are 3 days late, the other one not yet.
         const page = async (day: string) =>
           words(
             await (
@@ -281,7 +307,7 @@ test('days to pay on an invoice', { timeout: 900_000 }, (t) =>
           / Other 100\.00 0\.00 0\.00/u,
           shown.slice(900, 2600),
         );
-        assert.match(shown, / Mills [\d,]+\.00 100\.00 0\.00/u);
+        assert.match(shown, / Mills [\d,]+\.00 200\.00 0\.00/u);
       });
     },
   ),

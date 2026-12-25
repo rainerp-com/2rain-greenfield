@@ -2,33 +2,63 @@
 
 Status: BUILDING
 CI tier: pending full
-Branch `packet/CUSTOMER-TERMS-1` from `packet/BATCH-272` f55ba1a51. Critical by content: money (when a bill is late). No migration, permission, role, ledger role, account or tax rule.
+Branch `packet/CUSTOMER-TERMS-1` from `packet/BATCH-272` f55ba1a51. Critical by content: money (when a bill is late). No migration, permission, role, ledger role, account or tax rule. Operation reader 235 (the join renumbers).
 
-## Look first: what can be set up today
-- **There:** a date an invoice or bill is due from (`dueDateFieldId`), which "Who owes us", the ageing, statements, the payment run, reminders and the Late page all read from the bill itself. A number that starts from the customer or a set amount ("It starts as"). A date worked out as another date plus a number of days.
-- **Missing, the link:** a bill made by a button is written by the open-item core (`writeSuppliedDraft`), which neither fills starting values nor works out dates; and Issue writes number, figures and stage, never a due date. So the days reach a bill only when a person edits the draft, they are those of that moment, and never those of the order it was made from.
-- **Missing besides:** "the last day of the next month" cannot be said; nothing looks at the days when one draft takes several orders.
+## Look first: what could be set up before
+- **There:** a date an invoice or bill is due from (`dueDateFieldId`), which "Who owes us", the ageing, statements, the payment run, reminders and the Late page read from the bill itself (the cash flow statement is made from the books and uses none). A number that starts from the customer ("It starts as"), and a date worked out from another one.
+- **Missing, the link:** neither reached a bill. "It starts as" is refused on an invoice made from what is billed (the first "today" test); a button's draft is a plain insert that fills in nothing; Issue wrote number, figures and stage, never a due date.
+- **Missing besides:** "the last day of the next month" could not be said; nobody looked at the days when one draft takes several orders.
+- The ready-made customer has a list "Payment terms" (Net 30 by default). It serves the ready-made orders only and is not read here; the approver and the review say so.
 
-## Design
-**Words in Customize: "When it is due"**, on an invoice or bill the owner built (debit side, with a document date):
-- "The company's days to pay (a number)", or "or on the last day of the next month". One of the two, always.
-- "On the customer the days stand in": a whole-number field, or the field “Days to pay”, made if it is not there.
-- "Also agreed on (asked before the customer)": the record types its buttons bill, and the ones it links to; each with a whole-number field or a new “Days to pay”.
-- Beside each such number stands a yes/no “Due at the end of the next month”. Taking it off again: "Take it off instead"; stored dates stay.
+## What a person gets
+**Customize, "When it is due"**, on an invoice or bill the owner built: the company's days, or the last day of the next month; the field on the customer (or supplier) the days stand in; and the records that are asked before him: what the bill is made from, what that belongs to by one link (the order of a delivery, the job of a section), or what the bill links to. Fields that are not there are made: “Days to pay”, “Due at the end of the next month”, “Due date”. The approver reads the whole order of asking.
 
-**The one order of asking:** the date typed on the draft itself; else the order; else the customer (a bill to pay: the supplier); else the company. Empty is not zero: 0 is due the same day. A number and the yes/no together are refused by name, never one of them taken.
+**One order of asking:** the date typed on the draft; else the billed record; else the one it belongs to; else what the bill links to; else the customer; else the company. Empty is no answer, 0 is the same day, both filled in is refused by name.
 
-**Stored:** `openItems[].dueTerms` (the company's answer, the customer's two fields, each order type with how it is found and its two fields), copied onto the Issue binding only. New operation reader rung; without the block every byte is as before. The bill stores only its own due date.
+**At Issue** the date is worked out from the document date, said in the review with who said it, bound by the yes, and stored. Days changed between reading and yes: refused, read again. Issued, it never moves. A list of steps and its approver read the same date, whether it has passed, and "What changed: the due date".
 
-**When:** at Issue, from the document date, in Issue's own transaction, into the bill's due date. The review says the date and who said it, and the date is an argument of the confirmation: changed days between reading and yes are refused, read again. After Issue the bill is not editable, so nothing moves it. No row of a customer or order is locked, so ADR-0094 point 9 is not touched.
+**Several orders on one draft:** Collect keeps here what agrees with the first line and makes one more draft for each other answer, with everything typed on this one but its due date; pressed again it joins the draft that fits. A section joins its job's draft only when both say the same. A draft whose records differ is not issued: a draft for each, or one date typed on it.
 
-**Which order:** the records whose claims stand on the bill's lines (`open_item_supplied_of`, `open_item_supplied_fences`), and the links the owner named. Several with one answer: that answer. With different ones: Issue refuses and names the dates; the way out is a date typed on the draft, or a draft for each.
+## Figures the tests hold (document date 3 June 2026)
+| Who says it | Due |
+| --- | --- |
+| nobody: the company, 30 days | 3 July |
+| Mills, 14 days; changed to 60 on 10 June | 17 June, and it stays |
+| order 77 of Mills, 45 days, billed itself; or by two deliveries, 400.00 and 600.00 | 18 July |
+| a draft read with 14 days, confirmed after the change to 60 | refused; read again 9 August for 10 June |
+| end of the next month; the same from 31 January | 31 July; 28 February (29 in 2028) |
+| 0 days; 14 days and the end of the month both | 3 June; refused by name |
+| Collect: A and C 14 days, B and D of an order with 45 | two drafts, 17 June and 18 July; E of that order joins the second |
+| three sections of a job with 45 days, one of them with 14 of its own | two drafts, 45 and 14 days |
+| a supplier with 14 days, another with none; an old bill brought in | 14 and 30 days; its own date |
 
-**Several orders of one customer:** "Collect" keeps on this draft the records that agree with its first one and makes one more draft for every other answer, with the same period, name and date, and says so. A section joins the draft of its job (SECTIONS-ONE-BILL-1) only when both say the same. A date typed on the draft stands for all of it.
+## How
+`canonical-model/due-terms.ts` is the rule (pure); `openItems[].dueTerms` the declaration, copied onto the Issue binding only; `postgres-provider/due-terms.ts` finds who is asked: the claims of the live lines (`open_item_supplied_of`, `_fences`), the one link up, the bill's links. Read under the module role, in the bill's company. It locks no customer and no order, so ADR-0094 point 9 is not touched. The date is an argument of Issue (`dueDate`), required where a type has the part and refused where it has none.
 
-**Doors:** Issue by page, list step, approval, assistant (one executor); issue-and-apply of a named credit; Collect; Bill in shares. Generate, Bill and Bill time make a draft for one record and need nothing. Opening bills keep their own typed due date.
+## Rights and what is closed
+No permission is added. A person who may issue but may not read the customer's days is never refused for it: the review says the date, "by the days that were agreed", not who said it. Where the due date is hidden from them it says so and names none. The change kind waits for its own review in the real sign-in (`STAFF_KINDS_AFTER_OWN_REVIEW`); an application without it keeps its bytes.
 
-**Refused:** a credit note or money received ("has no due date of its own"); a due date something else already works out; a type without a document date; days that are no whole number from 0 to 3650.
+## Reviews
+Design read, REVISE at 69326ce4f, three points, all built: the order one link up; the list and its approver; what was typed goes along to the other drafts. Of "To mind" all are done.
 
-**Left out:** interest, early-payment discount, how often is billed, credit limit, sending; days per legal company in one application (the company's answer is one for the application); an order found through a third record.
-**Real sign-in:** the change kind is on the list that waits for its own review.
+## Controls (`test/evidence/CUSTOMER-TERMS-1.expected-red.json`)
+@@CONTROLS@@
+
+## Gates (Node 22.22.2, PostgreSQL 16 in the sandbox)
+@@GATES@@
+
+## Left out, one line each
+- Interest, a discount for early payment, how often is billed, the credit limit, sending.
+- One answer of the company for every legal company in one application; say it on each customer where they differ.
+- An order two links up; a second link up from one billed type (the form refuses it: which one is asked would not be clear).
+- A field that must be different on each invoice stays empty on Collect's other drafts; where it must also be filled in, the press is refused in words.
+
+## Filed
+- `starting-value-offers.ts` offers a yes/no that starts from another record and then adds its "looked up" field with a type that does not exist (`boolean` for `yesNo`): read in the code while building, not run here, not repaired.
+- `staff-kind-fields.json` missed `dueDateField=new` of open bills (red on the base); added, one word.
+
+## Test it yourself
+1. Customize, "When it is due": your invoice, 30 days, tick the order. Approve, go live.
+2. On a customer type 14 in “Days to pay”, on one of his orders 45. Bill both, date them 3 June, press Issue: 17 June and 18 July, each with who said it.
+3. Change the customer to 60: the issued ones stay. Untick nothing; tick “Due at the end of the next month” beside the 60: Issue names the two answers.
+4. Collect two of his orders on one invoice: two drafts, and the page says which is which.
