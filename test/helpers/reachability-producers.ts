@@ -512,6 +512,7 @@ export const reachabilityProducers = [
     'test/unit/day-clock.test.ts',
     'test/unit/company-budget.test.ts',
     'test/unit/whole-shops-amounts.test.ts',
+    'test/unit/direct-delivery.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

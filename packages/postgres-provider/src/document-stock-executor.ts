@@ -8,6 +8,7 @@ import { itemMergedSentence } from './inventory-posting-error.js';
 import { stockInBooks } from './record-merge-carry.js';
 import { mergedInto } from './record-merge-state.js';
 import {
+  afterItsArrival,
   readStockCosts,
   stockCostUnseen,
 } from './document-stock-cost-inputs.js';
@@ -111,8 +112,23 @@ export class DocumentStockExecutor {
     private readonly storage: StorageTargetPayloadV1,
     private readonly storageHash: string,
   ) {}
-  #binding(def: RegisteredCapabilityOperationDefinition) {
-    return documentStockBinding(this.storage, def);
+  #binding(
+    def: RegisteredCapabilityOperationDefinition,
+    view: Preparation['view'],
+  ): DocumentStockBinding {
+    const binding = documentStockBinding(this.storage, def);
+    if (binding.block.effect !== 'issue') return binding;
+    // DROP-SHIP-1: a slip's line can name the arrival its goods came with.
+    const link = frozenLineStockBindings(
+      view.projections.operation.payload,
+    ).find(({ binding: b }) => b.slip.issueOperation === def.operationId)
+      ?.binding.host.orderedOn?.direct?.arrivalLine;
+    const column = this.storage.relations.find(
+      ({ relationId }) => relationId === link,
+    )?.relationColumn.physicalName;
+    return column === undefined
+      ? binding
+      : { ...binding, deliveredWith: column };
   }
   async #discover(
     request: ReadRequest,
@@ -281,7 +297,22 @@ export class DocumentStockExecutor {
       entity.entityId,
       recordId,
     );
-    const recordedAt = this.service.currentInstant();
+    const sendsBack = binding.block.effect === 'sendBack';
+    const recordedAt =
+      sendsBack || image.lines.some((l) => l.deliveredWith)
+        ? await withRecordWrite(this.service.pool, request.context, (client) =>
+            withModuleRuntimeRole(client, () =>
+              afterItsArrival(
+                client,
+                this.storage,
+                request.context,
+                image.lines,
+                sendsBack,
+                this.service.currentInstant(),
+              ),
+            ),
+          )
+        : this.service.currentInstant();
     const proposed = image.lines.map((l) => ({
       id: l.id,
       item: l.itemId,
@@ -338,7 +369,7 @@ export class DocumentStockExecutor {
   async prepareIssueReview(
     request: IssueReviewRequest,
   ): Promise<OperationReview> {
-    const binding = this.#binding(request.definition);
+    const binding = this.#binding(request.definition, request.view);
     const { image: found, header } = await this.#discover(
       request,
       binding,
@@ -678,7 +709,7 @@ export class DocumentStockExecutor {
     };
   }
   async prepareAuthorization(request: Preparation): Promise<Authorization> {
-    const binding = this.#binding(request.definition);
+    const binding = this.#binding(request.definition, request.view);
     const v = request.input;
     if (
       !object(v) ||

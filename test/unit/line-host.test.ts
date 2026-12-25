@@ -261,6 +261,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     COMPANY_BUDGET_OPERATION_READER,
     REPORT_CHART_SURFACE_READER,
     MONTHLY_BOOKS_OPERATION_READER,
+    // DROP-SHIP-1.
+    229,
   ];
   const highest = [
     SURFACE_READER_RUNGS,

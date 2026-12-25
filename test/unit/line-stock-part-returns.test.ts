@@ -163,6 +163,7 @@ const line = (quantity: string) => ({
   lineUnit: null,
   limit: null,
   stocked: true,
+  direct: false,
   quantity,
 });
 const slip = (returnedQuantity: string, notAgain?: string) => ({

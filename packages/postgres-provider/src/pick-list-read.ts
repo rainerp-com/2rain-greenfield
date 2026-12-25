@@ -552,6 +552,8 @@ export function pickListRead(pool: Pool, queries: SemanticQueryGateway) {
             itemId: l.item,
             stocked: l.stocked,
             quantity: l.quantity,
+            // DROP-SHIP-1: goods the supplier delivers are on no shelf.
+            direct: l.direct,
           })),
           slips.filter((s) => s.slipState === 'taken'),
         );

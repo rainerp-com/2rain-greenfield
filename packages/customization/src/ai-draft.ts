@@ -406,6 +406,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
                   ({ recordType, label }) => ({ recordType, label }),
                 ),
               }),
+              ...(offer.direct?.state === 'offered' && {
+                direct: offer.direct.choices.map(({ address, label }) => ({
+                  address,
+                  label,
+                })),
+              }),
               ...(offer.goodsBack?.state === 'offered' && {
                 goodsBack: 'offered',
               }),
@@ -1541,6 +1547,7 @@ function recordAdditionChoices(
         offer.returnCredit,
         offer.orderedOn,
         offer.invoice,
+        offer.direct,
         offer.goodsBack,
         offer.finishedGoods,
       ].some((box) => box?.state === 'offered')
@@ -3217,7 +3224,7 @@ const CHANGE_SET_SELECTION_READERS: Readonly<
       .safeParse(selection);
     if (!request.success)
       return invalid(
-        'selection: use only kind, target, timeEntries, recordCost, partReturns, returnCredit, orderedOn, goodsBack, finishedGoods and invoice, as described.',
+        'selection: use only kind, target, timeEntries, recordCost, partReturns, returnCredit, orderedOn, direct, goodsBack, finishedGoods and invoice, as described.',
       );
     const { kind: _kind, target, ...boxes } = request.data;
     void _kind;

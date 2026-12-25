@@ -1,0 +1,330 @@
+{
+  "version": 1,
+  "packet": "DROP-SHIP-1",
+  "entries": [
+    {
+      "name": "direct-at-the-average",
+      "file": "packages/postgres-provider/src/document-stock-cost.ts",
+      "claim": "Delivered goods leave at the cents they came at: at the average, 2 bought at 80.00 beside 5 at 50.00 would cost the customer’s record 117.14 and leave 42.86 of them on the shelf goods.",
+      "original": "    if (came !== undefined) {",
+      "replacement": "    if (came !== undefined && !came) {",
+      "test": {
+        "files": ["test/unit/direct-delivery.test.ts"],
+        "namePattern": "^DROP-SHIP-1: delivered goods leave at the cents they came at, not at the average$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/direct-delivery.test.ts",
+          "name": "DROP-SHIP-1: delivered goods leave at the cents they came at, not at the average",
+          "expected": "-11714"
+        }
+      ]
+    },
+    {
+      "name": "direct-line-from-the-shelf",
+      "file": "packages/canonical-model/src/line-stock.ts",
+      "claim": "A line that the supplier delivers is never to take: were it, opening the record would hold the shelf goods of somebody else for it and Take would send them out as well.",
+      "original": "kind: line.direct ? 'toDeliver' : 'toTake',",
+      "replacement": "kind: line.direct && !line.stocked ? 'toDeliver' : 'toTake',",
+      "test": {
+        "files": ["test/unit/direct-delivery.test.ts"],
+        "namePattern": "^DROP-SHIP-1: such a line is never to take, and counts what was delivered$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/direct-delivery.test.ts",
+          "name": "DROP-SHIP-1: such a line is never to take, and counts what was delivered",
+          "expected": "toTake"
+        }
+      ]
+    },
+    {
+      "name": "direct-more-than-needed",
+      "file": "packages/postgres-provider/src/direct-delivery.ts",
+      "claim": "No more is delivered than the customer’s line still needs: 3 for a line of 2 would be sent and billed.",
+      "original": "    if (comes > needs)\n",
+      "replacement": "    if (comes > needs && !bound)\n",
+      "test": {
+        "files": ["test/postgres/direct-delivery-doors.test.ts"],
+        "namePattern": "^DROP-SHIP-1: every way to goods that go straight to the customer$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/direct-delivery-doors.test.ts",
+          "name": "refused in words, and nothing is written",
+          "expected": "still needs 2, not 3"
+        }
+      ]
+    },
+    {
+      "name": "direct-for-a-cancelled-record",
+      "file": "packages/postgres-provider/src/direct-delivery.ts",
+      "claim": "Nothing is delivered for a record that is cancelled: its cost would land on it unseen.",
+      "original": "  if (\n    !(await recordStandsAt(",
+      "replacement": "  if (\n    !bound &&\n    !(await recordStandsAt(",
+      "test": {
+        "files": ["test/postgres/direct-delivery-doors.test.ts"],
+        "namePattern": "^DROP-SHIP-1: every way to goods that go straight to the customer$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/direct-delivery-doors.test.ts",
+          "name": "refused in words, and nothing is written",
+          "expected": "is cancelled or archived, so nothing can be delivered for it"
+        }
+      ]
+    },
+    {
+      "name": "direct-order-two-addresses",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "An order that delivers has one address: with a line for another customer on it, that customer’s goods go to the wrong door.",
+      "original": "  if (mixed) throw",
+      "replacement": "  if (mixed && !ordering) throw",
+      "test": {
+        "files": ["test/postgres/direct-delivery-doors.test.ts"],
+        "namePattern": "^DROP-SHIP-1: every way to goods that go straight to the customer$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/direct-delivery-doors.test.ts",
+          "name": "one order, one address",
+          "expected": "another record"
+        }
+      ]
+    },
+    {
+      "name": "direct-mark-changed-under-order",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "The mark stays while an order brings the line: changed underneath, the arrival would go to the shelf though the supplier took it to the customer, or the other way round.",
+      "original": "  if (kept) throw",
+      "replacement": "  if (kept && ordering === null) throw",
+      "test": {
+        "files": ["test/postgres/direct-delivery-doors.test.ts"],
+        "namePattern": "^DROP-SHIP-1: every way to goods that go straight to the customer$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/direct-delivery-doors.test.ts",
+          "name": "a mark that is set lets the hold go",
+          "expected": "on an order that has not come yet"
+        }
+      ]
+    },
+    {
+      "name": "direct-half-a-press",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "claim": "A receipt of such goods that names no second half is refused: carried out alone it would put on the shelf what the customer has.",
+      "original": "      if (\n        await this.#pairedPress(view, definition.operationId, recordId, company)\n      )\n",
+      "replacement": "      if (\n        (await this.#pairedPress(view, definition.operationId, recordId, company)) &&\n        !given\n      )\n",
+      "test": {
+        "files": ["test/postgres/direct-delivery-doors.test.ts"],
+        "namePattern": "^DROP-SHIP-1: every way to goods that go straight to the customer$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/direct-delivery-doors.test.ts",
+          "name": "what changed since it was read is not carried out",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "direct-shown-without-right",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "claim": "Who may receive and not take delivers nothing and is told nothing of the customer’s record.",
+      "original": "    if (found && !named)\n",
+      "replacement": "    if (found && !named && !others.length)\n",
+      "test": {
+        "files": ["test/postgres/direct-delivery-doors.test.ts"],
+        "namePattern": "^DROP-SHIP-1: every way to goods that go straight to the customer$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/direct-delivery-doors.test.ts",
+          "name": "who may receive and not take delivers nothing",
+          "expected": "a delivery is shown to who may not take"
+        }
+      ]
+    },
+    {
+      "name": "direct-undo-of-a-part",
+      "file": "packages/postgres-provider/src/direct-delivery.ts",
+      "claim": "The undo takes back all of it: for one of two, the slip would come back whole and one unit would stand on the shelf that the customer still has.",
+      "original": "        (s) => back.get(s.arrival_line) !== decimalUnits(s.quantity),\n",
+      "replacement": "        (s) => back.get(s.arrival_line) === undefined,\n",
+      "test": {
+        "files": ["test/postgres/direct-delivery-doors.test.ts"],
+        "namePattern": "^DROP-SHIP-1: every way to goods that go straight to the customer$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/direct-delivery-doors.test.ts",
+          "name": "taken back whole; brought back to the shelf",
+          "expected": "takes all of it back"
+        }
+      ]
+    },
+    {
+      "name": "direct-undo-under-a-bill",
+      "file": "packages/postgres-provider/src/direct-delivery.ts",
+      "claim": "A delivery that is billed is not taken back in one step: the supplier’s bill, or the customer’s invoice, would stand for goods that never came.",
+      "original": "    if (billed)\n",
+      "replacement": "    if (billed && !billed)\n",
+      "test": {
+        "files": ["test/postgres/direct-delivery-money.test.ts"],
+        "namePattern": "^DROP-SHIP-1: cost and delivery are one act, at the cost it came at$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/direct-delivery-money.test.ts",
+          "name": "DROP-SHIP-1: cost and delivery are one act, at the cost it came at",
+          "expected": "bill for these goods is issued"
+        }
+      ]
+    },
+    {
+      "name": "direct-database-cost",
+      "file": "packages/postgres-provider/src/document-stock-cost.ts",
+      "claim": "The database itself refuses delivered goods at any other cost than they came at, also when the server worked it out wrong.",
+      "original": "    if (came !== undefined) {",
+      "replacement": "    if (came !== undefined && !came) {",
+      "test": {
+        "files": ["test/postgres/direct-delivery-money.test.ts"],
+        "namePattern": "^DROP-SHIP-1: cost and delivery are one act, at the cost it came at$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/direct-delivery-money.test.ts",
+          "name": "DROP-SHIP-1: cost and delivery are one act, at the cost it came at",
+          "expected": "leave at exactly what they came at"
+        }
+      ]
+    },
+    {
+      "name": "direct-undo-under-an-invoice",
+      "file": "db/migrations/0311_direct_delivery.sql",
+      "claim": "A delivery that the customer was billed for is not taken back in one step: the invoice would stand for goods the customer does not have.",
+      "original": "    THEN RETURN 'customer'; END IF;",
+      "replacement": "    THEN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/direct-delivery-money.test.ts"],
+        "namePattern": "^DROP-SHIP-1: cost and delivery are one act, at the cost it came at$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/direct-delivery-money.test.ts",
+          "name": "DROP-SHIP-1: cost and delivery are one act, at the cost it came at",
+          "expected": "An issued invoice bills these goods to the customer of Job 1"
+        }
+      ]
+    },
+    {
+      "name": "direct-freight-on-the-shelf",
+      "file": "db/migrations/0311_direct_delivery.sql",
+      "claim": "Freight of a delivery is the customer’s record’s alone: by the average, 10.00 of 12.00 would lie on 5 goods it was never paid for.",
+      "original": "CASE WHEN m.movement_id=ANY(mine) THEN stays[own] ELSE",
+      "replacement": "CASE WHEN false THEN stays[own] ELSE",
+      "test": {
+        "files": ["test/postgres/direct-delivery-freight.test.ts"],
+        "namePattern": "^DROP-SHIP-1: a cost added later follows the goods it was paid for$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/direct-delivery-freight.test.ts",
+          "name": "the freight of a delivery is the customer’s record’s alone",
+          "expected": "the freight of a delivery lies on the shelf"
+        }
+      ]
+    },
+    {
+      "name": "direct-pays-other-freight",
+      "file": "db/migrations/0311_direct_delivery.sql",
+      "claim": "A delivery pays nothing of the freight of other goods: by the average, 2.00 of the shelf’s 12.00 would go to the customer’s record.",
+      "original": "    ELSIF m.movement_id=ANY(straight) AND m.movement_id<>ALL(mine) THEN NULL;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/direct-delivery-freight.test.ts"],
+        "namePattern": "^DROP-SHIP-1: a cost added later follows the goods it was paid for$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/direct-delivery-freight.test.ts",
+          "name": "the freight of the shelf stays on the shelf",
+          "expected": "a delivery pays for the freight of other goods"
+        }
+      ]
+    },
+    {
+      "name": "direct-blocks-freight-undo",
+      "file": "db/migrations/0311_direct_delivery.sql",
+      "claim": "Freight on the shelf can be undone after a delivery that took none of it.",
+      "original": "        AND jsonb_path_exists(g.reviewed,'$.lines[*].deliveredWith')) THEN 0\n",
+      "replacement": "        AND jsonb_path_exists(g.reviewed,'$.lines[*].deliveredWith')) THEN m.quantity_delta\n",
+      "test": {
+        "files": ["test/postgres/direct-delivery-freight.test.ts"],
+        "namePattern": "^DROP-SHIP-1: a cost added later follows the goods it was paid for$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/direct-delivery-freight.test.ts",
+          "name": "the freight of the shelf stays on the shelf",
+          "expected": "stockCost.stockLeftSince"
+        }
+      ]
+    },
+    {
+      "name": "direct-need-told-without-right",
+      "file": "packages/postgres-provider/src/direct-delivery.ts",
+      "claim": "What the customer’s record still needs is not told to who may receive and not take.",
+      "original": "    if (!named) return withheld('deliver', company);\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/direct-delivery-doors.test.ts"],
+        "namePattern": "^DROP-SHIP-1: every way to goods that go straight to the customer$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/direct-delivery-doors.test.ts",
+          "name": "who may receive and not take delivers nothing",
+          "expected": "what the job still needs is told"
+        }
+      ]
+    },
+    {
+      "name": "direct-same-press-answered",
+      "file": "packages/postgres-provider/src/direct-delivery.ts",
+      "claim": "The same press at the same moment is answered with what the first one did: an error would make somebody enter it again.",
+      "original": "  // The same press at the same moment waited here for the other one.\n  if (await answered()) return 'done';\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/direct-delivery-doors.test.ts"],
+        "namePattern": "^DROP-SHIP-1: every way to goods that go straight to the customer$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/direct-delivery-doors.test.ts",
+          "name": "the same press twice at one moment is answered twice, done once",
+          "expected": "'succeeded'"
+        }
+      ]
+    },
+    {
+      "name": "direct-closed-called-over",
+      "file": "packages/postgres-provider/src/ordered-for-read.ts",
+      "claim": "The page tells nobody to take a line off that its receipt accepts: the goods would then be counted on a shelf they never reached.",
+      "original": "      fact.direct\n        ? cancelledStates(",
+      "replacement": "      fact.direct && !fact.direct\n        ? cancelledStates(",
+      "test": {
+        "files": ["test/postgres/direct-delivery-money.test.ts"],
+        "namePattern": "^DROP-SHIP-1: cost and delivery are one act, at the cost it came at$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/direct-delivery-money.test.ts",
+          "name": "DROP-SHIP-1: cost and delivery are one act, at the cost it came at",
+          "expected": "kind: 'over'"
+        }
+      ]
+    }
+  ]
+}

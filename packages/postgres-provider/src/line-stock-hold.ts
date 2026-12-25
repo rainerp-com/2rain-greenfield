@@ -63,6 +63,7 @@ import { stockSettlementRead } from '../../canonical-model/src/item-flow.js';
 import {
   cameOnOrderLineSql,
   LineStockStorage,
+  lineDeliveredSql,
   lineStockMachines,
   slipLineBackSql,
   type LineStockMachines,
@@ -237,6 +238,8 @@ export interface HoldLine {
   readonly number: string;
   readonly item: string | null;
   readonly stocked: boolean;
+  /** DROP-SHIP-1: the supplier delivers it: no shelf and no hold is asked. */
+  readonly direct: boolean;
   readonly quantity: string | null;
   readonly location: string | null;
   readonly unit: string | null;
@@ -321,6 +324,7 @@ export async function readLinesOf(
     number: string;
     item: string | null;
     stocked: boolean;
+    direct: boolean;
     quantity: string | null;
     location: string | null;
     unit: string | null;
@@ -335,6 +339,7 @@ export async function readLinesOf(
             i.${itemColumn(names.name)}::text AS name,
             l.${storage.relation(line, binding.host.item)}::text AS item,
             COALESCE(i.${itemColumn(names.policy)} = $3, false) AS stocked,
+            ${lineDeliveredSql(storage, binding, 'l')} AS direct,
             trim_scale(l.${storage.column(line, binding.host.quantity)})::text AS quantity,
             ${lineLocation} AS location,
             ${unit} AS unit,
@@ -363,6 +368,7 @@ export async function readLinesOf(
     number: r.number,
     item: r.item,
     stocked: r.stocked,
+    direct: r.direct,
     quantity: r.quantity,
     location: r.location,
     unit: r.unit,
@@ -1215,6 +1221,7 @@ export async function applyLineStockHold(
         lineNumber: Number(l.number),
         itemId: l.item,
         stocked: l.stocked,
+        direct: l.direct,
         quantity: l.quantity,
       })),
       slipLines.filter((s) => s.slipState === 'taken'),
@@ -1385,17 +1392,18 @@ export async function lineStockRecordHolds(
 }
 
 /** Whether the live record is at one of `states` now. */
-async function recordStandsAt(
+export async function recordStandsAt(
   client: PoolClient,
   target: StorageTargetPayloadV1,
   catalog: unknown,
   binding: LineStockBinding,
   company: string,
   hostId: string,
-  states: readonly string[],
+  states: readonly string[] | ((state: string) => boolean),
 ): Promise<boolean> {
   const field = stateFieldOf(catalog, binding);
-  if (!states.length || field === undefined) return false;
+  if ((typeof states !== 'function' && !states.length) || field === undefined)
+    return false;
   const storage = new LineStockStorage(target);
   const host = storage.entity(binding.host.entity);
   const found = await client.query<{ state: string | null }>(
@@ -1405,7 +1413,10 @@ async function recordStandsAt(
         AND ${storage.archived(host)} IS NULL`,
     [hostId, company],
   );
-  return states.includes(String(found.rows[0]?.state));
+  const state = String(found.rows[0]?.state);
+  return typeof states === 'function'
+    ? found.rows.length > 0 && states(state)
+    : states.includes(state);
 }
 
 /**
@@ -1819,6 +1830,7 @@ export async function planLineStockSentBack(
         lineNumber: Number(l.number),
         itemId: l.item,
         stocked: l.stocked,
+        direct: l.direct,
         quantity: l.quantity,
       })),
       (
@@ -2110,6 +2122,7 @@ export async function settleArrivedHolds(
               lineNumber: Number(line.number),
               itemId: line.item,
               stocked: line.stocked,
+              direct: line.direct,
               quantity: line.quantity,
             },
           ],
@@ -2180,6 +2193,7 @@ async function applyPutBackHold(
       lineNumber: Number(l.number),
       itemId: l.item,
       stocked: l.stocked,
+      direct: l.direct,
       quantity: l.quantity,
     })),
     slipLines.filter((sl) => sl.slipState === 'taken'),

@@ -2417,6 +2417,7 @@ const additionControls = [
   'previewAddPartReturns',
   'previewAddReturnCredit',
   'previewAddOrderedOn',
+  'previewAddDirect',
   'previewAddGoodsBack',
   'previewAddGoodsAgain',
   'previewAddFinished',
@@ -2755,7 +2756,16 @@ function previewAdditions(
       !CanonicalIdSchema.safeParse(orderedOn).success)
   )
     return null;
+  // DROP-SHIP-1: the field with the address; alone in its change.
+  const direct = form.previewAddDirect;
+  if (
+    direct !== undefined &&
+    (!direct.includes(':field.') ||
+      !CanonicalIdSchema.safeParse(direct).success)
+  )
+    return null;
   const boxes = {
+    ...(direct && { direct: { address: direct } }),
     ...(form.previewAddTime && { timeEntries: true as const }),
     ...(form.previewAddCost && { recordCost: true as const }),
     ...(form.previewAddPartReturns && { partReturns: true as const }),
