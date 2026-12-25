@@ -101,9 +101,11 @@ import {
   type LineStockFigures,
   type SlipStockFigures,
 } from '../../../packages/canonical-model/src/line-stock.js';
-import type {
-  OrderPurposes,
-  RecordSupply,
+import {
+  heldInPartSentence,
+  type HeldInPart,
+  type OrderPurposes,
+  type RecordSupply,
 } from '../../../packages/canonical-model/src/ordered-for.js';
 import {
   count,
@@ -656,6 +658,7 @@ export type SurfaceDataRenderState =
       readonly lineOf?: LineRecord;
       /** PART-FOR-JOB-1: ordered for this record; what this order is for. */
       readonly supply?: RecordSupply;
+      readonly heldInPart?: readonly HeldInPart[];
       readonly purposes?: OrderPurposes;
       /** SIGNIN-CARE-1: the reversal of this journal, still to post. */
       readonly journalReversal?: JournalReversalPanel;
@@ -6427,6 +6430,16 @@ export function renderSupply(context: SurfaceComponentContext): string {
   }</section>`;
 }
 
+/** TAKEN-LINE-1: what a line still needs and nobody holds for it. */
+export const renderHeldInPart = (
+  lines: readonly HeldInPart[] | undefined,
+): string =>
+  lines?.length
+    ? `<section class="panel" data-held-in-part><h2>Held for this record</h2>${lines
+        .map((line) => `<p>${escapeHtml(heldInPartSentence(line))}</p>`)
+        .join('')}</section>`
+    : '';
+
 /** SIGNIN-CARE-1: the reversal this journal named, still to be posted, and
  * from its day the press that reviews it. */
 function renderJournalReversal(context: SurfaceComponentContext): string {
@@ -7096,6 +7109,7 @@ function renderSections(context: SurfaceComponentContext): string {
         ) +
         renderReturnCredit(context) +
         renderSupply(context) +
+        renderHeldInPart(context.data.heldInPart) +
         renderHasNow(context) +
         renderPurposes(context) +
         renderSlipPosition(context.data.slipPosition) +

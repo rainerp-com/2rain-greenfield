@@ -2952,7 +2952,10 @@ async function renderSurfaceRuntimeWithDataInContext(
           !url.searchParams.has('print')
         ) {
           const page = data.records[0]!;
-          const [supply, purposes] = await Promise.all([
+          const [heldInPart, supply, purposes] = await Promise.all([
+            gateways.orderedFor
+              .heldInPart(view, compositionScope, page)
+              .catch(() => []),
             gateways.orderedFor
               .forRecord(view, compositionScope, page)
               .catch(() => null),
@@ -2962,6 +2965,7 @@ async function renderSurfaceRuntimeWithDataInContext(
           ]);
           data = {
             ...data,
+            ...(heldInPart.length && { heldInPart }),
             ...(supply && {
               supply: await supplyForPerson(
                 view,

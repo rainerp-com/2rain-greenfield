@@ -28,6 +28,7 @@ import {
   stillNeeded,
   stillToOrder,
   type ExtraOrdered,
+  type HeldInPart,
   type OfferedOrderLine,
   type OrderedAtEnd,
   type OrderLinePurpose,
@@ -59,7 +60,12 @@ import {
   lineStockHoldIdentityKey,
   lineStockHoldLetsGo,
 } from './line-stock-hold.js';
-import { LineStockStorage } from './line-stock-guard.js';
+import { heldInPart } from './held-in-part.js';
+import {
+  cameOnOrderLineSql,
+  LineStockStorage,
+  type SupplyRead,
+} from './line-stock-guard.js';
 import { extraAsked, extraKey, type ExtraAsked } from './ordered-for-asked.js';
 import {
   comingBeside,
@@ -416,6 +422,21 @@ export function orderedForRead(
   };
 
   return {
+    /** TAKEN-LINE-1: the lines of a record that hold less than they need. */
+    heldInPart: (
+      view: RequestRuntimeView,
+      company: string,
+      record: RecordKey,
+    ): Promise<readonly HeldInPart[]> =>
+      heldInPart(
+        pool,
+        () => storageOf(pool, view),
+        (queryIds) => mayRead(view, company, queryIds),
+        view,
+        company,
+        record,
+      ),
+
     /** The record's own page; null when nothing can be ordered for it. */
     async forRecord(
       view: RequestRuntimeView,
@@ -516,23 +537,41 @@ export function orderedForRead(
         const at = new LineStockStorage(storage);
         const line = at.entity(order.lineEntityId);
         const header = at.entity(order.entityId);
+        const values: unknown[] = [
+          coming.map(({ orderLineId }) => orderLineId),
+          company,
+        ];
+        // What its receipts brought, whatever went back of it afterwards.
+        const { sentBack, takenBack, ...receipt } = order.receipt ?? {};
+        void [sentBack, takenBack];
+        const brought = order.receipt
+          ? `${cameOnOrderLineSql(
+              at,
+              receipt as SupplyRead,
+              `l.${at.id(line)}`,
+              '$2::uuid',
+              (value) => `$${String(values.push(value))}`,
+            )} > 0`
+          : 'false';
         const { rows } = await client.query<{
           id: string;
           number: string;
           revision: number;
           state: string;
+          receipted: boolean;
         }>(
           `SELECT l.${at.id(line)}::text AS id,
                   l.${at.column(line, fieldOf(order.lineEntityId, 'line_number'))}::text AS number,
                   l.${at.revision(line)}::int AS revision,
-                  o.${at.column(header, order.stateField)}::text AS state
+                  o.${at.column(header, order.stateField)}::text AS state,
+                  ${brought} AS receipted
              FROM ${at.table(line)} l
              JOIN ${at.table(header)} o
                ON o.${at.id(header)} = l.${at.relation(line, order.parent)}
               AND o.${at.company(header)} = l.${at.company(line)}
             WHERE l.${at.id(line)} = ANY($1::uuid[])
               AND l.${at.company(line)} = $2::uuid`,
-          [coming.map(({ orderLineId }) => orderLineId), company],
+          values,
         );
         const byId = new Map(rows.map((row) => [row.id, row]));
         return coming.map((fact) => {
@@ -544,6 +583,7 @@ export function orderedForRead(
             ...fact,
             orderLineNumber: Number(row.number),
             revision: row.revision,
+            receipted: row.receipted,
             closedTo:
               way === null
                 ? null

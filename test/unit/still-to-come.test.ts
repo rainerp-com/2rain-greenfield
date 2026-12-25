@@ -6,7 +6,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { renderStillToCome } from '../../apps/web/src/component-registry.js';
+import {
+  renderHeldInPart,
+  renderStillToCome,
+} from '../../apps/web/src/component-registry.js';
 import {
   STILL_TO_COME,
   STILL_TO_COME_SEEN,
@@ -14,7 +17,11 @@ import {
   takeOffOrders,
 } from '../../apps/web/src/still-to-come.js';
 import { endsOrderedFor } from '../../packages/canonical-model/src/line-stock.js';
-import type { OrderedAtEnd } from '../../packages/canonical-model/src/ordered-for.js';
+import {
+  heldInPartSentence,
+  stillToComeSentence,
+  type OrderedAtEnd,
+} from '../../packages/canonical-model/src/ordered-for.js';
 import {
   PROJECTION_FAMILY_IDS,
   type StorageTargetPayloadV1,
@@ -64,6 +71,7 @@ const line = (more: Partial<Line> = {}): Line => ({
   received: '3',
   coming: '2',
   revision: 4,
+  receipted: more.received !== '0',
   closedTo: null,
   ...more,
 });
@@ -114,7 +122,7 @@ test('the question keeps what comes unless the person says otherwise', async () 
   );
   assert.equal(
     question?.choice?.off,
-    'Take it off the order: PO-1, line 2 goes from 5 EA to 3 EA; PO-2, line 2 is removed.',
+    'Take it off the order: PO-1, line 2 goes from 5 EA to 3 EA, what is here of it; PO-2, line 2 is removed.',
   );
   assert.equal(question.choice.typed, null);
   assert.match(
@@ -164,7 +172,44 @@ test('an order that cannot be changed says why and offers nothing', async () => 
   assert.deepEqual(without.writes, []);
 });
 
-test('only what was read is taken off, down to what came', async () => {
+test('a line with a confirmed receipt is never offered for removal, also when all of it went back', async () => {
+  // Ordered 5, 3 came, 3 went back: nothing is here, and the receipt stands.
+  const back = person([line({ received: '0', coming: '5', receipted: true })]);
+  assert.deepEqual(
+    await stillToComeQuestion(view, back.gateways, move),
+    {
+      choice: null,
+      stays: [
+        'PO-1, line 2 stays on the order: what came on it went back, and its receipt stands. Change it on the order.',
+      ],
+    },
+    'an order line with a receipt is offered for removal',
+  );
+  await takeOffOrders(view, back.gateways, move, off('l1~5'));
+  assert.deepEqual(back.writes, []);
+});
+
+test('the sentence above the offer to take it off does not say that it stays whatever is chosen', () => {
+  assert.equal(
+    stillToComeSentence([line()]),
+    'Still on order for this record: line 1 · Seal, 2 EA on PO-1. Unless it is taken off the order, it stays there, and what arrives after this is not kept for this record.',
+  );
+});
+
+test('a line that is only partly held says what it needs, what is held and what is not', () => {
+  const part = { lineNumber: 2, item: 'Hose', unit: 'EA', needs: '5' };
+  assert.equal(
+    heldInPartSentence({ ...part, held: '2', open: '3' }),
+    'Line 2 · Hose: it still needs 5 EA, and 2 EA is held for this record. Nobody keeps the other 3 EA for this record.',
+  );
+  assert.equal(
+    heldInPartSentence({ ...part, held: '0', open: '5' }),
+    'Line 2 · Hose: it still needs 5 EA, and nothing is held for this record. Nobody keeps it for this record.',
+  );
+  assert.equal(renderHeldInPart([]), '');
+});
+
+test('only what was read is taken off, down to what is here', async () => {
   const seen = person([
     line(),
     line({ orderLineId: 'l2', order: 'PO-2', received: '0', coming: '5' }),
@@ -172,7 +217,7 @@ test('only what was read is taken off, down to what came', async () => {
   assert.deepEqual(
     await takeOffOrders(view, seen.gateways, move, off('l1~2 l2~5')),
     [
-      'PO-1, line 2 now orders 3 EA, what came. 2 EA taken off.',
+      'PO-1, line 2 now orders 3 EA, what is here of it. 2 EA taken off.',
       'PO-2, line 2 was taken off the order.',
     ],
   );

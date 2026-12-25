@@ -125,6 +125,19 @@ test(
                   { label: 'Restore', from: 'Stopped', to: 'Requested' },
                 ],
               },
+              // TAKEN-LINE-1: a line's own step, which changes no quantity.
+              {
+                kind: 'declareLifecycle',
+                entity: ent('repair_order_lines'),
+                initial: 'To check',
+                states: [
+                  { label: 'To check' },
+                  { label: 'Looked at', role: 'success' },
+                ],
+                transitions: [
+                  { label: 'Look at', from: 'To check', to: 'Looked at' },
+                ],
+              },
               {
                 kind: 'requireApproval',
                 entity: ent('repair_order'),
@@ -552,6 +565,60 @@ test(
                 ],
               );
               assert.equal(await w.onHand(), before);
+            },
+          );
+
+          await t.test(
+            'TAKEN-LINE-1: after a declined approval a line’s own step holds nothing, so the approved move holds for every line',
+            async () => {
+              const strap = await w.stockItem('STRAP-1', '2');
+              const bolt = await w.stockItem('BOLT-1', '3');
+              const two = await w.order('JOB-T', [
+                { description: 'Strap', qty: '2', item: strap },
+                { description: 'Bolt', qty: '3', item: bolt },
+              ]);
+              const held = async () => (await holds(two.recordId)).toSorted();
+              assert.equal(await move(two.recordId, 'submit', 1), 'succeeded');
+              assert.deepEqual(await held(), ['2', '3']);
+              const other = await decider(undefined, START_DECIDER);
+              const answer = async (decision: 'APPROVED' | 'DECLINED') =>
+                assert.equal(
+                  await decide(
+                    other.principalId,
+                    two.recordId,
+                    await request(two.recordId, 2, START),
+                    decision,
+                    START,
+                  ),
+                  'decided',
+                );
+              await answer('DECLINED');
+              assert.deepEqual(
+                await held(),
+                [],
+                'a declined approval let go of nothing',
+              );
+              const line = await w.world.read(
+                'custom_repair_order_lines',
+                two.lineIds[0]!,
+              );
+              assert.equal(
+                await outcome(() =>
+                  w.world.invoke('custom_repair_order_lines_action_look_at', {
+                    recordId: two.lineIds[0]!,
+                    expectedRevision: line.revision,
+                  }),
+                ),
+                'succeeded',
+              );
+              const touched = await held();
+              await answer('APPROVED');
+              assert.equal(await move(two.recordId, 'start', 2), 'succeeded');
+              assert.deepEqual(
+                [touched, await held()],
+                [[], ['2', '3']],
+                'one touched line kept the approved move from holding the others',
+              );
             },
           );
 

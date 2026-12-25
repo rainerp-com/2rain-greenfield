@@ -155,20 +155,20 @@ test(
           await o.press('Close');
           assert.match(
             await o.text(),
-            /Still on order for this record: line 1 · Sample SEAL, 2 EA on PO-1\. It stays on the order, and what arrives after this is not kept for this record\./u,
+            /Still on order for this record: line 1 · Sample SEAL, 2 EA on PO-1\. Unless it is taken off the order, it stays there, and what arrives after this is not kept for this record\./u,
             'what is still to come is not said before the yes',
           );
           assert.match(
             await o.text(),
-            /What is still on order Keep it on the order\. What arrives is free stock\. Take it off the order: PO-1, line 1 goes from 5 EA to 3 EA\./u,
+            /What is still on order Keep it on the order\. What arrives is free stock\. Take it off the order: PO-1, line 1 goes from 5 EA to 3 EA, what is here of it\./u,
           );
           await o.tick(
-            'Take it off the order: PO-1, line 1 goes from 5 EA to 3 EA.',
+            'Take it off the order: PO-1, line 1 goes from 5 EA to 3 EA, what is here of it.',
           );
           await o.press('Confirm Close');
           assert.match(
             await o.text(),
-            /PO-1, line 1 now orders 3 EA, what came\. 2 EA taken off\./u,
+            /PO-1, line 1 now orders 3 EA, what is here of it\. 2 EA taken off\./u,
           );
           assert.equal(
             await asks(order.lines[0]!),

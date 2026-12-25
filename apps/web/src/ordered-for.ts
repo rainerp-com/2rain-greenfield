@@ -15,7 +15,10 @@ import {
   decimalUnits,
   unitsDecimal,
 } from '../../../packages/canonical-model/src/line-stock.js';
-import type { OrderedAtEnd } from '../../../packages/canonical-model/src/ordered-for.js';
+import type {
+  HeldInPart,
+  OrderedAtEnd,
+} from '../../../packages/canonical-model/src/ordered-for.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 
 /**
@@ -45,6 +48,12 @@ export interface OrderedForGateway {
     orderEntityId: string,
     record: RecordKey,
   ) => Promise<OrderOffer | null>;
+  /** TAKEN-LINE-1: the lines of a record that hold less than they need. */
+  readonly heldInPart: (
+    view: RequestRuntimeView,
+    company: string,
+    record: RecordKey,
+  ) => Promise<readonly HeldInPart[]>;
   /** TAKEN-LINE-1: what is still to come for a record this move ends. */
   readonly endsWith: (
     view: RequestRuntimeView,

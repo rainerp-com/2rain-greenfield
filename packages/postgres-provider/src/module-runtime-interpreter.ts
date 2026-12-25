@@ -2107,6 +2107,21 @@ export class PostgresModuleRuntimeInterpreter
               preview.source,
             );
           const line = requiredEntity(scope.storage, binding.targetLineEntity);
+          // TAKEN-LINE-1: the stock of all copied lines in one order, so two
+          // copies of the same items never wait for each other.
+          await lineStockHoldIdentities(
+            client,
+            scope.storage,
+            view.projections.operation.payload,
+            preview.rows.map((row) => ({
+              operationId: request.create.operationId,
+              effectKind: 'createRecordEffect',
+              entityId: line.entityId,
+              recordId,
+              relations: { ...row.relations, [binding.targetLines]: recordId },
+            })),
+            context,
+          );
           const generated: string[] = [];
           for (const row of preview.rows) {
             const id = randomUUID();

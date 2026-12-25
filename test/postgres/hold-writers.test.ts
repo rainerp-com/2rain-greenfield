@@ -143,6 +143,7 @@ const before = [
     entity: ent('repair_order'),
     states: [],
     transitions: [{ label: 'Quick parts', from: 'Open', to: 'Parts used' }],
+    editableIn: ['Parts used'],
   },
   {
     kind: 'declareLifecycle',
@@ -595,6 +596,56 @@ test(
                 out,
                 'an order number lowered a line whose part is out',
               );
+            },
+          );
+
+          await step(
+            'TAKEN-LINE-1: a line added later that is only partly held says so on the page',
+            async () => {
+              const clamp = await w.stockItem('CLAMP-1', '5');
+              const open = await job('JOB-P', '1', '1');
+              w.succeeded(await press(open.recordId, 'quick_parts'));
+              const inPart = () =>
+                w.app.runtime.entry.run(MANAGER, (view) =>
+                  w.app.runtime.orderedFor.heldInPart(view, COMPANY, {
+                    entityId: ent('repair_order'),
+                    recordId: open.recordId,
+                  }),
+                );
+              assert.deepEqual(await inPart(), []);
+              const added = randomUUID();
+              w.succeeded(
+                await w.world.invoke('custom_repair_order_lines_create', {
+                  recordId: added,
+                  legalEntityId: COMPANY,
+                  values: {
+                    [fld('repair_order_lines_line_number')]: '2',
+                    [fld('repair_order_lines_description')]: 'Clamp',
+                    [PER_UNIT]: '8',
+                  },
+                  relations: {
+                    [rel('repair_order_lines_parent')]: open.recordId,
+                    [rel('repair_order_lines_item')]: clamp,
+                  },
+                }),
+              );
+              assert.deepEqual((await live(open.recordId)).toSorted(), [
+                '1',
+                '5',
+              ]);
+              assert.deepEqual(
+                (await inPart()).map((l) => [
+                  l.lineNumber,
+                  l.item,
+                  l.needs,
+                  l.held,
+                  l.open,
+                ]),
+                [[2, 'CLAMP-1', '8', '5', '3']],
+                'a line that is only partly held does not say so',
+              );
+              w.succeeded(await press(open.recordId, 'reopen'));
+              assert.deepEqual(await inPart(), []);
             },
           );
 

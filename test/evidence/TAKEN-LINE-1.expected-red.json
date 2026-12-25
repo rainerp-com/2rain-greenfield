@@ -21,7 +21,7 @@
         {
           "file": "test/postgres/taken-line.test.ts",
           "name": "a line that was below already stays editable, and is not lowered further",
-          "expected": "saved "
+          "expected": "a line that was below what is out was lowered further"
         }
       ]
     },
@@ -179,7 +179,7 @@
       "kills": [
         {
           "file": "test/unit/still-to-come.test.ts",
-          "name": "only what was read is taken off, down to what came",
+          "name": "only what was read is taken off, down to what is here",
           "expected": "an order was changed unasked"
         }
       ]
@@ -196,7 +196,7 @@
       "kills": [
         {
           "file": "test/unit/still-to-come.test.ts",
-          "name": "only what was read is taken off, down to what came",
+          "name": "only what was read is taken off, down to what is here",
           "expected": "an old yes changed the order"
         }
       ]
@@ -215,6 +215,76 @@
           "file": "test/unit/still-to-come.test.ts",
           "name": "only a move after which arrivals are no longer held asks: not a way back, not a stage without a mark",
           "expected": "a move that keeps what arrives says it does not"
+        }
+      ]
+    },
+    {
+      "name": "declined-approval-line-holds",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "claim": "After a declined approval a saved line holds nothing: were it to hold, the approved move would find a live hold and hold nothing for the other lines, whose parts another record could take.",
+      "original": "    !(await declinePending(client, cols, scope, company, hostId))\n",
+      "replacement": "    (Date.now() > 0 || !(await declinePending(client, cols, scope, company, hostId)))\n",
+      "test": {
+        "files": ["test/postgres/approval-composes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approval-composes.test.ts",
+          "name": "TAKEN-LINE-1: after a declined approval a line’s own step holds nothing, so the approved move holds for every line",
+          "expected": "one touched line kept the approved move from holding the others"
+        }
+      ]
+    },
+    {
+      "name": "unmarked-stage-locks-lines",
+      "file": "packages/postgres-provider/src/line-stock-hold.ts",
+      "claim": "Where the design does not say that a stage holds, a line can be changed as before: were it refused, a paused job could not be corrected at all.",
+      "original": "          (binding.host.orderedOn !== undefined &&\n",
+      "replacement": "          (binding.host.orderedOn === undefined &&\n",
+      "test": {
+        "files": ["test/postgres/taken-line.test.ts"],
+        "namePattern": "^TAKEN-LINE-1: parts that are out, a part added later, two of five on the shelf$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-line.test.ts",
+          "name": "RULE J: a paused job, which the design does not say holds, keeps its lines free to change",
+          "expected": "a line of a paused job cannot be lowered any more"
+        }
+      ]
+    },
+    {
+      "name": "copied-lines-lock-crosswise",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "claim": "The stock of copied lines is locked in one order: were each line to lock its own, two copies of the same items would wait for each other until the database ends one.",
+      "original": "            preview.rows.map((row) => ({\n              operationId: request.create.operationId,",
+      "replacement": "            preview.rows.slice(preview.rows.length).map((row) => ({\n              operationId: request.create.operationId,",
+      "test": {
+        "files": ["test/postgres/taken-line.test.ts"],
+        "namePattern": "^TAKEN-LINE-1: parts that are out, a part added later, two of five on the shelf$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/taken-line.test.ts",
+          "name": "two kits with the same items in another order are copied beside each other",
+          "expected": "two copies waited for each other"
+        }
+      ]
+    },
+    {
+      "name": "received-line-removed",
+      "file": "apps/web/src/still-to-come.ts",
+      "claim": "An order line with a confirmed receipt is never taken away: were what went back not told from what never came, the receipt would stand for no line.",
+      "original": "line.received === '0' && !line.receipted;",
+      "replacement": "line.received === '0' || line.receipted !== true && line.received === '';",
+      "test": {
+        "files": ["test/unit/still-to-come.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/still-to-come.test.ts",
+          "name": "a line with a confirmed receipt is never offered for removal, also when all of it went back",
+          "expected": "an order line with a receipt is offered for removal"
         }
       ]
     }

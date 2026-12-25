@@ -8,6 +8,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -25,6 +26,10 @@ import {
   withOrderingFor,
 } from '../helpers/part-for-record-designs.js';
 import { partForRecordWorld } from '../helpers/part-for-record-world.js';
+import {
+  planStockIdentityLocks,
+  STOCK_IDENTITY_LOCK_NAMESPACE,
+} from '../../packages/postgres-provider/src/stock-serializer.js';
 import { stillToComeWarning } from '../../packages/postgres-provider/src/ordered-for-end.js';
 import {
   deriveLineStockIds,
@@ -187,6 +192,42 @@ test(
           );
           await w.posted(STOCK.returnOperationId, made.recordId);
         };
+        /** An open job for two kits, each with 4 of every one of these items. */
+        const kitJob = async (name: string, items: readonly string[]) => {
+          const kit = await w.world.create(
+            KIT,
+            { name: `${name} kit` },
+            { location: w.main },
+          );
+          for (const [at, item] of items.entries())
+            await w.world.create(
+              `${KIT}_lines`,
+              {
+                line_number: String(at + 1),
+                description: 'Kit part',
+                each: '4',
+              },
+              { parent: kit.recordId, product: item },
+            );
+          const { recordId } = await w.world.create(
+            JOB,
+            { name, kit_count: '2' },
+            { customer: w.customer, location: w.main, kit: kit.recordId },
+          );
+          await w.move(JOB, recordId, 'open');
+          return recordId;
+        };
+        const copyKit = async (job: string) => {
+          const fill = `${JOB}_fill_kit`;
+          const seen = await w.runtime.entry.run(w.manager, (view) =>
+            w.runtime.operationGateway.previewLineFill(
+              view,
+              `${ns}operation.${fill}`,
+              job,
+            ),
+          );
+          return w.world.invoke(fill, seen.input);
+        };
         try {
           await t.test(
             'S30: a line with 5 out is not lowered below 5 and not removed',
@@ -247,6 +288,7 @@ test(
               assert.match(
                 await refusal(save(j.lines[0]!, { needed: '3' })),
                 /5 EA taken from stock/u,
+                'a line that was below what is out was lowered further',
               );
             },
           );
@@ -318,40 +360,114 @@ test(
           );
 
           await t.test(
+            'RULE J: a paused job, which the design does not say holds, keeps its lines free to change',
+            async () => {
+              const cable = await w.item('CABLE');
+              await shelve('Shelf P', cable, '10');
+              const inPaused = async (name: string) => {
+                const j = await w.job(name, [[cable, '5']]);
+                await w.move(JOB, j.recordId, 'pause');
+                assert.equal(await w.heldFor(j.lines[0]!), 5);
+                return { job: j.recordId, line: j.lines[0]! };
+              };
+              const lowered = await inPaused('Paused 1');
+              assert.match(
+                await refusal(save(lowered.line, { needed: '3' })),
+                /^saved /u,
+                'a line of a paused job cannot be lowered any more',
+              );
+              // The 2 it gave up are free, and another job gets them.
+              assert.equal(await w.heldFor(lowered.line), 3);
+              const removed = await inPaused('Paused 2');
+              assert.match(
+                await refusal(remove(removed.line)),
+                /^saved /u,
+                'a line of a paused job cannot be taken off any more',
+              );
+              assert.equal(await w.heldFor(removed.line), 0);
+              // Open says plainly that it holds: there the refusal stands.
+              const open = await w.job('Not paused', [[cable, '5']]);
+              assert.match(
+                await refusal(save(open.lines[0]!, { needed: '3' })),
+                /Release the hold before changing the lines/u,
+              );
+            },
+          );
+
+          await t.test(
             'lines copied from a kit into an open job are held as typed ones are',
             async () => {
               const clip = await w.item('CLIP');
               await shelve('Shelf K', clip, '10');
-              const kit = await w.world.create(
-                KIT,
-                { name: 'Kit 1' },
-                { location: w.main },
-              );
-              await w.world.create(
-                `${KIT}_lines`,
-                { line_number: '1', description: 'Clips', each: '4' },
-                { parent: kit.recordId, product: clip },
-              );
-              const { recordId } = await w.world.create(
-                JOB,
-                { name: 'Kit job', kit_count: '2' },
-                { customer: w.customer, location: w.main, kit: kit.recordId },
-              );
-              await w.move(JOB, recordId, 'open');
-              const fill = `${JOB}_fill_kit`;
-              const seen = await w.runtime.entry.run(w.manager, (view) =>
-                w.runtime.operationGateway.previewLineFill(
-                  view,
-                  `${ns}operation.${fill}`,
-                  recordId,
-                ),
-              );
-              const filled = await w.world.invoke(fill, seen.input);
+              const recordId = await kitJob('Kit job', [clip]);
+              const filled = await copyKit(recordId);
               const { lines } = filled.capabilityResult as { lines: string[] };
               assert.equal(
                 await w.heldFor(lines[0]!),
                 8,
                 'a line copied into an open job is not held',
+              );
+            },
+          );
+
+          await t.test(
+            'two kits with the same items in another order are copied beside each other',
+            async () => {
+              const [one, two] = [await w.item('ONE'), await w.item('TWO')];
+              await shelve('Shelf 1 of 2', one, '40');
+              await shelve('Shelf 2 of 2', two, '40');
+              const jobs = [
+                await kitJob('One, two', [one, two]),
+                await kitJob('Two, one', [two, one]),
+              ];
+              const deadlocks = async () =>
+                (
+                  await pool.query<{ n: string }>(
+                    'SELECT deadlocks::text AS n FROM pg_stat_database WHERE datname = current_database()',
+                  )
+                ).rows[0]!.n;
+              const before = await deadlocks();
+              const [key] = planStockIdentityLocks([
+                {
+                  tenantId: w.scope[0]!,
+                  environmentId: w.scope[1]!,
+                  legalEntityId: w.scope[2]!,
+                  itemId: one,
+                  locationId: w.main,
+                },
+              ]);
+              // Both wait for the first item; were each to lock as its kit is
+              // written, the second would hold the other item meanwhile.
+              const blocker = await pool.connect();
+              const copies: Promise<unknown>[] = [];
+              try {
+                await blocker.query('BEGIN');
+                await blocker.query('SELECT pg_advisory_xact_lock($1, $2)', [
+                  STOCK_IDENTITY_LOCK_NAMESPACE,
+                  key!.identityKey,
+                ]);
+                for (const job of jobs) {
+                  copies.push(refusal(copyKit(job)));
+                  for (let i = 0; ; i += 1) {
+                    const { rows } = await pool.query(
+                      `SELECT 1 FROM pg_stat_activity
+                        WHERE datname = current_database() AND wait_event = 'advisory'`,
+                    );
+                    if (rows.length >= copies.length) break;
+                    assert.ok(i < 400, 'a copy does not wait for the stock');
+                    await sleep(25);
+                  }
+                }
+              } finally {
+                await blocker.query('COMMIT');
+                blocker.release();
+              }
+              for (const said of await Promise.all(copies))
+                assert.match(String(said), /^saved /u);
+              assert.equal(
+                await deadlocks(),
+                before,
+                'two copies waited for each other',
               );
             },
           );
@@ -445,7 +561,7 @@ test(
                 ],
               );
               assert.deepEqual(said, [
-                'Still on order for this record: line 1 · Sample SEAL, 2 EA on PO-35. It stays on the order, and what arrives after this is not kept for this record.',
+                'Still on order for this record: line 1 · Sample SEAL, 2 EA on PO-35. Unless it is taken off the order, it stays there, and what arrives after this is not kept for this record.',
               ]);
               // This owner's orders are fixed once they are open.
               assert.deepEqual(

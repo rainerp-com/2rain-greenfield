@@ -15,7 +15,8 @@ import type { OrderedForGateway } from './ordered-for.js';
  * TAKEN-LINE-1 (d): what is still on order for a record that a move is about to
  * end. The confirmation asks: keep it, and what arrives is free stock (chosen
  * beforehand, as it always was), or take it off the order. Taking off is the
- * order line's own Update, down to what came, or its Remove when nothing did:
+ * order line's own Update, down to what is here of it, or its Remove when nothing
+ * ever came:
  * an ordinary change by the same person, after the move, as far as the order's
  * stage lets its lines be changed. What could not be done is said by name.
  */
@@ -39,6 +40,8 @@ interface Way {
   readonly line: Line;
   readonly operationId: string | null;
   readonly humanRequired: boolean;
+  /** Nothing of it ever came: the line itself goes. */
+  readonly removes: boolean;
   /** Why it stays on the order. */
   readonly why: string | null;
 }
@@ -62,9 +65,9 @@ async function waysOf(
   const allowed = new Map<string, boolean>();
   const ways: Way[] = [];
   for (const line of atEnd.lines) {
-    // Nothing of it came: the line itself goes. Else it orders what came.
-    const kind =
-      line.received === '0' ? 'archiveRecordEffect' : 'updateRecordEffect';
+    // A line that a receipt stands for is never removed: it orders what is here.
+    const removes = line.received === '0' && !line.receipted;
+    const kind = removes ? 'archiveRecordEffect' : 'updateRecordEffect';
     const operation = catalog.find(
       ({ lifecycle, effect }) =>
         lifecycle === 'active' &&
@@ -84,11 +87,14 @@ async function waysOf(
       line,
       operationId: id,
       humanRequired: operation?.confirmation === 'humanRequired',
+      removes,
       why: line.closedTo
         ? `the order is ${line.closedTo.state}, and its lines cannot be changed there.${actions.length ? ` “${actions.join('” or “')}” on the order opens them.` : ''}`
         : id === null || !allowed.get(id)
           ? 'you may not change lines of this order.'
-          : null,
+          : line.received === '0' && !removes
+            ? 'what came on it went back, and its receipt stands. Change it on the order.'
+            : null,
     });
   }
   return ways;
@@ -131,12 +137,12 @@ export async function stillToComeQuestion(
   const atEnd = await read(view, gateways, move);
   if (!atEnd) return null;
   const ways = await waysOf(view, gateways, move.company!, atEnd);
-  const can = ways.filter(({ why }) => why === null).map(({ line }) => line);
+  const can = ways.filter(({ why }) => why === null);
   const off = can
-    .map((line) =>
-      line.received === '0'
+    .map(({ line, removes }) =>
+      removes
         ? `${place(line)} is removed`
-        : `${place(line)} goes from ${count(line, line.ordered)} to ${count(line, line.received)}`,
+        : `${place(line)} goes from ${count(line, line.ordered)} to ${count(line, line.received)}, what is here of it`,
     )
     .join('; ');
   return {
@@ -145,10 +151,10 @@ export async function stillToComeQuestion(
           keep: 'Keep it on the order. What arrives is free stock.',
           off: `Take it off the order: ${off}.`,
           typed:
-            atEnd.typedMoney && can.some((line) => line.received !== '0')
+            atEnd.typedMoney && can.some(({ removes }) => !removes)
               ? 'A price or an amount typed on that order line stays as it is. Check it on the order.'
               : null,
-          seen: can.map(seenOf).join(' '),
+          seen: can.map(({ line }) => seenOf(line)).join(' '),
         }
       : null,
     stays: ways.flatMap(({ line, why }) =>
@@ -173,7 +179,7 @@ export async function takeOffOrders(
       'Nothing was taken off an order now: nothing is still to come, or it could not be read. Look at the order.',
     ];
   const notes: string[] = [];
-  for (const { line, operationId, humanRequired, why } of await waysOf(
+  for (const { line, operationId, humanRequired, removes, why } of await waysOf(
     view,
     gateways,
     move.company!,
@@ -193,9 +199,7 @@ export async function takeOffOrders(
     const input = {
       recordId: line.orderLineId,
       expectedRevision: line.revision,
-      ...(line.received === '0'
-        ? {}
-        : { patch: { [atEnd.quantity]: line.received } }),
+      ...(removes ? {} : { patch: { [atEnd.quantity]: line.received } }),
     };
     try {
       const result = await gateways.operationGateway.invoke(
@@ -217,9 +221,9 @@ export async function takeOffOrders(
       );
       if (result.outcome !== 'succeeded') throw new Error(result.outcome);
       notes.push(
-        line.received === '0'
+        removes
           ? `${place(line)} was taken off the order.`
-          : `${place(line)} now orders ${count(line, line.received)}, what came. ${count(line, line.coming)} taken off.`,
+          : `${place(line)} now orders ${count(line, line.received)}, what is here of it. ${count(line, line.coming)} taken off.`,
       );
     } catch (error) {
       notes.push(
