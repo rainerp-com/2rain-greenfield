@@ -777,15 +777,40 @@ export const ApprovalApproverSchema = z.strictObject({
   roleKey: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u),
 });
 export type ApprovalApprover = z.infer<typeof ApprovalApproverSchema>;
+/**
+ * APPROVE-BY-AMOUNT-1: who must approve from which amount, in this order. A
+ * step is asked when the record's amount is above `above` (exactly that amount
+ * is not). The approver is a staff role of the design, or the owner's seat.
+ */
+export const APPROVAL_LIMIT = /^(?:0|[1-9]\d{0,14})\.\d{2}$/u;
+export const MAX_APPROVAL_STEPS = 3;
+export const ApprovalStepSchema = z.strictObject({
+  above: z.string().regex(APPROVAL_LIMIT),
+  approver: z.discriminatedUnion('kind', [
+    ApprovalApproverSchema,
+    z.strictObject({ kind: z.literal('owner') }),
+  ]),
+});
+/**
+ * What the record adds up to: one of its own amounts or totals (`fieldId`), or,
+ * without one, the total its order page shows. `currencyCode` is the currency
+ * the limits are in, stated where a record names its own.
+ */
+export const ApprovalAmountSchema = z.strictObject({
+  currencyCode: CurrencyCodeSchema.optional(),
+  fieldId: CanonicalIdSchema.optional(),
+});
 // X30-APPROVAL-BLOCK: an optional approval block on a move. Absent stays
 // absent, so every existing transition keeps its bytes.
 const moveApprovalDefinition = z.strictObject({
+  amount: ApprovalAmountSchema.optional(),
   approver: ApprovalApproverSchema.optional(),
   argumentFields: z.array(CanonicalReferenceSchema).min(1).max(32).optional(),
   decider: CanonicalReferenceSchema,
   kind: z.literal('moveApproval'),
   requesterMayDecide: z.boolean().optional(),
   schemaVersion: nodeVersion,
+  steps: z.array(ApprovalStepSchema).min(1).max(MAX_APPROVAL_STEPS).optional(),
 });
 const transitionDefinition = z.strictObject({
   argumentFields: z.array(CanonicalReferenceSchema).min(1).max(32).optional(),

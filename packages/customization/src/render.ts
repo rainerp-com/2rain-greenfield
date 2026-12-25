@@ -1,5 +1,6 @@
 import { staysOpenForDays } from '../../canonical-model/src/documents.js';
 import { documentTaxLineMakers } from './apply/document-tax.js';
+import { compiledApprovalAmount } from '../../canonical-model/src/approval-amount.js';
 import { UNANSWERED_COUNTS_AS_NO } from './validation-draft.js';
 import {
   mergedSteps,
@@ -3398,6 +3399,13 @@ function engineActionsFrom(
 export const NAMED_APPROVER_WAITS =
   "Only people given that role in the record's company can approve; while nobody holds it, requests wait, unless the owner is the only person who may approve. Anyone given that role before it could approve, or before this approval was last taken off, must be given it again: until then they cannot approve, and the owner cannot approve alone in their place.";
 
+/** One person, one step (0300): the form and the reviewer read the same words. */
+export const ONE_PERSON_ONE_STEP_WORDS =
+  'One person gives one step. The owner may give a second one only when no other active person could give that step, or the one the owner already gave, at that moment; the history then says that one person gave both.';
+
+/** APPROVE-BY-AMOUNT-1: what the author and the reviewer read about amounts. */
+export const APPROVAL_BY_AMOUNT_WORDS = `The amount is what the record adds up to when the action is pressed; an amount below zero counts by its size, and a record whose amount cannot be worked out waits. A change of the record after a yes asks again; a change made after the action itself does not, so say separately where the record may still be edited. Whoever may not see the amount cannot approve it. The person who asks does not approve, except that an only owner may give the owner’s own approval. ${ONE_PERSON_ONE_STEP_WORDS}`;
+
 /**
  * OWNER-APPROVER-1 (D2): who may approve is named authority, so every approval
  * put on, taken off, or given another approver, decider right, set of states
@@ -3474,6 +3482,48 @@ export function approvalSentences(
           String(key)
         }"`;
   };
+  /** The amount as the design compiles it, with its one currency. */
+  const amountOf = (definition: DiffDefinition, approval: Json) => {
+    const type = definition.permissions?.find(
+      (one) => one.permissionId === (approval.decider as Json).targetId,
+    ) as Json | undefined;
+    if (!approval.amount || !type) return undefined;
+    const compiled = compiledApprovalAmount(
+      definition as never,
+      String((type.resource as Json).targetId),
+      approval.amount as Json,
+    );
+    return 'rule' in compiled ? undefined : compiled;
+  };
+  // APPROVE-BY-AMOUNT-1: every limit, in order, with the amount it goes by.
+  const byAmount = (definition: DiffDefinition, approval: Json) => {
+    const steps = approval.steps as
+      | readonly {
+          above: string;
+          approver: { kind: string; roleKey?: string };
+        }[]
+      | undefined;
+    if (!steps) return undefined;
+    const { fieldId } = approval.amount as { fieldId?: string };
+    const currencyCode = amountOf(definition, approval)?.currencyCode;
+    const from = definition as unknown as Record<string, Json[] | undefined>;
+    const label =
+      fieldId === undefined
+        ? 'the total with taxes and charges'
+        : `"${String([from.fields, from.rollups, from.derivedTotals].flatMap((all) => all ?? []).find((one) => one.fieldId === fieldId)?.label ?? fieldId)}"`;
+    const money = (limit: string) =>
+      `${limit.replace(/\B(?=(?:\d{3})+\.)/gu, ',')}${currencyCode ? ` ${currencyCode}` : ''}`;
+    return `amount (${label}): up to ${money(steps[0]!.above)} nobody approves${steps
+      .map(
+        ({ above, approver }, at) =>
+          `; above ${money(above)} ${
+            approver.kind === 'owner'
+              ? 'the owner'
+              : role(definition, { approver } as Json)!
+          }${at ? ', after the one before' : ''}`,
+      )
+      .join('')}`;
+  };
   const right = (definition: DiffDefinition, approval: Json) => {
     const id = (approval.decider as Json).targetId;
     return `anyone who may "${String(
@@ -3482,9 +3532,15 @@ export function approvalSentences(
     )}"`;
   };
   const who = (definition: DiffDefinition, approval: Json) =>
-    role(definition, approval) ?? right(definition, approval);
+    byAmount(definition, approval) ??
+    role(definition, approval) ??
+    right(definition, approval);
   const waits = (approval: Json) =>
-    approval.approver ? ` ${NAMED_APPROVER_WAITS}` : '';
+    approval.steps
+      ? ` ${APPROVAL_BY_AMOUNT_WORDS}${amountOf(to, approval)?.currencyFieldId ? ' A record in another currency is not compared with the limits: it needs every one of these approvals.' : ''} ${NAMED_APPROVER_WAITS}`
+      : approval.approver
+        ? ` ${NAMED_APPROVER_WAITS}`
+        : '';
   // APPROVAL-FORM-2 (S1): going live takes a retired right out of every
   // holder's role (0217); only the owner seat keeps it, and putting the
   // approval back returns it to nobody.
@@ -3520,7 +3576,7 @@ export function approvalSentences(
       );
     if (who(from, was.approval) !== who(to, approval))
       lines.push(
-        approval.approver || !was.approval.approver
+        approval.approver || approval.steps || !was.approval.approver
           ? `${name}: decided by ${who(to, approval)} (was ${who(from, was.approval)}).${waits(approval)}`
           : `${name}: no longer decided by ${who(from, was.approval)} only; ${who(to, approval)} decides.`,
       );

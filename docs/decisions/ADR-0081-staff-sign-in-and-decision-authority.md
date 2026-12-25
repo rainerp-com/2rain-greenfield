@@ -538,5 +538,7 @@ in production calls" `prepareUpgradeReview` meant claim 4 of OWNER-SEAT-2 held o
 - BATCH-267 (0289, owner: money, stock and bookings one by one): a part of a ready form can wait for a row
   of its own in the same table: `finishedGoods`, `goodsBack` and `approvalStock` (the pair of PAIRS-FIX-1
   above). Closing one stops a prepared change too.
+- APPROVE-BY-AMOUNT-1 (0300): `approvalAmount`, who approves depends on the amount, waits for a row of its
+  own the same way, and its author needs the owner seat, as naming an approver does.
 - **Unchanged.** Who approves a design (another person, or the sole owner under 0209), who decides a
   record (0222), every permission, grant, limit and timeout.

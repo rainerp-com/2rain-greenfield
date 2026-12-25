@@ -5,7 +5,7 @@
     {
       "name": "admit-only-listed-kinds",
       "claim": "Release that should be refused: a change without storage is reviewable only when its kind is on the list; were the list open, any other storage-free change would reach an approver.",
-      "file": "db/migrations/0287_staff_review_approval_with_stock.sql",
+      "file": "db/migrations/0300_approve_by_amount.sql",
       "original": "    ELSE false END, false)",
       "replacement": "    ELSE true END, false)",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "admit-approval-shape-sql",
       "claim": "Release that should be refused: the database shows an approval only in the exact shape the reviewer is told; without the key check a stored change with values the asker enters is shown.",
-      "file": "db/migrations/0287_staff_review_approval_with_stock.sql",
+      "file": "db/migrations/0300_approve_by_amount.sql",
       "original": "\n      AND change - ARRAY['kind','entity','action','required','approver','requesterMayDecide'] = '{}'::jsonb",
       "replacement": "",
       "test": {
@@ -131,7 +131,7 @@
     {
       "name": "journey-outsider-offered",
       "claim": "Wider authority: a person who holds neither the Approve right nor the named role is offered no decision on the record page.",
-      "file": "db/migrations/0236_sole_owner_while_role_stands.sql",
+      "file": "db/migrations/0300_approve_by_amount.sql",
       "original": "  IF NOT north_star_internal.move_approval_holds(p_principal, p_target.decider_permission_id,\n       p_target.decider_resource_id, p_target.legal_entity_id, p_excluded) THEN\n    RETURN NULL; END IF;\n  -- No approver named: 0119's rule and nothing else (no sole-owner exception).\n  IF p_role IS NULL THEN RETURN CASE WHEN own THEN 'selfRefused' ELSE 'holder' END; END IF;\n  IF NOT north_star_internal.move_approval_is_person(p_principal) THEN RETURN NULL; END IF;\n  IF NOT own AND north_star_internal.move_approval_named(p_principal, p_target.decider_permission_id,\n       p_target.decider_resource_id, p_target.legal_entity_id, p_excluded, p_role) THEN\n    RETURN 'named-approver'; END IF;\n",
       "replacement": "  IF NOT own AND north_star_internal.move_approval_is_person(p_principal) THEN\n    RETURN 'named-approver'; END IF;\n",
       "test": {
@@ -167,7 +167,7 @@
     {
       "name": "sole-owner-while-role-stands",
       "claim": "Wider authority: the owner does not decide alone while another active person is in the named role, whatever version of it they hold; without the condition an approval taken off and put back lets the owner approve their own request beside that person.",
-      "file": "db/migrations/0236_sole_owner_while_role_stands.sql",
+      "file": "db/migrations/0300_approve_by_amount.sql",
       "original": "\n     AND NOT north_star_internal.move_approval_role_standing(p_principal, p_target.legal_entity_id, p_role) THEN",
       "replacement": " THEN",
       "test": {

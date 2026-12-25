@@ -212,12 +212,14 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   finishedGoods  "What it makes goes into stock" (MAKE-STOCK-1)
  *   goodsBack      "Goods can go back to the supplier" (SUPPLIER-CREDIT-1)
  *   approvalStock  an approval with the stages where Take works (PAIRS-FIX-1)
- * and BATCH-268, money, asked by the same function (last text: migration 0295):
+ * and BATCH-268, money, asked by the same function (last text: migration 0300):
  *   pricedBy       prices that differ by the record, its type or the customer
  *   fillGaps       a price that was left out comes from the price for everyone
  * and COUNT-BOOKS-1, no part of a design at all: whether a count, scrap or
  * damage may post into the books, asked by the posting itself (migration 0299):
  *   stockDifferences
+ * and APPROVE-BY-AMOUNT-1, rights by money (migration 0300):
+ *   approvalAmount who approves depends on the amount
  */
 export const STAFF_PARTS_OPENABLE = Object.freeze([
   'finishedGoods',
@@ -226,6 +228,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'pricedBy',
   'fillGaps',
   'stockDifferences',
+  'approvalAmount',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 
@@ -247,6 +250,12 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
       : []),
     ...(carries(change, 'pricedBy') ? ['pricedBy' as const] : []),
     ...(carries(change, 'gaps') ? ['fillGaps' as const] : []),
+    ...((Array.isArray(members) ? members : [change]).some(
+      (one: { kind?: unknown; steps?: unknown }) =>
+        one.kind === 'requireApproval' && one.steps !== undefined,
+    )
+      ? ['approvalAmount' as const]
+      : []),
   ];
 };
 
@@ -445,9 +454,11 @@ export function mayLoosenApproval(
                   ),
                 )),
           )
-        : change.kind === 'changeSet' &&
-          member.kind === 'requireApproval' &&
-          (member.required === false || member.approver !== undefined) &&
+        : member.kind === 'requireApproval' &&
+          // APPROVE-BY-AMOUNT-1: limits name who approves, alone or in a set.
+          (member.steps !== undefined ||
+            (change.kind === 'changeSet' &&
+              (member.required === false || member.approver !== undefined))) &&
           live.entities.some(({ entityId }) => entityId === member.entity),
   );
 }

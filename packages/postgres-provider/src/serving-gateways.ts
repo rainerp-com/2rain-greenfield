@@ -517,6 +517,12 @@ export function composeServingGateways(
           : undefined;
       return approvals.request(view, context, asked, figures);
     },
+    stepsNeeded: (view, operationId, recordId, companyId) =>
+      approvals.stepsNeeded(view, trustedContextForRequestRuntimeView(view), {
+        operationId,
+        recordId,
+        ...(companyId ? { companyId } : {}),
+      }),
     // LABOUR-COST-1 (owner ruling 5): a list shown to a person never carries
     // the staged values of a record that person may not read.
     async worklist(view) {
@@ -581,6 +587,14 @@ export function composeServingGateways(
         );
         return applied.outcome;
       }
+      if (decision === 'APPROVED' && item.amountHidden)
+        return item.amountUnread === 'missing'
+          ? 'amountMissing'
+          : item.amountUnread
+            ? 'amountUnavailable'
+            : 'amountReadRequired';
+      if (decision === 'APPROVED' && item.viewerDecidedBefore)
+        return 'sameDecider';
       return approvals.decide(view, context, {
         ...item,
         decision,

@@ -135,13 +135,23 @@ test('the approval service fences its writing transactions before any pinned rea
     ...service.matchAll(/this\.#begin\(\s*view,\s*context,\s*(true|false),/gu),
   ].map((match) => match[1]);
   // ONE-DOOR-1: the second is the read of an approved action's linked step.
-  assert.deepEqual(flags, ['false', 'false', 'true', 'true', 'true', 'false']);
+  // APPROVE-BY-AMOUNT-1: the third reads how many approvals an amount asks for.
+  assert.deepEqual(flags, [
+    'false',
+    'false',
+    'false',
+    'true',
+    'true',
+    'true',
+    'false',
+  ]);
   for (const [method, flag] of [
     ['async request(', 'true'],
     ['async proposeChange(', 'true'],
     ['async decide(', 'true'],
     ['async review(', 'false'],
     ['async worklist(', 'false'],
+    ['async stepsNeeded(', 'false'],
     ['#linkedSteps(\n    view: RequestRuntimeView,', 'false'],
   ] as const)
     assert.match(

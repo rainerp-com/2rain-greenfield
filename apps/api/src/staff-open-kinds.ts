@@ -31,6 +31,7 @@ const ALONE_TITLES: Readonly<Record<string, string>> = {
   fillGaps: 'A price that was left out comes from the price for everyone',
   stockDifferences:
     'Counts, scrap and damage post into the books of a company that keeps its stock there',
+  approvalAmount: 'Who approves depends on the amount',
   approvalStock: 'An approval says in which stages goods are taken from stock',
 };
 export const kindTitle = (kind: string): string =>

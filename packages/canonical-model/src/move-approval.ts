@@ -13,6 +13,13 @@
  * merge): the compiled effect or operation carries the approval, so an older
  * reader that would run it unguarded refuses the release instead.
  */
+import {
+  approvalStepsProblem,
+  compiledApprovalAmount,
+  type CompiledApprovalAmount,
+  type CompiledApprovalStep,
+} from './approval-amount.js';
+
 export const MOVE_APPROVAL_OPERATION_READER = 39;
 export const MOVE_ARGUMENT_OPERATION_READER = 41;
 export const DECLARED_MOVE_ARGUMENT_OPERATION_READER = 42;
@@ -46,6 +53,10 @@ export interface CompiledMoveApproval {
   readonly deciderResourceId: string;
   /** Whether the requester may decide their own request (default false). */
   readonly requesterMayDecide: boolean;
+  /** APPROVE-BY-AMOUNT-1: what the record adds up to, and who approves from
+   * which amount, in this order. Both or neither; never beside `approver`. */
+  readonly amount?: CompiledApprovalAmount;
+  readonly steps?: readonly CompiledApprovalStep[];
 }
 
 /** The compiled form an update operation carries for a change approval. */
@@ -153,7 +164,10 @@ interface BindingSource {
     readonly fieldId: string;
     readonly entity: { readonly targetId: string };
     readonly lifecycle?: string | undefined;
+    readonly fieldType?: unknown;
   }[];
+  readonly rollups?: unknown;
+  readonly derivedTotals?: unknown;
   readonly operations: readonly {
     readonly operationId: string;
     readonly lifecycle?: string | undefined;
@@ -211,6 +225,13 @@ interface BindingSource {
         readonly { readonly targetId: string }[] | undefined;
       readonly approval?:
         | {
+            readonly amount?:
+              | {
+                  readonly currencyCode?: string | undefined;
+                  readonly fieldId?: string | undefined;
+                }
+              | undefined;
+            readonly steps?: readonly CompiledApprovalStep[] | undefined;
             readonly approver?: CompiledApprover | undefined;
             readonly argumentFields?:
               readonly { readonly targetId: string }[] | undefined;
@@ -220,6 +241,19 @@ interface BindingSource {
         | undefined;
     }[];
   }[];
+}
+
+/** A field an order's total is made of: a number, or what taxes it. */
+function isAmountInput(source: BindingSource, fieldId: string): boolean {
+  const kind = (
+    source.fields.find((field) => field.fieldId === fieldId)?.fieldType as
+      { readonly kind?: string } | undefined
+  )?.kind;
+  return (
+    kind === 'exactDecimalFieldType' ||
+    kind === 'moneyFieldType' ||
+    /_tax_code_id$/u.test(fieldId)
+  );
 }
 
 /** Why one declared approval does not bind, or null. */
@@ -298,6 +332,53 @@ export function compiledApprovalBindings(revision: BindingSource): {
     }
     return { approver: { kind: 'role', roleKey: approver.roleKey } };
   };
+  // APPROVE-BY-AMOUNT-1: the amount and the steps go together, and nobody else
+  // is named beside them.
+  const byAmount = (
+    approval: NonNullable<
+      BindingSource['stateMachines'][number]['transitions'][number]['approval']
+    >,
+    entityId: string,
+    argumentFieldIds: readonly string[] | undefined,
+    subject: string,
+  ): Pick<CompiledMoveApproval, 'amount' | 'steps'> | null => {
+    const { amount, steps } = approval;
+    if (!amount && !steps) return {};
+    const no = (rule: string) => {
+      refuse(subject, rule);
+      return null;
+    };
+    if (!amount || !steps?.length)
+      return no('An approval by amount names the amount and who approves.');
+    if (approval.approver || approval.requesterMayDecide)
+      return no(
+        'An approval by amount names who approves in its steps only, and the person who asks does not decide.',
+      );
+    for (const { approver } of steps)
+      if (approver.kind === 'role' && !approverOf(approver, subject))
+        return null;
+    const problem = approvalStepsProblem(steps);
+    if (problem) return no(problem);
+    const compiled = compiledApprovalAmount(
+      revision as Parameters<typeof compiledApprovalAmount>[0],
+      entityId,
+      amount,
+    );
+    if ('rule' in compiled) return no(compiled.rule);
+    // The amount is read before the move, so the move may not write it.
+    if (
+      argumentFieldIds?.some(
+        (id) =>
+          compiled.kind !== 'orderTotal' ||
+          isAmountInput(revision, id) ||
+          id === compiled.currencyFieldId,
+      )
+    )
+      return no(
+        'An action whose approval goes by the amount does not also ask for values that could change the amount.',
+      );
+    return { amount: compiled, steps };
+  };
   for (const machine of machines)
     for (const transition of machine.transitions) {
       if (!transition.approval && !transition.argumentFields) continue;
@@ -364,13 +445,20 @@ export function compiledApprovalBindings(revision: BindingSource): {
           transition.approval.approver,
           transition.transitionId,
         );
-        if (permission && named)
+        const amounts = byAmount(
+          transition.approval,
+          machine.entity.targetId,
+          argumentFieldIds,
+          transition.transitionId,
+        );
+        if (permission && named && amounts)
           moves.set(operation.operationId, {
             ...named,
             ...(argumentFieldIds ? { argumentFieldIds } : {}),
             deciderPermissionId: permission.permissionId,
             deciderResourceId: permission.resourceId,
             requesterMayDecide: transition.approval.requesterMayDecide === true,
+            ...amounts,
           });
       }
     }

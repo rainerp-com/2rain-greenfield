@@ -987,7 +987,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           'Moves that need an approval now (requireApproval; to change only who approves, repeat the same entity, action and requesterMayDecide):',
           ...targets.approvedMoves.map(
             (move) =>
-              `- ${move.entityId} "${move.action}" — ${move.label}: approver ${move.roleKey ?? 'not named (anyone who may approve)'}, requesterMayDecide ${String(move.requesterMayDecide)}`,
+              `- ${move.entityId} "${move.action}" — ${move.label}: approver ${move.byAmount ? 'by amount' : (move.roleKey ?? 'not named (anyone who may approve)')}, requesterMayDecide ${String(move.requesterMayDecide)}`,
           ),
         ]
       : []),

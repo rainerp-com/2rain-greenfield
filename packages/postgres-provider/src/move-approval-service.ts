@@ -43,6 +43,7 @@ import {
 } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   loadPinnedStorageTarget,
+  readApprovalAmount,
   moveDateTimeArguments,
   parseMutationInput,
   readBusinessCalendar,
@@ -52,9 +53,17 @@ import {
 } from './module-runtime-interpreter.js';
 import type { BusinessCalendarContext } from './date-time-storage.js';
 import {
+  approvalStepsNeeded,
+  type ApprovalAmountNow,
+} from '../../canonical-model/src/approval-amount.js';
+import {
   approvalArgumentsDigest,
   approvalCompanyPredicate,
+  approvalStepBinding,
   approverArguments,
+  consumeStep,
+  type ApprovalStepBinding,
+  type MoveApprovalImage,
   deciderNarrowing,
   lockApprovalRecord,
   moveApprovalImage,
@@ -87,7 +96,22 @@ export type MoveApprovalDecisionOutcome =
   | 'linkedReadRequired'
   | 'readUnavailable'
   /** READ-RIGHT-1: nothing in the release reads a record of that type. */
-  | 'readUndeclared';
+  | 'readUndeclared'
+  /** APPROVE-BY-AMOUNT-1: approved, and the next step waits for its approver. */
+  | 'nextStep'
+  /** An earlier step no longer counts: it is replaced first. */
+  | 'earlierStep'
+  /** This person already had a part in another step (0300). */
+  | 'sameDecider'
+  /** The amount being approved may not be read by this person. */
+  | 'amountReadRequired'
+  /** It is empty or cannot be worked out now. */
+  | 'amountMissing'
+  /** Reading it failed. */
+  | 'amountUnavailable';
+
+/** How this person's own read of the record answers the amount. */
+type AmountRead = 'shown' | 'policy' | 'missing' | 'unavailable';
 
 const refuse = (code: string, message: string) =>
   new ModuleRuntimeInterpreterError(code, message);
@@ -98,6 +122,32 @@ const notDeclared = () =>
     'MODULE_MOVE_APPROVAL_NOT_DECLARED',
     'This action does not need an approval.',
   );
+
+interface ApprovalRow {
+  /** APPROVE-BY-AMOUNT-1: absent, the one step of every other approval. */
+  step?: number;
+  kind: 'move' | 'change';
+  recordType: string;
+  recordId: string;
+  company: string | null;
+  transitionId: string | null;
+  target: { type: string; id: string; digest: string } | null;
+  argumentsDigest: string;
+  stagedInput: unknown;
+  digest: string;
+  requesterResource: string;
+}
+
+const alreadyRequested = (kind: 'move' | 'change') =>
+  kind === 'move'
+    ? refuse(
+        'MODULE_MOVE_APPROVAL_ALREADY_REQUESTED',
+        'This version of the record is already waiting for a decision or approved.',
+      )
+    : refuse(
+        'MODULE_CHANGE_APPROVAL_ALREADY_PENDING',
+        'A change of this record is already waiting for a decision.',
+      );
 
 type Approvable =
   | {
@@ -176,6 +226,8 @@ export interface AskedStepFigures extends StepFigures {
 }
 
 type StagedInput = Readonly<Record<string, ImmutableJsonValue>> & {
+  readonly approvalStep?: ApprovalStepBinding &
+    Readonly<Record<string, ImmutableJsonValue>>;
   readonly stepFigures?: readonly (AskedStepFigures &
     Readonly<Record<string, ImmutableJsonValue>>)[];
   readonly resolvedDateTimes?: Readonly<Record<string, ImmutableJsonValue>>;
@@ -270,6 +322,7 @@ async function resolvedMoveArgumentsDigest(
   calendar: BusinessCalendarContext | null,
   recordCompany: string | null,
   authorizeCompany: (company: ImmutableJsonValue) => Promise<unknown>,
+  approvalStep?: ApprovalStepBinding,
 ): Promise<string> {
   const patch = moveDateTimeArguments(entity, input.arguments);
   const steps = await boundSteps(
@@ -280,7 +333,13 @@ async function resolvedMoveArgumentsDigest(
     input.recordId,
   );
   if (!Object.keys(patch).length)
-    return approvalArgumentsDigest('move', input, undefined, steps);
+    return approvalArgumentsDigest(
+      'move',
+      input,
+      undefined,
+      steps,
+      approvalStep,
+    );
   const company = entity.legalEntity
     ? undefined
     : await authorizedDateTimeWorkingCompany(
@@ -305,7 +364,13 @@ async function resolvedMoveArgumentsDigest(
     company ?? null,
     recordCompany,
   );
-  return approvalArgumentsDigest('move', input, resolved.patch, steps);
+  return approvalArgumentsDigest(
+    'move',
+    input,
+    resolved.patch,
+    steps,
+    approvalStep,
+  );
 }
 
 interface ApprovalReview {
@@ -356,10 +421,14 @@ export class PostgresMoveApprovalService {
       const narrowing = deciderNarrowing(view, approval.deciderPermissionId);
       if (narrowing.deny) return [];
       const requester = requesterNarrowing(view, operation);
-      const [approverRole] = approverArguments(approval);
-      return [
-        {
+      // APPROVE-BY-AMOUNT-1: one binding for each step, with its approver.
+      const steps = move?.steps?.length ?? 1;
+      return Array.from({ length: steps }, (_, at) => {
+        const [approverRole] = approverArguments(approval, at + 1);
+        return {
           approver_role: approverRole,
+          step: at + 1,
+          steps,
           operation: operation.operationId,
           record_type: headerType,
           permission: approval.deciderPermissionId,
@@ -371,8 +440,8 @@ export class PostgresMoveApprovalService {
               ? null
               : effect.entity.targetId,
           requester_excluded: requester.excluded,
-        },
-      ];
+        };
+      });
     });
     if (bindings.length === 0) return [];
     const rows = await this.#begin(
@@ -410,6 +479,8 @@ export class PostgresMoveApprovalService {
           decided_by_name: string | null;
           lapsed: RecordApprovalRequest['lapsed'] | null;
           only_to_say: boolean | null;
+          instead: RecordApprovalRequest['viewerInstead'] | null;
+          gave_more: boolean | null;
         }>(
           'SELECT * FROM north_star_internal.move_approval_worklist($1::jsonb, $2::uuid, $3::uuid, $4::uuid, $5::bigint)',
           [
@@ -442,8 +513,13 @@ export class PostgresMoveApprovalService {
           companyNames?.rows.map(({ id, name }) => [id, name]),
         );
         return result.rows.map((row) => {
-          const { resolvedDateTimes, reviewedLine, stepFigures, ...input } =
-            row.staged_input ?? {};
+          const {
+            resolvedDateTimes,
+            reviewedLine,
+            stepFigures,
+            approvalStep,
+            ...input
+          } = row.staged_input ?? {};
           return {
             approvalId: row.approval_id,
             kind: row.approval_kind,
@@ -455,10 +531,12 @@ export class PostgresMoveApprovalService {
               : null,
             operationId: row.operation_id,
             input:
-              row.staged_input && (!stepFigures || Object.keys(input).length)
+              row.staged_input &&
+              ((!stepFigures && !approvalStep) || Object.keys(input).length)
                 ? input
                 : null,
             ...(stepFigures ? { stepFigures } : {}),
+            ...(approvalStep ? { amountStep: approvalStep } : {}),
             ...(row.target_id ? { targetRecordId: row.target_id } : {}),
             ...(resolvedDateTimes ? { resolvedDateTimes } : {}),
             reviewedLine,
@@ -476,8 +554,14 @@ export class PostgresMoveApprovalService {
             onlyToSay: row.only_to_say === true,
             // OWNER-APPROVER-1: what the lists say about who decides.
             ...(row.viewer_basis && row.viewer_basis !== 'selfRefused'
-              ? { viewerMayDecide: true as const }
+              ? row.instead
+                ? {
+                    viewerDecidedBefore: true as const,
+                    viewerInstead: row.instead,
+                  }
+                : { viewerMayDecide: true as const }
               : {}),
+            ...(row.gave_more ? { gaveMoreSteps: true as const } : {}),
             ...(row.decided_as === 'sole-owner'
               ? { soleOwnerDecision: { departures: row.departures ?? [] } }
               : {}),
@@ -528,7 +612,7 @@ export class PostgresMoveApprovalService {
       // OWNER-APPROVER-1 (B2): the owner seat is shown a waiting request that
       // nobody can decide only when the owner may read its record.
       if (onlyToSay && state !== 'read') continue;
-      const row: Omit<RecordApprovalRequest, 'reviewedLine'> =
+      const read: Omit<RecordApprovalRequest, 'reviewedLine'> =
         state === 'read'
           ? unchecked
           : {
@@ -536,6 +620,19 @@ export class PostgresMoveApprovalService {
               valuesHidden: true as const,
               readRefused: state,
             };
+      // APPROVE-BY-AMOUNT-1: the amount is told only to whoever may read it.
+      const amount = read.amountStep
+        ? await this.#amountRead(view, context, read)
+        : 'shown';
+      const row =
+        read.amountStep && amount !== 'shown'
+          ? {
+              ...read,
+              amountStep: { ...read.amountStep, amount: null },
+              amountHidden: true as const,
+              ...(amount === 'policy' ? {} : { amountUnread: amount }),
+            }
+          : read;
       if (!reviewedLine || row.valuesHidden) {
         // ONE-DOOR-1: the step the action also does, as this reader may know it.
         const definition = row.valuesHidden
@@ -672,6 +769,175 @@ export class PostgresMoveApprovalService {
     );
   }
 
+  /**
+   * APPROVE-BY-AMOUNT-1: whether this person's own read of the record shows the
+   * amount its approval goes by: the read of the page, under their rights. Only
+   * a refusal by policy, or an amount the read withholds, is "may not see it". A
+   * read that fails is this record's own answer: it never stops the other
+   * requests of a list, nor a decline.
+   */
+  async #amountRead(
+    view: RequestRuntimeView,
+    context: TrustedRequestContext,
+    target: {
+      readonly operationId: string;
+      readonly recordId: string;
+      readonly companyId?: string | null;
+    },
+  ): Promise<AmountRead> {
+    const { effect } = approvable(view, target.operationId).definition;
+    const amount =
+      effect.kind === 'transitionStateEffect'
+        ? effect.approval?.amount
+        : undefined;
+    // An approval that no longer goes by an amount shows none.
+    if (!amount) return 'missing';
+    const queries =
+      view.principalId === context.principalId ? this.queries : undefined;
+    const query = registeredQueryFromPinnedView(view, amount.queryId);
+    if (
+      !queries ||
+      query?.queryType !== 'get' ||
+      (query.legalEntityScope && !target.companyId)
+    )
+      return 'unavailable';
+    try {
+      const result = await queries.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: query.queryId,
+        arguments: {
+          recordId: target.recordId,
+          includeArchived: true,
+          ...(query.legalEntityScope && target.companyId
+            ? {
+                [query.legalEntityScope.operand.parameterId]: target.companyId,
+              }
+            : {}),
+        },
+      });
+      const record = result.records[0];
+      if (result.outcome !== 'exact' || record?.recordId !== target.recordId)
+        return 'unavailable';
+      if (
+        record.withheldFieldIds?.includes(amount.fieldId) ||
+        !Object.hasOwn(record.values, amount.fieldId)
+      )
+        return 'policy';
+      const value = record.values[amount.fieldId];
+      return typeof value === 'string' && value !== '' ? 'shown' : 'missing';
+    } catch (error) {
+      return error instanceof SemanticQueryPolicyDeniedError
+        ? 'policy'
+        : 'unavailable';
+    }
+  }
+
+  /** What a stepped approval asks for now, under the record's lock. */
+  async #stepsNow(
+    client: pg.PoolClient,
+    storage: StorageTargetPayloadV1,
+    view: RequestRuntimeView,
+    target: Approvable,
+    recordId: string,
+    company: string | null,
+  ): Promise<{ now: ApprovalAmountNow | undefined; needed: number | null }> {
+    if (target.kind !== 'move' || !target.approval.steps?.length)
+      return { now: undefined, needed: 1 };
+    const now = await readApprovalAmount(
+      client,
+      storage,
+      view,
+      target.definition,
+      recordId,
+      company,
+    );
+    return { now, needed: approvalStepsNeeded(target.approval, now) };
+  }
+
+  /**
+   * How many approvals the action asks for as the record is now: none, some, or
+   * null when its amount cannot be worked out. Undefined for an approval without
+   * amounts, and for whoever may not press the action: they are told nothing.
+   */
+  async stepsNeeded(
+    view: RequestRuntimeView,
+    context: TrustedRequestContext,
+    input: {
+      readonly operationId: string;
+      readonly recordId: string;
+      readonly companyId?: string | null;
+    },
+  ): Promise<number | null | undefined> {
+    const target = approvable(view, input.operationId);
+    if (target.kind !== 'move' || !target.approval.steps?.length)
+      return undefined;
+    return this.#begin(view, context, false, async (client, storage) => {
+      const entity = entityOf(storage, target.headerEntityId);
+      const record =
+        entity &&
+        (await lockApprovalRecord(
+          client,
+          entity,
+          input.recordId,
+          input.companyId,
+        ));
+      if (
+        !record ||
+        !(await this.#callerHolds(
+          client,
+          target.definition.permissionId,
+          entity.entityId,
+          record.company,
+          requesterNarrowing(view, target.definition),
+        ))
+      )
+        return undefined;
+      return (
+        await this.#stepsNow(
+          client,
+          storage,
+          view,
+          target,
+          input.recordId,
+          record.company,
+        )
+      ).needed;
+    });
+  }
+
+  /** Whether the approvals of the steps before this one stand, as the press
+   * would ask, undone at once. */
+  async #earlierStand(
+    client: pg.PoolClient,
+    view: RequestRuntimeView,
+    target: Extract<Approvable, { kind: 'move' }>,
+    recordId: string,
+    image: MoveApprovalImage,
+    digestOf: (step: number) => Promise<string>,
+    before: number,
+  ): Promise<boolean> {
+    const narrowing = deciderNarrowing(
+      view,
+      target.approval.deciderPermissionId,
+    );
+    let stands = !narrowing.deny;
+    await client.query('SAVEPOINT earlier_steps');
+    for (let step = 1; stands && step < before; step += 1)
+      stands = await consumeStep(
+        client,
+        target.headerEntityId,
+        recordId,
+        image,
+        { view, definition: target.definition },
+        target.approval,
+        await digestOf(step),
+        step,
+        narrowing.excluded,
+      );
+    await client.query('ROLLBACK TO SAVEPOINT earlier_steps');
+    return stands;
+  }
+
   /** The caller's own authority, evaluated first (X3). */
   async #callerHolds(
     client: pg.PoolClient,
@@ -775,14 +1041,26 @@ export class PostgresMoveApprovalService {
         record.company,
       );
       if (!image) throw notFound();
-      return this.#insert(client, view, target, {
-        kind: 'move',
-        recordType: entity.entityId,
-        recordId: input.recordId,
-        company: image.company,
-        transitionId: effect.transition.targetId,
-        target: null,
-        argumentsDigest: await resolvedMoveArgumentsDigest(
+      const { now, needed } = await this.#stepsNow(
+        client,
+        storage,
+        view,
+        target,
+        input.recordId,
+        record.company,
+      );
+      if (needed === null)
+        throw refuse(
+          'MODULE_MOVE_APPROVAL_AMOUNT_UNKNOWN',
+          'The amount of this record cannot be worked out, so nobody can approve it yet. Fill in the missing price or amount first.',
+        );
+      if (needed === 0)
+        throw refuse(
+          'MODULE_MOVE_APPROVAL_NOT_NEEDED',
+          'This amount needs no approval: do it directly.',
+        );
+      const digestOf = async (step: number) =>
+        resolvedMoveArgumentsDigest(
           client,
           view,
           storage,
@@ -806,13 +1084,47 @@ export class PostgresMoveApprovalService {
             )
               throw notFound();
           },
-        ),
-        stagedInput: figures?.length
-          ? { ...input.arguments, stepFigures: figures }
-          : (input.arguments ?? null),
-        digest: image.digest,
-        requesterResource: entity.entityId,
-      });
+          approvalStepBinding(target.approval, now, step, needed),
+        );
+      // APPROVE-BY-AMOUNT-1: the first step nobody approved yet. A yes that
+      // stands for this version and amount is not asked for again.
+      for (let step = 1; step <= needed; step += 1) {
+        const bound = approvalStepBinding(target.approval, now, step, needed);
+        const staged = {
+          ...input.arguments,
+          ...(figures?.length ? { stepFigures: figures } : {}),
+          ...(bound ? { approvalStep: bound } : {}),
+        };
+        const id = await this.#insertOnce(client, view, target, {
+          kind: 'move',
+          recordType: entity.entityId,
+          recordId: input.recordId,
+          company: image.company,
+          transitionId: effect.transition.targetId,
+          target: null,
+          argumentsDigest: await digestOf(step),
+          stagedInput:
+            figures?.length || bound ? staged : (input.arguments ?? null),
+          digest: image.digest,
+          requesterResource: entity.entityId,
+          step,
+        });
+        if (id) return id;
+        if (
+          step === needed ||
+          !(await this.#earlierStand(
+            client,
+            view,
+            target,
+            input.recordId,
+            image,
+            digestOf,
+            step + 1,
+          ))
+        )
+          break;
+      }
+      throw alreadyRequested('move');
     };
     return this.#begin(view, context, true, run, {
       entityId: effect.entity.targetId,
@@ -1051,19 +1363,20 @@ export class PostgresMoveApprovalService {
     client: pg.PoolClient,
     view: RequestRuntimeView,
     target: Approvable,
-    row: {
-      kind: 'move' | 'change';
-      recordType: string;
-      recordId: string;
-      company: string | null;
-      transitionId: string | null;
-      target: { type: string; id: string; digest: string } | null;
-      argumentsDigest: string;
-      stagedInput: unknown;
-      digest: string;
-      requesterResource: string;
-    },
+    row: ApprovalRow,
   ): Promise<string> {
+    const id = await this.#insertOnce(client, view, target, row);
+    if (!id) throw alreadyRequested(row.kind);
+    return id;
+  }
+
+  /** The request's id, or null when the same one is waiting or approved. */
+  async #insertOnce(
+    client: pg.PoolClient,
+    view: RequestRuntimeView,
+    target: Approvable,
+    row: ApprovalRow,
+  ): Promise<string | null> {
     const narrowing = requesterNarrowing(view, target.definition);
     const created = await client
       .query<{ id: string | null }>(
@@ -1092,7 +1405,7 @@ export class PostgresMoveApprovalService {
           target.definition.permissionId,
           row.requesterResource,
           narrowing.excluded,
-          ...approverArguments(target.approval),
+          ...approverArguments(target.approval, row.step),
         ],
       )
       .catch((error: unknown) => {
@@ -1106,18 +1419,7 @@ export class PostgresMoveApprovalService {
           );
         throw error;
       });
-    const id = created.rows[0]?.id;
-    if (!id)
-      throw row.kind === 'move'
-        ? refuse(
-            'MODULE_MOVE_APPROVAL_ALREADY_REQUESTED',
-            'This version of the record is already waiting for a decision or approved.',
-          )
-        : refuse(
-            'MODULE_CHANGE_APPROVAL_ALREADY_PENDING',
-            'A change of this record is already waiting for a decision.',
-          );
-    return id;
+    return created.rows[0]?.id ?? null;
   }
 
   /**
@@ -1136,6 +1438,8 @@ export class PostgresMoveApprovalService {
       decision: 'APPROVED' | 'DECLINED';
       /** STEPS-2: the stored figures of the request, as the worklist has them. */
       stepFigures?: readonly AskedStepFigures[];
+      /** APPROVE-BY-AMOUNT-1: which step the request is, as the worklist has it. */
+      amountStep?: { readonly step: number };
       companyId?: string | null;
       arguments?: Readonly<Record<string, ImmutableJsonValue>>;
       expectedRevision?: number;
@@ -1167,6 +1471,14 @@ export class PostgresMoveApprovalService {
             input.stepFigures,
           )
         : [];
+    // APPROVE-BY-AMOUNT-1: whoever approves an amount can read it, asked again
+    // here whatever the list showed; they may always decline.
+    const amountRead =
+      input.decision !== 'APPROVED' ||
+      target.kind !== 'move' ||
+      !target.approval.steps?.length
+        ? 'shown'
+        : await this.#amountRead(view, context, input);
     const run: ApprovalWork<MoveApprovalDecisionOutcome> = async (
       client,
       storage,
@@ -1201,6 +1513,29 @@ export class PostgresMoveApprovalService {
               ? 'readUndeclared'
               : 'readUnavailable'
           : 'notDecidable';
+      if (amountRead !== 'shown')
+        return (await this.#callerHolds(
+          client,
+          target.approval.deciderPermissionId,
+          target.approval.deciderResourceId,
+          record.company,
+          narrowing,
+        ))
+          ? {
+              policy: 'amountReadRequired' as const,
+              missing: 'amountMissing' as const,
+              unavailable: 'amountUnavailable' as const,
+            }[amountRead]
+          : 'notDecidable';
+      const step = input.amountStep?.step ?? 1;
+      const { now, needed } = await this.#stepsNow(
+        client,
+        storage,
+        view,
+        target,
+        input.recordId,
+        record.company,
+      );
       const image = await moveApprovalImage(
         client,
         storage,
@@ -1216,23 +1551,30 @@ export class PostgresMoveApprovalService {
         expectedRevision: input.expectedRevision ?? record.revision,
         ...(input.stepFigures ? { linkedSteps: input.stepFigures } : {}),
       };
+      const bindingOf = (at: number) =>
+        needed === null || at > needed
+          ? undefined
+          : approvalStepBinding(target.approval, now, at, needed);
+      const digestOf = (at: number) =>
+        resolvedMoveArgumentsDigest(
+          client,
+          view,
+          storage,
+          entity,
+          target.definition as RegisteredTransitionOperationDefinition,
+          reviewedInput,
+          calendar,
+          record.company,
+          // The requester authorized this calendar company. The digest
+          // checks that the decider supplied the same resolved input.
+          async () => undefined,
+          bindingOf(at),
+        );
       let argumentsDigest: string | null;
       try {
         argumentsDigest =
           target.kind === 'move' && input.decision === 'APPROVED'
-            ? await resolvedMoveArgumentsDigest(
-                client,
-                view,
-                storage,
-                entity,
-                target.definition,
-                reviewedInput,
-                calendar,
-                record.company,
-                // The requester authorized this calendar company. The digest
-                // checks that the decider supplied the same resolved input.
-                async () => undefined,
-              )
+            ? await digestOf(step)
             : approvalArgumentsDigest(
                 target.kind,
                 reviewedInput,
@@ -1247,6 +1589,8 @@ export class PostgresMoveApprovalService {
           argumentsDigest = null; // The SQL decision still checks authority first.
         else throw error;
       }
+      const stepped = target.kind === 'move' && !!target.approval.steps?.length;
+      if (stepped) await client.query('SAVEPOINT approval_step_decided');
       const outcome = await client.query<{
         outcome: MoveApprovalDecisionOutcome;
       }>(
@@ -1266,10 +1610,60 @@ export class PostgresMoveApprovalService {
           image?.digest ?? null,
           input.reason ?? null,
           narrowing.excluded,
-          ...approverArguments(target.approval),
+          ...approverArguments(target.approval, step),
         ],
       );
       const decided = outcome.rows[0]!.outcome;
+      if (
+        stepped &&
+        target.kind === 'move' &&
+        decided === 'decided' &&
+        input.decision === 'APPROVED'
+      ) {
+        // Said only now, to a person the database let decide this request.
+        const refused = async (why: 'earlierStep' | 'sameDecider') => {
+          await client.query('ROLLBACK TO SAVEPOINT approval_step_decided');
+          return why;
+        };
+        if (
+          !(await this.#earlierStand(
+            client,
+            view,
+            target,
+            input.recordId,
+            image!,
+            digestOf,
+            step,
+          ))
+        )
+          return refused('earlierStep');
+        const [role] = approverArguments(target.approval, step);
+        const other = await client.query<{ refused: boolean }>(
+          'SELECT north_star_internal.move_approval_caller_refused($1::uuid, $2::text[], $3) AS refused',
+          [input.approvalId, narrowing.excluded, role],
+        );
+        if (other.rows[0]?.refused !== false) return refused('sameDecider');
+        const next = bindingOf(step + 1);
+        if (next) {
+          const later = await client.query<{ waits: boolean }>(
+            'SELECT north_star_internal.move_approval_next_step($1::uuid, $2::jsonb, $3, $4) AS waits',
+            [
+              input.approvalId,
+              JSON.stringify({
+                ...input.arguments,
+                ...(input.stepFigures
+                  ? { stepFigures: input.stepFigures }
+                  : {}),
+                approvalStep: next,
+              }),
+              await digestOf(step + 1),
+              ...approverArguments(target.approval, step + 1),
+            ],
+          );
+          // A replaced step may have every later one approved already.
+          return later.rows[0]?.waits ? 'nextStep' : 'decided';
+        }
+      }
       // APPROVAL-COMPOSES-1 (ruling c): a declined move releases the stock
       // the record held before the approval, in this same transaction,
       // under the record's row lock taken above. Nobody presses Reject.

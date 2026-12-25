@@ -55,6 +55,7 @@ const suiteDefinitions = [
       'test/unit/apply-split-digests.test.ts',
       'test/unit/approval-composes.test.ts',
       'test/unit/approval-read-state.test.ts',
+      'test/unit/approve-by-amount.test.ts',
       'test/unit/approved-linked-step.test.ts',
       'test/unit/bank-completion-review.test.ts',
       'test/unit/bank-deposit-review.test.ts',

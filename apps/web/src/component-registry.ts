@@ -363,9 +363,13 @@ import type { StaffRoleScreen } from './staff-role-screen.js';
 import {
   LINE_CREDIT_LEFT_OUT,
   OWNER_BUILT_BESIDE_BOX,
+  ONE_PERSON_ONE_STEP_WORDS,
   SHARED_NAMES_LABEL,
 } from '@north-star/customization';
 import {
+  STAFF_APPROVAL_CURRENCIES,
+  STAFF_APPROVAL_LIMITS,
+  STAFF_APPROVAL_OWNER,
   STAFF_APPROVAL_STAGES,
   type StaffApprovalChoice,
   type StaffApprovalScreen,
@@ -2531,6 +2535,71 @@ function referenceControls(
 const moveValue = ({ entity, action }: StaffApprovalChoice) =>
   `${entity}|${action}`;
 
+// APPROVE-BY-AMOUNT-1: the amount and who approves above each limit, posted.
+type ByAmount = NonNullable<StaffApprovalChoice['byAmount']>;
+const amountValue = ({ of, fieldId }: Pick<ByAmount, 'of' | 'fieldId'>) =>
+  `${of}|${fieldId ?? ''}`;
+const byValue = ({ approver }: ByAmount['steps'][number]) =>
+  approver.kind === 'owner' ? STAFF_APPROVAL_OWNER : approver.roleKey;
+
+/** Who approves from which amount: the amount, then up to three limits. */
+function approvalLimits(screen: StaffApprovalScreen): string {
+  const offered = screen.types.filter((type) => type.amounts?.length);
+  if (!offered.length) return '';
+  const chosen = (screen.request ?? screen.saved)?.byAmount;
+  const option = (value: string, label: string, picked: boolean) =>
+    `<option value="${escapeHtml(value)}"${picked ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+  return (
+    `<fieldset data-approval-amounts><legend>By amount (optional)</legend>` +
+    '<p>Leave this empty when the same person approves every amount. Otherwise choose the amount and, for each limit, who approves above it. Up to the first limit, and exactly at it, nobody approves. Each next approver is asked after the one before.</p>' +
+    `<p>${escapeHtml(ONE_PERSON_ONE_STEP_WORDS)}</p>` +
+    '<label>Amount<select name="previewApprovalAmount">' +
+    option('', 'The same for every amount', !chosen) +
+    offered
+      .map(
+        (type) =>
+          `<optgroup label="${escapeHtml(type.label)}">${type
+            .amounts!.map((amount) => {
+              const value = amountValue({ of: type.entity, ...amount });
+              return option(
+                value,
+                `${type.label}: ${amount.label}${amount.currencyCode ? ` (${amount.currencyCode})` : amount.asksCurrency ? ' (choose the currency of the limits)' : ''}`,
+                !!chosen && amountValue(chosen) === value,
+              );
+            })
+            .join('')}</optgroup>`,
+      )
+      .join('') +
+    '</select></label>' +
+    '<label>Currency of the limits<select name="previewApprovalCurrency">' +
+    option('', 'The currency of the amount', !chosen?.currencyCode) +
+    STAFF_APPROVAL_CURRENCIES.map((code) =>
+      option(code, code, chosen?.currencyCode === code),
+    ).join('') +
+    '</select></label>' +
+    STAFF_APPROVAL_LIMITS.map(([above, by], at) => {
+      const step = chosen?.steps[at];
+      return (
+        `<label>${at ? 'And above' : 'Above'} (limit ${String(at + 1)})<input name="${above}" inputmode="decimal" maxlength="30" value="${escapeHtml(step?.above ?? '')}"></label>` +
+        `<label>Approved by (limit ${String(at + 1)})<select name="${by}">` +
+        option('', 'Nobody more', !step) +
+        screen.roles
+          .map(({ roleKey, label }) =>
+            option(roleKey, label, !!step && byValue(step) === roleKey),
+          )
+          .join('') +
+        option(
+          STAFF_APPROVAL_OWNER,
+          'The owner',
+          step?.approver.kind === 'owner',
+        ) +
+        '</select></label>'
+      );
+    }).join('') +
+    '</fieldset>'
+  );
+}
+
 function hiddenChoice(base: string, choice: StaffApprovalChoice): string {
   const hidden = (name: string, value: string) =>
     `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
@@ -2541,6 +2610,16 @@ function hiddenChoice(base: string, choice: StaffApprovalChoice): string {
     hidden('previewApprovalNeed', choice.required ? 'yes' : 'no') +
     hidden('previewApprovalRole', choice.roleKey ?? '') +
     (choice.requesterMayDecide ? hidden('previewApprovalAsker', 'yes') : '') +
+    (choice.byAmount
+      ? hidden('previewApprovalAmount', amountValue(choice.byAmount)) +
+        hidden('previewApprovalCurrency', choice.byAmount.currencyCode ?? '') +
+        choice.byAmount.steps
+          .map((step, at) => {
+            const [above, by] = STAFF_APPROVAL_LIMITS[at]!;
+            return hidden(above, step.above) + hidden(by, byValue(step));
+          })
+          .join('')
+      : '') +
     (choice.stock?.takeIn ?? [])
       .map((stage, at) =>
         hidden(
@@ -2600,11 +2679,15 @@ export function approvalForm(
     screen.roles.find(({ roleKey }) => roleKey === key)?.label ?? key;
   const now = (
     approval:
-      | { readonly roleKey?: string; readonly requesterMayDecide: boolean }
+      | {
+          readonly roleKey?: string;
+          readonly requesterMayDecide: boolean;
+          readonly byAmount?: true;
+        }
       | undefined,
   ) =>
     approval
-      ? ` (approved by ${approval.roleKey === undefined ? 'anyone who may' : roleLabel(approval.roleKey)}${approval.requesterMayDecide ? ', the asker too' : ''})`
+      ? ` (approved by ${approval.byAmount ? 'amount' : approval.roleKey === undefined ? 'anyone who may' : roleLabel(approval.roleKey)}${approval.requesterMayDecide ? ', the asker too' : ''})`
       : '';
   const refusal = (field: 'move' | 'approver') =>
     screen.refusal?.field === field
@@ -2655,6 +2738,7 @@ export function approvalForm(
       )
       .join('') +
     `</select></label>${refusal('approver')}` +
+    approvalLimits(screen) +
     '<p>To name a staff role, do it in steps, each made live before the next: put the approval on, add its Approve permission and the permissions to read the record and its company (“legal_entity read”) to the role, then name the role here. Last, on the Decisions page, give the role again to everyone who already had it: until then they cannot approve, and the owner cannot approve alone in their place. Do the same after an approval was taken off and put back.</p>' +
     `<label><input type="checkbox" name="previewApprovalAsker" value="yes"${filled?.requesterMayDecide ? ' checked' : ''}> The person who asks may also decide</label>` +
     '<p>On a move that already needs an approval, choose another role to change only who approves. If the person who asks may decide there now, tick that box again. To change anything else, take the approval off first.</p>' +

@@ -5,6 +5,11 @@ import {
 } from '@north-star/canonical-model';
 import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
 import { lineStockApprovalProblem } from '../../canonical-model/src/line-stock.js';
+import {
+  approvalAmountChoices,
+  type ApprovalAmountChoice,
+} from '../../canonical-model/src/approval-amount.js';
+import { APPROVAL_LIMIT } from '../../canonical-model/src/schemas.js';
 import { slug } from '../../canonical-model/src/record-field.js';
 import {
   moveApprovalProblem,
@@ -39,6 +44,9 @@ export interface MoveApprovalChoice {
   /** The staff role that approves; absent: anyone who may approve. */
   readonly roleKey?: string;
   readonly requesterMayDecide: boolean;
+  /** APPROVE-BY-AMOUNT-1: who approves from which amount, in this order, in
+   * place of one approver for every amount. */
+  readonly byAmount?: MoveApprovalByAmount;
   /**
    * PAIRS-FIX-1: the stages in which Take works, by label, and those of them
    * a record reaches without the approval in which it may work all the same.
@@ -49,6 +57,21 @@ export interface MoveApprovalChoice {
     readonly takeIn: readonly string[];
     readonly early: readonly string[];
   };
+}
+
+export interface MoveApprovalByAmount {
+  /** The record type the amount was chosen for. */
+  readonly of: string;
+  /** Absent: the total its order page shows. */
+  readonly fieldId?: string;
+  /** The currency of the limits, where each record names its own. */
+  readonly currencyCode?: string;
+  readonly steps: readonly {
+    readonly above: string;
+    readonly approver:
+      | { readonly kind: 'role'; readonly roleKey: string }
+      | { readonly kind: 'owner' };
+  }[];
 }
 
 /** The one question an approval on a record that takes stock leaves open. */
@@ -72,8 +95,14 @@ export interface MoveApprovalTarget {
     readonly approval?: {
       readonly roleKey?: string;
       readonly requesterMayDecide: boolean;
+      /** Approved by amount: by whom is said in the change's sentences. */
+      readonly byAmount?: true;
     };
   }[];
+  /** APPROVE-BY-AMOUNT-1: the amounts an approval of this type can go by. */
+  readonly amounts?: readonly (ApprovalAmountChoice & {
+    readonly label: string;
+  })[];
 }
 
 export type MoveApprovalOutcome =
@@ -102,6 +131,7 @@ type Machine = {
     readonly approval?: {
       readonly argumentFields?: readonly unknown[];
       readonly approver?: { readonly roleKey: string };
+      readonly steps?: readonly unknown[];
       readonly requesterMayDecide?: boolean;
     };
   }[];
@@ -186,14 +216,42 @@ export function moveApprovalTargets(
             approval: {
               ...(approval.approver && { roleKey: approval.approver.roleKey }),
               requesterMayDecide: approval.requesterMayDecide === true,
+              ...(approval.steps && { byAmount: true as const }),
             },
           }),
         }));
+      const amounts = approvalAmountChoices(definition as never, entity).map(
+        (choice) => ({
+          ...choice,
+          label:
+            choice.fieldId === undefined
+              ? 'Total with taxes and charges'
+              : amountLabel(definition, choice.fieldId),
+        }),
+      );
       return moves.length
-        ? [{ entity, label: type.label, queryId: read.queryId, moves }]
+        ? [
+            {
+              entity,
+              label: type.label,
+              queryId: read.queryId,
+              moves,
+              ...(amounts.length && { amounts }),
+            },
+          ]
         : [];
     })
     .sort((a, b) => a.label.localeCompare(b.label, 'en'));
+}
+
+/** What the pages call an amount or a total of a record. */
+function amountLabel(definition: unknown, fieldId: string): string {
+  const from = definition as Record<string, readonly Json[] | undefined>;
+  return String(
+    [from.fields, from.rollups, from.derivedTotals]
+      .flatMap((all) => all ?? [])
+      .find((one) => one.fieldId === fieldId)?.label ?? fieldId,
+  );
 }
 
 /** The one change these settings are: the member the AI drafter also writes. */
@@ -207,6 +265,17 @@ export function draftMoveApproval(choice: MoveApprovalChoice): Json {
           ...(choice.requesterMayDecide && { requesterMayDecide: true }),
           ...(choice.roleKey !== undefined && {
             approver: { kind: 'role', roleKey: choice.roleKey },
+          }),
+          ...(choice.byAmount && {
+            amount: {
+              ...(choice.byAmount.fieldId !== undefined && {
+                fieldId: choice.byAmount.fieldId,
+              }),
+              ...(choice.byAmount.currencyCode !== undefined && {
+                currencyCode: choice.byAmount.currencyCode,
+              }),
+            },
+            steps: choice.byAmount.steps,
           }),
         }
       : { required: false }),
@@ -285,6 +354,16 @@ export function savedMoveApproval(
     required: patch.required !== false,
     ...(patch.approver && { roleKey: patch.approver.roleKey }),
     requesterMayDecide: patch.requesterMayDecide === true,
+    ...(patch.steps && {
+      byAmount: {
+        of: patch.entity,
+        ...(patch.amount?.fieldId && { fieldId: patch.amount.fieldId }),
+        ...(patch.amount?.currencyCode && {
+          currencyCode: patch.amount.currencyCode,
+        }),
+        steps: patch.steps,
+      },
+    }),
     ...(takes?.kind === 'extendLifecycle' && {
       stock: {
         takeIn: takes.stock!.takeIn!,
@@ -338,6 +417,42 @@ export function moveApprovalStockQuestion(
   };
 }
 
+/** What a person can put right in the amounts, in words, before anything runs. */
+function byAmountProblem(
+  definition: VersionedNormalizedApplicationPackage,
+  {
+    byAmount,
+    entity,
+    requesterMayDecide,
+    required,
+    roleKey,
+  }: MoveApprovalChoice,
+): string | undefined {
+  if (!byAmount || !required) return undefined;
+  if (roleKey !== undefined)
+    return 'Say who approves in the steps by amount only: leave “Who approves” on anyone.';
+  if (requesterMayDecide)
+    return 'In an approval by amount the person who asks does not decide. Untick that box.';
+  const amount =
+    byAmount.of === entity
+      ? approvalAmountChoices(definition as never, entity).find(
+          ({ fieldId }) => fieldId === byAmount.fieldId,
+        )
+      : undefined;
+  if (!amount) return 'Choose an amount of the record this move belongs to.';
+  if (amount.asksCurrency && byAmount.currencyCode === undefined)
+    return 'Records of this type name their own currency, so say which currency the limits are in.';
+  if (!byAmount.steps.length)
+    return 'Say from which amount somebody must approve, and who.';
+  for (const { above, approver } of byAmount.steps) {
+    if (!APPROVAL_LIMIT.test(above))
+      return 'Write each limit as an amount with at most two decimals, such as 1,000.00.';
+    if (approver.kind === 'role' && approver.roleKey === '')
+      return 'Choose who approves above each limit.';
+  }
+  return undefined;
+}
+
 /**
  * Build the change and check it as a publication would: the engine's own
  * application and the compiler's own approval rule, in their own words. The
@@ -354,9 +469,16 @@ export function composeMoveApproval(
     field: 'move' | 'approver',
     message: string,
   ): MoveApprovalOutcome => ({ status: 'refused', field, message });
+  const problem = byAmountProblem(definition, choice);
+  if (problem) return refused('approver', problem);
   let draft = draftMoveApproval(choice);
   if (choice.stock) {
     // The review of both together reads no named role (0287): one step more.
+    if (choice.byAmount)
+      return refused(
+        'approver',
+        'Put the approval on first, for anyone who may approve it, together with the stages where Take works. Set the amounts in the next change.',
+      );
     if (choice.roleKey !== undefined)
       return refused(
         'approver',
@@ -457,7 +579,7 @@ export function composeMoveApproval(
     const target = moveApprovalTargets(definition)
       .find(({ entity }) => entity === choice.entity)
       ?.moves.find(({ action }) => slug(action) === slug(choice.action));
-    let approver = false;
+    let approver = stored.byAmount !== undefined;
     if (target && stored.roleKey !== undefined) {
       if (target.approval)
         approver =

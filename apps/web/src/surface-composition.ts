@@ -300,7 +300,9 @@ import {
 import type { SurfaceMessageCode } from './message-catalog.js';
 import {
   approvalDeciderSentence,
+  approvalAmountSentence,
   approvalFormOffered,
+  approvalOtherStepSentence,
   APPROVAL_READ_CHANGE_SENTENCE,
   approvalReadSentence,
   type RecordApprovalGateway,
@@ -9019,9 +9021,41 @@ export function recordApprovalFacts(
             ' data-approval-values-hidden',
           )
         : '';
+  // APPROVE-BY-AMOUNT-1: what is approved, and which of the steps this is.
+  const { amountStep } = request;
+  const amount = amountStep
+    ? (amountStep.amount === null
+        ? row(
+            'Amount',
+            request.amountUnread === 'missing'
+              ? 'The amount is missing.'
+              : request.amountUnread
+                ? 'Not shown: it could not be read just now.'
+                : 'Not shown: you may not see it.',
+            ' data-approval-amount-hidden',
+          )
+        : row(
+            'Amount',
+            `${groupedAmount(amountStep.amount)}${amountStep.currency ? ` ${amountStep.currency}` : ''}`,
+            ' data-approval-amount',
+          )) +
+      (amountStep.of > 1
+        ? row('Step', `${String(amountStep.step)} of ${String(amountStep.of)}`)
+        : '')
+    : '';
   return (
-    row('Requested by', request.requestedByName ?? request.requestedBy) + inputs
+    row('Requested by', request.requestedByName ?? request.requestedBy) +
+    amount +
+    inputs
   );
+}
+
+/** An exact amount with cents and thousands, never through a float. */
+export function groupedAmount(value: string): string {
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(value);
+  if (!match) return value;
+  const fraction = (match[3] ?? '').replace(/0+$/u, '').padEnd(2, '0');
+  return `${match[1]!}${match[2]!.replace(/\B(?=(?:\d{3})+$)/gu, ',')}.${fraction}`;
 }
 
 /** What the request says about who decides or decided it, or nothing. */
@@ -9056,10 +9090,15 @@ export function recordApprovalForm(
     (request.valuesHidden
       ? request.readRefused === 'policy'
       : request.linkedSteps?.some(({ access }) => access === 'policy'));
+  // APPROVE-BY-AMOUNT-1: why this person cannot say yes to the amount.
+  const amountRefusal =
+    approvalAmountSentence(request) ?? approvalOtherStepSentence(request);
   const buttons = `${
-    request.valuesHidden || stepRefusal
-      ? `<p data-approval-read-required>${h(stepRefusal ?? approvalReadSentence(request, requesterMayDecide))}</p>${readChange ? `<p data-approval-read-change>${h(APPROVAL_READ_CHANGE_SENTENCE)}</p>` : ''}`
-      : `<button name="decision" value="APPROVED">${replacement ? 'Replace approval' : 'Approve'}</button>`
+    amountRefusal && !request.valuesHidden
+      ? `<p data-approval-amount-refused>${h(amountRefusal)}</p>`
+      : request.valuesHidden || stepRefusal
+        ? `<p data-approval-read-required>${h(stepRefusal ?? approvalReadSentence(request, requesterMayDecide))}</p>${readChange ? `<p data-approval-read-change>${h(APPROVAL_READ_CHANGE_SENTENCE)}</p>` : ''}`
+        : `<button name="decision" value="APPROVED">${replacement ? 'Replace approval' : 'Approve'}</button>`
   }${replacement ? '' : '<button name="decision" value="DECLINED">Decline</button>'}`;
   return `<form method="post" action="/?recordApprovals"${attribute}><input type="hidden" name="approvalId" value="${h(request.approvalId)}"><label>Reason <textarea name="reason" required maxlength="1000"></textarea></label>${buttons}</form>`;
 }

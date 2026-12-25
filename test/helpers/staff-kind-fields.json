@@ -64,7 +64,7 @@
   "extendLifecycle": "action beforeApproval does does=holds does=leaves does=releases editableIn entity from hold label lines meanings moves role role=attention role=blocked role=inProgress role=success states take takeIn to transitions",
   "guardMove": "action answers count entity field kind=clocksStopped kind=countedInFull kind=linesIn kind=linkedHereIn kind=linkedIn kind=notBooked kind=partsBack kind=partsBilled kind=partsTaken kind=textGiven lines link message otherwise otherwise=refuse otherwise=warn requires states stays when whenEmpty whenEmpty=allow whenNone whenNone=allow",
   "limitBookingStates": "choices release revision slotId stateField states",
-  "requireApproval": "action approver entity kind=role requesterMayDecide required roleKey",
+  "requireApproval": "above action amount approver currencyCode currencyCode=CAD currencyCode=USD entity fieldId kind=owner kind=role requesterMayDecide required roleKey steps",
   "retireDocumentTemplate": "previousRevisionId templateId",
   "saveListView": "chargeSoFar column columns direction direction=ascending direction=descending field filters label sort surface value viewer viewer=linkedRecord",
   "setTimeClockRules": "choices flagOpenAfterHours overlap overlap=allow overlap=refuse overlap=switch revision selfCorrect selfCorrect=none selfCorrect=ownOpenEnd selfCorrect=ownUnapproved"

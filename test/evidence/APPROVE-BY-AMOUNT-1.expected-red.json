@@ -1,0 +1,222 @@
+{
+  "version": 1,
+  "packet": "APPROVE-BY-AMOUNT-1",
+  "entries": [
+    {
+      "name": "aba-limit-exact",
+      "claim": "Exactly the limit needs nobody and the smallest amount above it does (wrong amount).",
+      "file": "packages/canonical-model/src/approval-amount.ts",
+      "original": "  return a.units * 10n ** BigInt(b.scale) > b.units * 10n ** BigInt(a.scale);",
+      "replacement": "  return a.units * 10n ** BigInt(b.scale) > b.units * 10n ** BigInt(a.scale) + 10n ** BigInt(a.scale + b.scale - 2);",
+      "test": {
+        "files": ["test/unit/approve-by-amount.test.ts"],
+        "namePattern": "exactly the limit"
+      },
+      "kills": [
+        {
+          "file": "test/unit/approve-by-amount.test.ts",
+          "name": "exactly the limit is not above it, whatever the spelling",
+          "expected": "APPROVE-BY-AMOUNT-1 exact: 1000.000000001 asks for another number of approvals"
+        }
+      ]
+    },
+    {
+      "name": "aba-currency-not-compared",
+      "claim": "An amount in another currency is never compared with the limits: it asks everybody (wrong amount).",
+      "file": "packages/canonical-model/src/approval-amount.ts",
+      "original": "now.currency !== amount.currencyCode",
+      "replacement": "now.currency === undefined",
+      "test": {
+        "files": ["test/unit/approve-by-amount.test.ts"],
+        "namePattern": "exactly the limit"
+      },
+      "kills": [
+        {
+          "file": "test/unit/approve-by-amount.test.ts",
+          "name": "exactly the limit is not above it, whatever the spelling",
+          "expected": "APPROVE-BY-AMOUNT-1 currency: an amount was compared with limits in another currency"
+        }
+      ]
+    },
+    {
+      "name": "aba-closed-worker",
+      "claim": "With nothing opened, limits cannot be sent for review from the sign-in (wider rights).",
+      "file": "packages/postgres-provider/src/staff-review-kinds.ts",
+      "original": "        one.kind === 'requireApproval' && one.steps !== undefined,",
+      "replacement": "        one.kind === 'requireApproval' && one.steps === null,",
+      "test": {
+        "files": ["test/unit/approve-by-amount.test.ts"],
+        "namePattern": "the form posts"
+      },
+      "kills": [
+        {
+          "file": "test/unit/approve-by-amount.test.ts",
+          "name": "the form posts the limits it shows, and the change stores them",
+          "expected": "APPROVE-BY-AMOUNT-1 closed: limits can be sent for review with nothing opened"
+        }
+      ]
+    },
+    {
+      "name": "aba-every-step-used",
+      "claim": "The action runs only when every step its amount asks for was approved (wrong amount goes through).",
+      "file": "packages/postgres-provider/src/move-approval.ts",
+      "original": "  for (let step = 1; step <= needed; step += 1)\n    if (\n      !(await consumeStep(",
+      "replacement": "  for (let step = 1; step <= 1; step += 1)\n    if (\n      !(await consumeStep(",
+      "test": {
+        "files": ["test/postgres/approve-by-amount.test.ts"],
+        "namePattern": "up to 1,000.00 nobody approves, above it a lead, above 10,000.00 the owner too"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approve-by-amount.test.ts",
+          "name": "above 10,000.00 the owner decides too, after the lead, and not before",
+          "expected": "APPROVE-BY-AMOUNT-1 order: a lead alone let 10,000.01 through"
+        }
+      ]
+    },
+    {
+      "name": "aba-unknown-amount-waits",
+      "claim": "An amount that cannot be worked out never counts as a small one.",
+      "file": "packages/canonical-model/src/approval-amount.ts",
+      "original": "  if (!now || now.amount === null || exact(now.amount) === null) return null;",
+      "replacement": "  if (!now || now.amount === null || exact(now.amount) === null) return 0;",
+      "test": {
+        "files": ["test/unit/approve-by-amount.test.ts"],
+        "namePattern": "exactly the limit"
+      },
+      "kills": [
+        {
+          "file": "test/unit/approve-by-amount.test.ts",
+          "name": "exactly the limit is not above it, whatever the spelling",
+          "expected": "APPROVE-BY-AMOUNT-1 unknown: an amount nobody can work out counts as a small one"
+        }
+      ]
+    },
+    {
+      "name": "aba-amount-read",
+      "claim": "Whoever may not see the amount is not told it and cannot approve it (wider rights).",
+      "file": "packages/postgres-provider/src/move-approval-service.ts",
+      "original": "    // An approval that no longer goes by an amount shows none.\n    if (!amount) return 'missing';",
+      "replacement": "    if (amount) return 'shown';",
+      "test": {
+        "files": ["test/postgres/approve-by-amount-people.test.ts"],
+        "namePattern": "who may approve an amount"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approve-by-amount-people.test.ts",
+          "name": "an approver who may not see the amount is refused in words, and may decline",
+          "expected": "APPROVE-BY-AMOUNT-1 hidden: the amount was told to a person who may not read it"
+        }
+      ]
+    },
+    {
+      "name": "aba-other-owner",
+      "claim": "At the owner’s own step the person who asked decides only as the only owner.",
+      "file": "db/migrations/0300_approve_by_amount.sql",
+      "original": "      AND NOT north_star_internal.move_approval_role_standing(p_principal, p_target.legal_entity_id, '@owner')\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/approve-by-amount-people.test.ts"],
+        "namePattern": "who may approve an amount"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approve-by-amount-people.test.ts",
+          "name": "with a second owner, nobody gives the owner’s step to their own request",
+          "expected": "APPROVE-BY-AMOUNT-1 two owners: the owner approved their own request while another owner could"
+        }
+      ]
+    },
+    {
+      "name": "aba-closed-database",
+      "claim": "The database refuses limits nobody opened, whatever the worker says (wider rights).",
+      "file": "db/migrations/0300_approve_by_amount.sql",
+      "original": "      ('approvalAmount',jsonb_path_exists(change,'$.** ? (@.kind == \"requireApproval\").steps'))",
+      "replacement": "      ('approvalAmount',false)",
+      "test": {
+        "files": ["test/postgres/owner-clicks-approve-by-amount.test.ts"],
+        "namePattern": "an owner sets who approves"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-approve-by-amount.test.ts",
+          "name": "an owner sets who approves from which amount by clicking, and it holds to the cent",
+          "expected": "APPROVE-BY-AMOUNT-1 closed: the database lets limits through that nobody opened"
+        }
+      ]
+    },
+    {
+      "name": "aba-owner-seat",
+      "claim": "Limits name who approves, so their author holds the owner’s seat (wider rights).",
+      "file": "db/migrations/0300_approve_by_amount.sql",
+      "original": "      WHEN 'requireApproval' THEN (member ? 'steps' OR change->>'kind'='changeSet')",
+      "replacement": "      WHEN 'requireApproval' THEN (change->>'kind'='changeSet')",
+      "test": {
+        "files": ["test/postgres/owner-clicks-approve-by-amount.test.ts"],
+        "namePattern": "an owner sets who approves"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/owner-clicks-approve-by-amount.test.ts",
+          "name": "an owner sets who approves from which amount by clicking, and it holds to the cent",
+          "expected": "APPROVE-BY-AMOUNT-1 seat: limits by a person without the owner’s seat were let through"
+        }
+      ]
+    },
+    {
+      "name": "aba-long-order-own-row",
+      "claim": "An amount that cannot be read stops its own request only, never the whole list of approvals (nobody could approve or decline).",
+      "file": "packages/postgres-provider/src/move-approval-service.ts",
+      "original": "      return error instanceof SemanticQueryPolicyDeniedError\n        ? 'policy'\n        : 'unavailable';",
+      "replacement": "      if (error instanceof SemanticQueryPolicyDeniedError) return 'policy';\n      throw error;",
+      "test": {
+        "files": ["test/postgres/approve-by-amount.test.ts"],
+        "namePattern": "up to 1,000.00 nobody approves, above it a lead, above 10,000.00 the owner too"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approve-by-amount.test.ts",
+          "name": "an order too long to read stops its own row only",
+          "expected": "APPROVE-BY-AMOUNT-1 long: one order stopped the whole list"
+        }
+      ]
+    },
+    {
+      "name": "aba-one-person-one-step",
+      "claim": "An owner who gave another step does not give the owner’s step too while another active person could give one of them (wrong amount goes through on one person’s word).",
+      "file": "db/migrations/0300_approve_by_amount.sql",
+      "original": "  IF p_target.staged_input ? 'approvalStep' IS NOT TRUE THEN RETURN NULL; END IF;",
+      "replacement": "  IF p_target.staged_input ? 'approvalStep' IS NOT TRUE OR p_role = '@owner' THEN RETURN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/approve-by-amount-people.test.ts"],
+        "namePattern": "who may approve an amount"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approve-by-amount-people.test.ts",
+          "name": "an owner who is also a lead gives one yes while another lead is there, and both without one",
+          "expected": "APPROVE-BY-AMOUNT-1 one person: the owner gave both yeses while another lead could give one"
+        }
+      ]
+    },
+    {
+      "name": "aba-asker-gives-no-step",
+      "claim": "Whoever asked again for a waiting step gives no other step of that approval (nobody approves their own request).",
+      "file": "db/migrations/0300_approve_by_amount.sql",
+      "original": "\n    OR (p_step.status = 'PENDING' AND p_step.requested_by = p_person), false)",
+      "replacement": ", false)",
+      "test": {
+        "files": ["test/postgres/approve-by-amount-people.test.ts"],
+        "namePattern": "who may approve an amount"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approve-by-amount-people.test.ts",
+          "name": "whoever asks again gives no other step of their own request",
+          "expected": "APPROVE-BY-AMOUNT-1 asker: a lead gave a step of what they asked for themselves"
+        }
+      ]
+    }
+  ]
+}

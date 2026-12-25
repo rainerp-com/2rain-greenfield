@@ -1,0 +1,14 @@
+{
+  "packet": "APPROVE-BY-AMOUNT-1",
+  "rationale": {
+    "unobserved": "APPROVE-BY-AMOUNT-1 adds to the approval of a transition the amount it goes by and up to three steps, each with a limit and an approver. No corpus package names them. test/unit/approve-by-amount.test.ts covers the compile and catalog shape, the exact limit, the currencies and what is refused; test/postgres/approve-by-amount.test.ts and test/postgres/approve-by-amount-people.test.ts run every step on PostgreSQL for an own record type and the purchase order."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.stateMachines[].transitions[].approval.amount.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.amount.currencyCode",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.amount.currencyCode.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.amount.fieldId.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.steps.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.steps[].approver.kind"
+  ]
+}
