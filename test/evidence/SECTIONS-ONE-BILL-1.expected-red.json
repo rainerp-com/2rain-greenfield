@@ -116,6 +116,11 @@
           "file": "test/postgres/sections-one-bill.test.ts",
           "name": "one press makes two work orders with 2 and 1 tasks, says which section gets none, and names them before the yes",
           "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/sections-one-bill.test.ts",
+          "name": "only one of two is cancelled: that one is made again, by either button, and a finished one still counts",
+          "expected": "Half South has no lines to answer"
         }
       ]
     },
