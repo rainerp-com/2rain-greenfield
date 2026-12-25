@@ -1,6 +1,11 @@
 import { lineParent } from './block-host.js';
-import { hasStageMeaning, isCancelledEnd } from './bill-stages.js';
+import {
+  hasStageMeaning,
+  isCancelledEnd,
+  type StageMove,
+} from './bill-stages.js';
 import { engineTransitionMoves } from './engine-transition-moves.js';
+import { stageMovesOf } from './record-fact.js';
 import {
   TimeClockOperationBinding,
   type ClockStageRule,
@@ -46,6 +51,54 @@ export interface ClockStageOwner {
   readonly stages: readonly ClockStage[];
 }
 
+/** The one meaning of "the work is over" here: only cancelling actions lead to
+ * the stage, or nothing leads on from it and it is not marked in progress. */
+function stageIsOver(
+  id: string,
+  moves: readonly StageMove[],
+  goesOn: boolean,
+  surfaces: unknown,
+): boolean {
+  const into = moves.filter((move) => move.to === id);
+  const means = (meaning: 'blocked' | 'inProgress') =>
+    hasStageMeaning(surfaces, id, meaning);
+  return (
+    (into.length > 0 && into.every((move) => move.cancels)) ||
+    isCancelledEnd(id, moves, means('blocked')) ||
+    (!goesOn && !means('inProgress'))
+  );
+}
+
+/**
+ * LOOSE-ENDS-271 (REPAIR S21): the stages of a record type at which its work
+ * is over, read from a release. No clock starts there, whether or not the
+ * owner chose stages. Null when no action moves records of the type.
+ */
+export function overStagesOf(
+  operations: readonly unknown[],
+  surfaces: unknown,
+  entityId: string,
+): ClockStageRule | null {
+  const moves = stageMovesOf(operations, entityId).filter(
+    (move) => move.from !== move.to,
+  );
+  const [first] = moves;
+  if (!first) return null;
+  const stateIds = [
+    ...new Set(moves.flatMap(({ from, to }) => [from, to])),
+  ].filter((id) =>
+    stageIsOver(
+      id,
+      moves,
+      moves.some((move) => move.from === id),
+      surfaces,
+    ),
+  );
+  return stateIds.length
+    ? { entityId, stateFieldId: first.stateFieldId, stateIds }
+    : null;
+}
+
 /** A record type's stages, in its lifecycle's order; null without one. */
 function stagesOf(
   definition: Json,
@@ -83,16 +136,10 @@ function stagesOf(
       const goesOn =
         moves.some((move) => move.from === id) ||
         engine.some((move) => move.from === id);
-      const into = moves.filter((move) => move.to === id);
-      const means = (meaning: 'blocked' | 'inProgress') =>
-        hasStageMeaning(definition.surfaces, id, meaning);
-      const cancelled =
-        (into.length > 0 && into.every((move) => move.cancels)) ||
-        isCancelledEnd(id, moves, means('blocked'));
       return {
         id,
         label: String(state.label ?? id),
-        over: cancelled || (!goesOn && !means('inProgress')),
+        over: stageIsOver(id, moves, goesOn, definition.surfaces),
       };
     }),
   };

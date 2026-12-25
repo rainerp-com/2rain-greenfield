@@ -108,7 +108,7 @@ export function roleReadLines(from: unknown, to: unknown): string[] {
           made.length
             ? ` and what is worked out from it (${quoted(made.map(field))})`
             : ''
-        }, also without the right to see what it is made of. The cost, the mark-up and the note of where the price came from stay hidden from this role. It stays so when the price later starts from nothing. Who sees the mark-up, through another role or once it is given back, does not see the price this way: with both the cost could be worked out. Somebody who only hears the mark-up can still do so. If the price ever started from the cost itself, with no mark-up between, it stays hidden. This holds in the companies where somebody has this role, as soon as it goes live.`,
+        }, also without the right to see what it is made of. The cost, the mark-up and the note of where the price came from stay hidden from this role. It stays so when the price later starts from nothing. Who sees the mark-up, through another role or once it is given back, does not see the price this way: with both the cost could be worked out. Somebody who only hears the mark-up can still do so. If the price ever started from the cost itself, with no mark-up between, it stays hidden. If it was once made with another mark-up table that this role reads, hide the fields of that table from the role too: until then the price stays hidden. This holds in the companies where somebody has this role, as soon as it goes live.`,
       );
     }
     const taken = newly(was.shown, now.shown);

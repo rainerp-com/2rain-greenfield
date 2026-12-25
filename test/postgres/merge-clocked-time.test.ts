@@ -178,13 +178,92 @@ test('CLOCK-FIX-1: time corrected or freed after its invoice stands in the way w
   await drop();
 });
 
+test('CLOCK-CLOSED-1: time corrected or added after the last stage is settled by hand, and does not stand in the way', async () => {
+  const { s, w, time, workOnly, close, rate } = await shop();
+  await s.invoke(`${RATES}_update`, {
+    recordId: rate,
+    expectedRevision: await s.revisionOf(RATES, rate),
+    patch: { [field(`${RATES}_rate`)]: '64' },
+  });
+  const drop = await nameFor(w, w.ana, [JOB]);
+  // Corrected and added by the test's clock, years after the real closing.
+  const start = '2025-03-03T16:00:00Z';
+  const wall = async (job: string, minutes: number) =>
+    wallMinute(
+      new Date(Date.parse(start) + minutes * 60_000).toISOString(),
+      (await w.entries('manager', JOB, job))[0]!.zone as string | null,
+    );
+  const put = async (job: string, asked: Record<string, unknown>) => {
+    const done = await w.invoke(w.ana.actor, `${JOB}_correct_time`, {
+      recordId: job,
+      arguments: { reason: 'Left later', ...asked },
+    });
+    assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+  };
+  const job = await workOnly('Job 4');
+  const entryId = await s.clocked(w.ben, JOB, job, start, 120);
+  const unbilled = await workOnly('Job 5');
+  const other = await s.clocked(
+    w.ben,
+    JOB,
+    unbilled,
+    '2025-03-04T16:00:00Z',
+    60,
+  );
+  await close(job);
+  await close(unbilled);
+  const invoice = (await s.press(JOB, job)).documentId!;
+  assert.equal((await s.issue(invoice, '128')).outcome, 'succeeded');
+  assert.equal(await time(job), false);
+  assert.equal(await time(unbilled), true, 'an hour nobody billed is lost');
+
+  await w.clock('2031-02-03T16:00:00Z');
+  await put(job, {
+    act: 'correct',
+    entryId,
+    entryRevision: 2,
+    startedAt: await wall(job, 0),
+    endedAt: await wall(job, 150),
+  });
+  // 2:30 is 160.00 and 128.00 stands: the button never bills the 32.00.
+  assert.match(
+    await s.refusedPress(JOB, job),
+    /1 time entry is not approved: it ended, or was corrected, after Job 4 was approved\. Job 4 cannot be approved again: bill that time by hand\./u,
+    'the press sends a person to an approval that cannot come',
+  );
+  assert.equal(await time(job), false, 'what no button can bill blocks');
+  // The same for time no invoice holds: corrected, and added.
+  const zone = (await w.entries('manager', JOB, unbilled))[0]!.zone as string;
+  const day = (at: string) => wallMinute(`2025-03-04T${at}:00Z`, zone);
+  await put(unbilled, {
+    act: 'correct',
+    entryId: other,
+    entryRevision: 2,
+    startedAt: day('16:00'),
+    endedAt: day('17:30'),
+  });
+  assert.equal(await time(unbilled), false, 'corrected time blocks for ever');
+  await put(unbilled, {
+    act: 'add',
+    workerRecordId: w.ben.worker,
+    startedAt: day('18:00'),
+    endedAt: day('18:30'),
+  });
+  assert.equal(await time(unbilled), false, 'added time blocks for ever');
+  await drop();
+});
+
 test('time after the approval is never billed, and does not stand in the way', async () => {
   const { s, w, time, workOnly, close } = await shop();
   const late = await workOnly('Job 2');
+  // Started before the closing (no clock starts on a closed job) and stopped
+  // after it, by the test's clock years later.
+  await w.clock('2031-03-06T16:00:00Z');
+  const entry = await w.clockIn(w.ben, JOB, late);
   await close(late);
-  assert.equal(await time(late), false);
-  // Recorded now, and clocked by the test's clock years later.
-  await s.clocked(w.ben, JOB, late, '2031-01-06T16:00:00Z', 60);
+  await w.clock('2031-03-06T17:00:00Z');
+  const ended = await w.clockOut(w.ben, JOB, late, String(entry.entryId), 1);
+  assert.equal(ended.seconds, 3600);
   assert.match(await s.refusedPress(JOB, late), /not approved|No new time/u);
   assert.equal(await time(late), false, 'time no button bills blocks');
 });

@@ -3,6 +3,7 @@ import type {
   MoveConditionDefinition,
 } from './move-condition.js';
 
+import type { StageMove } from './bill-stages.js';
 import { compileCreditLimit, creditLimitProblem } from './credit-limit.js';
 import { recordReadQuery } from './record-read-query.js';
 import { PROGRESS_REMAINING_CAPABILITY } from './progress-reader.js';
@@ -807,6 +808,49 @@ export const RUNNING_CLOCK_MARKS = {
   finished: 'Still running on a finished record',
   cancelled: 'Still running on a cancelled record',
 } as const;
+/** Every move of a record type that an action of the release makes. */
+const movesOfType = (operations: readonly unknown[], entityId: string) =>
+  (operations as readonly Json[]).flatMap((operation): Json[] => {
+    const effect = operation.effect as Json | undefined;
+    if (!active(operation) || !effect) return [];
+    return effect.kind === 'transitionStateEffect' &&
+      target(effect.entity) === entityId
+      ? [effect]
+      : rows(effect, 'moves').filter((move) => move.entityId === entityId);
+  });
+/** The same as stages, and the field they are written to. */
+export const stageMovesOf = (
+  operations: readonly unknown[],
+  entityId: string,
+): readonly (StageMove & { readonly stateFieldId: string })[] =>
+  movesOfType(operations, entityId).map((move) => ({
+    from: String(move.fromStateId),
+    to: String(move.toStateId),
+    cancels: move.cancels === true,
+    stateFieldId: String(move.stateFieldId),
+  }));
+
+/**
+ * CLOCK-CLOSED-1: whether a record at this stage can still be approved anew:
+ * some actions lead out of the approved stages, or it is in none, and one
+ * leads into them. Where not, what waits for an approval waits for ever.
+ */
+export function approvableAgain(
+  operations: readonly unknown[],
+  entityId: string,
+  stage: string | null,
+  approved: readonly string[],
+): boolean {
+  const moves = stageMovesOf(operations, entityId);
+  const seen = new Set(stage === null ? [] : [stage]);
+  for (const at of seen)
+    for (const move of moves) {
+      if (move.from !== at) continue;
+      if (!approved.includes(at) && approved.includes(move.to)) return true;
+      seen.add(move.to);
+    }
+  return false;
+}
 /**
  * Whether a record is over: a cancelling move led to its stage, or no action
  * leads out of it. A finished stage that can be opened again is not told apart
@@ -817,14 +861,7 @@ export function endedAs(
   entityId: string,
   values: Readonly<Record<string, unknown>>,
 ): keyof typeof RUNNING_CLOCK_MARKS | null {
-  const moves = (operations as readonly Json[]).flatMap((operation): Json[] => {
-    const effect = operation.effect as Json | undefined;
-    if (!active(operation) || !effect) return [];
-    return effect.kind === 'transitionStateEffect' &&
-      target(effect.entity) === entityId
-      ? [effect]
-      : rows(effect, 'moves').filter((move) => move.entityId === entityId);
-  });
+  const moves = movesOfType(operations, entityId);
   const field = moves.find((move) => move.stateFieldId)?.stateFieldId;
   const stage = field === undefined ? undefined : values[String(field)];
   if (typeof stage !== 'string') return null;

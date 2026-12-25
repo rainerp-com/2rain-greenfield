@@ -31,9 +31,11 @@ export async function technicianOf(w: ProofWorld) {
     company: string | null = null,
     /** One more role, with this right alone. */
     also?: string,
+    /** What the role lacks beside the cost right. */
+    without: readonly string[] = [],
   ) => {
     await give(
-      { company, without: ['vendor_bill_read'] },
+      { company, without: ['vendor_bill_read', ...without] },
       ...(also ? [{ company, only: [also] }] : []),
     );
     await w.pool.query(

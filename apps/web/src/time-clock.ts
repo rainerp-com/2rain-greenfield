@@ -239,6 +239,11 @@ export function timeClockSentence(
         context.stageStop ??
         `People cannot clock in on this ${type} at the stage it is in now.`
       );
+    case 'timeClock.recordOver':
+      return (
+        context.stageStop ??
+        `The work on this ${type} is over, so no clock can start on it. Clocking out is always possible.`
+      );
     case 'timeClock.humanOnly':
       return context.payRate
         ? 'Only a person can add a pay rate.'
@@ -286,6 +291,24 @@ export function clockStageSentence(words: {
       ? `${allowed.slice(0, -1).join(', ')} or ${allowed.at(-1)!}`
       : allowed[0]!;
   return `${recordLabel === null ? `This ${typeLabel}` : `The ${recordLabel} of this ${typeLabel}`} is ${stage}. People can clock in only while it is ${names}. Clocking out is always possible.`;
+}
+
+/** LOOSE-ENDS-271: why no clock starts where the work is over, and the way on. */
+export function clockOverSentence(words: {
+  readonly typeLabel: string;
+  /** The record whose line this is, when its stage decides; else null. */
+  readonly recordLabel: string | null;
+  readonly stage: string;
+  /** An action leads on from this stage: the record can be taken back. */
+  readonly leadsOn: boolean;
+}): string {
+  const { typeLabel, recordLabel, stage, leadsOn } = words;
+  const over = recordLabel ?? typeLabel;
+  return `${recordLabel === null ? `This ${typeLabel}` : `The ${recordLabel} of this ${typeLabel}`} is ${stage}: the work on it is over, so no clock can start here. ${
+    leadsOn
+      ? `Take the ${over} back to a stage where work goes on first`
+      : `No action leads on from ${stage}, so record the work on another ${over}`
+  }. Clocking out is always possible.`;
 }
 
 /** The result sentence of a clock operation, from the writer's result. */

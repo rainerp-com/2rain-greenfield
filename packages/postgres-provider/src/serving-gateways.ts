@@ -1,4 +1,9 @@
-import { fieldsHiddenFromRoles } from '../../runtime/src/role-reads.js';
+import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
+import {
+  fieldsHiddenFromRoles,
+  ownedLinkTarget,
+  roleReadsOfView,
+} from '../../runtime/src/role-reads.js';
 import {
   fieldsWithheldFrom,
   guardedFieldIds,
@@ -159,6 +164,9 @@ import { receivingReadModel } from './receiving-read-model.js';
 import { inventoryCountReadModel } from './inventory-count-read-model.js';
 import { INVENTORY_POSTING_CAPABILITY_ID } from './inventory-posting-service.js';
 import { RECEIVING_CAPABILITY_ID } from './goods-receipt.js';
+
+/** The ID of no record, for a new line that names no record it belongs to. */
+const NO_RECORD = '00000000-0000-0000-0000-000000000000';
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -512,6 +520,50 @@ export function composeServingGateways(
         };
       }),
     );
+  /**
+   * LOOSE-ENDS-271: whether a record that is still to be made would be one
+   * this person may see, where their role sees only its own: it names them in
+   * the same link, or, for a line, belongs to a record of theirs.
+   */
+  const makesOwn = async (
+    view: RequestRuntimeView,
+    entityId: string,
+    companyId: string | null | undefined,
+    input: Readonly<Record<string, unknown>>,
+  ): Promise<boolean> => {
+    const mine = roleReadsOfView(view).filter(
+      (one) => one.entityId === entityId && one.own,
+    );
+    if (!mine.length) return true;
+    const links = isRecord(input.relations) ? input.relations : {};
+    for (const parent of new Set(
+      mine.flatMap(({ own }) => own!.parentRelationId ?? []),
+    )) {
+      const target = ownedLinkTarget(view, parent);
+      const id = links[parent];
+      if (
+        !target ||
+        !(await operationGateway.mayTouchRecord(
+          view as Parameters<typeof operationGateway.mayTouchRecord>[0],
+          target,
+          typeof id === 'string' ? id : NO_RECORD,
+        ))
+      )
+        return false;
+    }
+    const read = pinnedRecordReadQuery(view, entityId);
+    if (!read) return false;
+    const start = await queryGateway.previewOwnStart(
+      view as Parameters<typeof queryGateway.previewOwnStart>[0],
+      read.queryId,
+      companyId ? [companyId] : [],
+    );
+    return (
+      !start ||
+      (start.recordId !== null &&
+        start.relationIds.every((id) => links[id] === start.recordId))
+    );
+  };
   const recordApprovals: RecordApprovalGateway = {
     async submit(view, operationId, input, companyId, describe) {
       const context = trustedContextForRequestRuntimeView(view);
@@ -603,6 +655,14 @@ export function composeServingGateways(
           effect.entity.targetId,
           input.recordId,
         ))
+      )
+        return null;
+      // LOOSE-ENDS-271: one that is still to be made is asked whose it will be.
+      if (
+        effect &&
+        'entity' in effect &&
+        effect.kind === 'createRecordEffect' &&
+        !(await makesOwn(view, effect.entity.targetId, companyId, input))
       )
         return null;
       const held = new Set<string>();

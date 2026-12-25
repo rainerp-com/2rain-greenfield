@@ -289,6 +289,8 @@ export interface FormerStart {
   readonly copies: readonly string[];
   /** The fields of its mark-up table; none when it had no mark-up. */
   readonly markUp: readonly string[];
+  /** The record type of that table; absent when it had no mark-up. */
+  readonly markUpEntityId?: string;
   /** The amounts of money among them, with their record type. */
   readonly prices: readonly {
     readonly entityId: string;

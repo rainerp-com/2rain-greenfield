@@ -362,7 +362,7 @@ test('a price made of a cost is shown by a tick, and the mark-up is hidden with 
   const words = roleReadLines(before.authored, authored).join('\n');
   assert.match(
     words,
-    /Access change: “Technician” sees “Item price” of [^ ]+ and what is worked out from it \(“Item amount”, “Items total”\), also without the right to see what it is made of\. The cost, the mark-up and the note of where the price came from stay hidden from this role\..* Who sees the mark-up, through another role or once it is given back, does not see the price this way.* If the price ever started from the cost itself, with no mark-up between, it stays hidden\./u,
+    /Access change: “Technician” sees “Item price” of [^ ]+ and what is worked out from it \(“Item amount”, “Items total”\), also without the right to see what it is made of\. The cost, the mark-up and the note of where the price came from stay hidden from this role\..* Who sees the mark-up, through another role or once it is given back, does not see the price this way.* If the price ever started from the cost itself, with no mark-up between, it stays hidden\. If it was once made with another mark-up table that this role reads, hide the fields of that table from the role too: until then the price stays hidden\./u,
   );
   assert.match(
     words,

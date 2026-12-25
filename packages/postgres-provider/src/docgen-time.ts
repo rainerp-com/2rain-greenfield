@@ -15,6 +15,7 @@ import {
   type DocumentGenerationDeclaration,
   type DocumentGenerationTimeLines,
 } from '../../canonical-model/src/document-generation.js';
+import { approvableAgain } from '../../canonical-model/src/record-fact.js';
 import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
 import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import {
@@ -756,6 +757,15 @@ export async function executeBillTime(
             }),
           )
         : [];
+      // CLOCK-CLOSED-1: where nobody can approve it again, by hand.
+      const again = approvableAgain(
+        catalog,
+        source.entityId,
+        state,
+        approved ?? [],
+      )
+        ? 'Approve it again, then press again.'
+        : `${recordName} cannot be approved again: bill that time by hand.`;
       const waiting = ready
         ? ended.length - open.length + (more.length - moreNow.length)
         : 0;
@@ -764,9 +774,9 @@ export async function executeBillTime(
           ofTime(
             `${String(waiting)} time ${waiting === 1 ? 'entry is' : 'entries are'} not approved: ${
               approvedAt === undefined
-                ? `the history of ${recordName} does not show when it was approved. Approve it again, then press again.`
+                ? `the history of ${recordName} does not show when it was approved. ${again}`
                 : late || more.length > moreNow.length
-                  ? `it ended, or was corrected, after ${recordName} was approved. Approve it again, then press again.`
+                  ? `it ended, or was corrected, after ${recordName} was approved. ${again}`
                   : `${waiting === 1 ? 'it' : 'they'} did not end before ${recordName} was approved.`
             }`,
             'Some time of this record is not approved and was not billed.',

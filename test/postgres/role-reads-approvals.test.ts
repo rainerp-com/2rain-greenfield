@@ -7,8 +7,10 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 
+import { createSurfaceRuntimeServer } from '../../apps/web/src/app-server.js';
 import {
   recordApprovalFacts,
   recordApprovalForm,
@@ -32,7 +34,7 @@ import {
   visitCalendar,
 } from '../helpers/role-reads-fixture.js';
 import { COMPANY, roleReadsWorldOf } from '../helpers/role-reads-world.js';
-import type { Person } from '../helpers/time-clock-world.js';
+import { headers, type Person } from '../helpers/time-clock-world.js';
 
 const N = 'northstar.app:';
 let shared: ReturnType<typeof shop> | undefined;
@@ -295,6 +297,118 @@ test('a waiting step of a workflow is read as a request is', async () => {
   // Somebody else's is nothing to him, as one that does not exist.
   assert.equal(await step(w.hers), null);
   assert.equal(await step(randomUUID()), null);
+});
+
+test('a waiting step that makes a record is nothing to who will not see that record', async () => {
+  const w = await world();
+  const make = (
+    who: Person,
+    local: string,
+    relations?: Record<string, string>,
+  ) =>
+    w.approvals(who, (gateway, view) =>
+      gateway.readStep!(view, {
+        operationId: `${N}operation.${local}_create`,
+        companyId: COMPANY,
+        input: {
+          recordId: randomUUID(),
+          legalEntityId: COMPANY,
+          values: { [field(`${local}_name`)]: 'New work' },
+          ...(relations && { relations }),
+        },
+      }),
+    );
+  const technician = `${N}relation.${JOB}_technician`;
+  assert.ok(await make(w.ben, JOB, { [technician]: w.ben.worker }));
+  assert.equal(
+    await make(w.ben, JOB, { [technician]: w.ana.worker }),
+    null,
+    'a job for somebody else is told',
+  );
+  assert.equal(await make(w.ben, JOB), null, 'a job for nobody is told');
+  // A line is whose its job is.
+  const parent = `${N}relation.${TASK}_parent`;
+  assert.ok(await make(w.ben, TASK, { [parent]: w.mine }));
+  assert.equal(
+    await make(w.ben, TASK, { [parent]: w.hers }),
+    null,
+    'a task of somebody else’s job is told',
+  );
+  assert.equal(await make(w.ben, TASK), null);
+  // Who sees every job is asked nothing, nor is a type without the choice.
+  assert.ok(await make(w.ana, JOB, { [technician]: w.ben.worker }));
+  assert.ok(await make(w.ben, VISIT));
+});
+
+test('the page of waiting steps asks it too: neither shown nor decided', async () => {
+  const w = await world();
+  const plan = (technician: string, runId: string) => ({
+    runId,
+    cursor: 1,
+    fence: '1',
+    digest: 'a'.repeat(64),
+    companyId: COMPANY,
+    operationId: `${N}operation.${JOB}_create`,
+    summary: `Make ${runId.slice(0, 8)}`,
+    input: {
+      recordId: randomUUID(),
+      legalEntityId: COMPANY,
+      values: { [field(`${JOB}_name`)]: `Work ${runId.slice(0, 8)}` },
+      relations: { [`${N}relation.${JOB}_technician`]: technician },
+    },
+  });
+  const [his, hers] = [randomUUID(), randomUUID()];
+  const decided: string[] = [];
+  const server = createSurfaceRuntimeServer(w.world.runtime.entry, {
+    queryGateway: w.world.runtime.queryGateway,
+    operationGateway: w.world.runtime.operationGateway,
+    operationMediation: w.world.runtime.operationMediation,
+    recordApprovals: w.world.runtime.recordApprovals,
+    workflowApprovals: {
+      worklist: () =>
+        Promise.resolve({
+          approvals: [plan(w.ben.worker, his), plan(w.ana.worker, hers)],
+          suspended: [],
+        }),
+      decide: (_: unknown, { runId }: { runId: string }) => {
+        decided.push(runId);
+        return Promise.resolve(true);
+      },
+      remedy: () => Promise.resolve(null),
+    },
+  } as never);
+  await new Promise<void>((resolve) =>
+    server.listen(0, '127.0.0.1', () => resolve()),
+  );
+  try {
+    const base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+    const { headers: who } = headers(w.ben.actor);
+    const html = await (
+      await fetch(`${base}/?approvals`, { headers: who as never })
+    ).text();
+    assert.ok(html.includes(his), 'his own is not offered');
+    assert.ok(!html.includes(hers.slice(0, 8)), 'another’s new job is told');
+    for (const action of ['approve', 'decline'])
+      for (const runId of [his, hers])
+        await fetch(`${base}/?approvals`, {
+          method: 'POST',
+          headers: {
+            ...(who as Record<string, string>),
+            origin: base,
+            'content-type': 'application/x-www-form-urlencoded',
+          },
+          body: new URLSearchParams({
+            action,
+            runId,
+            cursor: '1',
+            fence: '1',
+            digest: 'a'.repeat(64),
+          }).toString(),
+        });
+    assert.deepEqual(decided, [his, his]);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });
 
 test('a saved job given to somebody else is gone from the sight of who gave it', async () => {

@@ -9,7 +9,12 @@ import { guardedFieldIds } from '../../../packages/runtime/src/agreed-prices.js'
 import { resolveTypedEntry } from '../../../packages/canonical-model/src/date-time-field.js';
 import { givesTimeBack } from '../../../packages/canonical-model/src/document-generation-schema.js';
 import { billStopSentences } from './bill-stage-words.js';
-import { endedAs } from '../../../packages/canonical-model/src/record-fact.js';
+import { overStagesOf } from '../../../packages/canonical-model/src/clock-stages.js';
+import {
+  approvableAgain,
+  endedAs,
+  stageMovesOf,
+} from '../../../packages/canonical-model/src/record-fact.js';
 import {
   correctionNotes,
   correctionWords,
@@ -276,6 +281,7 @@ import {
   duration,
   entityWords,
   hours,
+  clockOverSentence,
   clockStageSentence,
   timeClockSentence,
   wallDay,
@@ -1061,8 +1067,22 @@ async function clockStageStop(
   );
   const clock =
     clockIn && 'timeClock' in clockIn ? clockIn.timeClock : undefined;
-  if (clock?.operation !== 'clockIn' || !clock.stages) return null;
-  for (const rule of clock.stages) {
+  if (clock?.operation !== 'clockIn') return null;
+  // LOOSE-ENDS-271: the owner's choice first, then where the work is over.
+  const operations = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  );
+  const { surfaces } = view.projections.surface.payload as {
+    readonly surfaces?: unknown;
+  };
+  const rules = [
+    ...(clock.stages ?? []).map((rule) => ({ ...rule, over: false })),
+    ...[record.entityId, data.lineOf?.entityId].flatMap((type) => {
+      const rule = type && overStagesOf(operations, surfaces, type);
+      return rule ? [{ ...rule, over: true }] : [];
+    }),
+  ];
+  for (const rule of rules) {
     const own = rule.entityId === record.entityId;
     let values: SemanticRecordDto['values'] | undefined = record.values;
     if (!own) {
@@ -1081,7 +1101,11 @@ async function clockStageStop(
         .catch(() => undefined);
     }
     const stage = values?.[rule.stateFieldId];
-    if (typeof stage !== 'string' || rule.stateIds.includes(stage)) continue;
+    if (
+      typeof stage !== 'string' ||
+      rule.stateIds.includes(stage) !== rule.over
+    )
+      continue;
     const field = presentedField(view, rule.stateFieldId);
     const nameOf = (id: string) =>
       field?.kind === 'enumFieldType'
@@ -1089,6 +1113,20 @@ async function clockStageStop(
         : undefined;
     const allowed = rule.stateIds.map(nameOf);
     const here = nameOf(stage);
+    if (rule.over) {
+      if (here === undefined) continue;
+      return {
+        operationId: clockIn!.operationId,
+        sentence: clockOverSentence({
+          typeLabel: entityWords(record.entityId),
+          recordLabel: own ? null : entityWords(rule.entityId),
+          stage: here,
+          leadsOn: stageMovesOf(operations, rule.entityId).some(
+            (move) => move.from === stage && move.to !== stage,
+          ),
+        }),
+      };
+    }
     if (here === undefined || allowed.includes(undefined)) continue;
     return {
       operationId: clockIn!.operationId,
@@ -2081,6 +2119,15 @@ export function correctedRecordWords(
       };
     }[];
   };
+  const stage = field && values[field];
+  /** The stages at which each button that bills time counts it as approved. */
+  const approvals = documentGenerations.flatMap(({ sourceEntityId, target }) =>
+    sourceEntityId === entityId &&
+    target.lines?.kind === 'time' &&
+    target.lines.approvedStateIds?.length
+      ? [target.lines.approvedStateIds]
+      : [],
+  );
   return {
     typeLabel: entityWords(entityId),
     stage: label
@@ -2091,12 +2138,18 @@ export function correctedRecordWords(
       'timeClock' in operation &&
       operation.timeClock?.operation === 'correct' &&
       operation.timeClock.day === true,
-    approved: documentGenerations.some(
-      ({ sourceEntityId, target }) =>
-        sourceEntityId === entityId &&
-        target.lines?.kind === 'time' &&
-        !!target.lines.approvedStateIds?.length,
-    ),
+    approval: !approvals.length
+      ? null
+      : approvals.some((approved) =>
+            approvableAgain(
+              parsePinnedOperationCatalog(payload),
+              entityId,
+              typeof stage === 'string' ? stage : null,
+              approved,
+            ),
+          )
+        ? 'again'
+        : 'never',
   };
 }
 /** Whether an action states recorded time (Add time): its times are then the

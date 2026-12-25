@@ -196,6 +196,7 @@ export function startsIn(state: Uint8Array): readonly FormerStart[] {
       from: Object.freeze([...from]),
       copies: Object.freeze([...all(startingValueCopies(rule))]),
       markUp: Object.freeze(markUpFields(rule)),
+      ...(rule.bands && { markUpEntityId: rule.bands.entityId }),
       prices: Object.freeze(
         [...from]
           .filter((id) => money.has(id) && owner.has(id))
