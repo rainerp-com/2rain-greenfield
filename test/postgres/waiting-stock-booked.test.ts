@@ -17,6 +17,7 @@ import {
   entity,
   ORDER,
   orderingChange,
+  waitsChange,
   withOrders,
   type Json,
 } from '../helpers/part-for-record-designs.js';
@@ -34,7 +35,12 @@ test(
   async () => {
     const stocked = costedUnitStock();
     const orders = withOrders(stocked.app);
-    const ordering = changed(orders, orderingChange(orders, 'custom_visit'));
+    // A visit stands in its first step here: its lines wait there only because
+    // the owner says so.
+    const ordering = changed(
+      changed(orders, orderingChange(orders, 'custom_visit')),
+      waitsChange('Planned', 'custom_visit'),
+    );
     const release = unitStockRelease({
       ...ordering,
       package: { ...(ordering.package as Json), provenance: 'firstParty' },
