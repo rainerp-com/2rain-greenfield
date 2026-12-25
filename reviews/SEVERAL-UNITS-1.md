@@ -1,5 +1,57 @@
-Verdict: REVISE
-dc8a4e9ab63ae119e2356d69a24c56d567f2104b
+Verdict: ACCEPT
+4389400679f093ed2f3fbe58ac1a31ae2f104cd6
+
+CODE review of SEVERAL-UNITS-1, slices 1, 2a and 2b (merge base 7d5a73a14). Read only: no test, database or build was run, so every "holds" below is from reading. Not read in full: `packages/customization/src/render.ts`. Invented numbers.
+Short names: BG = `packages/postgres-provider/src/billing-generate.ts`, EX = `packages/postgres-provider/src/open-item-capability-executor.ts`, SF = `packages/postgres-provider/src/charge-so-far.ts`, MR = `packages/postgres-provider/src/module-runtime-interpreter.ts`.
+
+No wrong amount, no unit billed twice and no unit passed over in silence was found. One thing is the wrong way round (the row locks, next section). It heals itself today, so it does not cost a round, but turn it round when joining: two loops and one test.
+
+## To put right at the join: rows are locked in the opposite order to the rest of the product
+**This was my mistake.** My design review said "the order first, then lines by id". The product's one order is the other way: a line, then what it belongs to.
+- Now: Generate locks the order's row, then the lines (BG:3313, `for (const parent of [true, false])`). Issue does the same (EX:3500, `for (const own of [false, true])`).
+- Everybody else takes the line first: Hold, Hand over, Return, Exchange (`db/migrations/0056_booking_lock_order.sql:1-7`, `0059_booking_fulfilment.sql:308`); an edit, archive or move of a line on an order with totals (`lockTotalledParents`, MR about 9262); every press with steps (`step-locks.ts:321`); ADR-0094 point 9: "No writer takes a header and then an existing line row".
+- Example: Generate holds the order and walks 60 lines. Unit 40 comes back: the return holds line 40 and waits for the order; Generate reaches line 40 and waits for the return. PostgreSQL ends one of them after about a second.
+- Why it is no blocker: the one that is ended is rolled back whole and tried again once by itself (`request-context.ts:74-95`; Generate, Issue and record writes through `trust/postgres-trust-service.ts:230`, bookings through `booking-capability-executor.ts:864`). Normally a person sees a delay. Two such meetings in one press would show an error; nothing would be half done. If Generate is the one ended, its whole work runs again (17 s measured at 60 units).
+- Fix: in both places lock every line first, by ID, and the order (or other parent) after them. Leave the rest: coverage row, draft, rows, booking cursors in one call, agreed prices last.
+- Test: `test/helpers/several-units-locks.ts:412` ("5. a line before its order: they stop each other") names the product's own order as the wrong one; turn it round. The case before it (order held, then a line waited for) is no door of the product. Add the real pair on two connections: a Return, and an edit of a line on an order with totals, each stopped between line and order, beside Generate and beside Issue.
+- The record's "ALL SIX HOLD" is therefore not right for proof 5.
+
+## The questions
+1. **The 13 points of the design review: all closed**, apart from the row order in point 2. Checked in the code: left out and named (short closed list, anything else stops with the unit's name); one call for all cursors; removed line; one draft for each business day a period ends; one Generate on the order and the run's list; one row for each order in Ready to bill; 60 units (limits 120 lines and 600 periods, refused in words); not billed two ways; both stages; the order's own fees; customer kept after billing; "unused time" on a line; words and tax code for each line.
+2. **Money by hand.** 3 x 90.00 = 270.00 and 5 x 90.00 = 450.00, together 720.00. The exchange stays one hire of 5 days: 450.00. Billed ahead 1,500.00 + 12 % = 1,680.00; back after 22 days, three weeks and a day = 1,300.00 + 156.00 = 1,456.00; given back 224.00, of that unit alone. Deposit 200.00 + 270.00 + 450.00 on one draft. Month and 28-day prices, down time and late units use the one-record calculation, once for each unit from its own hand-over. Removed from a draft: its charge comes off and the draft of the others can be issued. On an issued bill: refused, and the invoice is named. Void, then Generate: each unit once.
+   Cents: a percentage is rounded for each unit (three units of 10.05 at 12 % give 3 x 1.21 = 3.63, not 3.62). That is right, because each unit has its own line and its own credit. Tax is still rounded once for each document (`document-tax.ts:18`), unchanged.
+3. **Locks:** the section above. Also yes for batch 271: `lockDirectOrder` (direct delivery) takes line, then order. No other opposite pair was found.
+4. **Rights:** the order's one sum needs the read rights of every part, otherwise it is withheld. Unit names are read with the viewer's own rights. `billing_used_units` checks company and price rights. The daily run asks its holder's rights again for each item.
+5. **Left out and named** hides no unit that should be billed. A unit that was handed over is never called "not handed over". Closing adds up the units and names what is not billed.
+6. **RULE J** holds: the stages of a line come only from the booking rule's named stages. Without them a line is billed in every stage, and this is said before the yes. A shortcut between stages changes nothing (tested).
+7. **Without a price on a line** the design keeps its bytes: reader 227 and the new parts appear only with `within`. Closed in the real sign-in, in the form and in the database. One change touches everybody: the row order in Issue.
+8. **Daily run past 60 s:** the item is rolled back whole, leased again after 5 minutes, at most 3 attempts, looks for its receipt first, then stands as "stopped" with words on the list a person sees. The listing and each item have their own 60 s, so the measured 66 s is two limits. Weak spot: an order whose own figure takes over 60 s to read stops that day's list at its place, so later orders are not listed that day. Measured: 10 s at 60 units; my estimate at the limit of 120 lines is 20 to 25 s.
+
+## For the join with 271 to 273 (read at 69b484337, which holds 271 and 272)
+Git conflicts in `billing-generate.ts`, `staff-review-kinds.ts`, `ci.yml`, `package.json`, `run-matrix.sh`, `db/schema.snapshot.json`, `reachability-producers.ts`, `expected-red-live-target.test.ts`, two PostgreSQL tests and the evidence files. What joins without a conflict and still needs a person:
+1. **Migration 0304 is taken** (271 uses 0304 to 0316, 272 to 0322, 273 to 0324). Take the next free number, and restate `staff_member_closed_part` and `staff_part_waits` from their last text there (0324 is the last file that states them). This lane's copies would drop the closed parts of 271 to 273.
+2. **Reader 227** is also `COMPANY_BUDGET_OPERATION_READER`. That is another catalog; check that the rung table allows it.
+3. **Void "do not bill it again" (MONEY-ASKS-1)** speaks of a whole invoice, which now holds several units. In `reviewChargeBinding` keep `waived`, `untold` and `blocked` for each unit. Test: 270.00 + 450.00 issued, voided without billing again, then a third unit: only the third is drafted, and the page agrees.
+4. **`leftOutWhy` and `stillIssued`** (SF about 892, BG about 2950): use `withoutLetGo` here too. A unit let go by a void counts as issued, so if its hand-over is then taken back it could stop the whole order's press.
+5. **`docgen-invoiced-guard.ts`:** `invoicedWords` has a third argument now, and `requireChargedKept` must pass it and leave out let-go lines, or it tells a person to void an invoice that is void already.
+6. **BILLED-STANDS-1 (`refuseBilledMove`, `workGone`):** cancel and close of an order whose units are billed, beside this lane's closing words: one question, not two.
+7. **Steps in one press:** a press that already holds the order or a line and then removes a line, or publishes an agreed price, takes the coverage row after the record rows; Generate takes it before. Take coverage in `lockStepKeys`, before the rows.
+8. **Shares of sections (`lockShareDraft`, `openShareDraft`):** an order billed in shares and by units. Test that neither joins or withdraws the other's draft, and that it is not billed two ways.
+9. **Tax rules (`taxKind`, `goesOnFrom`):** each unit's line keeps its own kind and reason. `chargeGoesOnFrom` is given the lines of one supply; keep it one supply for each unit.
+10. **Income over months and `unused-time-plan.ts`:** `earnedThrough` and the way back, for each unit.
+
+Test together: the lock pairs above with direct delivery and one press with steps; 60 units with the readings of 273; one order with a share, a deposit and two units through issue, void both ways and bill again; company B without line prices keeps its bytes.
+
+## Filed (no round)
+- SF 1161-1185: the "not handed over" loop runs over ALL lines inside each group of 25. With more than 25 lines, a later unit that is not out is named twice, and a real refusal on such a line stays unseen on the page although Generate stops for it. Put the loop after the groups. The amount is not affected.
+- `chargedTwiceProblem` also refuses a monthly fee of the order beside unit prices; in words, but wider than needed.
+- "Generate its charges on the record first" is said for a line with more than 60 periods; the press is on the order.
+- A line whose booking was cancelled is called "not handed over yet".
+
+---
+
+# Earlier: the DESIGN review at dc8a4e9ab63ae119e2356d69a24c56d567f2104b (REVISE)
+Its advice on the lock order ("the order first, then lines by id") is wrong; see above.
 
 Design read of `docs/execution/packets/SEVERAL-UNITS-1.md`. Read only: no test, build or database run. Invented numbers. Way A is right. The record is not ready to build from: "one draft, all or nothing" can block an order for good, and three of its statements do not match the code. No new way of booking is needed to fix any of it.
 Short names: BG = `packages/postgres-provider/src/billing-generate.ts`, EX = `packages/postgres-provider/src/open-item-capability-executor.ts`, SF = `packages/postgres-provider/src/charge-so-far.ts`, CM = `packages/canonical-model/src`, CZ = `packages/customization/src`.
