@@ -256,7 +256,11 @@ test(
               // 4 of the 5 are back: 1 is out, so 1 is allowed and less is not.
               // They are held for the job again, and that hold follows the line.
               await putBack(slip, '4');
-              assert.equal(await w.heldFor(line), 5);
+              assert.equal(
+                await w.heldFor(line),
+                5,
+                'what a raised line still needs is not held beside what came back',
+              );
               assert.match(
                 await refusal(save(line, { needed: '0.5' })),
                 /: 1 EA taken from stock and not put back, so this line cannot be lowered to 0\.5\./u,
@@ -418,25 +422,20 @@ test(
               )!;
               const waiting = async (count: number) => {
                 for (let i = 0; ; i += 1) {
-                  const { rows } = await pool.query(
-                    `SELECT 1 FROM pg_stat_activity
+                  const { rows } = await pool.query<{ wait_event: string }>(
+                    `SELECT wait_event FROM pg_stat_activity
                       WHERE datname = current_database() AND wait_event_type = 'Lock'`,
                   );
-                  if (rows.length >= count) return;
+                  if (rows.length >= count)
+                    return rows.map((row) => row.wait_event);
                   assert.ok(i < 400, 'a write does not come to its wait');
                   await sleep(25);
                 }
               };
-              const deadlocks = async () =>
-                (
-                  await pool.query<{ n: string }>(
-                    'SELECT deadlocks::text AS n FROM pg_stat_database WHERE datname = current_database()',
-                  )
-                ).rows[0]!.n;
-              const before = await deadlocks();
-              // Both come as far as the company's row. A copy that had not
-              // locked its stock by then would have the company next, and wait
-              // for the line, which has the stock and waits for the company.
+              // The copy comes as far as the company's row, and has its stock by
+              // then: the line waits for that. Had it not, the line would take
+              // the stock and wait for the company behind the copy, and the two
+              // would end up waiting for each other.
               const blocker = await pool.connect();
               const writes: Promise<string>[] = [];
               try {
@@ -448,18 +447,16 @@ test(
                 writes.push(refusal(copyKit(copying)));
                 await waiting(1);
                 writes.push(refusal(add(adding.recordId, pin, '3')));
-                await waiting(2);
+                assert.ok(
+                  (await waiting(2)).includes('advisory'),
+                  'a copy comes to the company without its stock',
+                );
               } finally {
                 await blocker.query('COMMIT');
                 blocker.release();
               }
               for (const said of await Promise.all(writes))
                 assert.match(said, /^saved /u);
-              assert.equal(
-                await deadlocks(),
-                before,
-                'a copy and a line waited for each other',
-              );
             },
           );
 
