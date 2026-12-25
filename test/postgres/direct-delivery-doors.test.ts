@@ -265,6 +265,27 @@ test(
               assert.equal(said.length, 1, 'an order has two addresses');
               assert.match(said[0]!, /has one address/u);
             }
+            // While another writer has its share of the order, a line waits
+            // before it is written: it can then read what that one wrote.
+            const held = await w.order('Order Q9', [], true);
+            const writer = await pool.connect();
+            try {
+              await writer.query('BEGIN');
+              await writer.query(
+                `SELECT 1 FROM ${w.table(entity(ORDER)).name} WHERE record_id=$1 FOR SHARE`,
+                [held.recordId],
+              );
+              let saved = false;
+              const line = w
+                .orderLine(held.recordId, 1, item, '1', job.lines[0]!)
+                .then(() => (saved = true));
+              await sleep(4_000);
+              assert.equal(saved, false, 'a line did not wait for the order');
+              await writer.query('COMMIT');
+              await line;
+            } finally {
+              writer.release();
+            }
           });
 
           await t.test(

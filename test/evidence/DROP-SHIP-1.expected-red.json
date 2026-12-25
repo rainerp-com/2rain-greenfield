@@ -345,7 +345,7 @@
         {
           "file": "test/postgres/direct-delivery-doors.test.ts",
           "name": "two people add to one order",
-          "expected": "an order has two addresses"
+          "expected": "a line did not wait for the order"
         }
       ]
     },
