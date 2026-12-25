@@ -6,26 +6,26 @@ Branch `packet/LOOSE-ENDS-271` from `packet/BATCH-270` `50bda0f31`. Critical: mi
 
 ## What it does
 1. **CLOCK-CLOSED-1.** Time corrected or added on a job in its last, approved stage waits for an approval that cannot come. The review of the correction, and of Add time, now says so before the yes: no button bills it, nothing will remind you, settle it by hand (an invoice for what is missing, a credit for what is too much). The billing button says the same instead of "Approve it again". The merge asks only for time a button can still bill: ended AND last corrected or added before the approval, the button's own test.
+   Where a record's history does not show its approval at all, the merge still stops, now with a way out in words: press the button once, bill by hand what it leaves, archive the job.
    At 64.00 an hour, 2:00 billed as 128.00, then closed: corrected to 2:30, 32.00 is billed by hand and the customer can be merged (before: stopped for ever). An hour nobody billed, not corrected since the approval, still stops the merge.
 2. **MARKUP-UNSEEN-1.** A price shown by a tick (32.00) was hidden from everybody when an OLDER mark-up table existed that no role of the person reads. That table now counts as unseen. If a role of theirs does read it, the price stays hidden until its fields are hidden too, and the approver reads that. What cannot be told counts as seen.
 3. **A waiting workflow step that creates a record** is nothing to a person who sees only their own records, unless the new one names them (or, for a line, belongs to a record of theirs): not listed, neither approved nor declined. Tested through the page as well.
 4. **REPAIR S21.** CLOCK-FIX-1's choice refused only once the owner had made it. Now no clock starts where the work is over, choice or not, on the record or on the record a line belongs to. The database decides under its lock, after the receipt, so a repeated press keeps its first answer. The page says why instead of offering the button. Clocking out is always possible. Draft stays allowed.
-5. **The five `ws1-` controls** stand on short tests of their own (`whole-shops-amounts` unit, `whole-shops-bills`, `whole-shops-exchange`), same broken line, same reason. The whole shops stay as tests; no limit was raised, no control dropped.
+5. **The five `ws1-` controls** stand on short tests of their own (`whole-shops-amounts` unit, `whole-shops-bills`, `whole-shops-exchange`), same broken line, same reason. The whole shops stay as tests, but no control shows any more that they themselves notice the slip; no limit was raised, no control dropped.
 
-## "The work is over", exactly
-A stage only a cancelling action leads to; a last stage marked Blocked; and any other last stage not marked "in progress", **if the type's stages carry marks at all**. A type without a mark (a line table keeps none) may end in "Doing": there only a cancelled stage refuses. Found by `line-host-clicks`, where "Start" clocks its person in at such an end.
+## "The work is over", exactly (review, B1)
+Read from what the owner said, never guessed: a stage only cancelling actions lead to, or a last stage marked **Success** (or Blocked, which ends it as cancelled). Moves an engine makes count as leading on. A neutral, "Needs attention" or unmarked last stage takes time as before: 0:30 at Ready for pick-up is 32.00 at 64.00 an hour. The first stage is never over, though an action cancels by going back to it. One function (`stageIsOver`) answers for what Customize offers and what the database accepts, so Customize now offers such an unmarked last stage too.
 
 ## A refusal that can stop work done today
-- Whoever clocks late work on a closed job is refused. Way out, in the sentence: take the job back, or record the work on another. The owner can add an action that leads on, or mark the stage as in progress. Somebody named for it can still add time by hand.
-- An action that leads to an unmarked last stage and clocks its person in is refused where the type's other stages do carry marks. Mark the stage as in progress.
+Whoever clocks late work on a job at a last stage marked as finished is refused. The sentence says: take the job back, or make a new one. What the owner can do: add an action that leads on from that stage. The mark of a stage that exists cannot be changed in Customize. Somebody named for it can still add time by hand.
 
 ## Numbers and shared files
 - **Migration 0304** (the join renumbers) restates `time_still_due`, `require_record_archivable` and `time_stage_allows` from 0303, and adds `time_approved`, which nobody may call directly. No table, no grant. `db/schema.snapshot.json` was regenerated; the base's had no 0303 yet, so its diff holds that too.
-- Eleven older controls follow: ten to the restated text in 0304, one to a changed line in `role-reads.ts`; what each breaks is unchanged. Their names: `booking-archive-check-unscoped`, `be-merge-takes-a-held-unit`, `be-merge-forgets-a-finished-holder`, `clock-fix-stage-of-the-record`, `clock-fix-merge-asks-what-is-due`, `booking-class-archive-member`, `merge-unit-still-out`, `merge-customer-link-open`, `merge-credit-still-expected`, `merge-clocked-time-lost`, `merge-asset-in-the-books`, and `read-scope-together-they-tell-the-cost`.
+- Twelve older controls follow: eleven to the restated text in 0304, one to a changed line in `role-reads.ts`; what each breaks is unchanged. Their names: `booking-archive-check-unscoped`, `be-merge-takes-a-held-unit`, `be-merge-forgets-a-finished-holder`, `clock-fix-stage-of-the-record`, `clock-fix-merge-asks-what-is-due`, `booking-class-archive-member`, `merge-unit-still-out`, `merge-customer-link-open`, `merge-credit-still-expected`, `merge-clocked-time-lost`, `merge-asset-in-the-books`, and `read-scope-together-they-tell-the-cost`.
 - **Company B** (`company-rule-pins.json`, both texts compared): one sentence of the assistant's guide to "where a clock may start" ("an empty list lets a clock start again at every stage at which the work is not over"). Release, prompt, forms and approver's text: the same bytes.
 - Three older tests held yesterday's answer (a clock started on a closed job): `merge-clocked-time`, `line-host`, `record-facts-linked`. They now start the clock before the closing, or expect the refusal.
 
-## Controls (`LOOSE-ENDS-271.expected-red.json`, eight; `WHOLE-SHOPS-1`, five)
+## Controls (`LOOSE-ENDS-271.expected-red.json`, nine; `WHOLE-SHOPS-1`, five)
 @@CONTROLS@@
 
 ## Gates
@@ -37,7 +37,8 @@ A stage only a cancelling action leads to; a last stage marked Blocked; and any 
 
 ## Limits
 - Whether a stage lets a record be approved again is read from the actions alone, not from who may press them or what guards them.
-- A last stage of a type without any mark is not known to be finished; the owner's choice of stages cannot name it either.
+- A last stage without the mark of finished work still takes a clock (a line's stages carry no mark at all). The owner can leave it out by choosing the stages.
+- On the page a stage reached only by cancelling that leads on, and has no mark, keeps the button; the database refuses the press.
 - Time settled by hand is not known to the button.
 
 ## Test it yourself
