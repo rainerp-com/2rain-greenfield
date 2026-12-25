@@ -79,43 +79,62 @@ test(
           await deliver('Job 1');
           const delivered = await ledger();
 
-          const bill = await w.world.create(
-            BILL_TYPE.split(':entity.')[1]!,
-            { name: 'Rent', currency: 'CAD', document_date: companyDay() },
-            { supplier: w.supplier },
-          );
-          await w.world.create(
-            `${BILL_TYPE.split(':entity.')[1]!}_lines`,
-            { line_number: '1', item: 'Rent', amount: '100' },
-            { parent: bill.recordId },
-          );
-          await w.posted(
-            `${ns}operation.custom_office_bill_action_issue`,
-            bill.recordId,
-          );
+          // Two suppliers: only a press with several entries is planned.
+          const other = randomUUID();
+          await w.world.invoke('party_create', {
+            recordId: other,
+            relations: {},
+            values: {
+              [`${ns}field.party_number`]: 'SECOND-SUPPLIER',
+              [`${ns}field.party_name`]: 'Second supplier',
+            },
+          });
+          const local = BILL_TYPE.split(':entity.')[1]!;
+          const bills: string[] = [];
+          for (const [supplier, amount] of [
+            [w.supplier, '100'],
+            [other, '25'],
+          ] as const) {
+            const { recordId } = await w.world.create(
+              local,
+              { name: 'Rent', currency: 'CAD', document_date: companyDay() },
+              { supplier },
+            );
+            await w.world.create(
+              `${local}_lines`,
+              { line_number: '1', item: 'Rent', amount },
+              { parent: recordId },
+            );
+            await w.posted(`${ns}operation.${local}_action_issue`, recordId);
+            bills.push(recordId);
+          }
           const owed = await ledger();
           assert.equal(
             (
               Number(owed['2000'] ?? 0) - Number(delivered['2000'] ?? 0)
             ).toFixed(2),
-            '-100.00',
+            '-125.00',
           );
 
           const run = w.runtime.paymentRun;
           const paid = await w.runtime.entry.run(w.manager, async (view) => {
             const open = await run.bills(view, COMPANY, PAYMENT_TYPE);
             assert.ok(open !== 'withheld');
-            const ticked = open.bills.filter(
-              ({ billId }) => billId === bill.recordId,
+            const ticked = open.bills.filter(({ billId }) =>
+              bills.includes(billId),
             );
-            assert.equal(ticked.length, 1, JSON.stringify(open));
+            assert.equal(ticked.length, 2, JSON.stringify(open));
             const wanted = {
               bills: ticked,
               date: companyDay(),
               cashAccount: null,
             };
             const read = await run.review(view, COMPANY, PAYMENT_TYPE, wanted);
-            assert.ok(read.status === 'ready', String(read.status));
+            assert.ok(
+              read.status === 'ready',
+              `the books refused two payments with one yes: ${read.status === 'refused' ? String(read.error) : read.status}`,
+            );
+            assert.equal(read.payments.length, 2);
             return run.pay(
               view,
               COMPANY,
@@ -127,7 +146,7 @@ test(
           });
           assert.equal(paid.status, 'paid', 'the books refused the payment');
           const after = await ledger();
-          assert.equal(after['1010'], '-100.00');
+          assert.equal(after['1010'], '-125.00');
           assert.equal(after['2000'] ?? '0.00', delivered['2000'] ?? '0.00');
 
           // And the other way round: a delivery after the run, and its undo.

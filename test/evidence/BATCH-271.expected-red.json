@@ -32,7 +32,7 @@
         {
           "file": "test/postgres/batch-271-joined.test.ts",
           "name": "a supplier is paid in a run after a delivery straight to the customer",
-          "expected": "refused"
+          "expected": "the books refused two payments with one yes"
         }
       ]
     }
