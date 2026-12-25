@@ -1,4 +1,4 @@
-// postgres-suite: postgres-363 (estimate 380 s)
+// postgres-suite: postgres-363 (estimate 440 s)
 /**
  * LOST-UNIT-1A: hires billed by the dates agreed on them, not by hand-over and
  * return. Nothing of such a rule moves with a loss, so a draft made before it
@@ -13,7 +13,7 @@ import {
   INVOICE,
   day,
   handedOver,
-  handedOverEarly,
+  handedOverApart,
   ledger,
   lossCompany,
   lossPage,
@@ -64,7 +64,7 @@ test('a loss on a hire billed by its agreed dates', async (t) => {
     await t.test(
       'lost before the agreed start: reported, with no rent',
       async () => {
-        const h = await handedOverEarly(w, s, customer, s.p3, [-12, -9, -5]);
+        const h = await handedOverApart(w, s, customer, s.p3, [-12, -9, -5]);
         assert.equal(await h.generate(), 'succeeded');
         assert.deepEqual(await h.amounts(), ['500.00']);
         const before = await ledger(w);

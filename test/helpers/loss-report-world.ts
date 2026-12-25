@@ -190,21 +190,21 @@ export async function handedOver(
   return one;
 }
 
-/** A hire handed over some days before its agreed start. */
-export async function handedOverEarly(
+/** A hire handed over on another day than its agreed start: its unit is held
+ * from the earlier of the two. */
+export async function handedOverApart(
   w: ProofWorld,
   s: Awaited<ReturnType<typeof stocked>>,
   customer: string,
   unit: string,
   [out, from, to]: readonly [number, number, number],
 ) {
-  await w.clock(day(out - 1, '10:00'));
-  const one = await s.booked(
-    customer,
-    unit,
-    day(from, '09:00'),
-    day(to, '09:00'),
-  );
+  const first = Math.min(out, from);
+  await w.clock(day(first - 1, '10:00'));
+  const one = await s.hire(customer, day(from, '09:00'), day(to, '09:00'));
+  await one.move('agree');
+  await one.hold(unit, day(first, '09:00'), day(to, '09:00'));
+  await one.confirm();
   await present(w);
   await one.out(new Date(at(day(out, '09:00'))).toISOString());
   return one;

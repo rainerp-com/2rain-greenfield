@@ -1,4 +1,4 @@
-// postgres-suite: postgres-364 (estimate 300 s)
+// postgres-suite: postgres-366 (estimate 300 s)
 /**
  * LOST-UNIT-1A: hires billed in advance, for every seven days that open. Of the
  * seven days the loss cuts short only the part until it is owed. What an issued

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-363 (estimate 300 s)
+// postgres-suite: postgres-365 (estimate 400 s)
 /**
  * LOST-UNIT-1A: a unit handed over on another day than agreed, and lost. A least
  * time runs from where the price rule counts its time: the hand-over, or the
@@ -11,7 +11,7 @@ import test from 'node:test';
 import {
   USE_LEAST_STEPS,
   day,
-  handedOverEarly,
+  handedOverApart,
   ledger,
   lossCompany,
   lossPresses,
@@ -34,7 +34,7 @@ test('a loss on a hire that did not go out as agreed', async (t) => {
       'handed over two days late: five days had not run out',
       async () => {
         // Agreed from day -10, out on day -8, lost on day -5.
-        const h = await handedOverEarly(w, s, customer, s.p1, [-8, -10, 5]);
+        const h = await handedOverApart(w, s, customer, s.p1, [-8, -10, 5]);
         assert.deepEqual(await read(h.id, -5), [
           'charge 400.00,price 2000.00',
           '100.00',
@@ -54,7 +54,7 @@ test('a loss on a hire that did not go out as agreed', async (t) => {
     await t.test(
       'out before the agreed start and lost before it: no rent',
       async () => {
-        const h = await handedOverEarly(w, s, customer, s.p2, [-8, -5, 5]);
+        const h = await handedOverApart(w, s, customer, s.p2, [-8, -5, 5]);
         const { figures } = await p.read(h.id, day(-6));
         assert.deepEqual(
           figures.lines.map(({ kind }) => kind),

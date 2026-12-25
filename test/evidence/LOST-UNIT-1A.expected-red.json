@@ -22,6 +22,11 @@
           "file": "test/postgres/loss-report-dates.test.ts",
           "name": "a minimum counts again after the undo",
           "expected": "'300\\.00'"
+        },
+        {
+          "file": "test/postgres/loss-report-dates.test.ts",
+          "name": "lost before the agreed start: reported, with no rent",
+          "expected": "'500\\.00'"
         }
       ]
     },
@@ -78,6 +83,11 @@
           "file": "test/postgres/loss-report-dates.test.ts",
           "name": "a minimum counts again after the undo",
           "expected": "'500\\.00'"
+        },
+        {
+          "file": "test/postgres/loss-report-dates.test.ts",
+          "name": "lost before the agreed start: reported, with no rent",
+          "expected": "its end is not after its start"
         }
       ]
     },
@@ -100,6 +110,11 @@
         {
           "file": "test/postgres/loss-report-dates.test.ts",
           "name": "a minimum counts again after the undo",
+          "expected": "'500\\.00'"
+        },
+        {
+          "file": "test/postgres/loss-report-dates.test.ts",
+          "name": "lost before the agreed start: reported, with no rent",
           "expected": "'500\\.00'"
         }
       ]
@@ -462,6 +477,83 @@
           "file": "test/unit/declare-loss-report-customize.test.ts",
           "name": "it stays closed for a signed-in owner until a review of its own",
           "expected": "falsy value"
+        }
+      ]
+    },
+    {
+      "name": "lost1a-billed-minimum-named",
+      "claim": "A minimum that an invoice billed whole before the loss is named with that invoice, although its period had ended (silent harm: 300.00 too much and nobody credits it).",
+      "file": "packages/postgres-provider/src/loss-report.ts",
+      "original": "          (under.includes(l.planId) ||",
+      "replacement": "          ((under.includes(l.planId) && false) ||",
+      "test": {
+        "files": ["test/postgres/loss-report-least.test.ts"],
+        "namePattern": "a loss after a least amount was billed"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/loss-report-least.test.ts",
+          "name": "the bill of a week that had ended holds 300.00 too much",
+          "expected": "none is named"
+        }
+      ]
+    },
+    {
+      "name": "lost1a-billed-minimum-not-uncharged",
+      "claim": "A minimum already billed is never said to be not charged (silent harm: the person believes nothing has to be credited).",
+      "file": "packages/postgres-provider/src/billing-generate.ts",
+      "original": "    const rest = BigInt(left?.adds ?? '0') - (above > 0n ? above : 0n);",
+      "replacement": "    const rest = BigInt(left?.adds ?? '0') - (above > 0n ? 0n : 0n);",
+      "test": {
+        "files": ["test/postgres/loss-report-least.test.ts"],
+        "namePattern": "a loss after a least amount was billed"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/loss-report-least.test.ts",
+          "name": "the bill of a week that had ended holds 300.00 too much",
+          "expected": "'300\\.00'"
+        },
+        {
+          "file": "test/postgres/loss-report-least.test.ts",
+          "name": "lost inside that week, one sum says all that is too much",
+          "expected": "'700\\.00'"
+        }
+      ]
+    },
+    {
+      "name": "lost1a-least-time-from-hand-over",
+      "claim": "A least time runs from where the price rule counts its time (silent harm: 100.00 too much after a late hand-over).",
+      "file": "packages/domain/src/billing/quote.ts",
+      "original": "        rating,\n        first.day,",
+      "replacement": "        calendar,\n        first.day,",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "LOST-UNIT-1A: a least time runs from where the rule counts its time"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "LOST-UNIT-1A: a least time runs from where the rule counts its time",
+          "expected": "'50000'"
+        }
+      ]
+    },
+    {
+      "name": "lost1a-lost-before-start",
+      "claim": "A unit handed over and lost before its agreed start is reported, with no rent (harm: the loss cannot be recorded and the unit stays bookable).",
+      "file": "packages/domain/src/billing/arrears.ts",
+      "original": "  instant(serviceEnd) <= instant(anchor);\n/** What costs nothing",
+      "replacement": "  instant(serviceEnd) < 0;\n/** What costs nothing",
+      "test": {
+        "files": ["test/integration/billing-rules.test.ts"],
+        "namePattern": "LOST-UNIT-1A: lost before the agreed start, nothing of it is owed"
+      },
+      "kills": [
+        {
+          "file": "test/integration/billing-rules.test.ts",
+          "name": "LOST-UNIT-1A: lost before the agreed start, nothing of it is owed",
+          "expected": "Invalid billing service period"
         }
       ]
     }

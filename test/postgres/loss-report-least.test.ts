@@ -1,4 +1,4 @@
-// postgres-suite: postgres-364 (estimate 300 s)
+// postgres-suite: postgres-364 (estimate 400 s)
 /**
  * LOST-UNIT-1A: a least amount that an invoice from before the loss already
  * holds, although its period had ended by then. It is billed too much and is
