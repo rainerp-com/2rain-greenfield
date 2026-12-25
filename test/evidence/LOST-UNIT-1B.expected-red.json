@@ -556,7 +556,7 @@
         {
           "file": "test/postgres/lost-unit-dates.test.ts",
           "name": "by the dates of the order: what was billed past the loss is named, and the report goes on",
-          "expected": "The expression evaluated to a falsy value"
+          "expected": "it has already issued more than the record now owes"
         }
       ]
     },
@@ -592,7 +592,7 @@
         {
           "file": "test/postgres/lost-unit.test.ts",
           "name": "every figure before the yes, one invoice, cost out, a later booking named, and all of it back",
-          "expected": "is made void, dated today"
+          "expected": "Void that invoice first"
         }
       ]
     },
