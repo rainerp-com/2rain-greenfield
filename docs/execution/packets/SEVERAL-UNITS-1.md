@@ -1,6 +1,6 @@
 # SEVERAL-UNITS-1 — one order holds several units, each on a line of its own, and one press bills it
 
-Status: BUILDING (code complete; last suites running)
+Status: CODE FINAL (reread asked; the last unit files are running)
 CI tier: pending full
 Branch `packet/SEVERAL-UNITS-1`, with `packet/BATCH-270` 7d5a73a14 and `packet/BATCH-273` d977a47d0 (it holds 271 and 272) merged. Critical: money. Code review: ACCEPT at 438940067. Built: slices 1, 2a and 2b, which go live together. Not built: 3 (kind beside name for stock, waits for the lost-unit lanes) and 4 (the rhythm follows the customer). Trades: rental yards, tool cribs, loan units of repair shops, events. No trade word stands in the code.
 
@@ -48,7 +48,12 @@ Coverage of the ORDER, then of each unit by ID; the draft; the lines by ID, then
 Older ones: 16 name 0325 now, which holds the live text of the functions restated here; not run again. Eight in `billing-generate.ts` follow the changed text and ran red again: bb1b2-use-cursor-fence-removed, rf1-preview-writes, rb1-periods-on-one-draft, bm1- (5). Two outside the five areas are deleted, their tests stay: batch-258-press-asks-for-a-second-connection, invoice-words-rates-name-nothing.
 
 ## Gates
-Running.
+Sandbox: PostgreSQL 16, Node 22.22.2, 4 cores, 15 GB.
+- On the joined code: `several-units` 26/0 (locks and money), `-bills` 16/0 and its second world 1/0, `-joined` 4/0, `-sixty` 4/0. Neighbours, 33 files, none red: batch-273-let-go, bill-at-cap, billed-shares-money, billed-stands, billing-binding-possession, billing-many-bindings, booked-stages-billing, charge-so-far, -periods, charges-together, credit-ahead-issue, docgen-bill, generate-pool, hire-corrections, -bills, money-asks-hire, money-asks-let-go-rent, open-item-issue-apply, open-items, prepared-bills (5 files), price-kind-agreed, proof2-hire-money, rate-card, ready-to-bill, record-invoiced, sales-tax-rules, sections-one-bill, staff-finished-goods-closed, time-billing.
+- Before the join only, none red: billing-many-possession, billing-supply-posting, charge-so-far-possession, invoice-words-charges, invoice-words-rates, pause-rent-exchange, priced-supply, ready-to-bill-refusals, staff-stored-charge.
+- Unit files on the joined code: the first seven of twelve parts 3,169 passed; the one red that was ours (a list of reader numbers) is put right. The rest is running and follows here.
+- Typecheck, eslint and prettier on what changed, `regen-shared --check`, `expected-red validate` (7,741): clean. The schema snapshot was made anew here; two entries sort the other way in this sandbox's locale, so `check:schema` itself is for CI.
+- Architecture: the files that hold lists this packet adds to are green on the joined code; all of them ran before the join. Not here, for want of Docker or of a user who is not root: `dependency-boundaries` 87 to 89, `repository-hygiene` 9, `test-lock-observability` 66.
 
 ## Not verified / gaps
 - No page was clicked in a browser; full CI has not run.
