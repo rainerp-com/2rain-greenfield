@@ -1,7 +1,61 @@
 Verdict: REVISE
-4bd64944dde0545fd6a02c3ae32e334a4339cd12
+7b6c3bcd428c585cb9a0080d1b4583fb6134245c
 
-# MONEY-ASKS-1, round 2 (Critical: money)
+# MONEY-ASKS-1, round 3 (Critical: money)
+
+Read only, 4bd64944d..7b6c3bcd4; nothing was run. R2 is done. R1 is done for the bill that follows, but the same 60.00 is lost again one or two bills later. One blocking point, with a small repair.
+
+## Blocking
+
+**R1b. After one correction in a week the customer does pay for, the waived week counts in full again.**
+- `packages/canonical-model/src/let-go.ts:93-96` (`waivedCounts`): when another live line covers waived days AND other days, the answer is "cannot be told" (null). `packages/postgres-provider/src/billing-generate.ts:1181-1186` (`countsAs`) then counts the waived line at its full old amount, and the next bill is drafted from that.
+- Such a line is ordinary, not rare. `runningCover` (`packages/canonical-model/src/billing-cover.ts:122-172`) gives a bill "every day since the start" as soon as it also corrects an earlier bill, for instance by one down day entered after that week was invoiced.
+- Example at 30.00 a day:
+  1. Days 1-7 = 210.00 waived. Days 3 and 4 were down: it counts 150.00. Right.
+  2. Days 8-14 = 210.00 issued. Right.
+  3. Day 10 was down too, entered afterwards. Bill 3 on day 21: 18 days = 540.00, less 150.00 and 210.00 = 180.00. Right, but it is stored as covering days 1-21.
+  4. The waived week meets that line: "cannot be told", so it counts 210.00 again. Bill 4 on day 28: 25 days = 750.00, less 210.00, 210.00 and 180.00 = **150.00 instead of 210.00**. The 60.00 of round 2 is gone after all.
+- The page does say "no amount is named: look at the bills of this record by hand", but the bill is drafted with the lower amount all the same.
+- The same without any down time in the waived week: the money is right, but from bill 3 on that sentence stands on the record for good. It hides what is really too much on other bills (`billing-generate.ts`, `untold ? WAIVED_UNTOLD : ...`), and `unused-time-plan.ts:369` refuses a rightful credit.
+- Second way in: down time entered, week 2 drafted at 150.00, and only then B-1 voided "not billed again". Week 2 stays at 150.00 instead of 210.00.
+- Repair: a line whose stored days are wider than its printed period is taken for its PRINTED period here (`periodStart` to `periodEnd`). Bill 3 is then days 15-21, does not meet the waived week, and it counts 150.00: bill 4 is 210.00. In the second way in, 60.00 more is billed, which is right. Only where the printed periods overlap too is it "cannot be told", and then the next bill must not be lowered by the unknown amount: draft nothing and say why.
+- Test: the lane's own test "down time inside a week that was let go" already enters day 10 at its end; go on two bills from there: 180.00, then 210.00. The unit case with a line over days 1-14 needs one more with a narrower printed period.
+
+## Round 2, point by point
+
+- **R1, the examples: done.** A (week 2 not billed): 12 x 30.00 = 360.00 less 150.00 = 210.00. B (week 2 issued): 360.00 = 150.00 + 210.00, no credit asked. C (later start, 11 days = 330.00): 120.00 waived + 210.00 issued, nothing owed. Ends sooner, 8 days = 240.00: 210.00 + 60.00 is 30.00 too much, on the live bill. All four are in PostgreSQL tests. Claim 6 and the "newest line first" decision are corrected. What is left is R1b.
+- **R2, rule J: done** (`held-worth.ts:480`). 300.00 on a 150.00 repair goes through, with "comes to CAD 150.00. With this CAD 300.00 is held for it, CAD 150.00 more than it bills". The guess from the Return is gone. Refused only where the company marked that kind of held money as part of the price; a security of another kind then does not count against it. The mark is a new choice in Customize, off until taken, read by the approver, no permission.
+- **Smaller 1** (`charge-so-far.ts:230`, only drafts reads "nothing"): not done, not recorded. Harmless.
+- **Smaller 2** (rent tests with down time and a later start): done.
+- **Smaller 3** (the control `waived-rent-by-hand` names only the unit test): not done.
+- **Status line:** not done. `MONEY-ASKS-1.md:3` still says "BUILDING (code final comes next)", third round.
+- **Lists of holds that cross may deadlock:** recorded as a known limit. Fine.
+
+## New smaller points
+
+1. `let-go.ts:67`: a waived 28-day bill made early (day 21) counts in full until day 28. If down time is entered in between, the page says "The next bills are smaller by it" until then. The words are wrong, the money comes right on day 28.
+2. `heldAboveWorth` is written into the action's own data and shown on no page. An owner cannot find it. One line on the hold's page, under the same reading rights, would do; it can wait.
+3. After a rule or a start was changed under a weekly fee, two old refusals still say "void" for a void invoice (the record says so). The way out, "Bill it again", is not named there.
+
+## Checked and found right
+
+- Migration 0304 is unchanged since round 2; both restated functions still come from their last text. No issued paper is written to: only what a waived line COUNTS as is lowered, in memory.
+- "Bill it again" after down time: 150.00 for the 5 days, once, then 210.00 for week 3 (tested). Two presses at once run the same review under the same locks. Two holds at once: unchanged, one lock per record.
+- Another company and rights: `letGoLines` stays inside the tenant, the new mark is on the company's own type, and a release without it keeps its bytes. Whoever may not read the prices gets the sentence without figures.
+- Tests: none weaker. The deposit test keeps all its amounts in a company with the mark; the hire test now proves the ruling. The old unit case for "comes back" was turned, as ruled.
+- Controls: all 16 match exactly once, and so do the 678 checked, those of others on changed files included.
+
+## For the join
+
+`HELD_PRICE_OPERATION_READER` 227 is provisional. The rest as in rounds 1 and 2: BILLED-STANDS-1 must leave out lines on a VOID invoice; two migrations are called 0304.
+
+## Not verified
+
+R1b is worked out from the code, not run. Rules billed by meter readings with a waived line have no test, and I could not settle them by reading.
+
+---
+
+# Round 2, at 4bd64944d (for reference; round 1 is commit 23715c378 of this branch)
 
 Read only, dcc805b93..4bd64944d; nothing was run. Paths are under `packages/postgres-provider/src` unless said otherwise.
 
@@ -47,66 +101,3 @@ As in round 1, and the record now carries it: BILLED-STANDS-1 must leave out lin
 ## Not verified
 
 No test was run; R1 comes from reading the engine (`packages/domain/src/billing/arrears.ts:547-598`), its words and the down-time function in 0282, which refuses invoiced time only when a stopped charge is started again.
-
----
-
-# Round 1, at dcc805b93 (for reference; its join notes and "not verified" are in the first published version)
-
-Read only, 50bda0f31..dcc805b93. No test or control was run. Paths are under `packages/postgres-provider/src` unless said otherwise; line numbers are at dcc805b93.
-
-The deposit limit, the two-holds race, the restated SQL, the grants and the ledger reversal look right. What fails is the second half of Void: "Do not bill it again". The packet says that every button, the time engine and the rent engine go on reading the kept lines as billed. That is true for "do not bill it twice". But the same readers also act on "too much was billed" and "goods came back". They now treat an invoice that is void, and that nobody owes, as money the customer was charged. That invoice can be neither credited (0241:134, `creditInvoiceUnavailable`) nor voided again, so the advice given cannot be followed or is wrong.
-
-## Blocking
-
-One cause, four places. One shared question cures it: is this issued, unreleased line on a VOID invoice? (`open_item_lines_let_go` in 0304 already answers it.) A "yes" means: billed for the purpose of not billing again, 0.00 for the purpose of giving back.
-
-**B1. Clocked time corrected down: the person is told to credit money that nobody owes.**
-- `docgen-time.ts:681-689`; `corrected-time-plan.ts:204-222` (`standingTimeLines` reads issued and not released), `:388-392` and `:427-430`, words at `:477-483`.
-- Example: 2 h at 91.00 = 182.00 on B-1. B-1 is voided with "not billed again". The clock entry is then corrected to 1 h. The time button says "CAD 91.00 was billed too much" and to press the credit button, or to credit it by hand on that invoice. The credit button says "CAD 91.00 was billed on another type of invoice and is not credited here. Credit it by hand there." That is false: it is the same type, and void. Whoever makes a credit note on its own gives 91.00 to a customer who paid nothing.
-- Repair: chains whose lines are let go give nothing back in either file, and neither sentence is said.
-- Test: after that void and correction, the time button's notes hold no amount too much, and the credit button answers "nothing to credit".
-
-**B2. Taken parts: one return after such a void blocks the rest of the line, and the only way out bills the waived parts.**
-- `docgen-bill.ts:1290-1327` and `:1546-1551`; the database says the same in `db/migrations/0280_supplied_shares.sql:176-185` (`supplyReturnedUnsettled`: any claim not released).
-- Example: 10 parts at 20.00 = 200.00 on B-1, voided "not billed again". 3 come back, then 5 more are taken (100.00). The press is refused: 3 on B-1 came back, "so no more of this line is billed yet", credit them or void B-1. B-1 is void already and cannot be credited. The one thing that works is "Bill it again" on B-1, which the refusal does not name. It makes the 7 parts still out due again: the next bill is 7 x 20.00 + 100.00 = 240.00 instead of 100.00. The choice is 100.00 never billed or 140.00 billed against the owner's word.
-- Repair: a let-go claim is settled in rule 3 (one more condition on `c`, restated in 0304 from its LAST text) and in the `returned` branch.
-- Test: that sequence bills exactly 100.00; the same without the void is still refused.
-
-**B3. Rent: after a correction the page asks for the waived rent by hand.**
-- `billing-corrected.ts:263,280,289` counts only invoices in open, partly settled or settled; the engine's own lines still count the period as billed, so the next charge is 0.00. Words: `packages/canonical-model/src/charge-balance.ts:162-174`; shown by `billing-generate.ts` (`afterCorrections`) and `charge-so-far.ts` (`balancesOf`).
-- Example: month 1 = 600.00, voided "not billed again"; month 2 = 600.00, issued. The hire's dates or use are then corrected with no change of price. The page says: "It costs CAD 1,200.00, and CAD 600.00 stands billed. No charge bills what was credited again: bill CAD 600.00 by hand." That is the 600.00 the owner just said not to bill. (If no other invoice stands, nothing is said.)
-- Repair: the let-go lines of the record come off the cost side, or count as settled, in `standingOf`/`chargeBalance`.
-- Test: this example says "Nothing more is owed" and names the 600.00 as not to be billed.
-- To check with it: a prepaid bill let go and then an early return. The unused-time review sees too much billed, while `unused-time-plan.ts:424` drops the void invoice.
-
-**B4. An agreed deposit is shown against a void bill.**
-- `billed-shares-read.ts:190-204` reads no stage; words in `packages/canonical-model/src/bill-share.ts:264-275`.
-- Example: line 1,000.00, deposit 300.00, 40 % on B-1 = 400.00 with 120.00 of the deposit. B-1 voided "not billed again". The page still says "B-1: deposit to take off this bill 120.00 ... choose B-1", which has no open balance. The later shares take only 180.00, so nothing tells the person where the customer's other 120.00 goes.
-- Repair, smallest: for a void bill do not say to take it off; say that 120.00 of the deposit is free, to be used on another bill or given back.
-- Test: the words for such a bill name no step on B-1 and name the 120.00.
-
-**B5. The claim has almost no test.** Only the button for agreed lines is pressed after "not billed again" (`test/helpers/money-asks-world.ts` sets up no time, rent, taken parts or shares). The record claims "every button, the time and rent engines and Ready to bill" (`MONEY-ASKS-1.md:18`). Expected: for time, taken parts, rent, shares and a collected charge, one test each with amounts: void not billed (next press 0.00), "Bill it again" (exactly the old amount, once). The tests of B1 to B4 come on top.
-
-## Smaller points
-
-1. `held-worth.ts` `heldWorth`: work that was let go still counts as worth. 182.00 waived still lets 182.00 be held for it. Too wide only, never blocks.
-2. `held-worth.ts:325`: `company` is asked for and never used. If a linked record could stand in another company, its amounts would count and be told. Filter by company, or remove the field and say why it cannot happen.
-3. `docgen-invoiced-guard.ts:215-223` and `:455-466`: a record with one let-go line and one issued line is told "Void all of them first", including the bill that is void already.
-4. 0282 `booking_time_invoiced`: pauses and dates of a hire whose bill was let go stay locked as invoiced (`booking.stopInvoiced`), and nothing names "Bill it again" there.
-5. A second Void with "not billed again" on a voided, released invoice is refused with "nothing would be billed again", not with "not open": the lines are asked before the stage. Harmless, but the wrong reason.
-6. A record type that hands nothing over is refused a security above its price (a 150.00 repair with 300.00 held for a lent unit). A job still being filled in (first line 500.00) refuses 2,000.00. Both follow from the brief and the first is stated by type. The refusal should say the way out: add the line first.
-7. An invoice type with sales tax gets no limit at all, so most companies that charge tax get none. Declared in the record; it belongs in the report to the owner in plain words.
-8. Several holds in one confirmed list take the ledger lock and the per-record lock alternately; two such lists crossing can deadlock. Rolled back, rare.
-9. `MONEY-ASKS-1.md:3` still says BUILDING.
-
-## Checked and found right, by reading
-
-- **Limit at every door.** The check is in the only place that writes a hold (`#issueTarget`), so page, assistant, API and steps share it. It is asked again under the lock for that record, so two holds of 100.00 against 150.00 left cannot both pass. No other writer of holds was found; bank matching makes none.
-- **Ordinary business.** Something handed over that comes back is not limited (500.00 security on a 300.00 hire passes). Several deposits add up; money used or voided is not counted twice; another currency is not compared, and the review says so.
-- **0304.** `open_item_mark_supplied` equals its last text (0262) plus one branch; no guard is lost. New tables are append-only, with forced row security and nothing for PUBLIC; functions are for the runtime role. "Bill it again" checks Void's own right in the document's own company, the revision and the stage, and works once (row lock and primary key).
-- **Books.** The reversal does not depend on the answer, so both answers post the same.
-- **Older callers.** `{}` still bills again, as before. The page's yes is bound to the exact answer shown.
-- **Rights.** Nothing wider. Refusals give no figure to a person who may not read those types.
-- **Return credits, margin, merge** treat a let-go line correctly.
-- **Controls.** All 10 are aimed at the named rule; the three older ones moved to 0304 keep the same change.
-- **One shop's habit.** None: no new switch, type name or fixed word of a trade.
