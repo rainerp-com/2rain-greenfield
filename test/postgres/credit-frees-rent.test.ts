@@ -1,4 +1,4 @@
-// postgres-suite: postgres-598 (estimate 420 s)
+// postgres-suite: postgres-597 (estimate 420 s)
 /**
  * CREDIT-FREES-1 on PostgreSQL, PROOF-2 HIRE S38: an issued invoice of 270.00
  * for three days is credited whole and billed again by one press, once.

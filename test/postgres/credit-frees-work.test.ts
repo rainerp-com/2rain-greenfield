@@ -1,4 +1,4 @@
-// postgres-suite: postgres-596 (estimate 200 s)
+// postgres-suite: postgres-595 (estimate 200 s)
 /**
  * CREDIT-FREES-1 on PostgreSQL, for clocked hours and shares of an agreed
  * price: whatever a void frees, a credit "billed again" frees, and nothing is
