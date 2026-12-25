@@ -1,4 +1,4 @@
-// postgres-suite: postgres-378 (estimate 268 s)
+// postgres-suite: postgres-210 (estimate 420 s)
 /**
  * A company that keeps its stock in the books. One confirmation of a list takes
  * the parts at their cost AND issues the invoice: two journal entries in one

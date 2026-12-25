@@ -1,4 +1,4 @@
-// postgres-suite: postgres-381 (estimate 202 s)
+// postgres-suite: postgres-517 (estimate 259 s)
 /**
  * STEPS-2 (b), (c): one press takes the parts from stock, issues the invoice
  * and finishes the job, after the person read the same figures those buttons

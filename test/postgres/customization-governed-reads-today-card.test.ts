@@ -1,4 +1,4 @@
-// postgres-suite: postgres-365 (estimate 207 s)
+// postgres-suite: postgres-479 (estimate 207 s)
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';

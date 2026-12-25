@@ -1,4 +1,4 @@
-// postgres-suite: postgres-534 (estimate 330 s)
+// postgres-suite: postgres-351 (estimate 330 s)
 /**
  * SALES-TAX-T5 clicked in a real browser: a proof that a customer is not
  * charged a tax, found by the customer's name, looked at and confirmed on the

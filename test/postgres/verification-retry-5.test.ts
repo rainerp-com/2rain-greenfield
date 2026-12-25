@@ -1,4 +1,4 @@
-// postgres-suite: postgres-50 (estimate 591 s)
+// postgres-suite: postgres-48 (estimate 682 s)
 /**
  * PUBLISH-RETRY-1, second review round (H3), on the combined rental, repair
  * and distribution business (its whole chain installed) with one more change

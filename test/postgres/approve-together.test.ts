@@ -1,4 +1,4 @@
-// postgres-suite: postgres-308 (estimate 175 s)
+// postgres-suite: postgres-403 (estimate 175 s)
 /**
  * GENERATE-POOL-1: two people approve a change at one moment. The first holds
  * the release lock on one admin connection, the second waits for that lock on

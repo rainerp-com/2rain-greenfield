@@ -1,4 +1,4 @@
-// postgres-suite: postgres-364 (estimate 206 s)
+// postgres-suite: postgres-486 (estimate 210 s)
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { unseatOwner } from '../helpers/staff-books-start.js';

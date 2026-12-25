@@ -1,4 +1,4 @@
-// postgres-suite: postgres-488 (estimate 200 s)
+// postgres-suite: postgres-574 (estimate 200 s)
 /**
  * FIRST-PAGE-1 on PostgreSQL: what is late, by the amounts of the design, and by
  * the rights of who looks.

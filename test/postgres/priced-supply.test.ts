@@ -1,4 +1,4 @@
-// postgres-suite: postgres-168 (estimate 400 s)
+// postgres-suite: postgres-239 (estimate 400 s)
 /**
  * PRICED-SUPPLY-1 on PostgreSQL: Bill puts order lines onto an invoice that
  * prices its own lines, by one press through the operation gateway, and issue

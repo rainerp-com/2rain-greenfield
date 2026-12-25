@@ -1,4 +1,4 @@
-// postgres-suite: postgres-278 (estimate 318 s)
+// postgres-suite: postgres-372 (estimate 318 s)
 /**
  * THREE-IN-ONE-1, goods back: in its own copy of the configured company, a
  * shipment that was invoiced and paid comes back whole, at the cost it left

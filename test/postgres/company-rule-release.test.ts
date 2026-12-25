@@ -1,4 +1,4 @@
-// postgres-suite: postgres-71 (estimate 539 s)
+// postgres-suite: postgres-103 (estimate 539 s)
 /**
  * COMPANY-RULES-1 slice 1 on PostgreSQL: customer A puts a rule on, takes it
  * off and puts it on again, beside customer B in one database. B's release,

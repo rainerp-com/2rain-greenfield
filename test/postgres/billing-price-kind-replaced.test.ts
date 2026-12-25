@@ -1,4 +1,4 @@
-// postgres-suite: postgres-195 (estimate 379 s)
+// postgres-suite: postgres-152 (estimate 474 s)
 /**
  * BILLING-FOLLOWUPS-1 (review B1) on PostgreSQL: a price plan is rolled back
  * and one of another KIND bound instead, a flat weekly price for a daily one

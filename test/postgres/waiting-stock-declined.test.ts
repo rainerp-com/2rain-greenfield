@@ -1,4 +1,4 @@
-// postgres-suite: postgres-530 (estimate 200 s)
+// postgres-suite: postgres-576 (estimate 200 s)
 /**
  * WAITING-STOCK-1 on PostgreSQL, round 2: a declined approval lets go what its
  * record held, and the approved move will hold all of it again. Until that is

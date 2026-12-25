@@ -1,4 +1,4 @@
-// postgres-suite: postgres-398 (estimate 223 s)
+// postgres-suite: postgres-499 (estimate 264 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Page } from '@playwright/test';

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-484 (estimate 135 s)
+// postgres-suite: postgres-327 (estimate 135 s)
 /**
  * BOOKS-MONTH-1, part 2 on PostgreSQL: three bills of two suppliers, 100.00 and
  * 50.00 of one and 25.00 of the other, paid with one yes: 150.00 and 25.00, one

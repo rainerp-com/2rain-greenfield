@@ -1,4 +1,4 @@
-// postgres-suite: postgres-130 (estimate 435 s)
+// postgres-suite: postgres-92 (estimate 565 s)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
