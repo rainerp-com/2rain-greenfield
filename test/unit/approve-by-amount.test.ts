@@ -24,6 +24,10 @@ import {
   parseCustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import {
+  approvalDeciderSentence,
+  openApproval,
+} from '../../packages/runtime/src/record-approvals.js';
+import {
   approvalForm,
   renderApprovalSlot,
 } from '../../apps/web/src/component-registry.js';
@@ -371,6 +375,13 @@ test('the form posts the limits it shows, and the change stores them', () => {
     'APPROVE-BY-AMOUNT-1 told: the reviewer does not read the limits that are stored',
   );
   assert.match(told, /A change of the record after a yes asks again/u);
+  // One person, one step: the form and the reviewer read the same words.
+  for (const text of [told, html])
+    assert.ok(
+      text.includes(
+        'One person gives one step. The owner may give a second one only when no other active person could give that step, or the one the owner already gave, at that moment; the history then says that one person gave both.',
+      ),
+    );
   const page = renderApprovalSlot('properties', 'base', {
     ...screen,
     request,
@@ -517,4 +528,73 @@ test('an amount that is missing, or that could not be read, is not called a righ
     assert.doesNotMatch(form, /value="APPROVED"|You may not see/u);
     assert.match(form, /value="DECLINED"/u);
   }
+});
+
+test('whoever gave another step reads who gives which, and the history says one person gave both', () => {
+  const request = {
+    approvalId: 'a',
+    kind: 'move',
+    recordId: 'r',
+    recordType: CLAIM,
+    companyId: null,
+    operationId: 'o',
+    requestedBy: 'p',
+    input: null,
+    status: 'PENDING',
+    decidedBy: null,
+    decisionReason: null,
+    viewerDecidedBefore: true,
+    amountStep: { step: 2, of: 2, amount: '12000', currency: 'CAD' },
+  } as const;
+  const form = (viewerInstead: { step: number; names: string[] }) =>
+    recordApprovalForm([], { ...request, viewerInstead });
+  assert.match(
+    form({ step: 1, names: ['Ann'] }),
+    /you already approved step 1 of this\. Ann can give step 1 in your place, under Record approvals; then you can approve this one\./u,
+  );
+  assert.match(
+    form({ step: 2, names: ['Dee', 'Dan'] }),
+    /Dee or Dan can approve this one\./u,
+  );
+  assert.match(form({ step: 2, names: [] }), /Nobody else can approve/u);
+  assert.doesNotMatch(form({ step: 1, names: ['Ann'] }), /value="APPROVED"/u);
+  const given = {
+    ...request,
+    status: 'APPROVED',
+    decidedBy: 'q',
+    decidedByName: 'Olga',
+  } as const;
+  assert.equal(
+    approvalDeciderSentence({ ...given, gaveMoreSteps: true }),
+    'One person gave more than one step of this approval: Olga. Nobody else could give them then.',
+  );
+  assert.equal(
+    approvalDeciderSentence({
+      ...given,
+      lapsed: 'step',
+      approver: { label: 'Lead', deciders: ['Ann'], nobody: null },
+    }),
+    'This approval no longer counts: one person gives one step, and only Olga can give another step of this. Waiting for Ann to replace it.',
+  );
+});
+
+test('a decline of any later step asks again; a yes to every step does not', () => {
+  const at = (step: number, status: 'PENDING' | 'APPROVED' | 'DECLINED') => ({
+    status,
+    amountStep: { step, of: 3, amount: '1', currency: null },
+  });
+  const yes = [at(1, 'APPROVED'), at(2, 'APPROVED')];
+  assert.equal(
+    openApproval([...yes, at(3, 'DECLINED')]),
+    undefined,
+    'the asker is not told that the third step was declined',
+  );
+  assert.equal(openApproval([yes[0]!, at(2, 'DECLINED')]), undefined);
+  const again = at(3, 'PENDING');
+  assert.equal(openApproval([...yes, at(3, 'DECLINED'), again]), again);
+  const last = at(3, 'APPROVED');
+  assert.equal(openApproval([...yes, at(3, 'DECLINED'), last]), last);
+  // An approval without steps stays open whatever was declined after it.
+  const plain = { status: 'APPROVED' } as const;
+  assert.equal(openApproval([plain, { status: 'DECLINED' }]), plain);
 });

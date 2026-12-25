@@ -359,6 +359,7 @@ import {
   APPROVAL_AMOUNT_MISSING_SENTENCE,
   APPROVAL_AMOUNT_UNAVAILABLE_SENTENCE,
   APPROVAL_DECIDED_BEFORE_SENTENCE,
+  openApproval,
   APPROVAL_READ_UNAVAILABLE_SENTENCE,
 } from '../../../packages/runtime/src/record-approvals.js';
 import { pinnedRecordReadQuery } from '../../../packages/runtime/src/record-read-state.js';
@@ -8849,18 +8850,7 @@ async function submitSurfaceRuntimeIntentInContext(
         // the newest open one decides what the page says: an old approval
         // never hides a newer request. An approval goes on to the ordinary
         // confirmation, which uses it only if it is for this version.
-        const open = own.findLast(
-          ({ status, amountStep }, at) =>
-            status === 'PENDING' ||
-            // A yes to one step is not the yes to the action while a later
-            // step was declined.
-            (status === 'APPROVED' &&
-              !(
-                amountStep &&
-                amountStep.step < amountStep.of &&
-                own[at + 1]?.status === 'DECLINED'
-              )),
-        );
+        const open = openApproval(own);
         if (open) return open.status === 'APPROVED' ? null : 'waiting';
         const last = own.at(-1);
         if (last?.status === 'DECLINED') declined = last.decisionReason ?? '';
