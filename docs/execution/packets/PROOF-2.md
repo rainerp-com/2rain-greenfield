@@ -42,7 +42,7 @@ Each run red for its declared reason and restored here, none on GitHub:
 - `proof2-deposit-of-another-customer` (money): the security of one customer never pays another's invoice.
 - `proof2-finish-undone-while-out` (stock): a finished unit that is out on hire is not taken out of stock by undoing its finish; the next test reads what that one left, so two fail.
 - `proof2-role-reaches-any-company-record` (rights): a person reaches only what a role of theirs gives them, also by address.
-The other claims rest on lines that older packets' controls break; each TODAY WRONG test is itself red once its cure is in.
+Not every scenario has a control of its own. The share of a bill and the share of a finished unit are held by the controls of EVERY-LINKED-1 and MAKE-STOCK-1; each TODAY WRONG test is itself red once its cure is in.
 
 ## Gates (Node 22.22.2, PostgreSQL 16 en_US.UTF-8, the machine's Chromium)
 - **New PostgreSQL files, 0 failed** (scenarios or parts, seconds here with two or three others beside): `proof2-hire-money` 7 (788), `-stock` 11 (854), `-rhythm` 4 (917), `-sold` 1 clicked (568); `proof2-make-contract` 18 (343), `-build` 16 (760), `-plan` 10 (364), `-paper` 2 (176), `-staff` 1 signed in (227); `proof2-repair-hours` 19 (744), `-stock` 10 (300), `-records` 11 (209), `-clicks` 3 clicked (325). One test in `-hours` changed its name after its green run.
@@ -54,8 +54,9 @@ The other claims rest on lines that older packets' controls break; each TODAY WR
 ## Not verified
 - Hosted CI and the full matrix. Nothing was sent to a real model.
 - Parts of scenarios, each named in its row: HIRE S28 photos, S31 a pump in a check or in repair, S37 at the scenario's own 240.00, S42 beyond `contract-sign-browser`; MAKE 15 an extra without a price, 17 signature lines, 25 a kit, 29 the warning, 40 a pay rate; REPAIR S7 a merged customer, S19 the reading of the link, S32 the return to the supplier.
+- Refusals written in a row without a test of their own: MAKE 12 (parts by section) and 13 (the next section named on the section itself). HIRE S5's days to pay and S42's drawn signature: looked for, not found.
 
 ## Test it yourself
 1. Hand a unit over for a hire whose agreed end has passed, with its real time. Press "It never happened", then hand it over again with the same time: it is refused (S23).
 2. Make a job of 10,000.00 and hold a deposit of 10,000.01 for it, then a second one: both are taken (MAKE 32).
-3. `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/proof2-hire-stock.test.ts` (about 8 minutes on a quiet machine).
+3. `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/proof2-hire-stock.test.ts` (14 minutes here, with other tests beside it).

@@ -1,8 +1,8 @@
 # PROOF-2: every scenario of the three files, run on a database
 
-Status: BUILDING
+Status: BUILT (all 126 scenarios; what was not run is named in its row)
 
-"Passes" means: run on PostgreSQL, set up only by the drafts of Customize's own forms (saved, approved, made live) and by the operations the pages press; every figure is the scenario's own unless the row names another. "Wrong today" is held by a test whose name starts with TODAY WRONG and turns red with its cure. "Cannot be set up" gives the refusal word for word. A file name is one of `test/postgres/*.test.ts` or `test/unit/*.test.ts`.
+"Passes" means: run on PostgreSQL, set up only by the drafts of Customize's own forms (saved, approved and made live for HIRE; compiled as the installed application for MAKE and REPAIR) and by the operations the pages press; every figure is the scenario's own unless the row names another. "Wrong today" is held by a test whose name starts with TODAY WRONG and turns red with its cure. "Cannot be set up" gives the refusal word for word. A file name is one of `test/postgres/*.test.ts` or `test/unit/*.test.ts`.
 
 ## SCENARIOS-HIRE
 
