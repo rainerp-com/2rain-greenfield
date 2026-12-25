@@ -25,8 +25,10 @@ import {
 import { TemplateBindingPatchSchema } from './record-template-binding.js';
 import { BillingPlanSchema } from '../../canonical-model/src/billing.js';
 import {
+  isTaxKind,
   PRINTED_TAX_LIMIT_MAXIMUM,
   TAX_CODE_PATTERN,
+  TAX_KIND_LIMIT,
 } from '../../canonical-model/src/document-tax.js';
 import { StepFieldValue } from '../../canonical-model/src/linked-step.js';
 import { MAXIMUM_LIFECYCLE_STATES } from '../../canonical-model/src/line-rows.js';
@@ -679,6 +681,28 @@ export const DeclareDocumentTaxSchema = z.strictObject({
     .describe(
       'Only for a supplier\'s bill (input tax): add an optional "Tax as printed" text on the document, where a person types each tax as the paper prints it.',
     ),
+  rules: z
+    .strictObject({
+      places: z
+        .array(
+          z.strictObject({
+            entity: canonicalId.describe(
+              'A record type that lines of this document are drafted from.',
+            ),
+            field: canonicalId.describe(
+              'Its own text field that says the place, such as where it is handed over.',
+            ),
+          }),
+        )
+        .max(16)
+        .describe(
+          'Where the place of a line comes from, for each record type the person named; empty when the place is only typed on the document.',
+        ),
+    })
+    .optional()
+    .describe(
+      'Let the company\'s own tax rules name the code of each line, by its kind and its place. Adds a "Kind of line" and a "Reason for another tax code" on each line and a "Place" on the document. Only for an invoice to a customer, and only when the person asked for tax rules. The rules themselves are entered on the Sales tax page, never here.',
+    ),
   lineCodes: z
     .array(
       z.strictObject({
@@ -690,7 +714,17 @@ export const DeclareDocumentTaxSchema = z.strictObject({
         code: z
           .string()
           .regex(TAX_CODE_PATTERN)
+          .optional()
           .describe('The tax catalog code the person named for its lines.'),
+        kind: z
+          .string()
+          .min(1)
+          .max(TAX_KIND_LIMIT)
+          .refine(isTaxKind)
+          .optional()
+          .describe(
+            'Instead of a code, on a document with tax rules: what kind of line it drafts, in the word the rules use.',
+          ),
       }),
     )
     .min(1)

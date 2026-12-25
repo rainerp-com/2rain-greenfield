@@ -292,8 +292,26 @@ test('BATCH-258: no matrix is longer than GitHub runs, and two jobs hold every s
   assert.throws(() => checkMatrixSize('postgres', Array(251).fill(1)));
   assert.deepEqual(
     ciShardJobs(shards).map((one) => one.job),
-    ['postgres', 'postgres-b'],
+    ['postgres', 'postgres-b', 'postgres-c'],
   );
+  // BATCH-272: a third job takes its part, and all three hold every shard once.
+  const three = regenCiMatrix(
+    '.',
+    `jobs:\n${job('postgres')}\n${job('postgres-b')}\n${job('postgres-c')}`,
+    shards,
+  );
+  assert.deepEqual(
+    lists(three).map((list) => list.length),
+    [89, 88, 88],
+  );
+  assert.deepEqual(
+    lists(three)
+      .flat()
+      .sort((x, y) => x - y),
+    shards.map(({ number }) => number),
+    'a shard stands in no job, or in two of the three',
+  );
+  assert.equal(three.match(/- run: one/gu)?.length, 3);
 });
 
 test('a file that needs the build skips only when CI is unset (review L2)', () => {

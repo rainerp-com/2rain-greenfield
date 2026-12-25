@@ -673,6 +673,8 @@ function scanForBypass(
     // SALES-TAX-T3A's sales tax form, imported only by customize-screen.ts;
     // same local-demo exception.
     'apps/web/src/customize-sales-tax-form.ts',
+    // SALES-TAX-T4A's tax rules form, the same.
+    'apps/web/src/customize-tax-rules-form.ts',
     // SHOP-PLAN-1's work plan form, imported only by customize-screen.ts;
     // same local-demo exception.
     'apps/web/src/work-plan-form.ts',

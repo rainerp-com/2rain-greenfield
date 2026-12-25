@@ -321,6 +321,7 @@ export const reachabilityProducers = [
     'test/unit/stock-difference.test.ts',
     'test/unit/role-reads.test.ts',
     'test/unit/proof2-refusals.test.ts',
+    'test/unit/tax-rules-form.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-4.test.ts',
@@ -582,7 +583,7 @@ export const reachabilityProducers = [
   // `// postgres-suite: <id>` tag in the file itself (postgres-suites.ts).
   // CI-SPEED-1: so does the set of general shards -- one producer per
   // `postgres-<n>` any tag names, so a new shard is that tag line alone.
-  // BATCH-258: in the CI job that lists the shard, `postgres` or `postgres-b`.
+  // BATCH-258: in the CI job that lists the shard, `postgres`, `postgres-b` or `postgres-c`.
   ...postgresGeneralShardNumbers().map((number) =>
     postgresSuiteProducer(
       `postgres-${String(number)}`,

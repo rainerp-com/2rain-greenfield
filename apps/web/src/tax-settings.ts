@@ -33,6 +33,7 @@ export const TAX_FORMS = [
   'numberFix',
   'numberEnd',
   'account',
+  'rule',
 ] as const;
 export type TaxForm = (typeof TAX_FORMS)[number];
 export type TaxUse = 'collected' | 'paid';
@@ -550,6 +551,30 @@ export function taxProposal(
         },
       };
     }
+    case 'rule': {
+      const kind = need(
+        values,
+        'kind',
+        'Type the kind of line, for example the word your charges use.',
+      );
+      if (!settings.places.some((one) => one.placeId === values.place))
+        return wrong('Choose the place this rule is for.');
+      if (
+        values.answer !== 'none' &&
+        !settings.codes.some((one) => one.active && one.code === values.answer)
+      )
+        return wrong('Choose the tax code, or “no answer: the invoice waits”.');
+      return {
+        action: 'putRule',
+        body: {
+          companyId: settings.companyId,
+          kind,
+          placeId: values.place,
+          effectiveFrom: day(values, 'from', 'the first day of this rule'),
+          code: values.answer === 'none' ? null : values.answer,
+        },
+      };
+    }
     case 'numberFix':
       return {
         action: 'correctNumber',
@@ -704,6 +729,11 @@ export function reviewShown(
         yes: 'Yes, enter these rates',
       };
     }
+    case 'putRule':
+      return ruleShown(
+        settings,
+        reviewed.proposal as Readonly<Record<string, string | null>>,
+      );
     case 'putPlace':
       return {
         heading: body.placeId ? 'Correct the name of a place' : 'New place',
@@ -778,6 +808,51 @@ export function reviewShown(
             yes: 'Yes, enter the number',
           };
   }
+}
+
+/** What one rule answers, in words. */
+export const answerWords = (code: string | null) =>
+  code ?? 'no answer: the invoice waits';
+
+/** SALES-TAX-T4A: one rule beside what counts for it on that day now. */
+function ruleShown(
+  settings: TaxSettings,
+  body: Readonly<Record<string, string | null>>,
+): Omit<TaxReviewShown, 'hidden' | 'counts'> {
+  const from = body.effectiveFrom!;
+  const mine = settings.rules.filter(
+    (one) => one.placeId === body.placeId && same(one.kind, body.kind!),
+  );
+  const before = mine.find(
+    (one) =>
+      one.counts &&
+      one.effectiveFrom <= from &&
+      (one.until === null || one.until > from),
+  );
+  const code = settings.codes.find((one) => one.code === body.code);
+  return {
+    heading: `Tax rule for “${body.kind!}” in ${placeName(settings, body.placeId!)}`,
+    rows: [
+      [
+        `Tax code on ${from}`,
+        before
+          ? `${answerWords(before.code)}, since ${before.effectiveFrom}`
+          : NOTHING,
+        code ? `${code.code} (${code.label})` : answerWords(null),
+      ],
+    ],
+    notes: [
+      `This rule counts on every day from ${from} until a newer one is entered.`,
+      'Issued invoices keep the code they have. A draft that was made under another rule is stopped when it is issued, and names both codes.',
+    ],
+    outOfUse: mine
+      .filter((one) => one.counts && one.effectiveFrom >= from)
+      .map(
+        (one) =>
+          `The rule entered for ${one.effectiveFrom}: ${answerWords(one.code)}`,
+      ),
+    yes: 'Yes, enter this rule',
+  };
 }
 
 /* ------------------------------------------------------------ the account */
@@ -1011,6 +1086,21 @@ function opened(
     }
     case 'number':
       return { ...none, values: {} };
+    case 'rule': {
+      if (!asked.rule) return { ...none, values: {} };
+      const held = settings.rules.find((one) => one.ruleId === asked.rule);
+      return held
+        ? {
+            ...none,
+            values: {
+              kind: held.kind,
+              place: held.placeId,
+              answer: held.code ?? 'none',
+              from: '',
+            },
+          }
+        : null;
+    }
     case 'numberFix':
       return number
         ? {

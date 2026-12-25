@@ -40,6 +40,12 @@ export const DOCUMENT_TAX_OPERATION_READER = 14;
  */
 export const DOCUMENT_TAX_CREDIT_OPERATION_READER = 224;
 /**
+ * SALES-TAX-T4A: a document type whose lines take their code from the company's
+ * rules. A runtime below this rung would not ask them, so a release declaring
+ * one is refused below it.
+ */
+export const DOCUMENT_TAX_RULES_OPERATION_READER = 228;
+/**
  * SALES-TAX-T7A: a printed tax, a credit that gives back the tax of a supplier's
  * bill, or a journal that names the tax of its lines. A runtime below this rung
  * would post our own figure, or the line without its tax.
@@ -51,6 +57,10 @@ export const DOCUMENT_TAX_MAXIMUM_SCALE = 6;
 /** The tax catalog's code grammar (0072_tax_catalog.sql's CHECK). A
  * supplier checks a code it writes against it, exactly, never trimmed. */
 export const TAX_CODE_PATTERN = /^[A-Z0-9][A-Z0-9_-]{0,31}$/u;
+/** SALES-TAX-T4A: a kind of line as a charge or button writes it (0308). */
+export const TAX_KIND_LIMIT = 120;
+export const isTaxKind = (kind: string): boolean =>
+  kind === kind.trim() && kind !== '' && kind.length <= TAX_KIND_LIMIT;
 
 export {
   documentTaxSchemas,
@@ -77,11 +87,45 @@ export const DocumentTaxBinding = z.strictObject({
   fromInvoice: z.literal(true).optional(),
   lineExemptionReasonFieldId: id.optional(),
   lineExemptComponentsFieldId: id.optional(),
+  /** SALES-TAX-T4A: the fields the company's rules are asked with. */
+  rules: z
+    .strictObject({
+      lineKindFieldId: id,
+      lineReasonFieldId: id,
+      placeFieldId: id,
+      lineNumberFieldId: id.optional(),
+      sources: z
+        .array(z.strictObject({ entityId: id, fieldId: id }))
+        .optional(),
+    })
+    .optional(),
   /** SALES-TAX-T7A: the tax as the supplier printed it, and how far it may differ. */
   printedTaxFieldId: id.optional(),
   printedTaxLimitMinor: z.int().min(0).optional(),
 });
 export type DocumentTaxBinding = z.infer<typeof DocumentTaxBinding>;
+
+/** Every line field that says how a line is taxed: never words, never copied. */
+export const taxLineFieldIds = (
+  tax:
+    | Partial<
+        Pick<
+          DocumentTaxBinding,
+          | 'lineTaxCodeFieldId'
+          | 'lineExemptionReasonFieldId'
+          | 'lineExemptComponentsFieldId'
+          | 'rules'
+        >
+      >
+    | undefined,
+): readonly string[] =>
+  [
+    tax?.lineTaxCodeFieldId,
+    tax?.lineExemptionReasonFieldId,
+    tax?.lineExemptComponentsFieldId,
+    tax?.rules?.lineKindFieldId,
+    tax?.rules?.lineReasonFieldId,
+  ].filter((fieldId): fieldId is string => fieldId !== undefined);
 
 /** What the binder reads of an issuing role: the open item's declaration. */
 export interface DocumentTaxIssuer {
@@ -93,6 +137,8 @@ export interface DocumentTaxIssuer {
   readonly roleFieldIds: readonly string[];
   readonly lineEntityId?: string | undefined;
   readonly scale: number;
+  /** The line's own number, where its type has one. */
+  readonly lineNumberFieldId?: string | undefined;
   /** A credit whose lines each name the invoice line they take back. */
   readonly takesInvoiceLines?: boolean | undefined;
   /** It posts to the books at Issue; a printed tax is reviewed as an entry. */
@@ -144,6 +190,16 @@ export function declaresTaxedLineCredit(definition: unknown): boolean {
     hasDocumentTaxes(definition) &&
     (definition as { documentTaxes: readonly object[] }).documentTaxes.some(
       (tax) => !('lineTaxCodeFieldId' in tax) || !tax.lineTaxCodeFieldId,
+    )
+  );
+}
+
+/** SALES-TAX-T4A: true when a document type works with tax rules. */
+export function declaresTaxRules(definition: unknown): boolean {
+  return (
+    hasDocumentTaxes(definition) &&
+    (definition as { documentTaxes: readonly object[] }).documentTaxes.some(
+      (tax) => 'rules' in tax && tax.rules !== undefined,
     )
   );
 }
@@ -357,6 +413,67 @@ export function bindDocumentTaxes(
         declaration.taxTotalFieldId,
         'The tax total is absent on a draft, so the field is optional.',
       );
+    const { rules } = declaration;
+    if (rules) {
+      if (
+        fromInvoice ||
+        issuer.direction !== 'receivable' ||
+        issuer.side !== 'debit'
+      )
+        return refuse(
+          subject,
+          'Tax rules name the code of what is billed to a customer; a credit or a supplier bill has none.',
+        );
+      const asked = [
+        [issuer.lineEntityId, rules.lineKindFieldId, 'The kind of line'],
+        [
+          issuer.lineEntityId,
+          rules.lineReasonFieldId,
+          'The reason for another tax code',
+        ],
+        [declaration.entityId, rules.placeFieldId, 'The place'],
+        ...(rules.sources ?? []).map(
+          (source) =>
+            [
+              source.entityId,
+              source.fieldId,
+              'The place of a billed record',
+            ] as const,
+        ),
+      ] as const;
+      for (const [entityId, fieldId, what] of asked) {
+        const field = fieldOf(entityId, fieldId);
+        if (field?.fieldType.kind !== 'textFieldType')
+          return refuse(fieldId, `${what} is a text field of its record type.`);
+        // A value nobody gave would answer for a person.
+        if ('defaultValue' in field && field.defaultValue !== undefined)
+          return refuse(fieldId, `${what} has no default.`);
+      }
+      if (
+        new Set([
+          declaration.lineTaxCodeFieldId,
+          reason,
+          exempt,
+          rules.lineKindFieldId,
+          rules.lineReasonFieldId,
+        ]).size !== (reason === undefined ? 4 : 5) ||
+        issuer.roleFieldIds.includes(rules.placeFieldId)
+      )
+        return refuse(
+          subject,
+          'The kind of line, the reason and the place are each a field of their own.',
+        );
+      const named = (rules.sources ?? []).map((source) => source.entityId);
+      if (
+        new Set(named).size !== named.length ||
+        named.includes(declaration.entityId) ||
+        named.includes(issuer.lineEntityId)
+      )
+        return refuse(
+          subject,
+          'The place of a billed record is named once for each record type, and never for the document itself.',
+        );
+    }
     taxes.set(declaration.entityId, {
       bindingVersion: DOCUMENT_TAX_BINDING_VERSION,
       direction: issuer.direction === 'receivable' ? 'output' : 'input',
@@ -375,6 +492,22 @@ export function bindDocumentTaxes(
             lineExemptComponentsFieldId: exempt,
           }
         : {}),
+      ...(rules && {
+        rules: {
+          lineKindFieldId: rules.lineKindFieldId,
+          lineReasonFieldId: rules.lineReasonFieldId,
+          placeFieldId: rules.placeFieldId,
+          ...(issuer.lineNumberFieldId !== undefined && {
+            lineNumberFieldId: issuer.lineNumberFieldId,
+          }),
+          ...(rules.sources && {
+            sources: rules.sources.map(({ entityId, fieldId }) => ({
+              entityId,
+              fieldId,
+            })),
+          }),
+        },
+      }),
       ...(printed !== undefined
         ? {
             printedTaxFieldId: printed,

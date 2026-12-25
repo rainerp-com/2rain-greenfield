@@ -138,6 +138,8 @@ export function plainRefusalSentence(error: unknown): string | null {
       'openItem.notOpen',
       // SALES-TAX-T3A: the lines of this very document that have no tax code.
       'openItem.lineTaxCodeMissing',
+      // SALES-TAX-T4A: those the company's tax rules have no answer for.
+      'openItem.lineTaxAnswer',
     ].includes(error.message) &&
     error.code === 'SEMANTIC_OPERATION_INPUT_INVALID' &&
     'sentence' in error &&
