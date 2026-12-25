@@ -176,6 +176,15 @@ function release() {
       'closed',
     ]),
     ...approvedTimeType(CHECK, 'Checks', 'Check lines'),
+    // Only a cancelling action leads back to the first stage of a check.
+    () => ({
+      kind: 'extendLifecycle',
+      entity: `${NS}:entity.${CHECK}`,
+      states: [],
+      transitions: [
+        { label: 'Call off', from: 'Open', to: 'Draft', cancels: true },
+      ],
+    }),
   ]);
   return rentalApplication(
     authored as never,
@@ -492,6 +501,26 @@ test('a draft made before the cancellation is not issued, Issue names the record
   assert.equal((await s.issue(issued.documentId!, '45')).outcome, 'succeeded');
   assert.notEqual(await outcome(s.move(JOB, billed, 'cancel')), 'succeeded');
   assert.equal(await suppliedLive(x, billed), 1, 'what was issued is billed');
+});
+
+test('BATCH-271: a button that names no stages bills a record in its first stage, though a cancelling action leads back there', async () => {
+  const x = await shop();
+  const { s } = x;
+  const check = await x.order('Check N', ['45'], CHECK);
+  const { documentId, drafted } = await x
+    .press(CHECK, check, `${CHECK}_customer_bill_generate`)
+    .catch((error: Error) =>
+      assert.fail(
+        `a new record was taken for a cancelled one: ${error.message}`,
+      ),
+    );
+  assert.equal(drafted, 1);
+  await x.dated(documentId!);
+  assert.equal(
+    (await s.issue(documentId!, '45')).outcome,
+    'succeeded',
+    'the draft of a new record cannot be issued',
+  );
 });
 
 test('the stages the owner chose decide, and the way back is named', async () => {

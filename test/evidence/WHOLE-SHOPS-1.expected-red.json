@@ -74,8 +74,8 @@
       "name": "ws1-unagreed-quote-billed",
       "claim": "A job is billed only once it is open, in the stages its owner chose (silent harm: an invoice for work nobody agreed to).",
       "file": "packages/postgres-provider/src/docgen-bill.ts",
-      "original": "      const stop = billStop(r.view, generation, state);\n",
-      "replacement": "      const stop = billStop(\n        r.view,\n        { ...generation, gateStateIds: undefined },\n        state,\n      );\n",
+      "original": "      const stop = billStop(r.view, generation, state, first);\n",
+      "replacement": "      const stop = billStop(\n        r.view,\n        { ...generation, gateStateIds: undefined },\n        state,\n        first,\n      );\n",
       "test": {
         "files": ["test/postgres/whole-shops-bills.test.ts"]
       },

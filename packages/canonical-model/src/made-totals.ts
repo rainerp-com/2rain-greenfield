@@ -191,6 +191,7 @@ export function stagesOfType(
           state,
           moves,
           hasStageMeaning(def.surfaces, state, 'blocked'),
+          String(machine.initialState.targetId),
         ),
       )
       .sort(),

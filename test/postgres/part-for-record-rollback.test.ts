@@ -129,13 +129,13 @@ for (const holding of [false, true])
               client.release();
             }
             if (holding) {
+              await w.move(JOB, j.recordId, 'open');
               // The move that ends it lets both go; no "Let go" beside it.
               await assert.rejects(
                 w.letGo(j.lines[0]!),
                 /A hold is released by its own record, not here/u,
                 'a hold was let go beside the move that does it',
               );
-              await w.move(JOB, j.recordId, 'open');
               await w.move(JOB, j.recordId, 'cancel');
             } else {
               assert.equal(await w.letGo(j.lines[1]!), 1);

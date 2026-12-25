@@ -88,7 +88,8 @@ import {
   returnCreditBindings,
   returnedQuantity,
 } from './return-credit-plan.js';
-import { liveStagesOf, stageFieldOf } from '../../runtime/src/bill-stages.js';
+import { stageFieldOf } from '../../runtime/src/bill-stages.js';
+import { liveStagesIn } from './first-stage.js';
 import {
   laterSharesStand,
   recordName,
@@ -3746,7 +3747,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         const states =
           row.hold || !state
             ? null
-            : liveStagesOf(request.view, record.entityId);
+            : liveStagesIn(request.view, this.#storage.target, record.entityId);
         const gone = state
           ? await withModuleRuntimeRole(client, () =>
               workGone(scope, record, state),

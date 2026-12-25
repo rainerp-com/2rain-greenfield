@@ -6,8 +6,8 @@
       "name": "bls-cancelled-lines-billed",
       "claim": "The lines of a cancelled record are not billed when the design names no stage. The mutant asks for the stage only when the owner chose some.",
       "file": "packages/postgres-provider/src/docgen-bill.ts",
-      "original": "      const stop = billStop(r.view, generation, state);\n",
-      "replacement": "      const stop = generation.gateStateIds?.length\n        ? billStop(r.view, generation, state)\n        : null;\n",
+      "original": "      const stop = billStop(r.view, generation, state, first);\n",
+      "replacement": "      const stop = generation.gateStateIds?.length\n        ? billStop(r.view, generation, state, first)\n        : null;\n",
       "test": {
         "files": ["test/postgres/bill-stages.test.ts"],
         "namePattern": "whose design names no stage"
@@ -24,8 +24,8 @@
       "name": "bls-cancelled-time-billed",
       "claim": "Time clocked on a cancelled record is not billed. The mutant asks for the stage only when the owner chose some.",
       "file": "packages/postgres-provider/src/docgen-time.ts",
-      "original": "      const stop = billStop(r.view, generation, state);\n",
-      "replacement": "      const stop =\n        gate?.length || approved\n          ? billStop(r.view, generation, state)\n          : null;\n",
+      "original": "      const stop = billStop(r.view, generation, state, first);\n",
+      "replacement": "      const stop =\n        gate?.length || approved\n          ? billStop(r.view, generation, state, first)\n          : null;\n",
       "test": {
         "files": ["test/postgres/bill-stages.test.ts"],
         "namePattern": "time clocked on a cancelled"
@@ -42,8 +42,8 @@
       "name": "bls-chosen-stages-ignored",
       "claim": "A record is billed only in the stages the owner chose. The mutant bills in every stage but a cancelled one.",
       "file": "packages/postgres-provider/src/docgen-bill.ts",
-      "original": "      const stop = billStop(r.view, generation, state);\n",
-      "replacement": "      const stop = billStop(\n        r.view,\n        { ...generation, gateStateIds: undefined },\n        state,\n      );\n",
+      "original": "      const stop = billStop(r.view, generation, state, first);\n",
+      "replacement": "      const stop = billStop(\n        r.view,\n        { ...generation, gateStateIds: undefined },\n        state,\n        first,\n      );\n",
       "test": {
         "files": ["test/postgres/bill-stages.test.ts"],
         "namePattern": "the stages the owner chose"

@@ -27,7 +27,9 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import type { CostPlanStanding } from '../../packages/canonical-model/src/cost-plan.js';
 import { withDirect } from '../helpers/direct-delivery-designs.js';
+import { KEEPING } from '../helpers/made-plan.js';
 import {
   directBooks,
   directSteps,
@@ -58,7 +60,8 @@ test(
       partReturns: true,
     });
     assert.ok(parts);
-    const authored = changed(costed, parts);
+    // MADE-PLAN-1: a job keeps what its lines were planned to cost.
+    const authored = changed(changed(costed, parts), KEEPING);
     await withEphemeralPostgres(
       'direct-delivery-freight',
       async ({ connection, pool }) => {
@@ -320,6 +323,60 @@ test(
                 '92.00',
               ]);
               assert.equal(await d.cost(two.job), '92.00');
+            },
+          );
+          await t.test(
+            'BATCH-271: a line delivered straight to the customer is planned at 40.00 and used at 40.00, once',
+            async () => {
+              const item = await w.item('TANK', { standard_cost_cad: '40' });
+              const job = await d.job('Tank on site', [[item, '1', true]]);
+              const figures = async () => {
+                const { costPlan } = (await w.world.read(
+                  JOB,
+                  job.recordId,
+                )) as { costPlan?: CostPlanStanding };
+                assert.ok(costPlan?.status === 'available');
+                return {
+                  planned: costPlan.plan!.lines.map((l) => [
+                    l.item,
+                    l.quantity,
+                    l.minor,
+                  ]),
+                  used: costPlan.parts.map((l) => [
+                    l.item,
+                    l.quantity,
+                    l.minor,
+                  ]),
+                  other: costPlan.other.map((l) => l.minor),
+                };
+              };
+              const planned = [[item, '1', '4000']];
+              assert.deepEqual(await figures(), {
+                planned,
+                used: [],
+                other: [],
+              });
+              const order = await w.order('Tank order', [
+                { item, quantity: '1', for: job.lines[0]!, rate: '40' },
+              ]);
+              const arrival = await w.arrival('Tank truck', order.recordId, [
+                { item, quantity: '1', origin: order.lines[0]!, cost: '40' },
+              ]);
+              await d.confirm(RECEIVE, await d.review(RECEIVE, arrival));
+              assert.deepEqual(
+                await figures(),
+                { planned, used: planned, other: [] },
+                'a direct delivery is not planned and used once',
+              );
+              assert.equal(await d.cost(job.recordId), '40.00');
+              // Its freight is a cost of the job beside its parts, not planned.
+              await freight('12', arrival);
+              assert.deepEqual(await figures(), {
+                planned,
+                used: planned,
+                other: ['1200'],
+              });
+              assert.equal(await d.cost(job.recordId), '52.00');
             },
           );
           await t.test(
