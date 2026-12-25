@@ -1,5 +1,37 @@
-Verdict: REVISE
-c7be318eeaba23cd6d932920495a279d85d84073
+Verdict: ACCEPT
+82af8f99a5e1d32f309ada02c1a114ca1c5b0ac2
+
+# SHOP-STOCK-1, round 2
+Read: the difference c7be318ee..82af8f99a. Read only: no test was run, and the record still says "controls and gates running". This judges the code; the gates must still be green. Nothing blocks.
+
+## The three blocking points are repaired
+- **B1, one lot over all lines.** `SharedLots` (`apps/web/src/stock-numbers.ts`) keeps one remaining quantity for each item, place and lot, on Take and on a shipment. X 5 and Y 8 for lines of 4 and 3 are filled in as X 4, then X 1 and Y 2. X 4 and X 3 by hand is refused before anything is confirmed. The assistant and the API meet the same sum in `line-stock-draft.ts`, so no slip for 7 of 5 is left standing Ready.
+- **B2, the day it leaves.** The posting asks with `recordedPeriod`, today's business day in the company's time zone, for a slip and for a shipment. The yes is judged on the same day. Prepared on 31 January and confirmed on 3 February now asks. The design's sentence was corrected.
+- **B3, never "nothing" where it does not know.** (a) "Nothing is short" needs every line known and nothing unread. (b) "Nothing is to be taken" is not said when something was unread, and the records are named. (c) Who may not see movements reads "Not known" for a dated item and is told why; an item without dates keeps its figures. (d) Only a refusal of rights leaves a record out; any other failure is an error of the page. (e) 2 BOX reads "Change the line to EA first" and takes nothing from the next line.
+
+## Did a repair refuse something that worked?
+No case found.
+- The new sum runs for every company, also without dates. What is "free" at a place already has every hold taken off. "Ship" is offered only for lines with nothing reserved and makes a new hold for each, and steps cannot hold numbered items. So more than is free over the lines was always refused by the posting; it is now said earlier. The key holds item and place, so two places never share.
+- `sayLateStock` throws only where `enforceBackdate` right below it throws, with the same code and message. In time, it reads nothing.
+- RULE J: the refusals rest on a date somebody typed for an item the owner chose, and on quantities. Nothing is guessed from a design's shape. Without the part nothing is asked.
+
+## Smaller points of round 1
+All eight are done: closed days are not named; a slip has its own way out; tests and controls for the AI employee, the day and the changed date; the menu and the first company; "Only held until"; the unit of "How many"; `is_not_a_person`; the 60 records counted after the reader's rights.
+
+## Controls
+28 (16 and 12 new). Each original text stands exactly once in its file at this commit. The tests carry the amounts 4 / 1 / 2, 7 of 5, and 2 BOX. The pinned count 2122 to 2132 is the ten that name 0304.
+
+## Worth knowing, not blocking
+1. A shipment typed in late for goods that left while the lot was still good now needs a yes too. That was the choice offered in round 1 and the record says it.
+2. The assistant's Take compares the lines with what is on hand, not with what is free. Example: 5 of X, 2 of them held for an order, lines of 3 and 2: the slip is made and its confirmation refused. It was so before this lane, and the page says it earlier.
+3. A slip that is too old, while the books are also closed for today, reads "prepare it again today", and that is then refused as closed. Rare; the second refusal says why.
+
+## For the join
+As in round 1. Ten controls (not seven) now name the file 0304, and `CLASSIFIED` has to be regenerated.
+
+---
+
+(Round 1 was about c7be318eeaba23cd6d932920495a279d85d84073 and said REVISE.)
 
 # SHOP-STOCK-1, full review, round 1
 Base 50bda0f31. Read only: no test was run. The record still says "controls and gates running"; this judges the code, not the gates.
