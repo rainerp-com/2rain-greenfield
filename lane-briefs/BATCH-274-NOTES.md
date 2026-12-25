@@ -1,5 +1,12 @@
 # BATCH-274: notes of the orchestrator (binding; read again after each piece)
 
+## JOIN REVIEW (25 December, 22:30Z): REVISE at 2d55460ef, ONE blocking point (origin/claude/review-BATCH-274, read it whole)
+1. Red first, on two connections: taking a unit's line off a record with a follower locks the draft invoice before the company (record-follows-host.ts 507 and 566, billed-line-removal.ts 80-126). Order: the coverage row and the bookings, then the company, then the draft's row (split holdBilledLine). Test: such a removal beside a hand-typed line on a draft whose invoice has a total, and beside a line fill. Look once whether lockFirst before the keys and turns can cross with Generate's own turns, and say the answer in the record.
+2. If it is cheap, in the same repair (Filed 1 of the review): a removal takes the draft's row and later archives its lines, an edit of such a line on an invoice with a total takes line, then draft: same order for both.
+3. The record: the deleted control `ci9-shard-estimate-table-drift` with its reason, the five other pieces, the eight answers, migrations 0325 and 0326, readers 237 to 239, 594 shards, customer B's comparison, the counts, and the limit that the shop on an invoice for several units stays empty until somebody fills it in.
+Push the repair as its own commit 'fix(BATCH-274): ...' and say 'join review repaired' in it: it is read again by the same reviewer.
+THE PRODUCTION BUILD (`corepack pnpm build` or tsc -p tsconfig.build.json) is one of the quick checks: batch 272 was red on GitHub because only the plain typecheck was run (an interface used by an exported value must be exported too).
+
 ## How the pieces stand (25 December, 20:25Z)
 - PLAN-DATES-1: joined.
 - SEVERAL-UNITS-1: ACCEPT 6db97bf02 (code 88eea45b4; holds BATCH-273 d977a47d0). Join it now. It owes ONE test, yours: income booked over months for an order with two units, each line with its own period (its join point 10).
