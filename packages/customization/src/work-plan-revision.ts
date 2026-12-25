@@ -51,6 +51,7 @@ const stages = z.strictObject({
 /** The optional choices of a plan, each a field or link of the listed offer. */
 export const WORK_PLAN_OPTIONS = [
   'afterRelationId',
+  'withRelationId',
   'earliestFieldId',
   'fixedFieldId',
   'dueFieldId',
@@ -69,6 +70,7 @@ export const WorkPlanDraft = z.strictObject({
   relationId: optional,
   neededFieldId: optional,
   afterRelationId: optional,
+  withRelationId: optional,
   earliestFieldId: optional,
   fixedFieldId: optional,
   dueFieldId: optional,
@@ -92,6 +94,8 @@ export const WORK_PLAN_REFUSALS = {
   diary:
     'The bookings of {Resource} cannot be read here, so booked time would look free. Publish its booking role again with booking buttons first.',
   field: 'Choose a listed field for {what}.',
+  links:
+    'Choose two different links: one for what it waits for, one for what it starts together with.',
   stages:
     'Give each stage one meaning at most, with at least one stage that means done and one that means agreed or started.',
   second: '{Owner} already has a work plan. Change that one.',
@@ -336,6 +340,7 @@ function bodyFor(
   const listed: Record<string, readonly [readonly Choice[], string]> = {
     neededFieldId: [offer.hours, 'the hours it needs'],
     afterRelationId: [offer.waits, 'what it waits for'],
+    withRelationId: [offer.waits, 'what it starts together with'],
     earliestFieldId: [offer.dates, 'the earliest date'],
     fixedFieldId: [offer.dates, 'the fixed date'],
     dueFieldId: [offer.dates, 'the due date'],
@@ -355,6 +360,8 @@ function bodyFor(
       };
     chosen[key] = value!;
   }
+  if (chosen.withRelationId && chosen.withRelationId === chosen.afterRelationId)
+    return { cause: 'links', subject: chosen.withRelationId };
   const meaning = (phase: (typeof WORK_PHASES)[number]) => [
     ...(draft.stages?.[phase] ?? []),
   ];
@@ -608,6 +615,11 @@ export function workPlanSentences(
     ...(s.afterRelationId
       ? [
           `Work with a ${link(s.afterRelationId, Owner)} starts after that ${Owner} ends: the same day only on the same ${Resource}, otherwise the next day.`,
+        ]
+      : []),
+    ...(s.withRelationId
+      ? [
+          `Work with a ${link(s.withRelationId, Owner)} starts at the same moment as that ${Owner}, each on its own ${Resource}: where one of them has no free hours, both wait, and the page says for which one. They take the turn of whichever comes first. Work that has started, and a booking, is not moved for it.`,
         ]
       : []),
     ...(s.earliestFieldId

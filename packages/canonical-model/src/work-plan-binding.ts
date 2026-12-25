@@ -112,6 +112,12 @@ export function workPlanProblem(
     !single(source.afterRelationId, body.entityId)
   )
     return source.afterRelationId;
+  if (
+    source.withRelationId !== undefined &&
+    (source.withRelationId === source.afterRelationId ||
+      !single(source.withRelationId, body.entityId))
+  )
+    return source.withRelationId;
   for (const { fieldId, kinds } of workPlanFields(source))
     if (!fieldOf(fieldId, body.entityId, kinds) || !reads.includes(fieldId))
       return fieldId;

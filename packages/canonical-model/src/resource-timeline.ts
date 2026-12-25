@@ -19,12 +19,17 @@ export const BOOKING_TIMELINE_READER = 80;
 /** SHOP-PLAN-1: a timeline whose bars are worked out, not typed. An older
  * runtime does not know the source and is refused by the floor. */
 export const WORK_PLAN_READER = 207;
+/** PLAN-DATES-1: only for a plan whose work can start together. */
+export const WORK_PLAN_TOGETHER_READER = 235;
 export const timelineDigest = (body: TimelineBody) =>
   canonicalizeAndHash(body).contentHash;
 export function timelineReader(body: TimelineBody) {
-  const kind = body.sources[0]?.kind;
-  return kind === 'plannedWork'
-    ? WORK_PLAN_READER
+  const source = body.sources[0];
+  const kind = source?.kind;
+  return source?.kind === 'plannedWork'
+    ? source.withRelationId === undefined
+      ? WORK_PLAN_READER
+      : WORK_PLAN_TOGETHER_READER
     : kind === 'bookingSlot'
       ? BOOKING_TIMELINE_READER
       : RESOURCE_TIMELINE_READER;

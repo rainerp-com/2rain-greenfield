@@ -15790,6 +15790,7 @@ async function readWorkPlan(
         state: string;
         resource: string | null;
         after: string | null;
+        with: string | null;
         needed: string | null;
         earliest: string | null;
         fixed: string | null;
@@ -15803,6 +15804,7 @@ async function readWorkPlan(
         `SELECT ${pk}::text AS id, ${state}::text AS state,
                 ${linkOf(entity, plan.relationId)} AS resource,
                 ${linkOf(entity, plan.afterRelationId)} AS after,
+                ${linkOf(entity, plan.withRelationId)} AS with,
                 ${text(entity, plan.neededFieldId)} AS needed,
                 ${text(entity, plan.earliestFieldId)} AS earliest,
                 ${text(entity, plan.fixedFieldId)} AS fixed,
@@ -15828,6 +15830,7 @@ async function readWorkPlan(
           resourceId: r.resource,
           needed: r.needed,
           afterId: r.after === null ? null : key(r.after),
+          withId: r.with === null ? null : key(r.with),
           earliest: r.earliest,
           fixed: r.fixed,
           due: r.due,
@@ -15864,22 +15867,22 @@ async function readWorkPlan(
           ).rows[0]!.n,
         );
       }
-      // Awaited work that is not open: done lets the waiting work go on.
+      // Linked work that is not open: done lets the work on this side go on.
       const open = new Set(found.rows.map((r) => r.id));
-      const awaited = [
+      const linked = [
         ...new Set(
           found.rows.flatMap((r) =>
-            r.after !== null && !open.has(r.after) ? [r.after] : [],
+            [r.after, r.with].filter((id) => id !== null && !open.has(id)),
           ),
         ),
       ];
-      if (awaited.length)
+      if (linked.length)
         for (const r of (
           await client.query<{ id: string }>(
             `SELECT ${pk}::text AS id
                FROM north_star_module.${quoted(entity.physicalTableName)}
               WHERE ${pk} = ANY($1::uuid[]) AND ${state}::text = ANY($2::text[])`,
-            [awaited, plan.stages.done],
+            [linked, plan.stages.done],
           )
         ).rows)
           finished.add(key(r.id));

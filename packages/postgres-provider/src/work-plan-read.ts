@@ -2,10 +2,12 @@ import {
   planWork,
   workDayAfter,
   WORK_PLAN_HORIZON_DAYS,
+  type WorkGap,
   type WorkItem,
   type WorkNotPlanned,
   type WorkPhase,
   type WorkPlanLine,
+  type WorkPlanNames,
   type WorkPlanPage,
 } from '@north-star/canonical-model';
 import type { BookingResourcePlanValue } from '../../canonical-model/src/booking-binding-schema.js';
@@ -23,6 +25,8 @@ export interface WorkRow {
   readonly resourceId: string | null;
   readonly needed: string | null;
   readonly afterId: string | null;
+  /** PLAN-DATES-1: what it starts together with. */
+  readonly withId?: string | null;
   readonly earliest: string | null;
   readonly fixed: string | null;
   readonly due: string | null;
@@ -143,6 +147,7 @@ export function dayRoom(
   let open = 0;
   let taken = 0;
   let over = 0;
+  const free: WorkGap[] = [];
   const twice = new Set<string>();
   let twiceOther = false;
   for (let n = 1; n < cuts.length; n += 1) {
@@ -155,7 +160,11 @@ export function dayRoom(
     const seconds = (b - a) / 1000;
     left += (atOnce - used) * seconds;
     taken += used * seconds;
-    if (used < atOnce) open += seconds;
+    if (used < atOnce) {
+      open += seconds;
+      const gap = { from: Math.ceil(a / 1000), until: Math.floor(b / 1000) };
+      if (gap.until > gap.from) free.push({ ...gap, places: atOnce - used });
+    }
     // How many bookings there are at least. In one diary a joined stretch is
     // beside the bookings it names; two diaries may show the same one.
     const named = all.filter((s) => !s.whole);
@@ -185,11 +194,19 @@ export function dayRoom(
     /** Booked seconds, those that stand twice at one time counted twice. */
     taken: whole(taken + over),
     twice: { work: [...twice], other: twiceOther },
+    opens: hours.from / 1000,
+    free,
     /** For each piece of work, its own booked seconds in this day. */
     booked: inside.flatMap((s) =>
       s.work === null
         ? []
-        : [{ work: s.work, seconds: whole((s.b - s.a) / 1000) }],
+        : [
+            {
+              work: s.work,
+              seconds: whole((s.b - s.a) / 1000),
+              from: s.a / 1000,
+            },
+          ],
     ),
   };
 }
@@ -246,7 +263,10 @@ export function placeWork(
     spans.push(to === null || to >= from ? [from, to ?? from] : [to, from]);
     off.set(resourceId, spans);
   }
-  const booked = new Map<string, { at: number; seconds: number }[]>();
+  const booked = new Map<
+    string,
+    { at: number; seconds: number; from: number }[]
+  >();
   /** Work with a booking still to come, in or outside working hours. */
   const ahead = new Set<string>();
   const none = {
@@ -255,6 +275,7 @@ export function placeWork(
     most: 0,
     taken: 0,
     twice: { work: [], other: false },
+    free: [],
     booked: [],
   };
   const resources = facts.resources.map((r) => {
@@ -278,11 +299,11 @@ export function placeWork(
           down ||
           away.some(([a, b]) => horizon[at]! >= a && horizon[at]! <= b)
         )
-          return none;
+          return { ...none, opens: day.from / 1000 };
         const room = dayRoom(day, own, atOnce, spans);
-        for (const { work, seconds } of room.booked) {
+        for (const { work, seconds, from } of room.booked) {
           const list = booked.get(work) ?? [];
-          list.push({ at, seconds });
+          list.push({ at, seconds, from });
           booked.set(work, list);
         }
         return room;
@@ -299,6 +320,10 @@ export function placeWork(
       w.afterId === null
         ? null
         : { id: w.afterId, finished: facts.finished.has(w.afterId) },
+    with:
+      w.withId == null
+        ? null
+        : { id: w.withId, finished: facts.finished.has(w.withId) },
     earliest: w.earliest,
     fixed: w.fixed,
     due: w.due,
@@ -357,7 +382,22 @@ export function workPlanPage(
       const key = p.resourceId + ' ' + d.day;
       ownBooked.set(key, (ownBooked.get(key) ?? 0) + d.seconds);
     }
-  const line = (id: string, notPlanned: WorkNotPlanned | null) => {
+  /** Names for those the reader may read; of the rest, only that there are any. */
+  const namesOf = (ids: readonly string[]): WorkPlanNames => {
+    const may = ids.flatMap((id) => {
+      const w = rows.get(id);
+      return w?.visible ? [{ recordId: id, label: w.label }] : [];
+    });
+    return { work: may, other: may.length < ids.length };
+  };
+  const axis = new CivilCalendar(facts.zone);
+  const clock = (second: number) =>
+    new Date(axis.wallAt(second * 1000)).toISOString().slice(11, 16);
+  const line = (
+    id: string,
+    notPlanned: WorkNotPlanned | null,
+    stoppedBy?: readonly string[],
+  ) => {
     const w = rows.get(id)!;
     const p = planned.get(id);
     const waits =
@@ -391,6 +431,17 @@ export function workPlanPage(
               : null,
           }
         : null,
+      ...(p?.begins && { begins: p.begins }),
+      ...(p?.together && {
+        together: {
+          names: namesOf(p.together.ids),
+          begun: namesOf(p.together.begun),
+          of: namesOf(p.together.of),
+          at: p.together.at === null ? null : clock(p.together.at),
+          apart: namesOf(p.together.apart),
+        },
+      }),
+      ...(stoppedBy && { stoppedBy: namesOf(stoppedBy) }),
     } satisfies WorkPlanLine;
   };
   return {
@@ -429,11 +480,11 @@ export function workPlanPage(
       }),
     })),
     lines: [
-      ...plan.planned.map((p) => [p.id, null] as const),
-      ...plan.notPlanned.map((n) => [n.id, n.reason] as const),
+      ...plan.planned.map((p) => [p.id, null, undefined] as const),
+      ...plan.notPlanned.map((n) => [n.id, n.reason, n.of] as const),
     ]
       .filter(([id]) => rows.get(id)!.visible)
-      .map(([id, reason]) => line(id, reason)),
+      .map(([id, reason, of]) => line(id, reason, of)),
     quotedLeftOut: facts.quotedLeftOut,
     fullHours: facts.work.some((w) => w.clocked === null),
     clocked: facts.clocked,

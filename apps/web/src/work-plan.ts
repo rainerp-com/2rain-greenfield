@@ -3,6 +3,7 @@ import type {
   WorkNotPlanned,
   WorkPhase,
   WorkPlanLine,
+  WorkPlanNames,
   WorkPlanPage,
 } from '@north-star/canonical-model';
 import {
@@ -33,6 +34,11 @@ const REASONS: Record<WorkNotPlanned, string> = {
   waitsOutside:
     'What it waits for is not done and not in this plan, so nobody can say when it can start.',
   waitsUnplanned: 'What it waits for could not be planned.',
+  togetherOutside:
+    'What it starts together with is not done and not in this plan, so nobody can say when both can start.',
+  togetherUnplanned: 'What it starts together with could not be planned.',
+  togetherSamePlace:
+    'It is to start together with other work on the same machine or person, which cannot do that many at once.',
   noRoom: 'There is no free time for it in the next 366 days.',
 };
 const NO_PLAN: Record<NonNullable<WorkPlanPage['noPlan']>, string> = {
@@ -76,6 +82,79 @@ export const planSpare = (spare: number) =>
     : spare === 0
       ? 'Just in time'
       : count(spare, 'to spare');
+
+/** PLAN-DATES-1: names as links, and that there are others without a name. */
+const namesIn = (
+  names: WorkPlanNames,
+  href: (recordId: string) => string,
+  link = true,
+) =>
+  [
+    ...names.work.map((w) =>
+      link ? `<a href="${h(href(w.recordId))}">${h(w.label)}</a>` : h(w.label),
+    ),
+    ...(names.other ? ['other work'] : []),
+  ].join(', ');
+const some = (names: WorkPlanNames) => names.work.length > 0 || names.other;
+
+/** Which of the days decided, who else starts then, and how late that is. */
+export function planStart(
+  line: WorkPlanLine,
+  href: (recordId: string) => string,
+): string[] {
+  const { begins: b, together: t } = line;
+  if (!b) return [];
+  const said: string[] = [];
+  const day = b.fixed ? 'fixed date' : '“not before” day';
+  const alone =
+    !t ||
+    !some(t.names) ||
+    (!t.of.other &&
+      t.of.work.length === 1 &&
+      t.of.work[0]!.recordId === line.recordId);
+  if (t && some(t.begun))
+    said.push(`Starts with ${namesIn(t.begun, href)}, which has already begun`);
+  if (t && some(t.names)) {
+    const all = !some(t.apart);
+    said.push(
+      all && t.at
+        ? `Starts together with ${namesIn(t.names, href)}, at ${h(t.at)}`
+        : `Is to start together with ${namesIn(t.names, href)}`,
+    );
+    if (!all)
+      said.push(
+        `<strong>Does not start together with ${namesIn(t.apart, href)}</strong>, because a booking is not moved`,
+      );
+  }
+  const whose = alone ? 'its own' : `that of ${namesIn(t.of, href, false)}`;
+  if (b.by === 'room' && t)
+    said.push(
+      `No free hours for ${alone ? 'this work' : namesIn(t.of, href, false)} before that`,
+    );
+  else if (b.by === 'day')
+    said.push(
+      alone
+        ? `Decided by its ${day}${b.asked ? ' ' + h(b.asked) : ''}`
+        : `Decided by the day asked for ${namesIn(t.of, href, false)}`,
+    );
+  else if (b.by === 'before')
+    said.push(
+      alone
+        ? 'Decided by the work before it'
+        : `Decided by the work before ${namesIn(t.of, href, false)}`,
+    );
+  else if (b.by === 'booked') said.push(`Decided by a booking: ${whose}`);
+  if (b.waited) said.push('No free hours before that');
+  if (b.asked && b.late > 0)
+    said.push(
+      `<strong>${count(b.late, 'later than asked')}</strong> (${day} ${h(b.asked)})`,
+    );
+  if (b.early)
+    said.push(
+      `<strong>Starts before its “not before” day ${h(b.early)}</strong>, because its ${b.by === 'booked' ? 'booking' : 'fixed date'} is earlier`,
+    );
+  return said;
+}
 
 export function workPlanBody(
   plan: WorkPlanPage,
@@ -128,7 +207,13 @@ export function workPlanBody(
         ) +
         cell(columns[1]!, h(resource(l.resourceId))) +
         cell(columns[2]!, PHASES[l.phase]) +
-        cell(columns[3]!, h(l.start!)) +
+        cell(
+          columns[3]!,
+          h(l.start!) +
+            planStart(l, href)
+              .map((s) => `<p>${s}</p>`)
+              .join(''),
+        ) +
         cell(columns[4]!, h(l.end!)) +
         cell(columns[5]!, h(planHours(l.remaining!))) +
         cell(columns[6]!, after(l)) +
@@ -213,7 +298,7 @@ export function workPlanBody(
       ? `<section aria-label="Not planned"><h2>Not planned</h2><ul>${refused
           .map(
             (l) =>
-              `<li data-record="${h(l.recordId)}">${link(l)}: ${h(REASONS[l.notPlanned!])}</li>`,
+              `<li data-record="${h(l.recordId)}">${link(l)}: ${h(REASONS[l.notPlanned!])}${l.stoppedBy && some(l.stoppedBy) ? ` ${l.notPlanned === 'circle' ? 'In the circle: ' : 'It is about: '}${namesIn(l.stoppedBy, href)}.` : ''}</li>`,
           )
           .join('')}</ul></section>`
       : '',

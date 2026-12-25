@@ -1,7 +1,18 @@
-import type { WorkMark, WorkNotPlanned, WorkPhase } from './work-plan.js';
+import type {
+  WorkMark,
+  WorkNotPlanned,
+  WorkPhase,
+  WorkStart,
+} from './work-plan.js';
 
 /** SHOP-PLAN-1: what one reader may see of a plan. Work they may not read has
  * no line here: its hours are in `other`, per resource and day. */
+export interface WorkPlanNames {
+  /** Those the reader may read, by name. */
+  readonly work: readonly WorkPlanName[];
+  /** Some may not be read: that there are any is all that is said. */
+  readonly other: boolean;
+}
 export interface WorkPlanLine {
   readonly recordId: string;
   readonly label: string;
@@ -22,6 +33,22 @@ export interface WorkPlanLine {
     /** When it ends, only for work the reader may read. */
     readonly end: string | null;
   } | null;
+  /** PLAN-DATES-1: which day decided the start; only for work with a typed day
+   * beside work before it, and for work that starts together with other work. */
+  readonly begins?: WorkStart;
+  readonly together?: {
+    readonly names: WorkPlanNames;
+    /** Those that have begun already. */
+    readonly begun: WorkPlanNames;
+    /** Whose day, earlier work, booking or missing hours decided. */
+    readonly of: WorkPlanNames;
+    /** The common time of day, such as `12:00`. */
+    readonly at: string | null;
+    /** Those it does not start with after all, one of them being booked. */
+    readonly apart: WorkPlanNames;
+  };
+  /** The records of the circle, or the partners that stop it. */
+  readonly stoppedBy?: WorkPlanNames;
 }
 export interface WorkPlanDay {
   /** Seconds the resource gives this day, all places together. */

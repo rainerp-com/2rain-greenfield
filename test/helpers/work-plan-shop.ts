@@ -77,6 +77,8 @@ export function shopChain(
     readonly plan?: boolean;
     /** The resource may be booked past what it can do, by its own action. */
     readonly overbook?: true;
+    /** PLAN-DATES-1: a second link to its own type, "Starts with". */
+    readonly together?: true;
   } = {},
 ): CustomizationPatch[] {
   const work = local(shop.work);
@@ -141,6 +143,16 @@ export function shopChain(
       entity: id('entity', work),
       target: id('entity', work),
     },
+    ...(options.together
+      ? [
+          {
+            kind: 'addLink',
+            label: 'Starts with',
+            entity: id('entity', work),
+            target: id('entity', work),
+          },
+        ]
+      : []),
     {
       kind: 'declareLifecycle',
       entity: id('entity', work),
@@ -265,13 +277,19 @@ export function planInput(shop: Shop, label = shop.work + ' plan') {
 export function shopWithPlan(
   base: Row,
   shop: Shop,
-  options: { readonly clock?: boolean; readonly overbook?: true } = {},
+  options: {
+    readonly clock?: boolean;
+    readonly overbook?: true;
+    readonly together?: true;
+  } = {},
 ): { chain: CustomizationPatch[]; revision: WorkPlanRevision; authored: Row } {
   const chain = shopChain(base, shop, options);
-  const revision = draftWorkPlan(
-    workPlanOffers(applied(base, chain)),
-    planInput(shop),
-  );
+  const revision = draftWorkPlan(workPlanOffers(applied(base, chain)), {
+    ...planInput(shop),
+    ...(options.together && {
+      withRelationId: id('relation', `${local(shop.work)}_starts_with`),
+    }),
+  });
   const all = [...chain, revision as unknown as CustomizationPatch];
   return { chain: all, revision, authored: applied(base, all) };
 }
