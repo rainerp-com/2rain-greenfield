@@ -1073,6 +1073,8 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/docgen-time.ts',
     // NUMBER-OWN-1: when a record was made, for “the oldest first”.
     'packages/postgres-provider/src/give-numbers.ts',
+    // MONEY-ASKS-1: which press held the money, for the figures it said.
+    'packages/postgres-provider/src/held-worth.ts',
     'packages/postgres-provider/src/inventory-posting-service.ts',
     'packages/postgres-provider/src/open-accounts.ts',
     // HISTORY-1: the list of changes itself; see below.
@@ -1135,6 +1137,11 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     given,
     /SELECT min\(d\.recorded_at\) AS made\n\s+FROM platform\.trust_business_change_documents d\n/u,
   );
+  // MONEY-ASKS-1: the document names the press, no value of it is read; what the
+  // press itself said is told only to whoever may read every type it is about.
+  const held = source('held-worth');
+  assert.doesNotMatch(held, /\bchanges\b/u);
+  assert.match(held, /about\.every\(\(one\) => told\.has\(one\)\)/u);
   // LOT-SERIAL-2: which document moved a number: its type and ID, no value.
   assert.doesNotMatch(source('stock-number-trace'), /\bchanges\b/u);
   // STEPS-2: which documents a press posted: their operation, no value.
