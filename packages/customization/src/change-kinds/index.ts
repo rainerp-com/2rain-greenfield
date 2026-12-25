@@ -11,6 +11,7 @@ import { resourceRowsView } from './resource-rows-view.js';
 import { timelineView } from './timeline-view.js';
 import { bookingSet } from './booking-set.js';
 import { dueTermsKind } from './declare-due-terms.js';
+import { followerKind } from './declare-follower.js';
 import { journalTaxKind } from './declare-journal-tax.js';
 import { budgetKind } from './declare-budget.js';
 import { orderedCostKind } from './declare-ordered-cost.js';
@@ -44,6 +45,7 @@ export * from './descriptor.js';
 export * from './builder.js';
 export { boardView, calendarView, resourceRowsView, timelineView, bookingSet };
 export { dueTermsKind } from './declare-due-terms.js';
+export { followerKind } from './declare-follower.js';
 export { journalTaxKind } from './declare-journal-tax.js';
 export { budgetKind } from './declare-budget.js';
 export { orderedCostKind } from './declare-ordered-cost.js';
@@ -113,6 +115,7 @@ export const CHANGE_KINDS = Object.freeze([
   heldMoneyKind,
   stepDeadlineKind,
   dueTermsKind,
+  followerKind,
 ] as const);
 
 export type DescribedChangeKind = (typeof CHANGE_KINDS)[number]['kind'];

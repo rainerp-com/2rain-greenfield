@@ -6,6 +6,7 @@ import {
   lateStockSentence,
   supplyRefusalSentence,
 } from '../../../packages/runtime/src/refusal-sentences.js';
+import { followsRefusalSentence } from '../../../packages/runtime/src/record-follows.js';
 import { ledgerRefusalSentence } from './ledger-refusals.js';
 import { documentTaxRefusal } from './document-tax-refusals.js';
 
@@ -106,6 +107,19 @@ const STOCK_HELD_MESSAGE =
 const KEY = /^[a-z][A-Za-z]*(?:\.[A-Za-z]+)+$/u;
 const MAXIMUM_SENTENCE = 600;
 
+/** The words of an owner's own rule, as the page of that record says them. */
+const ruleWords = (error: unknown): string | null => {
+  const { code, details, message } = (error ?? {}) as {
+    readonly code?: unknown;
+    readonly details?: { readonly message?: unknown };
+    readonly message?: unknown;
+  };
+  if (typeof details?.message === 'string') return details.message;
+  return code === 'MODULE_VALIDATION_REFUSED' && typeof message === 'string'
+    ? message
+    : null;
+};
+
 export function plainRefusalSentence(error: unknown): string | null {
   const ledger = ledgerRefusalSentence(error);
   if (ledger) return ledger;
@@ -115,6 +129,16 @@ export function plainRefusalSentence(error: unknown): string | null {
   const supply = supplyRefusalSentence(error);
   if (supply) return supply;
   // SHOP-STOCK-1: stock typed in later than the company allows: days only.
+  // RECORD-FOLLOWS-1: a record that follows. Its sentences name only records
+  // the person may read; what the follower itself refused is told as ever.
+  const follows = followsRefusalSentence(error);
+  if (follows) {
+    const { cause } = error as { readonly cause?: unknown };
+    const why = cause
+      ? (plainRefusalSentence(cause) ?? ruleWords(cause))
+      : null;
+    return why ? `${follows} ${why}` : follows;
+  }
   const late = lateStockSentence(error);
   if (late) return late;
   // MONEY-ASKS-1: what a void may not say, by its fixed words.

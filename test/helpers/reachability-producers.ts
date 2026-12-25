@@ -242,6 +242,7 @@ export const reachabilityProducers = [
     'test/unit/step-deadline.test.ts',
     'test/unit/tax-rules-form.test.ts',
     'test/unit/plan-dates.test.ts',
+    'test/unit/declare-follower-customize.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/part-pairs-3.test.ts',
@@ -341,6 +342,7 @@ export const reachabilityProducers = [
     'test/unit/declare-journal-tax-customize.test.ts',
     'test/unit/declare-held-money-customize.test.ts',
     'test/unit/several-units-forms.test.ts',
+    'test/unit/record-follows-press.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-4.test.ts',

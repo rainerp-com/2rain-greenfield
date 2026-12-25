@@ -21,6 +21,10 @@ import {
   declaresDueAgain,
 } from '../../canonical-model/src/due-again.js';
 import {
+  bindRecordFollowers,
+  declaresRecordFollowers,
+} from '../../canonical-model/src/record-follower.js';
+import {
   FIRST_PAGE_SURFACE_READER,
   declaresFirstPages,
   firstPageRoles,
@@ -1263,6 +1267,17 @@ export function lowerBaseProjectionPayloads(
     surface.payload = {
       ...(surface.payload as object),
       dueAgain: bindDueAgain(verificationPackageRevision),
+    };
+  }
+  // RECORD-FOLLOWS-1: the resolved followers ride the surface manifest; the
+  // operation catalog's floor asks for a runtime that keeps them.
+  if (declaresRecordFollowers(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      recordFollowers: bindRecordFollowers(verificationPackageRevision),
     };
   }
   // BUDGET-CHARTS-1: the type a company calls its budget rides the surface

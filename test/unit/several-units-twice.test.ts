@@ -32,6 +32,7 @@ import {
   price,
   priceOf,
 } from '../helpers/several-units-steps.js';
+import { collectionSteps } from '../helpers/line-follower-steps.js';
 import { draftPriceRule } from '../../packages/customization/src/index.js';
 import {
   threeInOneInitial,
@@ -157,6 +158,26 @@ test('time billed ahead on a line comes with the button that gives it back', () 
     [entity(UNIT)],
   );
   threeInOneInitial(AHEAD_STEPS);
+});
+
+// BATCH-274: RECORD-FOLLOWS-1 lets a line carry one button more, no other.
+test('a unit has the button that gives its unused time back and the one that makes its one collection, whichever is first', () => {
+  for (const steps of [
+    [...AHEAD_STEPS, ...collectionSteps],
+    // The unit is there from the third step on.
+    [...AHEAD_STEPS.slice(0, 4), ...collectionSteps, ...AHEAD_STEPS.slice(4)],
+  ]) {
+    const { authored, failed } = compose(steps);
+    assert.deepEqual(failed, []);
+    assert.deepEqual(
+      (authored.documentGenerations as Json[])
+        .filter((g) => g.sourceEntityId === entity(UNIT))
+        .map((g) => (g.target as Json).kind)
+        .sort(),
+      ['create', 'unusedTime'],
+    );
+    threeInOneInitial(steps);
+  }
 });
 
 test('what may be left out is a short, closed list', () => {

@@ -111,6 +111,11 @@ import {
   lifecycle as statesLifecycle,
   limitTo,
 } from '../helpers/booking-states-fixture.js';
+import {
+  assemblyFollower,
+  followButtons,
+  followTypes,
+} from '../helpers/record-follows-fixture.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Base = Record<string, unknown>;
@@ -704,6 +709,18 @@ declaration(
   'entities',
   'entityId',
   id('entity.custom_repair_order'),
+).lifecycle = 'retired';
+// RECORD-FOLLOWS-1: the types and buttons, before one record follows another.
+const followHosts = applied(base, [
+  ...followTypes(),
+  ...followButtons(),
+]) as Base;
+const retiredFollowHosts = structuredClone(followHosts);
+declaration(
+  retiredFollowHosts,
+  'entities',
+  'entityId',
+  id('entity.custom_unit'),
 ).lifecycle = 'retired';
 // BUDGET-CHARTS-1: the owner's own budget rows, before they are named.
 const budgetRows = applied(base, [budgetType()]) as Base;
@@ -2041,6 +2058,14 @@ const cases = {
     }),
     code: 'FIELD_COLLISION',
     subject: id('field.custom_account_days_to_pay'),
+  },
+  // RECORD-FOLLOWS-1: the retired type of the first record identifies it.
+  declareFollower: {
+    source: followHosts,
+    conflict: retiredFollowHosts,
+    change: assemblyFollower(),
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_unit'),
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 

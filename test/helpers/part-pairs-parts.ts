@@ -2122,6 +2122,20 @@ part(
   { needs: ['reading'] },
 );
 
+// ---- A record that follows ------------------------------------------------
+part(
+  'step.follows',
+  'An agreed order has one job that follows it',
+  'declareFollower',
+  {
+    kind: 'declareFollower',
+    entity: entity(ORDER),
+    madeBy: `northstar.app:operation.${ORDER}_${JOB.replace('custom_', '')}_generate`,
+    stages: [state(`${ORDER}_agreed`)],
+  },
+  { needs: ['raise.once', 'stages'] },
+);
+
 // ---- Numbers ------------------------------------------------------------------------------
 part(
   'number.new',

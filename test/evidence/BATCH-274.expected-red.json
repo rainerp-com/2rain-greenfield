@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "packet": "BATCH-274",
+  "entries": [
+    {
+      "name": "batch-274-no-right-not-told",
+      "claim": "A person without any right on the type that follows reads the same neutral sentence whether one stands or none is there yet: the type is not named.",
+      "file": "packages/runtime/src/record-follows-press.ts",
+      "original": "    act.act === 'make' &&\n    doors.mayReadType &&\n",
+      "replacement": "    act.act === 'move' &&\n    doors.mayReadType &&\n",
+      "test": {
+        "files": ["test/postgres/record-follows-people.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-follows-people.test.ts",
+          "name": "P1: without the right the press is refused, or goes on and says so; who may then makes it",
+          "expected": "you may not make a Test"
+        }
+      ]
+    }
+  ]
+}

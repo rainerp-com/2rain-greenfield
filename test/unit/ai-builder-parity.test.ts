@@ -1623,6 +1623,7 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // Customize page; parity is asserted in due-again-customize.test.ts.
   'addMeterReading',
   'declareDue',
+  'declareFollower',
   // LOOKUP-KEEP-1: the same form, linked from the Customize page; parity is
   // asserted in starting-values.test.ts.
   'declareStartingValue',

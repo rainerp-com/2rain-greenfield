@@ -241,6 +241,7 @@ const PART_WORDS: Readonly<Record<string, string>> = {
   documentTaxes: 'the tax of a document',
   documentTemplateRevisions: 'a printed paper',
   dueRules: 'a rule for what is due again',
+  recordFollowers: 'a record that follows another',
   entities: 'the figures offered to reports',
   firstPages: 'the first page of a role',
   formulaRules: 'a check made when a record is saved',

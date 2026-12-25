@@ -77,9 +77,9 @@ export function insertions(n, packet) {
     },
     {
       file: 'packages/customization/src/change-kinds/index.ts',
-      anchor: '  stepDeadlineKind,\n] as const);',
+      anchor: '  followerKind,\n] as const);',
       text: null,
-      replace: `  stepDeadlineKind,\n  ${n.descriptor},\n] as const);`,
+      replace: `  followerKind,\n  ${n.descriptor},\n] as const);`,
     },
     {
       file: 'packages/customization/src/change-kinds/index.ts',
@@ -94,9 +94,9 @@ export function insertions(n, packet) {
     },
     {
       file: 'packages/customization/src/patch.ts',
-      anchor: '  StepDeadlinePatch,\n  TemplateBindingPatchSchema,\n',
+      anchor: '  FollowerPatch,\n  TemplateBindingPatchSchema,\n',
       text: null,
-      replace: `  StepDeadlinePatch,\n  ${n.pascal}Patch,\n  TemplateBindingPatchSchema,\n`,
+      replace: `  FollowerPatch,\n  ${n.pascal}Patch,\n  TemplateBindingPatchSchema,\n`,
     },
     {
       file: 'packages/customization/src/apply/shared.ts',

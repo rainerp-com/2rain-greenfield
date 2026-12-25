@@ -16,6 +16,7 @@
  * deleted, when the block is taken off, so turning it back on reuses it.
  */
 import { canonicalize } from '@north-star/canonical-model';
+import { recordFollowerProblem } from '../../../canonical-model/src/record-follower.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { unsupported } from '../patch.js';
 import { ownNumbering } from '../own-numbering.js';
@@ -377,5 +378,8 @@ export function requireApproval(authored: Json, patch: Patch): Outcome | null {
       reference('stateReference', String(state.stateId)),
     ),
   };
+  // RECORD-FOLLOWS-1: whoever approves an edit does not read what follows it.
+  const follower = recordFollowerProblem(authored);
+  if (follower) return refusal('CUSTOMIZE_FOLLOWER_INVALID', follower);
   return null;
 }
