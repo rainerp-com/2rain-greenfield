@@ -519,6 +519,17 @@ interface CatalogAt {
   readonly company: string;
 }
 
+/** What gives way, for the review; and all the posting writes, once a hold. */
+interface GivingWay {
+  readonly giving: readonly LineStockHoldRelief[];
+  readonly reliefs: readonly LineStockHoldRelief[];
+}
+
+/** Whether this release can have such holds. Not whether lines wait now: a
+ * company may have taken its choice back, and what was given still gives way. */
+export const mayGiveWay = (catalog: unknown): boolean =>
+  lineStockBindings(catalog).some(({ binding }) => binding.host.orderedOn);
+
 /** The live holds of free stock at these places, the youngest line first. */
 async function givenHolds(
   { client, target, catalog, scope, company }: CatalogAt,
@@ -526,6 +537,7 @@ async function givenHolds(
 ): Promise<GivenHoldRow[]> {
   const cols = holdColumns(target);
   if (!cols || !shelves.length) return [];
+  if (!mayGiveWay(catalog)) return [];
   const { rows } = await client.query<{
     id: string;
     host: string;
@@ -603,7 +615,7 @@ export async function givingHosts(
   leaving: readonly FreedStock[],
 ): Promise<HoldHost[]> {
   const shelves = shelvesOf(leaving);
-  if (!shelves.size || !linesWait(at.catalog)) return [];
+  if (!shelves.size) return [];
   const left = new Map([...shelves].map(([key, s]) => [key, s.quantity]));
   const hosts: HoldHost[] = [];
   for (const hold of await givenHolds(at, [...shelves.values()])) {
@@ -629,14 +641,19 @@ export async function planGivingWay(
   /** Holds that leave with the goods they brought. */
   named: readonly LineStockHoldRelief[],
   ended: string,
-): Promise<LineStockHoldRelief[]> {
+  /** The records locked for it: no other is written. */
+  locked: ReadonlySet<string>,
+): Promise<GivingWay> {
   const { client, target, scope, company } = at;
   const cols = holdColumns(target);
   const shelves = shelvesOf(leaving);
-  if (!cols || !shelves.size || !linesWait(at.catalog)) return [];
+  if (!cols || !shelves.size) return { reliefs: named, giving: [] };
   const missing = new Map<string, bigint>();
-  const gone = new Set<string>();
-  for (const { rows } of named) for (const { holdId } of rows) gone.add(holdId);
+  // What a hold gives beyond the goods that leave with it is one change of it.
+  const used = new Map(
+    named.flatMap(({ rows }) => rows.map((r) => [r.holdId, r.relief] as const)),
+  );
+  const more = new Map<string, bigint>();
   for (const [key, { item, location, quantity }] of shelves) {
     const free = await freeAt(client, cols, scope, company, item, location);
     const with_ = named
@@ -652,9 +669,17 @@ export async function planGivingWay(
   const storage = new LineStockStorage(target);
   for (const hold of await givenHolds(at, [...shelves.values()])) {
     const rest = missing.get(hold.shelf) ?? 0n;
-    if (rest <= 0n || gone.has(hold.id)) continue;
-    const relief = rest < hold.quantity ? rest : hold.quantity;
+    const here = hold.quantity - (used.get(hold.id) ?? 0n);
+    if (rest <= 0n || here <= 0n) continue;
+    // Never an older record instead of one that is not locked: then nothing
+    // more gives way here, and the posting is refused as before.
+    if (!locked.has(hold.hostId)) {
+      missing.delete(hold.shelf);
+      continue;
+    }
+    const relief = rest < here ? rest : here;
     missing.set(hold.shelf, rest - relief);
+    if (used.has(hold.id)) more.set(hold.id, relief);
     const { label, lines } = await readLines(
       client,
       target,
@@ -688,7 +713,25 @@ export async function planGivingWay(
       given: true,
     });
   }
-  return [...plans.values()];
+  const giving = [...plans.values()];
+  return {
+    giving,
+    reliefs: [
+      ...named.map((relief) => ({
+        ...relief,
+        rows: relief.rows.map((r) => ({
+          ...r,
+          relief: r.relief + (more.get(r.holdId) ?? 0n),
+        })),
+      })),
+      ...giving
+        .map((plan) => ({
+          ...plan,
+          rows: plan.rows.filter(({ holdId }) => !more.has(holdId)),
+        }))
+        .filter(({ rows }) => rows.length),
+    ],
+  };
 }
 
 /** The holds one arrival or put-back made for lines that waited, for its page:

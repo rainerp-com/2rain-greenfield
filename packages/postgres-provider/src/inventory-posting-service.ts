@@ -2818,17 +2818,17 @@ export class PostgresInventoryPostingService {
           ? [holdRelief]
           : [];
       const holdReliefs = leaving
-        ? [
-            ...namedReliefs,
-            ...(await planGivingWay(
+        ? (
+            await planGivingWay(
               leaving.at,
               leaving.stock,
               namedReliefs,
               posting.postingRole === 'sendBack'
                 ? 'Gave way: the goods went back to the supplier'
                 : 'Gave way: a count did not find the goods',
-            )),
-          ]
+              awaiting ?? new Set(giving.map(({ recordId }) => recordId)),
+            )
+          ).reliefs
         : namedReliefs;
       const applyReliefs = async () => {
         const kept: LineStockHoldReliefWrite[] = [];

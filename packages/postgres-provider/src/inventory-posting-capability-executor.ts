@@ -674,11 +674,11 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
       leavingOf(document.lines),
     );
     if (!giving) return preview;
-    if (preview) return { ...preview, summary: preview.summary + giving };
+    if (preview) return { ...preview, summary: preview.summary + giving.words };
     const nameOf = productNames(this.context, request.view, document.entityId);
     return {
       kind: 'preview',
-      summary: giving.trim(),
+      summary: giving.words.trim(),
       columns: ['Line', 'Product', 'Difference'],
       rows: await Promise.all(
         document.lines.map(async (line) => [
