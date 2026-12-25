@@ -30,6 +30,14 @@ import type { RecordSupply } from '../../../packages/canonical-model/src/ordered
 import { reviewsRecognition } from '../../../packages/canonical-model/src/recognition.js';
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
 import type { StockNumbersGateway } from './stock-numbers.js';
+import { boundCompanyBudget } from '../../../packages/canonical-model/src/company-budget.js';
+import { readBudgetRows } from '../../../packages/runtime/src/company-budget-rows.js';
+import {
+  budgetedAlready,
+  pastedRowId,
+  readBudgetPaste,
+  readBudgetPasteAsk,
+} from './budget-paste.js';
 import { changeHistoryOf } from '../../../packages/canonical-model/src/change-history.js';
 import { dueAgainOf } from '../../../packages/canonical-model/src/due-again.js';
 import { returnProblem } from './booking-pauses.js';
@@ -516,6 +524,8 @@ import {
   openAccountsBody,
   duePageBody,
   taxSettingsBody,
+  budgetPasteBody,
+  type BudgetPasteState,
   giveNumbersBody,
   recordMergeBody,
   openItemAccountsHtml,
@@ -16797,6 +16807,164 @@ export async function renderRecordMerge(
             : 409
         : !pair && !standing
           ? 404
+          : 200,
+  });
+}
+
+/** How long one press goes on adding pasted rows, before it says "Go on". */
+const BUDGET_PRESS_MS = 15_000;
+
+/**
+ * BUDGET-CHARTS-1: `?budgetRows=paste&company=<company>`: paste, read, yes.
+ * Every step reads the text again and compares it with what is stored; the
+ * rows are saved one by one through the type's ordinary create, with the
+ * person's own rights, and one press never stores a row twice.
+ */
+export async function renderBudgetPaste(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: Pick<
+    SurfaceRuntimeGateways,
+    'queryGateway' | 'operationGateway' | 'operationMediation'
+  >,
+  submission: Readonly<Record<string, string>> | null,
+): Promise<SurfaceRuntimeResponse> {
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  const ask = readBudgetPasteAsk(url);
+  const budget = boundCompanyBudget(view.projections.surface.payload);
+  if (!ask || !budget)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const { company } = ask;
+  const text = submission?.budgetText ?? '';
+  const style =
+    submission?.budgetStyle === 'dot' || submission?.budgetStyle === 'comma'
+      ? submission.budgetStyle
+      : null;
+  const key = submission?.budgetKey ?? randomUUID();
+  const pasted = submission ? readBudgetPaste(text, budget, style) : null;
+  const months = (pasted?.rows ?? []).map(({ month }) => month).sort();
+  const stored =
+    (await gateways.operationGateway.previewTaskEligibility(
+      view,
+      [budget.createOperationId],
+      company,
+    )) === 'eligible'
+      ? await readBudgetRows(
+          { gateway: gateways.queryGateway, view },
+          budget,
+          company,
+          // Without rows to compare, one that cannot be there: rights only.
+          (months[0] ?? '9999-12') + '-01',
+        )
+      : null;
+  const list = selection.surfaces.find(
+    (s) =>
+      s.surfaceRole === 'list' &&
+      s.lifecycle === 'active' &&
+      surfaceSourceEntityId(view, s) === budget.entityId,
+  );
+  const answer = async (): Promise<BudgetPasteState> => {
+    if (stored === null) return { kind: 'notAllowed' };
+    if (!submission || !pasted) return { kind: 'start' };
+    const already =
+      stored === 'many'
+        ? {
+            done: new Set<string>(),
+            problems: [
+              'The budget has more rows than can be compared at once. Archive the rows of months you no longer compare.',
+            ],
+          }
+        : budgetedAlready(pasted.rows, stored, key);
+    const problems = [...pasted.problems, ...already.problems];
+    const changed = submission.budgetRelease !== view.release.releaseId;
+    if (
+      submission.budgetStep !== 'add' ||
+      problems.length ||
+      pasted.askStyle ||
+      changed
+    )
+      return {
+        kind: 'read',
+        text,
+        pasted,
+        problems,
+        ...(changed && submission.budgetStep === 'add' && { changed: true }),
+      };
+    const until = performance.now() + BUDGET_PRESS_MS;
+    let added = already.done.size;
+    for (const row of pasted.rows) {
+      const recordId = pastedRowId(key, row);
+      if (already.done.has(recordId)) continue;
+      if (performance.now() > until) break;
+      try {
+        const result = await gateways.operationGateway.invoke(
+          view,
+          {
+            schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+            operationId: budget.createOperationId,
+            idempotencyKey: recordId,
+            confirmationGrant: null,
+            input: {
+              recordId,
+              legalEntityId: company,
+              values: {
+                [budget.accountFieldId]: row.account,
+                [budget.monthFieldId]: `${row.month}-01`,
+                [budget.amountFieldId]: row.amount,
+              },
+              relations: {},
+            },
+          },
+          gateways.operationMediation.issueInvocation(view, 'UI', company),
+        );
+        if (result.outcome !== 'succeeded') throw new Error(result.outcome);
+        added += 1;
+      } catch {
+        return {
+          kind: 'added',
+          text,
+          pasted,
+          added,
+          stopped: `It stopped at line ${String(row.line)} (account ${row.account}, ${row.month}): the record was not accepted.`,
+        };
+      }
+    }
+    return { kind: 'added', text, pasted, added };
+  };
+  const state = await answer();
+  const { title, html } = budgetPasteBody(
+    ask,
+    budget,
+    (await openAccountsCompanies(view, gateways.queryGateway)).find(
+      ({ recordId }) => recordId === company,
+    )?.label ?? 'the chosen company',
+    state,
+    { key, releaseId: view.release.releaseId, style: style ?? '' },
+    list
+      ? surfaceHref(list, undefined, false, {
+          view,
+          legalEntitySelection: [company],
+        })
+      : null,
+  );
+  return Object.freeze({
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      null,
+      `<section class="panel budget-paste">${html}</section>`,
+      null,
+      true,
+      null,
+      title,
+    ),
+    statusCode:
+      state.kind === 'notAllowed'
+        ? 403
+        : state.kind === 'read' && (state.problems.length || pasted?.askStyle)
+          ? 422
           : 200,
   });
 }

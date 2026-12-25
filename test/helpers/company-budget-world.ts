@@ -1,6 +1,7 @@
 /** BUDGET-CHARTS-1: the served application with a budget type and books. */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import type { PoolClient } from 'pg';
 
 import { RecordInquirySchema } from '../../packages/runtime/src/record-inquiry.js';
 import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/semantic-query-gateway.js';
@@ -39,10 +40,7 @@ export async function withBudgetWorld(
   );
 }
 
-async function worldOf(
-  f: Fixture,
-  client: Awaited<ReturnType<Fixture['pool']['connect']>>,
-) {
+async function worldOf(f: Fixture, client: PoolClient) {
   const { app, pool } = f;
   const { tenantId, environmentId } = app.runtime.identity;
   const at = [tenantId, environmentId];
