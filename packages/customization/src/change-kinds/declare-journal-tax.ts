@@ -39,7 +39,7 @@ export const journalTaxKind = defineChangeKind({
   drafter: {
     input: JournalTaxPatch,
     guidance:
-      'Use declareJournalTax when somebody who keeps the books wants to post a journal by hand on the account of a sales tax, for example a payment to the tax office or tax claimed back without a bill. The lines of the listed journal get two fields: Tax, the name of the tax, and Tax is, claimed back or payment. A line on an account that is chosen for a tax must fill in both; every other line leaves them empty. It posts nothing, enters no rate or account and adds no permission.',
+      'Use declareJournalTax to post a journal by hand on the account of a sales tax. Examples: a payment to the tax office, tax claimed back without a bill. The lines of the listed journal get two fields: Tax, the name of the tax, and Tax is, claimed back or payment. A line on an account that is chosen for a tax must fill in both; every other line leaves them empty. It posts nothing, enters no rate or account and adds no permission.',
     examples: [
       {
         kind: 'declareJournalTax',
