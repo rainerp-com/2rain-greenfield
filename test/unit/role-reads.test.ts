@@ -6,13 +6,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import { VersionedNormalizedApplicationPackageSchema } from '../../packages/canonical-model/src/schemas.js';
 import {
+  ACTION_KEYS,
   compiledRoleReads,
   companyRoleKey,
   declaresRoleReads,
   hiddenWith,
   restrictableRoles,
   roleReadsProblem,
+  STAGE_CHANGE_KEYS,
 } from '../../packages/canonical-model/src/role-reads.js';
 import {
   RoleReadsPatch,
@@ -23,10 +26,14 @@ import { startsIn } from '../../packages/postgres-provider/src/former-starting-v
 import { everyHeldRoleKept } from '../../packages/runtime/src/role-reads.js';
 import { roleReadLines } from '../../packages/customization/src/role-read-words.js';
 import {
+  bookMachines,
   entity,
+  ESTIMATE,
+  FEE,
   field,
   hide,
   JOB,
+  jobApprovals,
   MACHINE,
   MARGIN,
   ownJobs,
@@ -35,6 +42,7 @@ import {
   shop,
   TASK,
   VISIT,
+  visitCalendar,
 } from '../helpers/role-reads-fixture.js';
 import {
   COMES_FROM,
@@ -457,4 +465,108 @@ test('a hidden field that a price starts from takes the price and its evidence w
   ).filter(({ fieldId }) => fieldId === SELLING);
   assert.ok(former!.from.includes(costOfMaterial));
   assert.ok(!former!.copies.includes(costOfMaterial));
+});
+
+test('every key of an action and of a stage change is ruled on, and a new one is refused', () => {
+  // The language itself says which keys there are.
+  type Node = { readonly def: Record<string, unknown>; readonly shape?: Row };
+  const bare = (node: Node): Node => {
+    const { type, innerType, in: into } = node.def;
+    return innerType && type !== 'array'
+      ? bare(innerType as Node)
+      : type === 'pipe'
+        ? bare(into as Node)
+        : node;
+  };
+  const shapes = (node: Node): Row[] => {
+    const one = bare(node);
+    return one.def.type === 'union'
+      ? (one.def.options as Node[]).flatMap(shapes)
+      : [one.shape!];
+  };
+  const element = (node: unknown) => bare(node as Node).def.element as Node;
+  const keys = (node: Node) =>
+    [...new Set(shapes(node).flatMap((shape) => Object.keys(shape)))].sort();
+  const language = VersionedNormalizedApplicationPackageSchema.options.at(-1)!
+    .shape as unknown as Row;
+  assert.deepEqual(
+    Object.keys(ACTION_KEYS).sort(),
+    keys(element(language.operations)),
+  );
+  assert.deepEqual(
+    Object.keys(STAGE_CHANGE_KEYS).sort(),
+    [
+      ...new Set(
+        shapes(element(language.stateMachines)).flatMap((shape) =>
+          keys(element(shape.transitions)),
+        ),
+      ),
+    ].sort(),
+  );
+  // One written tomorrow, which names nothing.
+  const { authored } = shop(ownJobs, hide(MACHINE, PRICE));
+  const withKey = (local: string) => ({
+    ...authored,
+    operations: (authored.operations as Row[]).map((one) =>
+      one.operationId === `northstar.app:operation.${local}_update`
+        ? { ...one, tomorrow: { kind: 'new' } }
+        : one,
+    ),
+  });
+  assert.match(roleReadsProblem(withKey(JOB))!.rule, /to its own records/u);
+  assert.match(roleReadsProblem(withKey(MACHINE))!.rule, /may still show it/u);
+  assert.equal(roleReadsProblem(authored), null);
+});
+
+test('approvals stand beside both choices; what reaches further is refused by its place', () => {
+  assert.equal(
+    shop(...jobApprovals, { ...ownJobs, hiddenFields: [ESTIMATE] }).said,
+    null,
+  );
+  assert.equal(shop(ownJobs, ...jobApprovals).said, null);
+  assert.equal(shop(...visitCalendar, hide(VISIT, FEE)).said, null);
+  assert.match(
+    shop(bookMachines, {
+      ...hide(VISIT),
+      ownBy: relation(`${VISIT}_job`),
+    }).said!,
+    /Choose a link from Visits/u,
+  );
+});
+
+test('an automatic step that reads a total worked out from a hidden field is refused too', () => {
+  const total = {
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity: entity(MACHINE),
+    value: {
+      kind: 'total',
+      label: 'Estimates',
+      relationId: relation(`${JOB}_machine`),
+      aggregandFieldId: ESTIMATE,
+    },
+  };
+  const { authored, said } = shop(total, hide(JOB, ESTIMATE));
+  assert.equal(said, null);
+  const workflow = {
+    workflowId: 'tell-somebody',
+    grants: { operations: [], queries: [`northstar.app:query.${MACHINE}_get`] },
+  };
+  assert.match(
+    roleReadsProblem({ ...authored, workflows: [workflow] })!.rule,
+    /“Estimate” cannot be hidden from “Technician”: an automatic step may read it and pass it on/u,
+  );
+});
+
+test('a role that something is kept from is taken off only after that is given back', () => {
+  const { authored } = shop(hide(MACHINE, PRICE));
+  const all = (authored.staffRoles as Row[]).map((role) =>
+    role.roleKey === 'technician'
+      ? { ...role, applicationPermissions: 'all' }
+      : role,
+  );
+  assert.match(
+    roleReadsProblem({ ...authored, staffRoles: all })!.rule,
+    /Something of Machines is kept from the role “Technician”, or shown to it alone\. Give that back first/u,
+  );
 });

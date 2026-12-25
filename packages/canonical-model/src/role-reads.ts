@@ -1,4 +1,5 @@
 import { standardCostFieldIds } from './item-costs.js';
+import { recordReadQuery } from './record-read-query.js';
 import type { RoleReadDeclaration } from './role-reads-schema.js';
 import {
   startingValueCopies,
@@ -95,9 +96,10 @@ const OWN_PARTS: ReadonlySet<string> = new Set([
 /** What an action or a page of the type may not be: it reads beside the gate.
  * The time clock and the work log read through the record's own get. */
 const OWN_EXCEPT: readonly RegExp[] = [
+  // Whole bindings of an action are ruled on by their key (`ACTION_KEYS`).
   /^operations\[\]\.(?:booking|custody|documentPosting|lineFill|lineStock|openItem|openItemApplication|opens|progress|stockCost|structure)\./u,
   /^surfaces\[\]\.(?:calendarResourceRows|launcher|map|measure|timeline)\./u,
-  /^stateMachines\[\]\.transitions\[\]\.(?:approval|linkedSteps)/u,
+  /^stateMachines\[\]\.transitions\[\]\.linkedSteps/u,
 ];
 const STARTS_FROM =
   /^resolvedValues\[\]\.(?:sourceFieldId|atLeastFieldId|otherwise\.fieldId|bands\.)/u;
@@ -117,6 +119,101 @@ const OWN_NAMED_BY_OTHERS: readonly RegExp[] = [
   /^surfaces\[\]\.composition\.actions\[\]\.navigate\./u,
   /^surfaces\[\]\.documentEditor\.(?:header|line)(?:Fields|Relations)\[\]\./u,
 ];
+
+/**
+ * What each key of an action, and of a stage change, means for a role that
+ * does not see a field (`hide`) or sees only its own records (`own`). A part
+ * that is attached by its place, as an approval is, names neither the field
+ * nor the type, so the list of paths cannot find it. A key that is not here is
+ * refused for both, and a test holds the list against the language.
+ *
+ * - `named`: it can only tell what it names; the lists of paths decide.
+ * - `asked`: the running application asks this person's own rule there.
+ * - `refused`: it reaches records or figures no rule is asked for.
+ */
+type Ruling = 'named' | 'asked' | 'refused';
+const plainKeys = { hide: 'named', own: 'named' } as const;
+const reaches = { hide: 'named', own: 'refused' } as const;
+const asks = { hide: 'asked', own: 'asked' } as const;
+export const ACTION_KEYS: Readonly<
+  Record<string, { readonly hide: Ruling; readonly own: Ruling }>
+> = {
+  booking: reaches,
+  // The request, its card, its history and the decision (serving-gateways.ts).
+  changeApproval: asks,
+  confirmation: plainKeys,
+  custody: reaches,
+  documentPosting: reaches,
+  effect: plainKeys,
+  generationTarget: reaches,
+  kind: plainKeys,
+  label: plainKeys,
+  lifecycle: plainKeys,
+  lineStock: reaches,
+  module: plainKeys,
+  opens: reaches,
+  operationId: plainKeys,
+  orderAction: reaches,
+  permission: plainKeys,
+  precondition: plainKeys,
+  readBack: plainKeys,
+  schemaVersion: plainKeys,
+  stagedChangeWriter: reaches,
+  stockBinding: reaches,
+  stockCost: reaches,
+  structure: reaches,
+  tier: plainKeys,
+  // Both start with the person's own read of the record.
+  timeClock: { hide: 'named', own: 'asked' },
+  workLog: { hide: 'named', own: 'asked' },
+};
+export const STAGE_CHANGE_KEYS: typeof ACTION_KEYS = {
+  approval: asks,
+  argumentFields: plainKeys,
+  conditions: plainKeys,
+  fromState: plainKeys,
+  kind: plainKeys,
+  label: plainKeys,
+  linkedSteps: reaches,
+  meaning: plainKeys,
+  orderKey: plainKeys,
+  permission: plainKeys,
+  schemaVersion: plainKeys,
+  toState: plainKeys,
+  transitionId: plainKeys,
+};
+
+/** The first part of an action on `types` that `rule` does not allow. */
+function refusedByPlace(
+  definition: unknown,
+  types: ReadonlySet<string>,
+  rule: 'hide' | 'own',
+): Mention | null {
+  const first = (
+    section: string,
+    row: Json,
+    at: Json,
+    keys: typeof ACTION_KEYS,
+  ): Mention | null => {
+    const key = Object.keys(at).find(
+      (one) =>
+        at[one] !== undefined && (keys[one]?.[rule] ?? 'refused') === 'refused',
+    );
+    return key === undefined ? null : { section, row, path: key };
+  };
+  for (const row of rowsOf(definition, 'operations'))
+    if (active(row) && types.has(homeOf(definition, 'operations', row) ?? '')) {
+      const found = first('operations', row, row, ACTION_KEYS);
+      if (found) return found;
+    }
+  for (const row of rowsOf(definition, 'stateMachines'))
+    if (active(row) && types.has(target(row.entity)))
+      for (const change of rowsOf(row, 'transitions')) {
+        const found = first('stateMachines', change, change, STAGE_CHANGE_KEYS);
+        if (found) return found;
+      }
+  return null;
+}
 
 /** What an owner calls each part of the application. */
 const PART_WORDS: Readonly<Record<string, string>> = {
@@ -440,7 +537,7 @@ export function roleReadsProblem(definition: unknown): RoleReadProblem | null {
     if (role === undefined)
       return {
         subject,
-        rule: 'Choose a role made of selected permissions. A role with every permission, and the owner, cannot be kept from anything.',
+        rule: `Something of ${types.get(entry.entityId) ?? entry.entityId} is kept from the role “${labels(definition, 'staffRoles', 'roleKey').get(entry.roleKey) ?? entry.roleKey}”, or shown to it alone. Give that back first (“What a role does not see”); then the role can be taken off or get every permission.`,
       };
     const offered = new Map(
       hideableFields(definition, entry.entityId).map((field) => [
@@ -598,6 +695,8 @@ function ownRecordsProblem(
       )
       .map((row) => String(row.relationId)),
   ]);
+  const placed = refusedByPlace(definition, types, 'own');
+  if (placed) return ownRefusal(definition, placed, type, role);
   for (const mention of mentions(definition, ids)) {
     const { section, row, path } = mention;
     // Written on the person's own record, whatever it starts from; a value
@@ -656,12 +755,27 @@ function hidingProblem(
       );
     }
   // An automatic step works with rights of its own and may write what it read
-  // anywhere, or send it: one that may read the record is refused beside it.
+  // anywhere, or send it: one that may read the record, or another one with a
+  // value worked out from the field, is refused beside it.
+  const typeOf = typesOfFields(definition);
+  const told = new Set(
+    [...roleSees(definition, roleKey, [fieldId]).hidden].map(
+      (id) => typeOf.get(id) ?? entityId,
+    ),
+  );
+  const placed = refusedByPlace(definition, told, 'hide');
+  if (placed)
+    return refused(
+      `${partName(definition, placed)} may still show it. Take it off first, or leave “${label}” visible.`,
+    );
+  for (const type of told)
+    if (!recordReadQuery(definition as Json, type))
+      return refused(
+        `nothing says which roles read ${labels(definition, 'entities', 'entityId').get(type) ?? type}. Leave “${label}” visible.`,
+      );
   const shows = new Set(
     rowsOf(definition, 'queries')
-      .filter(
-        (query) => active(query) && target(query.sourceEntity) === entityId,
-      )
+      .filter((query) => active(query) && told.has(target(query.sourceEntity)))
       .map((query) => String(query.queryId)),
   );
   const automatic = mentions(definition, shows).find(
@@ -741,12 +855,9 @@ export function lineTypesOf(
     .sort((a, b) => (a.entityId < b.entityId ? -1 : 1));
 }
 
-export function compiledRoleReads(
-  definition: unknown,
-): readonly CompiledRoleRead[] | null {
-  const declared = roleReadsOf(definition);
-  if (declared.length === 0) return null;
-  const typeOf = new Map(
+/** The type each field, total and calculation stands on. */
+const typesOfFields = (definition: unknown): ReadonlyMap<string, string> =>
+  new Map(
     [
       ...rowsOf(definition, 'fields'),
       ...WORKED_OUT.flatMap((section) => rowsOf(definition, section)),
@@ -755,6 +866,13 @@ export function compiledRoleReads(
       target(row.entity) || String(row.entityId),
     ]),
   );
+
+export function compiledRoleReads(
+  definition: unknown,
+): readonly CompiledRoleRead[] | null {
+  const declared = roleReadsOf(definition);
+  if (declared.length === 0) return null;
+  const typeOf = typesOfFields(definition);
   const reached = new Map<
     string,
     {

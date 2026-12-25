@@ -24,11 +24,10 @@ import {
 } from './role-reads-fixture.js';
 import { outcome, SCOPE, timeWorld, type Person } from './time-clock-world.js';
 
-export async function roleReadsWorld(
-  name: string,
-  ...changes: readonly unknown[]
-) {
-  const w = await timeWorld(name, roleReadsRelease(...changes));
+export const roleReadsWorld = (name: string, ...changes: readonly unknown[]) =>
+  roleReadsWorldOf(name, roleReadsRelease(...changes));
+export async function roleReadsWorldOf(name: string, release: unknown) {
+  const w = await timeWorld(name, release);
   await w.link(w.ana);
   await w.link(w.ben);
   const at = [w.tenant, w.environment];
@@ -68,6 +67,59 @@ export async function roleReadsWorld(
        VALUES ($1, $2, gen_random_uuid(), $3, $4, $5)`,
       [...at, who.principal, role, company],
     );
+  };
+
+  /** The person holds these roles and no other, each with some of what Ana
+   * may do, in every company. */
+  const holdsOnly = async (
+    who: Person,
+    ...roles: readonly {
+      readonly key: string;
+      readonly may: (permissionId: string) => boolean;
+    }[]
+  ) => {
+    const { rows } = await w.admin.query<{
+      permission_id: string;
+      resource_id: string;
+    }>(
+      `SELECT DISTINCT g.permission_id, g.resource_id
+         FROM platform.current_policy_permission_grants g
+         JOIN platform.current_policy_memberships m USING (tenant_id, environment_id, role_id)
+        WHERE tenant_id = $1 AND environment_id = $2 AND m.principal_id = $3
+          AND m.revoked_at IS NULL AND g.revoked_at IS NULL`,
+      [...at, w.ana.principal],
+    );
+    await w.admin.query(
+      `UPDATE platform.current_policy_memberships SET revoked_at = clock_timestamp()
+        WHERE (tenant_id, environment_id, principal_id) = ($1, $2, $3) AND revoked_at IS NULL`,
+      [...at, who.principal],
+    );
+    for (const { key, may } of roles) {
+      const held = rows.filter((row) => may(row.permission_id));
+      assert.ok(held.length > 0, key);
+      const role = randomUUID();
+      await w.admin.query(
+        `INSERT INTO platform.current_policy_roles (tenant_id, environment_id, role_id, role_key)
+         VALUES ($1, $2, $3::uuid, 'staff-business:' || $4 || ':' || $3::text)`,
+        [...at, role, key],
+      );
+      await w.admin.query(
+        `INSERT INTO platform.current_policy_permission_grants (tenant_id, environment_id, role_id, permission_id, resource_id)
+         SELECT $1, $2, $3, * FROM unnest($4::text[], $5::text[])`,
+        [
+          ...at,
+          role,
+          held.map((row) => row.permission_id),
+          held.map((row) => row.resource_id),
+        ],
+      );
+      await w.admin.query(
+        `INSERT INTO platform.current_policy_memberships
+           (tenant_id, environment_id, membership_id, principal_id, role_id, legal_entity_id)
+         VALUES ($1, $2, gen_random_uuid(), $3, $4, NULL)`,
+        [...at, who.principal, role],
+      );
+    }
   };
 
   const invoke = (
@@ -162,6 +214,7 @@ export async function roleReadsWorld(
     ...w,
     roleKey,
     alsoHolds,
+    holdsOnly,
     made,
     ask,
     get,

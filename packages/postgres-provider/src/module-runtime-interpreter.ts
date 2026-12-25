@@ -19400,7 +19400,7 @@ async function isOwnRecord(
     own,
   );
   const { rows } = await client.query<{ own: boolean | null }>(
-    `SELECT bool_and(${own.join(' AND ')}) AS own
+    `SELECT bool_and((${own.join(' AND ')}) IS TRUE) AS own
        FROM north_star_module.${quoted(entity.physicalTableName)}
       WHERE tenant_id = north_star_internal.trusted_tenant_id()
         AND environment_id = north_star_internal.trusted_environment_id()
@@ -19497,13 +19497,15 @@ function ownRecordsPredicate(
     tableAlias ? qualified(tableAlias, column) : quoted(column);
   const person = `(SELECT linked.record_id FROM north_star_internal.staff_linked_record_read() AS linked
           WHERE linked.entity_id = ${parameter(values, plan.personEntityId)})`;
-  if (!plan.parent) return `(${at(plan.personColumn)} = ${person}) IS TRUE`;
+  // Unknown is not met, in a WHERE and in a join; no `IS TRUE`, which would
+  // keep the link's index from being used.
+  if (!plan.parent) return `${at(plan.personColumn)} = ${person}`;
   const owner = 'own_record';
-  return `(${at(plan.parent.column)} IN (SELECT ${qualified(owner, plan.parent.identity)}
+  return `${at(plan.parent.column)} IN (SELECT ${qualified(owner, plan.parent.identity)}
          FROM north_star_module.${quoted(plan.parent.table)} AS ${quoted(owner)}
         WHERE ${qualified(owner, 'tenant_id')} = north_star_internal.trusted_tenant_id()
           AND ${qualified(owner, 'environment_id')} = north_star_internal.trusted_environment_id()
-          AND ${qualified(owner, plan.personColumn)} = ${person})) IS TRUE`;
+          AND ${qualified(owner, plan.personColumn)} = ${person})`;
 }
 
 function renderQueryFilterPlan(

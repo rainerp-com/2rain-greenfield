@@ -12,6 +12,7 @@ import {
   type RequestRuntimeView,
 } from './request-runtime-view.js';
 import { followed, workedOut } from './agreed-prices.js';
+import { pinnedRecordReadQuery } from './record-read-state.js';
 import { QUERY_POLICY_INPUT_VERSION } from './semantic-query-gateway.js';
 
 /**
@@ -93,27 +94,6 @@ function withFormerStarts(
   return found;
 }
 
-/** The type's own read, whose permission a person must hold to see it. */
-function readOf(view: RequestRuntimeView, entityId: string) {
-  const { queries } = view.projections.query.payload as {
-    readonly queries: readonly {
-      readonly queryId: string;
-      readonly queryType: string;
-      readonly lifecycle: string;
-      readonly permissionId: string;
-      readonly sourceEntityId: string;
-      readonly readModel?: unknown;
-    }[];
-  };
-  return queries.find(
-    (query) =>
-      query.queryType === 'get' &&
-      query.lifecycle === 'active' &&
-      query.sourceEntityId === entityId &&
-      query.readModel === undefined,
-  );
-}
-
 /**
  * Whether each of the person's roles that reads the type is kept from it by
  * `kept`. An answer that does not say which roles they are counts as kept:
@@ -141,7 +121,10 @@ async function placesWhereRead(
   entityId: string,
   companies: AskedCompanies,
 ): Promise<(held: (roleKeys: readonly string[]) => boolean) => boolean> {
-  const read = readOf(view, entityId);
+  // READ-RIGHT-1: the query that reads a record of the type, never another one
+  // of it (its bookings) that asks another right. Customize refuses a choice
+  // on a type without one, so nobody loses anything by the stricter answer.
+  const read = pinnedRecordReadQuery(view, entityId);
   if (!read) return () => true;
   const { heldRoleGroups } = await authorizeCurrentPolicy(
     policy,

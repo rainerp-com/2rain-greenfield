@@ -1,3 +1,8 @@
+import {
+  fieldsHiddenFromRoles,
+  roleHiddenFieldIds,
+} from '../../runtime/src/role-reads.js';
+import { namesField } from '../../canonical-model/src/item-costs.js';
 /**
  * X30-APPROVAL-BLOCK: submit a move or a staged change for approval, decide
  * it, and apply a decided change (rulings X1-X7).
@@ -31,7 +36,10 @@ import type {
   ApprovalDeparture,
   RecordApprovalRequest,
 } from '../../runtime/src/record-approvals.js';
-import { recordReadState } from '../../runtime/src/record-read-state.js';
+import {
+  pinnedRecordReadQuery,
+  recordReadState,
+} from '../../runtime/src/record-read-state.js';
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,
@@ -39,6 +47,7 @@ import type {
 } from '../../runtime/src/request-runtime-view.js';
 import {
   parsePinnedOperationCatalog,
+  SemanticOperationPolicyDeniedError,
   type RegisteredOperationDefinition,
   type RegisteredRecordOperationDefinition,
   type RegisteredTransitionOperationDefinition,
@@ -334,7 +343,48 @@ export class PostgresMoveApprovalService {
     private readonly pool: pg.Pool,
     private readonly queries?: Pick<SemanticQueryGateway, 'invoke'>,
     private readonly policy?: CurrentPolicyGateway,
+    /** READ-SCOPE-1: whether this person may do anything about a record. */
+    private readonly mayTouch?: (
+      view: RequestRuntimeView,
+      entityId: string,
+      recordId: string,
+    ) => Promise<boolean>,
   ) {}
+
+  /**
+   * READ-SCOPE-1: nobody asks for, or proposes, anything on a record that is
+   * not theirs, nor names a field that is hidden from them. The first reads as
+   * a record that does not exist; the second as any other save of it.
+   */
+  async #requireSeen(
+    view: RequestRuntimeView,
+    operationId: string,
+    entityId: string,
+    input: { readonly recordId: string; readonly companyId?: string | null },
+    named: unknown,
+  ): Promise<readonly string[]> {
+    // The record is looked for in this company alone, by the transaction.
+    const companies =
+      input.companyId && pinnedRecordReadQuery(view, entityId)?.legalEntityScope
+        ? [input.companyId]
+        : [];
+    if (
+      this.policy &&
+      namesField(named, roleHiddenFieldIds(view)) &&
+      (await fieldsHiddenFromRoles(this.policy, view, named, companies)).some(
+        (id) => namesField(named, new Set([id])),
+      )
+    )
+      throw new SemanticOperationPolicyDeniedError(
+        operationId,
+        view as ConstructorParameters<
+          typeof SemanticOperationPolicyDeniedError
+        >[1],
+      );
+    if (this.mayTouch && !(await this.mayTouch(view, entityId, input.recordId)))
+      throw notFound();
+    return companies;
+  }
 
   async worklist(
     view: RequestRuntimeView,
@@ -380,7 +430,7 @@ export class PostgresMoveApprovalService {
       ];
     });
     if (bindings.length === 0) return [];
-    const rows = await this.#begin(
+    const found = await this.#begin(
       view,
       context,
       false,
@@ -499,6 +549,14 @@ export class PostgresMoveApprovalService {
         });
       },
     );
+    // READ-SCOPE-1: a request on a record that is not this person's own is no
+    // request to them, in the list, in the history and where they decide.
+    const mine = new Map<string, boolean>();
+    if (this.mayTouch)
+      for (const { recordType, recordId } of found)
+        if (!mine.has(recordId))
+          mine.set(recordId, await this.mayTouch(view, recordType, recordId));
+    const rows = found.filter(({ recordId }) => mine.get(recordId) !== false);
     // Resolve display labels outside the worklist transaction, as its viewer.
     const queries =
       view.principalId === context.principalId ? this.queries : undefined;
@@ -727,6 +785,13 @@ export class PostgresMoveApprovalService {
         'An approval of this action covers the lines of the invoice it issues; you may not read them, so somebody who may has to ask.',
       );
     const effect = target.definition.effect;
+    await this.#requireSeen(
+      view,
+      input.operationId,
+      effect.entity.targetId,
+      input,
+      input.arguments ?? null,
+    );
     const run: ApprovalWork<string> = async (client, storage, calendar) => {
       const entity = entityOf(storage, effect.entity.targetId);
       if (!entity) throw notFound();
@@ -845,11 +910,20 @@ export class PostgresMoveApprovalService {
   ): Promise<string> {
     const target = approvable(view, input.operationId);
     if (target.kind !== 'change') throw notDeclared();
+    const companies = await this.#requireSeen(
+      view,
+      input.operationId,
+      target.definition.effect.entity.targetId,
+      { recordId: input.input.recordId, companyId: input.companyId ?? null },
+      input.input,
+    );
     // LOOKUP-KEEP-1: nor does a proposal empty what its author may not see.
     const unseen = this.policy
-      ? await emptiedUnseen(this.policy, view, input.input, async () =>
-          // The record is looked for in this company alone, below.
-          input.companyId ? [input.companyId] : [],
+      ? await emptiedUnseen(
+          this.policy,
+          view,
+          input.input,
+          async () => companies,
         )
       : new Set<string>();
     const staged = unseen.size

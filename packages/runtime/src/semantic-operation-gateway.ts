@@ -2112,7 +2112,6 @@ export function recordsPostByStep(
   );
 }
 
-/** Sole application mutation ingress for the request-pinned semantic contract. */
 /** The type of the record an operation acts on. */
 const actedOn = (
   view: IssuedRequestRuntimeView,
@@ -2123,6 +2122,7 @@ const actedOn = (
         ?.sourceEntityId
     : definition.effect.entity.targetId;
 
+/** Sole application mutation ingress for the request-pinned semantic contract. */
 export class SemanticOperationGateway {
   readonly #capabilityExecutors: ReadonlyMap<
     string,
@@ -4030,6 +4030,20 @@ export class SemanticOperationGateway {
       context: trustedContextForRequestRuntimeView(view),
       records: asked,
     });
+  }
+
+  /**
+   * READ-SCOPE-1: whether the person may do anything about this record, where
+   * something is asked about it outside an action (an approval). An ID that
+   * no record has is answered as somebody else's is.
+   */
+  async mayTouchRecord(
+    view: IssuedRequestRuntimeView,
+    entityId: string,
+    recordId: string,
+  ): Promise<boolean> {
+    assertRequestRuntimeView(view);
+    return this.#mayTouch(view, [{ entityId, recordId }]);
   }
 
   /** READ-SCOPE-1: a restriction is judged in the record's own company; one

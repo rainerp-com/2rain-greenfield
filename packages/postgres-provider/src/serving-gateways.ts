@@ -1,3 +1,4 @@
+import { fieldsHiddenFromRoles } from '../../runtime/src/role-reads.js';
 import {
   fieldsWithheldFrom,
   guardedFieldIds,
@@ -476,6 +477,12 @@ export function composeServingGateways(
     runtimePool,
     queryGateway,
     policy,
+    (view, entityId, recordId) =>
+      operationGateway.mayTouchRecord(
+        view as Parameters<typeof operationGateway.mayTouchRecord>[0],
+        entityId,
+        recordId,
+      ),
   );
   /**
    * A request as this person may read it. LOOKUP-KEEP-1: a proposed value of a
@@ -490,12 +497,19 @@ export function composeServingGateways(
       requests.map(withoutHiddenValues).map(async (request) => {
         const named = Object.keys(proposedValues(request));
         if (!named.length) return request;
-        return withoutWithheldValues(
-          request,
-          await fieldsWithheldFrom(policy, view, named).catch(() =>
-            guardedFieldIds(view),
-          ),
-        );
+        // READ-SCOPE-1: judged in the company of the record; and a yes to a
+        // field the company hides from this person is refused as their own
+        // save of it would be, so none is offered.
+        const companies = request.companyId ? [request.companyId] : [];
+        const [withheld, hidden] = await Promise.all([
+          fieldsWithheldFrom(policy, view, named, undefined, companies),
+          fieldsHiddenFromRoles(policy, view, named, companies),
+        ]).catch(() => [guardedFieldIds(view), named] as const);
+        const kept = named.filter((id) => hidden.includes(id));
+        return {
+          ...withoutWithheldValues(request, withheld),
+          ...(kept.length ? { hiddenFromRole: kept } : {}),
+        };
       }),
     );
   const recordApprovals: RecordApprovalGateway = {
@@ -583,6 +597,11 @@ export function composeServingGateways(
           : item.readRefused === 'undeclared'
             ? 'readUndeclared'
             : 'readUnavailable';
+      if (
+        decision === 'APPROVED' &&
+        (await asRead(view, [item]))[0]?.hiddenFromRole
+      )
+        return 'fieldHidden';
       if (item.kind === 'change' && decision === 'APPROVED') {
         const confirmed =
           parsePinnedOperationCatalog(view.projections.operation.payload).find(
@@ -1029,6 +1048,13 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
   ): ReturnType<SemanticOperationGateway['prepareMoveReview']> {
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.prepareMoveReview(...args));
+  }
+
+  // READ-SCOPE-1: whose record a request is about, routed the same way.
+  override async mayTouchRecord(
+    ...args: Parameters<SemanticOperationGateway['mayTouchRecord']>
+  ): ReturnType<SemanticOperationGateway['mayTouchRecord']> {
+    return (await this.#gateway(args[0])).mayTouchRecord(...args);
   }
 
   // BOOKING-EDGES-1: what a move warns of, routed the same way.

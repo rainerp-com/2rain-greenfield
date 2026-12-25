@@ -298,6 +298,7 @@ import {
   approvalDeciderSentence,
   approvalFormOffered,
   APPROVAL_READ_CHANGE_SENTENCE,
+  APPROVAL_FIELD_HIDDEN_SENTENCE,
   approvalReadSentence,
   type RecordApprovalGateway,
   type RecordApprovalRequest,
@@ -812,6 +813,7 @@ async function present(
       (await gateways.queryGateway.previewOwnRecordsOnly?.(
         view,
         column.reference.query.targetId,
+        scope ? [scope].flat() : [],
       ))
     ) {
       cells[column.columnId] = NOT_VISIBLE_TO_YOU;
@@ -8974,7 +8976,9 @@ export function recordApprovalFacts(
                 request.reviewedLine?.fieldLabels?.[field] ??
                   labels.get(field) ??
                   field.split(':field.').at(-1)!.replaceAll('_', ' '),
-                NAME_NOT_SHOWN,
+                request.hiddenFromRole?.includes(field)
+                  ? NOT_SHOWN_FOR_ROLE
+                  : NAME_NOT_SHOWN,
                 ' data-approval-field-withheld',
               ),
             ),
@@ -9029,9 +9033,11 @@ export function recordApprovalForm(
       ? request.readRefused === 'policy'
       : request.linkedSteps?.some(({ access }) => access === 'policy'));
   const buttons = `${
-    request.valuesHidden || stepRefusal
-      ? `<p data-approval-read-required>${h(stepRefusal ?? approvalReadSentence(request, requesterMayDecide))}</p>${readChange ? `<p data-approval-read-change>${h(APPROVAL_READ_CHANGE_SENTENCE)}</p>` : ''}`
-      : `<button name="decision" value="APPROVED">${replacement ? 'Replace approval' : 'Approve'}</button>`
+    !request.valuesHidden && request.hiddenFromRole
+      ? `<p data-approval-field-hidden>${h(APPROVAL_FIELD_HIDDEN_SENTENCE)}</p>`
+      : request.valuesHidden || stepRefusal
+        ? `<p data-approval-read-required>${h(stepRefusal ?? approvalReadSentence(request, requesterMayDecide))}</p>${readChange ? `<p data-approval-read-change>${h(APPROVAL_READ_CHANGE_SENTENCE)}</p>` : ''}`
+        : `<button name="decision" value="APPROVED">${replacement ? 'Replace approval' : 'Approve'}</button>`
   }${replacement ? '' : '<button name="decision" value="DECLINED">Decline</button>'}`;
   return `<form method="post" action="/?recordApprovals"${attribute}><input type="hidden" name="approvalId" value="${h(request.approvalId)}"><label>Reason <textarea name="reason" required maxlength="1000"></textarea></label>${buttons}</form>`;
 }

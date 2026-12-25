@@ -8,6 +8,11 @@ import { readFileSync } from 'node:fs';
 
 import {
   applyCustomizationPatches,
+  bookableResourceTargets,
+  bookingOwnerTargets,
+  draftBookableResource,
+  draftBookingSlot,
+  draftResourceRowsRevision,
   draftTimeEntries,
   parseCustomizationPatch,
   preparePatchForRecording,
@@ -148,6 +153,89 @@ export const ownJobs = {
   ownBy: relation(`${JOB}_technician`),
 };
 
+export const ESTIMATE = field(`${JOB}_estimate`);
+/** Finishing a job needs a yes, and so does a change of a finished one. */
+export const jobApprovals = [
+  { kind: 'requireApproval', entity: entity(JOB), action: 'Finish' },
+  {
+    kind: 'requireApproval',
+    entity: entity(JOB),
+    changes: true,
+    whileIn: ['Done'],
+  },
+];
+
+/** A visit books a machine. */
+export const bookMachines = (authored: Row) => {
+  const resources = bookableResourceTargets(authored as never);
+  const machine = draftBookableResource(resources, {
+    kind: 'declareBookableResource',
+    bookableResource: { action: 'declare', entityId: entity(MACHINE) },
+  } as never);
+  return set([
+    machine,
+    draftBookingSlot(
+      resources,
+      bookingOwnerTargets(authored as never),
+      {
+        kind: 'declareBookingSlot',
+        bookingSlot: {
+          action: 'declare',
+          ownerEntityId: entity(VISIT),
+          resourceEntityId: entity(MACHINE),
+          role: 'machine',
+          roleLabel: 'Machine',
+          writePermission: permission(`${VISIT}_update`),
+          fulfilment: 'scheduled',
+        },
+      } as never,
+      [machine] as never,
+    ),
+  ]);
+};
+
+export const FEE = field(`${VISIT}_fee`);
+/** Visits have a fee, and a calendar of their bookings with its own right. */
+export const visitCalendar = [
+  bookMachines,
+  { kind: 'addField', entity: entity(VISIT), field: number('Fee') },
+  (authored: Row) =>
+    draftResourceRowsRevision(
+      authored as never,
+      {
+        kind: 'addCalendarResourceRowsRevision',
+        label: 'Machines day by day',
+        entity: entity(VISIT),
+      } as never,
+    ),
+];
+
+/** Design data no change kind writes yet: a saved job is given to somebody. */
+const giveJobs = (authored: Row): Row => {
+  const operations = authored.operations as Row[];
+  const { changeApproval, ...update } = operations.find(
+    (one) => one.operationId === `${N}operation.${JOB}_update`,
+  )!;
+  void changeApproval;
+  return {
+    ...authored,
+    operations: [
+      ...operations,
+      {
+        ...update,
+        operationId: `${N}operation.${JOB}_set_technician`,
+        label: 'Give to somebody',
+        confirmation: 'humanRequired',
+        effect: {
+          ...(update.effect as Row),
+          kind: 'setRelationEffect',
+          relationId: relation(`${JOB}_technician`),
+        },
+      },
+    ],
+  };
+};
+
 /** People clock in and out on a job. */
 export const clockOnJobs = (
   authored: Row,
@@ -200,9 +288,16 @@ export function shopOf(
   }
   return { authored, said: null };
 }
-export const roleReadsRelease = (...changes: readonly Change[]) => {
+export const roleReadsRelease = (...changes: readonly Change[]) =>
+  installed((authored) => authored, changes);
+export const releaseWithGiving = (...changes: readonly Change[]) =>
+  installed(giveJobs, changes);
+const installed = (
+  revise: (authored: Row) => Row,
+  changes: readonly Change[],
+) => {
   const { authored, said } = shop(...changes);
   assert.equal(said, null);
   // Installed as a next version of the shipped application.
-  return releaseOf({ ...authored, package: shipped!.package });
+  return releaseOf({ ...revise(authored), package: shipped!.package });
 };
