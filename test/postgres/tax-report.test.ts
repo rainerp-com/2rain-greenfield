@@ -1,4 +1,4 @@
-// postgres-suite: postgres-444 (estimate 120 s)
+// postgres-suite: postgres-451 (estimate 110 s)
 /**
  * SALES-TAX-T8: the tax report of a period and its tie to the books, on
  * PostgreSQL. Each case has a company of its own, so no case leans on another.
@@ -389,6 +389,21 @@ test(
                 ],
                 { company: one.id },
               );
+              // A credit of an invoice from before tax is stored without a line.
+              const old = await issue(
+                'credit_note',
+                '2026-02-02',
+                [{ amount: '70', code: 'NONE' }],
+                { company: one.id },
+              );
+              assert.equal(
+                await w.planted(
+                  `DELETE FROM platform.document_tax_lines l USING platform.document_tax_assessments a
+                    WHERE a.assessment_id = l.assessment_id AND a.record_id = $1`,
+                  [old],
+                ),
+                1,
+              );
               await issue('credit_note', '2026-02-01', [{ amount: '9.99' }], {
                 company: one.id,
               });
@@ -618,21 +633,6 @@ test(
                 as('buyer', (view) => app.runtime.taxReport.offered(view));
               const { holds, everything } = await w.secondPerson();
               await holds(first.id, everything);
-              const kind = async (id: string) =>
-                (await ask({ company: id, ...QUARTER }, 'buyer')).kind;
-              assert.equal(
-                await kind(first.id),
-                'unavailable',
-                'a person without the ledger reports read the tax report',
-              );
-              assert.equal(await offered(), false);
-              await holds(other.id, [READS_LEDGER]);
-              assert.equal(await offered(), true);
-              assert.equal(
-                await kind(first.id),
-                'unavailable',
-                'the right in one company opened the report of another',
-              );
               const collected = {
                 ...QUARTER,
                 behind: {
@@ -642,11 +642,74 @@ test(
                   account: null,
                 },
               } as const;
+              /** The database asked by itself, without the reader over it. */
+              const asked = (id: string) =>
+                as('buyer', async (view) => {
+                  const client = await pool.connect();
+                  try {
+                    await client.query('BEGIN READ ONLY');
+                    await client.query(
+                      "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+                      [...scope, view.principalId],
+                    );
+                    return (
+                      await client.query<{
+                        answer: {
+                          behind: {
+                            rows: { amount: string; record: string }[];
+                          };
+                        } | null;
+                      }>(
+                        'SELECT platform.tax_report_page($1,$2,$3,$4,$5,$6,$7,0,50) AS answer',
+                        [
+                          id,
+                          view.release.releaseId,
+                          view.pointer.fence,
+                          view.entryPolicyVersion,
+                          QUARTER.from,
+                          QUARTER.through,
+                          JSON.stringify(collected.behind),
+                        ],
+                      )
+                    ).rows[0]!.answer;
+                  } finally {
+                    await client.query('ROLLBACK');
+                    client.release();
+                  }
+                });
+              const kind = async (id: string) =>
+                (await ask({ company: id, ...QUARTER }, 'buyer')).kind;
+              assert.equal(
+                await kind(first.id),
+                'unavailable',
+                'a person without the ledger reports read the tax report',
+              );
+              assert.equal(
+                await asked(first.id),
+                null,
+                'the database gave the report to a person without the right',
+              );
+              assert.equal(await offered(), false);
+              await holds(other.id, [READS_LEDGER]);
+              assert.equal(await offered(), true);
+              assert.equal(
+                await kind(first.id),
+                'unavailable',
+                'the right in one company opened the report of another',
+              );
               const seen = await read(other.id, collected, 'buyer');
               assert.deepEqual(
                 seen.behind!.rows.map((r) => [r.amount, r.source, r.document]),
                 [['10.00', true, null]],
                 'a document the reader may not open was named',
+              );
+              assert.deepEqual(
+                (await asked(other.id))!.behind.rows.map((r) => [
+                  r.amount,
+                  r.record,
+                ]),
+                [['1000', null]],
+                'the database named a document the reader may not open',
               );
               await holds(first.id, [READS_LEDGER]);
               const named = await read(first.id, collected, 'buyer');

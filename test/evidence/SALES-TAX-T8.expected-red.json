@@ -1,0 +1,399 @@
+{
+  "version": 1,
+  "packet": "SALES-TAX-T8",
+  "entries": [
+    {
+      "name": "t8-claimed-not-all",
+      "claim": "Only the part of a supplier's tax that is claimed back is looked for in the books.",
+      "file": "db/migrations/0304_tax_report.sql",
+      "original": "WHEN 'output' THEN k.tax ELSE k.recoverable END AS booked_tax",
+      "replacement": "WHEN 'output' THEN k.tax ELSE k.tax END AS booked_tax",
+      "test": {
+        "files": ["test/postgres/tax-report.test.ts"],
+        "namePattern": "^an invoice of 113\\.99 and a supplier bill of 57\\.00: A 10\\.00, 5\\.00, 5\\.00; B 4\\.00, 0\\.00$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "an invoice of 113.99 and a supplier bill of 57.00: A 10.00, 5.00, 5.00; B 4.00, 0.00",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "t8-hand-not-collected",
+      "claim": "An entry by hand on a tax account is never tax collected.",
+      "file": "db/migrations/0304_tax_report.sql",
+      "original": "FROM lines WHERE origin='bills') f GROUP BY 1,2",
+      "replacement": "FROM lines) f GROUP BY 1,2",
+      "test": {
+        "files": ["test/postgres/tax-report.test.ts"],
+        "namePattern": "^2\\.00 entered by hand stands apart and still ties; so does tax brought over$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "2.00 entered by hand stands apart and still ties; so does tax brought over",
+          "expected": "an entry by hand counts as tax collected"
+        }
+      ]
+    },
+    {
+      "name": "t8-hand-stands-apart",
+      "claim": "An entry by hand is not put among the bills.",
+      "file": "db/migrations/0304_tax_report.sql",
+      "original": "WHEN x.entry_kind IN ('posting','recognition') THEN 'bills' ELSE 'hand' END",
+      "replacement": "WHEN x.entry_kind IN ('posting','recognition') THEN 'bills' ELSE 'bills' END",
+      "test": {
+        "files": ["test/postgres/tax-report.test.ts"],
+        "namePattern": "^2\\.00 entered by hand stands apart and still ties; so does tax brought over$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "2.00 entered by hand stands apart and still ties; so does tax brought over",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "t8-own-account",
+      "claim": "A bill is tied on the account its own entry used, not on the one chosen today.",
+      "file": "db/migrations/0304_tax_report.sql",
+      "original": "coalesce(b.collects,s.collects) AS collects,b.account_id,",
+      "replacement": "coalesce(b.collects,s.collects) AS collects,coalesce((SELECT z.account_id FROM platform.ledger_account_bindings z WHERE (z.tenant_id,z.environment_id,z.company_id,z.role_id,z.qualifier)=(t,e,company,'northstar.ledger:role.tax_payable',b.tax_id) LIMIT 1),b.account_id) AS account_id,",
+      "test": {
+        "files": ["test/postgres/tax-report.test.ts"],
+        "namePattern": "^a bill from before the account changed ties on the account it used$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "a bill from before the account changed ties on the account it used",
+          "expected": "a bill was looked for on an account it never used"
+        }
+      ]
+    },
+    {
+      "name": "t8-currencies-apart",
+      "claim": "Amounts of two currencies are never added.",
+      "file": "db/migrations/0304_tax_report.sql",
+      "original": "l.currency_code,l.account_id,l.qualifier AS tax_id",
+      "replacement": "'CAD'::text AS currency_code,l.account_id,l.qualifier AS tax_id",
+      "test": {
+        "files": ["test/postgres/tax-report.test.ts"],
+        "namePattern": "^two currencies are never added$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "two currencies are never added",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "t8-void-is-a-minus",
+      "claim": "The void of a bill takes its sale off again.",
+      "file": "db/migrations/0304_tax_report.sql",
+      "original": "CASE v.reason WHEN 'openItem.void' THEN -1 ELSE 1 END*CASE a.effect",
+      "replacement": "CASE v.reason WHEN 'openItem.void' THEN 1 ELSE 1 END*CASE a.effect",
+      "test": {
+        "files": ["test/postgres/tax-report.test.ts"],
+        "namePattern": "^a voided bill stays in its own period and comes back as a minus on the day of the void$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "a voided bill stays in its own period and comes back as a minus on the day of the void",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "t8-credit-is-a-minus",
+      "claim": "A credit takes its sale off.",
+      "file": "db/migrations/0304_tax_report.sql",
+      "original": "CASE a.effect WHEN 'charge' THEN 1 ELSE -1 END AS sign",
+      "replacement": "CASE a.effect WHEN 'charge' THEN 1 ELSE 1 END AS sign",
+      "test": {
+        "files": ["test/postgres/tax-report.test.ts"],
+        "namePattern": "^a sale without one tax, or without any, is a sale without it; a credit is a minus$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "a sale without one tax, or without any, is a sale without it; a credit is a minus",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "t8-credit-from-before-tax",
+      "claim": "A credit of an invoice from before tax is not a sale taken off here.",
+      "file": "db/migrations/0304_tax_report.sql",
+      "original": "AND EXISTS (SELECT FROM platform.document_tax_lines l WHERE (l.tenant_id,l.environment_id,l.assessment_id)=(t,e,d.assessment_id))",
+      "replacement": "AND true",
+      "test": {
+        "files": ["test/postgres/tax-report.test.ts"],
+        "namePattern": "^a sale without one tax, or without any, is a sale without it; a credit is a minus$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "a sale without one tax, or without any, is a sale without it; a credit is a minus",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "t8-not-netted",
+      "claim": "Two wrong bills that cancel out still do not tie.",
+      "file": "packages/postgres-provider/src/tax-report.ts",
+      "original": "facts.brokenCount === 0 &&",
+      "replacement": "facts.brokenCount >= 0 &&",
+      "test": {
+        "files": ["test/postgres/tax-report.test.ts"],
+        "namePattern": "^a tie that fails is named, each bill by itself, never netted$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "a tie that fails is named, each bill by itself, never netted",
+          "expected": "two wrong bills that cancel out were hidden"
+        }
+      ]
+    },
+    {
+      "name": "t8-without-entry-named",
+      "claim": "A bill with tax, or a void, without its entry is named.",
+      "file": "db/migrations/0304_tax_report.sql",
+      "original": "FROM compared WHERE stored<>amount",
+      "replacement": "FROM compared WHERE stored<>amount AND entry_id IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/tax-report.test.ts"],
+        "namePattern": "^a tie that fails is named, each bill by itself, never netted$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "a tie that fails is named, each bill by itself, never netted",
+          "expected": "what does not tie is not named"
+        }
+      ]
+    },
+    {
+      "name": "t8-without-stored-tax-named",
+      "claim": "A tax line of a document without that tax stored is named.",
+      "file": "db/migrations/0304_tax_report.sql",
+      "original": "FROM compared WHERE stored<>amount",
+      "replacement": "FROM compared WHERE stored<>amount AND evidence",
+      "test": {
+        "files": ["test/postgres/tax-report.test.ts"],
+        "namePattern": "^a tie that fails is named, each bill by itself, never netted$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "a tie that fails is named, each bill by itself, never netted",
+          "expected": "what does not tie is not named"
+        }
+      ]
+    },
+    {
+      "name": "t8-early-bill-named",
+      "claim": "A bill from before the books started is not said to tie.",
+      "file": "db/migrations/0304_tax_report.sql",
+      "original": "FROM compared WHERE stored<>amount",
+      "replacement": "FROM compared WHERE stored<>amount AND entry_id IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/tax-report.test.ts"],
+        "namePattern": "^a bill issued before the books started is counted and named as not in them$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "a bill issued before the books started is counted and named as not in them",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "t8-gate",
+      "claim": "The report asks for the right to read the ledger reports of that company.",
+      "file": "db/migrations/0304_tax_report.sql",
+      "original": "IF platform.ledger_report_access(company,released,pinned_fence,epoch) IS NOT TRUE THEN RETURN NULL; END IF;",
+      "replacement": "IF platform.ledger_report_access(company,released,pinned_fence,epoch) IS NULL THEN RETURN NULL; END IF;",
+      "test": {
+        "files": ["test/postgres/tax-report.test.ts"],
+        "namePattern": "^who reads the ledger reports of a company reads its report, nobody else, and no name they may not open$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "who reads the ledger reports of a company reads its report, nobody else, and no name they may not open",
+          "expected": "the database gave the report to a person without the right"
+        }
+      ]
+    },
+    {
+      "name": "t8-menu-gate",
+      "claim": "The menu names the report only to who may read the ledger reports.",
+      "file": "db/migrations/0304_tax_report.sql",
+      "original": "      AND north_star_internal.ledger_may_read(c.company_id))",
+      "replacement": "      AND c.company_id IS NOT NULL)",
+      "test": {
+        "files": ["test/postgres/tax-report.test.ts"],
+        "namePattern": "^who reads the ledger reports of a company reads its report, nobody else, and no name they may not open$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "who reads the ledger reports of a company reads its report, nobody else, and no name they may not open",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "t8-name-withheld",
+      "claim": "A document the reader may not open keeps its amount and loses its name.",
+      "file": "db/migrations/0304_tax_report.sql",
+      "original": "'type',visible->>'source_type_id','record',visible->>'record_id','amount'",
+      "replacement": "'type',source_type_id,'record',record_id::text,'amount'",
+      "test": {
+        "files": ["test/postgres/tax-report.test.ts"],
+        "namePattern": "^who reads the ledger reports of a company reads its report, nobody else, and no name they may not open$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "who reads the ledger reports of a company reads its report, nobody else, and no name they may not open",
+          "expected": "the database named a document the reader may not open"
+        }
+      ]
+    },
+    {
+      "name": "t8-one-company",
+      "claim": "No line of another company is added.",
+      "file": "db/migrations/0304_tax_report.sql",
+      "original": "WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,company) AND x.accounting_date BETWEEN since_day AND through_day\n        AND a.kind_role_id",
+      "replacement": "WHERE (x.tenant_id,x.environment_id)=(t,e) AND x.accounting_date BETWEEN since_day AND through_day\n        AND a.kind_role_id",
+      "test": {
+        "files": ["test/postgres/tax-report.test.ts"],
+        "namePattern": "^2\\.00 entered by hand stands apart and still ties; so does tax brought over$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "2.00 entered by hand stands apart and still ties; so does tax brought over",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "t8-never-a-part",
+      "claim": "Past the limit no figure is shown.",
+      "file": "db/migrations/0304_tax_report.sql",
+      "original": "SELECT CASE WHEN (SELECT count(*) FROM lines)>10000 OR",
+      "replacement": "SELECT CASE WHEN (SELECT count(*) FROM lines)>99999 OR",
+      "test": {
+        "files": ["test/postgres/tax-report.test.ts"],
+        "namePattern": "^3000 bills are added up in time; past the limit no figure is shown$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "3000 bills are added up in time; past the limit no figure is shown",
+          "expected": "a part of the bills was shown as the whole"
+        }
+      ]
+    },
+    {
+      "name": "t8-whole-or-refused",
+      "claim": "A print or spreadsheet never holds a part of the rows.",
+      "file": "packages/postgres-provider/src/tax-report.ts",
+      "original": "rows.count > WHOLE",
+      "replacement": "rows.count < 0",
+      "test": {
+        "files": ["test/postgres/tax-report.test.ts"],
+        "namePattern": "^3000 bills are added up in time; past the limit no figure is shown$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-report.test.ts",
+          "name": "3000 bills are added up in time; past the limit no figure is shown",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "t8-print-says-it",
+      "claim": "The print says it too when the books do not agree.",
+      "file": "apps/web/src/component-registry.ts",
+      "original": "</header>${tie}${body}<footer",
+      "replacement": "</header>${body}<footer",
+      "test": {
+        "files": ["test/postgres/tax-report-clicks.test.ts"],
+        "namePattern": "^a tie that fails is said above the figures and names the bill$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-report-clicks.test.ts",
+          "name": "a tie that fails is said above the figures and names the bill",
+          "expected": "the print hides a tie that fails"
+        }
+      ]
+    },
+    {
+      "name": "t8-sheet-says-it",
+      "claim": "The spreadsheet says it when the books do not agree.",
+      "file": "apps/web/src/tax-report.ts",
+      "original": "report.ties ? 'Yes' :",
+      "replacement": "report.ties || report.broken.length ? 'Yes' :",
+      "test": {
+        "files": ["test/unit/tax-report-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/tax-report-page.test.ts",
+          "name": "the spreadsheet says that the books do not agree, and names what",
+          "expected": "The input did not match"
+        }
+      ]
+    },
+    {
+      "name": "t8-minus-stays-a-number",
+      "claim": "A figure below zero stays a number in the spreadsheet.",
+      "file": "apps/web/src/tax-report.ts",
+      "original": "? value : csvCell(value)",
+      "replacement": "? csvCell(value) : csvCell(value)",
+      "test": {
+        "files": ["test/unit/tax-report-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/tax-report-page.test.ts",
+          "name": "a figure below zero stays a number in the spreadsheet, a name never starts a formula",
+          "expected": "The input did not match"
+        }
+      ]
+    },
+    {
+      "name": "t8-closed-in-the-real-sign-in",
+      "claim": "The report is composed for the local demo only.",
+      "file": "apps/api/src/composition-root.ts",
+      "original": "          taxReport: runtime.taxReport,\n        }),",
+      "replacement": "        }),\n        taxReport: runtime.taxReport,",
+      "test": {
+        "files": ["test/unit/tax-report-page.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/tax-report-page.test.ts",
+          "name": "the page is composed in the local demo and not in the real sign-in",
+          "expected": "The input did not match"
+        }
+      ]
+    }
+  ]
+}
