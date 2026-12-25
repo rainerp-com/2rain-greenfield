@@ -5,8 +5,8 @@
  * A line waits when its record stands where an arrival would be held for it
  * (`orderedOn.arrivalStates`) and it still needs, of an item kept in stock,
  * more than is held for it and on order for it. That is what every page counts
- * (`supplyFacts`); nothing here has a rule of its own. It waits since it asks
- * for this item: that is read from its change documents, which nobody types.
+ * (`supplyFacts`); nothing here has a rule of its own. It waits since it was
+ * made: that is read from its change document, which nobody types.
  *
  * The hold is the supplied reservation row, written by the one writer of holds
  * (`insertHold`). The caller has the stock keys of what came free. The records
@@ -43,10 +43,7 @@ import {
   type LineStockHoldReliefWrite,
   type Scope,
 } from './line-stock-hold.js';
-import {
-  asTrustedRuntimeLogin,
-  auditFieldId,
-} from './module-runtime-interpreter.js';
+import { asTrustedRuntimeLogin } from './module-runtime-interpreter.js';
 import {
   orderedForBounds,
   supplyFacts,
@@ -129,7 +126,7 @@ async function placesOfUnits(
   return found;
 }
 
-/** Since when each line asks for the item it asks for now. */
+/** Since when each line stands: its item is chosen when it is made. */
 async function waitingSince(
   { client, scope }: FreeingAt,
   { binding }: OrderedForBound,
@@ -138,14 +135,11 @@ async function waitingSince(
   const { rows } = await asTrustedRuntimeLogin(client, () =>
     client.query<{ line: string; since: string }>(
       // A line made together with its record has no document of its own.
-      `SELECT w.line, to_char(coalesce(own.asked, own.made, host.made, clock_timestamp())
+      `SELECT w.line, to_char(coalesce(own.made, host.made, clock_timestamp())
                 AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') AS since
          FROM unnest($3::text[], $4::text[]) AS w(line, host)
          LEFT JOIN LATERAL (
-           SELECT min(d.recorded_at) AS made,
-                  max(d.recorded_at) FILTER (WHERE EXISTS (
-                    SELECT 1 FROM jsonb_array_elements(d.changes) c
-                     WHERE c->>'fieldId' = $7)) AS asked
+           SELECT min(d.recorded_at) AS made
              FROM platform.trust_business_change_documents d
             WHERE d.tenant_id = $1 AND d.environment_id = $2
               AND d.record_type = $5 AND d.record_id = w.line) own ON true
@@ -161,7 +155,6 @@ async function waitingSince(
         facts.map((fact) => fact.hostId),
         binding.host.lineEntity,
         binding.host.entity,
-        auditFieldId(binding.host.item),
       ],
     ),
   );
@@ -452,4 +445,54 @@ export function leftForWaiting(
       });
   }
   return [...left.values()];
+}
+
+/** The holds one arrival or put-back made for lines that waited, for its page:
+ * no lock, and the caller asks the person's rights before it tells them. */
+export async function heldFromArrival(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  catalog: unknown,
+  scope: Scope,
+  company: string,
+  arrival: { readonly entityId: string; readonly recordId: string },
+): Promise<
+  readonly {
+    readonly line: string;
+    readonly quantity: string;
+    readonly unit: string;
+    readonly ended: string | null;
+  }[]
+> {
+  const cols = holdColumns(target);
+  const { operations } = catalog as { readonly operations?: readonly Row[] };
+  const brings = (operations ?? []).some(({ documentPosting }) => {
+    const block = documentPosting as
+      { effect?: string; header?: { entity?: string } } | undefined;
+    return (
+      ['receive', 'takeBack', 'return'].includes(String(block?.effect)) &&
+      block?.header?.entity === arrival.entityId
+    );
+  });
+  if (!cols || !brings) return [];
+  const { rows } = await client.query<{
+    line: string;
+    quantity: string;
+    unit: string;
+    state: string;
+    reason: string | null;
+  }>(
+    `SELECT ${cols.line} AS line, trim_scale(${cols.quantity})::text AS quantity,
+            ${cols.unit} AS unit, ${cols.state} AS state, ${cols.reason} AS reason
+       FROM ${cols.table}
+      WHERE tenant_id = $1 AND environment_id = $2 AND ${cols.company} = $3
+        AND ${cols.line} IS NOT NULL ${cols.own} AND archived_at IS NULL
+        AND right(${cols.number}, length($4)) = $4
+      ORDER BY ${cols.number}`,
+    [scope.tenantId, scope.environmentId, company, givenFrom(arrival.recordId)],
+  );
+  return rows.map(({ state, reason, ...row }) => ({
+    ...row,
+    ended: cols.live.includes(state) ? null : (reason ?? 'Released'),
+  }));
 }

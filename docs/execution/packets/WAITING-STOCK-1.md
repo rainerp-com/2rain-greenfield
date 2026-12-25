@@ -15,7 +15,7 @@ Branch `packet/WAITING-STOCK-1` from `packet/BATCH-270` at `50bda0f31`. Critical
 
 **The smallest cure.** One step, `holdForWaiting` (new file `waiting-stock.ts`), at every door where stock becomes free, in that door's own transaction.
 - *A waiting line:* of a type whose lines can be ordered for, its record live and at a step where an arrival is held (`arrivalStates`), item kept in stock, same item, place and unit; it needs = to take, less held, less what is on order for it. A line whose goods are on order waits for those, as "still to order" counts it.
-- *Order:* the moment the line got this item (its change documents), then record and line number. Nobody types it.
+- *Order:* the moment the line was made (its change document; its item cannot change later), then record and line number. Nobody types it.
 - *How much:* of what became free just now, first what the arrival's own lines get, then the oldest line up to its need, and so on; never more than is free after every reservation.
 
 **Doors:** a receipt, goods taken in again, goods finished into stock, a put-back (not what is set aside), the Release of a hold (for a record or a built-in order line), a move that lets go, a line lowered, changed or removed.

@@ -58,13 +58,8 @@ test(
         try {
           const { ledger, drafted, issue } = await partForRecordBooks(w, pool);
           const part = await w.item('PART');
-          const job = await w.job('Job 1', [[part, '2']], true);
-          const jobCost = async () => {
-            const pl = (await w.world.read(JOB, job.recordId))
-              .costObjectProfitAndLoss as Json | undefined;
-            assert.equal(pl?.status, 'available', JSON.stringify(pl));
-            return ((pl.totals as Json[])[0]?.cost as string) ?? '0.00';
-          };
+          // On the shelf before the job is there: WAITING-STOCK-1 holds what comes
+          // for nobody for a job that waits already.
           const shelf = await w.order('Shelf', [{ item: part, quantity: '2' }]);
           await w.receive(
             await w.arrival('Shelf truck', shelf.recordId, [
@@ -76,6 +71,13 @@ test(
               },
             ]),
           );
+          const job = await w.job('Job 1', [[part, '2']], true);
+          const jobCost = async () => {
+            const pl = (await w.world.read(JOB, job.recordId))
+              .costObjectProfitAndLoss as Json | undefined;
+            assert.equal(pl?.status, 'available', JSON.stringify(pl));
+            return ((pl.totals as Json[])[0]?.cost as string) ?? '0.00';
+          };
           assert.deepEqual(await ledger(), { 1200: '20.00', 2100: '-20.00' });
           const order = await w.order('Order 1', [
             { item: part, quantity: '2', for: job.lines[0]!, rate: '16' },

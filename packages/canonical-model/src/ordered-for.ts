@@ -127,6 +127,24 @@ export type OrderPurposes =
   | { readonly status: 'withheld' }
   | { readonly status: 'ready'; readonly lines: readonly OrderLinePurpose[] };
 
+/** WAITING-STOCK-1: what an arrival or a put-back brought that nobody had
+ * ordered for a line, and that was held for the lines that waited longest. */
+export type ArrivalGiven =
+  /** Something of it was held, for records this person may not read. */
+  | { readonly status: 'withheld' }
+  | {
+      readonly status: 'ready';
+      readonly holds: readonly {
+        readonly quantity: string;
+        readonly unit: string;
+        readonly item: string | null;
+        /** Null when the person may not open it. */
+        readonly record: OrderLinePurpose['record'];
+        /** What became of the hold; null while it holds. */
+        readonly ended: string | null;
+      }[];
+    };
+
 /** One line of the order's form, filled for a record's short line. */
 export interface OfferedOrderLine {
   readonly lineNumber: number;

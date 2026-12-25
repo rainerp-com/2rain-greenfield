@@ -20,6 +20,7 @@ import {
   type LineStockBinding,
 } from '../../canonical-model/src/line-stock.js';
 import {
+  type ArrivalGiven,
   comingOn,
   heldOnArrival,
   orderedByForm,
@@ -53,6 +54,7 @@ import { bookedStockRead } from './booked-stock-read.js';
 import { storageOf } from './charge-so-far.js';
 import {
   freeOnShelves,
+  readLinesOf,
   lineStockHoldIdentityKey,
   lineStockHoldLetsGo,
 } from './line-stock-hold.js';
@@ -76,6 +78,7 @@ import {
   readable,
 } from './line-stock-position-read.js';
 import { moduleRead } from './stock-numbers-read.js';
+import { heldFromArrival } from './waiting-stock.js';
 
 type Row = Record<string, unknown>;
 type Queries = Pick<SemanticQueryGateway, 'invoke' | 'previewEligibility'>;
@@ -569,6 +572,81 @@ export function orderedForRead(
       } catch {
         return { status: 'withheld' };
       }
+    },
+
+    /** WAITING-STOCK-1: the page of an arrival or a put-back: what of it was
+     * held for lines that waited; null when nothing was. */
+    async forArrival(
+      view: RequestRuntimeView,
+      company: string,
+      record: RecordKey,
+    ): Promise<ArrivalGiven | null> {
+      if (!mayOrderFor(view)) return null;
+      const { storage: target, bounds } = await boundsFor(view);
+      const rows = await moduleRead(pool, view, (client) =>
+        heldFromArrival(
+          client,
+          target,
+          view.projections.operation.payload,
+          scopeOf(view),
+          company,
+          record,
+        ),
+      );
+      if (!rows.length) return null;
+      const readable = [];
+      for (const bound of bounds)
+        if (
+          await mayRead(view, company, [
+            ...hostReads(bound),
+            stockReads(bound)[0]!,
+          ])
+        )
+          readable.push(bound);
+      if (!readable.length) return { status: 'withheld' };
+      const named = new Map<
+        string,
+        { record: OrderLinePurpose['record']; item: string | null }
+      >();
+      for (const bound of readable) {
+        const { binding } = bound;
+        const lines = await moduleRead(pool, view, (client) =>
+          readLinesOf(
+            client,
+            target,
+            new LineStockStorage(target),
+            binding,
+            company,
+            { lineIds: rows.map((row) => row.line) },
+          ),
+        );
+        const hosts = await hostsOf(view, company, target, bound, [
+          ...new Set(lines.map((line) => line.hostId)),
+        ]);
+        for (const line of lines) {
+          const host = hosts.get(line.hostId);
+          if (host)
+            named.set(line.id, {
+              record: {
+                entityId: binding.host.entity,
+                recordId: host.recordId,
+                name: host.name,
+                lineNumber: Number(line.number),
+              },
+              item: line.name ?? line.sku,
+            });
+        }
+      }
+      return {
+        status: 'ready',
+        holds: rows.map((row) => ({
+          quantity: row.quantity,
+          unit: row.unit,
+          item: named.get(row.line)?.item ?? null,
+          record: named.get(row.line)?.record ?? null,
+          ended: row.ended,
+        })),
+      };
     },
 
     /**

@@ -1,4 +1,5 @@
 import {
+  type ArrivalGiven,
   comingOn,
   stillNeeded,
   type ExtraOrdered,
@@ -38,6 +39,12 @@ export interface OrderedForGateway {
     company: string,
     record: RecordKey,
   ) => Promise<OrderPurposes | null>;
+  /** WAITING-STOCK-1: what an arrival brought for lines that waited. */
+  readonly forArrival?: (
+    view: RequestRuntimeView,
+    company: string,
+    record: RecordKey,
+  ) => Promise<ArrivalGiven | null>;
   readonly offer: (
     view: RequestRuntimeView,
     company: string,
@@ -239,6 +246,17 @@ export function purposeWords(line: OrderLinePurpose): string {
   }
 }
 export const purposeName = named;
+
+/** WAITING-STOCK-1: of one hold on the page of the arrival it came with. */
+export const GIVEN_INTRO =
+  'It was ordered for no record, so it is held for the lines that waited longest.';
+type Given = Extract<ArrivalGiven, { status: 'ready' }>['holds'][number];
+export const givenWhat = (hold: Given) =>
+  `${count(hold, hold.quantity)}${hold.item ? ` ${hold.item}` : ''}`;
+export const givenSince = (hold: Given) =>
+  hold.ended === null
+    ? 'Nobody else can take it.'
+    : `Since then: ${hold.ended}.`;
 
 /** The record was moved on, or this person may not read what it needs. */
 export const ORDER_FOR_UNREAD =
