@@ -1,18 +1,47 @@
 # LOOSE-ENDS-271 — four loose ends: time corrected on a closed job, an unseen mark-up, a clock on a finished job, shorter controls
 
-Status: BUILDING (design)
+Status: BUILDING (code final; gates and controls are running)
 CI tier: pending full
-Branch `packet/LOOSE-ENDS-271` from `packet/BATCH-270` `50bda0f31`. Critical: migration 0304 (the merge guard and the clock's stage check). No new permission, role, ledger role, account, tax rule or setting.
+Branch `packet/LOOSE-ENDS-271` from `packet/BATCH-270` `50bda0f31`. Critical: migration 0304 (the merge guard, the clock's stage check). No new permission, role, ledger role, account, tax rule, setting or reader. Nothing posts or sends by itself.
 
-## Design
-**(a) CLOCK-CLOSED-1.** *Exists:* the button bills corrected time only once approved again (`docgen-time.ts`, `isApproved`); the review of a correction says "billed only once it is approved again" (`time-correction.ts`, `correctionNotes`); the merge asks `time_still_due` and, for time never billed, one line of `require_record_archivable` (both 0303). *Wrong:* at a last stage nobody can approve again. The words send the person nowhere, and both SQL questions look at when the time ENDED, not at when it was corrected or added, so the customer can never be merged. *Cure:* one question, "can this record be approved again" (does an action lead out of the approved stages and back into one), asked by the review, by Add time and by the button's note; where the answer is no they say so and name the way out: bill or credit it by hand. In 0304 both SQL lines ask what the button asks: ended AND stated before the approval.
-At 64.00 an hour, 2:00 billed as 128.00, job Closed: corrected to 2:30, 32.00 is billed by hand and the merge goes (today: stopped for ever). Corrected to 1:30: 32.00 is credited as today. Corrected BEFORE the closing and not billed: the merge still stops.
-**(b) MARKUP-UNSEEN-1.** *Exists:* `pricesShownToRoles` (`role-reads.ts`) shows a ticked price only if every mark-up field, of older rules too, is hidden from the person by an entry. *Wrong:* a field of an old table that no role of the person may read has no entry, so it counts as seen and the 32.00 stays hidden from everybody. *Cure:* it counts as unseen when none of the person's roles reads its record type; what cannot be told stays "seen". The approver reads that an older mark-up table a role does read must be hidden too.
-A waiting workflow step that creates a record (`serving-gateways.ts`, `readStep`) is not asked whose it will be. *Cure:* where the person sees only their own records of that type, the new one must name them in the same link, and a line must belong to a record of theirs; otherwise the step is nothing to them, as for a saved record.
-**(c) REPAIR S21.** Looked first: CLOCK-FIX-1's stage choice refuses only after the owner made it; without it a clock starts on a Closed or Cancelled job. *Cure:* the same meaning of "over" that the choice already uses (`clock-stages.ts`: nothing leads on and it is not marked in progress, or only a cancelling action leads there) holds by default, for the record and for the record a line belongs to. Decided by the database under the lock it already takes, after the receipt, so a repeated press keeps its first answer. The page says why instead of offering the button. Clock out never asks. Draft stays allowed: work before the opening is real, and the owner can choose the stages.
-**(d) The five `ws1-` controls** run a whole shop twice. Each gets a short test of its own, same broken line, same words: two on the price engine alone, three on a small PostgreSQL file. The whole shops stay as tests; no control is dropped and no limit raised.
+## What it does
+1. **CLOCK-CLOSED-1.** Time corrected or added on a job in its last, approved stage waits for an approval that cannot come. The review of the correction, and of Add time, now says so before the yes: no button bills it, nothing will remind you, settle it by hand (an invoice for what is missing, a credit for what is too much). The billing button says the same instead of "Approve it again". The merge asks only for time a button can still bill: ended AND last corrected or added before the approval, the button's own test.
+   At 64.00 an hour, 2:00 billed as 128.00, then closed: corrected to 2:30, 32.00 is billed by hand and the customer can be merged (before: stopped for ever). An hour nobody billed, not corrected since the approval, still stops the merge.
+2. **MARKUP-UNSEEN-1.** A price shown by a tick (32.00) was hidden from everybody when an OLDER mark-up table existed that no role of the person reads. That table now counts as unseen. If a role of theirs does read it, the price stays hidden until its fields are hidden too, and the approver reads that. What cannot be told counts as seen.
+3. **A waiting workflow step that creates a record** is nothing to a person who sees only their own records, unless the new one names them (or, for a line, belongs to a record of theirs): not listed, neither approved nor declined. Tested through the page as well.
+4. **REPAIR S21.** CLOCK-FIX-1's choice refused only once the owner had made it. Now no clock starts where the work is over, choice or not, on the record or on the record a line belongs to. The database decides under its lock, after the receipt, so a repeated press keeps its first answer. The page says why instead of offering the button. Clocking out is always possible. Draft stays allowed.
+5. **The five `ws1-` controls** stand on short tests of their own (`whole-shops-amounts` unit, `whole-shops-bills`, `whole-shops-exchange`), same broken line, same reason. The whole shops stay as tests; no limit was raised, no control dropped.
 
-**Doors:** page, stale page, action step, assistant and direct call (c); correct, remove, Add time, the button, the merge preview and its confirm (a); record, list, form, search (b); workflow list and both decisions (b).
-**Stays:** time that ended after the approval, credits, voids, the owner's stage choice, every price without a tick, company B's bytes.
-**Migration 0304:** restates `time_still_due`, `require_record_archivable` and `time_stage_allows` from their last text (0303). Unavoidable: the merge asks in SQL, and only the database can refuse a clock under the record's lock.
-**A refusal that can stop work done today:** whoever clocks late work on a closed job without a way back is refused. The way out is named: reopen it, or clock on another job; the owner can add an action that leads on, or mark the stage as in progress.
+## "The work is over", exactly
+A stage only a cancelling action leads to; a last stage marked Blocked; and any other last stage not marked "in progress", **if the type's stages carry marks at all**. A type without a mark (a line table keeps none) may end in "Doing": there only a cancelled stage refuses. Found by `line-host-clicks`, where "Start" clocks its person in at such an end.
+
+## A refusal that can stop work done today
+- Whoever clocks late work on a closed job is refused. Way out, in the sentence: take the job back, or record the work on another. The owner can add an action that leads on, or mark the stage as in progress. Somebody named for it can still add time by hand.
+- An action that leads to an unmarked last stage and clocks its person in is refused where the type's other stages do carry marks. Mark the stage as in progress.
+
+## Numbers and shared files
+- **Migration 0304** (the join renumbers) restates `time_still_due`, `require_record_archivable` and `time_stage_allows` from 0303, and adds `time_approved`, which nobody may call directly. No table, no grant. `db/schema.snapshot.json` was regenerated; the base's had no 0303 yet, so its diff holds that too.
+- Eleven older controls follow: ten to the restated text in 0304, one to a changed line in `role-reads.ts`; what each breaks is unchanged. Their names: `booking-archive-check-unscoped`, `be-merge-takes-a-held-unit`, `be-merge-forgets-a-finished-holder`, `clock-fix-stage-of-the-record`, `clock-fix-merge-asks-what-is-due`, `booking-class-archive-member`, `merge-unit-still-out`, `merge-customer-link-open`, `merge-credit-still-expected`, `merge-clocked-time-lost`, `merge-asset-in-the-books`, and `read-scope-together-they-tell-the-cost`.
+- **Company B** (`company-rule-pins.json`, both texts compared): one sentence of the assistant's guide to "where a clock may start" ("an empty list lets a clock start again at every stage at which the work is not over"). Release, prompt, forms and approver's text: the same bytes.
+- Three older tests held yesterday's answer (a clock started on a closed job): `merge-clocked-time`, `line-host`, `record-facts-linked`. They now start the clock before the closing, or expect the refusal.
+
+## Controls (`LOOSE-ENDS-271.expected-red.json`, eight; `WHOLE-SHOPS-1`, five)
+@@CONTROLS@@
+
+## Gates
+@@GATES@@
+
+## For the join
+- PROOF-2's test "TODAY WRONG S21" (`clockAnywhere` in `proof2-repair-hours-days.ts`) turns red with this cure: expected is then done on the Draft, `timeClock.recordOver` on the Cancelled and the Closed job.
+- Red on the base already, not touched here: `merge-points-at` (`changeHistories` has no answer yet) and `part-pairs` (the pair list must be generated again).
+
+## Limits
+- Whether a stage lets a record be approved again is read from the actions alone, not from who may press them or what guards them.
+- A last stage of a type without any mark is not known to be finished; the owner's choice of stages cannot name it either.
+- Time settled by hand is not known to the button.
+
+## Test it yourself
+1. Close a job whose time is billed once approved. Its page offers no clock and says why.
+2. As the person named for it, correct an entry to half an hour more. Before the yes you read that no button bills it. Confirm, press the billing button: it says "bill that time by hand".
+3. Merge the job's customer into another: the job no longer stands in the way.
+4. Tick a price for a role, with an older mark-up table that role cannot read: the price shows. Give the role that table: it is gone.
