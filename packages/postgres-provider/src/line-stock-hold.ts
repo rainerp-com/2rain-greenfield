@@ -469,9 +469,12 @@ interface LiveHold {
 const ARRIVED = 'Held when it arrived';
 /** TAKEN-LINE-1: a hold that the save of its line made; it follows its line. */
 const SAVED = 'Held when its line was saved';
+/** TAKEN-LINE-1: made by a put-back. It follows its line too: a person puts
+ * parts back to lower the line, and the hold may not stand in the way then. */
+const RETURNED = 'Held again when it was put back';
 /** Whether a move of the record placed it: its line then waits for a release. */
 const placedByMove = (hold: LiveHold) =>
-  hold.reason !== ARRIVED && hold.reason !== SAVED;
+  hold.reason !== ARRIVED && hold.reason !== SAVED && hold.reason !== RETURNED;
 
 async function liveHolds(
   client: PoolClient,
@@ -2480,7 +2483,7 @@ async function applyPutBackHold(
         location: row.location,
         unit: row.unit,
         quantity: need,
-        reason: relief.putBack.arrived ? ARRIVED : null,
+        reason: relief.putBack.arrived ? ARRIVED : RETURNED,
       },
     );
     written.push({
@@ -2494,7 +2497,7 @@ async function applyPutBackHold(
       heldForLine: row.line,
       item: row.item,
       location: row.location,
-      reason: relief.putBack.arrived ? ARRIVED : null,
+      reason: relief.putBack.arrived ? ARRIVED : RETURNED,
     });
   }
   return written;

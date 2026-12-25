@@ -208,14 +208,15 @@ test(
               w.succeeded(await save(line, { description: 'Long hose' }));
               w.succeeded(await save(line, { needed: '6' }));
               // 4 of the 5 are back: 1 is out, so 1 is allowed and less is not.
-              // They are held for the job again, so it goes back to draft first.
+              // They are held for the job again, and that hold follows the line.
               await putBack(slip, '4');
-              await w.move(JOB, j.recordId, 'reopen');
+              assert.equal(await w.heldFor(line), 5);
               assert.match(
                 await refusal(save(line, { needed: '0.5' })),
                 /: 1 EA taken from stock and not put back, so this line cannot be lowered to 0\.5\./u,
               );
               w.succeeded(await save(line, { needed: '1' }));
+              assert.equal(await w.heldFor(line), 0);
             },
           );
 

@@ -39,8 +39,15 @@ test(
   async () => {
     const stocked = costedUnitStock();
     const orders = withOrders(stocked.app);
-    const ordering = withGoodsBack(
-      changed(orders, orderingChange(orders, 'custom_visit')),
+    const ordering = changed(
+      withGoodsBack(changed(orders, orderingChange(orders, 'custom_visit'))),
+      {
+        kind: 'extendLifecycle',
+        entity: entity('custom_visit'),
+        states: [],
+        transitions: [],
+        editableIn: ['Started'],
+      },
     );
     const release = unitStockRelease({
       ...ordering,
