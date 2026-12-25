@@ -222,14 +222,13 @@ export function bindReturnedGoods(
   );
   if (!bills.length)
     return 'A credit for goods sent back needs a bill type of the same suppliers whose lines are compared with what was received.';
+  // SALES-TAX-T7A: the credit gives back what the bill bore, so it has a place
+  // for tax as soon as one of its bill types has.
+  const taxed = new Set(model.documentTaxes?.map((tax) => tax.entityId));
   if (
-    model.documentTaxes?.some(
-      (tax) =>
-        tax.entityId === own.entityId ||
-        bills.some((bill) => bill.entityId === tax.entityId),
-    )
+    taxed.has(own.entityId) !== bills.some((bill) => taxed.has(bill.entityId))
   )
-    return 'A bill or credit with sales tax cannot be credited for goods sent back: how its tax is taken back has not been decided.';
+    return 'A supplier bill and the credit for its goods sent back have sales tax together or not at all: add it to both in one change.';
   return {
     ...declared,
     sendBack,

@@ -4,7 +4,10 @@
  * `declareDocumentTax` members; nothing here knows a rate, a place, or what is
  * taxed: every tax code is one a person typed.
  */
-import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
+import {
+  PRINTED_TAX_LIMIT_MAXIMUM,
+  TAX_CODE_PATTERN,
+} from '../../canonical-model/src/document-tax.js';
 import { documentTaxLineMakers } from './apply/document-tax.js';
 import { isTenantId } from './apply/shared.js';
 import type { CustomizationPatch } from './patch.js';
@@ -20,6 +23,8 @@ export interface SalesTaxTarget {
   readonly label: string;
   /** Tax is on already: only the codes of its charges and buttons are asked. */
   readonly on?: true;
+  /** SALES-TAX-T7A: a supplier's bill, whose tax may be typed as printed. */
+  readonly supplier?: true;
   /** Credits that take back its lines: always turned on with it. */
   readonly lineCredits: readonly {
     readonly entity: string;
@@ -38,9 +43,11 @@ export interface SalesTaxChoice {
   readonly otherCredits?: readonly string[] | undefined;
   /** The code typed for a charge or button; a blank one is left out. */
   readonly codes?: Readonly<Record<string, string>> | undefined;
+  /** How far a printed tax may differ, in cents, as typed; blank: none. */
+  readonly printedLimit?: string | undefined;
 }
 
-/** Every invoice type the owner built that can take sales tax by this form. */
+/** Every invoice and supplier bill the owner built that can take sales tax. */
 export function salesTaxTargets(
   definition: unknown,
 ): readonly SalesTaxTarget[] {
@@ -60,7 +67,7 @@ export function salesTaxTargets(
   const takes = (item: Json) =>
     item.lines !== undefined &&
     item.documentDateFieldId !== undefined &&
-    item.direction === 'receivable' &&
+    (item.direction === 'receivable' || item.direction === 'payable') &&
     isTenantId(String(item.entityId)) &&
     live.has(String(item.entityId));
   const named = (item: Json) => ({
@@ -71,29 +78,39 @@ export function salesTaxTargets(
     .filter((item) => item.side === 'debit' && takes(item))
     .map((item) => {
       const on = taxed.has(item.entityId);
+      const compared = rows('openItemPostings').some(
+        (rule) =>
+          rule.openItemEntityId === item.entityId && rule.receiptComparison,
+      );
       const credits = items.filter(
         (one) =>
           !on &&
           one.side === 'credit' &&
+          one.direction === item.direction &&
           takes(one) &&
           !taxed.has(one.entityId),
       );
+      const sameParty = (one: Json) =>
+        to(one.counterpartyRelationId) === to(item.counterpartyRelationId);
       const lineCredits = credits.filter(
         (one) =>
           to((one.credits as Json | undefined)?.invoiceRelationId) ===
-          item.entityId,
+            item.entityId ||
+          // SALES-TAX-T7A: the credit for goods this bill billed.
+          (one.returned !== undefined && compared && sameParty(one)),
       );
       return {
         invoice: String(item.entityId),
         label: live.get(String(item.entityId))!,
         ...(on && { on: true as const }),
+        ...(item.direction === 'payable' && { supplier: true as const }),
         lineCredits: lineCredits.map(named),
         otherCredits: credits
           .filter(
             (one) =>
               one.credits === undefined &&
-              to(one.counterpartyRelationId) ===
-                to(item.counterpartyRelationId),
+              one.returned === undefined &&
+              sameParty(one),
           )
           .map(named),
         makers: documentTaxLineMakers(def, String(item.entityId))
@@ -115,10 +132,27 @@ export function documentTaxTies(
   readonly makers?: readonly SalesTaxLineMaker[];
 } {
   const def = definition as Json;
-  const { entityId, credits } = item as Json;
-  const link = ((def.relations ?? []) as Json[]).find(
-    (r) => r.relationId === (credits as Json | undefined)?.invoiceRelationId,
-  );
+  const { entityId, credits, returned, counterpartyRelationId } = item as Json;
+  const relation = (id: unknown) =>
+    ((def.relations ?? []) as Json[]).find((r) => r.relationId === id);
+  const link = relation((credits as Json | undefined)?.invoiceRelationId);
+  const party = (id: unknown) =>
+    (relation(id)?.targetEntity as Json | undefined)?.targetId;
+  // SALES-TAX-T7A: a credit for goods sent back goes with the bill of them.
+  const billed =
+    returned === undefined
+      ? undefined
+      : ((def.openItems ?? []) as Json[]).find(
+          (one) =>
+            one.side === 'debit' &&
+            party(one.counterpartyRelationId) ===
+              party(counterpartyRelationId) &&
+            ((def.openItemPostings ?? []) as Json[]).some(
+              (rule) =>
+                rule.openItemEntityId === one.entityId &&
+                rule.receiptComparison,
+            ),
+        );
   const makers = documentTaxLineMakers(def, String(entityId))
     .filter((one) => one.code === undefined)
     .map(({ maker, label }) => ({ maker, label }));
@@ -126,6 +160,7 @@ export function documentTaxTies(
     ...(link && {
       takesLinesOf: String((link.targetEntity as Json).targetId),
     }),
+    ...(billed && { takesLinesOf: String(billed.entityId) }),
     ...(makers.length && { makers }),
   };
 }
@@ -138,7 +173,7 @@ export function draftSalesTax(
   const target = targets.find((t) => t.invoice === choice.invoice);
   if (!target)
     throw new Error(
-      'Choose an invoice you built that has no sales tax yet, or one whose charges have no tax code.',
+      'Choose an invoice or a supplier bill you built that has no sales tax yet, or one whose charges have no tax code.',
     );
   const others = [...new Set(choice.otherCredits ?? [])];
   if (others.some((id) => !target.otherCredits.some((c) => c.entity === id)))
@@ -157,6 +192,16 @@ export function draftSalesTax(
   });
   if (target.on && !codes.length)
     throw new Error('Type a tax code for one of its charges or buttons.');
+  const typed = choice.printedLimit?.trim() ?? '';
+  if (typed && (!target.supplier || target.on))
+    throw new Error('Only a supplier bill takes the tax as printed.');
+  if (
+    typed &&
+    (!/^\d{1,4}$/u.test(typed) || Number(typed) > PRINTED_TAX_LIMIT_MAXIMUM)
+  )
+    throw new Error(
+      `Type how many cents a printed tax may differ as a whole number, 0 to ${String(PRINTED_TAX_LIMIT_MAXIMUM)}, or leave it blank.`,
+    );
   const on = (entity: string, more: object = {}) => ({
     kind: 'declareDocumentTax' as const,
     schemaVersion: 'v6' as const,
@@ -164,7 +209,10 @@ export function draftSalesTax(
     ...more,
   });
   const patches = [
-    on(target.invoice, codes.length ? { lineCodes: codes } : {}),
+    on(target.invoice, {
+      ...(codes.length ? { lineCodes: codes } : {}),
+      ...(typed ? { printedTax: { limitCents: Number(typed) } } : {}),
+    }),
     ...target.lineCredits.map(({ entity }) => on(entity)),
     ...others.map((entity) => on(entity, { taxPoint: true })),
   ];
@@ -193,6 +241,35 @@ export function salesTaxSentences(
     return [
       ...named,
       'What is issued already does not change. A draft takes the code when its button is pressed again.',
+    ];
+  if (target.supplier)
+    return [
+      `Every line of “${target.label}” gets a place for a tax code. When a bill is issued, the tax of each line is worked out from the list of tax codes, and a bill with a line that has no code is stopped, by the name of the line.`,
+      'What your company claims back of each tax is what somebody entered with its rate on the Sales tax page, and nothing without a tax number for its place. The rest is part of the cost of the line.',
+      'Tax on goods that were received and billed: only a tax claimed back in full can be on such a bill. Any other is refused until your accountant says what it does to the cost of the goods.',
+      choice.printedLimit?.trim()
+        ? `A person may type each tax as the bill prints it, by its name. That figure is then what you owe and claim, when it differs from ours by at most ${choice.printedLimit.trim()} cents.`
+        : 'The tax is always our own figure; what the bill prints cannot be typed.',
+      'What is issued or voided already stays exactly as it is. Drafts that are open now ask for a code on each line before they can be issued.',
+      ...(target.lineCredits.length
+        ? [
+            `${names(target.lineCredits)} ${target.lineCredits.length === 1 ? 'takes' : 'take'} back goods of these bills, so ${target.lineCredits.length === 1 ? 'it is' : 'they are'} turned on in the same change: a credit gives back the tax the bill was issued with, never more.`,
+          ]
+        : []),
+      ...(others.length
+        ? [
+            `${names(others)} ${others.length === 1 ? 'names' : 'name'} no goods of a bill, so a person types the tax code of each line and the day of the original bill.`,
+          ]
+        : []),
+      ...(left.length
+        ? [`${names(left)} stays without sales tax: it gives back no tax.`]
+        : []),
+      ...named,
+      ...(blank.length
+        ? [
+            `${blank.map((m) => m.label).join(', ')} ${blank.length === 1 ? 'names' : 'name'} no tax code: ${blank.length === 1 ? 'its' : 'their'} lines wait for a person to type one before the bill can be issued.`,
+          ]
+        : []),
     ];
   return [
     `Every line of “${target.label}” gets a place for a tax code. When an invoice is issued, the tax of each line is worked out from the list of tax codes, and an invoice with a line that has no code is stopped, by the name of the line.`,

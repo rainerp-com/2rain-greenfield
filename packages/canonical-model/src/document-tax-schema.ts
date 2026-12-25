@@ -29,7 +29,18 @@ export interface DocumentTaxDeclaration {
   readonly taxPointFieldId?: string | undefined;
   /** The core-written tax total of the document, at its money scale. */
   readonly taxTotalFieldId: string;
+  /**
+   * SALES-TAX-T7A, a supplier's document only: a text field of the document
+   * with the tax as its paper prints it, one figure for each tax by its name.
+   * The figure stands instead of ours while it differs by at most the limit,
+   * in the currency's smallest unit. The limit is the company's own entry.
+   */
+  readonly printedTaxFieldId?: string | undefined;
+  readonly printedTaxLimitMinor?: number | undefined;
 }
+
+/** The highest limit a company can write down (0304 compares whole cents). */
+export const PRINTED_TAX_LIMIT_MAXIMUM = 9999;
 
 export function documentTaxSchemas(canonicalId: z.ZodType<string>) {
   const declaration: z.ZodType<DocumentTaxDeclaration> = z.strictObject({
@@ -40,6 +51,12 @@ export function documentTaxSchemas(canonicalId: z.ZodType<string>) {
     lineExemptComponentsFieldId: canonicalId.optional(),
     taxPointFieldId: canonicalId.optional(),
     taxTotalFieldId: canonicalId,
+    printedTaxFieldId: canonicalId.optional(),
+    printedTaxLimitMinor: z
+      .int()
+      .min(0)
+      .max(PRINTED_TAX_LIMIT_MAXIMUM)
+      .optional(),
   });
   return {
     documentTaxes: z.array(declaration).min(1).max(64).optional(),

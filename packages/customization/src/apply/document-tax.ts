@@ -12,6 +12,9 @@ import { unsupported } from '../patch.js';
 import { addField } from './field.js';
 import { type Json, type Outcome, list, refusal, version } from './shared.js';
 
+/** SALES-TAX-T7A: where a supplier's own tax figures are typed. */
+export const PRINTED_TAX_LABEL = 'Tax as printed';
+
 /** The `unsupported` capability a credit-side tax without its tax point names. */
 export const DOCUMENT_TAX_CREDIT_TAX_POINT_CAPABILITY =
   'document tax on a credit without its tax point';
@@ -64,6 +67,7 @@ export function declareDocumentTax(
     if (
       patch.lineCodes?.length &&
       patch.taxPoint === undefined &&
+      patch.printedTax === undefined &&
       patch.lineExemptions === undefined
     )
       return nameLineCodes(authored, label, entityId, patch.lineCodes);
@@ -77,11 +81,19 @@ export function declareDocumentTax(
       'document tax without a document date',
       `${label} declares no document date, which the tax point falls back to.`,
     );
-  const fromInvoice = item.credits !== undefined;
+  const goodsBack = item.returned !== undefined;
+  const fromInvoice = item.credits !== undefined || goodsBack;
+  if (patch.printedTax && (item.direction !== 'payable' || fromInvoice))
+    return unsupported(
+      'a printed tax on a document that is not a supplier bill',
+      goodsBack
+        ? `${label} takes back goods of a bill, so its tax is the bill's own; it takes no printed figure.`
+        : `${label} is not a supplier's document; its tax is worked out and never typed.`,
+    );
   if (fromInvoice && (patch.taxPoint === true || patch.lineExemptions === true))
     return unsupported(
       'a tax point or exemption on a credit of invoice lines',
-      `${label} takes back lines of an invoice, so its tax is the invoice's own; it has no tax point or exemption of its own.`,
+      `${label} takes back ${goodsBack ? 'goods of a bill' : 'lines of an invoice'}, so its tax is the ${goodsBack ? "bill's" : "invoice's"} own; it has no tax point or exemption of its own.`,
     );
   if (item.side === 'credit' && !fromInvoice && patch.taxPoint !== true)
     return unsupported(
@@ -125,6 +137,9 @@ export function declareDocumentTax(
     taxTotal,
     ...(patch.taxPoint === true
       ? [{ label: 'Tax point', type: 'date' } as const]
+      : []),
+    ...(patch.printedTax
+      ? [{ label: PRINTED_TAX_LABEL, type: 'text' } as const]
       : []),
   ];
   const lineFields: CustomField[] = [
@@ -198,8 +213,14 @@ export function declareDocumentTax(
             lineExemptComponentsFieldId: exempt,
           }
         : {}),
-      ...(headerIds[1] !== undefined ? { taxPointFieldId: headerIds[1] } : {}),
+      ...(patch.taxPoint === true ? { taxPointFieldId: headerIds[1] } : {}),
       taxTotalFieldId,
+      ...(patch.printedTax
+        ? {
+            printedTaxFieldId: headerIds.at(-1)!,
+            printedTaxLimitMinor: patch.printedTax.limitCents,
+          }
+        : {}),
     },
   ];
   return nameLineCodes(authored, label, entityId, patch.lineCodes ?? []);

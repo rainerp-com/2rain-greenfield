@@ -22,7 +22,11 @@ export function supplierCreditRefusal(error: unknown): string | undefined {
 }
 const REFUSALS: Readonly<Record<string, string>> = {
   taxed:
-    'A credit with sales tax cannot be entered for goods sent back: how the tax is taken back has not been decided.',
+    'The bill of these goods was issued with sales tax, and this kind of credit has none now, so it would not give the tax back. Turn sales tax on for the credit first, in Customize.',
+  taxTwoBills:
+    'These goods were billed on two bills, and at least one of them has sales tax. Enter one credit for the goods of each bill.',
+  taxLinesDiffer:
+    'One arrival was billed on two lines with different sales tax, so it cannot be told which of them came back. Ask your bookkeeper to correct the bill first.',
   returnMissing:
     'Name the return these goods went back on, and one of its lines on every line of the credit.',
   lineOfAnotherReturn:

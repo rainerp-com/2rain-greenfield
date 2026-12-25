@@ -2313,6 +2313,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 postingDigest: string;
                 otherCredits?: readonly CountedCredit[];
                 returnedGoods?: CreditedGoods;
+                /** SALES-TAX-T7A: each tax typed as printed, and ours. */
+                printedTax?: readonly {
+                  name: string;
+                  printed: string;
+                  computed: string;
+                }[];
                 creditedClaims?: readonly CreditedClaim[];
                 recognition?: {
                   lines: {
@@ -2397,6 +2403,11 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
           if (target && plan.disposition !== 'posted')
             return refused('openItem.postingRequired');
           detail = `Account map ${plan.mapVersion}. ${plan.disposition === 'booksNotStarted' ? 'Books have not started. No journal entry.' : plan.disposition === 'zeroTotal' ? 'Zero total. No journal entry.' : ''}`;
+          for (const { name, printed, computed } of plan.printedTax ?? [])
+            detail +=
+              printed === computed
+                ? ` ${name} is ${currency} ${printed}, as printed.`
+                : ` ${name} is ${currency} ${printed} as printed; our own figure is ${computed}.`;
           // DEFERRED-REVENUE-1: the frozen schedule the digest covers.
           const role = binding.item.posting?.counterRole.recognition as
             { readonly holdingRoleId?: string } | undefined;

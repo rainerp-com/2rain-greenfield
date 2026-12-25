@@ -137,6 +137,8 @@ const KIND_EFFECTS: Readonly<
   declarePreparedBills: PRICE,
   // BUY-FROM-LIST-1: drafts a person confirms, with the rights they have.
   declareBuyingOrders: NONE,
+  // SALES-TAX-T7A: what a journal by hand must say before it posts.
+  declareJournalTax: POSTING,
   // JOB-RIGHT-1: what may still be changed or archived, and when.
   declareKeptWhile: LIFECYCLE,
   declareClockStages: LIFECYCLE,
@@ -229,6 +231,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareNumbering: 'Numbers records by themselves',
   declarePreparedBills: 'Says when invoices are prepared',
   declareBuyingOrders: 'Makes orders from the buying list',
+  declareJournalTax: 'Names the tax of a journal line',
   declareDocumentEmail: 'Sends a document by email',
   declareStockCosts: 'Lets a bill’s costs be added to stock',
   declareStartingValue: 'Says what a field starts as',

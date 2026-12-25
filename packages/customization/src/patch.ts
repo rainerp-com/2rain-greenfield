@@ -24,7 +24,10 @@ import {
 } from './open-item-posting.js';
 import { TemplateBindingPatchSchema } from './record-template-binding.js';
 import { BillingPlanSchema } from '../../canonical-model/src/billing.js';
-import { TAX_CODE_PATTERN } from '../../canonical-model/src/document-tax.js';
+import {
+  PRINTED_TAX_LIMIT_MAXIMUM,
+  TAX_CODE_PATTERN,
+} from '../../canonical-model/src/document-tax.js';
 import { StepFieldValue } from '../../canonical-model/src/linked-step.js';
 import { MAXIMUM_LIFECYCLE_STATES } from '../../canonical-model/src/line-rows.js';
 import { MapViewRevisionSchema } from './map-revision.js';
@@ -37,6 +40,7 @@ import { CalendarViewRevisionSchema } from './calendar-revision.js';
 import { CalendarResourceRowsRevisionSchema } from './resource-rows-revision.js';
 import { TimelineViewRevisionSchema } from './timeline-view-revision.js';
 import { BookingSetPatch } from './booking-set.js';
+import { JournalTaxPatch } from './change-kinds/declare-journal-tax.js';
 import { ChangeHistoryPatch } from './change-kinds/declare-change-history.js';
 import { BuyingOrdersPatch } from './change-kinds/declare-buying-orders.js';
 import { NumberingPatch } from './change-kinds/declare-numbering.js';
@@ -661,6 +665,20 @@ export const DeclareDocumentTaxSchema = z.strictObject({
     .describe(
       'Add optional "Exemption reason" and "Exempt components" text fields on each line.',
     ),
+  printedTax: z
+    .strictObject({
+      limitCents: z
+        .int()
+        .min(0)
+        .max(PRINTED_TAX_LIMIT_MAXIMUM)
+        .describe(
+          'How far a printed tax may differ, in cents, as the person said.',
+        ),
+    })
+    .optional()
+    .describe(
+      'Only for a supplier\'s bill (input tax): add an optional "Tax as printed" text on the document, where a person types each tax as the paper prints it.',
+    ),
   lineCodes: z
     .array(
       z.strictObject({
@@ -843,6 +861,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   ClockStagesPatch,
   TimeCorrectionsPatch,
   DayClockPatch,
+  JournalTaxPatch,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
   AddMeasureRevisionSchema,

@@ -347,6 +347,8 @@ export interface DiffDefinition extends LayoutDefinition {
     readonly lineExemptComponentsFieldId?: string | undefined;
     readonly taxPointFieldId?: string | undefined;
     readonly taxTotalFieldId: string;
+    readonly printedTaxFieldId?: string | undefined;
+    readonly printedTaxLimitMinor?: number | undefined;
   }[];
   readonly entities: readonly Json[];
   readonly fields: readonly Json[];
@@ -1250,6 +1252,15 @@ export function renderReleaseDiff(input: {
     if (from.documentTaxes?.some((t) => t.entityId === tax.entityId)) continue;
     const name = (fieldId: string) => `“${fieldLabel(to, fieldId)}”`;
     // SALES-TAX-T3A: a credit of invoice lines gives back what they bore.
+    if (
+      tax.lineTaxCodeFieldId === undefined &&
+      to.openItems?.some((i) => i.entityId === tax.entityId && i.returned)
+    ) {
+      lines.push(
+        `Adds tax to “${entityLabel(to, tax.entityId)}”: a credit for goods sent back gives back the tax the bill of those goods was issued with, at the rates stored with that bill, and all credits together never more than the bill's tax. The platform writes ${name(tax.taxTotalFieldId)} at issue; nobody enters it. A bill issued before this change has no tax, so its credit gives none back.`,
+      );
+      continue;
+    }
     if (tax.lineTaxCodeFieldId === undefined) {
       lines.push(
         `Adds tax to “${entityLabel(to, tax.entityId)}”: a credit gives back the tax the invoice it names was issued with, at the rates stored with that invoice, and all credits together never more than the invoice's tax. The platform writes ${name(tax.taxTotalFieldId)} at issue; nobody enters it. An invoice issued before this change has no tax, so its credit gives none back.`,
@@ -1257,7 +1268,7 @@ export function renderReleaseDiff(input: {
       continue;
     }
     lines.push(
-      `Adds tax to “${entityLabel(to, tax.entityId)}”: each line names its tax code in ${name(tax.lineTaxCodeFieldId)}; at issue the platform assesses tax from the tax catalog and writes ${name(tax.taxTotalFieldId)}, which nobody enters. A line without a tax code stops the issue, by name. What is issued already stays as it is; open drafts ask for a code.${tax.taxPointFieldId ? ` The tax point is ${name(tax.taxPointFieldId)}, else the document date.` : ' The tax point is the document date.'}${tax.lineExemptionReasonFieldId && tax.lineExemptComponentsFieldId ? ` A line may be exempt, with ${name(tax.lineExemptionReasonFieldId)} and ${name(tax.lineExemptComponentsFieldId)}.` : ''}`,
+      `Adds tax to “${entityLabel(to, tax.entityId)}”: each line names its tax code in ${name(tax.lineTaxCodeFieldId)}; at issue the platform assesses tax from the tax catalog and writes ${name(tax.taxTotalFieldId)}, which nobody enters. A line without a tax code stops the issue, by name. What is issued already stays as it is; open drafts ask for a code.${tax.taxPointFieldId ? ` The tax point is ${name(tax.taxPointFieldId)}, else the document date.` : ' The tax point is the document date.'}${tax.lineExemptionReasonFieldId && tax.lineExemptComponentsFieldId ? ` A line may be exempt, with ${name(tax.lineExemptionReasonFieldId)} and ${name(tax.lineExemptComponentsFieldId)}.` : ''}${tax.printedTaxFieldId === undefined ? '' : ` In ${name(tax.printedTaxFieldId)} a person may type each tax as the supplier's paper prints it; that figure is then owed and claimed, when it differs from the platform's by at most ${String(tax.printedTaxLimitMinor)} cents, and a larger difference is refused.`}`,
     );
   }
   // SALES-TAX-T3A: the tax code of a charge or button that was there before.

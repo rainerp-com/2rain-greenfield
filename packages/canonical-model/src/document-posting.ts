@@ -540,6 +540,32 @@ export function documentPostingDeclarationProblem(
           return refuse('dimensions');
       }
     }
+    // SALES-TAX-T7A: two optional fields of the journal's own lines, beside
+    // every role: a text for the tax and a choice of exactly the two uses.
+    if ('handTax' in b && b.handTax) {
+      const { taxFieldId, useFieldId, claimedBackOptionId, paymentOptionId } =
+        b.handTax;
+      const [name, use] = [taxFieldId, useFieldId].map((fieldId) =>
+        pkg.fields.find(
+          (f) =>
+            f.fieldId === fieldId &&
+            f.lifecycle === 'active' &&
+            f.presence !== 'required' &&
+            f.entity.targetId === lineEntityId &&
+            !Object.values(b.roles).includes(fieldId),
+        ),
+      );
+      if (
+        engine.capabilityId !== 'northstar.ledger:capability.general_ledger' ||
+        lineEntityId === header.entityId ||
+        name?.fieldType.kind !== 'textFieldType' ||
+        !use ||
+        [...enumOptionIds(use)].sort().join(' ') !==
+          [claimedBackOptionId, paymentOptionId].sort().join(' ') ||
+        claimedBackOptionId === paymentOptionId
+      )
+        return refuse('handTax');
+    }
     // 2. Roles: exactly the engine's set (less omittable roles left out),
     // each an active field of its value class, required where the role is;
     // every option bound, distinct, and an option of its own field.
