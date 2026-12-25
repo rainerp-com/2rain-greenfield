@@ -627,7 +627,7 @@ function recordWords(
  * LINE-HOST-1: the field a type's records are found and called by, as its one
  * active lookup declares it (the record page reads the same).
  */
-function nameFieldOf(
+export function nameFieldOf(
   view: RequestRuntimeView,
   entityId: string,
 ): string | null {

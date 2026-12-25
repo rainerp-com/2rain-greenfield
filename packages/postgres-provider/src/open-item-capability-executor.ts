@@ -101,7 +101,12 @@ import {
   type CostedTwice,
 } from './ordered-for-cost.js';
 import { readRecordLabels } from './record-labels.js';
-import { serviceUseFence } from './service-use-fence.js';
+import {
+  serviceUseFence,
+  StaleUseError,
+  useFencesTogether,
+} from './service-use-fence.js';
+import { AGREED_PRICE_BINDING } from './agreed-price-fence.js';
 import { lockIssueNumbers } from './issue-locks.js';
 import { readIssuedInvoice } from './issued-invoice.js';
 import type { IssuedInvoice } from '../../runtime/src/step-actions.js';
@@ -3485,8 +3490,20 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     // Nothing is said before these, so nothing more is read or locked.
     if (said.first && LINE_REFUSAL_ORDER[said.first.why.kind] === 0)
       refuseChanged();
-    for (const row of rows.rows.filter((row) => live.has(row.line_id))) {
-      for (const source of row.sources) {
+    // SEVERAL-UNITS-1: each source once, what a line belongs to before the
+    // line, and records by ID: two Issues, or an Issue and a writer of the
+    // record with its lines, take them in one order.
+    const billing = rows.rows.filter((row) => live.has(row.line_id));
+    const sources = new Map<string, { revision: string; archived: boolean }>();
+    const keyOf = (source: { entityId: string; recordId: string }) =>
+      `${source.entityId} ${source.recordId}`;
+    for (const own of [false, true])
+      for (const source of billing
+        .flatMap((row) =>
+          own ? row.sources.slice(0, 1) : row.sources.slice(1),
+        )
+        .sort((a, b) => (a.recordId < b.recordId ? -1 : 1))) {
+        if (sources.has(keyOf(source))) continue;
         const entity = this.#storage.entity(source.entityId);
         const held = await withModuleRuntimeRole(client, () =>
           client.query<{ revision: string; archived: boolean }>(
@@ -3501,16 +3518,23 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             ],
           ),
         );
-        const current = held.rows[0];
-        if (
-          !current ||
-          current.archived ||
-          (source.revision !== undefined &&
-            current.revision !== String(source.revision))
-        )
-          changed(row, { kind: 'source' });
+        sources.set(
+          keyOf(source),
+          held.rows[0] ?? { revision: '', archived: true },
+        );
       }
-    }
+    for (const row of billing)
+      if (
+        row.sources.some((source) => {
+          const current = sources.get(keyOf(source))!;
+          return (
+            current.archived ||
+            (source.revision !== undefined &&
+              current.revision !== String(source.revision))
+          );
+        })
+      )
+        changed(row, { kind: 'source' });
     // CLOCK-FIX-1: the clocked time a line billed is still what it was. Asked
     // after the records, and held from here on, so a correction waits.
     const movedTime = await linesOfMovedTime(
@@ -3562,29 +3586,41 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     refuseChanged();
     // Last, after every record: a refused fence may leave the transaction
     // unable to read anything more.
-    for (const row of rows.rows.filter((row) => live.has(row.line_id)))
-      for (const use of row.use_fences) {
-        const fence = serviceUseFence(use.binding);
-        try {
-          if (!fence) throw new Error('No service-use fence');
-          await fence(
-            client,
-            request.view.release.releaseId,
-            request.view.pointer.fence,
-            [
-              {
-                queryId: use.queryId,
-                entityId: use.entityId,
-                recordId: use.recordId,
-                cursor: use.cursor,
-              },
-            ],
-          );
-        } catch {
+    // SEVERAL-UNITS-1: the uses of all lines in one call for each provider, the
+    // agreed prices after them: two drafts that share two units, issued at
+    // once, wait for each other in one order and never in a circle.
+    const uses = useFencesTogether(
+      billing.flatMap((row) => row.use_fences),
+      [AGREED_PRICE_BINDING],
+    );
+    /** The lines that bill one of these records' use; all, when unknown. */
+    const staleLines = (recordIds?: readonly string[]) => {
+      for (const row of billing)
+        if (
+          row.use_fences.some(
+            (use) => !recordIds || recordIds.includes(use.recordId),
+          )
+        )
           changed(row, { kind: 'source' });
-          refuseChanged();
-        }
+      refuseChanged();
+    };
+    if (!uses) staleLines();
+    for (const [binding, owners] of uses ?? []) {
+      const fence = serviceUseFence(binding);
+      try {
+        if (!fence) throw new Error('No service-use fence');
+        await fence(
+          client,
+          request.view.release.releaseId,
+          request.view.pointer.fence,
+          owners,
+        );
+      } catch (error) {
+        staleLines(
+          error instanceof StaleUseError ? error.recordIds : undefined,
+        );
       }
+    }
     return issued.sort();
   }
 

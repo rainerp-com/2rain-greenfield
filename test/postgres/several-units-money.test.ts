@@ -1,8 +1,7 @@
 // postgres-suite: postgres-488 (estimate 220 s)
 /**
  * SEVERAL-UNITS-1, S40 on PostgreSQL: the money of one order with two units.
- * RED until the build: today the price of a line is refused when the design is
- * set up, in the words `test/unit/several-units.test.ts` shows.
+ * One press on the order drafts every unit that is due, and names the rest.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -10,6 +9,7 @@ import test from 'node:test';
 import { withProofWorld } from '../helpers/proof-world.js';
 import {
   INVOICE,
+  ORDER,
   RULE,
   UNIT,
   UNIT_STEPS,
@@ -17,7 +17,7 @@ import {
   severalUnits,
 } from '../helpers/several-units.js';
 
-test('WANTED: two units, one draft', { timeout: 900_000 }, async (t) => {
+test('two units, one draft', { timeout: 900_000 }, async (t) => {
   await withProofWorld(
     'several-units-money',
     [...UNIT_STEPS, price],
@@ -55,7 +55,7 @@ test('WANTED: two units, one draft', { timeout: 900_000 }, async (t) => {
         await a.back();
         assert.equal(await s.pieces(), '2/1');
         for (const press of ['once', 'twice']) {
-          assert.equal(await w.generate(UNIT, a.line), 'succeeded', press);
+          assert.equal(await w.generate(ORDER, one.id), 'succeeded', press);
           assert.deepEqual(await cents(a.line), ['27000'], press);
         }
         assert.deepEqual(await billed(b.line), []);
@@ -67,7 +67,7 @@ test('WANTED: two units, one draft', { timeout: 900_000 }, async (t) => {
           await w.clock('2027-06-06T09:00');
           await b.back();
           assert.equal(await s.pieces(), '3/0');
-          assert.equal(await w.generate(UNIT, b.line), 'succeeded');
+          assert.equal(await w.generate(ORDER, one.id), 'succeeded');
           assert.deepEqual(await cents(b.line), ['45000']);
         },
       );
@@ -94,7 +94,7 @@ test('WANTED: two units, one draft', { timeout: 900_000 }, async (t) => {
           [a.line, '27000'],
           [b.line, '45000'],
         ] as const) {
-          assert.equal(await w.generate(UNIT, line), 'succeeded');
+          assert.equal(await w.generate(ORDER, one.id), 'succeeded');
           assert.deepEqual(await cents(line), [amount]);
         }
       });
