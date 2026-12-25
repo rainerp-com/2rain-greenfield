@@ -14,7 +14,7 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 | LOOSE-ENDS-271 | 271 | ACCEPTED at 2f7b333ac (code); one PostgreSQL case, controls and record follow: join the code now, take the newest commit by Claude again when its record says BUILT |
 | MADE-PLAN-1 | 271 | in review, second round |
 | PAPERS-LINKED-1 | 271 | in review, second round |
-| TAKEN-LINE-1 | 271 | in review, first round; try its conflicts on the -try branch now |
+| TAKEN-LINE-1 | 271 | in review, second round (two small repairs in line-stock-hold.ts); keep it on the -try branch |
 | MOVE-IN-1 | 271 | ACCEPTED at e1a0fe7d3: join the code now (its database picture lacks platform.opening_bills_taken_back; yours is made at the end anyway); take the newest commit by Claude again when its record says BUILT |
 | SMALL-GAPS-271 | 271 | in review, second round (two small repairs); try its conflicts on the -try branch now |
 | DROP-SHIP-1 | 271 | in review, second round (two repairs); try its conflicts on the -try branch now |
@@ -49,3 +49,4 @@ Order: accepted pieces first, crossings below, migrations in one queue from 0304
 - DROP-SHIP-1 with TAKEN-LINE-1, SHOP-STOCK-1, MADE-PLAN-1: they call lineStockPosition without `direct`: DROP-SHIP-1 makes it required, so the compiler names every place; a direct line is never held on the shelf nor put on a pick list.
 - FIRST-PAGE-1: readers 227/228 and shards 488/489 clash with SMALL-GAPS-271 and BUDGET-CHARTS-1; one joined test: a linked view of SMALL-GAPS-271 on a first page.
 - staff_member_closed_part is restated by BUDGET-CHARTS-1, SMALL-GAPS-271 and MADE-PLAN-1: ONE last text with all rows, else the last one opens the others' closed parts in the real sign-in; a joined test names every closed part.
+- TAKEN-LINE-1 at the join: with DROP-SHIP-1 `direct` is also needed in line-stock-out.ts and holdSavedLine, where git shows NO conflict, and "what arrives is free stock" is false for direct lines; with WAITING-STOCK-1 the order is settleArrivedHolds, holdSavedLine, passOn; with BILLED-STANDS-1 keep both warnings and both helpers; with MONEY-ASKS-1 Cancel shows both questions; with SHOP-STOCK-1 a pick list may meet a job that is only partly held: joined test.
