@@ -1,3 +1,57 @@
+Verdict: ACCEPT
+271178e580ce4ebeab807db824309c53374b9f63
+
+# Round 2
+
+Read: the difference since dda31655a up to cd58d9055 ("code final, round 2"), and the two commits after it. Those change only the record and the expected words of one control; the product code is the same. By reading only: I ran no test. The packet's own gates were still running when this was written, so the green run is still owed.
+
+## The two blocking points
+**B1, cost added later: done.** `stock_cost_trace` and `stock_left_with` are restated in `0304_direct_delivery.sql:149` and `:195`. My own calculation from the new text, with 5 on the shelf at 50.00 and deliveries at 80.00:
+
+| Case | Shelf | Job |
+|---|---|---|
+| 1 delivered, 12.00 freight for it | 5, 250.00 | 92.00 |
+| that freight taken back | 5, 250.00 | 80.00 |
+| 12.00 freight for the 5 shelf goods, after a delivery | 5, 262.00 | 80.00 |
+| one more delivery, then that freight taken back | 5, 250.00 | 160.00 |
+| order said 75.00, arrival and bill 80.00, 12.00 freight | 5, 250.00 | 92.00 |
+| two deliveries of one item (1 and 2), 1 of the second brought back, 24.00 for the second | 6, 342.00 | 80.00 and 92.00 |
+| freight on the first of those two | unchanged | 92.00 on the first |
+
+- The lane's test holds the same amounts, except the two rows with two deliveries beside each other: it tests one delivery of 2 with 1 brought back (342.00 and 92.00). The other delivery is skipped by `straight`, also when its goods come back, so the result is the same.
+- What the customer brings back after the freight comes at 80.00 and the 12.00 stays spent. That is the existing rule for all goods.
+- An arrival of which something went back to the supplier takes no added cost at all (existing rule in `stock_cost_receipts`), so an undone delivery cannot put freight on the shelf.
+- `stock_left_with` returning 0 for a delivery is right: a delivery always leaves with its own arrival and never takes from what lay there.
+
+**B2, RULE J: done.** `ordered-for-read.ts` says "over" of a direct line only for an archived record or a stage that only cancelling moves lead to, by the same function the press uses. Tested on a closed record ("delivered, needs 1") and a cancelled one.
+
+## The smaller points
+1. Figure told without the right: **done.** The press answers for the missing right before any figure, name or state, for the delivery and for the undo.
+2. The same press twice at one moment: **done.** The receipt is read again after the wait for the stock locks, and when nothing is left to do.
+3. Two people adding to one order: **done.** The order line, then the order, are locked before the write. A new line locks the customer's line first and then the order, which is also the press's order. Saving a line of the customer's record no longer locks orders.
+4. Undo within one millisecond: **done.** The send-back is dated after the put-back of the same transaction.
+5. `direct` required: **done.** It found one forgotten caller, `line-account-read.ts`, where the amounts do not change.
+6. The record: **partly.** The placeholder is gone; Gates says "running".
+
+## New faults
+None that blocks. The restated functions differ from their last texts (0261, 0299) only in this packet's arms. No right, grant or company filter became wider; the new helper `stock_delivered_with` filters by company and is closed to the runtime logins. No test was weakened. All 18 controls of the packet match exactly once, as do all 998 entries on files this packet changes; the older ones on the two restated functions were moved to the new text.
+
+Small, may wait:
+- `afterItsArrival` (`document-stock-cost-inputs.ts:382`) now also runs for every ordinary return to a supplier, in every company. The answer is the same, but its `OR` and the cast on the item keep an index from being used, so it can read all movements. Ask it only inside a paired press, or write two reads.
+- The lock for two people on one order and the order of the two halves of an undo have no control. The first has a test, the second has neither.
+
+## For the joining lane
+- **`ledger_entry_planned`: BATCH-271 has a newer text than this packet started from** (`0310_monthly_books.sql`: a payment to a supplier). Start from 0310 and add only this packet's arms. This packet's own text would take the payment to a supplier away again. The controls of LEDGER-ENTRIES-1 and of 0310 on this function must then point at the new file.
+- **Number:** BATCH-271 uses 0304 to 0310, so this one becomes 0311 or later. The other restated texts (`staff_part_waits` 0303, `stock_cost_trace` 0261, `stock_left_with` and `stock_ship_relief` 0299) are still the last ones there.
+- **Reader:** 227 and 228 are taken in BATCH-271 (budgets, monthly books, report charts). Take the next free one; MADE-PLAN-1 also asks for 227 to 229.
+- **SHOP-STOCK-1 (a83fddc83):** `pick-list-read.ts:548` must pass `direct: l.direct`. The compiler now stops on it. With it, such a line is not on the pick list.
+- **WAITING-STOCK-1:** the clash named in round 1 stands, and nothing here solves it. Goods for a direct line, and the put-back of an undo, must stay out of what is freed for waiting lines, and a direct line is never a waiting one. Otherwise every delivery is refused while somebody waits.
+- **TAKEN-LINE-1, MADE-PLAN-1:** their calls of `lineStockPosition` must pass `direct`; the compiler shows each.
+
+---
+
+# Round 1 (at dda31655a)
+
 Verdict: REVISE
 dda31655a3996781dcf978c96bb2240f68301db5
 
