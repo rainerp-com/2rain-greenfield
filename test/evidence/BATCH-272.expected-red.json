@@ -91,6 +91,40 @@
           "expected": "the page says that a tax was charged that was not"
         }
       ]
+    },
+    {
+      "name": "b272-printed-tax-does-not-hold-the-code",
+      "claim": "A bill with a printed tax holds its codes while it is issued, as every other taxed document does.",
+      "file": "db/migrations/0317_supplier_tax.sql",
+      "original": "ORDER BY c.code_id FOR SHARE;",
+      "replacement": "ORDER BY c.code_id;",
+      "test": {
+        "files": ["test/postgres/batch-272-printed-months.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-272-printed-months.test.ts",
+          "name": "a new rate waits for the bill that is being issued with the old one, and is then refused",
+          "expected": "2 writers never waited"
+        }
+      ]
+    },
+    {
+      "name": "b272-left-out-tax-named-by-its-id",
+      "claim": "A journal that repeats says by their labels which fields it does not copy, also one that only its lines show.",
+      "file": "apps/web/src/surface-composition.ts",
+      "original": "if (!labels.has(fieldId)) labels.set(fieldId, label);",
+      "replacement": "if (false && !labels.has(fieldId)) labels.set(fieldId, label);",
+      "test": {
+        "files": ["test/postgres/batch-272-monthly.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/batch-272-monthly.test.ts",
+          "name": "the month’s draft holds no tax: it is not posted before a person says which",
+          "expected": "the page does not say in words that the tax is not copied"
+        }
+      ]
     }
   ]
 }

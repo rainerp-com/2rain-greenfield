@@ -9655,10 +9655,14 @@ export function stepFieldLabels(
     view?.projections.surface.payload as
       { surfaces?: readonly CompiledSurfaceDefinition[] } | undefined
   )?.surfaces;
-  for (const surface of surfaces ?? [])
+  for (const surface of surfaces ?? []) {
     for (const field of surface.fields ?? [])
       for (const { optionId, label } of 'options' in field ? field.options : [])
         labels.set(optionId, label);
+    // BATCH-272: a field that only the lines of a document's form show.
+    for (const { fieldId, label } of surface.documentEditor?.lineFields ?? [])
+      if (!labels.has(fieldId)) labels.set(fieldId, label);
+  }
   return (id) => labels.get(id) ?? stateLabelFromId(id);
 }
 
