@@ -1,0 +1,212 @@
+// postgres-suite: postgres-456 (estimate 220 s)
+/**
+ * SHOP-STOCK-1, clicked in a real browser: the owner adds the pick list and
+ * the expiry dates, types a date, reads the list for a day, opens the page to
+ * print, takes with the record's own button from the lots it starts with, and
+ * says yes to an expired lot before it leaves.
+ */
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import test from 'node:test';
+import { chromium } from '@playwright/test';
+
+import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
+import { COMPANY } from '../agent/agent-world.js';
+import {
+  managerIsOwner,
+  openDailyStock,
+} from '../helpers/daily-stock-world.js';
+import {
+  NS,
+  prepareLineStockWorld,
+  TAKE,
+} from '../helpers/line-stock-world.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
+import { switchStockTracking } from '../helpers/stock-tracking-owner.js';
+import { comesIn, itemsOf, refused } from '../helpers/tracked-documents.js';
+
+test('SHOP-STOCK-1 clicks', { timeout: 600_000 }, async (t) => {
+  await withEphemeralPostgres(
+    'owner-clicks-shop-stock',
+    async ({ connection, pool }) => {
+      const w = await prepareLineStockWorld(connection, pool, 'shop-clicks');
+      const browser = await chromium.launch({
+        ...(existsSync('/usr/bin/google-chrome') ? { channel: 'chrome' } : {}),
+      });
+      try {
+        const scope = {
+          tenantId: w.app.runtime.identity.tenantId,
+          environmentId: w.app.runtime.identity.environmentId,
+        };
+        const owner = await managerIsOwner(w, pool, scope);
+        await switchStockTracking(pool, scope, owner, COMPANY);
+        await openDailyStock(pool, scope, ['lotExpiry', 'pickList']);
+        await w.ship({
+          kind: 'addField',
+          entity: `${NS}entity.custom_repair_order`,
+          field: { label: 'Needed by', type: 'date' },
+        });
+        const flour = await itemsOf(w)('batch', 'FLOUR');
+        await comesIn(w.world, flour, w.van, [
+          ['Y', '8'],
+          ['X', '5'],
+        ]);
+        const order = async (name: string, qty: string) => {
+          const made = await w.order(name, [
+            { description: 'Flour', qty, item: flour },
+          ]);
+          w.succeeded(
+            await w.world.invoke('custom_repair_order_update', {
+              recordId: made.recordId,
+              expectedRevision: (
+                await w.world.read('custom_repair_order', made.recordId)
+              ).revision,
+              patch: {
+                [`${NS}field.custom_repair_order_needed_by`]: '2027-05-04',
+              },
+            } as Record<string, ImmutableJsonValue>),
+          );
+          return made;
+        };
+        const first = await order('Order 1', '7');
+        await order('Order 2', '9');
+        const context = await browser.newContext();
+        await context.addCookies([
+          {
+            name: 'northstar-demo-actor',
+            value: 'manager',
+            url: w.app.baseUrl,
+          },
+        ]);
+        const page = await context.newPage();
+        page.setDefaultTimeout(15_000);
+        const said = async () =>
+          (await page.locator('main').innerText()).replace(/\s+/gu, ' ');
+        const press = (name: string | RegExp) =>
+          page.getByRole('button', { name }).first().click();
+        const menu = async (name: string) => {
+          await page.goto(w.app.baseUrl);
+          await page.locator('.shell-account > summary').click();
+          await page.getByRole('link', { name, exact: true }).click();
+        };
+
+        await t.test('dates are typed on the item’s own page', async () => {
+          await page.goto(
+            `${w.app.baseUrl}/?${new URLSearchParams({ surface: `${NS}surface.item_detail`, record: flour }).toString()}`,
+          );
+          await page
+            .getByRole('link', { name: 'Expiry dates of its lots' })
+            .click();
+          await press('Turn on for this item');
+          for (const [lot, day] of [
+            ['X', '2048-01-31'],
+            ['Y', '2048-03-31'],
+          ] as const) {
+            const row = page.locator(`tr[data-lot="${lot}"]`);
+            await row.locator('input[type="date"]').fill(day);
+            await row.getByRole('button', { name: 'Save the date' }).click();
+            await page
+              .locator(`tr[data-lot="${lot}"] input[value="${day}"]`)
+              .waitFor();
+          }
+        });
+
+        await t.test(
+          'the list of a day is added, read and opened to print',
+          async () => {
+            await menu('Pick list');
+            await press('Add the pick list to this company');
+            await page.locator('input[name="day"]').fill('2027-05-04');
+            await press('Show');
+            await page.locator('[data-pick-short]').waitFor();
+            assert.equal(
+              await page.locator('[data-pick-short]').innerText(),
+              '3',
+            );
+            assert.match(
+              await said(),
+              /5 of X \(expires 2048-01-31\), 2 of Y \(expires 2048-03-31\)/u,
+            );
+            await page.getByRole('link', { name: 'Page to print' }).click();
+            await page.locator('.print-document').waitFor();
+            assert.equal(await page.locator('main form').count(), 0);
+            await page.goBack();
+          },
+        );
+
+        await t.test(
+          'the record’s own button takes the lots it starts with',
+          async () => {
+            await page
+              .getByRole('link', { name: 'Order 1', exact: true })
+              .click();
+            await page
+              .locator('details.composition-record-actions > summary')
+              .click();
+            await page
+              .locator(`button[data-action-id="${NS}action.${TAKE}"]`)
+              .first()
+              .click();
+            const box = (lot: string) =>
+              page.locator(
+                `[name="take-quantity.${first.lineIds[0]!}~${lot}"]`,
+              );
+            await box('X').waitFor();
+            assert.equal(await box('X').inputValue(), '5');
+            assert.equal(await box('Y').inputValue(), '2');
+            await page
+              .locator('button[name="taskStage"][value="prepare"]')
+              .last()
+              .click();
+            const confirm = page.locator(
+              'button[name="taskStage"][value="confirm"]',
+            );
+            await confirm.waitFor();
+            await confirm.click();
+            await confirm.waitFor({ state: 'detached', timeout: 60_000 });
+            assert.equal((await w.slips(first.recordId)).length, 1);
+          },
+        );
+
+        await t.test(
+          'an expired lot leaves only after a yes with a reason',
+          async () => {
+            const { rows } = await pool.query<{ day: string }>(
+              `SELECT (north_star_internal.inventory_business_period($1,clock_timestamp())-1)::text AS day`,
+              [scope.tenantId],
+            );
+            const yesterday = rows[0]!.day;
+            await menu('Expiry dates of lots');
+            await page.locator('input[name="days"]').fill('9999');
+            await press('Show');
+            await page.getByRole('link', { name: 'FLOUR' }).first().click();
+            const row = page.locator('tr[data-lot="X"]');
+            await row.locator('input[type="date"]').fill(yesterday);
+            await row.getByRole('button', { name: 'Save the date' }).click();
+            const [slip] = await w.slips(first.recordId);
+            const post = async () => w.post(await w.review(slip!.id));
+            assert.match(await refused(post()), /INVENTORY_LOT_EXPIRED/u);
+            const yes = page.locator('form[data-lot-yes="X"]');
+            await yes.locator('[name="quantity"]').fill('5');
+            await yes.locator('[name="reason"]').fill('Smelled and tested');
+            await yes.getByRole('button').click();
+            await page.locator('[data-lot-yeses]').waitFor();
+            assert.equal((await post()).outcome, 'succeeded');
+            await page.reload();
+            assert.match(
+              await said(),
+              /Kim Specimen .* Smelled and tested 5 on \d{4}/u,
+            );
+          },
+        );
+      } finally {
+        await browser.close();
+        await w.close();
+      }
+    },
+    LINEAGE_INSTALL_VOLUME,
+  );
+});

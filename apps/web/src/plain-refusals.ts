@@ -1,7 +1,10 @@
 import { costSpreadSentence } from '../../../packages/canonical-model/src/recognition.js';
 import { stockCostSentence } from '../../../packages/canonical-model/src/stock-cost.js';
 import { stockFinishSentence } from '../../../packages/canonical-model/src/stock-finish.js';
-import { supplyRefusalSentence } from '../../../packages/runtime/src/refusal-sentences.js';
+import {
+  lateStockSentence,
+  supplyRefusalSentence,
+} from '../../../packages/runtime/src/refusal-sentences.js';
 import { ledgerRefusalSentence } from './ledger-refusals.js';
 import { documentTaxRefusal } from './document-tax-refusals.js';
 
@@ -77,6 +80,8 @@ export const PLAIN_STOCK_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // MERGE-RECORDS-1: an item that was merged away. One fixed sentence.
   'INVENTORY_ITEM_MERGED',
   'INVENTORY_RETURN_NOT_CARRIED',
+  // SHOP-STOCK-1: a lot past its date. The lot is the one the person took.
+  'INVENTORY_LOT_EXPIRED',
   // BOOKED-STOCK-1: a booked unit's stock. Three fixed sentences, no record.
   'INVENTORY_STOCK_BOOKED',
   // BOOKED-STOCK-1: a unit's Hand over or Return that a reservation stops. It
@@ -105,6 +110,9 @@ export function plainRefusalSentence(error: unknown): string | null {
   // BILL-TAKEN-1: a billed quantity the database refused, by its fixed words.
   const supply = supplyRefusalSentence(error);
   if (supply) return supply;
+  // SHOP-STOCK-1: stock typed in later than the company allows: days only.
+  const late = lateStockSentence(error);
+  if (late) return late;
   if (
     error instanceof Error &&
     (error as { code?: unknown }).code === 'FULFILLMENT_RESERVATION_SHORTAGE' &&

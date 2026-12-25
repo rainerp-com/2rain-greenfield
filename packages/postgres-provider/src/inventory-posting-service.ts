@@ -47,6 +47,7 @@ import {
   type CustodySubject,
 } from './document-stock-custody.js';
 import type { UnitTransferHost } from './unit-stock-transfer.js';
+import { expiredLotRefusal, takeExpiredLots } from './stock-lot-expiry.js';
 import { bookedStockRefusal } from './booked-stock-refusal.js';
 import { currentPolicyVersionOf } from './current-policy.js';
 import {
@@ -2792,7 +2793,31 @@ export class PostgresInventoryPostingService {
         judged,
         trackingModes,
       );
+      // SHOP-STOCK-1: a lot past its date leaves only on this person's yes.
+      if (
+        posting.postingRole === 'shipment' ||
+        (isDocumentPosting(posting) && posting.binding.block.effect === 'issue')
+      )
+        await takeExpiredLots(
+          client,
+          parsed.legalEntityId,
+          { type: parsed.sourceType, id: parsed.sourceId },
+          // The day it leaves, not the day its document states.
+          recordedPeriod,
+          ordered.filter(({ itemId }) => trackingModes.get(itemId) === 'batch'),
+        );
       enforceReasonAndApproval(configuration, actorEnvelope.actor, posting);
+      await sayLateStock(
+        client,
+        this.#binding,
+        context,
+        parsed.legalEntityId,
+        configuration,
+        businessPeriod,
+        recordedPeriod,
+        isDocumentPosting(posting) &&
+          ['issue', 'return'].includes(posting.binding.block.effect),
+      );
       enforceBackdate(configuration, businessPeriod, recordedPeriod);
       await enforcePeriodLock(
         client,
@@ -6329,6 +6354,49 @@ function enforceReasonAndApproval(
       { threshold },
     );
   }
+}
+
+/**
+ * SHOP-STOCK-1: the refusal of `enforceBackdate`, with what its sentence needs
+ * beside the days: the first day still open where the limit alone would name a
+ * closed one, and that nobody types the day of a prepared slip.
+ */
+async function sayLateStock(
+  client: PoolClient,
+  binding: PostingStorageBinding,
+  context: TrustedRequestContext,
+  legalEntityId: string,
+  configuration: InventoryPostingConfiguration,
+  effectivePeriod: string,
+  recordedPeriod: string,
+  prepared: boolean,
+): Promise<void> {
+  const days = configuration.maximumBackdateDays;
+  if (dateOrdinal(recordedPeriod) - dateOrdinal(effectivePeriod) <= days)
+    return;
+  const { rows } = await client.query<{ open: string | null }>(
+    `SELECT greatest(
+              (SELECT max(north_star_internal.inventory_business_period($1,${quoted(binding.periodLockClosedThroughColumn)}+interval '1 millisecond'))
+                 FROM ${table(binding, binding.periodLock)}
+                WHERE tenant_id=$1 AND environment_id=$2 AND ${quoted(binding.periodLock.legalEntityColumn!)}=$3
+                  AND ${quoted(binding.periodLock.archiveColumn)} IS NULL),
+              north_star_internal.stock_books_closed_through($3)+1)::text AS open`,
+    [context.tenantId, context.environmentId, legalEntityId],
+  );
+  const open = rows[0]!.open;
+  const closed =
+    open !== null && dateOrdinal(recordedPeriod) - dateOrdinal(open) < days;
+  if (closed || prepared)
+    throw postingError(
+      'INVENTORY_BACKDATE_LIMIT_EXCEEDED',
+      `effective period ${effectivePeriod} exceeds the ${String(days)} day backdate window`,
+      {
+        effectivePeriod,
+        recordedPeriod,
+        ...(closed && { openFrom: open }),
+        ...(prepared && { prepared: 'slip' }),
+      },
+    );
 }
 
 function enforceBackdate(
@@ -13532,6 +13600,8 @@ export function translateInventoryPostingError(error: unknown): unknown {
   const code = postgresCode(error);
   const booked = bookedStockRefusal(error);
   if (booked) return booked;
+  const expired = expiredLotRefusal(error);
+  if (expired) return expired;
   if (
     code === 'P0001' &&
     postgresErrorProperty(error, 'message') === 'stockAccounting.incomplete'

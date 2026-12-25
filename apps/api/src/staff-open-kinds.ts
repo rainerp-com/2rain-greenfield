@@ -33,6 +33,8 @@ const ALONE_TITLES: Readonly<Record<string, string>> = {
     'Counts, scrap and damage post into the books of a company that keeps its stock there',
   approvalAmount: 'Who approves depends on the amount',
   roleChoices: 'A company ticks what each of its own roles may see and do',
+  lotExpiry: 'A company gives the lots of an item an expiry date',
+  pickList: 'A company adds a list of what is to be taken from stock next',
   approvalStock: 'An approval says in which stages goods are taken from stock',
 };
 export const kindTitle = (kind: string): string =>
